@@ -3,8 +3,8 @@
   "private": true,
   "description": "Formatting and checks for every file in this repository: run just check. The justfile holds the commands, and the site builds with Python: see website/pyproject.toml.",
   "devDependencies": {
-    "cspell": "10.5.2",
-    "markdownlint-cli2": "0.24.1",
+    "cspell": "10.7.0",
+    "markdownlint-cli2": "0.24.2",
     "prettier": "3.10.1"
   },
   "overrides": {
