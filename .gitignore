@@ -1,0 +1,16 @@
+# The Node tools (package.json): devDependencies only
+node_modules/
+
+# Python: uv's environment for the site, and bytecode
+.venv/
+__pycache__/
+
+# The built site, and Zensical's page cache
+website/build/
+website/.cache/
+
+# Wrangler's local state from `wrangler dev` and dry runs
+.wrangler/
+
+# lychee link-check result cache
+.lycheecache
