@@ -20,7 +20,7 @@ just site-build   # build website/build/public/, failing on any broken link
 ## Conventions
 
 - **Run `just format` and `just check` before you open a pull request.** Never run a tool through `npx` or `uvx`.
-- **Pin every tool and action.** Node tools are pinned in `package.json`, Python tools in `website/pyproject.toml`, and actions by commit digest, so a new release arrives as a reviewed Renovate pull request.
+- **Pin every tool and action.** Node is pinned in `.node-version`, Node tools in `package.json`, uv and the Python tools in `website/pyproject.toml`, Python in `website/.python-version`, and actions by commit digest, so a new release arrives as a reviewed Renovate pull request.
 - **Turn on a placeholder check when its first file arrives.** The `justfile`, `package.json`'s neighbours, and `website/pyproject.toml` hold commented-out entries for stylelint, ESLint, Ruff, and pyright. Each comment says what to add.
 - **Keep `website/pages/llms.txt` current.** It follows [llmstxt.org](https://llmstxt.org), and links what an agent should read. Add a page there when you add one to the site.
 - **Write prose in British English,** one paragraph per line, unwrapped. cspell checks the spelling.
