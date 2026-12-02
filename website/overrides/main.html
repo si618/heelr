@@ -1,0 +1,8 @@
+{#- Theme overrides for every page. custom_dir in zensical.toml points here. -#}
+{% extends "base.html" %}
+{#- Point agents at llms.txt. An agent told only "heelr.dev" lands on HTML, and this link
+leads it to the Markdown index. llmstxt.org names the relation describedby, because
+alternate means a Markdown copy of this page. -#}
+{% block extrahead %}
+<link rel="describedby" title="llms.txt" href="{{ 'llms.txt' | url }}" />
+{% endblock %}

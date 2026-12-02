@@ -1,0 +1,19 @@
+{
+  // Markdown linting for this repository. Run via `just lint` or `just check`, which use the
+  // version pinned in package.json. Formatting is Prettier's job (--prose-wrap preserve).
+  // This file only turns off the rules that conflict with that.
+  "config": {
+    "default": true,
+
+    // Prose is one paragraph per line, unwrapped. Prettier preserves it, and the
+    // diffs stay readable. A hard column limit would conflict with that on every edit.
+    "MD013": false,
+
+    // A page's front matter title is its browser tab title, not a heading, so a page
+    // can set one and still open with its own h1.
+    "MD025": { "front_matter_title": "" }
+  },
+  "globs": ["**/*.md"],
+  // .venv is uv's environment, and website/build/ is the built site.
+  "ignores": ["node_modules", "**/.venv", "website/build"]
+}

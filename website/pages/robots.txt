@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://heelr.dev/sitemap.xml
