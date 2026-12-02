@@ -5,7 +5,8 @@ name: Site
 # Every pull request and every push to main builds the site, because the main ruleset
 # requires the build job. Only a change under website/ deploys: a pull request uploads a
 # preview version at its own URL without touching the live site, and a push to main
-# deploys to heelr.dev. A manual run deploys main whatever changed.
+# deploys to heelr.dev. A manual run on main deploys whatever changed, and on any other
+# branch it only builds.
 #
 # The deploy job declares a GitHub environment, preview or production. GitHub then shows
 # a View deployment link on the pull request and lists each deploy on the Deployments page.
@@ -18,20 +19,25 @@ on:
 permissions:
   contents: read
 
-# One production deploy at a time, and a newer trigger replaces a queued one. Each pull
-# request has its own group, so a preview never cancels a production deploy.
+# One production deploy at a time. A running one finishes, because cancelling it could
+# leave heelr.dev half a merge behind. A newer push still replaces a queued run, so the
+# build job compares against the last commit that deployed, not the last push. Each pull
+# request has its own group, where a new push cancels the preview of the one before.
 concurrency:
   group: site-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The main ruleset requires this job by name.
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read # find the last commit that deployed to production
     outputs:
       deploy: ${{ steps.deployable.outputs.deploy }}
     steps:
-      # Full history, so the step below can compare against the commit before the push.
+      # Full history, so the step below can compare against the last commit that deployed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -42,31 +48,55 @@ jobs:
       # without deploying.
       #
       # A pull request's checkout is its merge commit, so HEAD^1 is the base and the
-      # difference is the whole pull request. A push compares against the commit main
-      # pointed at before it.
+      # difference is the whole pull request. On main, the base is the last commit with a
+      # successful production deployment, so a change whose own run was replaced or failed
+      # still deploys with the next push. With no such commit, the site deploys.
       - name: Decide whether to deploy
         id: deployable
         env:
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          case "$EVENT" in
-            workflow_dispatch) changed=true ;;
-            pull_request) base=HEAD^1 ;;
-            *) base=$BEFORE ;;
-          esac
-          if [ -z "${changed:-}" ]; then
-            if git diff --quiet "$base" HEAD -- website/; then changed=false; else changed=true; fi
+          last_deployed() {
+            gh api "repos/$REPO/deployments?environment=production&per_page=20" --jq '.[] | "\(.id) \(.sha)"' |
+              while read -r id sha; do
+                state=$(gh api "repos/$REPO/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
+                if [ "$state" = success ]; then
+                  echo "$sha"
+                  break
+                fi
+              done
+          }
+          if [ "$EVENT" = pull_request ]; then
+            base=HEAD^1
+          elif [ "$REF" = refs/heads/main ]; then
+            base=$(last_deployed)
+          else
+            echo "Not a pull request, and not main: build only."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          echo "website/ changed: $changed, Cloudflare token: $HAS_TOKEN"
+          if [ "$EVENT" = workflow_dispatch ] || [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2> /dev/null; then
+            changed=true
+          elif git diff --quiet "$base" HEAD -- website/; then
+            changed=false
+          else
+            changed=true
+          fi
+          echo "base: ${base:-none}, website/ changed: $changed, Cloudflare token: $HAS_TOKEN"
           if [ "$changed" = true ] && [ "$HAS_TOKEN" = true ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # uv at the version website/pyproject.toml requires, which Renovate bumps.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version-file: website/pyproject.toml
 
       # The justfile is every entry point, so the steps below call its recipes, never uv.
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
@@ -89,7 +119,11 @@ jobs:
 
   deploy:
     needs: build
-    if: needs.build.outputs.deploy == 'true'
+    # The build job decides, and the ref is checked again here: only a pull request
+    # previews, and only main reaches heelr.dev.
+    if: >-
+      needs.build.outputs.deploy == 'true' &&
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.event_name == 'pull_request' && 'preview' || 'production' }}

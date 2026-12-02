@@ -4,6 +4,10 @@
 
 heelr is in development. This file lists what an agent should read, and grows as the site does.
 
+## Site
+
+- [heelr.dev](https://heelr.dev/): the landing page, with the name and the tagline
+
 ## Project
 
 - [Source](https://github.com/si618/heelr): the repository, with the README and the license

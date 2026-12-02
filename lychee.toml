@@ -1,8 +1,8 @@
 # Link checking for this repository.
 #
 # lychee is a Rust binary, not an npm package: `npx lychee` installs an
-# unrelated 2013 database ORM of the same name. Install it with
-# `cargo install lychee`, then run `just links`.
+# unrelated 2013 database ORM of the same name. Install the version the justfile's
+# links recipe names, then run `just links`.
 
 # Throttle requests to third-party hosts.
 max_concurrency = 8

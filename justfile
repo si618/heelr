@@ -76,9 +76,10 @@ typecheck:
 spell:
     cspell lint --no-progress --dot "**/*.{md,txt,yml,yaml,json,jsonc,toml,css,js,mjs,html}" justfile
 
-# Check links with lychee, which is a Rust binary: install it with `cargo install lychee`
+# CI installs lychee 0.24.2: install the same with `cargo install lychee@0.24.2 --locked`.
+# Check links with lychee, a Rust binary that neither npm nor uv installs
 links:
-    lychee --config lychee.toml --no-progress .
+    lychee --config lychee.toml --no-progress --cache --max-cache-age 1d .
 
 # Build website/build/public/, failing on any broken link or anchor
 site-build:
