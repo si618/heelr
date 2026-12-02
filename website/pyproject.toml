@@ -25,5 +25,5 @@ dev = [
   # Placeholder: turn on with the first Python file, with the recipes in the justfile.
   # "ruff==0.17.5",
   "taplo==0.9.3",
-  "zizmor==1.32.0",
+  "zizmor==1.33.1",
 ]
