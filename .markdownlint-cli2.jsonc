@@ -13,9 +13,10 @@
     // can set one and still open with its own h1.
     "MD025": { "front_matter_title": "" },
 
-    // The README's lockup switches with the reader's colour scheme, which takes a
-    // picture element: Markdown's own image syntax can't do it.
-    "MD033": { "allowed_elements": ["p", "picture", "source", "img"] }
+    // The README's heading is the lockup, which switches with the reader's colour
+    // scheme. That takes a picture element inside an h1: Markdown's own heading and
+    // image syntax can't do it.
+    "MD033": { "allowed_elements": ["h1", "picture", "source", "img"] }
   },
   "globs": ["**/*.md"],
   // .venv is uv's environment, and website/build/ is the built site.
