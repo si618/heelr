@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="206" height="234" viewBox="24 -4 206 234">
+<title>Heelr</title>
+<path d="M108 70 L126 16 L150 66 Z" fill="#6B8FAA" stroke="#6B8FAA" stroke-width="12" stroke-linejoin="round"/>
+<path d="M112 160 L196 130 L214 214 L120 214 Z" fill="#6B8FAA" stroke="#6B8FAA" stroke-width="12" stroke-linejoin="round"/>
+<circle cx="140" cy="120" r="62" fill="#6B8FAA"/>
+<circle cx="176" cy="120" r="4" fill="#A9C2D4"/>
+<circle cx="188" cy="142" r="3.5" fill="#A9C2D4"/>
+<circle cx="168" cy="150" r="3" fill="#A9C2D4"/>
+<path d="M112 188 L211 180" fill="none" stroke="#E0A96D" stroke-width="12"/>
+<path d="M138 72 L160 12 L190 84 Z" fill="#2B4257" stroke="#2B4257" stroke-width="12" stroke-linejoin="round"/>
+<path d="M154 66 L162 36 L176 72 Z" fill="#E0A96D" stroke="#E0A96D" stroke-width="5" stroke-linejoin="round"/>
+<circle cx="116" cy="104" r="24" fill="#2B4257"/>
+<rect x="40" y="118" width="96" height="44" rx="22" fill="#F6EDDD"/>
+<circle cx="46" cy="131" r="10" fill="#0F1820"/>
+<circle cx="112" cy="103" r="9" fill="#0F1820"/>
+<circle cx="109" cy="100" r="3" fill="#FFFFFF"/>
+<path d="M60 150 L84 150" fill="none" stroke="#0F1820" stroke-width="5" stroke-linecap="round"/>
+<path d="M84 150 Q99 148 106 132 L110 150 Z" fill="#FFFFFF" stroke="#0F1820" stroke-width="4" stroke-linejoin="round"/>
+<path d="M94 146 L95 150 M101 141 L102.5 150" fill="none" stroke="#0F1820" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M100 86 Q112 78 124 81" fill="none" stroke="#E0A96D" stroke-width="5" stroke-linecap="round"/>
+</svg>

@@ -1,6 +1,11 @@
 # heelr
 
-Bring your agents to heel.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/pages/assets/brand/heelr-lockup-tagline-dark.svg">
+    <img src="website/pages/assets/brand/heelr-lockup-tagline.svg" alt="heelr: bring your agents to heel" width="520">
+  </picture>
+</p>
 
 heelr is in development, and the code isn't here yet. This repository holds the project's settings and its website, [heelr.dev](https://heelr.dev).
 

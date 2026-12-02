@@ -5,6 +5,7 @@ heelr brings your agents to heel. The code isn't here yet: this repository holds
 ## What this repository is
 
 - **`website/` is the heelr.dev site.** It holds the Zensical configuration, the pages under `website/pages/`, the template overrides, and `wrangler.jsonc`, which deploys the built site to Cloudflare as a Worker serving static assets.
+- **`website/pages/assets/brand/` is the brand.** It holds the mark, the lockups, the favicon, and the share image, and the README shows a lockup from there, so there's one copy of each. Add a file only when something uses it.
 - **The `justfile` is every entry point.** CI calls its recipes, never npm or uv directly, so a step runs the same way on every machine.
 - **The root is kept for the code.** The site's files stay under `website/`, apart from the check tooling, which covers the whole repository.
 

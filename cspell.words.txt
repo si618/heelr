@@ -10,6 +10,8 @@ Jinja
 katex
 llms
 llmstxt
+lockup
+lockups
 lycheecache
 lycheeverse
 pyproject

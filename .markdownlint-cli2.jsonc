@@ -11,7 +11,11 @@
 
     // A page's front matter title is its browser tab title, not a heading, so a page
     // can set one and still open with its own h1.
-    "MD025": { "front_matter_title": "" }
+    "MD025": { "front_matter_title": "" },
+
+    // The README's lockup switches with the reader's colour scheme, which takes a
+    // picture element: Markdown's own image syntax can't do it.
+    "MD033": { "allowed_elements": ["p", "picture", "source", "img"] }
   },
   "globs": ["**/*.md"],
   // .venv is uv's environment, and website/build/ is the built site.

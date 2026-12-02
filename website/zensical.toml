@@ -14,11 +14,14 @@ nav = [{ "heelr" = "index.md" }]
 [project.theme]
 # Template overrides, relative to this file.
 custom_dir = "overrides"
-# The stock look, until DESIGN.md and the brand assets arrive.
+# The stock look, until DESIGN.md arrives. The brand is in pages/assets/brand/.
 variant = "modern"
 # System fonts. The default loads Roboto from Google Fonts, a third-party request on
 # every page view.
 font = false
+# The header's mark, and the browser tab's icon.
+logo = "assets/brand/heelr-mark.svg"
+favicon = "assets/brand/favicon.svg"
 language = "en"
 features = [
   "content.code.copy",
