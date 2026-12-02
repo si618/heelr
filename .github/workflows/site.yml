@@ -21,10 +21,11 @@ permissions:
 
 # One production deploy at a time. A running one finishes, because cancelling it could
 # leave heelr.dev half a merge behind. A newer push still replaces a queued run, so the
-# build job compares against the last commit that deployed, not the last push. Each pull
-# request has its own group, where a new push cancels the preview of the one before.
+# build job compares against the last commit that deployed, not the last push. Every
+# other ref has its own group, so a manual run on a branch never replaces a queued
+# production deploy, and a pull request's new push cancels the preview of the one before.
 concurrency:
-  group: site-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  group: site-${{ github.ref == 'refs/heads/main' && 'production' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -51,12 +52,16 @@ jobs:
       # difference is the whole pull request. On main, the base is the last commit with a
       # successful production deployment, so a change whose own run was replaced or failed
       # still deploys with the next push. With no such commit, the site deploys.
+      #
+      # Renovate's pull requests only build. A bump to the Wrangler action or to Wrangler
+      # itself would otherwise run with the Cloudflare token before anyone reviewed it.
       - name: Decide whether to deploy
         id: deployable
         env:
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -70,7 +75,11 @@ jobs:
                 fi
               done
           }
-          if [ "$EVENT" = pull_request ]; then
+          if [ "$EVENT" = pull_request ] && [ "$AUTHOR" = "renovate[bot]" ]; then
+            echo "A Renovate pull request: build only."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "$EVENT" = pull_request ]; then
             base=HEAD^1
           elif [ "$REF" = refs/heads/main ]; then
             base=$(last_deployed)
