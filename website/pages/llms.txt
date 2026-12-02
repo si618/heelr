@@ -1,6 +1,6 @@
 # heelr
 
-> Bring your coding agents to heel.
+> Bring your agents to heel.
 
 heelr is in development. This file lists what an agent should read, and grows as the site does.
 

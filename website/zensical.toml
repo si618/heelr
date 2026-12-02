@@ -3,7 +3,7 @@
 
 [project]
 site_name = "heelr"
-site_description = "Bring your coding agents to heel."
+site_description = "Bring your agents to heel."
 site_url = "https://heelr.dev/"
 repo_url = "https://github.com/si618/heelr"
 repo_name = "si618/heelr"

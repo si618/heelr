@@ -1,6 +1,6 @@
 # Agent instructions
 
-heelr brings your coding agents to heel. The code isn't here yet: this repository holds the project's settings and its website, [heelr.dev](https://heelr.dev). This file tells an AI agent how to maintain it.
+heelr brings your agents to heel. The code isn't here yet: this repository holds the project's settings and its website, [heelr.dev](https://heelr.dev). This file tells an AI agent how to maintain it.
 
 ## What this repository is
 

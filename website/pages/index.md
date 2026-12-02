@@ -1,5 +1,5 @@
 ---
-title: Bring your coding agents to heel
+title: Bring your agents to heel
 hide:
   - navigation
   - toc
@@ -7,4 +7,4 @@ hide:
 
 # heelr
 
-Bring your coding agents to heel.
+Bring your agents to heel.
