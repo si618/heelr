@@ -8,7 +8,7 @@ requires-python = ">=3.14"
 dependencies = [
   # Pinned, so a new release arrives as a reviewed Renovate pull request rather
   # than a change to how the site builds.
-  "zensical==0.1.2",
+  "zensical==0.1.5",
 ]
 
 [tool.uv]
