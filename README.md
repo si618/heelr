@@ -1,6 +1,6 @@
 # heelr
 
-Bring your coding agents to heel.
+Bring your agents to heel.
 
 heelr is in development, and the code isn't here yet. This repository holds the project's settings and its website, [heelr.dev](https://heelr.dev).
 

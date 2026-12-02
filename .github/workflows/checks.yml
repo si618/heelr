@@ -1,0 +1,97 @@
+name: Checks
+
+on:
+  pull_request:
+  # A pull request can only restore caches saved on its own ref or on main, so
+  # without a run on main after each merge, every pull request restores the cache
+  # from the last weekly run and discards it as older than --max-cache-age.
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Weekly, Mondays 06:00 UTC. The link check runs on a schedule, not only on
+    # pull requests, because links break even when the repository doesn't change.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  # The main ruleset requires this job by name.
+  check:
+    # Formatting, linting, and spelling are deterministic, so they gate pull requests.
+    # On a push to main they would only repeat what the merged pull request already passed.
+    if: github.event_name != 'schedule' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node at the version .node-version pins, which Renovate bumps.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      # uv at the version website/pyproject.toml requires, which Renovate bumps.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version-file: website/pyproject.toml
+
+      # The justfile is every entry point, so the steps below call its recipes, never npm
+      # or uv.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: just@1.58.0
+
+      # npm ci and uv sync --locked, not npm install and uv sync: each honours its lockfile
+      # exactly and fails if the lock and manifest disagree, so CI can't float a version.
+      - name: Install the tools
+        run: just install
+
+      # Each step is one of the recipes just check runs, so CI checks what a local run
+      # checks, step by step.
+      - name: Check formatting
+        run: just format-check
+
+      # The token lets zizmor's online audits look up the actions the workflows pin,
+      # for known vulnerabilities and for commits that aren't on the action's repository.
+      - name: Lint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: just lint
+
+      - name: Check types
+        run: just typecheck
+
+      - name: Check spelling
+        run: just spell
+
+  links:
+    runs-on: ubuntu-latest
+    # Blocking on pull requests too. A third-party host being down fails an otherwise
+    # good pull request. lychee.toml keeps that rare (retries, a browser user agent,
+    # 403 and 429 accepted), and an unrelated outage is a re-run once the host recovers.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Restore lychee's result cache, so a run doesn't request every host again.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .lycheecache
+          key: lychee-${{ github.run_id }}
+          restore-keys: lychee-
+
+      # lychee isn't in the action's own list, so it installs the pinned release with
+      # cargo-binstall. The justfile's links recipe names the same version.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: just@1.58.0,lychee@0.24.2
+
+      - name: Check links
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: just links

@@ -1,0 +1,29 @@
+# The site's Python environment. The justfile runs the site generator and the
+# Python-packaged check tools from it.
+[project]
+name = "heelr-website"
+version = "0"
+description = "The heelr.dev site"
+requires-python = ">=3.14"
+dependencies = [
+  # Pinned, so a new release arrives as a reviewed Renovate pull request rather
+  # than a change to how the site builds.
+  "zensical==0.1.2",
+]
+
+[tool.uv]
+# There's no Python package here, only an environment.
+package = false
+# Pinned like zensical. CI installs this version, and a local uv that differs says so.
+required-version = "==0.13.10"
+
+# Tools for working on the repository, which `just install` installs and the build doesn't
+# need. Pinned like zensical, so a new release arrives as a reviewed Renovate pull request.
+[dependency-groups]
+dev = [
+  "actionlint-py==1.7.12.25",
+  # Placeholder: turn on with the first Python file, with the recipes in the justfile.
+  # "ruff==0.17.5",
+  "taplo==0.9.3",
+  "zizmor==1.32.0",
+]
