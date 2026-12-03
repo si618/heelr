@@ -128,10 +128,10 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 | `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.     |
 | `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier. |
 | `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                   |
-| `assets/`                  | The diagrams this README shows.                                                      |
 | `PLAN.md`                  | The design, its phases, and the decisions.                                           |
-| `docs/`                    | What each part does as built, with its history.                                      |
 | `DESIGN.md`                | Where things go in a view, the colours, and the wording.                             |
+| `docs/`                    | What each part does as built, with its history.                                      |
+| `assets/`                  | The diagrams this README shows.                                                      |
 | `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment. |
 | `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                      |
 
