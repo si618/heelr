@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 724" width="1200" height="724" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" width="1200" height="860" role="img" aria-labelledby="title desc">
 <title id="title">A run's review in Heelr</title>
 <desc id="desc">A worker delivers its run. The watcher opens a round and starts three readers: the reviewer, the security reviewer, and the adversary. When all three are done, a verifier votes on each finding. Confirmed findings of should or must go back to the worker, which fixes or declines them and delivers again. A round with nothing to fix makes the run ready for the engineer. A third round in a row with findings stops the review, and the engineer can grant one more round. The engineer's approval, or their request for changes, is news of the run.</desc>
 <style>
@@ -15,12 +15,12 @@
   .arrow { stroke: var(--line); stroke-width: 1.5; }
   .arrow.planned { fill: none; }
   .head { fill: var(--line); }
-  text { fill: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; }
-  .h1 { font-size: 24px; font-weight: 700; }
-  .h2 { font-size: 16px; font-weight: 700; }
-  .h3 { font-size: 13px; font-weight: 600; }
-  .mono { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 12px; }
-  .small { font-size: 11px; }
+  text { fill: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; }
+  .h1 { font-size: 28px; font-weight: 700; }
+  .h2 { font-size: 19px; font-weight: 700; }
+  .h3 { font-size: 15px; font-weight: 600; }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 14px; }
+  .small { font-size: 14px; }
   .muted { fill: var(--muted); }
   .accent { fill: var(--accent); }
   .step { fill: var(--accent); }
@@ -28,87 +28,87 @@
   .ready { fill: var(--chip); stroke: var(--accent); stroke-width: 2; }
 </style>
 <defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="head"/></marker></defs>
-<rect width="1200" height="724" class="bg"/>
-<text x="40" y="56" class="h1" text-anchor="start">A run's review</text>
-<text x="40" y="80" class="muted" text-anchor="start">The watcher runs every step with no model turn of its own. The numbers match the steps in the README.</text>
-<rect x="40" y="120" width="200" height="86" rx="10" class="box"/>
-<text x="56" y="150" class="h2" text-anchor="start">Worker</text>
-<text x="56" y="172" class="mono" text-anchor="start">heelr run deliver</text>
-<text x="56" y="191" class="small muted" text-anchor="start">the checks pass</text>
-<rect x="280" y="120" width="260" height="86" rx="10" class="box"/>
-<circle cx="304" cy="145" r="11" class="step"/>
-<text x="304" y="149.5" class="h3 stepno" text-anchor="middle">1</text>
-<text x="324" y="150" class="h2" text-anchor="start">A round opens</text>
-<text x="296" y="172" class="mono" text-anchor="start">heelr review start</text>
-<text x="296" y="191" class="small muted" text-anchor="start">the watcher freezes the worktree</text>
-<rect x="580" y="104" width="260" height="228" rx="10" class="box"/>
-<text x="596" y="128" class="h3" text-anchor="start">Three readers at once</text>
-<rect x="592" y="140" width="236" height="50" rx="10" class="inner"/>
-<text x="604" y="161" class="h3" text-anchor="start">Reviewer</text>
-<text x="604" y="179" class="small muted" text-anchor="start">the repository's rules</text>
-<rect x="592" y="198" width="236" height="50" rx="10" class="inner"/>
-<text x="604" y="219" class="h3" text-anchor="start">Security reviewer</text>
-<text x="604" y="237" class="small muted" text-anchor="start">secrets · permissions · input</text>
-<rect x="592" y="256" width="236" height="50" rx="10" class="inner"/>
-<text x="604" y="277" class="h3" text-anchor="start">Adversary</text>
-<text x="604" y="295" class="small muted" text-anchor="start">told the change is wrong</text>
-<text x="596" y="323" class="mono small muted" text-anchor="start">review finding · review done</text>
-<rect x="900" y="120" width="260" height="86" rx="10" class="box"/>
-<circle cx="924" cy="145" r="11" class="step"/>
-<text x="924" y="149.5" class="h3 stepno" text-anchor="middle">2</text>
-<text x="944" y="150" class="h2" text-anchor="start">Verifier</text>
-<text x="916" y="172" class="mono" text-anchor="start">heelr review verify · vote</text>
-<text x="916" y="191" class="small muted" text-anchor="start">told each finding is wrong</text>
-<path d="M240 163 H278" class="arrow" fill="none" marker-end="url(#head)"/>
-<path d="M540 163 H578" class="arrow" fill="none" marker-end="url(#head)"/>
-<path d="M840 163 H898" class="arrow" fill="none" marker-end="url(#head)"/>
-<text x="869" y="154" class="small muted" text-anchor="middle">all done</text>
-<rect x="900" y="250" width="260" height="70" rx="10" class="inner"/>
-<text x="1030" y="280" class="h3" text-anchor="middle">Confirmed findings of</text>
-<text x="1030" y="300" class="h3" text-anchor="middle">should or must?</text>
-<path d="M1030 206 V248" class="arrow" fill="none" marker-end="url(#head)"/>
-<rect x="460" y="400" width="350" height="86" rx="10" class="box"/>
-<circle cx="484" cy="425" r="11" class="step"/>
-<text x="484" y="429.5" class="h3 stepno" text-anchor="middle">3</text>
-<text x="504" y="430" class="h2" text-anchor="start">Findings go back</text>
-<text x="476" y="452" class="mono" text-anchor="start">heelr review read --round &lt;n&gt;</text>
-<text x="476" y="471" class="small muted" text-anchor="start">one line to the worker, which names the command</text>
-<rect x="40" y="400" width="350" height="86" rx="10" class="box"/>
-<circle cx="64" cy="425" r="11" class="step"/>
-<text x="64" y="429.5" class="h3 stepno" text-anchor="middle">4</text>
-<text x="84" y="430" class="h2" text-anchor="start">Worker fixes or declines</text>
-<text x="56" y="452" class="mono" text-anchor="start">heelr review reply --fixed | --wontfix</text>
-<text x="56" y="471" class="small muted" text-anchor="start">a declined finding stays open for the engineer</text>
-<rect x="975" y="400" width="185" height="86" rx="10" class="ready"/>
-<text x="991" y="430" class="h2" text-anchor="start">Ready</text>
-<text x="991" y="452" class="mono" text-anchor="start">news to the drover</text>
-<text x="991" y="471" class="small muted" text-anchor="start">the inbox lists the run</text>
-<rect x="460" y="560" width="350" height="86" rx="10" class="box"/>
-<text x="476" y="590" class="h2" text-anchor="start">Stopped: needs you</text>
-<text x="476" y="612" class="mono" text-anchor="start">heelr review more</text>
-<text x="476" y="631" class="small muted" text-anchor="start">the inbox lists the run, with what's left</text>
-<rect x="974" y="546" width="186" height="138" rx="10" class="box"/>
-<text x="990" y="574" class="h2" text-anchor="start">Engineer</text>
-<text x="990" y="596" class="mono" text-anchor="start">review show · diff</text>
-<text x="990" y="615" class="mono" text-anchor="start">review comment · mark</text>
-<text x="990" y="634" class="mono" text-anchor="start">review ask · follow-up</text>
-<text x="990" y="653" class="mono" text-anchor="start">review submit</text>
-<text x="990" y="672" class="small muted" text-anchor="start">a verdict is news</text>
-<path d="M915 320 V365 H645 V398" class="arrow" fill="none" marker-end="url(#head)"/>
-<text x="655" y="358" class="small muted" text-anchor="start">some to fix</text>
-<path d="M1100 320 V398" class="arrow" fill="none" marker-end="url(#head)"/>
-<text x="1108" y="364" class="small muted" text-anchor="start">none</text>
-<path d="M945 320 V603 H812" class="arrow" fill="none" marker-end="url(#head)"/>
-<text x="935" y="520" class="small muted" text-anchor="end">some, for the third</text>
-<text x="935" y="535" class="small muted" text-anchor="end">round in a row</text>
-<path d="M460 443 H392" class="arrow" fill="none" marker-end="url(#head)"/>
-<path d="M140 400 V208" class="arrow" fill="none" marker-end="url(#head)"/>
-<text x="150" y="300" class="small muted" text-anchor="start">delivers again:</text>
-<text x="150" y="315" class="small muted" text-anchor="start">the next round</text>
-<path d="M1067 486 V544" class="arrow" fill="none" marker-end="url(#head)"/>
-<path d="M460 603 H205 V488" class="arrow" fill="none" marker-end="url(#head)"/>
-<text x="215" y="595" class="small muted" text-anchor="start">grants one more round</text>
-<text x="40" y="670" class="small muted" text-anchor="start">With review.clean_rounds above 1, a round with none to fix is read again by fresh readers, until that many in a row found none.</text>
-<text x="40" y="688" class="small muted" text-anchor="start">A worker that has stopped is started again with the session it had.</text>
-<text x="40" y="706" class="small muted" text-anchor="start">The base commit's heelr.json can turn off reviews, the security reviewer, or the adversary.</text>
+<rect width="1200" height="860" class="bg"/>
+<text x="40" y="60" class="h1" text-anchor="start">A run&#x27;s review</text>
+<text x="40" y="88" class="muted" text-anchor="start">The watcher runs every step with no model turn of its own. The numbers match the steps in the README.</text>
+<rect x="40" y="130" width="180" height="96" rx="10" class="box"/>
+<text x="56" y="162" class="h2" text-anchor="start">Worker</text>
+<text x="56" y="186" class="mono" text-anchor="start">heelr run deliver</text>
+<text x="56" y="208" class="small muted" text-anchor="start">the checks pass</text>
+<rect x="260" y="130" width="220" height="96" rx="10" class="box"/>
+<circle cx="286" cy="156" r="13" class="step"/>
+<text x="286" y="161" class="h3 stepno" text-anchor="middle">1</text>
+<text x="308" y="162" class="h2" text-anchor="start">A round opens</text>
+<text x="276" y="186" class="mono" text-anchor="start">heelr review start</text>
+<text x="276" y="208" class="small muted" text-anchor="start">freezes the worktree</text>
+<rect x="520" y="112" width="300" height="264" rx="10" class="box"/>
+<text x="536" y="140" class="h3" text-anchor="start">Three readers at once</text>
+<rect x="532" y="152" width="276" height="58" rx="10" class="inner"/>
+<text x="546" y="176" class="h3" text-anchor="start">Reviewer</text>
+<text x="546" y="197" class="small muted" text-anchor="start">the repository&#x27;s rules</text>
+<rect x="532" y="218" width="276" height="58" rx="10" class="inner"/>
+<text x="546" y="242" class="h3" text-anchor="start">Security reviewer</text>
+<text x="546" y="263" class="small muted" text-anchor="start">secrets · permissions · input</text>
+<rect x="532" y="284" width="276" height="58" rx="10" class="inner"/>
+<text x="546" y="308" class="h3" text-anchor="start">Adversary</text>
+<text x="546" y="329" class="small muted" text-anchor="start">told the change is wrong</text>
+<text x="536" y="364" class="mono small muted" text-anchor="start">review finding · review done</text>
+<rect x="910" y="130" width="250" height="96" rx="10" class="box"/>
+<circle cx="936" cy="156" r="13" class="step"/>
+<text x="936" y="161" class="h3 stepno" text-anchor="middle">2</text>
+<text x="958" y="162" class="h2" text-anchor="start">Verifier</text>
+<text x="926" y="186" class="mono" text-anchor="start">heelr review verify · vote</text>
+<text x="926" y="208" class="small muted" text-anchor="start">told each finding is wrong</text>
+<path d="M220 178 H258" class="arrow" fill="none" marker-end="url(#head)"/>
+<path d="M480 178 H518" class="arrow" fill="none" marker-end="url(#head)"/>
+<path d="M820 178 H908" class="arrow" fill="none" marker-end="url(#head)"/>
+<text x="865" y="168" class="small muted" text-anchor="middle">all done</text>
+<rect x="910" y="276" width="250" height="80" rx="10" class="inner"/>
+<text x="1035" y="310" class="h3" text-anchor="middle">Confirmed findings of</text>
+<text x="1035" y="332" class="h3" text-anchor="middle">should or must?</text>
+<path d="M1035 226 V274" class="arrow" fill="none" marker-end="url(#head)"/>
+<rect x="480" y="440" width="300" height="96" rx="10" class="box"/>
+<circle cx="506" cy="466" r="13" class="step"/>
+<text x="506" y="471" class="h3 stepno" text-anchor="middle">3</text>
+<text x="528" y="472" class="h2" text-anchor="start">Findings go back</text>
+<text x="496" y="496" class="mono" text-anchor="start">heelr review read --round &lt;n&gt;</text>
+<text x="496" y="518" class="small muted" text-anchor="start">one line that names the command</text>
+<rect x="40" y="440" width="370" height="96" rx="10" class="box"/>
+<circle cx="66" cy="466" r="13" class="step"/>
+<text x="66" y="471" class="h3 stepno" text-anchor="middle">4</text>
+<text x="88" y="472" class="h2" text-anchor="start">Worker fixes or declines</text>
+<text x="56" y="496" class="mono" text-anchor="start">heelr review reply --fixed | --wontfix</text>
+<text x="56" y="518" class="small muted" text-anchor="start">a declined finding stays open</text>
+<rect x="930" y="440" width="230" height="96" rx="10" class="ready"/>
+<text x="946" y="472" class="h2" text-anchor="start">Ready</text>
+<text x="946" y="496" class="mono" text-anchor="start">news to the drover</text>
+<text x="946" y="518" class="small muted" text-anchor="start">the inbox lists the run</text>
+<rect x="480" y="620" width="380" height="96" rx="10" class="box"/>
+<text x="496" y="652" class="h2" text-anchor="start">Stopped: needs you</text>
+<text x="496" y="676" class="mono" text-anchor="start">heelr review more</text>
+<text x="496" y="698" class="small muted" text-anchor="start">the inbox lists the run, with what&#x27;s left</text>
+<rect x="930" y="590" width="230" height="160" rx="10" class="box"/>
+<text x="946" y="622" class="h2" text-anchor="start">Engineer</text>
+<text x="946" y="646" class="mono" text-anchor="start">review show · diff</text>
+<text x="946" y="668" class="mono" text-anchor="start">review comment · mark</text>
+<text x="946" y="690" class="mono" text-anchor="start">review ask · follow-up</text>
+<text x="946" y="712" class="mono" text-anchor="start">review submit</text>
+<text x="946" y="734" class="small muted" text-anchor="start">a verdict is news</text>
+<path d="M910 302 H875 V405 H630 V438" class="arrow" fill="none" marker-end="url(#head)"/>
+<text x="640" y="396" class="small muted" text-anchor="start">some to fix</text>
+<path d="M1045 356 V438" class="arrow" fill="none" marker-end="url(#head)"/>
+<text x="1055" y="402" class="small muted" text-anchor="start">none</text>
+<path d="M910 334 H893 V668 H862" class="arrow" fill="none" marker-end="url(#head)"/>
+<text x="883" y="570" class="small muted" text-anchor="end">some, for the third</text>
+<text x="883" y="590" class="small muted" text-anchor="end">round in a row</text>
+<path d="M480 488 H412" class="arrow" fill="none" marker-end="url(#head)"/>
+<path d="M130 440 V228" class="arrow" fill="none" marker-end="url(#head)"/>
+<text x="142" y="330" class="small muted" text-anchor="start">delivers again:</text>
+<text x="142" y="350" class="small muted" text-anchor="start">the next round</text>
+<path d="M1045 536 V588" class="arrow" fill="none" marker-end="url(#head)"/>
+<path d="M480 668 H225 V538" class="arrow" fill="none" marker-end="url(#head)"/>
+<text x="237" y="658" class="small muted" text-anchor="start">grants one more round</text>
+<text x="40" y="786" class="small muted" text-anchor="start">With review.clean_rounds above 1, a round with none to fix is read again by fresh readers, until that many in a row found none.</text>
+<text x="40" y="808" class="small muted" text-anchor="start">A worker that has stopped is started again with the session it had.</text>
+<text x="40" y="830" class="small muted" text-anchor="start">The base commit&#x27;s heelr.json can turn off reviews, the security reviewer, or the adversary.</text>
 </svg>
