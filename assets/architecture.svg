@@ -79,27 +79,27 @@
 <text x="858" y="230" class="mono" text-anchor="start">news.jsonl  progress.jsonl  watch.jsonl</text>
 <text x="858" y="248" class="mono" text-anchor="start">briefs/&lt;run&gt;.md  sessions.jsonl</text>
 <text x="858" y="266" class="mono" text-anchor="start">report.html  report*.jsonl</text>
-<text x="858" y="284" class="mono" text-anchor="start">reviews/&lt;worktree&gt;.*  logs, briefs</text>
+<text xml:space="preserve" x="858" y="284" class="mono" text-anchor="start">reviews/&lt;worktree&gt;.*  logs, briefs</text>
 <text x="858" y="304" class="mono muted" text-anchor="start">route.md · Phase 4</text>
 <text x="858" y="322" class="mono muted" text-anchor="start">worktrees.jsonl</text>
 <text x="858" y="340" class="small muted" text-anchor="start">planned</text>
 <rect x="846" y="356" width="298" height="64" rx="10" class="inner"/>
 <text x="858" y="374" class="h3" text-anchor="start">each repository</text>
-<text x="858" y="392" class="mono" text-anchor="start">heelr.json  checks, settings</text>
-<text x="858" y="409" class="mono" text-anchor="start">refs/heelr/…/round-N  rounds</text>
+<text xml:space="preserve" x="858" y="392" class="mono" text-anchor="start">heelr.json  checks, settings</text>
+<text xml:space="preserve" x="858" y="409" class="mono" text-anchor="start">refs/heelr/…/round-N  rounds</text>
 <rect x="846" y="426" width="298" height="28" rx="10" class="inner"/>
-<text x="858" y="444" class="mono" text-anchor="start">settings.json  <tspan class="small muted">config dir · you write it</tspan></text>
+<text xml:space="preserve" x="858" y="444" class="mono" text-anchor="start">settings.json  <tspan class="small muted">config dir · you write it</tspan></text>
 <line x1="205" y1="462" x2="205" y2="508" class="arrow" marker-end="url(#head)"/>
 <text x="213" y="490" class="small muted" text-anchor="start">mods run heelr … --json</text>
-<line x1="520" y1="462" x2="520" y2="508" class="arrow" marker-end="url(#head)"/>
-<text x="512" y="490" class="small muted" text-anchor="end">agents run heelr run …</text>
+<line x1="560" y1="462" x2="560" y2="508" class="arrow" marker-end="url(#head)"/>
+<text x="552" y="490" class="small muted" text-anchor="end">agents run heelr run …</text>
 <line x1="680" y1="508" x2="680" y2="462" class="arrow" marker-end="url(#head)"/>
 <text x="688" y="490" class="small muted" text-anchor="start">hc run · send · label · events</text>
 <line x1="995" y1="508" x2="995" y2="462" class="arrow" marker-end="url(#head)"/>
 <text x="1003" y="490" class="small muted" text-anchor="start">JSONL under a lock</text>
 <rect x="40" y="510" width="1120" height="170" rx="10" class="cli"/>
 <text x="56" y="538" class="h2 accent" text-anchor="start">heelr CLI</text>
-<text x="150" y="538" class="muted" text-anchor="start">Rust, one binary, deterministic. The single writer of state; agents and mods only call it</text>
+<text x="160" y="538" class="muted" text-anchor="start">Rust, one binary, deterministic. The single writer of state; agents and mods only call it</text>
 <rect x="56" y="556" width="63" height="26" rx="13" class="chip"/>
 <text x="66" y="573" class="mono" text-anchor="start">status</text>
 <rect x="127" y="556" width="56" height="26" rx="13" class="chip"/>
