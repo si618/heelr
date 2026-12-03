@@ -102,7 +102,7 @@ fn of_round_held_holds_the_next_largest_until_the_rest_fit() {
 fn of_round_held_keeps_the_rows_of_a_file_it_is_asked_for() {
     let (_state, repo, space) = three_sizes();
 
-    let diff = held(&space, &repo, &["./big.txt"], weight_of(10));
+    let diff = held(&space, &repo, &["./big.txt"], weight_of(30));
 
     assert_eq!(
         shape(&diff),
@@ -145,17 +145,96 @@ fn of_round_held_keeps_the_rows_of_a_file_it_is_asked_to_expand() {
     let (_state, repo, space) = three_sizes();
     let expand = ["big.txt".to_string()];
 
-    let diff = of_round_held(&space, "sp1", repo.path(), None, &expand, &[], 0).unwrap();
+    let diff = of_round_held(
+        &space,
+        "sp1",
+        repo.path(),
+        None,
+        &expand,
+        &[],
+        weight_of(30),
+    )
+    .unwrap();
 
     assert_eq!(
         shape(&diff),
         [
             ("big.txt", false, 31),
             ("mid.txt", true, 0),
-            ("small.txt", true, 0)
+            ("small.txt", false, 11)
         ]
     );
     assert!(diff.files[0].whole);
+}
+
+#[test]
+fn of_round_held_holds_a_file_it_is_asked_for_that_weighs_more_than_it_may() {
+    let (_state, repo, space) = three_sizes();
+
+    let diff = held(&space, &repo, &["big.txt"], weight_of(30) - 1);
+
+    assert_eq!(
+        shape(&diff),
+        [
+            ("big.txt", true, 0),
+            ("mid.txt", true, 0),
+            ("small.txt", false, 11)
+        ]
+    );
+    let too_large: Vec<bool> = diff.files.iter().map(|file| file.too_large).collect();
+    assert_eq!(too_large, [true, false, false]);
+}
+
+#[test]
+fn of_round_held_marks_no_file_too_large_that_it_was_not_asked_for() {
+    let (_state, repo, space) = three_sizes();
+
+    let diff = held(&space, &repo, &[], 0);
+
+    assert!(diff.files.iter().all(|file| file.held));
+    let too_large: Vec<bool> = diff.files.iter().map(|file| file.too_large).collect();
+    assert_eq!(too_large, [false, false, false]);
+}
+
+#[test]
+fn of_round_held_holds_the_largest_of_two_files_it_is_asked_for_until_they_fit() {
+    let (_state, repo, space) = three_sizes();
+
+    let diff = held(&space, &repo, &["big.txt", "small.txt"], weight_of(20));
+
+    assert_eq!(
+        shape(&diff),
+        [
+            ("big.txt", true, 0),
+            ("mid.txt", false, 21),
+            ("small.txt", false, 11)
+        ]
+    );
+    assert!(diff.files[0].too_large);
+    assert!(!diff.files[2].too_large);
+}
+
+#[test]
+fn of_round_held_says_an_expanded_file_it_holds_is_not_whole() {
+    let (_state, repo, space) = three_sizes();
+    let expand = ["big.txt".to_string()];
+    let all = weight_of(30) + weight_of(20) + weight_of(10);
+
+    let fits = of_round_held(&space, "sp1", repo.path(), None, &expand, &[], all).unwrap();
+    let diff = of_round_held(
+        &space,
+        "sp1",
+        repo.path(),
+        None,
+        &expand,
+        &[],
+        weight_of(30) - 1,
+    )
+    .unwrap();
+
+    assert!(fits.files[0].whole);
+    assert!(diff.files[0].too_large);
+    assert!(!diff.files[0].whole);
 }
 
 #[test]
@@ -200,8 +279,8 @@ fn a_finding_on_a_held_file_is_not_listed_as_unplaced() {
 fn digest_is_the_same_for_a_file_whether_its_rows_are_held_or_not() {
     let (_state, repo, space) = three_sizes();
 
-    let without = held(&space, &repo, &[], 0);
-    let with = held(&space, &repo, &["big.txt"], 0);
+    let without = held(&space, &repo, &[], weight_of(30));
+    let with = held(&space, &repo, &["big.txt"], weight_of(30));
 
     assert!(without.files[0].held);
     assert!(!with.files[0].held);

@@ -335,6 +335,11 @@ whole: boolean,
  */
 held: boolean, 
 /**
+ * Whether the file is held though it was asked for, because the rows of the files
+ * asked for weigh more than a surface can take. Asking again gives the same answer.
+ */
+too_large: boolean, 
+/**
  * What the file's added and removed lines are, as a short string. It's the same
  * whether or not the rows are here, so a surface can tell that a later round changed
  * the file again.

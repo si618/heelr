@@ -45,6 +45,9 @@ import {
   KEYS,
   lines,
   rowsWanted,
+  refusedStill,
+  refusedNote,
+  awaitsRows,
   markViewed,
   middle,
   movedOn,
@@ -467,13 +470,101 @@ test("rowsWanted asks for the shown file when heelr held its rows back", () => {
   assert.equal(rowsWanted(held, "other.rs"), "big.rs");
 });
 
-test("rowsWanted keeps the file it asked for while no held file is shown", () => {
+test("rowsWanted keeps the file it asked for while that file is shown", () => {
   const sent = file("big.rs", [row("added", null, 1, "one")], { held: false });
 
   assert.equal(rowsWanted(sent, "big.rs"), "big.rs");
-  assert.equal(rowsWanted(file("small.rs", []), "big.rs"), "big.rs");
-  assert.equal(rowsWanted(undefined, "big.rs"), "big.rs");
+});
+
+test("rowsWanted asks for no file once the one it asked for isn't shown", () => {
+  assert.equal(rowsWanted(file("small.rs", []), "big.rs"), null);
+  assert.equal(rowsWanted(undefined, "big.rs"), null);
   assert.equal(rowsWanted(undefined, null), null);
+});
+
+test("rowsWanted doesn't ask again for a held file heelr couldn't send", () => {
+  const held = file("big.rs", [], { held: true });
+
+  assert.equal(rowsWanted(held, null, "big.rs"), null);
+  assert.equal(rowsWanted(held, null, "other.rs"), "big.rs");
+});
+
+test("rowsWanted keeps asking for a file heelr says is too large, so the answer stays the same", () => {
+  const large = file("big.rs", [], { held: true, too_large: true });
+
+  assert.equal(rowsWanted(large, "big.rs"), "big.rs");
+});
+
+test("refusedStill keeps the file heelr couldn't send until another file is shown", () => {
+  const held = file("big.rs", [], { held: true });
+
+  assert.equal(refusedStill(held, "big.rs"), "big.rs");
+  assert.equal(refusedStill(undefined, "big.rs"), "big.rs");
+  assert.equal(refusedStill(file("small.rs", []), "big.rs"), null);
+  assert.equal(refusedStill(held, null), null);
+});
+
+test("awaitsRows is true for a held file heelr can still send", () => {
+  const held = file("big.rs", [], { held: true });
+
+  assert.equal(awaitsRows(held, null), true);
+  assert.equal(awaitsRows(held, "other.rs"), true);
+});
+
+test("awaitsRows is false for a file with its rows, one too large, and one heelr couldn't send", () => {
+  const held = file("big.rs", [], { held: true });
+  const large = file("big.rs", [], { held: true, too_large: true });
+
+  assert.equal(awaitsRows(file("small.rs", []), null), false);
+  assert.equal(awaitsRows(undefined, null), false);
+  assert.equal(awaitsRows(large, null), false);
+  assert.equal(awaitsRows(held, "big.rs"), false);
+});
+
+test("refusedNote names the file and says what heelr answered", () => {
+  assert.equal(
+    refusedNote("src/big.rs", "the output is too large"),
+    "heelr couldn't send the lines of src/big.rs: the output is too large",
+  );
+});
+
+test("lines says a file is too large when heelr holds it though it was asked for", () => {
+  const files = [file("big.rs", [], { held: true, too_large: true })];
+
+  const [item] = lines(diff(files, []), "big.rs", "big.rs");
+
+  assert.equal(
+    item.text,
+    "This file's lines are too large to show here. To read them, run heelr review diff in a terminal",
+  );
+});
+
+test("lines says heelr couldn't send a held file's lines, and how to ask again", () => {
+  const files = [
+    file("big.rs", [], { held: true }),
+    file("other.rs", [], { held: true }),
+  ];
+
+  const texts = files.map(
+    (f) => lines(diff(files, []), f.path, "big.rs")[0].text,
+  );
+
+  assert.deepEqual(texts, [
+    "heelr couldn't send this file's lines. To ask again, show another file, then this one",
+    "The round is large, so heelr sends this file's lines when you open it. Asking for them",
+  ]);
+});
+
+test("filePage gives the message of the file its view says heelr couldn't send", () => {
+  const files = [file("big.rs", [], { held: true })];
+  const view = { shown: {}, caps: {}, refused: "big.rs" };
+
+  const page = filePage(diff(files, []), "big.rs", view);
+
+  assert.equal(
+    page.at(-1).text,
+    "heelr couldn't send this file's lines. To ask again, show another file, then this one",
+  );
 });
 
 test("lines is empty for a file the diff doesn't hold", () => {

@@ -57,6 +57,9 @@ import {
   detailRows,
   diffArgs,
   rowsWanted,
+  refusedStill,
+  refusedNote,
+  awaitsRows,
   drawnSince,
   digits,
   editLabel,
@@ -563,6 +566,7 @@ export default class HeelrReview extends View {
     } else if (this.loading && !again) return;
     this.loading = true;
     const call = ++this.calls;
+    const rowsOf = this.rowsOf;
     cx.spawn(async (cx) => {
       const { result, failure } = await this.heelr(
         where,
@@ -570,7 +574,7 @@ export default class HeelrReview extends View {
           where,
           this.round,
           this.expanded(),
-          this.rowsOf === null ? [] : [this.rowsOf],
+          rowsOf === null ? [] : [rowsOf],
         ),
       );
       // A newer call owns the pane: the engineer chose another round while this one ran,
@@ -587,6 +591,18 @@ export default class HeelrReview extends View {
         : result.code === 0
           ? parseDiff(result.stdout)
           : { ok: false, error: result.stderr.trim() };
+      // A call that names a held file can fail where the same call without it works.
+      // Asking again the same way would fail at every refresh, with no tree of files to
+      // leave the file by, so the pane keeps the diff it has and asks without the file.
+      if (parsed.ok === false && rowsOf !== null && this.rowsOf === rowsOf) {
+        this.rowsOf = null;
+        this.view.refused = rowsOf;
+        this.notice = refusedNote(rowsOf, parsed.error);
+        this.lay(cx);
+        cx.notify();
+        this.refresh(cx, true);
+        return;
+      }
       this.printed = result && parsed.ok === true ? result.stdout : null;
       this.diff = parsed.ok === true ? parsed.diff : null;
       this.error = parsed.ok === false ? parsed.error : null;
@@ -2358,7 +2374,10 @@ export default class HeelrReview extends View {
     // A finding or a comment chosen under `THREADS` can be past the rows a long file's
     // page draws, so the page draws as many as it takes. A held file's rows aren't here
     // yet, so it waits for them.
-    if (this.want !== null && this.wanted && shown && !shown.held) {
+    const refused = refusedStill(shown, this.view.refused ?? null);
+    this.view.refused = refused;
+    const awaits = awaitsRows(shown, refused);
+    if (this.want !== null && this.wanted && shown && !awaits) {
       const cap = capShowing(
         diff,
         shown.path,
@@ -2373,7 +2392,7 @@ export default class HeelrReview extends View {
     }
     // heelr leaves the largest files' rows out of a large round, and sends a file's when
     // it's asked for by name.
-    const rowsOf = rowsWanted(shown, this.rowsOf);
+    const rowsOf = rowsWanted(shown, this.rowsOf, refused);
     if (rowsOf !== this.rowsOf) {
       this.rowsOf = rowsOf;
       this.refresh(cx, true);
@@ -2416,7 +2435,7 @@ export default class HeelrReview extends View {
     this.rows = rows;
     // A held file's rows have arrived, so its page starts at its top, wherever the page
     // before it was scrolled to.
-    if (shown?.held) this.awaited = shown.path;
+    if (shown && awaits) this.awaited = shown.path;
     else {
       if (shown && shown.path === this.awaited)
         this.reveal = { row: 0, at: "top" };
@@ -2429,7 +2448,7 @@ export default class HeelrReview extends View {
         : this.rows.findIndex((row) => row.key === this.want);
     if (wanted >= 0) this.reveal = { row: wanted, at: "center" };
     // A held file has no such row until its rows arrive, so the choice is kept for then.
-    if (!shown?.held) this.want = null;
+    if (!awaits) this.want = null;
     // The list scrolls only as far as it takes to show the row it's asked for.
     const typed = rows.findIndex((row) => row.key === "composer");
     if (this.showComposer && typed >= 0)

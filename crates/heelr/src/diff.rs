@@ -87,6 +87,9 @@ pub struct File {
     /// Whether the rows were left out because the round's diff is large. A surface asks
     /// for them with `--rows <path>` when it shows the file.
     pub held: bool,
+    /// Whether the file is held though it was asked for, because the rows of the files
+    /// asked for weigh more than a surface can take. Asking again gives the same answer.
+    pub too_large: bool,
     /// What the file's added and removed lines are, as a short string. It's the same
     /// whether or not the rows are here, so a surface can tell that a later round changed
     /// the file again.
@@ -180,9 +183,11 @@ pub fn of_round(
 
 /// The diff [`of_round`] gives, for a surface that can't take a diff of any size. When
 /// the rows weigh more than `hold_over`, the largest files' rows are left out until the
-/// rest fit, and each such file is `held`. A file that `rows` or `expand` names keeps its
-/// rows whatever it weighs, over and above `hold_over`, so a surface asks for a held file
-/// when it shows it.
+/// rest fit, and each such file is `held`. A file that `rows` or `expand` names isn't
+/// counted with them, so a surface asks for a held file when it shows it. The files asked
+/// for have `hold_over` of their own between them, so the whole diff weighs twice
+/// `hold_over` at most. The largest of them over that are held too, and each is
+/// `too_large`.
 pub fn of_round_held(
     space: &Space,
     space_id: &str,
@@ -253,6 +258,7 @@ fn read(
             binary: section.binary,
             whole: false,
             held: false,
+            too_large: false,
             digest: digest(&section.rows),
             rows: section.rows,
         })
@@ -334,24 +340,43 @@ fn weight(file: &File) -> usize {
 }
 
 /// Leaves out the rows of the largest files until what's left weighs `hold_over` or less.
-/// A file `keep` names is never held and isn't counted, so asking for one file's rows
-/// changes no other file. Of two files of one weight, the earlier is held first. So a
-/// round always holds the same files.
+/// A file `keep` names isn't counted with the others, so asking for one file's rows
+/// changes no other file. The files `keep` names are held the same way among themselves,
+/// and each one held is `too_large`, so no call prints more than a surface can take.
 fn hold_largest(files: &mut [File], keep: &[String], hold_over: usize) {
-    let mut largest: Vec<&mut File> = files
+    let (asked, others): (Vec<&mut File>, Vec<&mut File>) = files
         .iter_mut()
-        .filter(|file| !file.rows.is_empty() && !keep.contains(&file.change.path))
-        .collect();
-    let mut total: usize = largest.iter().map(|file| weight(file)).sum();
-    largest.sort_by_key(|file| std::cmp::Reverse(weight(file)));
-    for file in largest {
-        if total <= hold_over {
-            break;
-        }
-        total -= weight(file);
+        .filter(|file| !file.rows.is_empty())
+        .partition(|file| keep.contains(&file.change.path));
+    for file in over(others, hold_over) {
         file.rows = Vec::new();
         file.held = true;
     }
+    for file in over(asked, hold_over) {
+        file.rows = Vec::new();
+        file.held = true;
+        file.too_large = true;
+        // An expanded file's rows were every line of it.
+        file.whole = false;
+    }
+}
+
+/// The largest of `files` to leave out for the rest to weigh `hold_over` or less. Of two
+/// files of one weight, the earlier is left out first. So a round always holds the same
+/// files.
+fn over(mut files: Vec<&mut File>, hold_over: usize) -> Vec<&mut File> {
+    let mut total: usize = files.iter().map(|file| weight(file)).sum();
+    files.sort_by_key(|file| std::cmp::Reverse(weight(file)));
+    files
+        .into_iter()
+        .take_while(|file| {
+            let held = total > hold_over;
+            if held {
+                total -= weight(file);
+            }
+            held
+        })
+        .collect()
 }
 
 /// What a file's added and removed lines are, as 16 hex digits of FNV-1a. It leaves out

@@ -57,8 +57,9 @@ import Prism from "./prism.js";
 /**
  * What the engineer has asked to see of each file. `shown` holds, for a file, the lines
  * of its gaps they asked for, and `caps` how many of a long file's items are drawn. `all`
- * holds each file they asked for every line of.
- * @typedef {{ shown: Record<string, number[]>, caps: Record<string, number>, all?: Record<string, boolean> }} PageView
+ * holds each file they asked for every line of, and `refused` is the held file heelr
+ * couldn't send the rows of.
+ * @typedef {{ shown: Record<string, number[]>, caps: Record<string, number>, all?: Record<string, boolean>, refused?: string | null }} PageView
  */
 
 /**
@@ -145,13 +146,46 @@ export function diffArgs(target, round, expand = [], rows = []) {
 
 /**
  * The file to ask heelr for the rows of: the shown one when heelr held its rows back, and
- * otherwise the one already asked for, so its rows stay while it's shown.
+ * the one already asked for while it's still the one shown, so its rows stay. No other
+ * file's rows are asked for, so a large file isn't read again once you leave it. A file
+ * heelr couldn't send the rows of isn't asked for again while it's shown: the call that
+ * names it fails, and takes the files' tree with it.
  * @param {DiffFile | undefined} shown
  * @param {string | null} asked
+ * @param {string | null} [refused]
  */
-export function rowsWanted(shown, asked) {
-  return shown?.held ? shown.path : asked;
+export function rowsWanted(shown, asked, refused = null) {
+  if (shown?.held) return shown.path === refused ? null : shown.path;
+  return shown !== undefined && shown.path === asked ? asked : null;
 }
+
+/**
+ * The file heelr couldn't send the rows of, until another file is shown. Showing the
+ * file again then asks for its rows again.
+ * @param {DiffFile | undefined} shown
+ * @param {string | null} refused
+ */
+export function refusedStill(shown, refused) {
+  return shown !== undefined && shown.path !== refused ? null : refused;
+}
+
+/**
+ * Whether the page waits for the shown file's rows: heelr held them back, and can still
+ * send them.
+ * @param {DiffFile | undefined} shown
+ * @param {string | null} refused
+ */
+export function awaitsRows(shown, refused) {
+  return shown?.held === true && !shown.too_large && shown.path !== refused;
+}
+
+/**
+ * What the foot says when heelr couldn't send a held file's rows.
+ * @param {string} path
+ * @param {string} error
+ */
+export const refusedNote = (path, error) =>
+  `heelr couldn't send the lines of ${path}: ${error}`;
 
 /**
  * The arguments that add a pending comment on the round the pane shows, or with `ask` send it
@@ -659,21 +693,27 @@ const clip = (/** @type {string} */ text) =>
  * What the diff pane draws for a file: each row of its diff, and under a row each
  * finding heelr placed on it. Every item has a `key` that stays the same between
  * refreshes, so the list keeps its place. A file with no rows gives one message.
+ * `refused` is the held file heelr couldn't send the rows of.
  * @param {ReviewDiff} diff
  * @param {string | null} path
+ * @param {string | null} [refused]
  * @returns {Item[]}
  */
-export function lines(diff, path) {
+export function lines(diff, path, refused = null) {
   const file = diff.files.find((f) => f.path === path);
   if (!file) return [];
   if (file.rows.length === 0) {
-    const text = file.held
-      ? "The round is large, so heelr sends this file's lines when you open it. Asking for them"
-      : file.binary
-        ? "A binary file, so it has no lines to show"
-        : file.old_path
-          ? `Renamed from ${file.old_path}, with no line changed`
-          : "No line changed";
+    const text = file.too_large
+      ? "This file's lines are too large to show here. To read them, run heelr review diff in a terminal"
+      : file.held && file.path === refused
+        ? "heelr couldn't send this file's lines. To ask again, show another file, then this one"
+        : file.held
+          ? "The round is large, so heelr sends this file's lines when you open it. Asking for them"
+          : file.binary
+            ? "A binary file, so it has no lines to show"
+            : file.old_path
+              ? `Renamed from ${file.old_path}, with no line changed`
+              : "No line changed";
     return [{ key: "message", kind: /** @type {const} */ ("message"), text }];
   }
   const threads = new Map(diff.threads.map((t) => [t.finding.id, t]));
@@ -1673,11 +1713,12 @@ function kept(file, shown) {
  * @param {string} path
  * @param {number[]} [shown]
  * @param {boolean} [all] Whether every line of a file heelr printed whole is drawn.
+ * @param {string | null} [refused] The held file heelr couldn't send the rows of.
  * @returns {(Item | GapItem)[]}
  */
-export function fold(diff, path, shown = [], all = false) {
+export function fold(diff, path, shown = [], all = false, refused = null) {
   const file = diff.files.find((f) => f.path === path);
-  const items = lines(diff, path);
+  const items = lines(diff, path, refused);
   if (!file || file.rows.length === 0) return items;
   // The items of each row, by the row's index.
   /** @type {Map<number, Item[]>} */
@@ -1848,7 +1889,13 @@ export function filePage(diff, path, view) {
           ];
     return said.map((item) => ({ ...item, path: "" }));
   }
-  const all = fold(diff, path, view.shown[path], view.all?.[path] === true);
+  const all = fold(
+    diff,
+    path,
+    view.shown[path],
+    view.all?.[path] === true,
+    view.refused,
+  );
   const cap = view.caps[path] ?? FILE_CAP;
   /** @type {PageItem[]} */
   const items = [...notes, ...all.slice(0, cap)].map((item) => ({
