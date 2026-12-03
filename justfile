@@ -15,7 +15,7 @@ set positional-arguments
 set ignore-comments
 
 # The Node tools that package-lock.json pins, so a recipe never reaches for npx.
-export PATH := justfile_directory() / "node_modules/.bin:" + env("PATH")
+export PATH := justfile_directory() / "node_modules/.bin" + PATH_VAR_SEP + env("PATH")
 
 # The site's Python environment, website/.venv, which also holds the Python-packaged tools.
 export UV_PROJECT := justfile_directory() / "website"
