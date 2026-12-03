@@ -359,8 +359,9 @@ fn other_watcher(hc: &impl Hc, space: &str) -> Result<Option<String>, Error> {
         if own == Some(listed.address.as_str()) {
             continue;
         }
-        let labels = hc.terminal(&listed.address)?.labels;
-        if Role::of(&labels) == Some(Role::Watch) {
+        let detail = hc.terminal(&listed.address)?;
+        // `hc` lists a watcher for a day after `heelr down` ends it.
+        if !detail.is_finished() && Role::of(&detail.labels) == Some(Role::Watch) {
             return Ok(Some(listed.address));
         }
     }

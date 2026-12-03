@@ -514,6 +514,38 @@ fn watch_refuses_to_start_beside_a_watcher_that_has_no_tab() {
     );
 }
 
+#[test]
+fn watch_starts_beside_a_watcher_whose_program_has_ended() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut hc = a_run_from_start_to_ready();
+    hc.terminals.push(finished_terminal(
+        terminal(
+            "t7",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Watch.as_str())],
+            None,
+            0,
+        ),
+        Some(0),
+    ));
+
+    let result = watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    assert!(
+        !matches!(&result, Err(Error::WatcherExists { .. })),
+        "{result:?}"
+    );
+    assert!(!hc.sent.borrow().is_empty());
+}
+
 /// What a watcher of space `sp1` writes, and how it ends, when it follows `events` beside
 /// the terminals `hc` lists.
 fn ending(events: Vec<Event>, terminals: Vec<Detail>) -> (String, Result<Infallible, Error>) {

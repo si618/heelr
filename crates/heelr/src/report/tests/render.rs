@@ -162,6 +162,20 @@ fn render_shows_only_the_demos_terminals_while_the_space_runs_a_demo() {
 }
 
 #[test]
+fn page_leaves_out_a_run_and_a_drover_whose_terminals_have_ended() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut hc = herd();
+    hc.terminals[0].state = Some("finished".to_string());
+    hc.terminals[1].state = Some("finished".to_string());
+
+    let page = page(&hc, folder.path(), Some("sp1"), 60_000).unwrap();
+
+    let names: Vec<_> = page.runs.iter().map(|run| run.name.as_str()).collect();
+    assert_eq!(names, ["add-tests"]);
+    assert_eq!(page.drover, None);
+}
+
+#[test]
 fn render_replaces_the_page_and_leaves_no_partial_file() {
     let folder = tempfile::tempdir().unwrap();
     let first = render(&herd(), folder.path(), Some("sp1"), 0).unwrap();

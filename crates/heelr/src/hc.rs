@@ -99,7 +99,8 @@ pub fn find_labelled(
 ) -> Result<Option<String>, Error> {
     for listed in hc.terminals_in_space(space)? {
         let detail = hc.terminal(&listed.address)?;
-        if detail.has_label(key, value) {
+        // `hc` lists a terminal for a day after its program ends.
+        if !detail.is_finished() && detail.has_label(key, value) {
             return Ok(Some(listed.address));
         }
     }
@@ -138,5 +139,38 @@ mod tests {
 
         let addresses: Vec<&str> = live.iter().map(|detail| detail.address.as_str()).collect();
         assert_eq!(addresses, ["t2"]);
+    }
+
+    #[test]
+    fn find_labelled_passes_over_a_terminal_whose_program_has_ended() {
+        let labels = [(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")];
+        let finished = Detail {
+            state: Some("finished".to_string()),
+            ..fake::terminal("t2", &labels)
+        };
+        let hc = fake::FakeHc {
+            terminals: vec![finished, fake::terminal("t3", &labels)],
+            ..fake::FakeHc::default()
+        };
+
+        let found = find_labelled(&hc, "sp1", RUN_LABEL, "fix-anchors").unwrap();
+
+        assert_eq!(found.as_deref(), Some("t3"));
+    }
+
+    #[test]
+    fn find_labelled_finds_none_when_the_only_terminal_with_the_label_has_ended() {
+        let finished = Detail {
+            state: Some("finished".to_string()),
+            ..fake::terminal("t2", &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")])
+        };
+        let hc = fake::FakeHc {
+            terminals: vec![finished],
+            ..fake::FakeHc::default()
+        };
+
+        let found = find_labelled(&hc, "sp1", RUN_LABEL, "fix-anchors").unwrap();
+
+        assert_eq!(found, None);
     }
 }

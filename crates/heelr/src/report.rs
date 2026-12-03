@@ -300,7 +300,13 @@ fn live(hc: &impl Hc, root: &Path, space_id: &str) -> Result<Vec<Live>, Error> {
     let mut live = Vec::new();
     for listed in hc.terminals_in_space(space_id)? {
         // `hc ls` leaves the labels out, so each terminal takes one more call.
-        let mut labels = hc.terminal(&listed.address)?.labels;
+        let detail = hc.terminal(&listed.address)?;
+        // `hc` lists a terminal for a day after its program ends. The watcher's page
+        // leaves it out, and this one shows the same.
+        if detail.is_finished() {
+            continue;
+        }
+        let mut labels = detail.labels;
         if demo.is_some() && labels.get(DEMO_LABEL) != demo.as_ref() {
             continue;
         }
