@@ -126,7 +126,7 @@ app-types app_home="":
 spell:
     cspell lint --no-progress --dot "**/*.{md,txt,yml,yaml,json,jsonc,toml,css,js,mjs,html,rs}" justfile
 
-# CI installs lychee 0.24.2: install the same with `cargo install lychee@0.24.2 --locked`.
+# CI installs the same lychee as `cargo install lychee@0.24.2 --locked`, and Renovate bumps both.
 # Check links with lychee, a Rust binary that neither npm nor uv installs
 links:
     lychee --config lychee.toml --no-progress --cache --max-cache-age 1d .

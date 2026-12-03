@@ -34,7 +34,8 @@ jobs:
           node-version-file: .node-version
           cache: npm
 
-      # uv at the version website/pyproject.toml requires, which Renovate bumps.
+      # uv at the version website/pyproject.toml requires, which Renovate bumps with a custom
+      # manager in renovate.json.
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version-file: website/pyproject.toml

@@ -20,6 +20,45 @@
       "description": "Bump every action in one pull request. The bumps are mechanical, and CI runs the workflows on that pull request.",
       "matchManagers": ["github-actions"],
       "groupName": "github actions"
+    },
+    {
+      "description": "Hold the custom managers' tools to releases at least two weeks old, so a release gets time to show problems before CI installs it. strict keeps a younger release from being offered at all.",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["uv", "just", "lychee"],
+      "minimumReleaseAge": "14 days",
+      "internalChecksFilter": "strict"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "uv's required-version, which setup-uv reads in CI. The pep621 manager reads only dependency fields, so it misses this.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^website/pyproject\\.toml$/"],
+      "matchStrings": ["required-version = \"==(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "uv",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "description": "just, which install-action installs from its tool input. Renovate tracks the action but not the tools it installs.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["\\bjust@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "just",
+      "packageNameTemplate": "casey/just",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "lychee, which install-action installs in CI and the justfile names for a local install. Its release tags carry a lychee-v prefix.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^justfile$/"
+      ],
+      "matchStrings": ["\\blychee@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "lychee",
+      "packageNameTemplate": "lycheeverse/lychee",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^lychee-v(?<version>.+)$"
     }
   ],
   "vulnerabilityAlerts": {

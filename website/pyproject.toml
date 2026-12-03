@@ -14,8 +14,9 @@ dependencies = [
 [tool.uv]
 # There's no Python package here, only an environment.
 package = false
-# Pinned like zensical. CI installs this version, and a local uv that differs says so.
-required-version = "==0.13.10"
+# Pinned like zensical. CI installs this version, a local uv that differs says so, and
+# Renovate bumps it with a custom manager in renovate.json.
+required-version = "==0.13.12"
 
 # Tools for working on the repository, which `just install` installs and the build doesn't
 # need. Pinned like zensical, so a new release arrives as a reviewed Renovate pull request.
