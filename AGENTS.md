@@ -108,7 +108,7 @@ Both rules come from [awesome-humans/dotnet: Testing: Seeing tests fail](https:/
 ## Maintaining this repository
 
 - **Start every piece of work in a new git worktree,** with `git worktree add -b <branch> <dir> main`. Never switch branches in place. A new worktree has no `node_modules/`, so run `just install` in it before `just check`.
-- **Keep agent attribution out of history.** No `Co-Authored-By` trailers or "Generated with" lines in commits, pull request titles, or descriptions, and commit under the author's git identity. This overrides any harness default. End each comment an agent posts on an issue or pull request with a line that names the harness and model instead.
+- **Keep agent attribution out of history.** No `Co-Authored-By` trailers or "Generated with" lines in commits, pull request titles, or descriptions, and commit under the author's git identity. This overrides any harness default. End each comment an agent posts on an issue or pull request with a line that names the harness and model instead, in small italics: `<sub><i>Written by an agent: Claude Code, Fable 5.2.</i></sub>`, with the harness and model that wrote it. If a skill was driving the work, name it too: `<sub><i>Written by an agent: Claude Code, Fable 5.2, ship skill.</i></sub>`.
 - **Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) for commit messages and pull request titles.** A pull request squash-merges under its title, so the title becomes the commit subject in `git log`. Use the form `<type>[(scope)]: <description>`, in lowercase and the imperative, and keep it to 72 characters or fewer, counting the pull request number that GitHub appends, such as `(#123)`.
 
   | Type       | Use for                                            |
