@@ -15,6 +15,7 @@ import {
   hasHeelr,
   headline,
   inboxRows,
+  staleFor,
   lineCommand,
   LOG_DRAWN,
   LOG_LINES,
@@ -388,6 +389,7 @@ test("inboxRows keep heelr's order and say who waits, why, and how long", () => 
 
   assert.deepEqual(result, [
     {
+      key: "0-drover-needs-you",
       address: "t1",
       label: "needs you",
       colour: "blocked",
@@ -397,6 +399,7 @@ test("inboxRows keep heelr's order and say who waits, why, and how long", () => 
       review: null,
     },
     {
+      key: "1-fix-anchors-ready",
       address: "t2",
       label: "ready",
       colour: "done",
@@ -406,6 +409,29 @@ test("inboxRows keep heelr's order and say who waits, why, and how long", () => 
       review: null,
     },
   ]);
+});
+
+test("inboxRows give each row a key of its own, though two have no address", () => {
+  const drafts = { why: "not-submitted", address: "", since: 0, role: null };
+  const inbox = [
+    { ...drafts, run: "alpha" },
+    { ...drafts, run: "beta" },
+    { ...drafts, run: "beta" },
+  ];
+
+  const keys = inboxRows({ ...report(), inbox }, 0).map((row) => row.key);
+
+  assert.deepEqual(keys, [
+    "0-alpha-not-submitted",
+    "1-beta-not-submitted",
+    "2-beta-not-submitted",
+  ]);
+});
+
+test("staleFor is true once the app shows another space than heelr was asked about", () => {
+  assert.equal(staleFor("sp1", "sp2"), true);
+  assert.equal(staleFor("sp1", "sp1"), false);
+  assert.equal(staleFor(null, "sp1"), false);
 });
 
 test("inboxRows give a run with a live terminal the command that opens its review", () => {

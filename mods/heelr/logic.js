@@ -128,15 +128,27 @@ const labelOf = (
     : String(kind);
 
 /**
+ * Whether the report the panel holds is another space's: heelr was last asked about
+ * `asked`, and the app now shows `shown`. The panel then drops it, so a click on a row
+ * never acts on the space that's shown with what another space held.
+ * @param {string | null} asked
+ * @param {string} shown
+ */
+export const staleFor = (asked, shown) => asked !== null && asked !== shown;
+
+/**
  * What waits on the engineer, as rows, in the order heelr gave: the most urgent first.
  * A run whose work heelr can place also has `review`, the command that opens its review.
+ * A row's `key` is its own, because `address` isn't: a run with drafts and no terminal
+ * has an empty one.
  * @param {StatusReport} report
  * @param {number} now
  * @param {string} space The space's id as the app gives it.
  * @param {{ id: string, name: string }[]} [tabs] The space's tabs, as the app lists them.
  */
 export function inboxRows(report, now, space, tabs = []) {
-  return (report.inbox ?? []).map((item) => ({
+  return (report.inbox ?? []).map((item, index) => ({
+    key: `${index}-${item.run ?? item.role ?? ""}-${item.why}`,
     address: item.address,
     label: labelOf(item, item.why),
     colour: colourOf(item.why),

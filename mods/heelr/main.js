@@ -27,6 +27,7 @@ import {
   endCall,
   headline,
   inboxRows,
+  staleFor,
   lineCommand,
   logSection,
   logsOpen,
@@ -103,6 +104,13 @@ export default class Heelr extends View {
   refresh(cx) {
     const space = spaces().find((s) => s.active);
     if (!space) return;
+    // Another space's report isn't this one's, so no click lands on its rows while
+    // heelr is asked.
+    if (staleFor(this.asked, space.id)) {
+      this.report = null;
+      this.error = null;
+      cx.notify();
+    }
     this.asked = space.id;
     // A call can take longer than the timer's interval. Wait for it instead of starting another.
     const ticket = beginCall(this.calls, space.id);
@@ -333,13 +341,17 @@ export default class Heelr extends View {
       )
       .children(
         waiting.map((row) =>
-          h_flex()
-            .id(`inbox-${row.address}`)
+          // A run with drafts and no terminal has no address, and nothing to show.
+          (row.address === ""
+            ? h_flex().id(`inbox-${row.key}`)
+            : h_flex()
+                .id(`inbox-${row.key}`)
+                .cursor_pointer()
+                .hover((el) => el.bg(t.hover))
+                .on_click(show(row.address))
+          )
             .gap(8)
             .items_start()
-            .cursor_pointer()
-            .hover((el) => el.bg(t.hover))
-            .on_click(show(row.address))
             .child(
               div().w(ADDRESS).flex_none().text_color(t.dim).child(row.address),
             )
@@ -351,7 +363,7 @@ export default class Heelr extends View {
                   ? []
                   : [
                       div()
-                        .id(`review-${row.address}`)
+                        .id(`review-${row.key}`)
                         .px(6)
                         .rounded(4)
                         .text_color(t.accent)
