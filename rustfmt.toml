@@ -1,0 +1,3 @@
+# An editor that runs bare rustfmt doesn't read the edition from Cargo.toml.
+edition = "2024"
+style_edition = "2024"

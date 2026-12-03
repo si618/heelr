@@ -2,7 +2,7 @@
 #
 # Values here match what the formatters produce, so the editor and a formatter
 # don't undo each other on save: Prettier (`just format`) for Markdown, JSON,
-# JSONC, YAML, CSS, and JavaScript, and taplo for TOML.
+# JSONC, YAML, CSS, and JavaScript, taplo for TOML, and rustfmt for Rust.
 
 root = true
 
@@ -21,6 +21,10 @@ trim_trailing_whitespace = true
 [*.md]
 trim_trailing_whitespace = false
 indent_size = unset
+
+# Rust: rustfmt's default indentation, so the editor and `cargo fmt` agree.
+[*.rs]
+indent_size = 4
 
 # The four-space indent that `just --fmt` writes.
 [justfile]

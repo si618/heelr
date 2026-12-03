@@ -1,0 +1,284 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  SCHEMA,
+  applied,
+  candidates,
+  current,
+  dialogHeight,
+  kept,
+  parseSettings,
+  sections,
+  settingsArgs,
+} from "./logic.js";
+
+const setting = (extra = {}) => ({
+  key: "news.days",
+  label: "Days of news",
+  about: "How many days of news the panel shows",
+  value: 7,
+  default: 7,
+  set: false,
+  ...extra,
+});
+
+const auto = (extra = {}) =>
+  setting({
+    key: "clean.auto",
+    label: "Clean up on its own",
+    about: "Whether the watcher cleans up",
+    value: false,
+    default: false,
+    ...extra,
+  });
+
+const settings = (...all) => ({
+  schema: 1,
+  file: "/home/me/.config/heelr/settings.json",
+  settings: all,
+});
+
+const rowsOf = (...all) =>
+  sections(settings(...all)).flatMap((section) => section.rows);
+
+test("candidates tries PATH first, then the install path under the home folder", () => {
+  assert.deepEqual(candidates(undefined), ["heelr", ".local/bin/heelr"]);
+});
+
+test("candidates tries the one that last started first", () => {
+  assert.deepEqual(candidates(".local/bin/heelr"), [
+    ".local/bin/heelr",
+    "heelr",
+  ]);
+});
+
+test("candidates ignores a name it doesn't know", () => {
+  assert.deepEqual(candidates("rm"), ["heelr", ".local/bin/heelr"]);
+});
+
+test("settingsArgs show the settings, set one, or remove one", () => {
+  const show = settingsArgs(null);
+  const set = settingsArgs({ key: "news.days", value: 8 });
+  const unset = settingsArgs({ key: "news.days", value: null });
+  const on = settingsArgs({ key: "clean.auto", value: true });
+  const off = settingsArgs({ key: "clean.auto", value: false });
+
+  assert.deepEqual(show, ["settings", "show", "--json"]);
+  assert.deepEqual(set, ["settings", "set", "news.days", "8", "--json"]);
+  assert.deepEqual(unset, ["settings", "unset", "news.days", "--json"]);
+  assert.deepEqual(on, ["settings", "set", "clean.auto", "true", "--json"]);
+  assert.deepEqual(off, ["settings", "set", "clean.auto", "false", "--json"]);
+});
+
+test("parseSettings reads what heelr settings prints", () => {
+  const result = parseSettings(JSON.stringify(settings(setting())));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.shown.settings[0].key, "news.days");
+});
+
+test("parseSettings refuses another schema, and what isn't JSON", () => {
+  const newer = parseSettings(
+    JSON.stringify({ ...settings(), schema: SCHEMA + 1 }),
+  );
+  const broken = parseSettings("heelr: no such command");
+  const empty = parseSettings("null");
+
+  assert.deepEqual(newer, {
+    ok: false,
+    error: "this mod reads settings schema 1, and heelr printed schema 2",
+  });
+  assert.deepEqual(broken, {
+    ok: false,
+    error: "heelr printed something that isn't JSON",
+  });
+  assert.equal(empty.ok, false);
+});
+
+test("applied sets the changed setting alone, and marks it as set", () => {
+  const before = settings(setting(), auto());
+
+  const after = applied(before, { key: "news.days", value: 8 });
+
+  assert.deepEqual(after, {
+    ...before,
+    settings: [setting({ value: 8, set: true }), auto()],
+  });
+});
+
+test("applied gives a setting that was reset its default again", () => {
+  const before = settings(
+    setting({ value: 14, set: true }),
+    auto({ value: true, set: true }),
+  );
+
+  const after = applied(before, { key: "clean.auto", value: null });
+
+  assert.deepEqual(after.settings, [
+    setting({ value: 14, set: true }),
+    auto({ value: false, set: false }),
+  ]);
+});
+
+test("applied leaves what it was given as it was", () => {
+  const before = settings(setting());
+
+  applied(before, { key: "news.days", value: 8 });
+
+  assert.deepEqual(before, settings(setting()));
+});
+
+test("applied changes nothing when heelr lists no settings", () => {
+  const after = applied({ schema: 1, file: "f" }, { key: "a.b", value: 1 });
+
+  assert.deepEqual(after, { schema: 1, file: "f", settings: [] });
+});
+
+test("sections group settings by the first part of their key, in heelr's order", () => {
+  const all = sections(
+    settings(
+      setting(),
+      setting({ key: "review.rounds", label: "Review rounds" }),
+      auto(),
+      setting({ key: "review.clean_rounds", label: "Clean review rounds" }),
+    ),
+  );
+
+  assert.deepEqual(
+    all.map((section) => [
+      section.id,
+      section.title,
+      section.icon,
+      section.rows.map((row) => row.key),
+    ]),
+    [
+      ["news", "News", "mods/heelr-settings/news.svg", ["news.days"]],
+      [
+        "review",
+        "Review",
+        "mods/heelr-settings/review.svg",
+        ["review.rounds", "review.clean_rounds"],
+      ],
+      ["clean", "Cleaning up", "mods/heelr-settings/clean.svg", ["clean.auto"]],
+    ],
+  );
+});
+
+test("sections name one this mod doesn't know after its key, with the app's icon", () => {
+  const [section] = sections(settings(setting({ key: "route.steps" })));
+
+  assert.equal(section.title, "Route");
+  assert.equal(section.icon, "mods/workspace-chrome/settings.svg");
+});
+
+test("sections don't take a name from what every object has", () => {
+  const [section] = sections(settings(setting({ key: "constructor.x" })));
+
+  assert.equal(section.title, "Constructor");
+});
+
+test("sections are none when heelr lists no settings", () => {
+  assert.deepEqual(sections({ schema: 1, file: "f" }), []);
+});
+
+test("a count's row offers one less and one more, and no reset for a default", () => {
+  const rows = rowsOf(setting());
+
+  assert.deepEqual(rows, [
+    {
+      key: "news.days",
+      label: "Days of news",
+      about: "How many days of news the panel shows. Default: 7.",
+      value: "7",
+      on: false,
+      less: { key: "news.days", value: 6 },
+      more: { key: "news.days", value: 8 },
+      turn: null,
+      reset: null,
+    },
+  ]);
+});
+
+test("a row offers a reset for a setting the engineer set, and still names its default", () => {
+  const [row] = rowsOf(setting({ value: 14, set: true }));
+
+  assert.equal(row.value, "14");
+  assert.equal(row.about, "How many days of news the panel shows. Default: 7.");
+  assert.deepEqual(row.reset, { key: "news.days", value: null });
+});
+
+test("a count's row offers nothing less than 1", () => {
+  const [row] = rowsOf(setting({ value: 1, set: true }));
+
+  assert.equal(row.less, null);
+  assert.deepEqual(row.more, { key: "news.days", value: 2 });
+});
+
+test("a switch's row that is off offers to turn it on, and no less or more", () => {
+  const [row] = rowsOf(auto());
+
+  assert.equal(row.value, "off");
+  assert.equal(row.on, false);
+  assert.equal(row.about, "Whether the watcher cleans up. Default: off.");
+  assert.deepEqual([row.less, row.more, row.reset], [null, null, null]);
+  assert.deepEqual(row.turn, { key: "clean.auto", value: true });
+});
+
+test("a switch's row that is on offers to turn it off, and its reset", () => {
+  const [row] = rowsOf(auto({ value: true, set: true }));
+
+  assert.equal(row.value, "on");
+  assert.equal(row.on, true);
+  assert.deepEqual(row.turn, { key: "clean.auto", value: false });
+  assert.deepEqual(row.reset, { key: "clean.auto", value: null });
+});
+
+test("current is the section the engineer picked", () => {
+  const all = sections(settings(setting(), auto()));
+
+  const section = current(all, "clean");
+
+  assert.equal(section.id, "clean");
+});
+
+test("current is the first section while none is picked, or the picked one is gone", () => {
+  const all = sections(settings(setting(), auto()));
+
+  const first = current(all, null);
+  const gone = current(all, "review");
+
+  assert.equal(first.id, "news");
+  assert.equal(gone.id, "news");
+});
+
+test("current is null when there are no sections", () => {
+  assert.equal(current([], "news"), null);
+});
+
+test("kept names the file, and the machine when the space is on another", () => {
+  const here = kept(settings(), null);
+  const there = kept(settings(), "wsl");
+
+  assert.equal(here, "Kept in /home/me/.config/heelr/settings.json.");
+  assert.equal(there, "Kept in /home/me/.config/heelr/settings.json on wsl.");
+});
+
+test("dialogHeight is 620 in a window tall enough, and with no window", () => {
+  assert.equal(dialogHeight(1000, 1), 620);
+  assert.equal(dialogHeight(undefined, 1), 620);
+});
+
+test("dialogHeight leaves a short window a margin, counted in the app's zoom", () => {
+  const short = dialogHeight(600, 1);
+  const zoomed = dialogHeight(1000, 2);
+  const unknown = dialogHeight(600, undefined);
+
+  assert.equal(short, 508);
+  assert.equal(zoomed, 423);
+  assert.equal(unknown, 508);
+});
+
+test("dialogHeight is never less than 1", () => {
+  assert.equal(dialogHeight(1, 1), 1);
+});

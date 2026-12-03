@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Heelr Settings",
+  "overlay": { "kind": "dialog", "width": 880 },
+  "palette": [
+    {
+      "title": "Heelr: settings",
+      "command": "mod.open",
+      "args": { "name": "heelr-settings" },
+      "words": "news review rounds clean"
+    }
+  ]
+}

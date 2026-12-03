@@ -1,0 +1,100 @@
+//! A ledger of what each account holds, in cents.
+
+use std::collections::HashMap;
+use std::fmt;
+
+pub mod money;
+
+/// Why a posting was refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PostError {
+    /// The account would hold less than nothing.
+    Overdrawn { account: String, short_by: i64 },
+    /// The amount doesn't fit beside what the account already holds.
+    TooLarge { account: String },
+}
+
+impl fmt::Display for PostError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Overdrawn { account, short_by } => {
+                write!(f, "{account} is {short_by} cents short")
+            }
+            Self::TooLarge { account } => write!(f, "{account} can't hold that much"),
+        }
+    }
+}
+
+impl std::error::Error for PostError {}
+
+/// The balances of every account that was ever posted to.
+#[derive(Debug, Default)]
+pub struct Ledger {
+    balances: HashMap<String, i64>,
+}
+
+impl Ledger {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds `cents` to an account, which a negative amount takes from. A posting that
+    /// would overdraw the account is refused, and changes nothing.
+    pub fn post(&mut self, account: &str, cents: i64) -> Result<i64, PostError> {
+        let held = self.balance(account);
+        let balance = held.checked_add(cents).ok_or_else(|| PostError::TooLarge {
+            account: account.to_string(),
+        })?;
+        if balance < 0 {
+            return Err(PostError::Overdrawn {
+                account: account.to_string(),
+                short_by: -balance,
+            });
+        }
+        self.balances.insert(account.to_string(), balance);
+        Ok(balance)
+    }
+
+    /// What an account holds. An account nobody posted to holds nothing.
+    pub fn balance(&self, account: &str) -> i64 {
+        self.balances.get(account).copied().unwrap_or(0)
+    }
+
+    /// What every account holds together.
+    pub fn total(&self) -> i64 {
+        self.balances.values().sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn post_adds_to_an_account() {
+        let mut ledger = Ledger::new();
+
+        ledger.post("cash", 1_250).unwrap();
+        let balance = ledger.post("cash", -250).unwrap();
+
+        assert_eq!(balance, 1_000);
+        assert_eq!(ledger.balance("cash"), 1_000);
+    }
+
+    #[test]
+    fn post_refuses_to_overdraw_an_account() {
+        let mut ledger = Ledger::new();
+        ledger.post("cash", 100).unwrap();
+
+        let refused = ledger.post("cash", -175);
+
+        assert_eq!(
+            refused,
+            Err(PostError::Overdrawn {
+                account: "cash".to_string(),
+                short_by: 75,
+            })
+        );
+        assert_eq!(ledger.balance("cash"), 100);
+    }
+}

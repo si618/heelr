@@ -1,0 +1,696 @@
+//! `heelr status`: the terminals in a space, and what each one reports.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::clean;
+use crate::demo::{self, Notice};
+use crate::error::Error;
+use crate::hc::{AgentState, Hc, RUN_LABEL, Role, space_of};
+use crate::inbox::{self, Item};
+use crate::report::kind_label;
+use crate::run::{Progress, latest_progress, work_folders};
+use crate::state::Space;
+use crate::unsent::{self, Unsent};
+use crate::waiting::{self, Waiting};
+use crate::watch::{self, Logged, News};
+
+/// The version of the JSON this command prints. A mod checks it before it reads the rest.
+pub const SCHEMA: u32 = 1;
+
+/// How many pieces of news the report carries, the newest first.
+pub const NEWS_SHOWN: usize = 5;
+
+/// How many of the things the watcher wrote the report carries, the newest first.
+pub const LOG_SHOWN: usize = 40;
+
+/// A day, in milliseconds.
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "StatusReport"))]
+pub struct Report {
+    pub schema: u32,
+    pub space: String,
+    pub terminals: Vec<Entry>,
+    /// Why the space looks the way it does, while it runs a demo. `None` otherwise.
+    pub demo: Option<Notice>,
+    /// What waits on the engineer, the most urgent first.
+    pub inbox: Vec<Item>,
+    /// The latest news of the space's runs, the newest first.
+    pub news: Vec<Told>,
+    /// How many things `heelr clean` would list: the runs that are over, and the reviews
+    /// whose worktree is gone.
+    pub leftovers: usize,
+    /// The last things the space's watcher wrote to its terminal, the newest first.
+    pub log: Vec<Logged>,
+}
+
+/// A piece of news, with the words a panel shows for its kind. The CLI owns the wording,
+/// so a mod doesn't keep a copy of it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Told {
+    #[serde(flatten)]
+    pub news: News,
+    pub label: &'static str,
+}
+
+impl From<News> for Told {
+    fn from(news: News) -> Self {
+        Self {
+            label: kind_label(news.kind),
+            news,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "Terminal"))]
+pub struct Entry {
+    pub address: String,
+    /// The program in the terminal, as herdr-core names it: `claude-code`, or `bash`.
+    pub agent: Option<String>,
+    /// What the agent reports: `working`, `blocked`, `idle`, or `done`. A shell reports nothing.
+    pub status: Option<AgentState>,
+    /// One line on the agent's current step, when it gives one.
+    pub message: Option<String>,
+    /// What a blocked agent waits for, as it names it: `permission`, or `question`.
+    pub kind: Option<String>,
+    pub cwd: Option<String>,
+    /// What Heelr started the terminal for: `drover`, `worker`, `reviewer`, or `watch`.
+    pub role: Option<Role>,
+    /// The run a worker is doing.
+    pub run: Option<String>,
+    /// What the worker last reported about its run with `heelr run status`.
+    pub progress: Option<Progress>,
+    /// Whether the command that made this report ran in this terminal. An agent that reads
+    /// the report then knows which line is its own. Only [`report`] sets it.
+    pub own: bool,
+    /// How many turns the agent has ended. An agent that never had a task is at 0, and is
+    /// idle without having ended anything.
+    #[serde(skip)]
+    pub turns: u64,
+}
+
+impl Report {
+    /// The report as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        let mut lines: Vec<String> = self.demo.iter().map(|demo| demo.line.clone()).collect();
+        lines.push(format!("space {}", self.space));
+        if self.terminals.is_empty() {
+            lines.push("no live terminals".to_string());
+        }
+        for entry in &self.terminals {
+            let mut line = format!(
+                "{:<6} {:<12} {:<8} {}",
+                entry.address,
+                entry.agent.as_deref().unwrap_or("-"),
+                entry.status.as_ref().map_or("-", AgentState::as_str),
+                entry.role.as_ref().map_or("", Role::as_str),
+            );
+            if let Some(run) = &entry.run {
+                let _ = write!(line, " {run}");
+            }
+            if let Some(progress) = &entry.progress {
+                if let Some(done) = progress.done {
+                    let _ = write!(line, " {done}%");
+                }
+                let _ = write!(line, " {}", progress.text);
+            }
+            if entry.own {
+                line = format!("{}  (this terminal)", line.trim_end());
+            }
+            lines.push(line.trim_end().to_string());
+        }
+        lines.join("\n").trim_end().to_string()
+    }
+}
+
+/// The live terminals in the space with the id `space`, with no progress attached.
+pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
+    hc.terminals_in_space(space)?
+        .into_iter()
+        .map(|listed| {
+            // `hc ls` leaves the labels out, so each terminal takes one more call.
+            let mut detail = hc.terminal(&listed.address)?;
+            Ok(Entry {
+                role: Role::of(&detail.labels),
+                run: detail.labels.remove(RUN_LABEL),
+                progress: None,
+                own: false,
+                turns: detail.turn,
+                kind: detail
+                    .status
+                    .as_ref()
+                    .and_then(|reported| reported.kind.clone()),
+                message: detail.status.and_then(|reported| reported.msg),
+                address: listed.address,
+                agent: listed.agent,
+                status: listed.status,
+                cwd: listed.cwd,
+            })
+        })
+        .collect()
+}
+
+/// What `heelr status` and `heelr inbox` both read about a space, so the two can't read it
+/// differently.
+pub(crate) struct Gathered {
+    pub space: String,
+    /// The live terminals, each worker with its run's latest progress.
+    pub terminals: Vec<Entry>,
+    /// All the space's news, the oldest first.
+    pub news: Vec<News>,
+    /// The engineer's submissions that wait for a blocked worker.
+    pub waiting: Vec<Waiting>,
+    /// Where each run's work is, by run name, for a run whose folder is still there.
+    pub places: BTreeMap<String, PathBuf>,
+    /// What the engineer hasn't submitted in each of the space's reviews.
+    pub unsent: Vec<Unsent>,
+    pub demo: Option<Notice>,
+}
+
+/// Reads `space`, or the space of the terminal this runs in when `space` is `None`. Each
+/// worker's progress and the space's news come from its folder under `root`.
+pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Gathered, Error> {
+    let space = space_of(hc, space)?;
+    let folder = Space::new(root, &space)?;
+    let mut progress = latest_progress(&folder)?;
+    let news = folder.news().read::<News>()?.records;
+    let waiting = waiting::waiting(&folder)?;
+    // A worktree that was removed has no review to open.
+    let mut places = work_folders(&folder)?;
+    places.retain(|_, place| place.is_dir());
+
+    let mut terminals = live(hc, &space)?;
+    for entry in &mut terminals {
+        entry.progress = entry.run.as_ref().and_then(|run| progress.remove(run));
+    }
+
+    Ok(Gathered {
+        demo: demo::notice(hc, root, Some(&space))?,
+        space,
+        terminals,
+        news,
+        waiting,
+        places,
+        unsent: unsent::in_space(&folder)?,
+    })
+}
+
+/// Reports on `space`, or on the space of the terminal this runs in when `space` is `None`.
+/// `at` is the time now, which decides how long a failed run stays in the inbox. A piece of
+/// news stays in the report for `news_days` days, which `news.days` sets. Older news is
+/// still in the log, and still decides the inbox, until `heelr clean` removes it.
+pub fn report(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    news_days: u32,
+    at: u64,
+) -> Result<Report, Error> {
+    let Gathered {
+        space,
+        mut terminals,
+        news,
+        waiting,
+        places,
+        unsent,
+        demo,
+    } = gather(hc, root, space)?;
+    for entry in &mut terminals {
+        entry.own = hc.own_address() == Some(entry.address.as_str());
+    }
+
+    let mut inbox = inbox::items(&terminals, &news, &places, at);
+    inbox::note_waiting(&mut inbox, &waiting);
+    inbox::note_unsent(&mut inbox, &unsent, &terminals, &news);
+    let folder = Space::new(root, &space)?;
+    let leftovers = clean::leftovers(&folder, &clean::kept(&terminals, &inbox, &waiting))?;
+    let log = watch::latest(&folder, LOG_SHOWN)?;
+    let since = at.saturating_sub(u64::from(news_days) * DAY_MS);
+    let news = news
+        .into_iter()
+        .rev()
+        .filter(|news| news.at >= since)
+        .take(NEWS_SHOWN)
+        .map(Told::from)
+        .collect();
+
+    Ok(Report {
+        schema: SCHEMA,
+        demo,
+        space,
+        terminals,
+        inbox,
+        news,
+        leftovers,
+        log,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hc::ROLE_LABEL;
+    use crate::hc::SPACE_LABEL;
+    use crate::hc::fake::{FakeHc, reporting};
+
+    /// A state folder with nothing in it. No test writes to it.
+    fn root() -> std::path::PathBuf {
+        std::env::temp_dir().join("heelr-status-tests-empty")
+    }
+
+    fn two_spaces() -> FakeHc {
+        FakeHc {
+            own_address: Some("t2".to_string()),
+            terminals: vec![
+                reporting(
+                    "t1",
+                    "idle",
+                    None,
+                    &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+                ),
+                reporting(
+                    "t2",
+                    "working",
+                    Some("Moving the anchors"),
+                    &[
+                        (SPACE_LABEL, "sp1"),
+                        (ROLE_LABEL, "worker"),
+                        (RUN_LABEL, "fix-anchors"),
+                    ],
+                ),
+                reporting("t3", "blocked", None, &[(SPACE_LABEL, "sp2")]),
+            ],
+            ..FakeHc::default()
+        }
+    }
+
+    #[test]
+    fn report_lists_only_the_terminals_in_the_space() {
+        let hc = two_spaces();
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        let addresses: Vec<_> = report
+            .terminals
+            .iter()
+            .map(|entry| entry.address.as_str())
+            .collect();
+        assert_eq!(addresses, ["t1", "t2"]);
+        assert_eq!(report.space, "sp1");
+    }
+
+    fn news(at: u64, kind: crate::watch::Kind, run: &str, address: &str) -> News {
+        News {
+            at,
+            kind,
+            run: run.to_string(),
+            address: address.to_string(),
+            detail: None,
+        }
+    }
+
+    #[test]
+    fn report_carries_the_latest_news_with_the_newest_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = Space::new(folder.path(), "sp1").unwrap().news();
+        for at in 1..=7 {
+            log.append(&news(
+                at,
+                crate::watch::Kind::WorkingAgain,
+                "fix-anchors",
+                "t2",
+            ))
+            .unwrap();
+        }
+
+        let report = report(&two_spaces(), folder.path(), Some("sp1"), 7, 9).unwrap();
+
+        let times: Vec<_> = report.news.iter().map(|told| told.news.at).collect();
+        assert_eq!(times, [7, 6, 5, 4, 3]);
+    }
+
+    #[test]
+    fn report_carries_the_inbox_from_news_older_than_the_news_it_shows() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = Space::new(folder.path(), "sp1").unwrap().news();
+        log.append(&news(1, crate::watch::Kind::Ready, "fix-anchors", "t2"))
+            .unwrap();
+        for at in 2..=7 {
+            log.append(&news(at, crate::watch::Kind::WorkingAgain, "other", "t8"))
+                .unwrap();
+        }
+
+        let mut hc = two_spaces();
+        hc.terminals[1].status.as_mut().unwrap().state = AgentState::Done;
+
+        let report = report(&hc, folder.path(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.inbox.len(), 1, "{:?}", report.inbox);
+        assert_eq!(report.inbox[0].why, crate::inbox::Why::Ready);
+        assert_eq!(report.inbox[0].address, "t2");
+        assert_eq!(report.inbox[0].since, Some(1));
+    }
+
+    #[test]
+    fn report_carries_what_the_engineer_has_not_submitted_in_a_review() {
+        let (state, repo, space) = crate::reviewer::fixture::reviewed();
+        crate::fixes::fixture::deliver(&space, "fix-anchors", repo.path(), 0);
+        let said = crate::comments::Said {
+            body: "name this".to_string(),
+            ..crate::comments::Said::default()
+        };
+        crate::comments::add(&space, repo.path(), said, 5).unwrap();
+
+        let report = report(&two_spaces(), state.path(), Some("sp1"), 7, 9).unwrap();
+
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["inbox"][0]["why"], "not-submitted");
+        assert_eq!(json["inbox"][0]["label"], "not submitted");
+        assert_eq!(json["inbox"][0]["run"], "fix-anchors");
+        assert_eq!(json["inbox"][0]["detail"], "1 comment to send");
+        assert_eq!(report.inbox.len(), 1, "{:?}", report.inbox);
+    }
+
+    #[test]
+    fn report_shows_no_news_older_than_its_days_and_still_reads_the_inbox_from_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = Space::new(folder.path(), "sp1").unwrap().news();
+        let now = 2 * DAY_MS + 100;
+        log.append(&news(99, crate::watch::Kind::Ready, "fix-anchors", "t2"))
+            .unwrap();
+        log.append(&news(100, crate::watch::Kind::Ready, "other", "t8"))
+            .unwrap();
+        log.append(&news(now, crate::watch::Kind::Failed, "newest", "t9"))
+            .unwrap();
+        let mut hc = two_spaces();
+        hc.terminals[1].status.as_mut().unwrap().state = AgentState::Done;
+
+        let report = report(&hc, folder.path(), Some("sp1"), 2, now).unwrap();
+
+        let shown: Vec<_> = report.news.iter().map(|told| told.news.at).collect();
+        assert_eq!(shown, [now, 100]);
+        let waits: Vec<_> = report.inbox.iter().map(|item| item.since).collect();
+        assert!(waits.contains(&Some(99)), "{:?}", report.inbox);
+    }
+
+    #[test]
+    fn report_carries_the_last_things_the_watcher_wrote_with_the_newest_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let space = Space::new(folder.path(), "sp1").unwrap();
+        let last = LOG_SHOWN as u64 + 2;
+        crate::watch::fixture::logged(&space, 1..=last);
+
+        let report = report(&two_spaces(), folder.path(), Some("sp1"), 7, 9).unwrap();
+        let empty = super::report(&two_spaces(), &root(), Some("sp1"), 7, 9).unwrap();
+
+        let times: Vec<_> = report.log.iter().map(|line| line.at).collect();
+        assert_eq!(times, (3..=last).rev().collect::<Vec<_>>());
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(
+            json["log"][0],
+            serde_json::json!({ "at": last, "text": format!("line {last}") })
+        );
+        assert_eq!(empty.log, []);
+    }
+
+    #[test]
+    fn report_lists_a_watcher_that_names_the_space_with_its_own_label() {
+        let mut hc = two_spaces();
+        let watching = [(crate::hc::WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")];
+        hc.terminals.push(reporting("t7", "idle", None, &watching));
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        let roles: Vec<_> = report
+            .terminals
+            .iter()
+            .map(|entry| (entry.address.as_str(), entry.role.clone()))
+            .collect();
+        assert_eq!(roles.len(), 3, "{roles:?}");
+        assert_eq!(roles[2], ("t7", Some(Role::Watch)));
+    }
+
+    #[test]
+    fn report_counts_what_heelr_clean_would_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let space = Space::new(folder.path(), "sp1").unwrap();
+        // `fix-anchors` has a live terminal. `old` and `older` have none.
+        for (run, address) in [("fix-anchors", "t2"), ("old", "t7"), ("older", "t8")] {
+            space
+                .news()
+                .append(&news(1, crate::watch::Kind::Ready, run, address))
+                .unwrap();
+        }
+
+        let report = report(&two_spaces(), folder.path(), Some("sp1"), 7, 9).unwrap();
+        let empty = super::report(&two_spaces(), &root(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.leftovers, 2);
+        assert_eq!(empty.leftovers, 0);
+        assert_eq!(serde_json::to_value(&report).unwrap()["leftovers"], 2);
+    }
+
+    #[test]
+    fn report_gives_each_piece_of_news_and_each_inbox_item_the_words_for_its_kind() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = Space::new(folder.path(), "sp1").unwrap().news();
+        log.append(&news(1, crate::watch::Kind::TurnEnded, "fix-anchors", "t2"))
+            .unwrap();
+        let mut hc = two_spaces();
+        hc.terminals[1].status.as_mut().unwrap().state = AgentState::Done;
+
+        let report = report(&hc, folder.path(), Some("sp1"), 7, 9).unwrap();
+
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["news"][0]["label"], "ended its turn");
+        assert_eq!(json["news"][0]["kind"], "turn-ended");
+        assert_eq!(json["inbox"][0]["label"], "ended its turn");
+    }
+
+    #[test]
+    fn report_says_what_a_blocked_agent_waits_for() {
+        let mut hc = two_spaces();
+        hc.terminals[2].status.as_mut().unwrap().kind = Some("permission".to_string());
+
+        let report = report(&hc, &root(), Some("sp2"), 7, 9).unwrap();
+
+        assert_eq!(report.terminals[0].kind.as_deref(), Some("permission"));
+    }
+
+    #[test]
+    fn report_marks_the_terminal_it_runs_in() {
+        let hc = two_spaces();
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+        let text = report.to_text();
+
+        let own: Vec<_> = report.terminals.iter().map(|entry| entry.own).collect();
+        assert_eq!(own, [false, true]);
+        let marked: Vec<_> = text
+            .lines()
+            .filter(|line| line.ends_with("  (this terminal)"))
+            .collect();
+        assert_eq!(marked.len(), 1, "{text}");
+        assert!(marked[0].starts_with("t2 "), "{text}");
+    }
+
+    #[test]
+    fn report_marks_no_terminal_when_it_runs_outside_the_space() {
+        let hc = FakeHc {
+            own_address: Some("t3".to_string()),
+            ..two_spaces()
+        };
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        assert!(report.terminals.iter().all(|entry| !entry.own));
+        assert!(!report.to_text().contains("this terminal"));
+    }
+
+    const DEMO_LINE: &str = "space sp1 has a demo left behind, with none of its terminals live, since 1970-01-01 00:01 UTC: `heelr demo end` removes it";
+
+    /// A state folder in which space `sp1` points at a demo that started at one minute.
+    fn state_with_a_demo() -> tempfile::TempDir {
+        let folder = tempfile::tempdir().unwrap();
+        let demo = crate::state::Demo {
+            space: "sp1".to_string(),
+            folder: folder.path().join("demo"),
+            at: 60_000,
+            fake: false,
+        };
+        let pointer = Space::own(folder.path(), "sp1").unwrap().demo_pointer();
+        crate::state::write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+        folder
+    }
+
+    #[test]
+    fn report_says_that_the_space_runs_a_demo() {
+        let folder = state_with_a_demo();
+
+        let report = report(&two_spaces(), folder.path(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(
+            report.demo,
+            Some(Notice {
+                at: 60_000,
+                folder: folder.path().join("demo"),
+                left_behind: true,
+                line: DEMO_LINE.to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn to_text_puts_the_demos_line_first() {
+        let folder = state_with_a_demo();
+
+        let text = report(&two_spaces(), folder.path(), Some("sp1"), 7, 9)
+            .unwrap()
+            .to_text();
+
+        assert_eq!(text.lines().next(), Some(DEMO_LINE));
+        assert_eq!(text.lines().nth(1), Some("space sp1"));
+    }
+
+    #[test]
+    fn report_serialises_the_demos_line() {
+        let folder = state_with_a_demo();
+
+        let report = report(&two_spaces(), folder.path(), Some("sp1"), 7, 9).unwrap();
+
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["demo"]["line"], DEMO_LINE);
+    }
+
+    #[test]
+    fn report_says_nothing_of_a_demo_in_another_space() {
+        let folder = state_with_a_demo();
+
+        let elsewhere = report(&two_spaces(), folder.path(), Some("sp2"), 7, 9).unwrap();
+
+        assert_eq!(elsewhere.demo, None);
+        assert_eq!(elsewhere.to_text().lines().next(), Some("space sp2"));
+        assert!(serde_json::to_value(&elsewhere).unwrap()["demo"].is_null());
+    }
+
+    #[test]
+    fn report_reads_role_and_run_from_labels() {
+        let hc = two_spaces();
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.terminals[0].role, Some(Role::Drover));
+        assert_eq!(report.terminals[0].run, None);
+        assert_eq!(report.terminals[1].role, Some(Role::Worker));
+        assert_eq!(report.terminals[1].run.as_deref(), Some("fix-anchors"));
+    }
+
+    #[test]
+    fn report_carries_the_status_word_and_the_agents_message() {
+        let hc = two_spaces();
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.terminals[0].status, Some(AgentState::Idle));
+        assert_eq!(report.terminals[0].message, None);
+        assert_eq!(report.terminals[1].status, Some(AgentState::Working));
+        assert_eq!(
+            report.terminals[1].message.as_deref(),
+            Some("Moving the anchors")
+        );
+    }
+
+    #[test]
+    fn report_drops_the_machine_from_a_space_id() {
+        let hc = two_spaces();
+
+        let report = report(&hc, &root(), Some("linux/sp2"), 7, 9).unwrap();
+
+        assert_eq!(report.space, "sp2");
+        assert_eq!(report.terminals[0].address, "t3");
+    }
+
+    #[test]
+    fn report_uses_the_space_of_its_own_terminal_when_none_is_given() {
+        let hc = two_spaces();
+
+        let report = report(&hc, &root(), None, 7, 9).unwrap();
+
+        assert_eq!(report.space, "sp1");
+    }
+
+    #[test]
+    fn report_fails_outside_a_terminal_when_no_space_is_given() {
+        let hc = FakeHc {
+            own_address: None,
+            ..two_spaces()
+        };
+
+        let result = report(&hc, &root(), None, 7, 9);
+
+        assert!(matches!(result, Err(Error::NoSpace)));
+    }
+
+    #[test]
+    fn report_serialises_the_schema_version_first() {
+        let hc = two_spaces();
+
+        let json =
+            serde_json::to_string(&report(&hc, &root(), Some("sp2"), 7, 9).unwrap()).unwrap();
+
+        assert!(
+            json.starts_with(r#"{"schema":1,"space":"sp2","terminals":[{"address":"t3""#),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn report_attaches_each_runs_latest_progress_to_its_worker() {
+        let hc = two_spaces();
+        let folder = tempfile::tempdir().unwrap();
+        let log = Space::new(folder.path(), "sp1").unwrap().progress();
+        let record = |run: &str, text: &str, done| Progress {
+            run: run.to_string(),
+            at: 1,
+            text: text.to_string(),
+            done,
+            ready: false,
+            folder: None,
+        };
+        log.append(&record("fix-anchors", "Reading", Some(10)))
+            .unwrap();
+        log.append(&record("other-run", "Elsewhere", None)).unwrap();
+        log.append(&record("fix-anchors", "Moved two anchors", Some(40)))
+            .unwrap();
+
+        let report = report(&hc, folder.path(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.terminals[0].progress, None, "the drover has no run");
+        assert_eq!(
+            report.terminals[1].progress,
+            Some(record("fix-anchors", "Moved two anchors", Some(40)))
+        );
+        assert_eq!(
+            report.to_text().lines().nth(2).unwrap(),
+            "t2     claude-code  working  worker fix-anchors 40% Moved two anchors  (this terminal)"
+        );
+    }
+
+    #[test]
+    fn to_text_says_when_a_space_has_no_terminals() {
+        let hc = two_spaces();
+
+        let text = report(&hc, &root(), Some("sp9"), 7, 9).unwrap().to_text();
+
+        assert_eq!(text, "space sp9\nno live terminals");
+    }
+}

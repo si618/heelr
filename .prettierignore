@@ -8,3 +8,12 @@ package-lock.json
 .venv/
 website/build/
 website/.cache/
+
+# Cargo's build output
+target/
+
+# Prism, as `just vendor-prism` writes it from the package. A test fails when it differs.
+mods/heelr-review/prism.js
+
+# The Herdr app's typings, which `just app-types` copies from the app each machine has
+mods/types/herdr/

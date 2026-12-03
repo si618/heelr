@@ -1,0 +1,185 @@
+//! The tests of a demo, sorted by what they cover. What's here covers the notice a space
+//! in a demo carries.
+
+use std::collections::VecDeque;
+
+use super::fixture::*;
+use super::*;
+use crate::hc::fake::{FakeHc, terminal};
+use crate::hc::{
+    DROVER_TEMPLATE, Detail, FAKE_DROVER_TEMPLATE, FAKE_REVIEWER_TEMPLATE, FAKE_VERIFIER_TEMPLATE,
+    FAKE_WORKER_TEMPLATE, FirstMessage, REVIEWER_TEMPLATE, Reported, SPACE_LABEL,
+    VERIFIER_TEMPLATE, WORKER_TEMPLATE,
+};
+use crate::hc::{ROLE_LABEL, WATCHED_LABEL};
+use crate::run;
+use heelr_fake_agent::{RunIn, Step};
+
+mod fake_agents;
+mod runs;
+mod start;
+
+fn reported(state: &str) -> Option<Reported> {
+    Some(Reported {
+        state: AgentState::from(state),
+        app: None,
+        msg: None,
+        kind: None,
+    })
+}
+
+#[test]
+fn notice_is_none_for_a_space_that_runs_no_demo() {
+    let root = tempfile::tempdir().unwrap();
+
+    let notice = notice(&hc(), root.path(), None).unwrap();
+
+    assert_eq!(notice, None);
+}
+
+#[test]
+fn notice_says_a_demo_runs_while_one_of_its_terminals_is_live() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+
+    let notice = notice(&hc_in_a_demo(), root.path(), None).unwrap();
+
+    assert_eq!(
+        notice,
+        Some(Notice {
+            at: 60_000,
+            folder: root.path().join("demo"),
+            left_behind: false,
+            line: "space heelr-demo has been running a demo since 1970-01-01 00:01 UTC: `heelr demo end` removes it"
+                .to_string(),
+        })
+    );
+}
+
+#[test]
+fn notice_says_a_demo_was_left_behind_when_none_of_its_terminals_is_live() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+
+    let notice = on_machine(&hc(), root.path()).unwrap().unwrap();
+
+    assert!(notice.left_behind);
+    assert_eq!(
+        notice.line,
+        "space heelr-demo has a demo left behind, with none of its terminals live, since 1970-01-01 00:01 UTC: `heelr demo end` removes it"
+    );
+}
+
+#[test]
+fn notice_is_none_in_the_space_the_demo_was_started_from() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let mut hc = hc_in_a_demo();
+    hc.own_address = Some("t1".to_string());
+
+    let notice = notice(&hc, root.path(), None).unwrap();
+
+    assert_eq!(notice, None);
+}
+
+#[test]
+fn on_machine_finds_the_demo_from_any_space() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let mut hc = hc_in_a_demo();
+    hc.own_address = Some("t1".to_string());
+
+    let found = on_machine(&hc, root.path()).unwrap().unwrap();
+
+    assert!(!found.left_behind);
+    assert_eq!(
+        found.line,
+        "space heelr-demo has been running a demo since 1970-01-01 00:01 UTC: `heelr demo end` removes it"
+    );
+}
+
+#[test]
+fn on_machine_is_none_when_no_demo_runs() {
+    let root = tempfile::tempdir().unwrap();
+
+    let found = on_machine(&hc(), root.path()).unwrap();
+
+    assert_eq!(found, None);
+}
+
+#[test]
+fn on_machine_finds_a_demo_whose_space_was_never_pointed_at_it() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let own = Space::own(root.path(), "heelr-demo").unwrap();
+    fs::remove_file(own.demo_pointer()).unwrap();
+
+    let found = on_machine(&hc(), root.path()).unwrap().unwrap();
+
+    assert!(found.left_behind);
+    assert_eq!(found.at, 60_000);
+}
+
+#[test]
+fn claim_refuses_a_second_demo_and_names_the_space_of_the_first() {
+    let root = tempfile::tempdir().unwrap();
+    let demo = |space: &str| Demo {
+        space: space.to_string(),
+        folder: root.path().join("demo"),
+        at: 1,
+        fake: false,
+    };
+    claim(root.path(), &demo("sp1")).unwrap();
+
+    let result = claim(root.path(), &demo("sp2"));
+
+    assert!(
+        matches!(&result, Err(Error::DemoExists { space }) if space == "sp1"),
+        "{result:?}"
+    );
+    assert_eq!(recorded(root.path()).unwrap(), Some(demo("sp1")));
+}
+
+#[test]
+fn notice_says_a_demo_that_cannot_be_read_was_left_behind() {
+    let root = tempfile::tempdir().unwrap();
+    let pointer = Space::own(root.path(), "heelr-demo")
+        .unwrap()
+        .demo_pointer();
+    write_whole(&pointer, "{\"space\":").unwrap();
+
+    let notice = on_machine(&hc(), root.path()).unwrap().unwrap();
+
+    assert!(notice.left_behind);
+    assert!(
+        notice
+            .line
+            .starts_with("space heelr-demo has a demo left behind that can't be read, because "),
+        "{}",
+        notice.line
+    );
+    assert!(
+        notice.line.ends_with(": `heelr demo end` removes it"),
+        "{}",
+        notice.line
+    );
+}
+
+/// The space when the fake agent's templates are installed too.
+fn hc_with_fake_templates() -> FakeHc {
+    let mut hc = hc();
+    hc.templates.extend([
+        FAKE_DROVER_TEMPLATE.to_string(),
+        FAKE_WORKER_TEMPLATE.to_string(),
+        FAKE_REVIEWER_TEMPLATE.to_string(),
+        FAKE_VERIFIER_TEMPLATE.to_string(),
+    ]);
+    hc
+}
+
+fn fake() -> Options<'static> {
+    Options {
+        fake: true,
+        ..options()
+    }
+}

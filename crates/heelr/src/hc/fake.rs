@@ -1,0 +1,235 @@
+//! herdr-core with a fixed set of terminals, for the tests of the modules that call it.
+
+use std::cell::{Cell, RefCell};
+
+use super::{
+    AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, Reported,
+    SPACE_LABEL, Started, WATCHED_LABEL,
+};
+use crate::error::Error;
+
+/// A live terminal at `address` with `labels`, which reports nothing.
+pub(crate) fn terminal(address: &str, labels: &[(&str, &str)]) -> Detail {
+    Detail {
+        address: address.to_string(),
+        labels: labels
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+            .collect(),
+        ..Detail::default()
+    }
+}
+
+/// What an agent reports when its state is `state`.
+pub(crate) fn reported(state: &str) -> Reported {
+    Reported {
+        state: AgentState::from(state),
+        app: Some("claude-code".to_string()),
+        msg: None,
+        kind: None,
+    }
+}
+
+/// A live terminal at `address` with `labels`, whose agent reports `state` and the
+/// line `msg`.
+pub(crate) fn reporting(
+    address: &str,
+    state: &str,
+    msg: Option<&str>,
+    labels: &[(&str, &str)],
+) -> Detail {
+    Detail {
+        status: Some(Reported {
+            msg: msg.map(str::to_string),
+            ..reported(state)
+        }),
+        ..terminal(address, labels)
+    }
+}
+
+/// The event that the agent in `address` now reports `state`.
+pub(crate) fn status(address: &str, state: &str) -> Event {
+    Event::Status {
+        address: address.to_string(),
+        status: Some(reported(state)),
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct FakeHc {
+    pub own_address: Option<String>,
+    pub terminals: Vec<Detail>,
+    pub templates: Vec<String>,
+    /// Every launch `start` was asked for, in order.
+    pub launched: RefCell<Vec<Launch>>,
+    /// Whether `start` fails.
+    pub refuse_start: Cell<bool>,
+    /// How many launches `start` makes before it fails each one after. `None` sets no
+    /// limit.
+    pub start_at_most: Cell<Option<usize>>,
+    /// What `start` reports about the first message.
+    pub first_message: Option<FirstMessage>,
+    /// Every program `run_program` was asked for, in order.
+    pub programs: RefCell<Vec<Program>>,
+    /// What `events` replays the first time. Each one's raw line is `line 1`, `line 2`,
+    /// and so on.
+    pub events: Vec<Event>,
+    /// What `events` replays each later time, in order. After the last, it replays
+    /// nothing.
+    pub later_events: RefCell<std::collections::VecDeque<Vec<Event>>>,
+    /// How many times `events` was called.
+    pub followed: Cell<u32>,
+    /// Every address and text `send` typed, in order.
+    pub sent: RefCell<Vec<(String, String)>>,
+    /// Whether `send` fails, as it does for a blocked program.
+    pub refuse_send: Cell<bool>,
+    /// Every address, key, and value `label` set, in order.
+    pub labelled: RefCell<Vec<(String, String, String)>>,
+    /// Whether `label` fails.
+    pub refuse_label: Cell<bool>,
+    /// Every address `kill` ended, in order.
+    pub killed: RefCell<Vec<String>>,
+    /// The status `terminal` reports for the terminal `start` made, each time it's
+    /// asked, in order. After the last, it reports the last again.
+    pub started_status: RefCell<std::collections::VecDeque<Option<Reported>>>,
+}
+
+impl FakeHc {
+    /// The terminals `wanted` takes, as `hc ls` lists them.
+    fn listed(&self, wanted: impl Fn(&Detail) -> bool) -> Vec<Listed> {
+        self.terminals
+            .iter()
+            .filter(|detail| wanted(detail))
+            .map(|detail| Listed {
+                address: detail.address.clone(),
+                agent: Some("claude-code".to_string()),
+                status: detail
+                    .status
+                    .as_ref()
+                    .map(|reported| reported.state.clone()),
+                cwd: Some("/work".to_string()),
+            })
+            .collect()
+    }
+}
+
+impl Hc for FakeHc {
+    fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error> {
+        let either = |detail: &Detail| {
+            detail.has_label(SPACE_LABEL, space) || detail.has_label(WATCHED_LABEL, space)
+        };
+        Ok(self.listed(either))
+    }
+
+    fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error> {
+        Ok(self.listed(|detail| detail.has_label(SPACE_LABEL, space)))
+    }
+
+    fn terminal(&self, address: &str) -> Result<Detail, Error> {
+        if address == "t99" && !self.started_status.borrow().is_empty() {
+            let mut statuses = self.started_status.borrow_mut();
+            let status = if statuses.len() > 1 {
+                statuses.pop_front().flatten()
+            } else {
+                statuses.front().cloned().flatten()
+            };
+            return Ok(Detail {
+                address: address.to_string(),
+                status,
+                state: Some("live".to_string()),
+                ..Detail::default()
+            });
+        }
+        self.terminals
+            .iter()
+            .find(|detail| detail.address == address)
+            .cloned()
+            .ok_or_else(|| Error::HcFailed {
+                args: vec!["get".to_string(), address.to_string()],
+                stderr: "no such terminal".to_string(),
+            })
+    }
+
+    fn own_address(&self) -> Option<&str> {
+        self.own_address.as_deref()
+    }
+
+    fn templates(&self) -> Result<Vec<String>, Error> {
+        Ok(self.templates.clone())
+    }
+
+    fn start(&self, launch: &Launch) -> Result<Started, Error> {
+        let full = self
+            .start_at_most
+            .get()
+            .is_some_and(|most| self.launched.borrow().len() >= most);
+        if self.refuse_start.get() || full {
+            return Err(Error::HcFailed {
+                args: vec!["run".to_string(), launch.template.clone()],
+                stderr: "the core stopped".to_string(),
+            });
+        }
+        self.launched.borrow_mut().push(launch.clone());
+        Ok(Started {
+            address: "t99".to_string(),
+            first_message: self.first_message.clone(),
+        })
+    }
+
+    fn run_program(&self, program: &Program) -> Result<Started, Error> {
+        self.programs.borrow_mut().push(program.clone());
+        Ok(Started {
+            address: "t98".to_string(),
+            first_message: None,
+        })
+    }
+
+    fn send(&self, address: &str, text: &str) -> Result<(), Error> {
+        if self.refuse_send.get() {
+            return Err(Error::HcFailed {
+                args: vec!["send".to_string(), address.to_string()],
+                stderr: "blocked".to_string(),
+            });
+        }
+        self.sent
+            .borrow_mut()
+            .push((address.to_string(), text.to_string()));
+        Ok(())
+    }
+
+    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+        if self.refuse_label.get() {
+            return Err(Error::HcFailed {
+                args: vec!["label".to_string(), address.to_string()],
+                stderr: "no such terminal".to_string(),
+            });
+        }
+        self.labelled
+            .borrow_mut()
+            .push((address.to_string(), key.to_string(), value.to_string()));
+        Ok(())
+    }
+
+    fn kill(&self, address: &str) -> Result<(), Error> {
+        self.killed.borrow_mut().push(address.to_string());
+        Ok(())
+    }
+
+    fn events(&self, _space: &str) -> Result<Events, Error> {
+        let times = self.followed.get();
+        self.followed.set(times + 1);
+        let events = if times == 0 {
+            self.events.clone()
+        } else {
+            self.later_events
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or_default()
+        };
+        let lines = events.into_iter().zip(1..);
+        Ok(Box::new(lines.map(|(event, number)| Line {
+            raw: format!("line {number}"),
+            event,
+        })))
+    }
+}

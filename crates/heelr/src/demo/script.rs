@@ -1,0 +1,855 @@
+//! What a demo's agents are told: the route a real drover follows, and the scenarios the
+//! fake agents play in a demo that needs no model.
+
+use std::path::Path;
+
+use serde_json::json;
+
+use crate::findings::Reader;
+use crate::git;
+use crate::hc::DEMO_SPACE;
+
+use super::sample;
+
+/// The work one run of a demo with real agents does: one line of the sample's
+/// `docs/todo.md`, small enough to cost a worker a few turns, and real enough that its
+/// review has a diff worth reading.
+struct Task {
+    run: &'static str,
+    /// The task's line in `docs/todo.md`, without its box.
+    todo: &'static str,
+    /// The file of code the task changes.
+    file: &'static str,
+    /// What to change in `file`.
+    change: &'static str,
+    /// The heading in `docs/orders.md` the change is described under.
+    notes: &'static str,
+}
+
+/// One task for each run. Each is in another language, so the two reviews show Rust, C#,
+/// and Markdown, and `beta` removes a file.
+const TASKS: [Task; 2] = [
+    Task {
+        run: "alpha",
+        todo: "Stop the ledger overdrawing an account.",
+        file: "crates/ledger/src/lib.rs",
+        change: "make `post` refuse a posting that would take an account below zero, and give back a `Result`. Change the test beside it to match, and add one test of a refused posting",
+        notes: "The ledger",
+    },
+    Task {
+        run: "beta",
+        todo: "Refuse an order with no lines.",
+        file: "src/Orders/OrderService.cs",
+        change: "make `PlaceOrder` throw an `ArgumentException` for an order with no lines. Then remove `src/Orders/LegacyTotals.cs` with `git rm`, because nothing calls it",
+        notes: "Placing an order",
+    },
+];
+
+/// The route a demo's drover follows. It scripts the whole demo. Each run gets a worktree
+/// of its own in `folder`, the demo's folder, because a review reads one worktree. Each
+/// run does one of [`TASKS`], so its review has work to read, and the brief keeps that
+/// work cheap: three steps, the files it names, and no build. The engineer's round is
+/// the engineer's: the drover says how to review each run, waits for the news of each
+/// verdict, and never gives one.
+pub(super) fn route(repo: &Path, folder: &Path) -> String {
+    let tasks: String = TASKS
+        .iter()
+        .map(|task| {
+            format!(
+                "   - `{run}`: the task is \"{todo}\" Step 1: in `{file}`, {change}. Step 2: say what changed under \"{notes}\" in `docs/orders.md`. Step 3: tick the task's line in `docs/todo.md`.\n",
+                run = task.run,
+                todo = task.todo,
+                file = task.file,
+                change = task.change,
+                notes = task.notes,
+            )
+        })
+        .collect();
+    let files: String = TASKS
+        .iter()
+        .map(|task| format!("`{}` in `{}`'s", task.file, task.run))
+        .collect::<Vec<_>>()
+        .join(", and ");
+    format!(
+        "# Demo route
+
+This space runs a Heelr demo. The work is small, and nothing depends on it: it shows a drover, two workers, a review of each worker's run, the engineer's own round on each, and the progress report working together. Follow this route as written, and don't ask the engineer what the space is for.
+
+1. Start two runs now, `alpha` and `beta`, and let them run at the same time. Each works in a worktree of its own, because Heelr reviews one worktree for each run.
+2. For each run, with its own name in place of `<run>`:
+   - Make its worktree: `git -C {repo} worktree add -b <run> {worktree}`.
+   - Write its brief, which step 3 gives, to `{brief}`.
+   - Start it from its worktree, because a worker starts in the folder the command runs in: `cd {worktree} && heelr run start <run> --brief {brief}`.
+3. The brief of each run has three parts. It opens with these lines:
+   - This is a Heelr demo.
+   - Work in the folder you start in, `{worktree}`. Don't touch anything outside it.
+   - Keep it cheap. Read only the files your task names. Don't build the code or run its tests: the machine might have no compiler for it, and `heelr run deliver` runs the check that the repository's `heelr.json` declares.
+   - Your task is one line of `docs/todo.md`. Do it in 3 steps. After step N, report it with `heelr run status \"<what you did>\" --done <N times 30>`.
+   Then it has the run's own task:
+{tasks}   And it closes with these lines:
+   - After step 3, run `heelr run deliver \"<your task, in a few words>\"` in that folder. Then end your turn.
+   - Heelr then reviews what you wrote. When findings arrive, fix and answer each as your instructions say, and deliver again.
+   - The engineer reviews it after that. When their review arrives, make each change it asks for, even one that goes past your task, answer each comment as your instructions say, and deliver again if you changed anything.
+   - Don't commit, push, or start other agents.
+   - Done: your task's three files are changed, and `heelr run deliver` passed.
+4. Wait for the news. Don't start anything else. Three readers review each run once it's delivered, so the news that a run is ready comes when its review ends.
+5. When the news says both runs are ready, check that each run changed its task's file: `git -C {worktree} status --short` lists {files}. Then tell the engineer what each review found, and that both runs now wait for a review of their own. Give them both ways to do it:
+   - In the Herdr app, with space `{space}` shown: `review` on a run in the `heelr` panel's inbox opens its diff. A click on a line adds a pending comment, and `submit` sends the round with `request changes` or `approve`.
+   - In any terminal: `heelr review comment --body \"<text>\" --file <file> --line <n> --folder {worktree} --space {space}` adds a pending comment, and `heelr review submit --verdict <request-changes or approve> --folder {worktree} --space {space}` sends the round.
+   Write each command out in full for each run, with nothing left for them to fill in: a real comment such as `say in the error what was refused`, the run's task file, and a line the run added, which `git -C {worktree} diff` shows. A command they paste as it is then asks for a change the worker can make.
+   Suggest they ask one run for a change and approve the other, so they see both. Never run `heelr review comment` or `heelr review submit` yourself: the verdict is the engineer's.
+6. Wait for the news of each verdict. Don't start anything else.
+   - News that a run has changes to make means its worker has them. Tell the engineer so in one line. Its readers review the change, so wait for the news that the run is ready again, then tell the engineer it waits for their review once more.
+   - News that a run was approved means the engineer accepted it. Tell them so in one line.
+7. When the news has said that both runs were approved, tell the engineer the demo is finished, and that `heelr demo end` removes it.
+",
+        repo = repo.display(),
+        worktree = folder.join("<run>").display(),
+        brief = folder.join("briefs").join("<run>.md").display(),
+        space = DEMO_SPACE,
+    )
+}
+
+/// How long a fake worker waits after each step, so the herd can be watched.
+const FAKE_STEP_MS: u64 = 4000;
+
+/// How long a fake reader or verifier waits before it records anything. The watcher ends
+/// its terminal once it's done, so without the wait nobody would see it.
+const FAKE_READ_MS: u64 = 2000;
+
+/// The runs a demo's drover starts.
+const RUNS: [&str; 2] = ["alpha", "beta"];
+
+/// What the fake drover says on line 6 of a run's file, in the engineer's place.
+const ENGINEER_COMMENT: &str = "Add a seventh step after this one.";
+
+/// What the fake drover says about a round it asks for changes on, in the engineer's place.
+const ENGINEER_BODY: &str =
+    "A demo's drover stands in for the engineer here, so the demo shows an engineer's round.";
+
+/// The route of a demo with fake agents: the scenario its drover plays, as
+/// `heelr-fake-agent` reads one. It does what [`route`] asks of a real drover, and gives
+/// each run a worktree of its own in `folder`, the demo's folder, because a review reads
+/// one worktree. The drover writes each worker's brief, which is that worker's scenario,
+/// in `briefs`.
+///
+/// A demo has no engineer, so the drover then plays the engineer's round too. Once both
+/// runs are ready it adds a pending comment on each and asks for changes, and once both are ready
+/// again it approves each, and waits for the news that says so.
+pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
+    let text = |path: &Path| {
+        path.to_str()
+            .expect("`start` refuses a folder that isn't Unicode")
+            .to_string()
+    };
+    // A fake agent's tab reads `fake-agent` in the Herdr app until it has a title.
+    let mut steps = vec![
+        json!({ "title": "drover" }),
+        json!({ "say": "The route asks for two runs, alpha and beta." }),
+    ];
+    for run in RUNS {
+        let brief = text(&briefs.join(format!("{run}.json")));
+        let worktree = text(&folder.join(run));
+        steps.push(json!({ "run": ["git", "worktree", "add", "--quiet", "-b", run, worktree] }));
+        steps.push(json!({ "write": { "path": brief, "text": fake_brief(run) } }));
+        // A worker starts in the folder `heelr run start` runs in.
+        steps.push(json!({ "run_in": {
+            "folder": worktree,
+            "command": ["heelr", "run", "start", run, "--brief", brief],
+        } }));
+    }
+    steps
+        .push(json!({ "say": "Both runs have started. Waiting for the news that each is ready." }));
+    // News that a run failed isn't news that it's ready, so the drover never says so.
+    let ready = RUNS.map(|run| format!("run `{run}` is ready"));
+    steps.push(json!({ "wait_for_all": ready }));
+    steps.push(json!({
+        "say": "Both runs are ready, and each one's review took two rounds. A demo has no engineer, so the drover stands in for one, and asks each run for a change."
+    }));
+    for run in RUNS {
+        let review = |args: &[&str]| {
+            let command: Vec<&str> = ["heelr", "review"]
+                .into_iter()
+                .chain(args.iter().copied())
+                .collect();
+            json!({ "run_in": { "folder": text(&folder.join(run)), "command": command } })
+        };
+        let file = format!("{run}.txt");
+        steps.push(review(&[
+            "comment",
+            "--file",
+            &file,
+            "--line",
+            "6",
+            "--body",
+            ENGINEER_COMMENT,
+        ]));
+        steps.push(review(&[
+            "submit",
+            "--verdict",
+            "request-changes",
+            "--body",
+            ENGINEER_BODY,
+        ]));
+    }
+    steps.push(json!({
+        "say": "Asked each run for a seventh step. Waiting for the news that each is ready again."
+    }));
+    // The news that a run has changes to make comes first, and is passed over.
+    steps.push(json!({ "wait_for_all": ready }));
+    steps.push(
+        json!({ "say": "Both runs made the change, and a third round read it. Approving each." }),
+    );
+    for run in RUNS {
+        steps.push(json!({ "run_in": {
+            "folder": text(&folder.join(run)),
+            "command": ["heelr", "review", "submit", "--verdict", "approve"],
+        } }));
+    }
+    let approved = RUNS.map(|run| format!("run `{run}` was approved"));
+    steps.push(json!({ "wait_for_all": approved }));
+    steps.push(json!({
+        "say":
+            format!(
+                "Both runs are approved. Each one's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
+                folder.display()
+            )
+    }));
+    scenario(&steps)
+}
+
+/// The brief of a fake worker on `run`: the scenario it plays, which does what a real
+/// worker's brief asks. At each of its first four steps it also changes, adds, and
+/// removes the [`sample`] files of one language, so its review has a diff of C#, Rust,
+/// Markdown, and TypeScript to show. Its review hands it one finding, [`fake_reading`]'s, so it then
+/// waits for the line that names it, adds a sixth step, answers the finding, and
+/// delivers again. The engineer's round, which [`fake_route`] plays, then asks for a
+/// seventh step in one comment, so it waits for that line, adds the step, answers the
+/// comment, and delivers a third time.
+fn fake_brief(run: &str) -> String {
+    let file = format!("{run}.txt");
+    let mut steps = vec![json!({ "title": format!("worker-{run}") })];
+    for step in 1..=5 {
+        let wrote = format!("wrote step {step}");
+        let done = (step * 20).to_string();
+        steps.push(json!({ "append": { "path": file, "text": format!("step {step}\n") } }));
+        for sample in sample::STEPS.get(step - 1).copied().unwrap_or_default() {
+            steps.push(match sample.after {
+                Some(text) => json!({ "write": { "path": sample.path, "text": text } }),
+                None => json!({ "run": ["git", "rm", "--quiet", sample.path] }),
+            });
+        }
+        steps.push(json!({ "run": ["heelr", "run", "status", wrote, "--done", done] }));
+        steps.push(json!({ "sleep_ms": FAKE_STEP_MS }));
+    }
+    steps.push(json!({ "run": ["heelr", "run", "deliver", "wrote 5 steps"] }));
+    steps.push(json!({ "say": format!("{file} holds 5 lines, and the repository's check passed. Waiting for the review.") }));
+    steps.push(json!("wait_for_message"));
+    steps.push(json!({ "append": { "path": file, "text": "step 6\n" } }));
+    steps.push(json!({ "run": [
+        "heelr", "review", "reply", "F1", "--fixed", "--note", "added a sixth step",
+    ] }));
+    steps.push(json!({ "run": ["heelr", "run", "deliver", "fixed what the review found"] }));
+    steps.push(json!({ "say": format!("{file} holds 6 lines, and the review's finding is answered. Waiting for the engineer.") }));
+    steps.push(json!("wait_for_message"));
+    steps.push(json!({ "append": { "path": file, "text": "step 7\n" } }));
+    steps.push(json!({ "run": [
+        "heelr", "review", "reply", "C1", "--fixed", "--note", "added a seventh step",
+    ] }));
+    steps.push(
+        json!({ "run": ["heelr", "run", "deliver", "made the change the engineer asked for"] }),
+    );
+    steps.push(
+        json!({ "say": format!("{file} holds 7 lines, and the engineer's comment is answered.") }),
+    );
+    scenario(&steps)
+}
+
+/// The brief of a fake reader of a round: the scenario it plays. The reviewer of a
+/// review's first round records one finding, on the first line of the first file in
+/// `files` that the round added lines to, so a demo shows a round that hands a finding
+/// back. Every other reader finds nothing.
+pub(crate) fn fake_reading(reader: Reader, files: &[git::Change], first_round: bool) -> String {
+    let title = reader.title();
+    let mut steps = vec![
+        json!({ "title": title }),
+        json!({ "say": format!("Reading the round as its {title}.") }),
+        json!({ "sleep_ms": FAKE_READ_MS }),
+    ];
+    let added = files
+        .iter()
+        .find(|change| change.added.is_some_and(|lines| lines > 0))
+        .filter(|_| reader == Reader::Reviewer && first_round);
+    if let Some(change) = added {
+        steps.push(json!({ "run": [
+            "heelr", "review", "finding",
+            "--file", change.path,
+            "--line", "1",
+            "--severity", "must",
+            "--summary", "The demo's reviewer asks for one more step.",
+            "--scenario", "Nothing fails. A fake reviewer records this finding in a review's first round, so the demo shows a round that hands one back.",
+        ] }));
+    }
+    steps.push(json!({ "run": ["heelr", "review", "done"] }));
+    let found = if added.is_some() {
+        "1 finding"
+    } else {
+        "nothing"
+    };
+    steps.push(json!({ "say": format!("Recorded {found}.") }));
+    scenario(&steps)
+}
+
+/// The brief of a fake verifier: the scenario it plays, which confirms each of the
+/// findings `ids` names.
+pub(crate) fn fake_verifying(ids: &[String]) -> String {
+    let mut steps = vec![
+        json!({ "title": "verifier" }),
+        json!({ "say": format!("Judging {}.", ids.join(", ")) }),
+        json!({ "sleep_ms": FAKE_READ_MS }),
+    ];
+    for id in ids {
+        steps.push(json!({ "run": [
+            "heelr", "review", "vote", id, "--real",
+            "--reason", "A demo's fake verifier confirms every finding.",
+        ] }));
+    }
+    steps.push(json!({ "say": format!("Voted on {}.", ids.join(", ")) }));
+    scenario(&steps)
+}
+
+fn scenario(steps: &[serde_json::Value]) -> String {
+    serde_json::to_string_pretty(&json!({ "steps": steps }))
+        .expect("a scenario is always valid JSON")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use heelr_fake_agent::{FileText, Step};
+
+    use super::*;
+
+    /// The programs a scenario runs, in order.
+    fn runs(scenario: &str) -> Vec<Vec<String>> {
+        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(scenario).unwrap();
+        let ran = |step: Step| match step {
+            Step::Run(argv) => Some(argv),
+            _ => None,
+        };
+        scenario.steps.into_iter().filter_map(ran).collect()
+    }
+
+    /// A file a round changed, which gained `added` lines.
+    fn changed(path: &str, added: Option<u32>) -> git::Change {
+        git::Change {
+            path: path.to_string(),
+            old_path: None,
+            added,
+            deleted: Some(0),
+        }
+    }
+
+    #[test]
+    fn route_has_the_drover_give_commands_with_nothing_left_to_fill_in() {
+        let folder = Path::new("demo");
+
+        let route = route(&folder.join("heelr-demo"), folder);
+
+        assert!(
+            route.contains(
+                "Write each command out in full for each run, with nothing left for them to fill in: a real comment such as `say in the error what was refused`, the run's task file, and a line the run added"
+            ),
+            "{route}"
+        );
+    }
+
+    #[test]
+    fn route_gives_the_engineer_both_ways_to_review_a_run_in_the_demos_space() {
+        let folder = Path::new("demo");
+        let worktree = folder.join("<run>");
+
+        let route = route(&folder.join("heelr-demo"), folder);
+
+        let comment = format!(
+            "`heelr review comment --body \"<text>\" --file <file> --line <n> --folder {} --space heelr-demo`",
+            worktree.display()
+        );
+        let submit = format!(
+            "`heelr review submit --verdict <request-changes or approve> --folder {} --space heelr-demo`",
+            worktree.display()
+        );
+        assert!(route.contains(&comment), "{route}");
+        assert!(route.contains(&submit), "{route}");
+        assert!(
+            route.contains("`review` on a run in the `heelr` panel's inbox opens its diff"),
+            "{route}"
+        );
+    }
+
+    #[test]
+    fn route_leaves_the_verdict_to_the_engineer_and_ends_when_both_runs_are_approved() {
+        let route = route(Path::new("demo/heelr-demo"), Path::new("demo"));
+
+        let never = "Never run `heelr review comment` or `heelr review submit` yourself";
+        let finished = "When the news has said that both runs were approved, tell the engineer the demo is finished";
+        assert!(route.contains(never), "{route}");
+        assert!(route.contains(finished), "{route}");
+        // The drover reads the news in the words the watcher sends it.
+        assert!(told("alpha", crate::watch::Kind::Approved).contains("was approved"));
+        assert!(route.contains("News that a run was approved"), "{route}");
+        assert!(
+            told("alpha", crate::watch::Kind::ChangesRequested).contains("has changes to make")
+        );
+        assert!(
+            route.contains("News that a run has changes to make"),
+            "{route}"
+        );
+    }
+
+    #[test]
+    fn route_tells_each_worker_to_make_the_change_the_engineer_asks_for() {
+        let route = route(Path::new("demo/heelr-demo"), Path::new("demo"));
+
+        assert!(
+            route.contains("When their review arrives, make each change it asks for, even one that goes past your task, answer each comment as your instructions say, and deliver again if you changed anything."),
+            "{route}"
+        );
+    }
+
+    #[test]
+    fn route_gives_each_run_a_task_of_its_own_in_three_steps() {
+        let route = route(Path::new("demo/heelr-demo"), Path::new("demo"));
+
+        let alpha = "   - `alpha`: the task is \"Stop the ledger overdrawing an account.\" Step 1: in `crates/ledger/src/lib.rs`, make `post` refuse";
+        let beta = "   - `beta`: the task is \"Refuse an order with no lines.\" Step 1: in `src/Orders/OrderService.cs`, make `PlaceOrder` throw";
+        assert!(route.contains(alpha), "{route}");
+        assert!(route.contains(beta), "{route}");
+        assert!(
+            route.contains("Step 2: say what changed under \"The ledger\" in `docs/orders.md`. Step 3: tick the task's line in `docs/todo.md`.\n   - `beta`"),
+            "{route}"
+        );
+        assert!(
+            route.contains("Step 2: say what changed under \"Placing an order\" in `docs/orders.md`. Step 3: tick the task's line in `docs/todo.md`.\n   And it closes with these lines:"),
+            "{route}"
+        );
+        assert!(
+            route.contains("After step N, report it with `heelr run status \"<what you did>\" --done <N times 30>`."),
+            "{route}"
+        );
+    }
+
+    #[test]
+    fn route_keeps_a_workers_task_cheap() {
+        let route = route(Path::new("demo/heelr-demo"), Path::new("demo"));
+
+        assert!(
+            route.contains(
+                "Read only the files your task names. Don't build the code or run its tests"
+            ),
+            "{route}"
+        );
+        assert!(!route.contains("sleep"), "{route}");
+    }
+
+    #[test]
+    fn route_has_the_drover_check_the_file_each_run_changed() {
+        let route = route(Path::new("demo/heelr-demo"), Path::new("demo"));
+
+        let worktree = Path::new("demo").join("<run>");
+        let check = format!(
+            "`git -C {} status --short` lists `crates/ledger/src/lib.rs` in `alpha`'s, and `src/Orders/OrderService.cs` in `beta`'s.",
+            worktree.display()
+        );
+        assert!(route.contains(&check), "{route}");
+    }
+
+    #[test]
+    fn tasks_name_what_the_demos_repository_holds() {
+        let before = |path: &str| {
+            sample::all()
+                .find(|sample| sample.path == path)
+                .and_then(|sample| sample.before)
+                .unwrap_or_else(|| panic!("the repository starts without {path}"))
+        };
+
+        assert_eq!(TASKS.map(|task| task.run), RUNS);
+        for task in TASKS {
+            let todo = format!("- [ ] {}\n", task.todo);
+            let notes = format!("\n## {}\n", task.notes);
+            assert!(before("docs/todo.md").contains(&todo), "{todo}");
+            assert!(before("docs/orders.md").contains(&notes), "{notes}");
+            before(task.file);
+        }
+        // What `beta` removes is there to remove, and its task names what it changes.
+        before("src/Orders/LegacyTotals.cs");
+        assert!(before("src/Orders/OrderService.cs").contains("public Order PlaceOrder("));
+        assert!(before("crates/ledger/src/lib.rs").contains("pub fn post("));
+    }
+
+    /// The step that runs `argv`.
+    fn ran(argv: &[&str]) -> Step {
+        Step::Run(argv.iter().map(ToString::to_string).collect())
+    }
+
+    #[test]
+    fn fake_reading_records_one_finding_for_the_reviewer_of_a_first_round() {
+        let files = [changed("image.png", None), changed("work.txt", Some(2))];
+
+        let scenario = fake_reading(Reader::Reviewer, &files, true);
+
+        let finding = [
+            "heelr", "review", "finding",
+            "--file", "work.txt",
+            "--line", "1",
+            "--severity", "must",
+            "--summary", "The demo's reviewer asks for one more step.",
+            "--scenario", "Nothing fails. A fake reviewer records this finding in a review's first round, so the demo shows a round that hands one back.",
+        ]
+        .map(String::from);
+        let done = ["heelr", "review", "done"].map(String::from);
+        assert_eq!(runs(&scenario), [finding.to_vec(), done.to_vec()]);
+    }
+
+    #[test]
+    fn fake_reading_finds_nothing_in_a_later_round() {
+        let files = [changed("work.txt", Some(2))];
+
+        let scenario = fake_reading(Reader::Reviewer, &files, false);
+
+        assert_eq!(runs(&scenario), [["heelr", "review", "done"]]);
+    }
+
+    #[test]
+    fn fake_reading_finds_nothing_for_a_reader_that_is_not_the_reviewer() {
+        let files = [changed("work.txt", Some(2))];
+
+        let security = fake_reading(Reader::Security, &files, true);
+        let adversary = fake_reading(Reader::Adversary, &files, true);
+
+        assert_eq!(runs(&security), [["heelr", "review", "done"]]);
+        assert_eq!(runs(&adversary), [["heelr", "review", "done"]]);
+    }
+
+    #[test]
+    fn fake_reading_finds_nothing_when_no_file_gained_a_line() {
+        let files = [changed("gone.txt", Some(0)), changed("image.png", None)];
+
+        let scenario = fake_reading(Reader::Reviewer, &files, true);
+
+        assert_eq!(runs(&scenario), [["heelr", "review", "done"]]);
+    }
+
+    #[test]
+    fn fake_verifying_confirms_each_finding_it_is_given() {
+        let ids = ["F1".to_string(), "F3".to_string()];
+
+        let scenario = fake_verifying(&ids);
+
+        let vote = |id: &str| {
+            [
+                "heelr",
+                "review",
+                "vote",
+                id,
+                "--real",
+                "--reason",
+                "A demo's fake verifier confirms every finding.",
+            ]
+            .map(String::from)
+            .to_vec()
+        };
+        assert_eq!(runs(&scenario), [vote("F1"), vote("F3")]);
+    }
+
+    #[test]
+    fn a_fake_brief_is_a_scenario_that_writes_five_steps_and_delivers() {
+        let folder = tempfile::tempdir().unwrap();
+        let brief = folder.path().join("beta.json");
+        fs::write(&brief, fake_brief("beta")).unwrap();
+        let ready = ["heelr", "run", "deliver", "wrote 5 steps"].map(String::from);
+        let third = ["heelr", "run", "status", "wrote step 3", "--done", "60"].map(String::from);
+
+        let scenario = heelr_fake_agent::scenario_in(
+            &format!("Read your brief at {}.", brief.display()),
+            Path::new("."),
+        )
+        .unwrap();
+
+        let appended: Vec<&Step> = scenario
+            .steps
+            .iter()
+            .filter(|step| matches!(step, Step::Append(_)))
+            .collect();
+        assert_eq!(appended.len(), 7);
+        assert_eq!(
+            appended[2],
+            &Step::Append(FileText {
+                path: PathBuf::from("beta.txt"),
+                text: "step 3\n".to_string(),
+            })
+        );
+        assert!(scenario.steps.contains(&Step::Run(third.to_vec())));
+        let delivered = scenario
+            .steps
+            .iter()
+            .position(|step| step == &Step::Run(ready.to_vec()));
+        assert_eq!(delivered, Some(24));
+    }
+
+    #[test]
+    fn a_fake_brief_changes_adds_and_removes_the_sample_files_in_its_first_four_steps() {
+        let scenario: heelr_fake_agent::Scenario =
+            serde_json::from_str(&fake_brief("alpha")).unwrap();
+
+        let touched: Vec<String> = scenario
+            .steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Write(file) => Some(format!("write {}", file.path.display())),
+                Step::Run(argv) if argv[0] == "git" => Some(argv.join(" ")),
+                Step::Run(argv) if argv[2] == "status" => Some(argv[3].clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            touched,
+            [
+                "write src/Orders/OrderService.cs",
+                "git rm --quiet src/Orders/LegacyTotals.cs",
+                "wrote step 1",
+                "write crates/ledger/src/lib.rs",
+                "write crates/ledger/src/money.rs",
+                "wrote step 2",
+                "write docs/orders.md",
+                "write docs/changelog.md",
+                "git rm --quiet docs/todo.md",
+                "wrote step 3",
+                "write web/src/orders.ts",
+                "wrote step 4",
+                "wrote step 5",
+            ]
+        );
+        let written = scenario.steps.iter().find_map(|step| match step {
+            Step::Write(file) if file.path.ends_with("money.rs") => Some(file.text.as_str()),
+            _ => None,
+        });
+        assert_eq!(written, Some(include_str!("sample/money.rs.txt")));
+    }
+
+    #[test]
+    fn each_fake_agent_titles_its_terminal_first_so_its_tab_says_what_it_is() {
+        let change = git::Change {
+            path: "alpha.txt".to_string(),
+            old_path: None,
+            added: Some(5),
+            deleted: Some(0),
+        };
+        let scenarios = [
+            fake_route(Path::new("/repo"), Path::new("/briefs")),
+            fake_brief("alpha"),
+            fake_reading(Reader::Security, &[change], true),
+            fake_verifying(&["F1".to_string()]),
+        ];
+
+        let titles: Vec<Step> = scenarios
+            .iter()
+            .map(|text| {
+                let scenario: heelr_fake_agent::Scenario = serde_json::from_str(text).unwrap();
+                scenario.steps[0].clone()
+            })
+            .collect();
+
+        assert_eq!(
+            titles,
+            [
+                Step::Title("drover".to_string()),
+                Step::Title("worker-alpha".to_string()),
+                Step::Title(Reader::Security.title().to_string()),
+                Step::Title("verifier".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_fake_brief_waits_for_its_review_then_fixes_answers_and_delivers_again() {
+        let brief = fake_brief("beta");
+
+        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&brief).unwrap();
+
+        let after_delivery = &scenario.steps[26..31];
+        assert_eq!(
+            after_delivery,
+            [
+                Step::WaitForMessage,
+                Step::Append(FileText {
+                    path: PathBuf::from("beta.txt"),
+                    text: "step 6\n".to_string(),
+                }),
+                ran(&[
+                    "heelr",
+                    "review",
+                    "reply",
+                    "F1",
+                    "--fixed",
+                    "--note",
+                    "added a sixth step"
+                ]),
+                ran(&["heelr", "run", "deliver", "fixed what the review found"]),
+                Step::Say(
+                    "beta.txt holds 6 lines, and the review's finding is answered. Waiting for the engineer."
+                        .to_string()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_fake_brief_waits_for_the_engineer_then_changes_answers_and_delivers_a_third_time() {
+        let brief = fake_brief("beta");
+
+        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&brief).unwrap();
+
+        let after_second_delivery = &scenario.steps[31..];
+        assert_eq!(
+            after_second_delivery,
+            [
+                Step::WaitForMessage,
+                Step::Append(FileText {
+                    path: PathBuf::from("beta.txt"),
+                    text: "step 7\n".to_string(),
+                }),
+                ran(&[
+                    "heelr",
+                    "review",
+                    "reply",
+                    "C1",
+                    "--fixed",
+                    "--note",
+                    "added a seventh step"
+                ]),
+                ran(&[
+                    "heelr",
+                    "run",
+                    "deliver",
+                    "made the change the engineer asked for"
+                ]),
+                Step::Say(
+                    "beta.txt holds 7 lines, and the engineer's comment is answered.".to_string()
+                ),
+            ]
+        );
+    }
+
+    /// The news the watcher sends the drover of `run`, of `kind`.
+    fn told(run: &str, kind: crate::watch::Kind) -> String {
+        let news = crate::watch::News {
+            at: 0,
+            kind,
+            run: run.to_string(),
+            address: "t2".to_string(),
+            detail: None,
+        };
+        news.to_message()
+    }
+
+    #[test]
+    fn the_fake_drover_waits_for_each_run_to_be_ready_twice_and_then_approved() {
+        use crate::watch::Kind;
+        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+
+        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&route).unwrap();
+
+        let waits: Vec<&Vec<String>> = scenario
+            .steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::WaitForAll(wanted) => Some(wanted),
+                Step::WaitForMessage => panic!("any message would end this wait: {scenario:?}"),
+                _ => None,
+            })
+            .collect();
+        let [first, again, approved] = waits[..] else {
+            panic!("the drover waits three times, for both runs: {waits:?}");
+        };
+        assert_eq!(first, again);
+        for (at, run) in RUNS.into_iter().enumerate() {
+            assert!(told(run, Kind::Ready).contains(&first[at]), "{first:?}");
+            assert!(
+                told(run, Kind::Approved).contains(&approved[at]),
+                "{approved:?}"
+            );
+            // News of another kind, or of the other run, ends no wait.
+            assert!(!told(run, Kind::ChangesRequested).contains(&first[at]));
+            assert!(!told(run, Kind::Ready).contains(&approved[at]));
+            assert!(!told(RUNS[1 - at], Kind::Ready).contains(&first[at]));
+        }
+    }
+
+    #[test]
+    fn the_fake_drover_asks_each_run_for_a_change_between_its_waits_and_then_approves_it() {
+        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+        let review = |run: &str, args: &[&str]| {
+            Step::RunIn(heelr_fake_agent::RunIn {
+                folder: Path::new("/demo").join(run),
+                command: ["heelr", "review"]
+                    .iter()
+                    .chain(args)
+                    .map(ToString::to_string)
+                    .collect(),
+            })
+        };
+
+        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&route).unwrap();
+
+        // What the drover does for the review, between its three waits.
+        let parts: Vec<Vec<Step>> = scenario
+            .steps
+            .split(|step| matches!(step, Step::WaitForAll(_)))
+            .map(|part| {
+                let reviews =
+                    |step: &&Step| matches!(step, Step::RunIn(run) if run.command[1] == "review");
+                part.iter().filter(reviews).cloned().collect()
+            })
+            .collect();
+        let asks = |run: &str| {
+            let file = format!("{run}.txt");
+            [
+                review(
+                    run,
+                    &[
+                        "comment",
+                        "--file",
+                        &file,
+                        "--line",
+                        "6",
+                        "--body",
+                        ENGINEER_COMMENT,
+                    ],
+                ),
+                review(
+                    run,
+                    &[
+                        "submit",
+                        "--verdict",
+                        "request-changes",
+                        "--body",
+                        ENGINEER_BODY,
+                    ],
+                ),
+            ]
+        };
+        let approves = |run: &str| review(run, &["submit", "--verdict", "approve"]);
+        assert_eq!(
+            parts,
+            [
+                vec![],
+                [asks("alpha"), asks("beta")].concat(),
+                vec![approves("alpha"), approves("beta")],
+                vec![],
+            ]
+        );
+    }
+}

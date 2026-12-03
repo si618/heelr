@@ -1,0 +1,809 @@
+//! The `heelr` command. It parses arguments and prints; the library holds the behaviour.
+
+use std::env;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::thread;
+use std::time::Duration;
+
+use clap::{CommandFactory, Parser};
+use clap_complete::CompleteEnv;
+use heelr::error::Error;
+use heelr::hc::HcCli;
+use heelr::publish_artifact::{self, Change};
+use heelr::{
+    ask, checks, clean, comments, demo, diff, doctor, down, findings, fixes, follow_ups, inbox,
+    marks, publish_file, report, review, reviewer, reviewing, run, settings, state, status, submit,
+    up, verifier, watch,
+};
+use serde::Serialize;
+
+mod args;
+
+use args::{Cli, Command, DemoCommand, ReportCommand, ReviewCommand, RunCommand, SettingsCommand};
+
+/// The environment variable a shell sets to ask for completions, as `just
+/// install-completions` writes it.
+const COMPLETE_VAR: &str = "HEELR_COMPLETE";
+
+fn main() -> ExitCode {
+    // The variable is heelr's own. Under clap's default, `COMPLETE`, a variable that another
+    // program's set-up exported would make every command print a script and do nothing.
+    CompleteEnv::with_factory(Cli::command)
+        .var(COMPLETE_VAR)
+        .complete();
+    let cli = Cli::parse();
+    let hc = HcCli::from_env();
+
+    let result = match cli.command {
+        Command::Status {
+            space,
+            news_days,
+            json,
+        } => state::root_from_env()
+            .and_then(|root| {
+                let engineer = settings::read(settings::file_from_env().as_deref())?;
+                let days = settings::news_days(news_days, &engineer);
+                status::report(&hc, &root, space.as_deref(), days, run::now())
+            })
+            .map(|report| {
+                (
+                    render(&report, json, status::Report::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Inbox { space, json } => state::root_from_env()
+            .and_then(|root| {
+                let inbox = inbox::inbox(&hc, &root, space.as_deref(), run::now())?;
+                let text = render(&inbox, json, inbox::Inbox::to_text);
+                Ok(with_notice(&hc, &root, space.as_deref(), json, text))
+            })
+            .map(|output| (output, ExitCode::SUCCESS)),
+        Command::Clean { space, yes, json } => state::root_from_env()
+            .and_then(|root| {
+                let cleaned = clean::clean(&hc, &root, space.as_deref(), yes, run::now())?;
+                let text = render(&cleaned, json, clean::Cleaned::to_text);
+                Ok(with_notice(&hc, &root, space.as_deref(), json, text))
+            })
+            .map(|output| (output, ExitCode::SUCCESS)),
+        Command::Doctor { json } => {
+            let notice = state::root_from_env()
+                .and_then(|root| demo::on_machine(&hc, &root))
+                .ok()
+                .flatten();
+            let mut report = doctor::report(&hc);
+            // The space check needs a space, so it runs in a terminal that belongs to one.
+            if let Ok(space) = heelr::hc::space_of(&hc, None) {
+                let live = status::live(&hc, &space);
+                report = doctor::with_space(report, &space, live.as_deref());
+            }
+            let report = doctor::with_demo(report, notice.as_ref());
+            // A failed check is the command's answer, so it goes to stdout with the rest.
+            let code = if report.ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            };
+            Ok((render(&report, json, doctor::Report::to_text), code))
+        }
+        Command::Up { space, debug, json } => state::root_from_env()
+            .and_then(|root| {
+                // herdr-core doesn't search this terminal's `PATH`, so the watcher starts
+                // from the full path of this program.
+                let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
+                up::up(&hc, &root, space.as_deref(), &heelr, debug)
+            })
+            .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),
+        Command::Down {
+            space,
+            drover,
+            json,
+        } => down::down(&hc, space.as_deref(), drover).map(|result| {
+            (
+                render(&result, json, down::Down::to_text),
+                ExitCode::SUCCESS,
+            )
+        }),
+        Command::Run { command } => run_command(&hc, command),
+        Command::Report { command } => report_command(&hc, command),
+        Command::Review { command } => review_command(&hc, command),
+        Command::Settings { command } => {
+            let file = settings::file_from_env();
+            let named = "clap offers only the names the library reads";
+            let key = |name: &str| settings::Key::from_name(name).expect(named);
+            let (shown, json) = match command {
+                SettingsCommand::Show { json } => (settings::show(file.as_deref()), json),
+                SettingsCommand::Set {
+                    key: name,
+                    value,
+                    json,
+                } => (
+                    settings::change(file.as_deref(), key(&name), Some(value)),
+                    json,
+                ),
+                SettingsCommand::Unset { key: name, json } => {
+                    (settings::change(file.as_deref(), key(&name), None), json)
+                }
+            };
+            shown.map(|shown| {
+                (
+                    render(&shown, json, settings::Shown::to_text),
+                    ExitCode::SUCCESS,
+                )
+            })
+        }
+        Command::Demo {
+            command: Some(DemoCommand::End { json }),
+            ..
+        } => state::root_from_env()
+            .and_then(|root| demo::end(&hc, &root))
+            .map(|ended| {
+                (
+                    render(&ended, json, demo::Ended::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Demo {
+            command: None,
+            artifact,
+            fake,
+            debug,
+            json,
+        } => state::root_from_env()
+            .and_then(|root| {
+                let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
+                let options = demo::Options {
+                    heelr: &heelr,
+                    artifact,
+                    debug,
+                    fake,
+                };
+                demo::start(
+                    &hc,
+                    &root,
+                    options,
+                    run::now(),
+                    demo::init_repo,
+                    wait_for_the_drover,
+                    &mut io::stderr(),
+                )
+            })
+            .map(|started| {
+                (
+                    render(&started, json, demo::Started::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Watch { space, debug } => state::root_from_env()
+            .and_then(|root| {
+                watch::watch(
+                    &hc,
+                    &root,
+                    settings::file_from_env().as_deref(),
+                    space.as_deref(),
+                    run::now,
+                    &mut io::stdout(),
+                    debug,
+                    wait_to_follow_again,
+                )
+            })
+            .map(|never| match never {}),
+    };
+
+    match result {
+        Ok((output, code)) => {
+            println!("{output}");
+            code
+        }
+        Err(error) => {
+            eprintln!("heelr: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Waits before the watcher follows its space again: 1 second after the first failure in a
+/// row, then twice as long each time, up to 30 seconds. It never gives up, because a core
+/// that's updating comes back.
+fn wait_to_follow_again(attempt: u32) -> bool {
+    let seconds = 1_u64 << attempt.saturating_sub(1).min(5);
+    thread::sleep(Duration::from_secs(seconds.min(30)));
+    true
+}
+
+/// Waits 2 seconds before the demo looks at its drover again, for up to 10 minutes. The
+/// engineer might be reading what the drover asks.
+fn wait_for_the_drover(looks: u32) -> bool {
+    if looks > 300 {
+        return false;
+    }
+    thread::sleep(Duration::from_secs(2));
+    true
+}
+
+/// `output` with the line that says the space runs a demo before it, when it runs one.
+/// JSON is left as it is, because a program reads it.
+fn with_notice(hc: &HcCli, root: &Path, space: Option<&str>, json: bool, output: String) -> String {
+    if json {
+        return output;
+    }
+    match demo::notice(hc, root, space) {
+        Ok(Some(notice)) => format!("{}\n{output}", notice.line),
+        _ => output,
+    }
+}
+
+fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Error> {
+    let root = state::root_from_env()?;
+    match command {
+        RunCommand::Start {
+            name,
+            brief,
+            space,
+            json,
+        } => {
+            let started = run::start(hc, &root, space.as_deref(), &name, &brief, run::now())?;
+            Ok((
+                with_notice(
+                    hc,
+                    &root,
+                    space.as_deref(),
+                    json,
+                    render(&started, json, run::Started::to_text),
+                ),
+                ExitCode::SUCCESS,
+            ))
+        }
+        RunCommand::Status { text, done } => {
+            let progress = run::report_progress(hc, &root, &text, done, run::now())?;
+            Ok((
+                format!("recorded for run {}", progress.run),
+                ExitCode::SUCCESS,
+            ))
+        }
+        RunCommand::Session => {
+            let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
+            let new_id = || uuid::Uuid::new_v4().to_string();
+            let arguments = run::session(hc, &root, &folder, new_id, run::now())?;
+            Ok((arguments, ExitCode::SUCCESS))
+        }
+        RunCommand::Deliver { text, json } => {
+            let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
+            let ready = run::deliver(
+                hc,
+                &root,
+                &folder,
+                text.as_deref(),
+                run::now,
+                checks::run_one,
+            )?;
+            Ok((
+                render(&ready, json, run::Delivered::to_text),
+                ExitCode::SUCCESS,
+            ))
+        }
+    }
+}
+
+fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCode), Error> {
+    let root = state::root_from_env()?;
+    let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
+    let (space, json) = match &command {
+        ReviewCommand::Start { space, json, .. }
+        | ReviewCommand::Finding { space, json, .. }
+        | ReviewCommand::Vote { space, json, .. }
+        | ReviewCommand::Done { space, json, .. }
+        | ReviewCommand::Reply { space, json, .. }
+        | ReviewCommand::Read { space, json, .. }
+        | ReviewCommand::Diff { space, json, .. }
+        | ReviewCommand::Comment { space, json, .. }
+        | ReviewCommand::Ask { space, json, .. }
+        | ReviewCommand::Submit { space, json, .. }
+        | ReviewCommand::Mark { space, json, .. }
+        | ReviewCommand::FollowUp { space, json, .. }
+        | ReviewCommand::Verify { space, json }
+        | ReviewCommand::More { space, json }
+        | ReviewCommand::Show { space, json } => (space.as_deref(), *json),
+    };
+    let space_id = heelr::hc::space_of(hc, space)?;
+    let space = state::Space::new(&root, &space_id)?.with_settings(settings::file_from_env());
+    let named = "clap offers only the names the library reads";
+    let reviewed = match command {
+        ReviewCommand::Start { base, read, .. } => {
+            // A reviewer that can't start is refused before the round opens.
+            if read {
+                reviewer::check_can_read(hc, &space, &space_id, &folder)?;
+            }
+            let review = review::start(&space, &space_id, &folder, base.as_deref(), run::now())?;
+            // A worktree with nothing to review has no round for a reviewer to read.
+            if !read || review.round.is_none() {
+                review
+            } else {
+                let reviewer = reviewer::start(hc, &space, &space_id, &folder)?;
+                let read = reviewer::Read { review, reviewer };
+                let output = render(&read, json, reviewer::Read::to_text);
+                return Ok((output, ExitCode::SUCCESS));
+            }
+        }
+        ReviewCommand::Show { .. } => review::show(&space, &space_id, &folder)?,
+        ReviewCommand::Finding {
+            file,
+            line,
+            end_line,
+            severity,
+            summary,
+            scenario,
+            evidence,
+            instances,
+            reader,
+            ..
+        } => {
+            let assigned = findings::Assigned::own(hc);
+            let report = findings::Report {
+                reader: reader_of(reader.as_deref(), assigned.as_ref()),
+                file,
+                line,
+                end_line,
+                severity: severity.parse().expect(named),
+                summary,
+                failure_scenario: scenario,
+                evidence,
+                instances,
+            };
+            let recorded =
+                findings::record(&space, &folder, assigned.as_ref(), report, run::now())?;
+            let output = render(&recorded, json, findings::Recorded::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Vote {
+            finding,
+            real,
+            reason,
+            pre_existing,
+            ..
+        } => {
+            let voted = findings::vote(
+                &space,
+                &folder,
+                &finding,
+                real,
+                &reason,
+                pre_existing,
+                run::now(),
+            )?;
+            let output = render(&voted, json, findings::Voted::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Reply {
+            id,
+            wontfix,
+            answered,
+            note,
+            ..
+        } => {
+            // clap takes exactly one of the three.
+            let proposes = if wontfix {
+                findings::Proposal::Wontfix
+            } else if answered {
+                findings::Proposal::Answered
+            } else {
+                findings::Proposal::Fixed
+            };
+            let replied = findings::reply(&space, &folder, &id, proposes, &note, run::now())?;
+            let output = render(&replied, json, findings::Replied::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Read {
+            submission: Some(id),
+            ..
+        } => {
+            let read = submit::read(&space, &folder, &id)?;
+            let output = render(&read, json, submit::Read::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Read { ask: Some(id), .. } => {
+            let read = ask::read(&space, &folder, &id)?;
+            let output = render(&read, json, ask::Read::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Read {
+            follow_up: Some(id),
+            ..
+        } => {
+            let read = ask::read_follow_up(&space, &folder, &id)?;
+            let output = render(&read, json, ask::Read::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Ask {
+            body,
+            file,
+            line,
+            end_line,
+            old,
+            round,
+            folder: named_folder,
+            ..
+        } => {
+            // A mod runs the CLI in the machine's home folder, so it names the worktree.
+            let folder = named_folder.unwrap_or(folder);
+            let said = comments::Said {
+                round,
+                file,
+                line,
+                end_line,
+                side: if old {
+                    comments::Side::Old
+                } else {
+                    comments::Side::New
+                },
+                body,
+            };
+            let asked = ask::ask(hc, &space, &space_id, &folder, said, run::now())?;
+            let output = render(&asked, json, ask::Asked::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Submit {
+            verdict,
+            body,
+            round,
+            folder: named_folder,
+            ..
+        } => {
+            // A mod runs the CLI in the machine's home folder, so it names the worktree.
+            let folder = named_folder.unwrap_or(folder);
+            let said = submit::Said {
+                round,
+                verdict: verdict.parse().expect(named),
+                body,
+            };
+            let submitted = submit::submit(hc, &space, &space_id, &folder, said, run::now())?;
+            let output = render(&submitted, json, submit::Submitted::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Mark {
+            comment,
+            up,
+            down,
+            question,
+            folder: named_folder,
+            ..
+        } => {
+            // A mod runs the CLI in the machine's home folder, so it names the worktree.
+            let folder = named_folder.unwrap_or(folder);
+            // clap takes exactly one of the four, and `--none` takes the mark off.
+            let mark = if up {
+                Some(marks::Mark::Up)
+            } else if down {
+                Some(marks::Mark::Down)
+            } else if question {
+                Some(marks::Mark::Question)
+            } else {
+                None
+            };
+            let marked = marks::give(&space, &folder, &comment, mark, run::now())?;
+            let output = render(&marked, json, marks::Marked::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::FollowUp {
+            comment,
+            body,
+            now,
+            remove,
+            folder: named_folder,
+            ..
+        } => {
+            // A mod runs the CLI in the machine's home folder, so it names the worktree.
+            let folder = named_folder.unwrap_or(folder);
+            // clap takes a body unless it takes `--remove`.
+            let body = body.unwrap_or_default();
+            let output = if remove {
+                let removed = follow_ups::remove(&space, &folder, &comment)?;
+                render(&removed, json, follow_ups::Followed::to_text)
+            } else if now {
+                let at = run::now();
+                let followed = ask::follow_up(hc, &space, &space_id, &folder, &comment, &body, at)?;
+                render(&followed, json, ask::FollowedUp::to_text)
+            } else {
+                let added = follow_ups::add(&space, &folder, &comment, &body, run::now())?;
+                render(&added, json, follow_ups::Followed::to_text)
+            };
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Read { round, .. } => {
+            let fixes = fixes::read(&space, &folder, round)?;
+            let output = render(&fixes, json, fixes::Fixes::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Diff {
+            round,
+            folder: named_folder,
+            expand,
+            rows,
+            ..
+        } => {
+            // A mod runs the CLI in the machine's home folder, so it names the worktree.
+            let folder = named_folder.unwrap_or(folder);
+            // A surface reads the JSON, and can't take a diff of any size. A person reads
+            // the text, which leaves nothing out.
+            let diff = if json {
+                diff::of_round_held(
+                    &space,
+                    &space_id,
+                    &folder,
+                    round,
+                    &expand,
+                    &rows,
+                    diff::HOLD_OVER,
+                )?
+            } else {
+                diff::of_round(&space, &space_id, &folder, round, &expand)?
+            };
+            let output = render(&diff, json, diff::Diff::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Comment {
+            body,
+            edit,
+            remove,
+            file,
+            line,
+            end_line,
+            old,
+            round,
+            folder: named_folder,
+            ..
+        } => {
+            // A mod runs the CLI in the machine's home folder, so it names the worktree.
+            let folder = named_folder.unwrap_or(folder);
+            if let Some(id) = remove {
+                let changed = comments::remove(&space, &folder, &id)?;
+                let output = render(&changed, json, comments::Changed::to_text);
+                return Ok((output, ExitCode::SUCCESS));
+            }
+            let body = body.expect("clap asks for a body unless a comment is removed");
+            if let Some(id) = edit {
+                let changed = comments::edit(&space, &folder, &id, &body)?;
+                let output = render(&changed, json, comments::Changed::to_text);
+                return Ok((output, ExitCode::SUCCESS));
+            }
+            let said = comments::Said {
+                round,
+                file,
+                line,
+                end_line,
+                side: if old {
+                    comments::Side::Old
+                } else {
+                    comments::Side::New
+                },
+                body,
+            };
+            let commented = comments::add(&space, &folder, said, run::now())?;
+            let output = render(&commented, json, comments::Commented::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::More { .. } => {
+            let more = reviewing::more(hc, &space, &space_id, &folder)?;
+            let output = render(&more, json, reviewing::More::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Verify { .. } => {
+            let asked = reviewing::verifiers_in(&space, &folder)?;
+            let verifying = verifier::start(hc, &space, &space_id, &folder, asked)?;
+            let output = render(&verifying, json, verifier::Verifying::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Done {
+            reader,
+            not_reviewed,
+            ..
+        } => {
+            let assigned = findings::Assigned::own(hc);
+            let reader = reader_of(reader.as_deref(), assigned.as_ref());
+            let done = findings::done(
+                &space,
+                &folder,
+                assigned.as_ref(),
+                reader,
+                not_reviewed.as_deref(),
+                run::now(),
+            )?;
+            let output = render(&done, json, findings::Finished::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+    };
+    Ok((
+        render(&reviewed, json, review::Review::to_text),
+        ExitCode::SUCCESS,
+    ))
+}
+
+/// Which reader a command records as: the one `--reader` names, or the one its terminal
+/// was started as, or the reviewer.
+fn reader_of(named: Option<&str>, assigned: Option<&findings::Assigned>) -> findings::Reader {
+    match (named, assigned) {
+        (Some(name), _) => name
+            .parse()
+            .expect("clap offers only the names the library reads"),
+        (None, Some(assigned)) => assigned.reader,
+        (None, None) => findings::Reader::Reviewer,
+    }
+}
+
+fn report_command(hc: &HcCli, command: ReportCommand) -> Result<(String, ExitCode), Error> {
+    let root = state::root_from_env()?;
+    let at = run::now();
+    let mut exit = ExitCode::SUCCESS;
+    let (space, json, output) = match command {
+        ReportCommand::Render { space, json } => {
+            let rendered = report::render(hc, &root, space.as_deref(), at)?;
+            if rendered.copy_failed() {
+                exit = ExitCode::FAILURE;
+            }
+            let output = render(&rendered, json, report::Rendered::to_text);
+            (space, json, output)
+        }
+        ReportCommand::On { space, json } => {
+            let switched = report::turn_on(hc, &root, space.as_deref(), at)?;
+            if switched.copy_failed() {
+                exit = ExitCode::FAILURE;
+            }
+            let output = render(&switched, json, report::Switched::to_text);
+            (space, json, output)
+        }
+        ReportCommand::Off { space, json } => {
+            let switched = report::turn_off(hc, &root, space.as_deref(), at)?;
+            let output = render(&switched, json, report::Switched::to_text);
+            (space, json, output)
+        }
+        ReportCommand::File {
+            path,
+            off: _,
+            space,
+            json,
+        } => {
+            let set = match path {
+                Some(path) => publish_file::set(hc, &root, space.as_deref(), &path, at)?,
+                None => publish_file::clear(hc, &root, space.as_deref(), at)?,
+            };
+            let output = render(&set, json, publish_file::Set::to_text);
+            (space, json, output)
+        }
+        ReportCommand::Artifact {
+            url,
+            off,
+            space,
+            json,
+        } => {
+            let change = match url {
+                Some(url) => Change::Url(url),
+                None if off => Change::Off,
+                None => Change::On,
+            };
+            let changed = publish_artifact::change(hc, &root, space.as_deref(), change, at)?;
+            let output = render(&changed, json, publish_artifact::Changed::to_text);
+            (space, json, output)
+        }
+    };
+    // Every report command says first that the space runs a demo, so none can leave it out.
+    Ok((with_notice(hc, &root, space.as_deref(), json, output), exit))
+}
+
+fn render<T: Serialize>(value: &T, json: bool, to_text: impl Fn(&T) -> String) -> String {
+    if json {
+        serde_json::to_string(value).expect("a report is always valid JSON")
+    } else {
+        to_text(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The diagram the README shows, which AGENTS.md says to keep current.
+    const ARCHITECTURE: &str = include_str!("../../../../../assets/architecture.svg");
+
+    /// The diagram of a run's review, which the README shows too.
+    const REVIEWS: &str = include_str!("../../../../../assets/reviews.svg");
+
+    #[test]
+    fn reader_of_takes_the_flag_then_the_terminal_then_the_reviewer() {
+        let assigned = findings::Assigned {
+            review: "work".to_string(),
+            round: 1,
+            reader: findings::Reader::Security,
+        };
+
+        let readers = [
+            reader_of(Some("adversary"), Some(&assigned)),
+            reader_of(None, Some(&assigned)),
+            reader_of(None, None),
+        ];
+
+        assert_eq!(
+            readers,
+            [
+                findings::Reader::Adversary,
+                findings::Reader::Security,
+                findings::Reader::Reviewer
+            ]
+        );
+    }
+
+    #[test]
+    fn architecture_diagram_names_every_command() {
+        let command = Cli::command();
+
+        let missing: Vec<&str> = command
+            .get_subcommands()
+            .map(|subcommand| subcommand.get_name())
+            .filter(|name| !ARCHITECTURE.contains(&format!(">{name}")))
+            .collect();
+
+        assert_eq!(
+            missing,
+            Vec::<&str>::new(),
+            "assets/architecture.svg has no chip for these commands"
+        );
+    }
+
+    #[test]
+    fn architecture_diagram_lists_the_commands_in_the_order_help_does() {
+        let command = Cli::command();
+        // The chips follow the box's heading, so a word in an earlier label isn't one.
+        let chips = ARCHITECTURE.split(">heelr CLI<").nth(1).unwrap();
+
+        let places: Vec<(usize, &str)> = command
+            .get_subcommands()
+            .map(|subcommand| subcommand.get_name())
+            .filter_map(|name| Some((chips.find(&format!(">{name}"))?, name)))
+            .collect();
+
+        let mut sorted = places.clone();
+        sorted.sort_unstable();
+        assert_eq!(
+            places, sorted,
+            "assets/architecture.svg lists the commands in another order than `heelr --help`"
+        );
+    }
+
+    #[test]
+    fn reviews_diagram_names_every_review_command() {
+        let command = Cli::command();
+        let review = command.find_subcommand("review").unwrap();
+
+        // A command is written whole, or after a dot in a list such as `review show · diff`.
+        let missing: Vec<&str> = review
+            .get_subcommands()
+            .map(|subcommand| subcommand.get_name())
+            .filter(|name| {
+                !REVIEWS.contains(&format!("review {name}"))
+                    && !REVIEWS.contains(&format!("· {name}"))
+            })
+            .collect();
+
+        assert_eq!(
+            missing,
+            Vec::<&str>::new(),
+            "assets/reviews.svg names none of these `heelr review` commands"
+        );
+    }
+
+    #[test]
+    fn reviews_diagram_names_every_reader() {
+        let drawn = REVIEWS.to_lowercase();
+
+        let missing: Vec<&str> = findings::Reader::NAMES
+            .into_iter()
+            .filter(|name| !drawn.contains(&format!(">{name}")))
+            .collect();
+
+        assert_eq!(
+            missing,
+            Vec::<&str>::new(),
+            "assets/reviews.svg has no box for these readers"
+        );
+    }
+}

@@ -1,0 +1,459 @@
+//! The real `hc`: each call runs the program and reads what it prints.
+
+use super::launch::is_name_taken;
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::io::{BufRead, BufReader, Lines, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::{
+    Core, Detail, Events, Found, Hc, Install, Launch, Line, Listed, Location, Machine, Program,
+    SPACE_LABEL, Started, WATCHED_LABEL, mod_logic_path, parse_core, parse_detail, parse_event,
+    parse_listing, parse_machines, parse_started, parse_templates, parse_version,
+};
+use crate::error::Error;
+
+/// The lines of a running `hc events`, which ends when the stream is dropped.
+struct EventStream {
+    child: Child,
+    lines: Lines<BufReader<ChildStdout>>,
+}
+
+impl Iterator for EventStream {
+    type Item = Line;
+
+    fn next(&mut self) -> Option<Line> {
+        // A line that can't be read means `hc events` is gone, which ends the stream.
+        let raw = self.lines.next()?.ok()?;
+        Some(Line {
+            event: parse_event(&raw),
+            raw,
+        })
+    }
+}
+
+impl Drop for EventStream {
+    fn drop(&mut self) {
+        // Both fail only when the program has already ended.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(windows)]
+const HC_FILE_NAME: &str = "hc.exe";
+#[cfg(not(windows))]
+const HC_FILE_NAME: &str = "hc";
+
+/// Picks the `hc` to run. herdr-core starts a program with the `PATH` the core itself
+/// started with, which can leave out the folder `hc` is installed in. Heelr is installed
+/// in that same folder, so an `hc` beside it is tried before `PATH`.
+fn choose_program(
+    named: Option<OsString>,
+    beside: Option<PathBuf>,
+    on_path: Option<PathBuf>,
+) -> (OsString, Found) {
+    if let Some(name) = named.filter(|name| !name.is_empty()) {
+        return (name, Found::Named);
+    }
+    if let Some(beside) = beside {
+        return (beside.into_os_string(), Found::Beside);
+    }
+    let program = on_path.map_or_else(|| "hc".into(), PathBuf::into_os_string);
+    (program, Found::Path)
+}
+
+/// The first `hc` in the folders of a `PATH` value, so `heelr doctor` can say where it is.
+fn search_path(path: &OsStr, is_file: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    env::split_paths(path)
+        .map(|folder| folder.join(HC_FILE_NAME))
+        .find(|candidate| is_file(candidate))
+}
+
+/// herdr-core, reached by running the `hc` program.
+pub struct HcCli {
+    program: OsString,
+    found: Found,
+    own_address: Option<String>,
+}
+
+impl HcCli {
+    /// Uses the program `HEELR_HC` names, else an `hc` beside this executable, else `hc`
+    /// from `PATH`. The terminal is the one `HC_TERMINAL_ID` names.
+    pub fn from_env() -> Self {
+        let beside = env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|folder| folder.join(HC_FILE_NAME)))
+            .filter(|candidate| candidate.is_file());
+        let on_path = env::var_os("PATH").and_then(|path| search_path(&path, Path::is_file));
+        let (program, found) = choose_program(env::var_os("HEELR_HC"), beside, on_path);
+        Self {
+            program,
+            found,
+            own_address: env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty()),
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Result<String, Error> {
+        let owned = || args.iter().map(ToString::to_string).collect();
+        let output = Command::new(&self.program)
+            .args(args)
+            .output()
+            .map_err(|source| Error::HcNotStarted {
+                program: self.program.to_string_lossy().into_owned(),
+                source,
+            })?;
+        if !output.status.success() {
+            return Err(Error::HcFailed {
+                args: owned(),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            });
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// `run` for a call to another machine, which a half-open link can leave without an
+    /// answer. The call is ended after `limit`, and that's reported as a failure.
+    fn run_within(&self, args: &[&str], limit: Duration) -> Result<String, Error> {
+        let owned = || args.iter().map(ToString::to_string).collect();
+        let mut child = Command::new(&self.program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|source| Error::HcNotStarted {
+                program: self.program.to_string_lossy().into_owned(),
+                source,
+            })?;
+        // Each pipe is read on its own thread, so a long answer can't fill one and stall.
+        let stdout = child.stdout.take().map(read_on_a_thread);
+        let stderr = child.stderr.take().map(read_on_a_thread);
+        let Some(status) = wait_within(&mut child, limit) else {
+            return Err(Error::HcFailed {
+                args: owned(),
+                stderr: format!("no answer in {} seconds", limit.as_secs()),
+            });
+        };
+        let text = |reader: Option<thread::JoinHandle<String>>| {
+            reader
+                .and_then(|reader| reader.join().ok())
+                .unwrap_or_default()
+        };
+        if !status.success() {
+            return Err(Error::HcFailed {
+                args: owned(),
+                stderr: text(stderr),
+            });
+        }
+        Ok(text(stdout))
+    }
+}
+
+/// How long `heelr doctor` waits for one answer from another machine.
+const REMOTE_LIMIT: Duration = Duration::from_secs(15);
+
+/// The seconds `hc exec` gives a program on another machine before it ends it there,
+/// shorter than `REMOTE_LIMIT` so `hc` reports the timeout itself when the link is up.
+const EXEC_TIMEOUT_SECS: &str = "10";
+
+fn read_on_a_thread(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<String> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
+}
+
+/// Waits for `child` to end, and kills it when it hasn't after `limit`. `None` says it
+/// was killed.
+fn wait_within(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            Ok(None) | Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+impl Install for HcCli {
+    fn location(&self) -> Location {
+        Location {
+            program: self.program.to_string_lossy().into_owned(),
+            found: self.found,
+        }
+    }
+
+    fn version(&self) -> Result<String, Error> {
+        let output = self.run(&["--version"])?;
+        parse_version(&output).ok_or(Error::HcVersion { output })
+    }
+
+    fn core(&self) -> Result<Core, Error> {
+        let args = ["server", "status", "--json"];
+        let json = self.run(&args)?;
+        parse_core(&json).map_err(|source| Error::HcOutput {
+            args: args.iter().map(ToString::to_string).collect(),
+            source,
+        })
+    }
+
+    fn machines(&self) -> Result<Vec<Machine>, Error> {
+        let args = ["machine", "ls", "--json"];
+        let json = self.run(&args)?;
+        parse_machines(&json).map_err(|source| Error::HcOutput {
+            args: args.iter().map(ToString::to_string).collect(),
+            source,
+        })
+    }
+
+    fn heelr_on(&self, machine: &str) -> Result<String, Error> {
+        let args = [
+            "exec",
+            "--on",
+            machine,
+            "--timeout",
+            EXEC_TIMEOUT_SECS,
+            "heelr",
+            "--version",
+        ];
+        self.run_within(&args, REMOTE_LIMIT)
+    }
+
+    fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String> {
+        let path = mod_logic_path(name);
+        match machine {
+            Some(machine) => self
+                .run_within(&["file", "read", "--on", machine, &path], REMOTE_LIMIT)
+                .ok(),
+            None => {
+                let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"))?;
+                std::fs::read_to_string(Path::new(&home).join(path)).ok()
+            }
+        }
+    }
+}
+
+impl HcCli {
+    /// The terminals that carry `key=value`.
+    fn labelled(&self, key: &str, value: &str) -> Result<Vec<Listed>, Error> {
+        let label = format!("{key}={value}");
+        let args = ["ls", "--json", "--label", &label];
+        let json = self.run(&args)?;
+        parse_listing(&json).map_err(|source| Error::HcOutput {
+            args: args.iter().map(ToString::to_string).collect(),
+            source,
+        })
+    }
+}
+
+impl Hc for HcCli {
+    fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error> {
+        let mut terminals = self.app_terminals(space)?;
+        // A watcher from before it had a label of its own carries both.
+        for watcher in self.labelled(WATCHED_LABEL, space)? {
+            if terminals
+                .iter()
+                .all(|listed| listed.address != watcher.address)
+            {
+                terminals.push(watcher);
+            }
+        }
+        Ok(terminals)
+    }
+
+    fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error> {
+        self.labelled(SPACE_LABEL, space)
+    }
+
+    fn terminal(&self, address: &str) -> Result<Detail, Error> {
+        let args = ["get", address, "--json"];
+        let json = self.run(&args)?;
+        parse_detail(&json).map_err(|source| Error::HcOutput {
+            args: args.iter().map(ToString::to_string).collect(),
+            source,
+        })
+    }
+
+    fn own_address(&self) -> Option<&str> {
+        self.own_address.as_deref()
+    }
+
+    fn templates(&self) -> Result<Vec<String>, Error> {
+        let args = ["templates", "--json"];
+        let json = self.run(&args)?;
+        parse_templates(&json).map_err(|source| Error::HcOutput {
+            args: args.iter().map(ToString::to_string).collect(),
+            source,
+        })
+    }
+
+    fn start(&self, launch: &Launch) -> Result<Started, Error> {
+        let start = |launch: &Launch| {
+            let args = launch.args();
+            let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
+            let json = self.run(&borrowed)?;
+            parse_started(&json).map_err(|source| Error::HcOutput { args, source })
+        };
+        match start(launch) {
+            // A name only says what the Herdr app lists the terminal by, and `hc` allows
+            // one live terminal for each. A second space can hold a worktree or a run of
+            // the same name, so the agent then starts with no name.
+            Err(error) if launch.name.is_some() && is_name_taken(&error) => {
+                start(&launch.without_name())
+            }
+            started => started,
+        }
+    }
+
+    fn run_program(&self, program: &Program) -> Result<Started, Error> {
+        let args = program.args();
+        let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
+        let json = self.run(&borrowed)?;
+        parse_started(&json).map_err(|source| Error::HcOutput { args, source })
+    }
+
+    fn send(&self, address: &str, text: &str) -> Result<(), Error> {
+        self.run(&["send", "--json", address, text]).map(|_| ())
+    }
+
+    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+        self.run(&["label", address, &format!("{key}={value}")])
+            .map(|_| ())
+    }
+
+    fn kill(&self, address: &str) -> Result<(), Error> {
+        self.run(&["kill", address]).map(|_| ())
+    }
+
+    fn events(&self, space: &str) -> Result<Events, Error> {
+        let mut child = Command::new(&self.program)
+            .args(["events", "--json", "--label"])
+            .arg(format!("{SPACE_LABEL}={space}"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|source| Error::HcNotStarted {
+                program: self.program.to_string_lossy().into_owned(),
+                source,
+            })?;
+        let stdout = child.stdout.take().expect("stdout was piped");
+        Ok(Box::new(EventStream {
+            child,
+            lines: BufReader::new(stdout).lines(),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choose_program_prefers_the_named_program() {
+        let choice = choose_program(
+            Some("/opt/hc".into()),
+            Some(PathBuf::from("/bin/hc")),
+            Some(PathBuf::from("/usr/bin/hc")),
+        );
+
+        assert_eq!(choice, ("/opt/hc".into(), Found::Named));
+    }
+
+    #[test]
+    fn choose_program_uses_the_one_beside_heelr_before_path() {
+        let choice = choose_program(
+            None,
+            Some(PathBuf::from("/home/me/.local/bin/hc")),
+            Some(PathBuf::from("/usr/bin/hc")),
+        );
+
+        assert_eq!(choice, ("/home/me/.local/bin/hc".into(), Found::Beside));
+    }
+
+    #[test]
+    fn choose_program_uses_the_one_on_path_when_none_is_beside_heelr() {
+        let choice = choose_program(Some("".into()), None, Some(PathBuf::from("/usr/bin/hc")));
+
+        assert_eq!(choice, ("/usr/bin/hc".into(), Found::Path));
+    }
+
+    #[test]
+    fn choose_program_leaves_the_search_to_the_system_when_hc_is_nowhere() {
+        let choice = choose_program(None, None, None);
+
+        assert_eq!(choice, ("hc".into(), Found::Path));
+    }
+
+    #[test]
+    fn search_path_returns_the_first_folder_that_holds_hc() {
+        let path = env::join_paths(["/first", "/second", "/third"]).unwrap();
+        let second = Path::new("/second").join(HC_FILE_NAME);
+        let third = Path::new("/third").join(HC_FILE_NAME);
+
+        let found = search_path(&path, |candidate| candidate == second || candidate == third);
+
+        assert_eq!(found, Some(second.clone()));
+    }
+
+    #[test]
+    fn search_path_finds_nothing_when_no_folder_holds_hc() {
+        let path = env::join_paths(["/first", "/second"]).unwrap();
+
+        let found = search_path(&path, |_| false);
+
+        assert_eq!(found, None);
+    }
+
+    /// Not a test of its own: `wait_within`'s test starts this as a child that outlasts it.
+    #[test]
+    #[ignore = "a helper that only sleeps"]
+    fn sleeps_as_the_child_of_another_test() {
+        thread::sleep(Duration::from_secs(30));
+    }
+
+    fn this_test_program(args: &[&str]) -> Child {
+        Command::new(env::current_exe().unwrap())
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn wait_within_kills_a_child_that_outlasts_the_limit() {
+        let module = module_path!();
+        let (_, module) = module.split_once("::").unwrap();
+        let sleeper = format!("{module}::sleeps_as_the_child_of_another_test");
+        let mut child = this_test_program(&["--ignored", "--exact", &sleeper]);
+        let started = Instant::now();
+
+        let status = wait_within(&mut child, Duration::from_millis(200));
+
+        assert_eq!(status, None);
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "waited {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn wait_within_gives_the_status_of_a_child_that_ends_in_time() {
+        let mut child = this_test_program(&["--list"]);
+
+        let status = wait_within(&mut child, Duration::from_secs(20));
+
+        assert_eq!(status.map(|status| status.success()), Some(true));
+    }
+}

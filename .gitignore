@@ -14,3 +14,18 @@ website/.cache/
 
 # lychee link-check result cache
 .lycheecache
+
+# Cargo's build output
+target/
+
+# Written by the Herdr app beside a mod it checks. `just check-mods` removes them
+gpui-kit.d.ts
+mods/*/jsconfig.json
+
+# The Herdr app's typings, which `just app-types` copies from the app each machine has
+mods/types/herdr/
+
+# IDE and OS noise
+.idea/
+.vscode/
+.DS_Store

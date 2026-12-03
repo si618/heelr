@@ -1,0 +1,668 @@
+//! A round's diff as rows, for the review surface to draw. `heelr review diff` reads the
+//! change between a review's base and the snapshot a round froze, numbers each line, and
+//! puts each of the round's findings on the row it's about. A mod draws the rows and
+//! decides nothing.
+
+use std::fmt::Write as _;
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::comments::{self, Comment, Side};
+use crate::error::Error;
+use crate::findings::{self, Entry, Reader, Reply, Thread};
+use crate::follow_ups::{self, Listed};
+use crate::git::{self, Change};
+use crate::marks::{self, LatestMark};
+use crate::review;
+use crate::reviewing;
+use crate::state::Space;
+use crate::submit::{self, Submission};
+use crate::waiting;
+
+/// What a row of a diff is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "RowKind"))]
+pub enum Kind {
+    /// A hunk's heading, such as `@@ -1,3 +1,4 @@`.
+    Hunk,
+    /// A line both sides hold.
+    Context,
+    Added,
+    Removed,
+    /// What git says about the line above, such as that the file ends with no newline.
+    Note,
+}
+
+/// One row of a file's diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DiffRow"))]
+pub struct Row {
+    pub kind: Kind,
+    /// The line's number in the base, counted from 1. An added line has none.
+    pub old: Option<u32>,
+    /// The line's number in the round's snapshot. A removed line has none.
+    pub new: Option<u32>,
+    /// The line without its marker.
+    pub text: String,
+    /// The findings on this line, by the id each one's thread shows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub threads: Vec<String>,
+    /// The engineer's comments on this line, by id.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub comments: Vec<String>,
+}
+
+/// What a round did to a file, as git's headings for it say.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "FileStatus"))]
+pub enum Status {
+    Added,
+    Deleted,
+    Renamed,
+    #[default]
+    Modified,
+}
+
+/// One file of a round's diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DiffFile"))]
+pub struct File {
+    #[serde(flatten)]
+    pub change: Change,
+    pub status: Status,
+    /// Whether git treats the file as binary, so it has no rows.
+    pub binary: bool,
+    /// Whether the rows hold every line of the file, because the command was asked to
+    /// expand it. A surface then folds the lines far from a change itself.
+    pub whole: bool,
+    /// Whether the rows were left out because the round's diff is large. A surface asks
+    /// for them with `--rows <path>` when it shows the file.
+    pub held: bool,
+    /// What the file's added and removed lines are, as a short string. It's the same
+    /// whether or not the rows are here, so a surface can tell that a later round changed
+    /// the file again.
+    pub digest: String,
+    pub rows: Vec<Row>,
+}
+
+/// How large the rows of a diff can be, counted as [`weight`] counts them, before
+/// [`of_round_held`] leaves some files' rows out. The Herdr app gives a mod 8 MiB of a
+/// program's output, which `hc exec` carries as base64, and a mod reads the diff again
+/// every few seconds.
+pub const HOLD_OVER: usize = 2_000_000;
+
+/// What a row adds to the printed JSON beside its text: its kind and its two numbers.
+const ROW_OVERHEAD: usize = 48;
+
+/// A round's diff, as `heelr review diff` prints it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ReviewDiff"))]
+pub struct Diff {
+    pub schema: u32,
+    pub space: String,
+    /// The name the review goes by: the worktree's folder name.
+    pub worktree: String,
+    pub round: u32,
+    /// The commit the review compares with.
+    pub base: String,
+    /// The commit that holds the worktree as the round froze it.
+    pub snapshot: String,
+    pub files: Vec<File>,
+    /// What the round's readers found, each with its verifiers' verdict.
+    pub threads: Vec<Thread>,
+    /// The readers Heelr started for the round that haven't said they're done, so the
+    /// round's findings aren't all in yet. A reader that ended before it finished stays
+    /// here, because it never read the whole round.
+    pub reading: Vec<Reader>,
+    /// The findings on a line the diff doesn't show, by id: a line too far from a change,
+    /// or a file that didn't change.
+    pub unplaced: Vec<String>,
+    /// What the engineer said about the round: on a line, on a file, or on all of it.
+    pub comments: Vec<Comment>,
+    /// The comments on a line the diff doesn't show, or on a file that didn't change, by
+    /// id.
+    pub unplaced_comments: Vec<String>,
+    /// What the worker answered to the round's comments, the earliest first. Each names
+    /// its comment in `on`.
+    pub replies: Vec<Reply>,
+    /// What the engineer makes of the latest thing said in a thread, for each of the
+    /// round's comments and findings with a mark: on the worker's latest answer, or on a
+    /// finding the worker hasn't answered. The comments' marks come first.
+    pub marks: Vec<LatestMark>,
+    /// What the engineer said next on the round's comments and findings, each thread's
+    /// earliest first, the comments' first. Each names its comment or its finding in `on`,
+    /// and how many of the worker's answers to it came before it in `after`.
+    pub follow_ups: Vec<Listed>,
+    /// The round's findings that Heelr handed to the run's worker to fix, by the id their
+    /// thread shows. A thumb up on one goes to nobody, and a thumb down reaches a worker
+    /// that might be fixing it. A thumb up on any other finding tells the worker to fix it.
+    pub handed_back: Vec<String>,
+    /// Each submission that gave a verdict on the round or sent one of its comments. A
+    /// comment that none names is still pending.
+    pub submissions: Vec<Submission>,
+    /// The comments still pending on an earlier round, which a submission of this round
+    /// sends with its own. The diff has no row for them: their lines are counted in the
+    /// round each was made on.
+    pub pending_before: Vec<Comment>,
+    /// The comments and the findings the next submission sends a mark on, by id, on this
+    /// round or any other.
+    pub marks_to_send: Vec<String>,
+    /// The comments and the findings the next submission sends a follow-up on, by id, on
+    /// this round or any other.
+    pub follow_ups_to_send: Vec<String>,
+    /// The submissions that wait for a blocked worker, by id. The space's watcher sends
+    /// each once the worker isn't blocked.
+    pub waiting: Vec<String>,
+}
+
+/// The diff of round `round` of the review of the worktree `folder` is in, or of its
+/// latest round, with every file's rows. It reads the round as it was frozen, whatever
+/// the worktree holds now.
+pub fn of_round(
+    space: &Space,
+    space_id: &str,
+    folder: &Path,
+    round: Option<u32>,
+    expand: &[String],
+) -> Result<Diff, Error> {
+    read(space, space_id, folder, round, expand, None)
+}
+
+/// The diff [`of_round`] gives, for a surface that can't take a diff of any size. When
+/// the rows weigh more than `hold_over`, the largest files' rows are left out until the
+/// rest fit, and each such file is `held`. A file that `rows` or `expand` names keeps its
+/// rows whatever it weighs, over and above `hold_over`, so a surface asks for a held file
+/// when it shows it.
+pub fn of_round_held(
+    space: &Space,
+    space_id: &str,
+    folder: &Path,
+    round: Option<u32>,
+    expand: &[String],
+    rows: &[String],
+    hold_over: usize,
+) -> Result<Diff, Error> {
+    let keep: Vec<String> = expand
+        .iter()
+        .chain(rows)
+        .map(|path| findings::tree_path(path))
+        .collect();
+    read(
+        space,
+        space_id,
+        folder,
+        round,
+        expand,
+        Some((&keep, hold_over)),
+    )
+}
+
+fn read(
+    space: &Space,
+    space_id: &str,
+    folder: &Path,
+    round: Option<u32>,
+    expand: &[String],
+    hold: Option<(&[String], usize)>,
+) -> Result<Diff, Error> {
+    let root = git::root(folder)?;
+    let worktree = review::worktree_name(&root);
+    let rounds = review::rounds(space, &worktree, &root)?;
+    let found = match round {
+        Some(n) => rounds.iter().find(|round| round.n == n),
+        None => rounds.last(),
+    };
+    let Some(found) = found else {
+        return Err(match round {
+            Some(round) if !rounds.is_empty() => Error::NoRound { worktree, round },
+            _ => Error::NoReview { worktree },
+        });
+    };
+    let changes = git::changes(&root, &found.base, &found.snapshot)?;
+    let patch = git::patch(&root, &found.base, &found.snapshot)?;
+    let sections = parse(&patch);
+    // The two calls list the same files in the same order, so a file's rows are the
+    // section at its place. A count that differs would put rows under the wrong file.
+    if sections.len() != changes.len() {
+        return Err(Error::Git {
+            args: vec!["diff".to_string()],
+            folder: root,
+            stderr: format!(
+                "the patch holds {} files and `--numstat` counted {}",
+                sections.len(),
+                changes.len()
+            ),
+        });
+    }
+    let mut files: Vec<File> = changes
+        .into_iter()
+        .zip(sections)
+        .map(|(change, section)| File {
+            change,
+            status: section.status,
+            binary: section.binary,
+            whole: false,
+            held: false,
+            digest: digest(&section.rows),
+            rows: section.rows,
+        })
+        .collect();
+    expand_files(&root, found, &mut files, expand)?;
+    let (threads, done) = findings::threads(space, &worktree, found.n)?;
+    let reading = reviewing::READERS
+        .into_iter()
+        .filter(|reader| space.reader_brief(&worktree, found.n, *reader).exists())
+        .filter(|reader| !done.iter().any(|done| done.reader == *reader))
+        .collect();
+    let unplaced = place(&mut files, &threads);
+    let comments = comments::of_round(space, &worktree, found.n)?;
+    let unplaced_comments = place_comments(&mut files, &comments);
+    // After the findings and the comments are placed, so a held file's aren't listed as
+    // being on a line the diff doesn't show.
+    if let Some((keep, hold_over)) = hold {
+        hold_largest(&mut files, keep, hold_over);
+    }
+    let replies = comments::replies(space, &worktree, &comments)?;
+    let ids = review::thread_ids(&comments, &threads);
+    let handed = reviewing::handed_back(space, &worktree, &rounds)?;
+    let marks = marks::of(space, &worktree, &ids, &handed)?;
+    // A thread is handed back when any finding that names it was.
+    let handed_back = threads
+        .iter()
+        .filter(|thread| {
+            std::iter::once(&thread.finding.id)
+                .chain(&thread.merged)
+                .any(|id| handed.contains(id))
+        })
+        .map(|thread| thread.finding.id.clone())
+        .collect();
+    let follow_ups = follow_ups::of(space, &worktree, &ids)?;
+    let submissions = submit::of_round(space, &worktree, found.n)?;
+    let pending_before = submit::pending_before(space, &worktree, found.n)?;
+    let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
+    let marks_to_send = marks::to_send(&entries, &handed)
+        .into_iter()
+        .map(|mark| mark.on)
+        .collect();
+    let follow_ups_to_send = follow_ups::to_send(&entries);
+    let waiting = waiting::of_worktree(space, &worktree)?
+        .into_iter()
+        .map(|kept| kept.submission)
+        .collect();
+    Ok(Diff {
+        schema: review::SCHEMA,
+        space: space_id.to_string(),
+        worktree,
+        round: found.n,
+        base: found.base.clone(),
+        snapshot: found.snapshot.clone(),
+        files,
+        threads,
+        reading,
+        unplaced,
+        comments,
+        unplaced_comments,
+        replies,
+        marks,
+        follow_ups,
+        handed_back,
+        submissions,
+        pending_before,
+        marks_to_send,
+        follow_ups_to_send,
+        waiting,
+    })
+}
+
+/// What a file's rows add to the printed JSON, near enough to compare files and to keep a
+/// diff under a size.
+fn weight(file: &File) -> usize {
+    file.rows
+        .iter()
+        .map(|row| row.text.len() + ROW_OVERHEAD)
+        .sum()
+}
+
+/// Leaves out the rows of the largest files until what's left weighs `hold_over` or less.
+/// A file `keep` names is never held and isn't counted, so asking for one file's rows
+/// changes no other file. Of two files of one weight, the earlier is held first. So a
+/// round always holds the same files.
+fn hold_largest(files: &mut [File], keep: &[String], hold_over: usize) {
+    let mut largest: Vec<&mut File> = files
+        .iter_mut()
+        .filter(|file| !file.rows.is_empty() && !keep.contains(&file.change.path))
+        .collect();
+    let mut total: usize = largest.iter().map(|file| weight(file)).sum();
+    largest.sort_by_key(|file| std::cmp::Reverse(weight(file)));
+    for file in largest {
+        if total <= hold_over {
+            break;
+        }
+        total -= weight(file);
+        file.rows = Vec::new();
+        file.held = true;
+    }
+}
+
+/// What a file's added and removed lines are, as 16 hex digits of FNV-1a. It leaves out
+/// the lines both sides hold, so it's the same when the file is expanded.
+fn digest(rows: &[Row]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut take = |bytes: &[u8]| {
+        for byte in bytes {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for row in rows {
+        let marker: &[u8] = match row.kind {
+            Kind::Added => b"+",
+            Kind::Removed => b"-",
+            Kind::Hunk | Kind::Context | Kind::Note => continue,
+        };
+        take(marker);
+        take(row.text.as_bytes());
+        take(b"\n");
+    }
+    format!("{hash:016x}")
+}
+
+/// One file's part of a patch.
+/// Gives each of `files` that `expand` names every line of the file as its rows, from one
+/// more `git diff` of those files alone. A path the round didn't change is ignored, and so
+/// is a file with no lines to show.
+fn expand_files(
+    root: &Path,
+    round: &review::Round,
+    files: &mut [File],
+    expand: &[String],
+) -> Result<(), Error> {
+    let named: Vec<String> = expand
+        .iter()
+        .map(|path| findings::tree_path(path))
+        .collect();
+    let wanted: Vec<&mut File> = files
+        .iter_mut()
+        .filter(|file| named.contains(&file.change.path) && !file.rows.is_empty())
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    // A renamed file is found again only when git is given the path it had.
+    let paths: Vec<&str> = wanted
+        .iter()
+        .flat_map(|file| {
+            let old = file.change.old_path.as_deref();
+            old.into_iter().chain([file.change.path.as_str()])
+        })
+        .collect();
+    let patch = git::patch_whole(root, &round.base, &round.snapshot, &paths)?;
+    let sections = parse(&patch);
+    // The files are in the order the first patch gave them, as `wanted` is.
+    if sections.len() != wanted.len() {
+        return Err(Error::Git {
+            args: vec!["diff".to_string()],
+            folder: root.to_path_buf(),
+            stderr: format!(
+                "the patch of {} expanded files holds {}",
+                wanted.len(),
+                sections.len()
+            ),
+        });
+    }
+    for (file, section) in wanted.into_iter().zip(sections) {
+        file.rows = section.rows;
+        file.whole = true;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Section {
+    status: Status,
+    binary: bool,
+    rows: Vec<Row>,
+}
+
+/// Reads what `git diff` prints as a patch: one section for each `diff --git` line. A
+/// line of a hunk starts with its marker, so none is taken for that heading. Only a line
+/// before a file's first hunk is one of the file's own headings, so a removed line whose
+/// text starts with `--` isn't taken for one. Those headings say what happened to the
+/// file: a file emptied but kept is modified, though every row of it is a removed line.
+fn parse(patch: &str) -> Vec<Section> {
+    let mut sections: Vec<Section> = Vec::new();
+    let mut in_hunk = false;
+    let (mut old, mut new) = (0, 0);
+    for line in patch.lines() {
+        if line.starts_with("diff --git ") {
+            sections.push(Section::default());
+            in_hunk = false;
+            continue;
+        }
+        let Some(section) = sections.last_mut() else {
+            continue;
+        };
+        if let Some((from, to)) = hunk(line) {
+            (old, new) = (from, to);
+            in_hunk = true;
+            section.rows.push(row(Kind::Hunk, None, None, line));
+            continue;
+        }
+        if !in_hunk {
+            if line.starts_with("Binary files ") || line == "GIT binary patch" {
+                section.binary = true;
+            } else if line.starts_with("new file mode ") {
+                section.status = Status::Added;
+            } else if line.starts_with("deleted file mode ") {
+                section.status = Status::Deleted;
+            } else if line.starts_with("rename from ") {
+                section.status = Status::Renamed;
+            }
+            continue;
+        }
+        let text = line.get(1..).unwrap_or_default();
+        match line.chars().next() {
+            Some('+') => {
+                section.rows.push(row(Kind::Added, None, Some(new), text));
+                new += 1;
+            }
+            Some('-') => {
+                section.rows.push(row(Kind::Removed, Some(old), None, text));
+                old += 1;
+            }
+            Some('\\') => section.rows.push(row(Kind::Note, None, None, text.trim())),
+            // git prints an empty context line as one space, and some tools strip it.
+            Some(' ') | None => {
+                section
+                    .rows
+                    .push(row(Kind::Context, Some(old), Some(new), text));
+                old += 1;
+                new += 1;
+            }
+            Some(_) => {}
+        }
+    }
+    sections
+}
+
+fn row(kind: Kind, old: Option<u32>, new: Option<u32>, text: &str) -> Row {
+    Row {
+        kind,
+        old,
+        new,
+        text: text.to_string(),
+        threads: Vec::new(),
+        comments: Vec::new(),
+    }
+}
+
+/// The first line of each side that a hunk's heading names, such as 1 and 4 in
+/// `@@ -1,3 +4,5 @@`.
+fn hunk(line: &str) -> Option<(u32, u32)> {
+    let mut parts = line.strip_prefix("@@ -")?.split(' ');
+    let from = parts.next()?;
+    let to = parts.next()?.strip_prefix('+')?;
+    let first = |side: &str| side.split(',').next()?.parse().ok();
+    Some((first(from)?, first(to)?))
+}
+
+/// Puts each thread's id on the row it's about, and gives the ids that no row took. A
+/// finding sits on the last line it covers that the diff shows, so one over a range is
+/// drawn under its code.
+fn place(files: &mut [File], threads: &[Thread]) -> Vec<String> {
+    let mut unplaced = Vec::new();
+    for thread in threads {
+        let finding = &thread.finding;
+        let covered = finding.line..=finding.end_line.max(finding.line);
+        let row = files
+            .iter_mut()
+            .filter(|file| file.change.path == finding.file)
+            .flat_map(|file| file.rows.iter_mut())
+            .rfind(|row| row.new.is_some_and(|new| covered.contains(&new)));
+        match row {
+            Some(row) => row.threads.push(finding.id.clone()),
+            None => unplaced.push(finding.id.clone()),
+        }
+    }
+    unplaced
+}
+
+/// Puts each comment's id on the row it's about, and gives the ids that the diff has no
+/// place for. A comment on a range sits on the last line of it that the diff shows, as a
+/// finding does, and one on the old side sits on a line the base holds. A comment on a
+/// file needs the file to be in the diff, under either of its names when it was renamed,
+/// and one on the round needs nothing.
+fn place_comments(files: &mut [File], comments: &[Comment]) -> Vec<String> {
+    let mut unplaced = Vec::new();
+    for comment in comments {
+        let Some(path) = &comment.file else {
+            continue;
+        };
+        // Only the new side's lines are counted in a renamed file's new name.
+        let by_old_path = comment.side == Side::Old || comment.line.is_none();
+        let mut of_file = files.iter_mut().filter(|file| {
+            file.change.path == *path
+                || (by_old_path && file.change.old_path.as_ref() == Some(path))
+        });
+        let placed = match comment.line {
+            None => of_file.next().is_some(),
+            Some(line) => {
+                let covered = line..=comment.end_line.unwrap_or(line).max(line);
+                let row = of_file.flat_map(|file| file.rows.iter_mut()).rfind(|row| {
+                    let number = match comment.side {
+                        Side::Old => row.old,
+                        Side::New => row.new,
+                    };
+                    number.is_some_and(|number| covered.contains(&number))
+                });
+                row.map(|row| row.comments.push(comment.id.clone()))
+                    .is_some()
+            }
+        };
+        if !placed {
+            unplaced.push(comment.id.clone());
+        }
+    }
+    unplaced
+}
+
+impl Diff {
+    /// The result as a person reads it in a terminal: each file, its rows with both line
+    /// numbers, and each finding under the line it's about.
+    pub fn to_text(&self) -> String {
+        let mut text = format!("round {} of the review of {}", self.round, self.worktree);
+        let comment = |id: &String| self.comments.iter().find(|comment| comment.id == *id);
+        for comment in self
+            .comments
+            .iter()
+            .filter(|comment| comment.file.is_none())
+        {
+            let _ = write!(text, "\n{}", comment.to_line());
+        }
+        let thread = |id: &String| self.threads.iter().find(|thread| thread.finding.id == *id);
+        // Both number columns are as wide as the largest number in the diff.
+        let width = self
+            .files
+            .iter()
+            .flat_map(|file| &file.rows)
+            .filter_map(|row| row.old.max(row.new))
+            .max()
+            .map_or(1, |largest| largest.to_string().len());
+        let number = |n: Option<u32>| match n {
+            Some(n) => format!("{n:>width$}"),
+            None => " ".repeat(width),
+        };
+        for file in &self.files {
+            let _ = write!(text, "\n{}", review::line(&file.change));
+            let on_file = self.comments.iter().filter(|comment| {
+                comment.line.is_none()
+                    && comment.file.as_ref().is_some_and(|path| {
+                        *path == file.change.path || file.change.old_path.as_ref() == Some(path)
+                    })
+            });
+            for comment in on_file {
+                let _ = write!(text, "\n  {}", comment.to_line());
+            }
+            for row in &file.rows {
+                let marker = match row.kind {
+                    Kind::Hunk => {
+                        let _ = write!(text, "\n{}", row.text);
+                        continue;
+                    }
+                    Kind::Note => {
+                        let _ = write!(text, "\n{} {}", " ".repeat(width * 2 + 3), row.text);
+                        continue;
+                    }
+                    Kind::Context => ' ',
+                    Kind::Added => '+',
+                    Kind::Removed => '-',
+                };
+                let _ = write!(
+                    text,
+                    "\n{} {} {marker} {}",
+                    number(row.old),
+                    number(row.new),
+                    row.text
+                );
+                for thread in row.threads.iter().filter_map(thread) {
+                    let _ = write!(
+                        text,
+                        "\n{} ^ {}",
+                        " ".repeat(width * 2 + 1),
+                        thread.to_line()
+                    );
+                }
+                for comment in row.comments.iter().filter_map(comment) {
+                    let _ = write!(
+                        text,
+                        "\n{} ^ {}",
+                        " ".repeat(width * 2 + 1),
+                        comment.to_line()
+                    );
+                }
+            }
+        }
+        if !self.unplaced.is_empty() || !self.unplaced_comments.is_empty() {
+            text.push_str("\non a line the diff doesn't show");
+        }
+        for thread in self.unplaced.iter().filter_map(thread) {
+            let _ = write!(text, "\n  {}", thread.to_line());
+        }
+        for comment in self.unplaced_comments.iter().filter_map(comment) {
+            let _ = write!(text, "\n  {}", comment.to_line());
+        }
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests;

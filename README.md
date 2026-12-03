@@ -5,28 +5,150 @@
   </picture>
 </h1>
 
-heelr is in development, and the code isn't here yet. This repository holds the project's settings and its website, [heelr.dev](https://heelr.dev).
+Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wikipedia.org/wiki/Australian_Cattle_Dog) that helps a drover move a herd along a stock route. Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents along a planned route, and brings their work through review to a merged pull request.
+
+![Heelr architecture: the Herdr app and the agents in herdr-core terminals call the heelr CLI, which alone writes state and publishes the progress report](assets/architecture.svg)
+
+Heelr is in development. The drover, its workers, the inbox, the progress report, and the review of a run are built. Reviewing a pull request and the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
+
+## Trying it
+
+You need the Herdr app, `hc`, Rust, [just](https://just.systems), and Node.js.
+
+```bash
+just install-cli                          # build the CLI and the fake agent, and copy them beside hc
+just install-mods <your Herdr app home>   # for example /mnt/c/Users/<you>/.config/herdr-app
+just install-templates                    # the agent templates, where herdr-core reads them
+just install-layouts <your app home>      # optional: the heelr layout, with the panel docked
+just install-completions                  # optional: Tab completes heelr's commands in your shell
+```
+
+Run `heelr doctor` to check the install. It names the command that fixes each fault it finds. After you update Heelr, run the first three again.
+
+To see all of it without a model, run `heelr demo --fake` in any terminal. It takes about 50 seconds, and `heelr demo end` removes it. [The demo](#the-demo) says more.
+
+## Using it
+
+### The drover and its workers
+
+- **`heelr up`** in a terminal of a space starts the space's drover, which asks what the space is for, and its watcher, which runs with no tab.
+- **`heelr down`** ends the watcher, and `heelr down --drover` ends both. When news goes missing, `heelr up --debug` starts a watcher that prints each event it reads.
+- **`heelr run start <name> --brief <file>`** starts a worker by hand. The drover does the same for each piece of its plan.
+- **`heelr status`** lists the space's terminals and what each last reported.
+
+The `heelr` panel shows what waits on you, then the herd, then the news of the last 7 days. A click on a row goes to its terminal. `Logs` at its foot shows what the watcher did. To dock the panel, run `herdr-app do layout.switch --name heelr`. In any other layout, `herdr-app do mod.open --name heelr` opens it as a dialog.
+
+### The inbox
+
+`heelr inbox` lists what waits on you, the most urgent first: each blocked agent, each run that failed, ended its turn, or is ready, and each review that holds a comment you haven't submitted. A run under review isn't listed until its review ends, and a run you gave a verdict on leaves the list.
+
+### Checks
+
+To have a run checked before you look at it, add a `heelr.json` at the root of the repository:
+
+```json
+{
+  "checks": [["just", "verify"]]
+}
+```
+
+Each check is a program and its arguments, and no shell reads it. A worker ends its run with `heelr run deliver`, which runs each check and stops at the first that fails. A repository with no `heelr.json` has no checks.
+
+### Reviews
+
+![A run's review: a worker delivers, the watcher opens a round, three readers and a verifier judge it, and the findings go back to the worker until a round is clean or three have run](assets/reviews.svg)
+
+A run's work is reviewed when its worker delivers it, with no command from you:
+
+1. The watcher freezes the worktree as a round, and starts three fresh agents to read it: a reviewer, a security reviewer, and an adversary.
+2. A verifier tries to refute each finding, and votes.
+3. The confirmed findings of `should` or `must` go back to the worker.
+4. The worker fixes or declines each, and delivers again, which opens the next round.
+
+The review ends when a round leaves nothing to fix, and the run is then ready for you. After three rounds in a row with findings, it stops and waits for you.
+
+You review a run in the Herdr app: click `review` on the run in the panel's inbox. The pane shows the round's files as a tree, and the file you choose as a diff, with each finding and comment under its line.
+
+- **Comment:** click a line and type. A click on another line makes a range. `Add to review` keeps the comment pending, and `Ask the worker now` sends it as a question.
+- **Mark:** 👍, 👎, or ❓ under a finding or under the worker's answer agrees, disputes, or asks. `Follow up` says why.
+- **Submit:** `Submit review` sends your pending comments with a verdict: request changes, comment, or approve.
+- **Keys:** `?` in the header lists them.
+
+Every action is also a command, such as `heelr review show`, `heelr review comment`, and `heelr review submit`. `heelr review --help` lists them, and [docs/review.md](docs/review.md) says what each does.
+
+### Settings
+
+A repository's `heelr.json` can turn parts of a review off, and set its numbers:
+
+| Setting                          | What it does                                          | Default |
+| -------------------------------- | ----------------------------------------------------- | ------- |
+| `"review": false`                | Turns reviews off                                     | On      |
+| `"review": {"security": false}`  | Turns the security reviewer off                       | On      |
+| `"review": {"adversary": false}` | Turns the adversary off                               | On      |
+| `"review": {"rounds": 2}`        | Rounds in a row with findings before a review stops   | 3       |
+| `"review": {"clean_rounds": 2}`  | Rounds in a row with nothing to fix that end a review | 1       |
+| `"review": {"verifiers": 3}`     | Verifiers that vote on each finding                   | 1       |
+
+The watcher reads the file from the commit the work started from, so a change can't turn its own review off.
+
+Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `heelr.json` wins over, and two more:
+
+| Setting      | What it sets                                                           | Default |
+| ------------ | ---------------------------------------------------------------------- | ------- |
+| `news.days`  | How many days of news `heelr status` and the panel show                | 7       |
+| `clean.auto` | Whether the watcher removes what `heelr clean --yes` removes, once old | `false` |
+
+To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. `heelr settings show` lists each with its value.
+
+### The progress report
+
+`heelr report render` writes one HTML page that shows the space's runs and news, for someone outside Herdr.
+
+- **`heelr report on`** has the watcher render it again at each change, until `heelr report off`.
+- **`heelr report file <path>`** copies the page to a path you choose after each render.
+- **`heelr report artifact`** has the drover publish it as an artifact, which needs an agent that can publish one. Today that's Claude Code. The artifact is private until you share it.
+
+### Cleaning up
+
+A space keeps what every run and review left. `heelr clean` lists what's left of runs that are over, and of spaces that have closed, and removes nothing. `heelr clean --yes` removes it, and so does `clean up` in the panel. With `clean.auto` on, the watcher does it for you.
+
+### The demo
+
+`heelr demo` runs all of it in a space of its own, `heelr-demo`, on a small repository it makes with no remote: a drover, two workers that each do one small task, and the review of each. `heelr demo end` stops it and removes everything it wrote.
+
+- **With real agents,** it costs their model turns, and Claude Code asks once whether you trust the new repository. The drover asks you to review each run, and the demo is finished once you've approved both.
+- **With `--fake`,** every agent is `heelr-fake-agent`, which plays a script. It costs nothing, and plays your part of the review too.
 
 ## Repository layout
 
-| Path       | Holds                                                                                |
-| ---------- | ------------------------------------------------------------------------------------ |
-| `website/` | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment. |
-| `justfile` | Every local and CI entry point. Run `just` to list the recipes.                      |
+| Path                       | Holds                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| `crates/heelr/`            | The `heelr` CLI, in Rust. It alone writes Heelr's state.                             |
+| `crates/heelr-fake-agent/` | A program that stands in for a coding agent, for the tests and `heelr demo --fake`.  |
+| `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.     |
+| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier. |
+| `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                   |
+| `assets/`                  | The diagrams this README shows.                                                      |
+| `PLAN.md`                  | The design, its phases, and the decisions.                                           |
+| `docs/`                    | What each part does as built, with its history.                                      |
+| `DESIGN.md`                | Where things go in a view, the colours, and the wording.                             |
+| `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment. |
+| `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                      |
 
-## Work on the site
+## Working here
 
-You need [just](https://just.systems), [uv](https://docs.astral.sh/uv/), and Node.js.
+For the workflow, the checks, and the writing style, see [AGENTS.md](AGENTS.md). You need [just](https://just.systems), [uv](https://docs.astral.sh/uv/), Node.js, and Rust.
 
 ```sh
 just install      # the Node and Python tools, at the versions the lock files pin
+just check        # formatting, lint, types, and spelling
+just verify       # just check, the Rust lint, and the tests
 just site-serve   # serve the site locally, rebuilding on each change
 just site-build   # build website/build/public/, failing on any broken link
-just check        # every check CI runs on a pull request, except the link check
 ```
 
 A pull request that changes `website/` deploys a preview, and GitHub links it from the pull request. A merge to `main` that changes `website/` deploys to heelr.dev.
 
 ## License
 
-heelr is licensed under the [Apache License 2.0](LICENSE).
+Heelr is licensed under the [Apache License 2.0](LICENSE).

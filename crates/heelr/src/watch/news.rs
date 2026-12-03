@@ -1,0 +1,226 @@
+//! The news of a run: what changed for it, as the watcher records it in `news.jsonl`.
+
+use std::fmt::Write as _;
+
+use serde::{Deserialize, Serialize};
+
+/// What changed for a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "NewsKind"))]
+pub enum Kind {
+    /// The run is ready for the engineer. Its worker ended its turn after `heelr run deliver`
+    /// passed the repository's checks, and its review, when it has one, found nothing the
+    /// worker must fix.
+    Ready,
+    /// The worker ended its turn after `heelr run deliver`, and the run's review starts.
+    Reviewing,
+    /// The run's review stopped with findings that nobody is fixing, so the engineer
+    /// decides: its rounds ran out, a round couldn't be read, or its reviewer stopped before
+    /// it said it was done.
+    ReviewStopped,
+    /// The worker ended its turn without `heelr run deliver`: it asks something, or it
+    /// stopped before the run was done.
+    TurnEnded,
+    /// The worker is blocked on a permission, a question, or a sign-in.
+    NeedsYou,
+    /// The worker reported an error, or its program ended before the run was ready.
+    Failed,
+    /// The worker went back to work after one of the other three.
+    WorkingAgain,
+    /// The engineer approved the latest round of the run's review, so the run waits on
+    /// nobody.
+    Approved,
+    /// The engineer asked for changes on a round of the run's review, so the run waits on
+    /// its worker.
+    ChangesRequested,
+}
+
+impl Kind {
+    /// Whether the drover is sent this news. The rest only updates the log.
+    pub const fn needs_judgement(self) -> bool {
+        !matches!(self, Self::WorkingAgain | Self::Reviewing)
+    }
+}
+
+/// One status change the watcher recorded, as a line of `news.jsonl`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct News {
+    /// When the watcher saw it, in milliseconds since the Unix epoch.
+    pub at: u64,
+    pub kind: Kind,
+    pub run: String,
+    /// The worker's terminal.
+    pub address: String,
+    /// What a blocked worker waits for, or how a failed one ended.
+    pub detail: Option<String>,
+}
+
+impl News {
+    /// The line that tells a person or the drover what happened.
+    pub fn to_text(&self) -> String {
+        let (what, how) = match self.kind {
+            Kind::Ready => ("is ready", ""),
+            Kind::Reviewing => ("was delivered", ", and its review starts"),
+            Kind::ReviewStopped => ("needs you", ""),
+            Kind::TurnEnded => ("ended its turn", " without `heelr run deliver`"),
+            Kind::NeedsYou => ("needs you", ""),
+            Kind::Failed => ("failed", ""),
+            Kind::WorkingAgain => ("is working again", ""),
+            Kind::Approved => ("was approved", ""),
+            Kind::ChangesRequested => ("has changes to make", ""),
+        };
+        let mut text = format!(
+            "run `{}` {what} in terminal {}{how}",
+            self.run, self.address
+        );
+        if let Some(detail) = &self.detail {
+            let _ = write!(text, ": {detail}");
+        }
+        text
+    }
+
+    /// The text typed into the drover's terminal.
+    pub fn to_message(&self) -> String {
+        format!("heelr news, no reply needed: {}", self.to_text())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::watch::fixture::*;
+
+    #[test]
+    fn news_serialises_its_kind_in_kebab_case() {
+        let json = serde_json::to_string(&news(Kind::NeedsYou, Some("question"))).unwrap();
+
+        assert_eq!(
+            json,
+            r#"{"at":5,"kind":"needs-you","run":"fix-anchors","address":"t2","detail":"question"}"#
+        );
+    }
+
+    #[test]
+    fn to_message_names_the_run_and_asks_for_no_reply() {
+        let ready = news(Kind::Ready, None).to_message();
+        let failed = news(Kind::Failed, Some("exited with code 3")).to_message();
+
+        assert_eq!(
+            ready,
+            "heelr news, no reply needed: run `fix-anchors` is ready in terminal t2"
+        );
+        assert_eq!(
+            failed,
+            "heelr news, no reply needed: run `fix-anchors` failed in terminal t2: exited with code 3"
+        );
+    }
+
+    #[test]
+    fn to_text_says_a_turn_ended_without_run_deliver() {
+        let text = news(Kind::TurnEnded, None).to_text();
+        let json = serde_json::to_string(&news(Kind::TurnEnded, None)).unwrap();
+
+        assert_eq!(
+            text,
+            "run `fix-anchors` ended its turn in terminal t2 without `heelr run deliver`"
+        );
+        assert!(json.contains(r#""kind":"turn-ended""#), "{json}");
+    }
+
+    #[test]
+    fn only_working_again_stays_out_of_the_drovers_terminal() {
+        let sent: Vec<_> = [
+            Kind::Ready,
+            Kind::TurnEnded,
+            Kind::NeedsYou,
+            Kind::Failed,
+            Kind::WorkingAgain,
+        ]
+        .into_iter()
+        .filter(|kind| kind.needs_judgement())
+        .collect();
+
+        assert_eq!(
+            sent,
+            [Kind::Ready, Kind::TurnEnded, Kind::NeedsYou, Kind::Failed]
+        );
+    }
+
+    #[test]
+    fn to_text_says_a_run_was_delivered_and_its_review_starts() {
+        let text = news(Kind::Reviewing, None).to_text();
+
+        assert_eq!(
+            text,
+            "run `fix-anchors` was delivered in terminal t2, and its review starts"
+        );
+    }
+
+    #[test]
+    fn to_text_says_a_run_needs_the_engineer_when_its_review_stopped() {
+        let text = news(Kind::ReviewStopped, Some("its rounds ran out")).to_text();
+
+        assert_eq!(
+            text,
+            "run `fix-anchors` needs you in terminal t2: its rounds ran out"
+        );
+    }
+
+    #[test]
+    fn needs_judgement_is_so_for_a_review_that_ended_and_not_for_one_that_starts() {
+        let sent: Vec<bool> = [Kind::Reviewing, Kind::ReviewStopped, Kind::Ready]
+            .into_iter()
+            .map(Kind::needs_judgement)
+            .collect();
+
+        assert_eq!(sent, [false, true, true]);
+    }
+
+    #[test]
+    fn kind_is_written_to_the_log_in_kebab_case() {
+        let written: Vec<String> = [
+            Kind::Reviewing,
+            Kind::ReviewStopped,
+            Kind::Approved,
+            Kind::ChangesRequested,
+        ]
+        .iter()
+        .map(|kind| serde_json::to_string(kind).unwrap())
+        .collect();
+
+        assert_eq!(
+            written,
+            [
+                "\"reviewing\"",
+                "\"review-stopped\"",
+                "\"approved\"",
+                "\"changes-requested\""
+            ]
+        );
+    }
+
+    #[test]
+    fn to_message_tells_the_drover_what_the_engineer_decided() {
+        let approved = news(Kind::Approved, Some("the engineer approved round 2")).to_message();
+        let changes = news(Kind::ChangesRequested, Some("the engineer asked")).to_text();
+
+        assert_eq!(
+            approved,
+            "heelr news, no reply needed: run `fix-anchors` was approved in terminal t2: the engineer approved round 2"
+        );
+        assert_eq!(
+            changes,
+            "run `fix-anchors` has changes to make in terminal t2: the engineer asked"
+        );
+    }
+
+    #[test]
+    fn needs_judgement_is_so_for_each_verdict_of_the_engineers() {
+        let sent = [Kind::Approved, Kind::ChangesRequested].map(Kind::needs_judgement);
+
+        assert_eq!(sent, [true, true]);
+    }
+}

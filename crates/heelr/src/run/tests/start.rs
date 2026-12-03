@@ -1,0 +1,274 @@
+//! `heelr run start`: the worker it starts, the brief it copies, and what it refuses.
+
+use super::*;
+
+#[test]
+fn start_launches_the_worker_template_with_the_run_labels() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = drover();
+
+    start(&hc, folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+
+    let launched = hc.launched.borrow();
+    assert_eq!(launched.len(), 1);
+    assert_eq!(launched[0].template, "heelr-worker");
+    assert_eq!(launched[0].parent, Parent::Outliving);
+    assert_eq!(
+        launched[0].labels,
+        [
+            ("herdr.space".to_string(), "sp1".to_string()),
+            ("heelr.role".to_string(), "worker".to_string()),
+            ("heelr.run".to_string(), "fix-anchors".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn start_copies_the_brief_and_points_the_task_at_the_copy() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = drover();
+
+    let started = start(&hc, folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+
+    let copy = Space::new(folder.path(), "sp1")
+        .unwrap()
+        .brief("fix-anchors");
+    assert_eq!(started.brief, copy);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "Move the anchors.\n");
+    let task = &hc.launched.borrow()[0].task;
+    assert_eq!(
+        *task,
+        format!(
+            "Your run is `fix-anchors`. Read your brief at {} before you start.",
+            copy.display()
+        )
+    );
+}
+
+#[test]
+fn start_records_a_fresh_start_in_the_progress_log() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    space
+        .progress()
+        .append(&Progress {
+            run: "fix-anchors".to_string(),
+            at: 1,
+            text: "finished last time".to_string(),
+            done: Some(100),
+            ready: false,
+            folder: None,
+        })
+        .unwrap();
+
+    start(&drover(), folder.path(), None, "fix-anchors", &brief, 2).unwrap();
+    let latest = latest_progress(&space).unwrap();
+
+    assert_eq!(
+        latest["fix-anchors"],
+        Progress {
+            run: "fix-anchors".to_string(),
+            at: 2,
+            text: "started".to_string(),
+            done: None,
+            ready: false,
+            folder: None,
+        }
+    );
+}
+
+#[test]
+fn start_records_the_start_before_the_worker_can_report() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let hc = drover();
+    hc.refuse_start.set(true);
+
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 2);
+
+    // `hc` comes back once the worker has its task, so a record written after that
+    // could follow the worker's first report. One that's there when `hc` fails was
+    // written before the worker started.
+    let records = space.progress().read::<Progress>().unwrap().records;
+    assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
+    assert_eq!(records[0].text, "started");
+}
+
+#[test]
+fn start_records_that_a_run_whose_worker_did_not_start_did_not_start() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let hc = drover();
+    hc.refuse_start.set(true);
+
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 2);
+
+    let latest = latest_progress(&space)
+        .unwrap()
+        .remove("fix-anchors")
+        .unwrap();
+    let Err(error) = result else {
+        panic!("the start was refused, so the run can't have started");
+    };
+    assert_eq!(latest.text, format!("didn't start: {error}"));
+    assert_eq!(latest.at, 2);
+    assert!(!latest.ready);
+    assert_eq!(latest.folder, None);
+}
+
+#[test]
+fn start_reports_the_address_and_that_the_task_was_sent() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+
+    let started = start(&drover(), folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+
+    assert_eq!(started.address, "t99");
+    assert_eq!(started.space, "sp1");
+    assert!(started.task_sent);
+    assert_eq!(started.to_text(), "started run fix-anchors in terminal t99");
+}
+
+#[test]
+fn start_says_how_to_look_when_the_task_was_not_sent() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = FakeHc {
+        first_message: Some(FirstMessage {
+            sent: false,
+            reason: Some("a trust dialogue is waiting".to_string()),
+        }),
+        ..drover()
+    };
+
+    let started = start(&hc, folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+
+    assert!(!started.task_sent);
+    assert_eq!(
+        started.to_text(),
+        "started run fix-anchors in terminal t99\n\
+         the task wasn't sent: a trust dialogue is waiting\n\
+         check its screen with `hc read t99`"
+    );
+}
+
+#[test]
+fn start_uses_the_named_space_without_its_machine() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = FakeHc {
+        own_address: None,
+        ..drover()
+    };
+
+    let started = start(
+        &hc,
+        folder.path(),
+        Some("linux/sp2"),
+        "fix-anchors",
+        &brief,
+        1,
+    )
+    .unwrap();
+
+    assert_eq!(started.space, "sp2");
+    assert_eq!(hc.launched.borrow()[0].labels[0].1, "sp2");
+}
+
+#[test]
+fn start_refuses_when_the_template_is_not_installed() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = FakeHc {
+        templates: vec!["reviewer".to_string()],
+        ..drover()
+    };
+
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 1);
+
+    assert!(
+        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-worker"),
+        "{result:?}"
+    );
+    assert!(hc.launched.borrow().is_empty());
+}
+
+#[test]
+fn start_refuses_a_run_that_is_already_live_in_the_space() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let mut hc = drover();
+    hc.terminals.push(terminal(
+        "t5",
+        &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")],
+    ));
+
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 1);
+
+    assert!(
+        matches!(&result, Err(Error::RunExists { run, address }) if run == "fix-anchors" && address == "t5"),
+        "{result:?}"
+    );
+    assert!(hc.launched.borrow().is_empty());
+}
+
+#[test]
+fn start_allows_a_run_name_that_is_live_in_another_space() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let mut hc = drover();
+    hc.terminals.push(terminal(
+        "t5",
+        &[(SPACE_LABEL, "sp2"), (RUN_LABEL, "fix-anchors")],
+    ));
+
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 1);
+
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn start_refuses_a_brief_it_cant_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let missing = folder.path().join("missing.md");
+    let hc = drover();
+
+    let result = start(&hc, folder.path(), None, "fix-anchors", &missing, 1);
+
+    assert!(
+        matches!(&result, Err(Error::Brief { path, .. }) if *path == missing),
+        "{result:?}"
+    );
+    assert!(hc.launched.borrow().is_empty());
+}
+
+#[test]
+fn start_refuses_a_bad_name_before_it_calls_hc() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = drover();
+
+    let result = start(&hc, folder.path(), None, "Fix Anchors", &brief, 1);
+
+    assert!(matches!(result, Err(Error::RunName { .. })), "{result:?}");
+    assert!(hc.launched.borrow().is_empty());
+}
+
+#[test]
+fn start_names_the_workers_terminal_after_its_run() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = drover();
+
+    start(&hc, folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+
+    assert_eq!(
+        hc.launched.borrow()[0].name.as_deref(),
+        Some("worker-fix-anchors")
+    );
+}

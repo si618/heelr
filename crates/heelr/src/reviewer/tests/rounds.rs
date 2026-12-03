@@ -1,0 +1,175 @@
+//! Which round a reader may read: one that's being read, one that's finished, and the next.
+
+use super::*;
+
+#[test]
+fn start_refuses_while_a_reviewer_reads_the_worktree() {
+    let (_state, repo, space) = reviewed();
+    let mut hc = shell();
+    let name = name_of(&repo);
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "reviewer"),
+            (REVIEW_LABEL, &name),
+        ],
+    ));
+
+    let result = start(&hc, &space, "sp1", repo.path());
+
+    assert!(
+        matches!(&result, Err(Error::ReviewerRunning { worktree, address })
+            if *worktree == name && address == "t5"),
+        "{result:?}"
+    );
+    assert_eq!(hc.launched.borrow().len(), 0);
+}
+
+#[test]
+fn start_ignores_a_reviewer_of_another_worktree() {
+    let (_state, repo, space) = reviewed();
+    let mut hc = shell();
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "reviewer"),
+            (REVIEW_LABEL, "another"),
+        ],
+    ));
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(hc.launched.borrow().len(), 1);
+}
+
+#[test]
+fn start_ignores_a_terminal_that_only_shares_the_reviews_name() {
+    let (_state, repo, space) = reviewed();
+    let mut hc = shell();
+    let name = name_of(&repo);
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "verifier"),
+            (REVIEW_LABEL, &name),
+        ],
+    ));
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(hc.launched.borrow().len(), 1);
+}
+
+#[test]
+fn start_ignores_a_reviewer_whose_terminal_finished() {
+    let (_state, repo, space) = reviewed();
+    let mut hc = shell();
+    let name = name_of(&repo);
+    hc.terminals.push(Detail {
+        state: Some("finished".to_string()),
+        ..terminal(
+            "t5",
+            &[
+                (SPACE_LABEL, "sp1"),
+                (ROLE_LABEL, "reviewer"),
+                (REVIEW_LABEL, &name),
+            ],
+        )
+    });
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(hc.launched.borrow().len(), 1);
+}
+
+#[test]
+fn start_refuses_a_round_the_reviewer_finished() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 2).unwrap();
+    let hc = shell();
+
+    let result = start(&hc, &space, "sp1", repo.path());
+
+    assert!(
+        matches!(&result, Err(Error::RoundRead { round: 1, .. })),
+        "{result:?}"
+    );
+    assert_eq!(hc.launched.borrow().len(), 0);
+}
+
+#[test]
+fn start_reads_a_round_again_when_the_reviewer_could_not_read_it() {
+    let (_state, repo, space) = reviewed();
+    findings::done(
+        &space,
+        repo.path(),
+        None,
+        Reader::Reviewer,
+        Some("no git"),
+        2,
+    )
+    .unwrap();
+    let hc = shell();
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(hc.launched.borrow().len(), 1);
+}
+
+#[test]
+fn start_reads_a_round_that_only_another_reader_finished() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reader::Security, None, 2).unwrap();
+    let hc = shell();
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(hc.launched.borrow().len(), 1);
+}
+
+#[test]
+fn start_reads_a_new_round_after_the_reviewer_finished_the_last() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 2).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 3).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(reading.round, 2);
+}
+
+#[test]
+fn start_reports_a_task_that_was_not_sent() {
+    let (_state, repo, space) = reviewed();
+    let hc = FakeHc {
+        first_message: Some(FirstMessage {
+            sent: false,
+            reason: Some("a trust dialogue is open".to_string()),
+        }),
+        ..shell()
+    };
+
+    let reading = start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert!(!reading.task_sent);
+    assert_eq!(reading.reason.as_deref(), Some("a trust dialogue is open"));
+}
+
+#[test]
+fn start_works_from_a_folder_under_the_worktrees_root() {
+    let (_state, repo, space) = reviewed();
+    let deep = repo.path().join("deep");
+    fs::create_dir(&deep).unwrap();
+    let hc = shell();
+
+    start(&hc, &space, "sp1", &deep).unwrap();
+
+    assert_eq!(
+        hc.launched.borrow()[0].cwd,
+        Some(git::root(repo.path()).unwrap())
+    );
+}

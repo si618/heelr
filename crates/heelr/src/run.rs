@@ -1,0 +1,454 @@
+//! `heelr run`: a drover starts workers, and each worker reports how far its run has got.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::checks;
+use crate::demo;
+use crate::error::Error;
+use crate::hc::{
+    DEMO_LABEL, Hc, Launch, PROGRESS_LABEL, Parent, ROLE_LABEL, RUN_LABEL, Role, SESSION_LABEL,
+    SPACE_LABEL, find_labelled, require_template, space_of, task_not_sent, terminal_name,
+    worker_template,
+};
+use crate::state::{Space, write_whole};
+
+/// Checks that `run` can be a label value, an `hc` terminal name, and a file name:
+/// 1 to 32 lowercase letters, digits, `-`, and `_`.
+pub fn check_name(run: &str) -> Result<(), Error> {
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
+    if run.is_empty() || run.len() > 32 || !run.chars().all(allowed) {
+        return Err(Error::RunName {
+            run: run.to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// One line a worker reported about its run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Progress {
+    pub run: String,
+    /// When it was reported, in milliseconds since the Unix epoch.
+    pub at: u64,
+    pub text: String,
+    /// How much of the run is done, from 0 to 100, when the worker gave a figure.
+    pub done: Option<u8>,
+    /// Whether `heelr run deliver` made this record, after the repository's checks passed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub ready: bool,
+    /// The folder `heelr run deliver` ran in, which says where the run's work is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub folder: Option<PathBuf>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes the field by reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// What `heelr run deliver` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Delivered {
+    pub run: String,
+    /// How many checks passed.
+    pub checks: usize,
+    /// The folder whose `heelr.json` declares the checks, when one does.
+    pub folder: Option<PathBuf>,
+}
+
+impl Delivered {
+    /// The result as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        match (&self.folder, self.checks) {
+            (None, _) => format!(
+                "run {} is ready: no `{}` declares checks for this folder",
+                self.run,
+                checks::FILE
+            ),
+            (Some(folder), 1) => format!(
+                "run {} is ready: 1 check passed in {}",
+                self.run,
+                folder.display()
+            ),
+            (Some(folder), passed) => format!(
+                "run {} is ready: {passed} checks passed in {}",
+                self.run,
+                folder.display()
+            ),
+        }
+    }
+}
+
+/// What `heelr run start` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Started {
+    pub run: String,
+    pub space: String,
+    pub address: String,
+    /// The copy of the brief that the worker reads.
+    pub brief: PathBuf,
+    /// Whether the task reached the worker. When it didn't, the worker is still running,
+    /// and its screen says what it's waiting for.
+    pub task_sent: bool,
+    pub reason: Option<String>,
+}
+
+impl Started {
+    /// The result as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        let mut text = format!("started run {} in terminal {}", self.run, self.address);
+        if !self.task_sent {
+            text.push('\n');
+            text.push_str(&task_not_sent(&self.address, self.reason.as_deref()));
+        }
+        text
+    }
+}
+
+/// The milliseconds since the Unix epoch, for a progress record.
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// Starts a worker for `run` in `space`, or in the space this runs in, with the brief in
+/// the file at `brief`. The brief is copied into the state folder first, so the worker
+/// reads it there even if the original moves.
+pub fn start(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    run: &str,
+    brief: &Path,
+    at: u64,
+) -> Result<Started, Error> {
+    check_name(run)?;
+    let space_id = space_of(hc, space)?;
+    let space = Space::new(root, &space_id)?;
+    // Only the demo's own drover starts runs in a space that runs a demo.
+    if let Some(demo) = space.demo() {
+        let own = hc.own_address().map(|own| hc.terminal(own)).transpose()?;
+        if !own.is_some_and(|own| own.labels.contains_key(DEMO_LABEL)) {
+            return Err(Error::DemoRunning {
+                what: "start a run",
+                line: demo::line(hc, demo)?,
+            });
+        }
+    }
+    let opening = if space.demo().is_some() {
+        demo::OPENING
+    } else {
+        ""
+    };
+    require_template(hc, template_of(&space))?;
+    if let Some(address) = find_labelled(hc, &space_id, RUN_LABEL, run)? {
+        return Err(Error::RunExists {
+            run: run.to_string(),
+            address,
+        });
+    }
+
+    let text = fs::read_to_string(brief).map_err(|source| Error::Brief {
+        path: brief.to_path_buf(),
+        source,
+    })?;
+    let copy = space.brief(run);
+    write_whole(&copy, &text)?;
+
+    let task = format!(
+        "{opening}Your run is `{run}`. Read your brief at {} before you start.",
+        copy.display()
+    );
+    let launch = launch(&space, &space_id, run, task, None, None);
+    // A run that reuses a name starts with no figure from the last one. The record goes
+    // in before the worker starts: `hc` comes back once the worker has its task, and a
+    // worker that reports before then would have its report read as older than this.
+    space.progress().append(&Progress {
+        run: run.to_string(),
+        at,
+        text: "started".to_string(),
+        done: None,
+        ready: false,
+        folder: None,
+    })?;
+    let started = match hc.start(&launch) {
+        Ok(started) => started,
+        Err(error) => {
+            // The record that says the run started is already written, so one more says
+            // it didn't, and the run isn't shown as started when no worker runs it.
+            space.progress().append(&Progress {
+                run: run.to_string(),
+                at,
+                text: format!("didn't start: {error}"),
+                done: None,
+                ready: false,
+                folder: None,
+            })?;
+            return Err(error);
+        }
+    };
+
+    let (address, task_sent, reason) = started.into_parts();
+    Ok(Started {
+        run: run.to_string(),
+        space: space_id,
+        task_sent,
+        reason,
+        address,
+        brief: copy,
+    })
+}
+
+/// The template the workers of `space` start from.
+pub(crate) fn template_of(space: &Space) -> &'static str {
+    worker_template(space.demo().is_some_and(|demo| demo.fake))
+}
+
+/// The launch of a worker for `run`, with `task` as what it's told first. `resume` names
+/// the agent session a worker that's started again takes up, and `cwd` the folder it
+/// starts in.
+pub(crate) fn launch(
+    space: &Space,
+    space_id: &str,
+    run: &str,
+    task: String,
+    resume: Option<&str>,
+    cwd: Option<PathBuf>,
+) -> Launch {
+    let labels = [
+        (SPACE_LABEL, space_id),
+        (ROLE_LABEL, Role::Worker.as_str()),
+        (RUN_LABEL, run),
+    ];
+    Launch {
+        template: template_of(space).to_string(),
+        task,
+        labels: labels
+            .into_iter()
+            .chain(resume.map(|session| (SESSION_LABEL, session)))
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .chain(
+                space
+                    .demo()
+                    .map(|demo| (DEMO_LABEL.to_string(), demo.label())),
+            )
+            .collect(),
+        parent: Parent::Outliving,
+        name: Some(terminal_name(Role::Worker.as_str(), run)),
+        cwd,
+    }
+}
+
+/// The agent session a worker started with, and the folder it started in. An agent finds
+/// a session again only from that folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Session {
+    pub run: String,
+    /// When the worker started, in milliseconds since the Unix epoch.
+    pub at: u64,
+    pub session: String,
+    pub folder: PathBuf,
+}
+
+/// Whether `session` has the form of a UUID's text. A session goes into a template's
+/// command line, so nothing else is let through.
+fn is_session_id(session: &str) -> bool {
+    session.len() == 36
+        && session.char_indices().all(|(at, c)| match at {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// The arguments that give the Claude Code in this terminal its session, for the worker
+/// template's command. A worker that Heelr started again carries the session to resume
+/// in its `heelr.session` label. Any other worker gets the session `new_id` makes, and
+/// Heelr records it with `folder`, the folder the worker starts in, so the worker can be
+/// started again once it has stopped.
+pub fn session(
+    hc: &impl Hc,
+    root: &Path,
+    folder: &Path,
+    new_id: impl FnOnce() -> String,
+    at: u64,
+) -> Result<String, Error> {
+    let worker = Worker::own(hc)?;
+    if let Some(session) = worker.resumes.filter(|session| is_session_id(session)) {
+        return Ok(format!("--resume {session}"));
+    }
+    let session = new_id();
+    Space::new(root, &worker.space)?
+        .sessions()
+        .append(&Session {
+            run: worker.run,
+            at,
+            session: session.clone(),
+            folder: folder.to_path_buf(),
+        })?;
+    Ok(format!("--session-id {session}"))
+}
+
+/// The session the last worker of `run` started with, when it recorded one.
+pub(crate) fn last_session(space: &Space, run: &str) -> Result<Option<Session>, Error> {
+    let records = space.sessions().read::<Session>()?.records;
+    Ok(records
+        .into_iter()
+        .rev()
+        .find(|session| session.run == run && is_session_id(&session.session)))
+}
+
+/// Records how far the run in this terminal has got. The run and its space come from the
+/// labels that `heelr run start` put on the terminal. It then sets the terminal's
+/// `heelr.progress` label, which tells the space's watcher that the log grew.
+pub fn report_progress(
+    hc: &impl Hc,
+    root: &Path,
+    text: &str,
+    done: Option<u8>,
+    at: u64,
+) -> Result<Progress, Error> {
+    let worker = Worker::own(hc)?;
+    worker.record(hc, root, text, done, None, at)
+}
+
+/// Says the run in this terminal is ready, once the checks that the repository declares
+/// for `folder` pass. `run_check` runs one check in a folder and returns its exit code. A
+/// check that fails refuses the run, and nothing is recorded. A repository that declares no
+/// checks refuses nothing. `text` is the worker's one line on what the run did. `now` gives
+/// the time, and is asked once the checks have passed.
+pub fn deliver(
+    hc: &impl Hc,
+    root: &Path,
+    folder: &Path,
+    text: Option<&str>,
+    now: impl FnOnce() -> u64,
+    run_check: impl FnMut(&Path, &[String]) -> io::Result<Option<i32>>,
+) -> Result<Delivered, Error> {
+    // A terminal without a run is refused before anything runs.
+    let worker = Worker::own(hc)?;
+    let declared = checks::find(folder)?;
+    let passed = match &declared {
+        Some(declared) => checks::run_all(declared, run_check)?,
+        None => 0,
+    };
+
+    // The run is ready from when its checks passed, and they can take minutes. The watcher
+    // sets the record's time against the news it made of the run meanwhile.
+    let progress = worker.record(
+        hc,
+        root,
+        text.unwrap_or("ready"),
+        Some(100),
+        Some(folder),
+        now(),
+    )?;
+
+    Ok(Delivered {
+        run: progress.run,
+        checks: passed,
+        folder: declared.map(|declared| declared.folder),
+    })
+}
+
+/// The worker in the terminal a command runs in.
+struct Worker<'a> {
+    address: &'a str,
+    run: String,
+    space: String,
+    /// The agent session Heelr started this worker again to resume.
+    resumes: Option<String>,
+}
+
+impl<'a> Worker<'a> {
+    fn own(hc: &'a impl Hc) -> Result<Self, Error> {
+        let address = hc.own_address().ok_or(Error::NoRun)?;
+        let mut labels = hc.terminal(address)?.labels;
+        let run = labels.remove(RUN_LABEL).ok_or(Error::NoRun)?;
+        let space = labels.remove(SPACE_LABEL).ok_or(Error::NoSpace)?;
+        Ok(Self {
+            address,
+            run,
+            space,
+            resumes: labels.remove(SESSION_LABEL),
+        })
+    }
+
+    fn record(
+        self,
+        hc: &impl Hc,
+        root: &Path,
+        text: &str,
+        done: Option<u8>,
+        delivered_in: Option<&Path>,
+        at: u64,
+    ) -> Result<Progress, Error> {
+        let ready = delivered_in.is_some();
+        let progress = Progress {
+            run: self.run,
+            at,
+            text: text.to_string(),
+            done,
+            ready,
+            folder: delivered_in.map(Path::to_path_buf),
+        };
+
+        Space::new(root, &self.space)?
+            .progress()
+            .append(&progress)?;
+        // The record is already kept, so a progress report loses nothing when the label
+        // can't be set. A ready run does: the watcher calls a turn ready only when it
+        // heard of the report, so the command fails and the worker runs it again.
+        let labelled = hc.label(self.address, PROGRESS_LABEL, &at.to_string());
+        if ready {
+            labelled?;
+        }
+
+        Ok(progress)
+    }
+}
+
+/// The last progress each run in the space reported, by run name.
+pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Error> {
+    let records = space.progress().read::<Progress>()?.records;
+    Ok(records
+        .into_iter()
+        .map(|progress| (progress.run.clone(), progress))
+        .collect())
+}
+
+/// Where the work of each run in the space is, by run name: the folder of the run's last
+/// delivery, or the folder its last worker started in when it never delivered. A terminal
+/// that has ended says neither, so this is what finds a run's review then.
+pub(crate) fn work_folders(space: &Space) -> Result<BTreeMap<String, PathBuf>, Error> {
+    let mut folders: BTreeMap<String, PathBuf> = space
+        .sessions()
+        .read::<Session>()?
+        .records
+        .into_iter()
+        .map(|session| (session.run, session.folder))
+        .collect();
+    for progress in space.progress().read::<Progress>()?.records {
+        if let Some(folder) = progress.folder {
+            folders.insert(progress.run, folder);
+        }
+    }
+    Ok(folders)
+}
+
+#[cfg(test)]
+mod tests;

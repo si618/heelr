@@ -1,0 +1,416 @@
+# Heelr
+
+A drover moves a herd along a stock route to greener pastures. **Heelr** gives a Herdr space one lead agent (the drover) that moves a herd of coding agents along a planned route, and brings their work through review to a merged pull request.
+
+Status: the first slice is built, and [Phase 0 findings](docs/findings.md#phase-0-findings) records what it proved. Three Phase 0 questions are still open.
+
+## What's built
+
+The plan holds the design and the decisions. What each part does as built, with its dated history, is in a file under `docs/`:
+
+| File                                             | What it holds                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------------- |
+| [docs/drover.md](docs/drover.md)                 | The drover, its workers, news, the inbox, checks, and worktrees           |
+| [docs/review.md](docs/review.md)                 | The reviewer's design, and each review command as built                   |
+| [docs/review-surface.md](docs/review-surface.md) | The `heelr-review` pane, its stages, its keys, and finding a review again |
+| [docs/doctor.md](docs/doctor.md)                 | `heelr doctor` and its checks                                             |
+| [docs/report.md](docs/report.md)                 | The progress report and its publishers                                    |
+| [docs/demo.md](docs/demo.md)                     | `heelr demo`, with real and with fake agents                              |
+| [docs/cleaning-up.md](docs/cleaning-up.md)       | `heelr clean` and what the watcher cleans                                 |
+| [docs/settings.md](docs/settings.md)             | The engineer's settings and the `heelr-settings` mod                      |
+| [docs/testing.md](docs/testing.md)               | Each layer of tests, the fake agent, and the mods' checks                 |
+| [docs/findings.md](docs/findings.md)             | Phase 0's answers, the live tests, and what a Herdr release changed       |
+| [docs/comparisons.md](docs/comparisons.md)       | Heelr compared with other tools and methods                               |
+
+## Principles
+
+1. **One drover per space.** A space is one piece of work, which is one route. Its folder is a worktree, or a folder that holds several repositories. The herd may add worktrees as it goes, in more than one repository. However many it has, the space has one drover, and that drover is the only thing the engineer has to talk to. Work that needs a plan of its own gets a space of its own: [Spaces](#spaces).
+2. **The CLI owns state; agents and mods only call it.** `heelr` is deterministic and is the single writer. The drover's prompt stays short because the rules live in code, not prose. Mods are views that run `heelr … --json`.
+3. **Engineer-paced.** The drover plans in question-and-response with the recommendation first. There is no autopilot loop. It never pushes, merges, or removes a worktree unless the engineer says so. An autopilot loop for some processes might come later, once this way of working has proven itself, or once models and harnesses have improved. It would always be opt-in, and never on by default.
+4. **Herdr-native.** Built on `hc` (herdr-core) and Herdr app mods only. No tmux, no Windows Terminal tabs, and no terminal `herdr` CLI. `hc` runs every agent. A Claude Code mod and a web UI are later views over the CLI, and neither is a base.
+5. **Status is reported, never guessed.** Agent state comes only from `hc` status (OSC 7501). No screen scraping, no `pgrep`, no grace timers.
+6. **Invisible from the outside.** Nothing Heelr-shaped is committed to a target repo or posted to a PR. Team-mates who do not use Heelr see ordinary branches, commits and review comments. The one deliberate exception is the progress report, which is opt-in per space.
+7. **One review engine, two sources.** Reviewing an agent's local diff and reviewing a pull request use the same thread model, the same anchoring, and the same mod.
+
+## Vocabulary
+
+| Term        | Meaning                                                                                 |
+| ----------- | --------------------------------------------------------------------------------------- |
+| **Drover**  | The lead agent for a space                                                              |
+| **Herd**    | The worker and reviewer agents the drover started in that space                         |
+| **Route**   | The space's plan: an ordered list of steps with a marker each and one `next` pointer    |
+| **Inbox**   | Everything in the space that is waiting on the engineer                                 |
+| **News**    | A status change the watcher pushes to the drover                                        |
+| **Report**  | A read-only progress page for a space, kept current as the herd moves                   |
+| **Pending** | A comment or follow-up the engineer wrote that no submission has sent to the worker yet |
+
+## Architecture
+
+[assets/architecture.svg](assets/architecture.svg) draws what is built and what is planned, and the README shows it. The sketch below is the original design.
+
+```text
+ Herdr app (window)                         herdr-core (hc)                    disk
+┌──────────────────────────────┐   ┌────────────────────────────────┐   ┌──────────────────────────┐
+│ layout: heelr                │   │ space terminals, by label      │   │ ~/.local/state/heelr/    │
+│ ┌────────┬─────────┬───────┐ │   │                                │   │   spaces/<space>/        │
+│ │ spaces │ drover  │ heelr │ │   │  drover   heelr.role=drover    │   │     route.md             │
+│ │        │ terminal│ panel │ │   │   ├ worker    heelr.run=<name> │   │     inbox.jsonl          │
+│ │        │         │ herd  │ │   │   ├ worker    heelr.run=<name> │   │     news.jsonl           │
+│ │        │         │ inbox │ │   │   ├ reviewer  heelr.role=…     │   │     reviews/<id>.jsonl   │
+│ │        │         │ route │ │   │   └ watcher   heelr.role=watch │   │ <git-dir>/heelr/         │
+│ └────────┴─────────┴───────┘ │   │                                │   │   baselines/<session>    │
+│ pane mods: review, pr        │   │ events ─► watcher ─► heelr CLI │   │ refs/heelr/…/round-N     │
+└──────────────┬───────────────┘   └───────────────▲────────────────┘   └────────────▲─────────────┘
+               │ exec `heelr … --json`             │ hc run / send / events          │
+               └───────────────────────────────────┴──── heelr CLI (single writer) ──┘
+                                                          │
+                                                          └─► review providers: ado, github, …
+```
+
+### Components
+
+| Component            | What it is                                                                                                                                                                                                                                                                                                                                                                       | Notes                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `heelr` CLI          | Rust, one static binary, which also runs the watcher                                                                                                                                                                                                                                                                                                                             | Herdr's own language. A mod runs the CLI on every refresh, so start-up time counts, and one binary installs on any machine a space lives on without a runtime                                                                                                                                                                                                       |
+| Watcher              | `heelr watch`, one per space, started with the drover as an `hc` background child                                                                                                                                                                                                                                                                                                | Consumes `hc events --label herdr.space=<id>`; updates inbox and news with no model turn. `--debug` prints each event and what came of it. Each line it prints is also kept in the space's `watch.jsonl`                                                                                                                                                            |
+| `hc` templates       | `heelr-drover.md`, `heelr-worker.md`, `heelr-reviewer.md`, `heelr-verifier.md` in `~/.config/herdr-core/templates/`                                                                                                                                                                                                                                                              | Target under 4 KB for the drover                                                                                                                                                                                                                                                                                                                                    |
+| Mod `heelr`          | Side panel: herd, inbox, route, a "start drover" action when the space has none                                                                                                                                                                                                                                                                                                  | Forked from the shipped `agents` mod. Docked by the `heelr` layout, and a dialog in any other                                                                                                                                                                                                                                                                       |
+| Layout `heelr`       | Herdr's `main` layout with the `heelr` panel docked on the right of the shown tab, a `Heelr` button in the tab bar that hides and shows it, and one line under the list of spaces that counts what waits. The line hides its own node in a space Heelr has nothing in, and the tab bar shows it once when it starts, because the app starts a mod only when its node first shows | The app docks no mod into a layout it ships, read from herdr-app `1180a5c`, so the panel needs a layout of Heelr's own. `just install-layouts` makes the layout and a copy of the tab bar, `heelr-tabs`, from the files the app ships in its home, so neither is kept here. It refuses a tab bar it can't add the button to, and is run again after the app updates |
+| Mod `heelr-settings` | Dialog mod: the engineer's settings, in sections, each setting with its control                                                                                                                                                                                                                                                                                                  | Laid out as the app's own Settings, the `frame-settings` mod, and opened the same way: as a dialog 880 wide                                                                                                                                                                                                                                                         |
+| Mod `heelr-review`   | Pane mod: the review surface for a worktree's review                                                                                                                                                                                                                                                                                                                             | Forked from the shipped `changes` mod; the gallery's `reviewer` is the closest prior art                                                                                                                                                                                                                                                                            |
+| Mod `heelr-pr`       | Pane mod: PR summary, policies, votes and threads, embedding the same diff component                                                                                                                                                                                                                                                                                             | Redline is the closest prior art, but is GitHub and GitLab only                                                                                                                                                                                                                                                                                                     |
+| Layout `heelr`       | Spaces on the left, the drover's terminal in the middle, the `heelr` panel on the right                                                                                                                                                                                                                                                                                          | Optional; the mods work in any layout                                                                                                                                                                                                                                                                                                                               |
+| Claude Code plugin   | Skills that teach an agent the `heelr` verbs, and a `SessionStart` hook recording the review baseline                                                                                                                                                                                                                                                                            | Published through a Claude Code plugin marketplace once stable                                                                                                                                                                                                                                                                                                      |
+| Claude Code mod      | A view of a space in a Claude Code session: the herd, the inbox, and the news in a pane, and tools that let the session call `heelr`                                                                                                                                                                                                                                             | Phase 5. It reads `heelr status --json --space <id>`, as a Herdr mod does, so the CLI needs no change for it. The review surface stays in Herdr. [Other hosts](#other-hosts) gives the reasons                                                                                                                                                                      |
+
+Mods are plain JavaScript, run by the app's embedded QuickJS engine. They're type-checked against the app's typings and against types generated from the CLI's JSON, checked by ESLint, and tested: [docs/testing.md: The mods' checks](docs/testing.md#the-mods-checks).
+
+Each JSON output carries a `schema` number, and every one stays at 1 until Heelr's first release. Until then the CLI and the mods are installed together from one checkout, and a mod that is older than the CLI isn't reported.
+
+The agent a template starts is fixed today: `heelr-drover.md` and `heelr-worker.md` each carry `command: claude`. Once Heelr runs with another agent, that becomes a Heelr setting, so an engineer chooses the agent for the drover and for workers without editing a template. `just install-templates` already rewrites the `command` line when it installs a template, so the setting has a place to apply. The setting has no design yet.
+
+Mods cannot share code, and copying shared code into every mod breeds bugs. Heelr avoids the problem by keeping mods thin: all logic is in the CLI, and each mod is a renderer over JSON.
+
+### State
+
+- **Per space:** the state directory has a folder for each space, `spaces/<space-id>/`, which holds `route.md`, `inbox.jsonl`, `news.jsonl`, `progress.jsonl`, what the watcher wrote in `watch.jsonl`, each worker's agent session in `sessions.jsonl`, a copy of each run's brief in `briefs/<run>.md`, and from Phase 2 each worktree's review in `reviews/`: its rounds in `<worktree>.jsonl`, what its readers recorded in `<worktree>.threads.jsonl`, the brief each round's reviewer read in `<worktree>.round-<n>.reviewer.md`, the brief its verifier read in `<worktree>.round-<n>.verifier.md`, the findings a round handed back in `<worktree>.round-<n>.fixes.md`, and each round the engineer submitted in `<worktree>.submission-<id>.md`. Opening a session reads `route.md` and nothing else is mandatory.
+- **Per repo:** `<git-dir>/heelr/` holds session baselines. Snapshots are commit objects at `refs/heelr/<space>/<worktree>/round-N`, built with a temporary index so the engineer's index is never touched.
+- **The state directory is the platform's own:** `~/.local/state/heelr/` on Linux, `%LOCALAPPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. On Linux, `XDG_STATE_HOME` replaces `~/.local/state`. `HEELR_STATE` names another folder on any platform, which the tests use.
+- **Logs are append-only JSONL under a file lock**, with the current view derived on read. This is because agents, the watcher and mods all write through the CLI at once and a mutable `state.json` would race. A crash can cut a write short. The next write starts a new line, and a read skips the cut line and counts it.
+- **Discovery is by label:** `heelr.role`, `heelr.run`, `heelr.review`, `heelr.round`, plus Herdr's own `herdr.space` and `herdr.tab`. A space's watcher carries `heelr.space` in place of `herdr.space`, so the app gives it no tab. Workers are started with `--outlive-parent`, so a drover restart re-adopts its herd by label.
+
+## Spaces
+
+A space is one route. Two pieces of work that need separate plans are two spaces, each with its own drover. Work that shares a plan shares a space, however many branches and pull requests the plan produces. Decided on 2026-12-01.
+
+The engineer answers one question when work starts: is this part of the route I already have, or a new one?
+
+| The work                                              | Its shape                                                                        |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Two pieces of work that don't depend on each other    | A space each, with its own worktree, branch, drover, and pull request            |
+| One piece of work that produces several pull requests | One space, with a child worktree and a branch for each pull request              |
+| Several writers on one pull request                   | One space, with child worktrees whose branches merge into the space's own branch |
+
+- **Worktrees, branches, and pull requests are details of a space.** A space has one or several of each, as [the drover's worktrees](docs/drover.md#the-drover) and [PR review](#pr-review) describe. Nothing asks the engineer to choose a kind of space.
+- **A tab is a view of the space's route.** It holds a terminal or a mod, and it has no route, inbox, or drover of its own. Two tabs named after two pieces of work share one drover and one inbox, so start the second piece of work as a space.
+- **Heelr adds no space above a space.** A root space for a repository, with a space under it for each piece of work, was considered and left out. The Herdr app's spaces are flat: a space holds tabs, and a tab holds panes. herdr-core has no spaces, only the `herdr.space` label. A parent space would be Heelr's own, and the route, the inbox, the news, the watcher, and each round's ref are all found by one space id.
+- **Herdr already groups a repository's worktrees.** The shipped `worktree` mod's New worktree runs `git worktree add` and then `space.new` in the new folder, so a worktree is a space. The shipped `spaces` sidebar draws each such space under the space that's in the repository's main checkout. It works the grouping out from git on each refresh and stores none of it. Read from herdr-app `256acfa`.
+- **What it costs:** a drover for each piece of work uses more tokens than one drover for a repository, and the engineer has an inbox in each space.
+- **A concern, with no decision yet:** a space is one worktree's work, so work that spans several spaces has nothing above its drovers to plan across them or to order what they do. Heelr might need a layer above the drover for that, and would add it only when a real piece of work needs it. Raised on 2026-12-03.
+
+Not built yet:
+
+- **`heelr new <slug>`:** makes the worktree and its branch, opens a space on it, and runs `heelr up` there. It has to be less work than a new tab, or the tab is what an engineer uses. The `worktree` mod makes the worktree and the space in one step when it's given `{branch, tab, argv}`. On 2026-12-01 one `tab.new` with `argv` left its tab at a shell prompt with no agent running. That isn't explained yet, and `heelr new` depends on it.
+- **What waits, across spaces:** the `heelr` layout's line under the list of spaces counts what waits in each space. With a drover for each piece of work, the engineer starts from that line, so it has to name each space that waits and open it.
+- **Grouping in a bare clone:** the sidebar groups worktrees under a space in a checkout whose git folder is its own `.git`. A bare clone with its worktrees beside it has no such checkout, so its spaces aren't grouped. Either the `heelr` layout carries a copy of the `spaces` mod that groups by repository, or Herdr is asked to.
+- **Splitting a space:** work that starts as one route can turn out to be two. `hc` can label a terminal into another space, and the watcher drops it from the first without news. Nothing moves a route's steps, a run's records, or a review to the second space.
+
+## The drover
+
+`heelr up` starts a space's drover and its watcher. The drover starts each worker with `heelr run start`. A worker reports with `heelr run status` and hands in its run with `heelr run deliver`, which runs the repository's checks. The watcher turns status changes into news for the drover, and `heelr inbox` lists what waits on the engineer. Built in Phase 1.
+
+For each part as built, see [docs/drover.md](docs/drover.md): starting, delegating, progress, news, the inbox, checks, and worktrees.
+
+## Review
+
+### One engine
+
+| Concern    | Decision                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Scope      | Session baseline recorded at `SessionStart`; a preflight reports `READY`, `NO_CHANGES` or `ALREADY_OPEN`                        |
+| Snapshots  | Frozen rounds at `refs/heelr/<space>/<worktree>/round-N`, with "since last review"; commits are allowed during a review         |
+| Threads    | Line, range, file and general comments; suggestions; stable ids; re-anchoring with an `outdated` flag                           |
+| Verdict    | Request changes, Comment, Approve                                                                                               |
+| Questions  | Ask on any comment, answered while the review is open; the recipient is never a typed mention                                   |
+| Findings   | Agents post their own findings into the review before the engineer opens it                                                     |
+| Resolution | The agent proposes `fixed`, `wontfix` or `answered` with a note; only the engineer closes a thread                              |
+| Routing    | An accepted finding becomes work, a declined one that constrains future work becomes a decision, an explanation stays in thread |
+
+Round refs carry the space id and the worktree's name because refs belong to the repository, not the worktree. A ref without the worktree's name would be one ref for every worktree of a clone, so two reviews in two worktrees would overwrite each other's rounds. Heelr keeps review state in the space's state folder, one review for each worktree.
+
+Nothing blocks a commit during a review: snapshot rounds freeze what's read, so commits are allowed. The mod shows a "changed since this round" banner instead.
+
+### What's built of the review
+
+Rounds, findings and votes, the three readers and the verifier, the watcher's part, the diff, comments, questions, marks, follow-ups, and submitting are built. [docs/review.md](docs/review.md) has each as built. The `heelr-review` pane is built to stage 1, and [docs/review-surface.md](docs/review-surface.md) has it, with its stages, its keys, and how a review is found again.
+
+### The reviewer
+
+Every run is read by a reviewer agent before the engineer looks at it. The reviewer is part of Heelr, as checks are: a run with no review isn't shown as ready. The engineer still holds the gate. A reviewer never approves, merges, or closes a thread, and a review with no findings is news, never a verdict.
+
+The design:
+
+| Part                      | Decision                                                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who reads it              | A reviewer for each slice, a security reviewer, and an adversary. The security reviewer is built in, and each of the three has a setting                                                     |
+| Who starts it             | Heelr, when `heelr run deliver` passes the checks. The worker doesn't start it and can't skip it                                                                                             |
+| Who it is                 | A fresh agent from the `heelr-reviewer` template, labelled `heelr.role=reviewer`, `heelr.review=<worktree>`, and `heelr.run=<run>` when a run made the work, in the worktree. It never edits |
+| What it reads             | The run's brief, and the diff from the review's baseline to the working tree, with uncommitted and untracked files                                                                           |
+| What it judges by         | The repository's own rules. Heelr carries none                                                                                                                                               |
+| What a finding is         | A defect the author must act on, with a failure scenario and the evidence the reviewer read. No praise, no style, nothing on code the diff didn't change                                     |
+| How a finding is recorded | With `heelr review finding`, one call for each. Nothing reads the reviewer's screen                                                                                                          |
+| Who checks it             | A verifier agent that tries to refute it. Only a finding that survives reaches anyone                                                                                                        |
+| Where it goes             | Into the worktree's review, as a thread the reviewer wrote. The worker gets the ones at or above the must-fix level at once                                                                  |
+| How many rounds           | Until one round is clean, or three have run. Then the run waits in the inbox for the engineer. Both numbers are settings                                                                     |
+
+Heelr starts the reviewer, so the worker can't skip it or dismiss what it finds, and nothing reads a reviewer's screen. Each finding is its own record, which a program can sort and follow between rounds.
+
+[docs/review.md: The reviewer's design](docs/review.md#the-reviewers-design) has each part: the three readers and the verifier, when a review runs, what the reviewer is told, a finding, verifying, where findings go, the settings, a brief's own read, and what it costs.
+
+### Delivery
+
+Submitting writes the round to a file and sends the target terminal a one-line pointer (`heelr review read <id>`). [Submitting as built](docs/review.md#submitting-as-built) says what exists. This avoids the paste truncation other mods hit above about 8 KB. If the target is blocked, the round waits in the inbox and the watcher delivers it once the agent isn't. A stopped target is started again at once, so its round doesn't wait.
+
+A stopped target is one whose terminal has ended, or whose agent has ended and left a shell. Heelr starts the agent again in a new terminal with the run's labels and the session it had, `claude --resume <session>` for Claude Code, and delivers the round once it reports `idle`. [Phase 0 findings](docs/findings.md#phase-0-findings) records the test. An agent that can't resume a session gets a new one, with the run's brief and the round.
+
+A question asked with Ask travels the same way, at once, and is answered with `heelr review reply`.
+
+### Who a comment is for
+
+Nobody types a mention to address an agent. Each comment has two actions instead:
+
+- **Comment** adds the comment to the round, pending. It's delivered when the engineer submits.
+- **Ask** sends a question now, and the answer appears in the thread while the review stays open.
+
+Who receives it depends on the review:
+
+|                            | Diff review                                   | PR review                                                                                                   |
+| -------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| A comment                  | Goes to the agent whose diff it is, at Submit | Stays pending, and goes to the pull request when the engineer publishes. No agent acts on it                |
+| An Ask                     | Goes to that agent now                        | Goes to the reviewer agent in the space now. The question and the answer stay local and are never published |
+| Another reviewer's comment | Doesn't apply                                 | Reaches an agent only when the engineer routes it there                                                     |
+
+In a diff review the agent is the only other party, so the recipient is inferred. In a PR review the readers are people, so an agent takes part only when the engineer asks it to.
+
+A mention has one use: choosing among several agents. An Ask goes to the run that owns the diff unless it starts with a role or a run name, such as `@reviewer` or `@fix-anchors`, and the Ask action offers the same choice as a list. Heelr removes the mention before it publishes anything. Addressing never depends on the text of a comment, for two reasons: a stray `@claude` could reach a pull request, where Azure DevOps or GitHub would treat it as a person, and Heelr isn't tied to one vendor's agent.
+
+### PR review
+
+`heelr pr <id-or-url>` opens a pull request for review, with the `heelr-pr` mod. Comments stay pending locally until the engineer publishes, and agent findings arrive as pending comments the engineer can keep, edit or discard. Where it opens depends on whose pull request it is:
+
+| The pull request                   | Where it's reviewed                                                                 | Why                                                                                                                                                             |
+| ---------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Someone else's, or other work      | A space of its own: a worktree at the PR head, and a reviewer agent beside it       | It's a different piece of work, with no route. It needs its own checkout, it's removed when the engineer has voted, and it works for someone who runs no drover |
+| The one this space's work produced | This space: the worktree it came from, with the worker that wrote it and its briefs | The code, its author, and the plan are already here, and a reviewer's comment has to reach that worker                                                          |
+
+- **How Heelr tells them apart:** a pull request is the space's own when its head branch is the branch of a worktree the space recorded. `heelr pr open` records the pull request with that worktree, so the space knows it without asking the provider.
+- **Addressing in a space's own pull request:** the review's readers are still people, so a comment the engineer writes stays pending and no agent acts on it. A reviewer's comment that the engineer routes goes to the run that owns the worktree, as [Who a comment is for](#who-a-comment-is-for) says. An Ask goes to that run too, because it wrote the code.
+- **What isn't designed:** this case was added on 2026-11-19, and the plan's PR review was written for the first. [Decisions wanted](#decisions-wanted) lists what's open.
+
+The provider is chosen from the remote URL and sits behind one interface:
+
+| Operation                 | Azure DevOps                                   | GitHub                            |
+| ------------------------- | ---------------------------------------------- | --------------------------------- |
+| Auth                      | Token from `az account get-access-token`       | `gh` CLI                          |
+| PR, base and head         | REST 7.1, iterations                           | `gh pr view`, `gh api`            |
+| Threads: list, add, reply | PR threads                                     | Review comments                   |
+| Thread state              | Active, resolved, won't fix, closed            | Resolved or not                   |
+| Verdict                   | Vote (approve, with suggestions, wait, reject) | Approve, request changes, comment |
+| Gates                     | Branch policies, required reviewers            | Checks, required reviews          |
+| Suggestions               | Not native: rendered as a code block           | Native suggestion blocks          |
+
+Each provider declares its capabilities, and the mod hides what a provider cannot do. Azure DevOps comes first, and no gallery mod supports Azure DevOps at all. GitLab and others are a new provider module, with no change to the engine or the mods.
+
+The same interface serves the outbound direction: `heelr pr open` assembles a PR from the route (description, checks, the reviewers the diff triggers) and creates it through the provider.
+
+## The route
+
+Deliberately small:
+
+- `route.md` lists steps with a marker each and one `next:` pointer. It states current state only, never history.
+- Every session opens by reading it and reporting position, what is next, and branch health (age, distance from the base branch, unmerged steps).
+- Step planning is a selector dialogue, recommendation first.
+- Reasoning goes to a journal file that no session reads on open.
+
+Position is reported in plain English, and the same data feeds the progress report below.
+
+### Markers
+
+A step's marker is the state of the run that works on it, so the route says who moves next. Decided on 2026-12-03, when `[ACTIVE]` replaced `[WIP]` and `[READY]` was added. Nothing reads a marker yet: the route is Phase 4.
+
+| Marker      | What it means                                              | Who moves next                     |
+| ----------- | ---------------------------------------------------------- | ---------------------------------- |
+| None        | Not started                                                | The drover                         |
+| `[ACTIVE]`  | A run works on the step, or the run's review is going on   | The agents                         |
+| `[READY]`   | The checks and the review passed, and the run waits on you | You, to approve or ask for changes |
+| `[BLOCKED]` | A worker is blocked, the run failed, or its review stopped | You, to get it moving again        |
+| `[DONE]`    | You approved the run                                       | Nobody                             |
+
+- **`[READY]` is the word the news and the inbox already use,** for the same state. The progress report can print it as "ready for you", so a reader doesn't take it for ready to start.
+- **An approval makes `[READY]` `[DONE]`,** and a request for changes makes it `[ACTIVE]` again.
+- **A run that failed is `[BLOCKED]`, and one the engineer ended has no marker.** That a run tried the step is history, which the news and the inbox hold.
+- **`[BLOCKED]` has several causes, and the route doesn't tell them apart.** The inbox does. A marker for each is where the route would start to repeat the inbox.
+
+## Doctor
+
+`heelr doctor` checks that an install is whole and says how to fix what isn't. It reads and reports, and repairs nothing. For the checks, and how the ones that reach another machine work, see [docs/doctor.md](docs/doctor.md).
+
+## Progress report
+
+A space's progress can be followed from outside Herdr on a page that updates as the herd moves. `heelr report render` writes it with no model, and a publisher puts it somewhere: an artifact, a file, or later the pull request's description. It's opt-in for each space. For what it shows and how it's published, see [docs/report.md](docs/report.md).
+
+## Demo
+
+`heelr demo` shows the features working together in a space of its own, on work that doesn't matter, with real agents or with `--fake`. It's also where each phase's "done when" test starts. For what it runs and each demo that ran, see [docs/demo.md](docs/demo.md).
+
+## Cleaning up
+
+`heelr clean` lists what's left of runs that are over and of spaces that have closed, and `heelr clean --yes` removes it. With `clean.auto` on, the watcher does it. For each rule, see [docs/cleaning-up.md](docs/cleaning-up.md).
+
+## Heelr's settings
+
+A setting lives in the engineer's `settings.json` in Heelr's config folder, with the repository's `heelr.json` over it, and a flag on a command over both. `news.days`, `review.rounds`, `review.clean_rounds`, `review.verifiers`, and `clean.auto` are built. For each setting, the `heelr-settings` mod, and what still waits, see [docs/settings.md](docs/settings.md).
+
+## Phases
+
+| Phase            | Delivers                                                                                                                                                                                                                                                                                                | Done when                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| **Foundations**  | `AGENTS.md`, `.gitattributes`, the writing style, and `just` recipes for formatting, Markdown lint, and spelling, with `cargo fmt`, `clippy`, and test recipes added when the crate lands, and the mod test and type-check recipes when the first mod does; then CI that runs them on each pull request | `just verify` passes locally, and CI passes on a pull request                                                                 |
+| **0. Spikes**    | Answers to the open questions; a hello mod that renders `heelr status --json` for the focused space                                                                                                                                                                                                     | The mod passes `herdr-app check` and shows live data from the Linux side                                                      |
+| **1. Drover**    | CLI skeleton, state, templates, `up`, `run start/status/ready`, watcher, news, the `heelr` panel, the progress report with the `artifact` and `file` publishers, `heelr demo` and `heelr demo end`, the fake agent and `heelr demo --fake`                                                              | One space runs a drover and two workers, survives a drover restart without losing them, and its artifact updates as they move |
+| **2. Review**    | The review engine, the reviewer and its verifier, stage 1 of the review surface, delivery through the inbox                                                                                                                                                                                             | A two-round review of a worker's diff completes without leaving Herdr, including a stopped worker                             |
+| **3. PR review** | Provider interface, Azure DevOps provider, `heelr-pr` mod, pending comments, agent findings                                                                                                                                                                                                             | A real Azure DevOps PR is reviewed and its comments and vote published from the mod                                           |
+| **4. Route**     | `route.md`, session open, checks, `heelr pr open`, GitHub provider                                                                                                                                                                                                                                      | A piece of work goes from first prompt to an open PR with the engineer only answering selectors                               |
+| **5. Share**     | Review surface stages 2 and 3, layout, `RECIPE.md` and previews, Claude Code plugin, Claude Code mod, Codex templates, heelr.dev                                                                                                                                                                        | A colleague installs it from one line and completes a review                                                                  |
+
+Each phase is usable alone, and each is built with the one before it: from Phase 2 on, Heelr's own diffs are reviewed in Heelr.
+
+### Later
+
+These come after Phase 5. Only git in the process has a design yet.
+
+- **Web UI:** the inbox, the herd and the reviews in a browser, for an engineer away from the Herdr app. The CLI already serves each view as versioned JSON, so a web page is another view beside the mods and holds no logic of its own.
+- **Mobile UI:** the same views sized for a phone. The first use is to answer the inbox and read the progress report. Reviewing a diff on a phone comes last, if at all.
+- **git in the process:** each git call is a process, which costs about 75 ms on Windows. The library tests start about 1,600, so `just verify-windows` takes about a minute. [gitoxide](https://github.com/GitoxideLabs/gitoxide) (`gix`) would read refs, blobs, and diffs inside `heelr`. Only `crates/heelr/src/git.rs` changes: `rev-parse`, `rev-list`, `show`, `update-ref`, and `diff --numstat` move, with tests that compare each with git's output, and freezing a round stays with the git program. It roughly halves the calls. It waits because `gix` adds a lot to a clean build, and Rust's coming compiler work should reduce that. Measured on 2026-11-23.
+
+The web and mobile views need the CLI to be reachable from outside the machine a space lives on. That is its own decision, because Heelr has no background service today.
+
+## Design
+
+Heelr has three mods and a website, heelr.dev, today, and later the web and mobile views. Each has so far been laid out one decision at a time, so the same kind of action has ended up in different places. On 2026-12-02 the engineer found that the review pane's `Submit review` is at the top of the pane while the bar it opens is at the foot, about 1,800 pixels lower on a tall window. They asked for a design document and a design system that the app and the site share. [DESIGN.md](DESIGN.md) is its first version.
+
+- **`DESIGN.md` beside `PLAN.md`:** written on 2026-12-03, in a first version. It holds the rules every view follows, each with its reason, written the way `AGENTS.md` writes its rules. `PLAN.md` keeps what Heelr does, and `DESIGN.md` says how it looks and where things go. A mod's section of the plan names only what departs from it.
+- **Actions are at the top:** a view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header, and not at the foot. The foot is for a few things that are read rarely or set once, such as `Heelr Settings` in the panel, and each one needs a reason in `DESIGN.md`. The engineer decided this on 2026-12-02. The first change it makes is to the review pane: `Submit review` opens its bar under the header, which is GitHub's place for finishing a review.
+- **Messages are at the foot:** what an action did, and an error that isn't about a field the engineer is filling in, show at the foot of the view, as Herdr shows its own. An error about a field shows beside that field. A view that's busy says so where the action was taken, with a spinner, and dims what can't be changed until it's done. The engineer noted Herdr's pattern on 2026-12-02.
+- **The line composer's buttons were an exception until 2026-12-02:** they were at the foot because a row of the page takes one click. They're now on the row under the composer's text, and the pane works out which was clicked from the pointer's place, as [The review surface as built](docs/review-surface.md#the-review-surface-as-built) says. The bar at the foot is left for a comment on a file, on the round, or on lines the page no longer shows.
+- **The panel's `Logs` was built before `DESIGN.md`:** item 17 of [Decisions wanted](#decisions-wanted) proposed writing the document before the next change to a mod. On 2026-12-02 the engineer chose to build `Logs` first, so the watcher's tab stops being the only place to read its lines. It's at the panel's foot, and [The watcher's log as built](docs/review.md#the-watchers-log-as-built) records the reason for `DESIGN.md` to take up.
+- **The design system:** names for colour, type, spacing, and radius, and the parts that every view draws, such as a button, a chip, a header bar, a list row, a banner, a thread's box, and a mark. Each part has one look and one behaviour wherever it is drawn. It also covers wording: British English, plain words, and the same name for an action in every view.
+- **The app takes its colours from Herdr's theme:** the mods read `theme()` today, so a Heelr view looks like the rest of the app in any theme. The design system names a role for each colour, such as `action` or `waiting`, and maps each role to a colour of the theme. heelr.dev has no app theme, so it gives the same roles colours of its own, in light and dark.
+- **One source for both:** the names and their values are kept in one file, and `just` writes them out as a JavaScript module for the mods and as CSS custom properties for the site. A mod can't import shared code, so the module is copied into each mod, as `vendor-prism.mjs` is.
+- **heelr.dev:** what Heelr is, how to install it with one line, and the documentation from `README.md`. The site is in `website/`, and has only its landing page so far. The rest belongs with Phase 5, which a colleague completes by installing Heelr from one line.
+
+The progress report's page and the two diagrams take the brand's colours from 2026-12-03, by the roles `DESIGN.md` names. Not built yet: the design system's parts, its names for type, spacing, and radius, the `just` recipe that writes the names out, and heelr.dev beyond its landing page. [Decisions wanted](#decisions-wanted) lists what's open.
+
+## Platforms
+
+| Platform             | Support  | Notes                                                                                                                                                        |
+| -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Windows 11, x64      | Required | The app and `hc` run natively. `hc` needs `sh` on `PATH`, which Git for Windows provides                                                                     |
+| Linux, Ubuntu 26.04  | Required | The app and `hc` run natively. Under WSL it has no window, and the Windows app reaches it as an `hc` machine. Not yet tested with the app on a Linux desktop |
+| macOS, Apple Silicon | Wanted   | The app and `hc` both ship for it. Supported once someone can test on it                                                                                     |
+
+The usual arrangement is the app on Windows and the code on Linux, in a WSL distribution. Herdr handles it by adding the distribution as a machine, `hc machine add --via 'wsl.exe -d Ubuntu -e sh -c'`, and a space then lives on that machine. Four things follow:
+
+- **The CLI runs where the space lives.** State, git, and the agents are on that machine. A mod on Windows runs the CLI there with `exec(…, {on: <machine>})` and reads only its JSON, so no path ever crosses the boundary.
+- **One code base, three builds.** The CLI builds for `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-musl`, and `aarch64-apple-darwin`. Platform differences stay in one module: the state directory, file locking, and how a child process starts.
+- **Nothing assumes a Unix shell.** The CLI calls `git`, `hc`, and provider tools directly, never through `sh`. Test helpers are Rust binaries, not shell scripts.
+- **Line endings are the repository's, not the platform's.** The review engine anchors on bytes, so a file checked out with CRLF on Windows and LF on Linux must anchor the same way. `.gitattributes` pins LF in this repository, and a test covers a CRLF target repository.
+
+On each pull request, CI checks formatting, lint, types, and spelling on Linux, and lints the Rust and runs the tests on Linux and Windows. The integration tests run on Linux alone: [CLI integration tests](docs/testing.md#cli-integration-tests). `just verify` runs the same locally. For a change to the CLI, `just verify-windows` builds the tests on Linux with mingw-w64 and runs them on Windows through `hc`, so Windows needs no Rust toolchain. macOS joins when someone can test on it.
+
+## Language
+
+The CLI and the watcher are Rust, and the mods are JavaScript. That is the same split Herdr uses: `hc` and the app are Rust, and the app runs mods as JavaScript.
+
+- **Why not Python:** Python would be the quickest to write. It loses on what the product does all day: a mod runs the CLI on every refresh, the watcher holds an `hc` event stream open for the life of a space, and the install has to work on whichever machine a space lives on.
+- **Why not TypeScript:** it would put one language in the CLI and the mods. Mods can't import shared code or use Node APIs, so little would be shared in practice, and the CLI would need Node or Bun installed.
+- **The cost:** the review engine and the Azure DevOps client are written in Rust from the start.
+
+## Testing
+
+Most behaviour is in the CLI, so most tests are Rust: unit tests against a fake `hc`, and integration tests against a real `hc` core with a fake agent in place of every agent. The mods have logic tests with a coverage gate, a type check, a lint, and a load check in the app. For each layer, the fake agent, and the mods' checks, see [docs/testing.md](docs/testing.md).
+
+## Phase 0 findings
+
+Phase 0 built the first slice end to end, and answered the questions the design depended on. [docs/findings.md](docs/findings.md) has each question and its answer, the live tests of Phases 1 and 2 with the faults they showed, what they changed in the plan, and what a Herdr release changed.
+
+## Compared with other tools
+
+[docs/comparisons.md](docs/comparisons.md) compares Heelr with other tools and methods for running coding agents. [OpenRig](https://github.com/mvschwarz/openrig) runs a team of Claude Code and Codex agents as one rig, over tmux: the comparison says what Heelr has that it doesn't, the gaps, and what Heelr leaves out on purpose, and items 12 to 15 of [Decisions wanted](#decisions-wanted) come from it. [The Elephant-Goldfish Model](https://egm.dev/) reviews a plan with fresh readers before it's built: the comparison says how Heelr's readers fit it, and the read of a brief came from it. [Shepherdr](https://github.com/afogel/shepherdr) puts a lead agent's subagents into the terminal `herdr`'s panes: the comparison says where Heelr's review, gate, and status differ, and what Shepherdr has that the plan doesn't cover.
+
+## Risks
+
+| Risk                                                   | Response                                                                                                                                                                  |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| herdr-app and herdr-core are a month old and changing  | Keep every `hc` and app call behind one module each; pin tested versions                                                                                                  |
+| A worker's agent ends and leaves a live shell          | On Linux and macOS the watcher reports the run as failed from the cleared status. Windows doesn't clear a status then, so the run stays `working` until its terminal ends |
+| The gpui-kit review surface is the largest single cost | Stage it; ship stage 1 early; borrow from the shipped `changes` mod and the gallery's `reviewer`                                                                          |
+| Mods are unsandboxed and unversioned                   | Mods contain no logic worth attacking or versioning; the CLI carries a version and the mods check it                                                                      |
+
+## Not doing
+
+A background service, multi-machine reach, scheduled or autopilot runs, files an agent keeps as proof of its work, a secrets vault, voice, usage telemetry, status heuristics, and auto-merge.
+
+### Other hosts
+
+On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: the Herdr app, a Claude Code mod, and [Rex](https://www.superlogical.com/rex/docs), another terminal multiplexer. Four decisions came of it.
+
+- **A Claude Code mod is planned for Phase 5.** A mod can't run a terminal, so it's a view and nothing more. It reads `heelr status --json --space <id>` and runs the commands a Herdr mod runs. `hc` still runs every agent, so Principle 4 holds.
+- **Rex is on hold until it has landed.** Its docs, read on 2026-11-30, give a block one label string where Heelr puts seven `key=value` labels on a terminal. They name no agent templates, no event for a label that changes, and no heartbeat. A Lua script draws palette prompts and no panel. Rex is in beta, and its docs state no licence. Look again once a block takes labels with a key and a value, the docs say what `rex run --json` returns, and the licence is known.
+- **No second runtime is prepared for.** The `Hc` trait in `crates/heelr/src/hc.rs` stays as it is, and Heelr stays one crate. Rex would need typed tags in place of raw labels in about 20 source files. It would also need a tag registry, a progress signal that isn't a label, template rendering, and a timer for the watcher. None of that pays off before a second runtime is built.
+- **Zed's [Agent Client Protocol](https://agentclientprotocol.com/protocol/overview) isn't used for Heelr's JSON.** It carries one client's talk with one agent: prompts, message chunks, tool calls, and permission requests. Heelr's JSON carries runs, news, inbox items, rounds, findings, and the rows of a diff, so nearly all of it would be an extension that no client of the protocol reads. `hc` reports a status and the end of a turn, so a message chunk would mean reading the screen, which Principle 5 rules out. The protocol's types also don't derive `ts_rs::TS`, so `mods/types/heelr.d.ts` couldn't cover them.
+
+## Decisions made
+
+- **Vocabulary:** drover, herd and route stay. Muster was dropped on 2026-12-02 for review and round, the words the code uses. The third reader stays the adversary, and isn't renamed the adversarial reviewer: each reader is named for the part it plays, and the name is in the logs, the files, and the settings. Decided on 2026-12-02.
+- **Commits by workers:** workers commit to their branch freely, and nothing is pushed without the engineer. A Heelr setting may later let a space push without asking. That setting isn't designed or confirmed.
+- **Reviews:** one for each worktree. A setting may later merge child branches first.
+- **Repositories:** a space's worktrees may be in different repositories, such as the repositories of one organisation.
+- **Spaces:** a space is one route. Work that needs a plan of its own gets a space of its own, and Heelr adds no space above a space: [Spaces](#spaces). Decided on 2026-12-01.
+- **Where actions go:** a view's actions are at its top, and the foot holds a few exceptions that each have a reason, such as settings. The app and heelr.dev share one `DESIGN.md` and one design system: [Design](#design). Decided on 2026-12-02.
+- **Deliver and ready:** a worker hands in its run with `heelr run deliver`. `ready` is the state the run reaches once the checks and the review have passed, and it names the news and the inbox item. The command was `heelr run ready` until 2026-11-19, when the reviewer made the two meanings differ.
+- **The engineer's verdict:** an approval makes the run's news `approved`, and a request for changes makes it `changes-requested`. Either takes the run out of the inbox, and the drover is told. `ready` still means that the checks and the readers' review passed, so it's the state before the engineer's approval and never after it.
+- **The reviewer:** a reviewer, a security reviewer, and an adversary read every run, and all three are part of Heelr. The security reviewer and the adversary are on by default, and each has a setting. A worker fixes what it must before the engineer looks, and `review.fix` turns that off. The reviewer starts the same agent as the worker, and `review.template` names another. A fresh reader also reads each brief before its run starts, and `review.briefs` turns that off.
+- **Where a pull request is reviewed:** someone else's pull request, or one for other work, gets a space and a worktree of its own. The pull request a space's own work produced is reviewed in that space.
+- **Open source:** Heelr is open source, under the Apache License 2.0.
+
+## Decisions wanted
+
+1. **Order of Phases 2 and 3:** local review first is proposed. PR review first would give value to people who do not use a drover at all.
+2. **Removing declined work:** Heelr refuses to remove a worktree with work that isn't pushed, and nothing is pushed without the engineer. So a branch the engineer declined in its review can't be removed through Heelr. A removal that the engineer confirms would discard the work is one answer.
+3. **A review's baseline in a child worktree:** the scope is a session baseline, and there's one review for each worktree. A new session in a child worktree records a new baseline, so the review leaves out the branch's earlier commits. The commit the branch started from is the natural baseline there. Rounds as built take the base from `--base` or the branch's starting commit, and no session baseline exists yet. So this is open only for a review that should start from a session and not from the branch.
+4. **Cleaning up rounds:** `heelr clean` removes a review's logs and its rounds' refs once the worktree's folder is gone: [Cleaning up](docs/cleaning-up.md#cleaning-up). A space that has closed is cleaned too, by the rule that no terminal carries its label. Two things are still open. That rule can't tell a closed space from one whose terminals a reboot ended, so `clean.auto` waits `news.days` before it removes one: reading the app's `herdr-app` document would be exact, and `hc` has no command for it. And a ref is found only from a folder above the worktree's, so the refs of a worktree that was outside its repository's folder stay.
+5. **A space that isn't a repository:** a space under an organisation's folder has no worktree of its own. A worker started without `--worktree` then has no branch to commit to and no `heelr.json`, and the drover has no worktree to stay in. Requiring `--repo` there is one answer. A `heelr.json` in the organisation's folder that applies to every repository under it is a related question: today the search stops at the repository's root, and a check runs in the folder its file is in, so such a file would need a rule for where its checks run.
+6. **A watcher that can't follow its space:** the watcher tries again for ever, by design, so a space that is gone looks the same as a core that restarted. `heelr doctor` doesn't see it today. The watcher could mark its own terminal while it can't follow, and the `space` check could warn on the mark. From 2026-12-02 the watcher's line that says so is in `watch.jsonl` and the panel's `Logs`. From 2026-12-02 a watcher ends itself once its space has no terminal: [The watcher's log as built](docs/review.md#the-watchers-log-as-built). A watcher whose core never comes back is still open, and so is the warning from `heelr doctor`.
+7. **A drover that reports an error:** the inbox lists a worker that reports `error`, and not a drover. A fake drover whose scenario failed showed `error` in `heelr status` on 2026-11-18 while the inbox said nothing waited.
+8. **How Heelr learns a worker's session:** built without the plugin. The worker template's command asks `heelr run session` for `--session-id <id>`, and Heelr records the id. It goes stale at the first clear. Whether the plugin's `SessionStart` hook should then record the new id is still open.
+9. **Where the engineer's settings live:** `settings.json` in Heelr's config folder is built, with the repository's `heelr.json` over it. Three choices made while building it want confirming: no `heelr.json` sets `news.days`, no flag sets `review.rounds`, and `clean.auto` keeps whatever is as new as `news.days`, which `heelr clean --yes` doesn't. [Heelr's settings](docs/settings.md#heelrs-settings) gives the reason for each, and lists what still waits. The agent a template starts was already waiting on a setting, under [Components](#components).
+10. **A space's own pull request:** it's reviewed in the space that produced it, and three things aren't designed. Whether a reviewer's comment reaches the worker when it arrives, or only when the engineer routes it. What happens when the worker has ended: [Delivery](#delivery) resumes a stopped worker for a local round, and the same rule could serve. And whether the local review and the pull request share one review surface in the space, or stay two panes with their own threads.
+11. **Reach from outside the machine:** "Not doing" rules out a background service and multi-machine reach, and the web and mobile views under "Later" need both.
+12. **Rules an agent can't talk its way past:** install the worker and drover templates with the agent's own deny rules for `git push`, `gh pr`, and `az repos pr`, and have `heelr doctor` check them. Today the rule is a line of prose in the worker's template. From [Compared with OpenRig](docs/comparisons.md#openrig).
+13. **The agent for each role:** each template fixes `command: claude`, so a different model can't review. Designing the setting under item 9 before Phase 2 is proposed. From [Compared with OpenRig](docs/comparisons.md#openrig).
+14. **Resuming after a reboot:** a reboot ends every terminal, and nothing says which runs could resume. `heelr up` could list each run that has a brief and no terminal, and resume one only when the engineer says so, with the session id from item 8. From [Compared with OpenRig](docs/comparisons.md#openrig).
+15. **A step's owner:** `heelr run start` names no step, so the route can't say which run is doing one. `heelr run start --step <id>` is proposed for Phase 4, with the step's marker following its run. From [Compared with OpenRig](docs/comparisons.md#openrig).
+16. **When the work on spaces is built:** [Spaces](#spaces) lists four parts that aren't built, and none has a phase. The line that says what waits across spaces is proposed first, because a drover for each piece of work gives the engineer several inboxes. `heelr new` fits Phase 4, which takes a piece of work from its first prompt.
+17. **What `DESIGN.md` still lacks:** its first version is written, with where things go, the colours, and the wording. The design system's parts, and its names for type, spacing, and radius, are open: [DESIGN.md: Not decided yet](DESIGN.md#not-decided-yet).
+18. **heelr.dev's pages:** whether they're built from `README.md` and `DESIGN.md` or written apart. The site is in `website/`, built with Zensical and hosted on Cloudflare.

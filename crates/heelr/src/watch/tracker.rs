@@ -1,0 +1,711 @@
+//! Turns a space's events into news. It holds what each worker last did, so a status
+//! that repeats makes no news.
+
+use std::collections::BTreeMap;
+
+use super::news::{Kind, News};
+use crate::hc::{AgentState, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role};
+use crate::run::Progress;
+
+/// How far a run has got, as the watcher last saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Working,
+    /// The worker ended its turn after `heelr run deliver`.
+    Ready,
+    /// The worker ended its turn without `heelr run deliver`, so the run isn't finished.
+    TurnEnded,
+    NeedsYou,
+    Failed,
+}
+
+impl Phase {
+    /// Whether the worker has work in hand, so a status that stops coming means trouble.
+    const fn is_busy(self) -> bool {
+        matches!(self, Self::Working | Self::NeedsYou)
+    }
+
+    /// Whether the run has ended, so its terminal going is no news.
+    const fn is_over(self) -> bool {
+        matches!(self, Self::Ready | Self::Failed)
+    }
+}
+
+impl From<Kind> for Phase {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            // A review reads what the worker delivered, and the engineer's verdict is on a
+            // round of it, so the run's own phase stays.
+            Kind::Ready
+            | Kind::Reviewing
+            | Kind::ReviewStopped
+            | Kind::Approved
+            | Kind::ChangesRequested => Self::Ready,
+            Kind::TurnEnded => Self::TurnEnded,
+            Kind::NeedsYou => Self::NeedsYou,
+            Kind::Failed => Self::Failed,
+            Kind::WorkingAgain => Self::Working,
+        }
+    }
+}
+
+/// Whether a worker reported progress since its run's last news. `heelr run status` and
+/// `heelr run deliver` both set the `heelr.progress` label, so the events say so in order.
+/// The order matters: a worker's clock and the watcher's can't be compared, because the
+/// watcher stamps news when it handles an event, which can be late.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Progressed {
+    /// The watcher wasn't following when the run last made news, so only the two logs'
+    /// times can say.
+    Unknown,
+    No,
+    Yes,
+}
+
+struct Tracked {
+    run: String,
+    /// `None` until the worker reports something that counts.
+    phase: Option<Phase>,
+    /// The worker's `heelr.progress` label, which changes with each report.
+    progress: Option<String>,
+    progressed: Progressed,
+}
+
+/// What the tracker knows of a terminal before it takes it.
+enum Known {
+    /// The tracker already followed it.
+    Followed(Tracked),
+    /// It has just started, so nothing in the log is about it.
+    New,
+    /// It was live before this watcher followed it, so the log says how far its run got.
+    Logged,
+}
+
+/// The last news of a run.
+#[derive(Debug, Clone)]
+struct Recorded {
+    kind: Kind,
+    phase: Phase,
+    at: u64,
+    /// The worker's terminal.
+    address: String,
+    detail: Option<String>,
+}
+
+impl Recorded {
+    fn of(news: &News) -> Self {
+        Self {
+            kind: news.kind,
+            phase: news.kind.into(),
+            at: news.at,
+            address: news.address.clone(),
+            detail: news.detail.clone(),
+        }
+    }
+}
+
+/// Looks up the last progress a run reported. The tracker asks only when a turn ends, so
+/// the progress log is read then and at no other time.
+pub type Latest<'a> = &'a mut dyn FnMut(&str) -> Option<Progress>;
+
+/// Turns the space's events into news. It holds what each worker last did, so a status
+/// that repeats makes no news.
+#[derive(Default)]
+pub struct Tracker {
+    /// The workers, by terminal address.
+    workers: BTreeMap<String, Tracked>,
+    /// The last news of each run, from the log and from this tracker.
+    recorded: BTreeMap<String, Recorded>,
+    drover: Option<String>,
+    /// The last drover the space had, which stays when that drover ends.
+    last_drover: Option<String>,
+    /// Whether the drover is one the tracker hasn't told its caller about.
+    new_drover: bool,
+    /// Whether the drover has its task. A request typed before then would arrive ahead
+    /// of the task, or in a dialogue the agent shows as it starts.
+    drover_settled: bool,
+    /// The workers whose status went while they had work in hand, with how many
+    /// heartbeats have passed since.
+    cleared: BTreeMap<String, u8>,
+}
+
+/// What a failed run's news says when its agent stopped reporting and its terminal lives
+/// on. On Linux and macOS, `hc` clears a status when the shell comes back to the front.
+const STOPPED_REPORTING: &str = "its agent stopped reporting";
+
+/// What a failed run's news says when its terminal went while the watcher wasn't told.
+const TERMINAL_GONE: &str = "its terminal is gone";
+
+/// How many heartbeats a cleared status waits for the event that explains it. `hc` clears
+/// a status just before a terminal ends, and a heartbeat's timer can fire between the
+/// two, so one heartbeat isn't enough. Two are 15 to 30 seconds.
+const CLEARED_HEARTBEATS: u8 = 2;
+
+/// How a terminal's program ended, for a failed run's news.
+fn ended(exit_code: Option<i32>, reason: Option<String>) -> String {
+    match (exit_code, reason) {
+        (Some(code), _) => format!("exited with code {code}"),
+        (None, Some(reason)) => reason,
+        (None, None) => "ended".to_string(),
+    }
+}
+
+/// Whether a status says its agent has a task: it works, or it has ended a turn.
+fn has_a_task(status: Option<&Reported>, turns: u64) -> bool {
+    turns > 0
+        || status
+            .is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Done))
+}
+
+/// Whether the worker on `run` said the run is ready and hasn't worked since: its last
+/// progress record is one `heelr run deliver` made, and it came after the run's last news.
+/// News that the worker went back to work makes an earlier record out of date.
+/// `last_news` is when the run last made news, for a worker the events don't place.
+fn declared_ready(
+    run: &str,
+    progressed: Progressed,
+    last_news: Option<u64>,
+    latest: Latest<'_>,
+) -> bool {
+    match progressed {
+        Progressed::No => false,
+        Progressed::Yes => latest(run).is_some_and(|progress| progress.ready),
+        Progressed::Unknown => latest(run).is_some_and(|progress| {
+            progress.ready && last_news.is_none_or(|last| last <= progress.at)
+        }),
+    }
+}
+
+impl Tracker {
+    /// A tracker that knows the news already in the log, so a watcher that restarts
+    /// doesn't repeat it.
+    pub fn new(recorded: &[News]) -> Self {
+        Self {
+            recorded: recorded
+                .iter()
+                .map(|news| (news.run.clone(), Recorded::of(news)))
+                .collect(),
+            ..Self::default()
+        }
+    }
+
+    /// The drover's terminal, while it's live.
+    pub fn drover(&self) -> Option<&str> {
+        self.drover.as_deref()
+    }
+
+    /// The drover's terminal, once the drover has its task.
+    pub fn settled_drover(&self) -> Option<&str> {
+        self.drover().filter(|_| self.drover_settled)
+    }
+
+    /// Whether the space got a drover in a terminal other than its last drover's, since
+    /// this was last asked.
+    pub const fn take_new_drover(&mut self) -> bool {
+        std::mem::replace(&mut self.new_drover, false)
+    }
+
+    /// Takes one event, and returns the news it makes. `latest` looks up a run's last
+    /// progress record, which says whether a turn that ended followed `heelr run deliver`.
+    pub fn apply(&mut self, event: Event, at: u64, latest: Latest<'_>) -> Vec<News> {
+        let news = self.take(event, at, latest);
+        for item in &news {
+            self.record(item);
+            if let Some(tracked) = self.workers.get_mut(&item.address) {
+                tracked.progressed = Progressed::No;
+            }
+        }
+        news
+    }
+
+    /// Notes `item` as its run's last news.
+    fn record(&mut self, item: &News) {
+        self.recorded.insert(item.run.clone(), Recorded::of(item));
+    }
+
+    /// Makes the news that a run is ready the news that its review starts. The watcher
+    /// says so for a run whose delivery a review can read.
+    pub fn reviewing(&mut self, item: &mut News) {
+        item.kind = Kind::Reviewing;
+        self.record(item);
+    }
+
+    /// The news that the review of `run` ended, as `kind` and `detail` say. It's news only
+    /// while the run's last news says its review started: a worker that went back to work
+    /// since, or a round nobody delivered, makes none. A review that stopped and was then
+    /// carried on is news again when it ends another way, or stops for another reason. It
+    /// names the run's live worker, or the terminal the run's last news named when the
+    /// worker has stopped.
+    pub fn reviewed(&mut self, run: &str, kind: Kind, detail: String, at: u64) -> Option<News> {
+        let last = self.recorded.get(run)?;
+        let ends_anew = match last.kind {
+            Kind::Reviewing => true,
+            Kind::ReviewStopped => {
+                kind != Kind::ReviewStopped || last.detail.as_deref() != Some(detail.as_str())
+            }
+            // The engineer has decided, which the end of the readers' review doesn't undo.
+            Kind::Ready
+            | Kind::TurnEnded
+            | Kind::NeedsYou
+            | Kind::Failed
+            | Kind::WorkingAgain
+            | Kind::Approved
+            | Kind::ChangesRequested => false,
+        };
+        if !ends_anew {
+            return None;
+        }
+        let address = self.address_of(run)?;
+        let news = News {
+            at,
+            kind,
+            run: run.to_string(),
+            address,
+            detail: Some(detail),
+        };
+        self.record(&news);
+        Some(news)
+    }
+
+    /// The news that the engineer gave a verdict on the review of `run`, as `kind` and
+    /// `detail` say. It's the run's last news whatever came before, because the engineer
+    /// decided after it. The worker's own phase stays, so a worker that then works makes
+    /// news that it's working again. `None` for a run the watcher never heard of, which
+    /// has no terminal to name.
+    pub fn decided(&mut self, run: &str, kind: Kind, detail: String, at: u64) -> Option<News> {
+        let news = News {
+            at,
+            kind,
+            run: run.to_string(),
+            address: self.address_of(run)?,
+            detail: Some(detail),
+        };
+        self.record(&news);
+        Some(news)
+    }
+
+    /// The terminal of the live worker of `run`, or the one the run's last news named
+    /// when the worker has stopped.
+    fn address_of(&self, run: &str) -> Option<String> {
+        self.workers
+            .iter()
+            .find(|(_, tracked)| tracked.run == run)
+            .map(|(address, _)| address.clone())
+            .or_else(|| self.recorded.get(run).map(|last| last.address.clone()))
+    }
+
+    /// Counts a heartbeat for each worker whose status went, and fails those that have
+    /// waited [`CLEARED_HEARTBEATS`]. A terminal that ends says so in a `finished` event
+    /// straight after its status goes, and an agent that's still there reports again.
+    /// When neither comes, the agent left its terminal for the shell, which no event
+    /// reports.
+    fn settle(&mut self, at: u64) -> Vec<News> {
+        for beats in self.cleared.values_mut() {
+            *beats = beats.saturating_add(1);
+        }
+        let waited: Vec<String> = self
+            .cleared
+            .iter()
+            .filter(|(_, beats)| **beats >= CLEARED_HEARTBEATS)
+            .map(|(address, _)| address.clone())
+            .collect();
+        waited
+            .into_iter()
+            .filter_map(|address| {
+                self.cleared.remove(&address);
+                let tracked = self.workers.get_mut(&address)?;
+                tracked.phase = Some(Phase::Failed);
+                Some(News {
+                    at,
+                    kind: Kind::Failed,
+                    run: tracked.run.clone(),
+                    address,
+                    detail: Some(STOPPED_REPORTING.to_string()),
+                })
+            })
+            .collect()
+    }
+
+    fn take(&mut self, event: Event, at: u64, latest: Latest<'_>) -> Vec<News> {
+        match event {
+            Event::Snapshot(terminals) => self.take_snapshot(terminals, at, latest),
+            // A terminal that had already ended when it was labelled into the space is
+            // neither the drover nor a worker to follow.
+            Event::Created(detail) if detail.is_finished() => Vec::new(),
+            Event::Created(detail) => self
+                .see(detail, Known::New, at, latest)
+                .into_iter()
+                .collect(),
+            Event::Status { address, status } => {
+                if self.drover.as_deref() == Some(&address) && has_a_task(status.as_ref(), 0) {
+                    self.drover_settled = true;
+                }
+                let Some(tracked) = self.workers.get_mut(&address) else {
+                    return Vec::new();
+                };
+                if status.is_none() {
+                    if tracked.phase.is_some_and(Phase::is_busy) {
+                        self.cleared.entry(address).or_insert(0);
+                    }
+                    return Vec::new();
+                }
+                self.cleared.remove(&address);
+                let last_news = self.recorded.get(&tracked.run).map(|last| last.at);
+                report(tracked, &address, status.as_ref(), 0, at, last_news, latest)
+                    .into_iter()
+                    .collect()
+            }
+            Event::Finished {
+                address,
+                exit_code,
+                reason,
+            } => self
+                .forget(&address)
+                .and_then(|tracked| {
+                    Self::end(
+                        tracked.run,
+                        tracked.phase,
+                        address,
+                        ended(exit_code, reason),
+                        at,
+                    )
+                })
+                .into_iter()
+                .collect(),
+            // `hc` removes a terminal after its program ended, and that end was news
+            // already. A worker that's still followed lost its `finished` event.
+            Event::Removed { address } => self
+                .forget(&address)
+                .and_then(|tracked| {
+                    Self::end(
+                        tracked.run,
+                        tracked.phase,
+                        address,
+                        TERMINAL_GONE.to_string(),
+                        at,
+                    )
+                })
+                .into_iter()
+                .collect(),
+            // The terminal lives on in another space, whose watcher follows it.
+            Event::Left { address } => {
+                self.forget(&address);
+                Vec::new()
+            }
+            Event::Labels { address, labels } => {
+                self.relabel(address, &labels);
+                Vec::new()
+            }
+            Event::Heartbeat => self.settle(at),
+            Event::Other | Event::Unreadable => Vec::new(),
+        }
+    }
+
+    /// Takes every terminal in the space. `hc` sends them when the watcher starts to
+    /// follow, and again after it dropped events.
+    fn take_snapshot(&mut self, terminals: Vec<Detail>, at: u64, latest: Latest<'_>) -> Vec<News> {
+        let mut before = std::mem::take(&mut self.workers);
+        let waiting = std::mem::take(&mut self.cleared);
+        self.drover = None;
+        // A finished terminal can share its run's name with the live one that
+        // replaced it, and then it says nothing about the run.
+        let live_runs: Vec<String> = terminals
+            .iter()
+            .filter(|detail| !detail.is_finished())
+            .filter_map(|detail| detail.labels.get(RUN_LABEL).cloned())
+            .collect();
+        let silent: Vec<String> = terminals
+            .iter()
+            .filter(|detail| !detail.is_finished() && detail.status.is_none())
+            .map(|detail| detail.address.clone())
+            .collect();
+        let mut news: Vec<News> = terminals
+            .into_iter()
+            .filter_map(|detail| {
+                let followed = before.remove(&detail.address);
+                if detail.is_finished() {
+                    let known = followed.map(|tracked| tracked.phase);
+                    self.see_finished(detail, known, &live_runs, at, latest)
+                } else {
+                    let known = followed.map_or(Known::Logged, Known::Followed);
+                    self.see(detail, known, at, latest)
+                }
+            })
+            .collect();
+        // `hc` dropped events, and a worker's end was among them.
+        news.extend(before.into_iter().filter_map(|(address, tracked)| {
+            Self::end(
+                tracked.run,
+                tracked.phase,
+                address,
+                TERMINAL_GONE.to_string(),
+                at,
+            )
+        }));
+        // A worker with work in hand that reports nothing waits for the heartbeats, as
+        // it does when its status goes. One that already waited keeps its count.
+        for address in silent {
+            let busy = self
+                .workers
+                .get(&address)
+                .and_then(|tracked| tracked.phase)
+                .is_some_and(Phase::is_busy);
+            if busy {
+                let beats = waiting.get(&address).copied().unwrap_or(0);
+                self.cleared.insert(address, beats);
+            }
+        }
+        news
+    }
+
+    /// Stops following a terminal, and returns the worker it held.
+    fn forget(&mut self, address: &str) -> Option<Tracked> {
+        if self.drover.as_deref() == Some(address) {
+            self.drover = None;
+        }
+        self.cleared.remove(address);
+        self.workers.remove(address)
+    }
+
+    /// Notes that `address` holds the drover, and whether it's a new one.
+    fn set_drover(&mut self, address: &str, settled: bool) {
+        if self.last_drover.as_deref() != Some(address) {
+            self.last_drover = Some(address.to_string());
+            self.new_drover = true;
+            self.drover_settled = false;
+        }
+        self.drover = Some(address.to_string());
+        self.drover_settled |= settled;
+    }
+
+    /// Takes a live terminal's new labels, which can make it the drover or a worker, or
+    /// stop it being one. A worker's new `heelr.progress` label means it reported
+    /// progress. New labels are never news.
+    fn relabel(&mut self, address: String, labels: &BTreeMap<String, String>) {
+        if Role::of(labels) == Some(Role::Drover) {
+            self.set_drover(&address, false);
+        } else if self.drover.as_deref() == Some(&address) {
+            self.drover = None;
+        }
+        let progress = labels.get(PROGRESS_LABEL);
+        let Some(run) = labels.get(RUN_LABEL) else {
+            self.cleared.remove(&address);
+            self.workers.remove(&address);
+            return;
+        };
+        match self.workers.get_mut(&address) {
+            Some(tracked) if tracked.run == *run => {
+                if tracked.progress.as_ref() != progress {
+                    tracked.progress = progress.cloned();
+                    tracked.progressed = Progressed::Yes;
+                }
+            }
+            _ => {
+                self.cleared.remove(&address);
+                self.workers.insert(
+                    address,
+                    Tracked {
+                        run: run.clone(),
+                        phase: None,
+                        progress: progress.cloned(),
+                        progressed: Progressed::No,
+                    },
+                );
+            }
+        }
+    }
+
+    /// The news that a run failed, unless it was already ready or failed when its
+    /// terminal went. A worker that ended its turn without `heelr run deliver` hadn't
+    /// finished, so its end is news.
+    fn end(
+        run: String,
+        phase: Option<Phase>,
+        address: String,
+        detail: String,
+        at: u64,
+    ) -> Option<News> {
+        if phase.is_some_and(Phase::is_over) {
+            return None;
+        }
+        Some(News {
+            at,
+            kind: Kind::Failed,
+            run,
+            address,
+            detail: Some(detail),
+        })
+    }
+
+    /// Takes a terminal whose program has ended, which a snapshot lists for a day. It's
+    /// never the drover, and it isn't followed. A worker that ended before its run was
+    /// ready is news, because the watcher wasn't following when it ended. One that ran
+    /// `heelr run deliver` first is ready. `known` is the phase this tracker already holds
+    /// for it. Without one, the phase comes from the log, which then holds how the run
+    /// ended, so a later snapshot that still lists the terminal makes no second piece of
+    /// news.
+    fn see_finished(
+        &self,
+        detail: Detail,
+        known: Option<Option<Phase>>,
+        live_runs: &[String],
+        at: u64,
+        latest: Latest<'_>,
+    ) -> Option<News> {
+        let Detail {
+            address,
+            mut labels,
+            exit_code,
+            reason,
+            ..
+        } = detail;
+        let run = labels.remove(RUN_LABEL)?;
+        if live_runs.contains(&run) {
+            return None;
+        }
+        let last = self.recorded.get(&run);
+        let phase = known.unwrap_or_else(|| last.map(|last| last.phase));
+        if phase.is_some_and(Phase::is_over) {
+            return None;
+        }
+        let last_news = last.map(|last| last.at);
+        if declared_ready(&run, Progressed::Unknown, last_news, latest) {
+            return Some(News {
+                at,
+                kind: Kind::Ready,
+                run,
+                address,
+                detail: None,
+            });
+        }
+        Self::end(run, phase, address, ended(exit_code, reason), at)
+    }
+
+    /// Takes a live terminal with its labels. `known` says where its phase comes from:
+    /// what this tracker already holds, nothing for a terminal that has just started, or
+    /// the log.
+    fn see(&mut self, detail: Detail, known: Known, at: u64, latest: Latest<'_>) -> Option<News> {
+        let Detail {
+            address,
+            mut labels,
+            status,
+            turn,
+            ..
+        } = detail;
+        let run = labels.remove(RUN_LABEL);
+        if Role::of(&labels) == Some(Role::Drover) {
+            self.set_drover(&address, has_a_task(status.as_ref(), turn));
+        }
+        let run = run?;
+        let progress = labels.remove(PROGRESS_LABEL);
+        let last = self.recorded.get(&run);
+        let tracked = match known {
+            Known::Followed(tracked) if tracked.run == run => Tracked {
+                // Events were dropped, and the label says whether a report was among
+                // them.
+                progressed: if tracked.progress == progress {
+                    tracked.progressed
+                } else {
+                    Progressed::Yes
+                },
+                progress,
+                ..tracked
+            },
+            Known::Followed(_) | Known::New => Tracked {
+                run,
+                phase: None,
+                progress,
+                progressed: Progressed::No,
+            },
+            Known::Logged => Tracked {
+                run,
+                phase: last.map(|last| last.phase),
+                progress,
+                progressed: Progressed::Unknown,
+            },
+        };
+        let last_news = last.map(|last| last.at);
+        let tracked = self.workers.entry(address.clone()).or_insert(tracked);
+        report(
+            tracked,
+            &address,
+            status.as_ref(),
+            turn,
+            at,
+            last_news,
+            latest,
+        )
+    }
+}
+
+/// Moves a worker to the phase its status names, and returns the news when the phase
+/// changed. `turns` is how many turns the worker has ended, when the caller knows.
+/// `last_news` is when the worker's run last made news.
+fn report(
+    tracked: &mut Tracked,
+    address: &str,
+    status: Option<&Reported>,
+    turns: u64,
+    at: u64,
+    last_news: Option<u64>,
+    latest: Latest<'_>,
+) -> Option<News> {
+    let reported = status?;
+    let next = match reported.state {
+        AgentState::Working => Phase::Working,
+        // An agent is idle before its first task, which isn't the end of a run.
+        AgentState::Idle if tracked.phase.is_none() && turns == 0 => return None,
+        AgentState::Done | AgentState::Idle => {
+            // The turn ended once, however often the agent says so.
+            if matches!(tracked.phase, Some(Phase::Ready | Phase::TurnEnded)) {
+                return None;
+            }
+            // A status doesn't say why a turn ended, so the run is ready only when
+            // `heelr run deliver` said so.
+            if declared_ready(&tracked.run, tracked.progressed, last_news, latest) {
+                Phase::Ready
+            } else {
+                Phase::TurnEnded
+            }
+        }
+        AgentState::Blocked => Phase::NeedsYou,
+        AgentState::Error => Phase::Failed,
+        AgentState::Other(_) => return None,
+    };
+    let previous = tracked.phase.replace(next);
+    if previous == Some(next) {
+        return None;
+    }
+    let kind = match next {
+        // A worker's first turn is its start, which `heelr run start` already recorded.
+        Phase::Working => previous.map(|_| Kind::WorkingAgain)?,
+        Phase::Ready => Kind::Ready,
+        Phase::TurnEnded => Kind::TurnEnded,
+        Phase::NeedsYou => Kind::NeedsYou,
+        Phase::Failed => Kind::Failed,
+    };
+    let detail = match kind {
+        Kind::NeedsYou => match (&reported.kind, &reported.msg) {
+            (Some(kind), Some(msg)) => Some(format!("{kind}: {msg}")),
+            (kind, msg) => kind.clone().or_else(|| msg.clone()),
+        },
+        Kind::Failed => reported.msg.clone(),
+        Kind::Ready
+        | Kind::TurnEnded
+        | Kind::WorkingAgain
+        | Kind::Reviewing
+        | Kind::ReviewStopped
+        | Kind::Approved
+        | Kind::ChangesRequested => None,
+    };
+    Some(News {
+        at,
+        kind,
+        run: tracked.run.clone(),
+        address: address.to_string(),
+        detail,
+    })
+}
+
+#[cfg(test)]
+mod tests;

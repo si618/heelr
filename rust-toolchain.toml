@@ -1,0 +1,7 @@
+# Every contributor compiles with the same rustc, clippy, and rustfmt.
+[toolchain]
+channel = "1.99"
+components = ["clippy", "rustfmt"]
+# `just verify-windows` lints the msvc build and runs the gnu build's tests on Windows.
+targets = ["x86_64-pc-windows-gnu", "x86_64-pc-windows-msvc"]
+profile = "minimal"

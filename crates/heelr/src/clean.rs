@@ -1,0 +1,1249 @@
+//! `heelr clean`: removes what a space still holds about runs that are over. Nothing else
+//! removes a run's news, progress, session, or brief, or the review of a worktree that's
+//! gone, so a space that sat idle shows news from weeks ago.
+//!
+//! It lists what it would remove, and removes it only when told to. It never touches a run
+//! with a live terminal, a run that waits on the engineer, or the review of a worktree that
+//! is still there.
+//!
+//! A space that has closed leaves its whole state folder, and no watcher of its own to
+//! clean it. So cleaning one space also finds the others on the machine that have closed,
+//! and removes each one's folder.
+//!
+//! The watcher's log has a rule of its own, because its lines name no run: it keeps its
+//! newest 500 lines, and the older ones go.
+//!
+//! A space's watcher runs the same removal on its own when `clean.auto` is on, and then it
+//! also keeps whatever is as new as the news `heelr status` still shows.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::Error;
+use crate::git;
+use crate::hc::{Hc, live_terminals};
+use crate::inbox;
+use crate::review::{self, Round};
+use crate::state::{Space, names};
+use crate::status::{self, Entry, Gathered};
+use crate::waiting::Waiting;
+use crate::watch;
+
+/// The version of the JSON `heelr clean --json` prints.
+pub const SCHEMA: u32 = 1;
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// What `heelr clean` found, and whether it removed it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Cleaned {
+    pub schema: u32,
+    pub space: String,
+    /// Whether it was removed. `false` when the command only listed it.
+    pub removed: bool,
+    /// The runs that are over: none has a live terminal, and none waits on the engineer.
+    pub runs: Vec<String>,
+    /// How many pieces of news those runs have.
+    pub news: usize,
+    /// How many lines of progress those runs reported.
+    pub progress: usize,
+    /// How many agent sessions those runs recorded.
+    pub sessions: usize,
+    /// How many of those runs have a brief.
+    pub briefs: usize,
+    /// The reviews whose worktree is gone, by the name each goes by.
+    pub reviews: Vec<String>,
+    /// How many refs those reviews' rounds still have in a repository that could be found.
+    pub refs: usize,
+    /// The other spaces on the machine that have closed: each has state, and no terminal
+    /// carries its label. Everything such a space left goes.
+    pub closed: Vec<String>,
+    /// How many lines of the watcher's log are older than the newest it keeps.
+    pub log: usize,
+}
+
+impl Cleaned {
+    /// Whether there's nothing to remove.
+    pub fn is_empty(&self) -> bool {
+        !self.left_by_others() && self.log == 0
+    }
+
+    /// Whether there's something to remove that isn't a line of the watcher's own log: a
+    /// run that's over, a review of a worktree that's gone, or a space that has closed.
+    pub fn left_by_others(&self) -> bool {
+        !(self.runs.is_empty() && self.reviews.is_empty() && self.closed.is_empty())
+    }
+
+    /// The result as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        if self.is_empty() {
+            return format!("nothing to clean up in space {}", self.space);
+        }
+        let count = |n: usize, one: &str, many: &str| match n {
+            1 => format!("1 {one}"),
+            n => format!("{n} {many}"),
+        };
+        let mut lines = vec![format!(
+            "space {}: {}",
+            self.space,
+            if self.removed {
+                "removed"
+            } else {
+                "`heelr clean --yes` removes"
+            }
+        )];
+        if !self.runs.is_empty() {
+            lines.push(format!(
+                "  {} that {} over: {}",
+                count(self.runs.len(), "run", "runs"),
+                if self.runs.len() == 1 { "is" } else { "are" },
+                self.runs.join(", ")
+            ));
+            lines.push(format!(
+                "    {}, {}, {}, {}",
+                count(self.news, "piece of news", "pieces of news"),
+                count(self.progress, "line of progress", "lines of progress"),
+                count(self.sessions, "session", "sessions"),
+                count(self.briefs, "brief", "briefs"),
+            ));
+        }
+        if !self.reviews.is_empty() {
+            lines.push(format!(
+                "  {} of a worktree that's gone: {}",
+                count(self.reviews.len(), "review", "reviews"),
+                self.reviews.join(", ")
+            ));
+            lines.push(format!(
+                "    {}",
+                count(self.refs, "round's ref", "rounds' refs")
+            ));
+        }
+        if !self.closed.is_empty() {
+            lines.push(format!(
+                "  everything {} left: {}",
+                match self.closed.len() {
+                    1 => "1 space that has closed".to_string(),
+                    n => format!("{n} spaces that have closed"),
+                },
+                self.closed.join(", ")
+            ));
+        }
+        if self.log > 0 {
+            lines.push(format!(
+                "  {} of the watcher's log, which keeps its newest {}",
+                count(self.log, "line", "lines"),
+                watch::LINES_KEPT
+            ));
+        }
+        lines.join("\n")
+    }
+}
+
+/// When the newest file under `folder` was written, in milliseconds since the Unix epoch.
+/// 0 for a folder that holds no file.
+fn newest(folder: &Path) -> io::Result<u64> {
+    let mut newest = 0;
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let written = if entry.file_type()?.is_dir() {
+            self::newest(&entry.path())?
+        } else {
+            let age = entry.metadata()?.modified()?.duration_since(UNIX_EPOCH);
+            // A file from before 1970 is as old as a file gets.
+            age.map_or(0, |age| u64::try_from(age.as_millis()).unwrap_or(u64::MAX))
+        };
+        newest = newest.max(written);
+    }
+    Ok(newest)
+}
+
+/// The spaces with state under `root` that have closed: no
+/// terminal carries the label of one, live or just finished. The app makes a space's id at
+/// random, so a closed space doesn't come back. With `since`, a space that wrote a file
+/// at that time or later isn't listed, and neither is one whose files can't be read: a
+/// reboot ends every terminal too, and the engineer might open the space again. A space
+/// that runs a demo is `heelr demo end`'s to remove.
+fn closed_spaces(
+    hc: &impl Hc,
+    root: &Path,
+    since: Option<u64>,
+) -> Result<Vec<(String, Space)>, Error> {
+    let mut closed = Vec::new();
+    for name in names(&root.join("spaces"))? {
+        // A folder that Heelr wouldn't name a space's isn't one.
+        let Ok(space) = Space::own(root, &name) else {
+            continue;
+        };
+        if !space.dir().is_dir() || space.demo_pointer().exists() {
+            continue;
+        }
+        // A watcher carries no `herdr.space`, so one that's left doesn't keep the space open.
+        if !hc.app_terminals(&name)?.is_empty() {
+            continue;
+        }
+        let hidden =
+            since.is_none_or(|since| newest(space.dir()).is_ok_and(|written| written < since));
+        if hidden {
+            closed.push((name, space));
+        }
+    }
+    Ok(closed)
+}
+
+/// Removes everything the closed `space` left: its rounds' refs, where a repository can
+/// still be found, and then its folder.
+fn remove_space(space: &Space) -> Result<(), Error> {
+    for name in names(&space.reviews())? {
+        let Some(worktree) = name.strip_suffix(".jsonl") else {
+            continue;
+        };
+        // A log this can't read as rounds is another of the review's logs.
+        let Ok(read) = space.review(worktree).read::<Round>() else {
+            continue;
+        };
+        for (repository, reference) in refs_of(&read.records) {
+            git::forget(&repository, &reference)?;
+        }
+    }
+    match fs::remove_dir_all(space.dir()) {
+        Ok(()) => Ok(()),
+        // Another space's watcher removed it first.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(failed(space.dir(), error)),
+    }
+}
+
+/// A line of a log that names a run: news, progress, or a session.
+#[derive(Deserialize)]
+struct OfRun {
+    run: String,
+    /// When it was recorded, in milliseconds since the Unix epoch.
+    #[serde(default)]
+    at: u64,
+}
+
+/// What a space still holds about runs that are over.
+struct Found {
+    /// The run each piece of news, line of progress, and session names, when it's over.
+    told: usize,
+    reported: usize,
+    started: usize,
+    /// The runs that are over and have a brief.
+    briefs: Vec<String>,
+    /// Every run that is over.
+    runs: BTreeSet<String>,
+    /// Each review whose worktree is gone, with its rounds.
+    gone: Vec<(String, Vec<Round>)>,
+}
+
+fn failed(path: &Path, source: io::Error) -> Error {
+    Error::State {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+/// The runs each line of `log` names.
+fn runs_in(log: &crate::state::Log) -> Result<Vec<String>, Error> {
+    Ok(log
+        .read::<OfRun>()?
+        .records
+        .into_iter()
+        .map(|line| line.run)
+        .collect())
+}
+
+/// Whether the file `name` in the reviews folder belongs to the review of `worktree`: its
+/// rounds, its threads, or a file of one of its rounds, submissions, questions, or follow-ups.
+fn of_review(name: &str, worktree: &str) -> bool {
+    name.strip_prefix(worktree).is_some_and(|rest| {
+        rest == ".jsonl"
+            || rest == ".threads.jsonl"
+            || [".round-", ".submission-", ".ask-", ".follow-up-"]
+                .iter()
+                .any(|part| rest.starts_with(part))
+    })
+}
+
+/// The nearest folder above `root` that is still there. A worktree that was removed leaves
+/// its repository, and git finds the repository from a folder beside the worktree.
+fn nearest(root: &Path) -> Option<&Path> {
+    root.ancestors().find(|folder| folder.is_dir())
+}
+
+/// The reviews in `space` whose worktree is gone, each with its rounds.
+fn gone_reviews(space: &Space) -> Result<Vec<(String, Vec<Round>)>, Error> {
+    Ok(review::all(space)?
+        .into_iter()
+        .filter(|(_, rounds)| rounds.first().is_some_and(|first| !first.root.is_dir()))
+        .collect())
+}
+
+/// Each ref of `rounds` that's still there, with the repository it's in. A ref counts only
+/// while it names the commit its round froze, so one that another worktree of the same
+/// name made since is left alone.
+fn refs_of(rounds: &[Round]) -> Vec<(PathBuf, String)> {
+    let Some(beside) = rounds.first().and_then(|first| nearest(&first.root)) else {
+        return Vec::new();
+    };
+    rounds
+        .iter()
+        .filter(|round| {
+            // A folder that's in no repository names no commit, and neither does a
+            // machine without git.
+            let named = git::commit(beside, &round.reference).ok().flatten();
+            named.as_deref() == Some(round.snapshot.as_str())
+        })
+        .map(|round| (beside.to_path_buf(), round.reference.clone()))
+        .collect()
+}
+
+/// The runs in a space that aren't over: each has a live terminal, is in the inbox, or
+/// has a submission that waits for its worker.
+pub(crate) fn kept(
+    terminals: &[Entry],
+    inbox: &[inbox::Item],
+    waiting: &[Waiting],
+) -> BTreeSet<String> {
+    terminals
+        .iter()
+        .filter_map(|entry| entry.run.clone())
+        .chain(inbox.iter().filter_map(|item| item.run.clone()))
+        .chain(waiting.iter().map(|waits| waits.run.clone()))
+        .collect()
+}
+
+/// What `space` holds about every run that isn't in `kept`, and each review whose
+/// worktree is gone. It reads the logs and the folders, and asks git nothing.
+fn find(space: &Space, kept: &BTreeSet<String>) -> Result<Found, Error> {
+    let over = |run: &String| !kept.contains(run);
+    let told = runs_in(&space.news())?;
+    let reported = runs_in(&space.progress())?;
+    let started = runs_in(&space.sessions())?;
+    let briefs: Vec<String> = names(&space.briefs())?
+        .into_iter()
+        .filter_map(|name| name.strip_suffix(".md").map(str::to_string))
+        .filter(over)
+        .collect();
+    let count = |runs: &[String]| runs.iter().filter(|run| over(run)).count();
+    Ok(Found {
+        told: count(&told),
+        reported: count(&reported),
+        started: count(&started),
+        runs: [&told, &reported, &started, &briefs]
+            .into_iter()
+            .flatten()
+            .filter(|run| over(run))
+            .cloned()
+            .collect(),
+        briefs,
+        gone: gone_reviews(space)?,
+    })
+}
+
+/// How many things `heelr clean` would list for `space`: the runs that are over, and the
+/// reviews whose worktree is gone. `heelr status` carries it, so a panel offers to clean
+/// up only when there's something to remove.
+pub(crate) fn leftovers(space: &Space, kept: &BTreeSet<String>) -> Result<usize, Error> {
+    let found = find(space, kept)?;
+    Ok(found.runs.len() + found.gone.len())
+}
+
+/// The runs in `space` that left something at `since` or later: a piece of news, a line of
+/// progress, a session, or a brief written then. A brief whose time can't be read counts
+/// as new, so it's kept.
+fn recent(space: &Space, since: u64) -> Result<BTreeSet<String>, Error> {
+    let mut runs = BTreeSet::new();
+    for log in [space.news(), space.progress(), space.sessions()] {
+        let lines = log.read::<OfRun>()?.records;
+        runs.extend(
+            lines
+                .into_iter()
+                .filter(|line| line.at >= since)
+                .map(|line| line.run),
+        );
+    }
+    for name in names(&space.briefs())? {
+        let Some(run) = name.strip_suffix(".md") else {
+            continue;
+        };
+        let written = fs::metadata(space.brief(run))
+            .and_then(|brief| brief.modified())
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .and_then(|age| u64::try_from(age.as_millis()).ok());
+        if written.is_none_or(|written| written >= since) {
+            runs.insert(run.to_string());
+        }
+    }
+    Ok(runs)
+}
+
+/// Removes from `space` what `heelr clean --yes` removes, except what is as new as the news
+/// `heelr status` shows: a run with news, progress, a session, or a brief from the last
+/// `days` days stays, and so does a review with a round that new, and a closed space that
+/// wrote a file in those days, and a line of the watcher's log from them. A space's watcher runs
+/// this when `clean.auto` is on, so nothing goes that the engineer can still see.
+pub fn clean_hidden(
+    hc: &impl Hc,
+    root: &Path,
+    space: &str,
+    days: u32,
+    at: u64,
+) -> Result<Cleaned, Error> {
+    let since = at.saturating_sub(u64::from(days) * DAY_MS);
+    sweep(hc, root, Some(space), true, at, Some(since))
+}
+
+/// Lists what `space`, or the space this runs in, still holds about runs that are over, and
+/// removes it when `remove` is set. `at` is the time now, which decides whether a failed
+/// run still waits on the engineer.
+///
+/// A run is over when it has no live terminal, isn't in the inbox, and has no submission
+/// that waits for its worker. Its news, progress, sessions, and brief go. A review goes
+/// when its worktree's folder is gone, with its rounds' refs. The review of a worktree
+/// that's still there stays, whatever became of its run. The watcher's log keeps its newest
+/// [`watch::LINES_KEPT`] lines. Every other space on the machine that has closed goes whole.
+pub fn clean(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    remove: bool,
+    at: u64,
+) -> Result<Cleaned, Error> {
+    sweep(hc, root, space, remove, at, None)
+}
+
+/// What [`clean`] does. With `since`, whatever was recorded at that time or later stays.
+fn sweep(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    remove: bool,
+    at: u64,
+    since: Option<u64>,
+) -> Result<Cleaned, Error> {
+    let Gathered {
+        space: space_id,
+        terminals,
+        news,
+        waiting,
+        places,
+        unsent,
+        ..
+    } = status::gather(hc, root, space)?;
+    let space = Space::new(root, &space_id)?;
+    // A run the engineer has something to submit to is in the inbox, so it isn't over.
+    let mut waits = inbox::items(&terminals, &news, &places, at);
+    inbox::note_unsent(&mut waits, &unsent, &terminals, &news);
+    let mut kept = kept(&terminals, &waits, &waiting);
+    if let Some(since) = since {
+        kept.extend(recent(&space, since)?);
+    }
+    let mut found = find(&space, &kept)?;
+    if let Some(since) = since {
+        found
+            .gone
+            .retain(|(_, rounds)| rounds.iter().all(|round| round.at < since));
+    }
+    let refs: Vec<Vec<(PathBuf, String)>> = found
+        .gone
+        .iter()
+        .map(|(_, rounds)| refs_of(rounds))
+        .collect();
+    let closed = closed_spaces(hc, root, since)?;
+
+    let cleaned = Cleaned {
+        schema: SCHEMA,
+        space: space_id,
+        removed: remove,
+        news: found.told,
+        progress: found.reported,
+        sessions: found.started,
+        briefs: found.briefs.len(),
+        runs: found.runs.into_iter().collect(),
+        reviews: found
+            .gone
+            .iter()
+            .map(|(worktree, _)| worktree.clone())
+            .collect(),
+        refs: refs.iter().map(Vec::len).sum(),
+        closed: closed.iter().map(|(name, _)| name.clone()).collect(),
+        log: watch::old_lines(&space, since)?,
+    };
+    if !remove {
+        return Ok(cleaned);
+    }
+
+    for log in [space.news(), space.progress(), space.sessions()] {
+        log.retain(|line: &OfRun| kept.contains(&line.run))?;
+    }
+    for run in &found.briefs {
+        remove_file(&space.brief(run))?;
+    }
+    let reviews = space.reviews();
+    let files = names(&reviews)?;
+    for ((worktree, _), refs) in found.gone.iter().zip(&refs) {
+        for (repository, reference) in refs {
+            git::forget(repository, reference)?;
+        }
+        for name in files.iter().filter(|name| of_review(name, worktree)) {
+            remove_file(&reviews.join(name))?;
+        }
+    }
+    for (name, closed) in &closed {
+        // A watcher that hasn't ended itself yet would write to the folder again.
+        for watcher in live_terminals(hc, name)? {
+            hc.kill(&watcher.address)?;
+        }
+        remove_space(closed)?;
+    }
+    watch::trim(&space, since)?;
+    Ok(cleaned)
+}
+
+/// Removes a file. One that's already gone is no error.
+fn remove_file(path: &Path) -> Result<(), Error> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(failed(path, error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::git::fixture::{repository, run as git_run};
+    use crate::hc::fake::{FakeHc, reporting};
+    use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL};
+    use crate::review::{BaseFrom, reference};
+    use crate::run::{Progress, Session};
+    use crate::waiting;
+    use crate::watch::fixture::logged;
+    use crate::watch::{Kind, News};
+
+    /// A line of the watcher's log, read for its time alone.
+    #[derive(Deserialize)]
+    struct OfLog {
+        at: u64,
+    }
+
+    const DAY: u64 = inbox::FAILED_KEPT_MS;
+    /// The time every test cleans at, long after the news the tests record.
+    const NOW: u64 = 10 * DAY;
+
+    /// Space `sp1` with a live worker on the run `live`.
+    fn hc() -> FakeHc {
+        FakeHc {
+            terminals: vec![reporting(
+                "t2",
+                "working",
+                None,
+                &[
+                    (SPACE_LABEL, "sp1"),
+                    (ROLE_LABEL, "worker"),
+                    (RUN_LABEL, "live"),
+                ],
+            )],
+            ..FakeHc::default()
+        }
+    }
+
+    /// Records everything a run leaves: a piece of news, two lines of progress, a session,
+    /// and a brief.
+    fn left(space: &Space, run: &str, kind: Kind, at: u64) {
+        space
+            .news()
+            .append(&News {
+                at,
+                kind,
+                run: run.to_string(),
+                address: "t9".to_string(),
+                detail: None,
+            })
+            .unwrap();
+        for text in ["started", "moved an anchor"] {
+            space
+                .progress()
+                .append(&Progress {
+                    run: run.to_string(),
+                    at,
+                    text: text.to_string(),
+                    done: None,
+                    ready: false,
+                    folder: None,
+                })
+                .unwrap();
+        }
+        space
+            .sessions()
+            .append(&Session {
+                run: run.to_string(),
+                at,
+                session: "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60".to_string(),
+                folder: PathBuf::from("/work"),
+            })
+            .unwrap();
+        fs::create_dir_all(space.briefs()).unwrap();
+        fs::write(space.brief(run), "do it").unwrap();
+    }
+
+    /// A space with the run `live`, which has a terminal, and the runs `old` and `older`,
+    /// which have none.
+    fn space() -> (TempDir, Space) {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        left(&space, "old", Kind::Ready, 5);
+        left(&space, "live", Kind::WorkingAgain, 6);
+        left(&space, "older", Kind::Failed, 4);
+        (state, space)
+    }
+
+    fn runs_of(log: &crate::state::Log) -> Vec<String> {
+        runs_in(log).unwrap()
+    }
+
+    /// Records a review of one round for a worktree named `worktree` at `root`, with the
+    /// round's ref naming `named` in the repository at `repository`.
+    fn reviewed(
+        space: &Space,
+        repository: &Path,
+        root: &Path,
+        worktree: &str,
+        named: &str,
+    ) -> Round {
+        let round = Round {
+            n: 1,
+            at: 3,
+            root: root.to_path_buf(),
+            base: named.to_string(),
+            base_from: BaseFrom::Head,
+            snapshot: named.to_string(),
+            reference: reference("sp1", worktree, 1),
+            head: None,
+        };
+        git::name(repository, &round.reference, named).unwrap();
+        space.review(worktree).append(&round).unwrap();
+        fs::write(
+            space.reviews().join(format!("{worktree}.threads.jsonl")),
+            "",
+        )
+        .unwrap();
+        fs::write(space.reviewer_brief(worktree, 1), "read it").unwrap();
+        fs::write(space.submission(worktree, "S1"), "sent").unwrap();
+        fs::write(space.question(worktree, "C1"), "asked").unwrap();
+        round
+    }
+
+    fn head_of(repository: &Path) -> String {
+        git::head(repository).unwrap().unwrap()
+    }
+
+    #[test]
+    fn clean_lists_what_the_runs_that_are_over_left_and_removes_nothing_until_told() {
+        let (state, space) = space();
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+        assert_eq!(
+            cleaned,
+            Cleaned {
+                schema: 1,
+                space: "sp1".to_string(),
+                removed: false,
+                runs: vec!["old".to_string(), "older".to_string()],
+                news: 2,
+                progress: 4,
+                sessions: 2,
+                briefs: 2,
+                reviews: vec![],
+                refs: 0,
+                closed: vec![],
+                log: 0,
+            }
+        );
+        assert_eq!(runs_of(&space.news()), ["old", "live", "older"]);
+        assert_eq!(runs_of(&space.progress()).len(), 6);
+        assert_eq!(runs_of(&space.sessions()).len(), 3);
+        assert!(space.brief("old").exists());
+    }
+
+    #[test]
+    fn clean_removes_what_the_runs_that_are_over_left_and_keeps_the_live_runs() {
+        let (state, space) = space();
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert!(cleaned.removed);
+        assert_eq!(cleaned.runs, ["old", "older"]);
+        assert_eq!(runs_of(&space.news()), ["live"]);
+        assert_eq!(runs_of(&space.progress()), ["live", "live"]);
+        assert_eq!(runs_of(&space.sessions()), ["live"]);
+        assert_eq!(names(&space.briefs()).unwrap(), ["live.md"]);
+    }
+
+    #[test]
+    fn clean_finds_nothing_once_it_has_removed_everything() {
+        let (state, _space) = space();
+        clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        let again = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert!(again.is_empty(), "{again:?}");
+        assert_eq!(
+            (again.news, again.progress, again.sessions, again.briefs),
+            (0, 0, 0, 0)
+        );
+    }
+
+    #[test]
+    fn clean_keeps_a_run_that_waits_on_the_engineer() {
+        let (state, space) = space();
+        // A run that failed in the last day is still in the inbox.
+        left(&space, "failed", Kind::Failed, NOW - 1);
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["old", "older"]);
+        assert_eq!(runs_of(&space.news()), ["live", "failed"]);
+        assert!(space.brief("failed").exists());
+    }
+
+    #[test]
+    fn clean_keeps_a_run_whose_worker_a_submission_waits_for() {
+        let (state, space) = space();
+        waiting::keep(
+            &space,
+            &Waiting {
+                worktree: "old".to_string(),
+                root: PathBuf::from("/work/old"),
+                submission: "S1".to_string(),
+                round: 1,
+                run: "old".to_string(),
+                pointer: "read it".to_string(),
+                at: 7,
+            },
+        )
+        .unwrap();
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["older"]);
+        assert_eq!(runs_of(&space.news()), ["old", "live"]);
+    }
+
+    #[test]
+    fn clean_keeps_a_run_the_engineer_has_something_to_submit_to() {
+        let (state, repo, space) = crate::reviewer::fixture::reviewed();
+        left(&space, "old", Kind::Approved, 5);
+        left(&space, "older", Kind::Approved, 4);
+        crate::fixes::fixture::deliver(&space, "old", repo.path(), 6);
+        let said = crate::comments::Said {
+            body: "name this".to_string(),
+            ..crate::comments::Said::default()
+        };
+        crate::comments::add(&space, repo.path(), said, 7).unwrap();
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["older"]);
+        assert_eq!(runs_of(&space.news()), ["old"]);
+        assert!(space.brief("old").exists());
+    }
+
+    #[test]
+    fn clean_removes_a_brief_that_no_log_names_a_run_for() {
+        let (state, space) = space();
+        fs::write(space.brief("never-started"), "do it").unwrap();
+        fs::write(space.briefs().join("notes.txt"), "kept").unwrap();
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["never-started", "old", "older"]);
+        assert_eq!(cleaned.briefs, 3);
+        assert_eq!(names(&space.briefs()).unwrap(), ["live.md", "notes.txt"]);
+    }
+
+    #[test]
+    fn clean_removes_the_review_of_a_worktree_that_is_gone_with_its_rounds_refs() {
+        let (state, space) = space();
+        let repository = repository();
+        let head = head_of(repository.path());
+        let gone = repository.path().join("gone");
+        let round = reviewed(&space, repository.path(), &gone, "gone", &head);
+        let here = reviewed(&space, repository.path(), repository.path(), "here", &head);
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        let kept_files = names(&space.reviews()).unwrap();
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(listed.reviews, ["gone"]);
+        assert_eq!(listed.refs, 1);
+        assert_eq!(kept_files.len(), 10, "{kept_files:?}");
+        assert_eq!(cleaned.reviews, ["gone"]);
+        assert_eq!(cleaned.refs, 1);
+        assert_eq!(
+            names(&space.reviews()).unwrap(),
+            [
+                "here.ask-C1.md",
+                "here.jsonl",
+                "here.round-1.reviewer.md",
+                "here.submission-S1.md",
+                "here.threads.jsonl",
+            ]
+        );
+        assert_eq!(
+            git::commit(repository.path(), &round.reference).unwrap(),
+            None
+        );
+        assert_eq!(
+            git::commit(repository.path(), &here.reference).unwrap(),
+            Some(head)
+        );
+    }
+
+    #[test]
+    fn clean_leaves_a_ref_that_names_another_commit_than_its_round_froze() {
+        let (state, space) = space();
+        let repository = repository();
+        let first = head_of(repository.path());
+        fs::write(repository.path().join("more.txt"), "more\n").unwrap();
+        git_run(repository.path(), &["add", "more.txt"]);
+        git_run(
+            repository.path(),
+            &["commit", "--quiet", "--message", "second"],
+        );
+        let gone = repository.path().join("gone");
+        let round = reviewed(&space, repository.path(), &gone, "gone", &first);
+        // A later worktree of the same name opened its own round 1.
+        git::name(
+            repository.path(),
+            &round.reference,
+            &head_of(repository.path()),
+        )
+        .unwrap();
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.reviews, ["gone"]);
+        assert_eq!(cleaned.refs, 0);
+        assert_eq!(
+            git::commit(repository.path(), &round.reference).unwrap(),
+            Some(head_of(repository.path()))
+        );
+        assert_eq!(names(&space.reviews()).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn clean_removes_a_gone_review_whose_folder_was_in_no_repository() {
+        let (state, space) = space();
+        let repository = repository();
+        let head = head_of(repository.path());
+        let elsewhere = tempfile::tempdir().unwrap();
+        let gone = elsewhere.path().join("gone");
+        let round = reviewed(&space, repository.path(), &gone, "gone", &head);
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.reviews, ["gone"]);
+        assert_eq!(cleaned.refs, 0);
+        assert_eq!(names(&space.reviews()).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            git::commit(repository.path(), &round.reference).unwrap(),
+            Some(head)
+        );
+    }
+
+    /// Makes the brief of `run` as old as `at`.
+    fn brief_written(space: &Space, run: &str, at: u64) {
+        let brief = fs::File::options()
+            .write(true)
+            .open(space.brief(run))
+            .unwrap();
+        brief
+            .set_modified(UNIX_EPOCH + std::time::Duration::from_millis(at))
+            .unwrap();
+    }
+
+    /// The space of [`space`], with each brief as old as its run's news.
+    fn aged_space() -> (TempDir, Space) {
+        let (state, space) = space();
+        for (run, at) in [("old", 5), ("live", 6), ("older", 4)] {
+            brief_written(&space, run, at);
+        }
+        (state, space)
+    }
+
+    #[test]
+    fn clean_hidden_removes_what_is_older_than_its_days_without_being_told_twice() {
+        let (state, space) = aged_space();
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert!(cleaned.removed);
+        assert_eq!(cleaned.runs, ["old", "older"]);
+        assert_eq!(runs_of(&space.news()), ["live"]);
+        assert_eq!(names(&space.briefs()).unwrap(), ["live.md"]);
+    }
+
+    #[test]
+    fn clean_hidden_keeps_a_run_with_news_as_new_as_its_days() {
+        let (state, space) = aged_space();
+        let since = NOW - 7 * DAY;
+        left(&space, "shown", Kind::Approved, since);
+        brief_written(&space, "shown", 1);
+        left(&space, "hidden", Kind::Approved, since - 1);
+        brief_written(&space, "hidden", 1);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["hidden", "old", "older"]);
+        assert_eq!(runs_of(&space.news()), ["live", "shown"]);
+        assert_eq!(runs_of(&space.progress()).len(), 4);
+        assert_eq!(runs_of(&space.sessions()), ["live", "shown"]);
+        assert!(space.brief("shown").exists());
+    }
+
+    #[test]
+    fn clean_hidden_keeps_every_line_of_a_run_whose_newest_is_new() {
+        let (state, space) = aged_space();
+        left(&space, "old", Kind::Approved, NOW - 1);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["older"]);
+        assert_eq!(runs_of(&space.news()), ["old", "live", "old"]);
+    }
+
+    #[test]
+    fn clean_hidden_keeps_a_brief_written_within_its_days_that_no_log_names_a_run_for() {
+        let (state, space) = aged_space();
+        fs::write(space.brief("starting"), "do it").unwrap();
+        brief_written(&space, "starting", NOW - 1);
+        fs::write(space.brief("never-started"), "do it").unwrap();
+        brief_written(&space, "never-started", 1);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["never-started", "old", "older"]);
+        assert_eq!(names(&space.briefs()).unwrap(), ["live.md", "starting.md"]);
+    }
+
+    #[test]
+    fn clean_hidden_keeps_a_gone_review_with_a_round_as_new_as_its_days() {
+        let (state, space) = aged_space();
+        let repository = repository();
+        let head = head_of(repository.path());
+        let old = repository.path().join("old-work");
+        let new = repository.path().join("new-work");
+        reviewed(&space, repository.path(), &old, "old-work", &head);
+        let mut round = reviewed(&space, repository.path(), &new, "new-work", &head);
+        round.n = 2;
+        round.at = NOW - 7 * DAY;
+        round.reference = reference("sp1", "new-work", 2);
+        space.review("new-work").append(&round).unwrap();
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert_eq!(cleaned.reviews, ["old-work"]);
+        assert!(space.reviews().join("new-work.jsonl").exists());
+        assert!(!space.reviews().join("old-work.jsonl").exists());
+    }
+
+    /// Makes every file under `folder` as old as `at`.
+    fn all_written(folder: &Path, at: u64) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                all_written(&path, at);
+                continue;
+            }
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(UNIX_EPOCH + std::time::Duration::from_millis(at))
+                .unwrap();
+        }
+    }
+
+    /// Gives the space `name` in `state` what a run left, with no terminal in `hc`.
+    fn closed(state: &TempDir, name: &str) -> Space {
+        let space = Space::new(state.path(), name).unwrap();
+        left(&space, "done", Kind::Approved, 3);
+        space
+    }
+
+    #[test]
+    fn clean_lists_a_space_that_has_closed_and_removes_its_folder_when_told() {
+        let (state, space) = space();
+        let gone = closed(&state, "sp2");
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        let kept = gone.dir().is_dir();
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(listed.closed, ["sp2"]);
+        assert!(kept);
+        assert_eq!(cleaned.closed, ["sp2"]);
+        assert!(!gone.dir().exists());
+        assert!(space.dir().is_dir());
+        assert_eq!(runs_of(&space.news()), ["live"]);
+    }
+
+    #[test]
+    fn clean_ends_the_watcher_a_closed_space_left_when_it_removes_the_space() {
+        let (state, _space) = space();
+        let gone = closed(&state, "sp2");
+        let mut hc = hc();
+        let watching = [(WATCHED_LABEL, "sp2"), (ROLE_LABEL, "watch")];
+        hc.terminals.push(reporting("t7", "idle", None, &watching));
+
+        let listed = clean(&hc, state.path(), Some("sp1"), false, NOW).unwrap();
+        let before = hc.killed.borrow().clone();
+        clean(&hc, state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(listed.closed, ["sp2"], "a watcher keeps no space open");
+        assert_eq!(before, Vec::<String>::new());
+        assert_eq!(*hc.killed.borrow(), ["t7"]);
+        assert!(!gone.dir().exists());
+    }
+
+    #[test]
+    fn clean_keeps_a_space_that_still_has_a_terminal_or_runs_a_demo() {
+        let (state, _space) = space();
+        let open = closed(&state, "sp2");
+        let demo = closed(&state, "sp3");
+        fs::write(demo.demo_pointer(), "{}").unwrap();
+        fs::create_dir_all(state.path().join("spaces").join("not a space")).unwrap();
+        fs::write(state.path().join("spaces").join("notes"), "kept").unwrap();
+        let mut hc = hc();
+        hc.terminals
+            .push(reporting("t7", "idle", None, &[(SPACE_LABEL, "sp2")]));
+
+        let cleaned = clean(&hc, state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.closed, Vec::<String>::new());
+        assert!(open.dir().is_dir());
+        assert!(demo.dir().is_dir());
+        assert!(state.path().join("spaces").join("not a space").is_dir());
+        assert!(state.path().join("spaces").join("notes").is_file());
+    }
+
+    #[test]
+    fn clean_removes_the_refs_of_a_closed_spaces_rounds() {
+        let (state, _space) = space();
+        let gone = closed(&state, "sp2");
+        let repository = repository();
+        let head = head_of(repository.path());
+        let round = reviewed(&gone, repository.path(), repository.path(), "work", &head);
+
+        clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(
+            git::commit(repository.path(), &round.reference).unwrap(),
+            None
+        );
+        assert!(!gone.dir().exists());
+    }
+
+    #[test]
+    fn clean_hidden_removes_a_closed_space_only_once_its_newest_file_is_older_than_its_days() {
+        let (state, _space) = aged_space();
+        let since = NOW - 7 * DAY;
+        let hidden = closed(&state, "sp2");
+        all_written(hidden.dir(), since - 1);
+        let shown = closed(&state, "sp3");
+        all_written(shown.dir(), 1);
+        brief_written(&shown, "done", since);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert_eq!(cleaned.closed, ["sp2"]);
+        assert!(!hidden.dir().exists());
+        assert!(shown.dir().is_dir());
+    }
+
+    #[test]
+    fn clean_lists_the_old_lines_of_the_watchers_log_and_removes_them_when_told() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let last = watch::LINES_KEPT as u64 + 3;
+        logged(&space, 1..=last);
+        let lines = || space.watch_log().read::<OfLog>().unwrap().records.len();
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        let untouched = lines();
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+        let again = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(listed.log, 3);
+        assert!(!listed.is_empty());
+        assert!(!listed.left_by_others());
+        assert_eq!(untouched, watch::LINES_KEPT + 3);
+        assert_eq!(cleaned.log, 3);
+        assert_eq!(lines(), watch::LINES_KEPT);
+        assert!(again.is_empty(), "{again:?}");
+    }
+
+    #[test]
+    fn clean_hidden_keeps_a_line_of_the_watchers_log_from_its_days() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let since = NOW - 7 * DAY;
+        let newer = (0..watch::LINES_KEPT as u64).map(|n| NOW + n);
+        logged(
+            &space,
+            [since - 2, since - 1, since].into_iter().chain(newer),
+        );
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        let kept = space.watch_log().read::<OfLog>().unwrap().records;
+        assert_eq!(cleaned.log, 2);
+        assert_eq!(kept.len(), watch::LINES_KEPT + 1);
+        assert_eq!(kept[0].at, since);
+    }
+
+    #[test]
+    fn clean_removes_a_closed_spaces_watcher_log() {
+        let (state, _space) = space();
+        let gone = closed(&state, "sp2");
+        logged(&gone, [1, 2]);
+
+        clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert!(!gone.watch_log().path().exists());
+        assert!(!gone.dir().exists());
+    }
+
+    #[test]
+    fn to_text_counts_the_old_lines_of_the_watchers_log() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        logged(&space, 1..=watch::LINES_KEPT as u64 + 1);
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        logged(&space, 1..=watch::LINES_KEPT as u64 + 2);
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(
+            listed.to_text(),
+            "space sp1: `heelr clean --yes` removes\n  \
+             1 line of the watcher's log, which keeps its newest 500"
+        );
+        assert_eq!(
+            cleaned.to_text(),
+            "space sp1: removed\n  2 lines of the watcher's log, which keeps its newest 500"
+        );
+    }
+
+    #[test]
+    fn to_text_names_the_spaces_that_have_closed() {
+        let state = tempfile::tempdir().unwrap();
+        Space::new(state.path(), "sp1").unwrap();
+        closed(&state, "sp2");
+        closed(&state, "sp3");
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+        let none = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(
+            listed.to_text(),
+            "space sp1: `heelr clean --yes` removes\n  \
+             everything 2 spaces that have closed left: sp2, sp3"
+        );
+        assert_eq!(
+            cleaned.to_text(),
+            "space sp1: removed\n  everything 2 spaces that have closed left: sp2, sp3"
+        );
+        assert_eq!(none.to_text(), "nothing to clean up in space sp1");
+    }
+
+    #[test]
+    fn of_review_takes_a_reviews_own_files_and_no_other_reviews() {
+        let own = [
+            "fix.jsonl",
+            "fix.threads.jsonl",
+            "fix.round-2.fixes.md",
+            "fix.submission-S1.md",
+            "fix.ask-C1.md",
+            "fix.follow-up-C1.md",
+        ];
+        let others = [
+            "fix-anchors.jsonl",
+            "fix.other",
+            "fixes.jsonl",
+            "a-fix.jsonl",
+        ];
+
+        let taken: Vec<_> = own.iter().filter(|name| of_review(name, "fix")).collect();
+        let refused: Vec<_> = others
+            .iter()
+            .filter(|name| of_review(name, "fix"))
+            .collect();
+
+        assert_eq!(taken.len(), own.len(), "{taken:?}");
+        assert_eq!(refused, Vec::<&&str>::new());
+    }
+
+    #[test]
+    fn to_text_says_what_would_go_and_how_to_remove_it() {
+        let (state, space) = space();
+        let repository = repository();
+        let gone = repository.path().join("gone");
+        reviewed(
+            &space,
+            repository.path(),
+            &gone,
+            "gone",
+            &head_of(repository.path()),
+        );
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(
+            listed.to_text(),
+            "space sp1: `heelr clean --yes` removes\n  \
+             2 runs that are over: old, older\n    \
+             2 pieces of news, 4 lines of progress, 2 sessions, 2 briefs\n  \
+             1 review of a worktree that's gone: gone\n    \
+             1 round's ref"
+        );
+        assert!(cleaned.to_text().starts_with("space sp1: removed\n"));
+    }
+
+    #[test]
+    fn to_text_counts_one_of_each_in_the_singular_and_says_when_nothing_is_left() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        space
+            .news()
+            .append(&News {
+                at: 1,
+                kind: Kind::Ready,
+                run: "old".to_string(),
+                address: "t9".to_string(),
+                detail: None,
+            })
+            .unwrap();
+
+        let one = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+        let none = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(
+            one.to_text(),
+            "space sp1: removed\n  1 run that is over: old\n    \
+             1 piece of news, 0 lines of progress, 0 sessions, 0 briefs"
+        );
+        assert_eq!(none.to_text(), "nothing to clean up in space sp1");
+    }
+}

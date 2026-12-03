@@ -1,0 +1,514 @@
+//! `heelr demo`: the features working together in a space of the demo's own, on work that
+//! doesn't matter.
+//!
+//! A demo runs in the space [`DEMO_SPACE`], which the Herdr app makes when the demo's
+//! first terminal starts, so the space `heelr demo` is typed in stays as it was. A demo
+//! keeps everything in one folder, `demo/` in the state folder: a local git repository,
+//! the copied progress report, and a state folder of its own. A file in the demo space's
+//! state folder, `demo.json`, points every `heelr` command there at that state while the
+//! demo runs. `heelr demo end` stops the demo's terminals and removes the folder and the
+//! file.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::checks;
+use crate::error::Error;
+use crate::hc::{
+    AgentState, DEMO_LABEL, DEMO_SPACE, Hc, RUN_LABEL, Role, drover_template, find_labelled,
+    live_terminals, require_template, reviewer_template, space_of, verifier_template,
+    worker_template,
+};
+use crate::publish_artifact::{self, Change};
+use crate::publish_file;
+use crate::report::{self, utc};
+use crate::state::{Demo, Space, demo_folder, read_demo, write_whole};
+use crate::up::{self, Extras};
+
+mod end;
+#[cfg(test)]
+mod fixture;
+mod sample;
+mod script;
+
+pub use end::{Ended, end};
+pub(crate) use script::{fake_reading, fake_verifying};
+use script::{fake_route, route};
+
+/// The version of the JSON `heelr demo --json` and `heelr demo end --json` print.
+pub const SCHEMA: u32 = 1;
+
+/// What the task of every agent in a demo opens with.
+pub const OPENING: &str = "This is a Heelr demo. ";
+
+/// Why a space looks the way it does while it runs a demo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Notice {
+    /// When the demo started, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// The demo's folder.
+    pub folder: PathBuf,
+    /// True when none of the demo's terminals is live, after a restart for example.
+    pub left_behind: bool,
+    /// The one line that says all of it, and how to end the demo.
+    pub line: String,
+}
+
+/// The notice for `space`, or for the space this runs in. `None` when it runs no demo.
+/// A `demo.json` that can't be read is a demo left behind, because every other command in
+/// the space fails on it until `heelr demo end` removes it.
+pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Option<Notice>, Error> {
+    let space_id = space_of(hc, space)?;
+    let pointer = Space::own(root, &space_id)?.demo_pointer();
+    let demo = match read_demo(&pointer) {
+        Ok(Some(demo)) => demo,
+        Ok(None) => return Ok(None),
+        Err(error) => {
+            return Ok(Some(Notice {
+                at: 0,
+                folder: demo_folder(root),
+                left_behind: true,
+                line: format!(
+                    "space {space_id} has a demo left behind that can't be read, because {error}: `heelr demo end` removes it"
+                ),
+            }));
+        }
+    };
+    let left_behind = is_left_behind(hc, &demo)?;
+    Ok(Some(Notice {
+        at: demo.at,
+        line: line_of(&demo, left_behind),
+        folder: demo.folder,
+        left_behind,
+    }))
+}
+
+/// The notice for the demo this machine runs, whatever space this runs in. `None` when
+/// it runs none. A demo's space closes with its last terminal, so a demo left behind is
+/// found from the demo's own record.
+pub fn on_machine(hc: &impl Hc, root: &Path) -> Result<Option<Notice>, Error> {
+    let running = recorded(root).ok().flatten();
+    let space = running.as_ref().map_or(DEMO_SPACE, |demo| &demo.space);
+    if let Some(notice) = notice(hc, root, Some(space))? {
+        return Ok(Some(notice));
+    }
+    // A demo that stopped between its record and its space's file still refuses the next.
+    let Some(demo) = running else {
+        return Ok(None);
+    };
+    let left_behind = is_left_behind(hc, &demo)?;
+    Ok(Some(Notice {
+        at: demo.at,
+        line: line_of(&demo, left_behind),
+        folder: demo.folder,
+        left_behind,
+    }))
+}
+
+/// The line that says a space runs a demo, or that one was left behind in it.
+pub fn line(hc: &impl Hc, demo: &Demo) -> Result<String, Error> {
+    Ok(line_of(demo, is_left_behind(hc, demo)?))
+}
+
+fn is_left_behind(hc: &impl Hc, demo: &Demo) -> Result<bool, Error> {
+    Ok(find_labelled(hc, &demo.space, DEMO_LABEL, &demo.label())?.is_none())
+}
+
+fn line_of(demo: &Demo, left_behind: bool) -> String {
+    let what = if left_behind {
+        "has a demo left behind, with none of its terminals live,"
+    } else {
+        "has been running a demo"
+    };
+    format!(
+        "space {} {what} since {}: `heelr demo end` removes it",
+        demo.space,
+        utc(demo.at)
+    )
+}
+
+/// What `heelr demo` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Started {
+    pub schema: u32,
+    pub space: String,
+    /// The demo's folder, which holds everything it writes.
+    pub folder: PathBuf,
+    /// The local git repository the herd works in. It has no remote.
+    pub repo: PathBuf,
+    /// The copy of the progress report's page.
+    pub page: PathBuf,
+    /// The drover's terminal.
+    pub drover: String,
+    /// The watcher's terminal.
+    pub watcher: String,
+    /// Whether the drover has its task. It hasn't when the engineer didn't answer it.
+    pub task_sent: bool,
+    /// Whether the drover is asked to publish the report as an artifact.
+    pub artifact: bool,
+    /// Whether the demo's agents are fake agents, which need no model.
+    pub fake: bool,
+    pub line: String,
+}
+
+impl Started {
+    /// The result as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        let mut lines = vec![
+            self.line.clone(),
+            format!(
+                "the demo has a space of its own: show space {} in the Herdr app to watch it",
+                self.space
+            ),
+            format!(
+                "the drover is in terminal {}, and its watcher in {}",
+                self.drover, self.watcher
+            ),
+            format!("the herd works in {}", self.repo.display()),
+            format!("the progress report is copied to {}", self.page.display()),
+        ];
+        if self.artifact {
+            lines.push("the drover is asked to publish the report as an artifact".to_string());
+        }
+        if self.fake {
+            lines.push("its agents are fake agents, so it uses no model".to_string());
+        } else {
+            lines.push(
+                "each run ends with a review of yours: the drover says when both are ready, and how to review them"
+                    .to_string(),
+            );
+        }
+        if !self.task_sent {
+            lines.push(format!(
+                "the drover has no task yet: answer it in terminal {}, then run `heelr demo end` and `heelr demo` again",
+                self.drover
+            ));
+        }
+        lines.join("\n")
+    }
+}
+
+/// How `heelr demo` runs.
+#[derive(Debug, Clone, Copy)]
+pub struct Options<'a> {
+    /// The program the watcher runs, which is this one.
+    pub heelr: &'a Path,
+    /// Whether the drover publishes the report as an artifact, a page outside the machine.
+    pub artifact: bool,
+    /// Whether the watcher starts with `--debug`.
+    pub debug: bool,
+    /// Whether the drover and the workers are fake agents, which need no model.
+    pub fake: bool,
+}
+
+/// Starts a demo in a space of its own, [`DEMO_SPACE`], whatever space this runs in.
+/// `init_repo` makes the demo's repository in the folder it's given. A machine runs one
+/// demo at a time. A demo hides its space's own state, so it's refused while a drover,
+/// watcher, or worker that an engineer started there after an earlier demo is live. A
+/// demo that fails to start stops the terminals it started and removes what it wrote.
+///
+/// An agent that starts in a new repository waits for the engineer to say they trust it.
+/// The demo says so on `out`, and asks `wait` before each look at the drover, with how
+/// many times it has looked. It sends the task once the drover takes one, and gives up
+/// when `wait` says no. It never answers for the engineer.
+pub fn start(
+    hc: &impl Hc,
+    root: &Path,
+    options: Options<'_>,
+    at: u64,
+    init_repo: impl Fn(&Path) -> io::Result<()>,
+    wait: impl FnMut(u32) -> bool,
+    out: &mut impl Write,
+) -> Result<Started, Error> {
+    let space_id = DEMO_SPACE.to_string();
+    let own = Space::own(root, &space_id)?;
+    let folder = demo_folder(root);
+    // `demo.json` and a fake agent's scenario are JSON, which holds a path as text.
+    if folder.to_str().is_none() {
+        return Err(Error::State {
+            source: io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "its path isn't Unicode, and a demo records it as text",
+            ),
+            path: folder,
+        });
+    }
+    if let Some(running) = recorded(root)? {
+        return Err(Error::DemoExists {
+            space: running.space,
+        });
+    }
+    let terminals = live_terminals(hc, &space_id)?;
+    let busy = [Role::Drover, Role::Watch]
+        .into_iter()
+        .find_map(|role| {
+            let address = up::with_role(&terminals, &role)?;
+            Some((role, address))
+        })
+        .or_else(|| {
+            // A worker outlives its drover, and its reports would land in the demo's state.
+            let worker = terminals
+                .iter()
+                .find(|detail| detail.labels.contains_key(RUN_LABEL))?;
+            Some((Role::Worker, worker.address.clone()))
+        });
+    if let Some((role, address)) = busy {
+        return Err(Error::SpaceBusy {
+            space: space_id,
+            role: role.as_str().to_string(),
+            address,
+        });
+    }
+    require_template(hc, drover_template(options.fake))?;
+    require_template(hc, worker_template(options.fake))?;
+    // The watcher reviews each run, and a reader that can't start would hold the demo.
+    require_template(hc, reviewer_template(options.fake))?;
+    require_template(hc, verifier_template(options.fake))?;
+
+    let demo = Demo {
+        space: space_id,
+        folder,
+        at,
+        fake: options.fake,
+    };
+    claim(root, &demo)?;
+    let made = make(hc, root, &own, &demo, options, init_repo, wait, out);
+    if made.is_err() {
+        // Half a demo would hide the space's own state for nothing, and a terminal of
+        // it that outlived the state could only be stopped by hand.
+        let _ = stop(hc, &demo.space, Some(&demo.label()));
+        let _ = remove(root, &own);
+    }
+    made
+}
+
+/// Records `demo` as the one this machine runs. Only one of two commands that start at
+/// the same moment creates the file, and the other is refused.
+fn claim(root: &Path, demo: &Demo) -> Result<(), Error> {
+    let path = record(root);
+    let failed = |source| Error::State {
+        path: path.clone(),
+        source,
+    };
+    fs::create_dir_all(demo_folder(root)).map_err(failed)?;
+    let created = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path);
+    match created {
+        Ok(mut file) => {
+            let pointer = serde_json::to_string(demo).expect("a demo is always valid JSON");
+            file.write_all(pointer.as_bytes()).map_err(failed)
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(Error::DemoExists {
+            space: recorded(root)?.map_or_else(|| demo.space.clone(), |running| running.space),
+        }),
+        Err(source) => Err(failed(source)),
+    }
+}
+
+/// Stops the demo's live terminals in `space`, and returns their addresses. `only` is the
+/// label value of one demo, and `None` stops the terminals of any. The terminal this runs
+/// in is left alone. A terminal that ended on its own counts as stopped, and one that
+/// can't be stopped doesn't keep the rest running.
+fn stop(hc: &impl Hc, space: &str, only: Option<&str>) -> Result<Vec<String>, Error> {
+    let ended = |address: &str| {
+        hc.terminal(address)
+            .map_or(true, |detail| detail.is_finished())
+    };
+    let mut stopped = Vec::new();
+    let mut failed = None;
+    for listed in hc.terminals_in_space(space)? {
+        let Ok(detail) = hc.terminal(&listed.address) else {
+            continue;
+        };
+        let of_demo = detail
+            .labels
+            .get(DEMO_LABEL)
+            .is_some_and(|label| only.is_none_or(|only| label == only));
+        let own = hc.own_address() == Some(listed.address.as_str());
+        if !of_demo || own || detail.is_finished() {
+            continue;
+        }
+        match hc.kill(&listed.address) {
+            Ok(()) => stopped.push(listed.address),
+            Err(_) if ended(&listed.address) => {}
+            Err(error) => {
+                failed.get_or_insert(error);
+            }
+        }
+    }
+    failed.map_or(Ok(stopped), Err)
+}
+
+/// Everything `start` does once it knows the demo can run.
+#[expect(clippy::too_many_arguments, reason = "the arguments of `start`")]
+fn make(
+    hc: &impl Hc,
+    root: &Path,
+    own: &Space,
+    demo: &Demo,
+    options: Options<'_>,
+    init_repo: impl Fn(&Path) -> io::Result<()>,
+    mut wait: impl FnMut(u32) -> bool,
+    out: &mut impl Write,
+) -> Result<Started, Error> {
+    // The Herdr app calls a space it wasn't given a name for after the folder of the
+    // space's first terminal, so the repository's folder has the space's id.
+    let repo = demo.folder.join(DEMO_SPACE);
+    let page = demo.folder.join("progress.html");
+    let pointer = serde_json::to_string(demo).expect("a demo is always valid JSON");
+
+    init_repo(&repo).map_err(|source| Error::State {
+        path: repo.clone(),
+        source,
+    })?;
+    write_whole(&own.demo_pointer(), &pointer)?;
+    // From here every command reads the demo's state for this space.
+    let space = Space::new(root, &demo.space)?;
+    let route = if demo.fake {
+        fake_route(&demo.folder, &demo.folder.join("fake"))
+    } else {
+        route(&repo, &demo.folder)
+    };
+    write_whole(&space.route(), &route)?;
+
+    report::turn_on(hc, root, Some(&demo.space), demo.at)?;
+    publish_file::set(hc, root, Some(&demo.space), &page, demo.at)?;
+    if options.artifact {
+        publish_artifact::change(hc, root, Some(&demo.space), Change::On, demo.at)?;
+    }
+
+    let extras = Extras {
+        labels: vec![(DEMO_LABEL.to_string(), demo.label())],
+        cwd: Some(repo.clone()),
+        opening: OPENING,
+        fake: demo.fake,
+    };
+    let up = up::up_with(hc, root, &demo.space, options.heelr, options.debug, &extras)?;
+
+    let mut task_sent = up.task_sent;
+    if let (false, Some(task)) = (task_sent, &up.task) {
+        let _ = writeln!(
+            out,
+            "the drover in terminal {} is waiting for an answer, most likely whether you trust {}: answer it in that terminal, and the demo carries on",
+            up.address,
+            repo.display()
+        );
+        let mut looks = 0;
+        task_sent = loop {
+            looks += 1;
+            if !wait(looks) {
+                break false;
+            }
+            let drover = hc.terminal(&up.address)?;
+            if drover.is_finished() {
+                return Err(Error::DemoDroverEnded {
+                    address: up.address,
+                });
+            }
+            // An agent reports nothing until it's ready, and `blocked` while it asks.
+            let ready = drover
+                .status
+                .is_some_and(|reported| reported.state != AgentState::Blocked);
+            if ready && hc.send(&up.address, task).is_ok() {
+                break true;
+            }
+        };
+    }
+
+    Ok(Started {
+        schema: SCHEMA,
+        space: demo.space.clone(),
+        folder: demo.folder.clone(),
+        repo,
+        page,
+        drover: up.address,
+        watcher: up.watcher,
+        task_sent,
+        artifact: options.artifact,
+        fake: demo.fake,
+        line: line_of(demo, false),
+    })
+}
+
+/// The demo's own copy of `demo.json`, which says which space a demo runs in when that
+/// space's file was never written.
+fn record(root: &Path) -> PathBuf {
+    demo_folder(root).join("demo.json")
+}
+
+/// The demo this machine runs. `None` when it runs none.
+fn recorded(root: &Path) -> Result<Option<Demo>, Error> {
+    read_demo(&record(root))
+}
+
+/// Removes the file that points the space at the demo, the space's own state folder when
+/// that leaves it empty, and the demo's folder. The demo's folder is always `demo/` in the
+/// state folder, whatever a `demo.json` says.
+fn remove(root: &Path, own: &Space) -> Result<(), Error> {
+    let gone = |result: io::Result<()>, path: PathBuf| match result {
+        Err(source) if source.kind() != io::ErrorKind::NotFound => {
+            Err(Error::State { path, source })
+        }
+        _ => Ok(()),
+    };
+    let pointer = own.demo_pointer();
+    gone(fs::remove_file(&pointer), pointer)?;
+    // The demo's space is the demo's alone, so its folder goes too, unless someone has
+    // since kept state of their own there.
+    let _ = fs::remove_dir(own.dir());
+    let folder = demo_folder(root);
+    gone(fs::remove_dir_all(&folder), folder)
+}
+
+/// Makes the demo's repository in `repo`: one commit on `main` that holds a README, a
+/// `heelr.json`, and the [`sample`] files as they are before a worker changes them. It has
+/// no remote. It runs `git`, so the commit carries the engineer's own name.
+pub fn init_repo(repo: &Path) -> io::Result<()> {
+    fs::create_dir_all(repo)?;
+    fs::write(
+        repo.join("README.md"),
+        "# Heelr demo\n\nA Heelr demo made this repository. `heelr demo end` removes it.\n",
+    )?;
+    // One check, so `heelr run deliver` has something to run. It passes unless a tracked
+    // file gains a whitespace error, and no shell reads it, so it runs on every platform.
+    fs::write(
+        repo.join(checks::FILE),
+        "{\n  \"checks\": [[\"git\", \"diff\", \"--check\"]]\n}\n",
+    )?;
+    let mut add = vec!["add", "README.md", checks::FILE];
+    for sample in sample::all() {
+        let Some(text) = sample.before else { continue };
+        // Git and every platform's file calls take `/` between a path's parts.
+        let file = repo.join(sample.path);
+        if let Some(folder) = file.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        fs::write(file, text)?;
+        add.push(sample.path);
+    }
+    let steps: [&[&str]; 3] = [
+        &["init", "--quiet", "--initial-branch", "main"],
+        &add,
+        &["commit", "--quiet", "--message", "chore: start the demo"],
+    ];
+    for args in steps {
+        let status = checks::in_folder("git", repo).args(args).status()?;
+        if !status.success() {
+            return Err(io::Error::other(format!(
+                "`git {}` failed in {}",
+                args.join(" "),
+                repo.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

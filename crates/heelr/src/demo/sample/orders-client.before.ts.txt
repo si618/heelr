@@ -1,0 +1,31 @@
+export interface OrderLine {
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface Order {
+  id: string;
+  customer: string;
+  lines: OrderLine[];
+  placedAt: string;
+}
+
+const BASE_URL = "/api/orders";
+
+export async function placeOrder(customer: string, lines: OrderLine[]): Promise<Order> {
+  const response = await fetch(BASE_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ customer, lines }),
+  });
+  return response.json();
+}
+
+export function total(order: Order): number {
+  let sum = 0;
+  for (const line of order.lines) {
+    sum += line.quantity * line.unitPrice;
+  }
+  return sum;
+}

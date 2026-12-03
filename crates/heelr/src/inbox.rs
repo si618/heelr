@@ -1,0 +1,1419 @@
+//! `heelr inbox`: everything in a space that waits on the engineer. Nothing stores it. It's
+//! read from what each live terminal reports and from the news the watcher recorded, so it
+//! can't fall out of step with either. What a terminal reports comes first: a space with no
+//! watcher still has an inbox, with no times in it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::demo::Notice;
+use crate::error::Error;
+use crate::hc::{AgentState, Hc, Role};
+use crate::report::utc;
+use crate::status::{self, Entry, Gathered};
+use crate::unsent::Unsent;
+use crate::waiting::Waiting;
+use crate::watch::{Kind, News};
+
+/// The version of the JSON `heelr inbox --json` prints.
+pub const SCHEMA: u32 = 1;
+
+/// How long a failed run stays in the inbox once its terminal is gone: a day, which is how
+/// long `hc` lists a finished terminal.
+pub const FAILED_KEPT_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// Why something waits on the engineer. The order is the inbox's: the most urgent first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum Why {
+    /// An agent is blocked on a permission, a question, or a sign-in, or a run's review
+    /// stopped with findings nobody is fixing.
+    NeedsYou,
+    /// A run failed, or its worker ended before the run was ready.
+    Failed,
+    /// A worker ended its turn without `heelr run deliver`.
+    TurnEnded,
+    /// A run is ready for review.
+    Ready,
+    /// The engineer said something in a run's review and hasn't submitted it.
+    NotSubmitted,
+}
+
+impl Why {
+    /// The words a person reads for it.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::NeedsYou => "needs you",
+            Self::Failed => "failed",
+            Self::TurnEnded => "ended its turn",
+            Self::Ready => "ready",
+            Self::NotSubmitted => "not submitted",
+        }
+    }
+}
+
+/// One thing that waits on the engineer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "InboxItem"))]
+pub struct Item {
+    pub why: Why,
+    /// The words for `why`, which a panel shows as they are.
+    pub label: &'static str,
+    /// The terminal to look at. The terminal of a run that failed, or whose review ended,
+    /// might be gone. It's empty for a run with no live terminal that no news names.
+    pub address: String,
+    /// What Heelr started the terminal for, when it's live: `drover` or `worker`.
+    pub role: Option<Role>,
+    pub run: Option<String>,
+    /// When the watcher recorded it, in milliseconds since the Unix epoch. `None` when no
+    /// news says: a drover makes no news, and a watcher might not be running. For what the
+    /// engineer hasn't submitted, it's when they said the earliest of it.
+    pub since: Option<u64>,
+    /// What a blocked agent waits for, how a failed run ended, or what the engineer has
+    /// still to submit.
+    pub detail: Option<String>,
+    /// Where the run's work is, which is the folder its review is opened in: the folder
+    /// its live terminal is in, or the one Heelr recorded once the terminal is gone.
+    /// `None` when nothing says, and for a terminal with no run.
+    pub folder: Option<PathBuf>,
+}
+
+impl Item {
+    /// An item for a live terminal.
+    fn of(entry: &Entry, why: Why, since: Option<u64>, detail: Option<String>) -> Self {
+        Self {
+            why,
+            label: why.label(),
+            address: entry.address.clone(),
+            role: entry.role.clone(),
+            run: entry.run.clone(),
+            since,
+            detail,
+            folder: entry
+                .run
+                .as_ref()
+                .and_then(|_| entry.cwd.as_ref().map(PathBuf::from)),
+        }
+    }
+
+    /// An item for a run whose terminal is gone, from the last news of it.
+    fn gone(told: &News, why: Why, folder: Option<&PathBuf>) -> Self {
+        Self {
+            why,
+            label: why.label(),
+            address: told.address.clone(),
+            role: None,
+            run: Some(told.run.clone()),
+            since: Some(told.at),
+            detail: told.detail.clone(),
+            folder: folder.cloned(),
+        }
+    }
+}
+
+/// What `heelr inbox` prints.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Inbox {
+    pub schema: u32,
+    pub space: String,
+    /// Why the space looks the way it does, while it runs a demo. `None` otherwise.
+    pub demo: Option<Notice>,
+    pub items: Vec<Item>,
+}
+
+impl Inbox {
+    /// The inbox as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        if self.items.is_empty() {
+            return format!("nothing to do in space {}", self.space);
+        }
+        let mut lines = vec![format!("space {}", self.space)];
+        for item in &self.items {
+            let who = match (&item.run, &item.role) {
+                (Some(run), _) => format!("run {run}"),
+                (None, Some(role)) => role.as_str().to_string(),
+                (None, None) => "terminal".to_string(),
+            };
+            let mut line = format!("{:<6} {:<14} {who}", item.address, item.why.label());
+            if let Some(since) = item.since {
+                let _ = write!(line, ", since {}", utc(since));
+            }
+            if let Some(detail) = &item.detail {
+                let _ = write!(line, ": {detail}");
+            }
+            lines.push(line);
+        }
+        lines.join("\n")
+    }
+}
+
+/// What a blocked agent waits for, from what it reports.
+fn waits_for(entry: &Entry) -> Option<String> {
+    match (&entry.kind, &entry.message) {
+        (Some(kind), Some(message)) => Some(format!("{kind}: {message}")),
+        (kind, message) => kind.clone().or_else(|| message.clone()),
+    }
+}
+
+/// Why a live worker that isn't blocked or working waits, from the status it reports alone.
+/// `None` when it doesn't wait: an agent that never had a task is idle without having ended
+/// a turn.
+fn reported(entry: &Entry) -> Option<Why> {
+    match entry.status {
+        Some(AgentState::Error) => Some(Why::Failed),
+        Some(AgentState::Done) => Some(ended(entry)),
+        Some(AgentState::Idle) if entry.turns > 0 => Some(ended(entry)),
+        Some(
+            AgentState::Idle | AgentState::Working | AgentState::Blocked | AgentState::Other(_),
+        )
+        | None => None,
+    }
+}
+
+/// Why a worker whose turn ended waits: its run is ready when `heelr run deliver` made its
+/// last progress record.
+fn ended(entry: &Entry) -> Why {
+    if entry.progress.as_ref().is_some_and(|last| last.ready) {
+        Why::Ready
+    } else {
+        Why::TurnEnded
+    }
+}
+
+/// The inbox for the terminals in `live` and the space's `news`, at the time `at`:
+///
+/// - every live agent that reports `blocked`, the drover included
+/// - every live worker that isn't working, and whose last news says its run is ready, ended
+///   its turn, or failed
+/// - every live worker that reports `error`, or that ended a turn, when no news says so:
+///   the watcher might not be running
+/// - every live worker whose run's review stopped, as `needs you`
+///
+/// A run whose last news says its review started isn't there until the review ends. Neither
+/// is one whose last news is the engineer's own verdict, until its worker makes other news.
+/// A run the engineer approved stays out, whatever terminal its worker has now and whatever
+/// turn it ends, until the worker reports progress, delivers again, blocks, or fails.
+/// - every run with no live terminal that failed in the last day
+/// - every run with no live terminal whose review ended, and whose work is still where
+///   `places` says: as `ready` when the review found nothing to fix, and as `needs you`
+///   when it stopped. It stays until the engineer gives a verdict on it. A run that was
+///   ready with no review has nothing to open, so it goes with its terminal.
+///
+/// [`note_unsent`] adds what the engineer hasn't submitted in a review.
+///
+/// News counts for a live worker only when it names that worker's terminal, so a run that
+/// reuses a name starts with nothing in the inbox. `places` says where the work of a run
+/// is, by run name, and is asked only for a run with no live terminal.
+pub fn items(
+    live: &[Entry],
+    news: &[News],
+    places: &BTreeMap<String, PathBuf>,
+    at: u64,
+) -> Vec<Item> {
+    let mut last: BTreeMap<&str, &News> = BTreeMap::new();
+    // Each worker whose run got a review, by its run and its terminal.
+    let mut reviewed: BTreeSet<(&str, &str)> = BTreeSet::new();
+    // When the engineer last approved each run.
+    let mut approved: BTreeMap<&str, u64> = BTreeMap::new();
+    for item in news {
+        last.insert(&item.run, item);
+        if item.kind == Kind::Reviewing {
+            reviewed.insert((&item.run, &item.address));
+        }
+        if item.kind == Kind::Approved {
+            approved.insert(&item.run, item.at);
+        }
+    }
+
+    let mut items = Vec::new();
+    for entry in live {
+        let told = entry
+            .run
+            .as_deref()
+            .and_then(|run| last.remove(run))
+            .filter(|news| news.address == entry.address);
+        let is_ours = entry.run.is_some() || entry.role == Some(Role::Drover);
+        if !is_ours {
+            continue;
+        }
+        let status = entry.status.as_ref();
+        if status == Some(&AgentState::Blocked) {
+            let since = told
+                .filter(|news| news.kind == Kind::NeedsYou)
+                .map(|news| news.at);
+            items.push(Item::of(entry, Why::NeedsYou, since, waits_for(entry)));
+            continue;
+        }
+        // An agent that works waits on nobody, whatever the news last said.
+        if entry.run.is_none() || status == Some(&AgentState::Working) {
+            continue;
+        }
+        // The engineer approved what the run last delivered, and its worker has reported
+        // nothing since. The approval names the terminal the worker had then, and a
+        // worker that Heelr started again to answer a question has another, so the
+        // delivery says it's the same run: a run that reuses a name starts with a record
+        // that it started. A turn the worker ends after that is no new work to look at.
+        let approved = entry
+            .run
+            .as_deref()
+            .and_then(|run| approved.get(run))
+            .zip(entry.progress.as_ref())
+            .is_some_and(|(at, reported)| reported.ready && reported.at <= *at);
+        // A run under review waits on its reviewers, and is ready when they finish. One
+        // the engineer approved waits on nobody, and one they asked for changes on waits
+        // on its worker.
+        let elsewhere = approved
+            || told.is_some_and(|news| {
+                matches!(
+                    news.kind,
+                    Kind::Reviewing | Kind::Approved | Kind::ChangesRequested
+                )
+            });
+        let told = told.and_then(|news| {
+            let why = match news.kind {
+                // The run stays approved until its worker delivers again.
+                Kind::Ready | Kind::ReviewStopped | Kind::TurnEnded if approved => return None,
+                Kind::Ready => Why::Ready,
+                Kind::ReviewStopped => Why::NeedsYou,
+                Kind::TurnEnded => Why::TurnEnded,
+                Kind::Failed => Why::Failed,
+                // The agent isn't blocked now, so the news is out of date.
+                Kind::NeedsYou | Kind::WorkingAgain => return None,
+                // What the run waits on isn't the engineer.
+                Kind::Reviewing | Kind::Approved | Kind::ChangesRequested => return None,
+            };
+            Some((why, news))
+        });
+        match (told, reported(entry)) {
+            // A worker that reports an error failed, whatever its review does.
+            (None, Some(why)) if elsewhere && why != Why::Failed => {}
+            // The worker failed after the news was made, and nothing recorded it.
+            (Some((why, _)), Some(Why::Failed)) if why != Why::Failed => {
+                items.push(Item::of(entry, Why::Failed, None, entry.message.clone()));
+            }
+            (Some((why, news)), _) => {
+                items.push(Item::of(entry, why, Some(news.at), news.detail.clone()));
+            }
+            (None, Some(why)) => {
+                let detail = (why == Why::Failed)
+                    .then(|| entry.message.clone())
+                    .flatten();
+                items.push(Item::of(entry, why, None, detail));
+            }
+            (None, None) => {}
+        }
+    }
+    // What's left is the news of runs with no live terminal.
+    let since = at.saturating_sub(FAILED_KEPT_MS);
+    for told in last.into_values() {
+        let folder = places.get(&told.run);
+        let why = match told.kind {
+            Kind::Failed if told.at >= since => Why::Failed,
+            Kind::Ready
+                if folder.is_some()
+                    && reviewed.contains(&(told.run.as_str(), told.address.as_str())) =>
+            {
+                Why::Ready
+            }
+            Kind::ReviewStopped if folder.is_some() => Why::NeedsYou,
+            _ => continue,
+        };
+        items.push(Item::gone(told, why, folder));
+    }
+    // The most urgent first, and the longest wait first among equals. `sort_by_key` is
+    // stable, so items with no time keep the order `hc` listed their terminals in.
+    items.sort_by_key(|item| (item.why, item.since.unwrap_or(0)));
+    items
+}
+
+/// Says on each blocked worker's item which submissions of the engineer's wait for it, from
+/// `waiting`. The watcher sends them once the worker isn't blocked.
+pub fn note_waiting(items: &mut [Item], waiting: &[Waiting]) {
+    for item in items.iter_mut().filter(|item| item.why == Why::NeedsYou) {
+        let ids: Vec<&str> = waiting
+            .iter()
+            .filter(|kept| item.run.as_ref() == Some(&kept.run))
+            .map(|kept| kept.submission.as_str())
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let note = format!(
+            "your submission {} {} for it",
+            ids.join(", "),
+            if ids.len() == 1 { "waits" } else { "wait" }
+        );
+        item.detail = Some(match item.detail.take() {
+            Some(detail) => format!("{detail}; {note}"),
+            None => note,
+        });
+    }
+}
+
+/// Says what the engineer hasn't submitted in each review of `unsent`, so a review whose
+/// tab is closed still shows what it holds. A run that's already in `items` gets the count
+/// on its item, and no second one. Any other run gets an item of its own, after everything
+/// that's more urgent, with the longest wait first. It names the run's live terminal in
+/// `live`, or the terminal the run's last news in `news` names once that's gone.
+pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], news: &[News]) {
+    for review in unsent {
+        let note = review.drafts.to_note();
+        let run = Some(&review.run);
+        if let Some(item) = items.iter_mut().find(|item| item.run.as_ref() == run) {
+            item.detail = Some(match item.detail.take() {
+                Some(detail) => format!("{detail}; {note}"),
+                None => note,
+            });
+            continue;
+        }
+        let terminal = live.iter().find(|entry| entry.run.as_ref() == run);
+        let told = news.iter().rfind(|told| told.run == review.run);
+        let why = Why::NotSubmitted;
+        items.push(Item {
+            why,
+            label: why.label(),
+            address: terminal
+                .map(|entry| entry.address.clone())
+                .or_else(|| told.map(|told| told.address.clone()))
+                .unwrap_or_default(),
+            role: terminal.and_then(|entry| entry.role.clone()),
+            run: Some(review.run.clone()),
+            since: Some(review.drafts.since),
+            detail: Some(note),
+            folder: Some(review.folder.clone()),
+        });
+    }
+    items.sort_by_key(|item| (item.why, item.since.unwrap_or(0)));
+}
+
+/// The inbox of `space`, or of the space this runs in, at the time `at`.
+pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Inbox, Error> {
+    let Gathered {
+        space,
+        terminals,
+        news,
+        waiting,
+        places,
+        unsent,
+        demo,
+    } = status::gather(hc, root, space)?;
+    let mut items = items(&terminals, &news, &places, at);
+    note_waiting(&mut items, &waiting);
+    note_unsent(&mut items, &unsent, &terminals, &news);
+    Ok(Inbox {
+        schema: SCHEMA,
+        items,
+        space,
+        demo,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hc::fake::FakeHc;
+    use crate::hc::{Detail, ROLE_LABEL, RUN_LABEL, Reported, SPACE_LABEL};
+    use crate::run::Progress;
+    use crate::state::Space;
+
+    const DAY: u64 = FAILED_KEPT_MS;
+
+    fn entry(address: &str, status: Option<&str>, role: Option<&str>, run: Option<&str>) -> Entry {
+        Entry {
+            address: address.to_string(),
+            agent: Some("claude-code".to_string()),
+            status: status.map(AgentState::from),
+            message: None,
+            kind: None,
+            cwd: None,
+            role: role.map(Role::from),
+            run: run.map(str::to_string),
+            progress: None,
+            own: false,
+            turns: 0,
+        }
+    }
+
+    fn worker(address: &str, status: &str, run: &str) -> Entry {
+        entry(address, Some(status), Some("worker"), Some(run))
+    }
+
+    fn news(at: u64, kind: Kind, run: &str, address: &str, detail: Option<&str>) -> News {
+        News {
+            at,
+            kind,
+            run: run.to_string(),
+            address: address.to_string(),
+            detail: detail.map(str::to_string),
+        }
+    }
+
+    /// No run's work is anywhere Heelr recorded.
+    fn nowhere() -> BTreeMap<String, PathBuf> {
+        BTreeMap::new()
+    }
+
+    /// The work of `run` is in `folder`.
+    fn place(run: &str, folder: &str) -> BTreeMap<String, PathBuf> {
+        BTreeMap::from([(run.to_string(), PathBuf::from(folder))])
+    }
+
+    fn whys(items: &[Item]) -> Vec<(Why, &str)> {
+        items
+            .iter()
+            .map(|item| (item.why, item.address.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn items_lists_a_blocked_worker_with_what_it_waits_for_and_since_when() {
+        let mut blocked = worker("t2", "blocked", "fix-anchors");
+        blocked.kind = Some("permission".to_string());
+        blocked.message = Some("Run cargo test?".to_string());
+        let log = [news(7, Kind::NeedsYou, "fix-anchors", "t2", Some("old"))];
+
+        let items = items(&[blocked], &log, &nowhere(), 9);
+
+        assert_eq!(
+            items,
+            [Item {
+                why: Why::NeedsYou,
+                label: "needs you",
+                address: "t2".to_string(),
+                role: Some(Role::Worker),
+                run: Some("fix-anchors".to_string()),
+                since: Some(7),
+                detail: Some("permission: Run cargo test?".to_string()),
+                folder: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn items_lists_a_blocked_worker_that_no_watcher_made_news_of() {
+        let items = items(
+            &[worker("t2", "blocked", "fix-anchors")],
+            &[],
+            &nowhere(),
+            9,
+        );
+
+        assert_eq!(whys(&items), [(Why::NeedsYou, "t2")]);
+        assert_eq!(items[0].since, None);
+    }
+
+    #[test]
+    fn items_gives_a_blocked_worker_no_time_from_news_of_something_else() {
+        let log = [news(7, Kind::Ready, "fix-anchors", "t2", None)];
+
+        let items = items(
+            &[worker("t2", "blocked", "fix-anchors")],
+            &log,
+            &nowhere(),
+            9,
+        );
+
+        assert_eq!(whys(&items), [(Why::NeedsYou, "t2")]);
+        assert_eq!(items[0].since, None, "the news at 7 says it was ready");
+    }
+
+    #[test]
+    fn items_lists_a_blocked_drover_and_no_other_terminal_without_a_run() {
+        let live = [
+            entry("t1", Some("blocked"), Some("drover"), None),
+            entry("t5", Some("blocked"), None, None),
+            entry("t6", Some("blocked"), Some("watch"), None),
+        ];
+
+        let items = items(&live, &[], &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::NeedsYou, "t1")]);
+        assert_eq!(items[0].role, Some(Role::Drover));
+    }
+
+    #[test]
+    fn items_lists_a_live_worker_by_the_last_news_of_its_run() {
+        let live = [
+            worker("t2", "done", "ready-run"),
+            worker("t3", "done", "asking-run"),
+            worker("t4", "error", "failed-run"),
+            worker("t5", "working", "busy-run"),
+        ];
+        let log = [
+            news(1, Kind::TurnEnded, "ready-run", "t2", None),
+            news(2, Kind::WorkingAgain, "ready-run", "t2", None),
+            news(3, Kind::Ready, "ready-run", "t2", None),
+            news(4, Kind::TurnEnded, "asking-run", "t3", None),
+            news(
+                5,
+                Kind::Failed,
+                "failed-run",
+                "t4",
+                Some("exited with code 3"),
+            ),
+            news(6, Kind::Ready, "busy-run", "t5", None),
+            news(7, Kind::WorkingAgain, "busy-run", "t5", None),
+        ];
+
+        let items = items(&live, &log, &nowhere(), 9);
+
+        assert_eq!(
+            whys(&items),
+            [
+                (Why::Failed, "t4"),
+                (Why::TurnEnded, "t3"),
+                (Why::Ready, "t2")
+            ]
+        );
+        assert_eq!(items[0].detail.as_deref(), Some("exited with code 3"));
+        assert_eq!(items[2].since, Some(3));
+    }
+
+    #[test]
+    fn items_lists_a_worker_that_reports_an_error_that_no_watcher_made_news_of() {
+        let mut failed = worker("t2", "error", "fix-anchors");
+        failed.message = Some("API error".to_string());
+
+        let items = items(&[failed], &[], &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Failed, "t2")]);
+        assert_eq!(items[0].since, None);
+        assert_eq!(items[0].detail.as_deref(), Some("API error"));
+    }
+
+    #[test]
+    fn items_lists_a_worker_that_failed_after_the_last_news_of_its_run() {
+        let log = [news(3, Kind::Ready, "fix-anchors", "t2", None)];
+
+        let items = items(&[worker("t2", "error", "fix-anchors")], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Failed, "t2")]);
+        assert_eq!(items[0].since, None, "the news at 3 says it was ready");
+    }
+
+    #[test]
+    fn items_lists_a_worker_whose_turn_ended_that_no_watcher_made_news_of() {
+        let items = items(&[worker("t2", "done", "fix-anchors")], &[], &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::TurnEnded, "t2")]);
+        assert_eq!(items[0].since, None);
+    }
+
+    #[test]
+    fn items_calls_a_run_ready_without_news_when_run_ready_made_its_last_progress() {
+        let mut ready = worker("t2", "done", "fix-anchors");
+        ready.progress = Some(Progress {
+            run: "fix-anchors".to_string(),
+            at: 5,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: None,
+        });
+
+        let items = items(&[ready], &[], &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Ready, "t2")]);
+    }
+
+    #[test]
+    fn items_lists_an_idle_worker_without_news_once_it_has_ended_a_turn() {
+        let mut ended = worker("t2", "idle", "fix-anchors");
+        ended.turns = 1;
+
+        let items = items(&[ended], &[], &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::TurnEnded, "t2")]);
+    }
+
+    #[test]
+    fn items_leaves_out_an_idle_worker_that_never_had_a_task() {
+        let items = items(&[worker("t2", "idle", "fix-anchors")], &[], &nowhere(), 9);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_working_worker_whose_last_news_says_it_was_ready() {
+        let log = [news(3, Kind::Ready, "fix-anchors", "t2", None)];
+
+        let items = items(
+            &[worker("t2", "working", "fix-anchors")],
+            &log,
+            &nowhere(),
+            9,
+        );
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_takes_what_a_worker_reports_when_the_news_that_it_needed_the_engineer_is_old() {
+        let log = [news(1, Kind::NeedsYou, "fix-anchors", "t2", None)];
+
+        let items = items(&[worker("t2", "done", "fix-anchors")], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::TurnEnded, "t2")]);
+        assert_eq!(items[0].since, None);
+    }
+
+    #[test]
+    fn items_lists_no_drover_that_ended_a_turn() {
+        let items = items(
+            &[entry("t1", Some("done"), Some("drover"), None)],
+            &[],
+            &nowhere(),
+            9,
+        );
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_drops_news_that_a_worker_needed_the_engineer_once_it_is_not_blocked() {
+        let log = [news(1, Kind::NeedsYou, "fix-anchors", "t2", None)];
+
+        let items = items(
+            &[worker("t2", "working", "fix-anchors")],
+            &log,
+            &nowhere(),
+            9,
+        );
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_takes_no_news_from_an_earlier_run_of_the_same_name() {
+        let log = [news(1, Kind::Failed, "fix-anchors", "t2", None)];
+
+        let items = items(
+            &[worker("t9", "working", "fix-anchors")],
+            &log,
+            &nowhere(),
+            9,
+        );
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_keeps_a_failed_run_whose_terminal_is_gone_for_a_day() {
+        let log = [
+            news(1_000, Kind::Failed, "fresh", "t2", Some("killed")),
+            news(999, Kind::Failed, "stale", "t3", None),
+            news(1_000, Kind::Ready, "delivered", "t4", None),
+        ];
+
+        let items = items(&[], &log, &nowhere(), 1_000 + DAY);
+
+        assert_eq!(
+            items,
+            [Item {
+                why: Why::Failed,
+                label: "failed",
+                address: "t2".to_string(),
+                role: None,
+                run: Some("fresh".to_string()),
+                since: Some(1_000),
+                detail: Some("killed".to_string()),
+                folder: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn items_puts_the_most_urgent_first_and_then_the_longest_wait() {
+        let live = [
+            worker("t2", "done", "b"),
+            worker("t3", "done", "a"),
+            worker("t4", "blocked", "c"),
+        ];
+        let log = [
+            news(5, Kind::Ready, "b", "t2", None),
+            news(3, Kind::Ready, "a", "t3", None),
+            news(8, Kind::NeedsYou, "c", "t4", None),
+        ];
+
+        let items = items(&live, &log, &nowhere(), 9);
+
+        assert_eq!(
+            whys(&items),
+            [
+                (Why::NeedsYou, "t4"),
+                (Why::Ready, "t3"),
+                (Why::Ready, "t2")
+            ]
+        );
+    }
+
+    #[test]
+    fn inbox_reads_the_spaces_terminals_and_its_news() {
+        let folder = tempfile::tempdir().unwrap();
+        let labels = [
+            (SPACE_LABEL.to_string(), "sp1".to_string()),
+            (ROLE_LABEL.to_string(), "worker".to_string()),
+            (RUN_LABEL.to_string(), "fix-anchors".to_string()),
+        ];
+        let hc = FakeHc {
+            terminals: vec![Detail {
+                address: "t2".to_string(),
+                labels: labels.into(),
+                status: Some(Reported {
+                    state: AgentState::Blocked,
+                    app: Some("claude-code".to_string()),
+                    msg: Some("Which anchor?".to_string()),
+                    kind: Some("question".to_string()),
+                }),
+                ..Detail::default()
+            }],
+            ..FakeHc::default()
+        };
+        let log = Space::new(folder.path(), "sp1").unwrap().news();
+        log.append(&news(7, Kind::NeedsYou, "fix-anchors", "t2", None))
+            .unwrap();
+
+        let inbox = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(inbox.schema, SCHEMA);
+        assert_eq!(inbox.space, "sp1");
+        assert_eq!(whys(&inbox.items), [(Why::NeedsYou, "t2")]);
+        assert_eq!(inbox.items[0].since, Some(7));
+        assert_eq!(
+            inbox.items[0].detail.as_deref(),
+            Some("question: Which anchor?")
+        );
+    }
+
+    #[test]
+    fn inbox_reads_each_workers_latest_progress() {
+        let folder = tempfile::tempdir().unwrap();
+        let labels = [
+            (SPACE_LABEL.to_string(), "sp1".to_string()),
+            (RUN_LABEL.to_string(), "fix-anchors".to_string()),
+        ];
+        let hc = FakeHc {
+            terminals: vec![Detail {
+                address: "t2".to_string(),
+                labels: labels.into(),
+                status: Some(Reported {
+                    state: AgentState::Done,
+                    app: None,
+                    msg: None,
+                    kind: None,
+                }),
+                turn: 1,
+                ..Detail::default()
+            }],
+            ..FakeHc::default()
+        };
+        let log = Space::new(folder.path(), "sp1").unwrap().progress();
+        log.append(&Progress {
+            run: "fix-anchors".to_string(),
+            at: 5,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: None,
+        })
+        .unwrap();
+
+        let inbox = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(whys(&inbox.items), [(Why::Ready, "t2")]);
+    }
+
+    #[test]
+    fn inbox_says_that_the_space_runs_a_demo() {
+        let folder = tempfile::tempdir().unwrap();
+        let demo = crate::state::Demo {
+            space: "sp1".to_string(),
+            folder: folder.path().join("demo"),
+            at: 60_000,
+            fake: false,
+        };
+        let pointer = Space::own(folder.path(), "sp1").unwrap().demo_pointer();
+        crate::state::write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+
+        let inbox = inbox(&FakeHc::default(), folder.path(), Some("sp1"), 9).unwrap();
+
+        let json = serde_json::to_value(&inbox).unwrap();
+        assert_eq!(json["demo"]["at"], 60_000);
+    }
+
+    #[test]
+    fn to_text_gives_each_item_a_line() {
+        let inbox = Inbox {
+            schema: SCHEMA,
+            space: "sp1".to_string(),
+            demo: None,
+            items: vec![
+                Item {
+                    why: Why::NeedsYou,
+                    label: "needs you",
+                    address: "t1".to_string(),
+                    role: Some(Role::Drover),
+                    run: None,
+                    since: None,
+                    detail: Some("question".to_string()),
+                    folder: None,
+                },
+                Item {
+                    why: Why::Ready,
+                    label: "ready",
+                    address: "t2".to_string(),
+                    role: Some(Role::Worker),
+                    run: Some("fix-anchors".to_string()),
+                    since: Some(1_795_000_320_000),
+                    detail: None,
+                    folder: None,
+                },
+            ],
+        };
+
+        let text = inbox.to_text();
+
+        assert_eq!(
+            text,
+            "space sp1\n\
+             t1     needs you      drover: question\n\
+             t2     ready          run fix-anchors, since 2026-11-18 11:12 UTC"
+        );
+    }
+
+    #[test]
+    fn to_text_says_when_nothing_waits() {
+        let inbox = Inbox {
+            schema: SCHEMA,
+            space: "sp1".to_string(),
+            demo: None,
+            items: Vec::new(),
+        };
+
+        assert_eq!(inbox.to_text(), "nothing to do in space sp1");
+    }
+
+    #[test]
+    fn why_serialises_in_kebab_case() {
+        let json =
+            serde_json::to_string(&[Why::NeedsYou, Why::TurnEnded, Why::NotSubmitted]).unwrap();
+
+        assert_eq!(json, r#"["needs-you","turn-ended","not-submitted"]"#);
+    }
+
+    /// A worker that ended its turn after `heelr run deliver`.
+    fn delivered(address: &str, run: &str) -> Entry {
+        let mut entry = worker(address, "done", run);
+        entry.progress = Some(crate::run::Progress {
+            run: run.to_string(),
+            at: 1,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: None,
+        });
+        entry
+    }
+
+    #[test]
+    fn items_lists_a_delivered_run_as_ready_when_no_news_says_its_review_started() {
+        let items = items(&[delivered("t2", "fix-anchors")], &[], &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Ready, "t2")]);
+    }
+
+    #[test]
+    fn items_leaves_out_a_delivered_run_while_its_review_goes_on() {
+        let log = [news(3, Kind::Reviewing, "fix-anchors", "t2", None)];
+
+        let items = items(&[delivered("t2", "fix-anchors")], &log, &nowhere(), 9);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_lists_a_worker_that_reports_an_error_while_its_review_goes_on() {
+        let log = [news(3, Kind::Reviewing, "fix-anchors", "t2", None)];
+
+        let items = items(&[worker("t2", "error", "fix-anchors")], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Failed, "t2")]);
+    }
+
+    #[test]
+    fn items_leaves_out_a_run_once_the_engineer_gave_a_verdict_on_it() {
+        let listed: Vec<Vec<Item>> = [Kind::Approved, Kind::ChangesRequested]
+            .into_iter()
+            .map(|verdict| {
+                let log = [
+                    news(3, Kind::ReviewStopped, "fix-anchors", "t2", Some("out")),
+                    news(4, verdict, "fix-anchors", "t2", Some("in S1")),
+                ];
+                items(&[delivered("t2", "fix-anchors")], &log, &nowhere(), 9)
+            })
+            .collect();
+
+        assert_eq!(listed, [vec![], vec![]]);
+    }
+
+    /// A worker in `address` whose last report is a delivery made at `at`.
+    fn delivered_at(address: &str, run: &str, at: u64) -> Entry {
+        let mut entry = delivered(address, run);
+        entry.progress.as_mut().unwrap().at = at;
+        entry
+    }
+
+    #[test]
+    fn items_leaves_out_an_approved_run_whose_worker_was_started_again_in_another_terminal() {
+        let log = [
+            news(3, Kind::Ready, "fix-anchors", "t2", Some("nothing to fix")),
+            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+        ];
+
+        let items = items(&[delivered_at("t9", "fix-anchors", 2)], &log, &nowhere(), 9);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_an_approved_run_whose_worker_then_ended_a_turn_without_delivering() {
+        let log = [
+            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(5, Kind::WorkingAgain, "fix-anchors", "t9", None),
+            news(6, Kind::TurnEnded, "fix-anchors", "t9", None),
+        ];
+
+        let items = items(&[delivered_at("t9", "fix-anchors", 2)], &log, &nowhere(), 9);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_lists_an_approved_run_again_once_its_worker_delivers_again() {
+        let log = [
+            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(7, Kind::Ready, "fix-anchors", "t9", Some("nothing to fix")),
+        ];
+
+        let items = items(&[delivered_at("t9", "fix-anchors", 6)], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Ready, "t9")]);
+        assert_eq!(items[0].since, Some(7));
+    }
+
+    #[test]
+    fn items_lists_an_approved_run_whose_worker_reported_progress_since_and_ended_its_turn() {
+        let log = [
+            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(6, Kind::TurnEnded, "fix-anchors", "t9", None),
+        ];
+        let mut entry = delivered_at("t9", "fix-anchors", 5);
+        entry.progress.as_mut().unwrap().ready = false;
+
+        let items = items(&[entry], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::TurnEnded, "t9")]);
+    }
+
+    #[test]
+    fn items_takes_no_approval_from_an_earlier_run_of_the_same_name() {
+        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+        let mut started = worker("t9", "done", "fix-anchors");
+        started.turns = 1;
+        started.progress = Some(crate::run::Progress {
+            run: "fix-anchors".to_string(),
+            at: 3,
+            text: "started".to_string(),
+            done: None,
+            ready: false,
+            folder: None,
+        });
+
+        let items = items(&[started], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::TurnEnded, "t9")]);
+    }
+
+    #[test]
+    fn items_lists_an_approved_run_whose_restarted_worker_is_blocked_or_failed() {
+        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+        let reporting = |status: &str| {
+            let mut entry = delivered_at("t9", "fix-anchors", 2);
+            entry.status = Some(AgentState::from(status));
+            entry
+        };
+
+        let blocked = items(&[reporting("blocked")], &log, &nowhere(), 9);
+        let failed = items(&[reporting("error")], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&blocked), [(Why::NeedsYou, "t9")]);
+        assert_eq!(whys(&failed), [(Why::Failed, "t9")]);
+    }
+
+    #[test]
+    fn items_lists_a_worker_that_reports_an_error_after_the_engineer_approved_its_run() {
+        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+
+        let items = items(&[worker("t2", "error", "fix-anchors")], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Failed, "t2")]);
+    }
+
+    #[test]
+    fn items_lists_a_run_whose_review_stopped_as_needing_the_engineer_with_the_reason() {
+        let log = [news(
+            4,
+            Kind::ReviewStopped,
+            "fix-anchors",
+            "t2",
+            Some("its rounds ran out"),
+        )];
+
+        let items = items(&[delivered("t2", "fix-anchors")], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::NeedsYou, "t2")]);
+        assert_eq!(items[0].since, Some(4));
+        assert_eq!(items[0].detail.as_deref(), Some("its rounds ran out"));
+    }
+
+    #[test]
+    fn items_lists_a_run_as_ready_with_what_its_review_found() {
+        let log = [
+            news(3, Kind::Reviewing, "fix-anchors", "t2", None),
+            news(4, Kind::Ready, "fix-anchors", "t2", Some("nothing to fix")),
+        ];
+
+        let items = items(&[delivered("t2", "fix-anchors")], &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Ready, "t2")]);
+        assert_eq!(items[0].detail.as_deref(), Some("nothing to fix"));
+    }
+
+    #[test]
+    fn note_waiting_names_each_submission_on_its_blocked_worker() {
+        let kept = |run: &str, submission: &str| Waiting {
+            worktree: "heelr".to_string(),
+            root: std::path::PathBuf::from("work"),
+            submission: submission.to_string(),
+            round: 1,
+            run: run.to_string(),
+            pointer: "read it".to_string(),
+            at: 9,
+        };
+        let mut asking = worker("t2", "blocked", "fix-anchors");
+        asking.kind = Some("permission".to_string());
+        let live = [
+            asking,
+            worker("t3", "blocked", "add-tests"),
+            worker("t4", "blocked", "fix-docs"),
+            worker("t5", "error", "fix-shell"),
+            entry("t1", Some("blocked"), Some("drover"), None),
+        ];
+        let mut items = items(&live, &[], &nowhere(), 9);
+        let waiting = [
+            kept("fix-anchors", "S1"),
+            kept("add-tests", "S1"),
+            kept("add-tests", "S2"),
+            kept("fix-shell", "S3"),
+        ];
+
+        note_waiting(&mut items, &waiting);
+
+        let details: Vec<(&str, Option<&str>)> = items
+            .iter()
+            .map(|item| (item.address.as_str(), item.detail.as_deref()))
+            .collect();
+        assert_eq!(
+            details,
+            [
+                ("t2", Some("permission; your submission S1 waits for it")),
+                ("t3", Some("your submission S1, S2 wait for it")),
+                ("t4", None),
+                ("t1", None),
+                ("t5", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn items_gives_a_live_run_the_folder_its_terminal_is_in() {
+        let mut ready = delivered("t2", "fix-anchors");
+        ready.cwd = Some("/work/fix-anchors".to_string());
+        let mut drover = entry("t1", Some("blocked"), Some("drover"), None);
+        drover.cwd = Some("/work".to_string());
+
+        let items = items(&[drover, ready], &[], &place("fix-anchors", "/recorded"), 9);
+
+        let folders: Vec<_> = items.iter().map(|item| item.folder.clone()).collect();
+        assert_eq!(folders, [None, Some(PathBuf::from("/work/fix-anchors"))]);
+    }
+
+    #[test]
+    fn items_lists_a_reviewed_run_whose_terminal_is_gone_as_ready_with_its_folder() {
+        let log = [
+            news(3, Kind::Reviewing, "fix-anchors", "t2", None),
+            news(5, Kind::Ready, "fix-anchors", "t2", Some("nothing to fix")),
+        ];
+
+        let items = items(
+            &[],
+            &log,
+            &place("fix-anchors", "/work/fix-anchors"),
+            9 + DAY,
+        );
+
+        assert_eq!(
+            items,
+            [Item {
+                why: Why::Ready,
+                label: "ready",
+                address: "t2".to_string(),
+                role: None,
+                run: Some("fix-anchors".to_string()),
+                since: Some(5),
+                detail: Some("nothing to fix".to_string()),
+                folder: Some(PathBuf::from("/work/fix-anchors")),
+            }]
+        );
+    }
+
+    #[test]
+    fn items_lists_a_run_whose_review_stopped_after_its_terminal_went() {
+        let log = [news(
+            5,
+            Kind::ReviewStopped,
+            "fix-anchors",
+            "t2",
+            Some("3 rounds"),
+        )];
+
+        let items = items(&[], &log, &place("fix-anchors", "/work/fix-anchors"), 9);
+
+        assert_eq!(whys(&items), [(Why::NeedsYou, "t2")]);
+        assert_eq!(items[0].folder, Some(PathBuf::from("/work/fix-anchors")));
+        assert_eq!(items[0].detail.as_deref(), Some("3 rounds"));
+    }
+
+    #[test]
+    fn items_leaves_out_a_gone_run_that_was_ready_with_no_review() {
+        let log = [news(5, Kind::Ready, "fix-anchors", "t2", None)];
+
+        let items = items(&[], &log, &place("fix-anchors", "/work/fix-anchors"), 9);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_gone_run_whose_review_ended_when_nothing_says_where_its_work_is() {
+        let log = [
+            news(3, Kind::Reviewing, "fix-anchors", "t2", None),
+            news(5, Kind::Ready, "fix-anchors", "t2", None),
+            news(5, Kind::ReviewStopped, "move-labels", "t3", None),
+        ];
+
+        let items = items(&[], &log, &place("another", "/work/another"), 9);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_counts_no_review_of_an_earlier_worker_for_a_gone_run() {
+        let log = [
+            news(3, Kind::Reviewing, "fix-anchors", "t2", None),
+            news(5, Kind::Ready, "fix-anchors", "t7", None),
+        ];
+
+        let items = items(&[], &log, &place("fix-anchors", "/work/fix-anchors"), 9);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_gone_run_once_the_engineer_gave_a_verdict_on_it() {
+        for verdict in [Kind::Approved, Kind::ChangesRequested] {
+            let log = [
+                news(3, Kind::Reviewing, "fix-anchors", "t2", None),
+                news(5, Kind::Ready, "fix-anchors", "t2", None),
+                news(7, verdict, "fix-anchors", "t2", None),
+            ];
+
+            let items = items(&[], &log, &place("fix-anchors", "/work/fix-anchors"), 9);
+
+            assert_eq!(items, [], "{verdict:?}");
+        }
+    }
+
+    #[test]
+    fn items_gives_a_failed_run_whose_terminal_is_gone_its_folder() {
+        let log = [news(5, Kind::Failed, "fix-anchors", "t2", None)];
+
+        let items = items(&[], &log, &place("fix-anchors", "/work/fix-anchors"), 9);
+
+        assert_eq!(whys(&items), [(Why::Failed, "t2")]);
+        assert_eq!(items[0].folder, Some(PathBuf::from("/work/fix-anchors")));
+    }
+
+    #[test]
+    fn inbox_lists_a_gone_run_only_while_its_folder_is_still_there() {
+        let state = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        for (run, address, folder) in [
+            ("fix-anchors", "t2", work.path().to_path_buf()),
+            ("move-labels", "t3", work.path().join("removed")),
+        ] {
+            space
+                .progress()
+                .append(&Progress {
+                    run: run.to_string(),
+                    at: 2,
+                    text: "ready".to_string(),
+                    done: Some(100),
+                    ready: true,
+                    folder: Some(folder),
+                })
+                .unwrap();
+            space
+                .news()
+                .append(&news(5, Kind::ReviewStopped, run, address, None))
+                .unwrap();
+        }
+
+        let inbox = inbox(&FakeHc::default(), state.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(whys(&inbox.items), [(Why::NeedsYou, "t2")]);
+        assert_eq!(inbox.items[0].folder.as_deref(), Some(work.path()));
+    }
+
+    /// What the engineer hasn't submitted to `run`: `comments` comments, the earliest
+    /// made at `since`.
+    fn unsent(run: &str, comments: usize, since: u64) -> Unsent {
+        Unsent {
+            run: run.to_string(),
+            folder: PathBuf::from("/work").join(run),
+            drafts: crate::unsent::Drafts {
+                since,
+                comments,
+                follow_ups: 0,
+                marks: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn note_unsent_lists_a_run_with_something_to_submit_that_waits_for_nothing_else() {
+        let live = [worker("t7", "working", "fix-anchors")];
+        let mut items = items(&live, &[], &nowhere(), 9);
+
+        note_unsent(&mut items, &[unsent("fix-anchors", 2, 6)], &live, &[]);
+
+        assert_eq!(
+            items,
+            [Item {
+                why: Why::NotSubmitted,
+                label: "not submitted",
+                address: "t7".to_string(),
+                role: Some(Role::Worker),
+                run: Some("fix-anchors".to_string()),
+                since: Some(6),
+                detail: Some("2 comments to send".to_string()),
+                folder: Some(PathBuf::from("/work/fix-anchors")),
+            }]
+        );
+    }
+
+    #[test]
+    fn note_unsent_puts_the_count_on_the_item_a_run_already_has() {
+        let live = [
+            delivered("t2", "fix-anchors"),
+            delivered("t3", "move-labels"),
+        ];
+        let log = [news(
+            4,
+            Kind::Ready,
+            "fix-anchors",
+            "t2",
+            Some("nothing to fix"),
+        )];
+        let mut items = items(&live, &log, &nowhere(), 9);
+        let unsent = [unsent("fix-anchors", 1, 6), unsent("move-labels", 2, 7)];
+
+        note_unsent(&mut items, &unsent, &live, &log);
+
+        let listed: Vec<_> = items
+            .iter()
+            .map(|item| (item.why, item.address.as_str(), item.detail.as_deref()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (Why::Ready, "t3", Some("2 comments to send")),
+                (Why::Ready, "t2", Some("nothing to fix; 1 comment to send")),
+            ]
+        );
+        assert_eq!(items[1].since, Some(4), "the item keeps its own time");
+    }
+
+    #[test]
+    fn note_unsent_names_the_terminal_of_the_last_news_of_a_run_with_no_live_terminal() {
+        let log = [
+            news(3, Kind::Ready, "fix-anchors", "t2", None),
+            news(4, Kind::Approved, "fix-anchors", "t5", None),
+            news(5, Kind::Approved, "another", "t8", None),
+        ];
+        let mut items = items(&[], &log, &nowhere(), 9);
+        let unsent = [unsent("fix-anchors", 1, 6), unsent("no-news", 1, 7)];
+
+        note_unsent(&mut items, &unsent, &[], &log);
+
+        assert_eq!(
+            whys(&items),
+            [(Why::NotSubmitted, "t5"), (Why::NotSubmitted, "")]
+        );
+        assert_eq!(items[0].role, None);
+    }
+
+    #[test]
+    fn note_unsent_puts_its_items_last_with_the_longest_wait_first() {
+        let live = [delivered("t2", "ready-run")];
+        let log = [news(8, Kind::Ready, "ready-run", "t2", None)];
+        let mut items = items(&live, &log, &nowhere(), 9);
+        let unsent = [unsent("later", 1, 5), unsent("earlier", 1, 3)];
+
+        note_unsent(&mut items, &unsent, &live, &log);
+
+        let runs: Vec<_> = items.iter().map(|item| item.run.as_deref()).collect();
+        assert_eq!(runs, [Some("ready-run"), Some("earlier"), Some("later")]);
+    }
+
+    #[test]
+    fn inbox_lists_a_review_the_engineer_commented_on_and_did_not_submit() {
+        let (state, repo, space) = crate::reviewer::fixture::reviewed();
+        crate::fixes::fixture::deliver(&space, "fix-anchors", repo.path(), 0);
+        let said = crate::comments::Said {
+            body: "name this".to_string(),
+            ..crate::comments::Said::default()
+        };
+        crate::comments::add(&space, repo.path(), said, 5).unwrap();
+
+        let inbox = inbox(&FakeHc::default(), state.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(whys(&inbox.items), [(Why::NotSubmitted, "")]);
+        assert_eq!(inbox.items[0].run.as_deref(), Some("fix-anchors"));
+        assert_eq!(inbox.items[0].since, Some(5));
+        assert_eq!(inbox.items[0].detail.as_deref(), Some("1 comment to send"));
+        assert_eq!(
+            inbox.items[0].folder,
+            Some(crate::git::root(repo.path()).unwrap())
+        );
+        assert_eq!(
+            inbox.to_text(),
+            "space sp1\n       not submitted  run fix-anchors, since 1970-01-01 00:00 UTC: 1 comment to send"
+        );
+    }
+}

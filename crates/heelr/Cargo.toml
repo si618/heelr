@@ -1,0 +1,23 @@
+[package]
+name = "heelr"
+description = "Brings an agent to heel"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+# Pinned, because `unstable-dynamic` can change in any release. Bump it on purpose.
+clap_complete = { version = "=4.6.12", features = ["unstable-dynamic"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.154"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+heelr-fake-agent = { path = "../heelr-fake-agent" }
+tempfile = "3.27.0"
+ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }

@@ -1,0 +1,223 @@
+//! The doctor's tests. Each builds an install and reads the report, and the modules sort
+//! them by the check they cover.
+
+use super::*;
+
+mod hc_core;
+mod machines;
+mod mods;
+mod space;
+
+/// An `hc` install that answers with fixed values. `None` stands for a failure.
+struct FakeInstall {
+    found: Found,
+    version: Option<&'static str>,
+    core_version: Option<&'static str>,
+    uptime_ms: Option<u64>,
+    /// The other machines, each with its state and its `hc` version.
+    machines: Vec<(&'static str, &'static str, Option<&'static str>)>,
+    /// Whether `hc machine ls` fails.
+    unlisted: bool,
+    /// What `heelr --version` prints on each machine it starts on.
+    heelr: Vec<(&'static str, &'static str)>,
+    /// The `heelr` mod's `logic.js` in each app home, with `None` for this machine.
+    mods: Vec<(Option<&'static str>, &'static str)>,
+    /// The `heelr-review` mod's `logic.js` in each app home.
+    review_mods: Vec<(Option<&'static str>, &'static str)>,
+}
+
+impl Install for FakeInstall {
+    fn location(&self) -> Location {
+        Location {
+            program: "/opt/hc".to_string(),
+            found: self.found,
+        }
+    }
+
+    fn version(&self) -> Result<String, Error> {
+        self.version
+            .map(str::to_string)
+            .ok_or_else(|| Error::HcNotStarted {
+                program: "/opt/hc".to_string(),
+                source: std::io::ErrorKind::NotFound.into(),
+            })
+    }
+
+    fn core(&self) -> Result<Core, Error> {
+        self.core_version
+            .map(|version| Core {
+                version: version.to_string(),
+                pid: 42,
+                uptime_ms: self.uptime_ms,
+            })
+            .ok_or_else(|| Error::HcFailed {
+                args: vec!["server".to_string(), "status".to_string()],
+                stderr: "the core is stopped".to_string(),
+            })
+    }
+
+    fn machines(&self) -> Result<Vec<Machine>, Error> {
+        if self.unlisted {
+            return Err(Error::HcFailed {
+                args: vec!["machine".to_string(), "ls".to_string()],
+                stderr: "no answer".to_string(),
+            });
+        }
+        Ok(self
+            .machines
+            .iter()
+            .map(|(name, state, version)| Machine {
+                name: (*name).to_string(),
+                state: Some((*state).to_string()),
+                version: version.map(str::to_string),
+            })
+            .collect())
+    }
+
+    fn heelr_on(&self, machine: &str) -> Result<String, Error> {
+        self.heelr
+            .iter()
+            .find(|(name, _)| *name == machine)
+            .map(|(_, answer)| (*answer).to_string())
+            .ok_or_else(|| Error::HcFailed {
+                args: vec!["exec".to_string()],
+                stderr: "cannot start heelr".to_string(),
+            })
+    }
+
+    fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String> {
+        let mods = match name {
+            "heelr" => &self.mods,
+            "heelr-review" => &self.review_mods,
+            other => panic!("doctor read a mod it doesn't install: {other}"),
+        };
+        mods.iter()
+            .find(|(name, _)| *name == machine)
+            .map(|(_, logic)| (*logic).to_string())
+    }
+}
+
+/// What `heelr --version` prints for this build.
+const OWN: &str = concat!("heelr ", env!("CARGO_PKG_VERSION"), "\n");
+
+/// A mod's `logic.js` that reads the status schema this build prints. The number is
+/// checked against `status::SCHEMA` in a test below.
+const LOGIC: &str = "// The panel.\nexport const SCHEMA = 1;\nconst ORDER = [];\n";
+
+/// A `heelr-review` mod's `logic.js` that reads the review schema this build prints.
+const REVIEW_LOGIC: &str = "// The review surface.\nexport const SCHEMA = 1;\n";
+
+/// A mod's `logic.js` that reads a status schema this build doesn't print.
+fn other_logic() -> (u32, String) {
+    let schema = status::SCHEMA + 1;
+    (schema, format!("export const SCHEMA = {schema};\n"))
+}
+
+fn reads_own(places: &str) -> String {
+    format!(
+        "the heelr mod on {places} reads status schema {}, which this heelr prints",
+        status::SCHEMA
+    )
+}
+
+fn healthy() -> FakeInstall {
+    FakeInstall {
+        found: Found::Beside,
+        version: Some(TESTED_VERSIONS[0]),
+        core_version: Some(TESTED_VERSIONS[0]),
+        uptime_ms: Some(JUST_STARTED_MS),
+        machines: vec![("windows", "connected", Some(TESTED_VERSIONS[0]))],
+        unlisted: false,
+        heelr: vec![("windows", OWN)],
+        mods: vec![(Some("windows"), LOGIC)],
+        review_mods: vec![(Some("windows"), REVIEW_LOGIC)],
+    }
+}
+
+fn check<'a>(report: &'a Report, id: &str) -> &'a Check {
+    report
+        .checks
+        .iter()
+        .find(|check| check.id == id)
+        .unwrap_or_else(|| panic!("no check {id}"))
+}
+
+#[test]
+fn the_logic_the_tests_use_reads_the_schema_this_build_prints() {
+    assert_eq!(mod_schema(LOGIC), Some(status::SCHEMA));
+    assert_eq!(mod_schema(REVIEW_LOGIC), Some(review::SCHEMA));
+}
+
+fn outcomes(report: &Report) -> Vec<(&str, Outcome)> {
+    report
+        .checks
+        .iter()
+        .map(|check| (check.id, check.outcome))
+        .collect()
+}
+
+#[test]
+fn report_passes_every_check_on_a_whole_install() {
+    let report = report(&healthy());
+
+    assert_eq!(
+        outcomes(&report),
+        [
+            ("hc-found", Outcome::Ok),
+            ("hc-version", Outcome::Ok),
+            ("core-running", Outcome::Ok),
+            ("hc-machines", Outcome::Ok),
+            ("cli-reach", Outcome::Ok),
+            ("mods", Outcome::Ok),
+            ("review-mod", Outcome::Ok),
+        ]
+    );
+    assert!(report.ok);
+    assert!(report.checks.iter().all(|check| check.fix.is_none()));
+}
+
+#[test]
+fn report_serialises_the_schema_version_first_and_outcomes_in_lowercase() {
+    let install = FakeInstall {
+        found: Found::Path,
+        ..healthy()
+    };
+
+    let json = serde_json::to_string(&report(&install)).unwrap();
+
+    assert!(
+        json.starts_with(
+            r#"{"schema":1,"ok":true,"checks":[{"id":"hc-found","outcome":"warn","summary":"#
+        ),
+        "{json}"
+    );
+    assert!(json.contains(r#""fix":"just install-cli"}"#), "{json}");
+}
+
+#[test]
+fn to_text_puts_each_fix_under_its_check() {
+    let install = FakeInstall {
+        core_version: None,
+        ..healthy()
+    };
+
+    let text = report(&install).to_text();
+
+    assert_eq!(
+        text,
+        format!(
+            "ok    hc is /opt/hc, beside heelr\n\
+             ok    hc {hc} is a version Heelr was tested against\n\
+             fail  the core didn't answer: `hc server status` failed: the core is stopped\n\
+             \x20     fix: hc server start\n\
+             ok    hc {hc} is on every machine: windows\n\
+             ok    {own} starts through hc on: windows\n\
+             ok    {mods}\n\
+             ok    the heelr-review mod on the machine windows reads review schema {review}, which this heelr prints",
+            hc = TESTED_VERSIONS[0],
+            own = OWN.trim(),
+            mods = reads_own("the machine windows"),
+            review = review::SCHEMA,
+        )
+    );
+}

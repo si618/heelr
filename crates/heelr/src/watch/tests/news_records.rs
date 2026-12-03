@@ -1,0 +1,682 @@
+//! The news the watcher makes of a run, what it writes and sends, and how it follows a
+//! space.
+
+use super::*;
+
+/// A worker in `t2` that was working on `fix-anchors` and ends its turn.
+fn a_turn_that_ends() -> FakeHc {
+    FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "fix-anchors", Some("working"), 0),
+            ]),
+            status("t2", "done"),
+        ],
+        ..FakeHc::default()
+    }
+}
+
+#[test]
+fn watch_calls_a_turn_that_ends_without_run_deliver_a_turn_ended() {
+    let folder = tempfile::tempdir().unwrap();
+    let hc = a_turn_that_ends();
+
+    let kinds = kinds_recorded(folder.path(), &hc);
+
+    assert_eq!(kinds, [Kind::TurnEnded]);
+    assert_eq!(
+        *hc.sent.borrow(),
+        [(
+            "t1".to_string(),
+            "heelr news, no reply needed: run `fix-anchors` ended its turn in terminal t2 \
+             without `heelr run deliver`"
+                .to_string()
+        )]
+    );
+}
+
+#[test]
+fn watch_calls_a_turn_that_ends_after_run_deliver_ready() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+
+    let kinds = kinds_recorded(folder.path(), &a_turn_that_ends());
+
+    assert_eq!(kinds, [Kind::Ready]);
+}
+
+#[test]
+fn watch_takes_no_other_runs_word_that_a_run_is_ready() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "add-tests", 5);
+
+    let kinds = kinds_recorded(folder.path(), &a_turn_that_ends());
+
+    assert_eq!(kinds, [Kind::TurnEnded]);
+}
+
+#[test]
+fn watch_takes_a_report_after_run_ready_as_more_work() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let later = crate::run::Progress {
+        run: "fix-anchors".to_string(),
+        at: 6,
+        text: "One more fix".to_string(),
+        done: Some(90),
+        ready: false,
+        folder: None,
+    };
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    space.progress().append(&later).unwrap();
+
+    let kinds = kinds_recorded(folder.path(), &a_turn_that_ends());
+
+    assert_eq!(kinds, [Kind::TurnEnded]);
+}
+
+#[test]
+fn watch_takes_run_ready_from_before_the_worker_went_back_to_work_as_out_of_date() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "fix-anchors", Some("working"), 0),
+            ]),
+            status("t2", "done"),
+            status("t2", "working"),
+            status("t2", "done"),
+        ],
+        ..FakeHc::default()
+    };
+
+    let kinds = kinds_recorded(folder.path(), &hc);
+
+    assert_eq!(
+        kinds,
+        [Kind::Ready, Kind::WorkingAgain, Kind::TurnEnded],
+        "the news at 5 that the worker is working again is later than the record at 4"
+    );
+}
+
+#[test]
+fn watch_records_every_piece_of_news_in_the_spaces_log() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_run_from_start_to_ready();
+
+    let result = watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+    let log = Space::new(folder.path(), "sp1").unwrap().news();
+    let records = log.read::<News>().unwrap().records;
+
+    assert!(
+        matches!(&result, Err(Error::EventsEnded { space }) if space == "sp1"),
+        "{result:?}"
+    );
+    assert_eq!(
+        records,
+        [
+            news(Kind::NeedsYou, None),
+            news(Kind::WorkingAgain, None),
+            news(Kind::Ready, None),
+        ]
+    );
+}
+
+#[test]
+fn watch_sends_the_drover_only_the_news_that_needs_judgement() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_run_from_start_to_ready();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    assert_eq!(
+        *hc.sent.borrow(),
+        [
+            (
+                "t1".to_string(),
+                "heelr news, no reply needed: run `fix-anchors` needs you in terminal t2"
+                    .to_string()
+            ),
+            (
+                "t1".to_string(),
+                "heelr news, no reply needed: run `fix-anchors` is ready in terminal t2"
+                    .to_string()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn watch_writes_what_it_sees_to_its_terminal() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_run_from_start_to_ready();
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "watching space sp1\n\
+         run `fix-anchors` needs you in terminal t2\n\
+         run `fix-anchors` is working again in terminal t2\n\
+         run `fix-anchors` is ready in terminal t2\n\
+         no review of run `fix-anchors`: its delivery doesn't say where the work is\n"
+    );
+}
+
+#[test]
+fn watch_with_debug_writes_each_event_and_what_came_of_it() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![worker("t2", "fix-anchors", Some("working"), 0)]),
+            Event::Other,
+            Event::Heartbeat,
+            status("t2", "done"),
+            Event::Created(drover("t1")),
+        ],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        true,
+        |_| false,
+    );
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "watching space sp1\n\
+         event: line 1\n  \
+           no news: nothing changed for a run\n\
+         event: line 2\n  \
+           no news: Heelr doesn't act on this\n\
+         event: line 4\n\
+         run `fix-anchors` is ready in terminal t2\n  \
+           holding 1 for a drover: the space has none\n\
+         no review of run `fix-anchors`: its delivery doesn't say where the work is\n\
+         event: line 5\n  \
+           no news: nothing changed for a run\n  \
+           sent to t1: heelr news, no reply needed: run `fix-anchors` is ready in terminal t2\n"
+    );
+}
+
+#[test]
+fn watch_always_says_when_it_cannot_read_a_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let hc = FakeHc {
+        events: vec![Event::Heartbeat, Event::Unreadable, Event::Other],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "watching space sp1\n\
+         couldn't read a line from `hc events`: line 2\n"
+    );
+}
+
+#[test]
+fn watch_holds_the_news_until_a_drover_starts() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![worker("t2", "fix-anchors", Some("working"), 0)]),
+            status("t2", "done"),
+            Event::Created(drover("t9")),
+        ],
+        ..FakeHc::default()
+    };
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    assert_eq!(
+        *hc.sent.borrow(),
+        [(
+            "t9".to_string(),
+            "heelr news, no reply needed: run `fix-anchors` is ready in terminal t2".to_string()
+        )]
+    );
+}
+
+#[test]
+fn watch_does_not_repeat_the_news_a_watcher_before_it_recorded() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = Space::new(folder.path(), "sp1").unwrap().news();
+    log.append(&news(Kind::Ready, None)).unwrap();
+    let hc = FakeHc {
+        events: vec![Event::Snapshot(vec![
+            drover("t1"),
+            worker("t2", "fix-anchors", Some("done"), 1),
+        ])],
+        ..FakeHc::default()
+    };
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 9,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    assert_eq!(log.read::<News>().unwrap().records.len(), 1);
+    assert!(hc.sent.borrow().is_empty());
+}
+
+/// A space whose core restarts while a worker is busy: the first stream ends, and the
+/// next one opens with a snapshot in which the worker is done.
+fn a_core_that_restarts() -> FakeHc {
+    let hc = FakeHc {
+        events: vec![Event::Snapshot(vec![
+            drover("t1"),
+            worker("t2", "fix-anchors", Some("working"), 0),
+        ])],
+        ..FakeHc::default()
+    };
+    hc.later_events
+        .borrow_mut()
+        .push_back(vec![Event::Snapshot(vec![
+            drover("t1"),
+            worker("t2", "fix-anchors", Some("done"), 1),
+        ])]);
+    hc
+}
+
+#[test]
+fn watch_follows_the_space_again_when_hc_events_stops() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_core_that_restarts();
+    let mut out = Vec::new();
+    let mut asked = Vec::new();
+
+    let result = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |attempt| {
+            asked.push(attempt);
+            asked.len() < 2
+        },
+    );
+
+    let log = Space::new(folder.path(), "sp1").unwrap().news();
+    assert_eq!(
+        log.read::<News>().unwrap().records,
+        [news(Kind::Ready, None)]
+    );
+    assert_eq!(hc.followed.get(), 2);
+    assert_eq!(
+        asked,
+        [1, 1],
+        "a stream that said something starts the count again"
+    );
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "watching space sp1\n\
+         `hc events` stopped for space sp1: following it again\n\
+         run `fix-anchors` is ready in terminal t2\n\
+         no review of run `fix-anchors`: its delivery doesn't say where the work is\n"
+    );
+    assert!(
+        matches!(result, Err(Error::EventsEnded { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn watch_counts_the_streams_in_a_row_that_said_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let hc = FakeHc::default();
+    let mut asked = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |attempt| {
+            asked.push(attempt);
+            asked.len() < 3
+        },
+    );
+
+    assert_eq!(asked, [1, 2, 3]);
+    assert_eq!(hc.followed.get(), 3);
+}
+
+#[test]
+fn watch_settles_a_cleared_status_on_the_second_heartbeat() {
+    let folder = tempfile::tempdir().unwrap();
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![worker("t2", "fix-anchors", Some("working"), 0)]),
+            Event::Status {
+                address: "t2".to_string(),
+                status: None,
+            },
+            Event::Heartbeat,
+            Event::Heartbeat,
+        ],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        true,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.ends_with(
+            "event: line 2\n  no news: nothing changed for a run\n\
+             run `fix-anchors` failed in terminal t2: its agent stopped reporting\n  \
+               holding 1 for a drover: the space has none\n"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn watch_refuses_to_start_beside_another_watcher() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut hc = a_run_from_start_to_ready();
+    hc.terminals.push(terminal(
+        "t7",
+        &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Watch.as_str())],
+        None,
+        0,
+    ));
+
+    let result = watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    assert!(
+        matches!(&result, Err(Error::WatcherExists { space, address }) if space == "sp1" && address == "t7"),
+        "{result:?}"
+    );
+    assert!(hc.sent.borrow().is_empty());
+}
+
+#[test]
+fn watch_refuses_to_start_beside_a_watcher_that_has_no_tab() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut hc = a_run_from_start_to_ready();
+    hc.terminals.push(terminal(
+        "t7",
+        &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, Role::Watch.as_str())],
+        None,
+        0,
+    ));
+
+    let result = watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    assert!(
+        matches!(&result, Err(Error::WatcherExists { address, .. }) if address == "t7"),
+        "{result:?}"
+    );
+}
+
+/// What a watcher of space `sp1` writes, and how it ends, when it follows `events` beside
+/// the terminals `hc` lists.
+fn ending(events: Vec<Event>, terminals: Vec<Detail>) -> (String, Result<Infallible, Error>) {
+    let folder = tempfile::tempdir().unwrap();
+    let hc = FakeHc {
+        own_address: Some("t8".to_string()),
+        events,
+        terminals,
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let result = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    (String::from_utf8(out).unwrap(), result)
+}
+
+const CLOSED: &str = "space sp1 has closed: no terminal carries its label, so its watcher ended";
+
+#[test]
+fn watch_ends_once_its_space_has_no_terminal_at_two_heartbeats_in_a_row() {
+    let events = vec![
+        Event::Snapshot(vec![shell("t9")]),
+        removed("t9"),
+        Event::Heartbeat,
+        Event::Heartbeat,
+        // The watcher has ended, so this isn't read.
+        Event::Unreadable,
+    ];
+    // The watcher's own terminal, and a terminal that finished, keep no space open.
+    let own = terminal(
+        "t8",
+        &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, Role::Watch.as_str())],
+        None,
+        0,
+    );
+    let done = finished_terminal(shell("t9"), Some(0));
+
+    let (out, result) = ending(events, vec![own, done]);
+
+    assert!(
+        matches!(&result, Err(Error::SpaceClosed { space }) if space == "sp1"),
+        "{result:?}"
+    );
+    assert_eq!(out, format!("watching space sp1\n{CLOSED}\n"));
+}
+
+#[test]
+fn watch_carries_on_after_one_heartbeat_with_no_terminal() {
+    let events = vec![
+        Event::Snapshot(vec![]),
+        Event::Heartbeat,
+        Event::Created(shell("t9")),
+        Event::Heartbeat,
+        removed("t9"),
+        Event::Heartbeat,
+    ];
+
+    let (out, result) = ending(events, vec![]);
+
+    assert!(
+        matches!(&result, Err(Error::EventsEnded { .. })),
+        "{result:?}"
+    );
+    assert_eq!(out, "watching space sp1\n");
+}
+
+#[test]
+fn watch_carries_on_while_hc_lists_a_live_terminal_in_its_space() {
+    let events = vec![Event::Snapshot(vec![]); 1]
+        .into_iter()
+        .chain(std::iter::repeat_n(Event::Heartbeat, 5))
+        .collect();
+
+    let (out, result) = ending(events, vec![shell("t9")]);
+
+    assert!(
+        matches!(&result, Err(Error::EventsEnded { .. })),
+        "{result:?}"
+    );
+    assert_eq!(out, "watching space sp1\n");
+}
+
+#[test]
+fn watch_does_not_count_a_watcher_in_another_space() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut hc = a_run_from_start_to_ready();
+    hc.terminals.push(terminal(
+        "t7",
+        &[(SPACE_LABEL, "sp2"), (ROLE_LABEL, Role::Watch.as_str())],
+        None,
+        0,
+    ));
+
+    let result = watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    assert!(
+        matches!(result, Err(Error::EventsEnded { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn watch_keeps_going_and_says_so_when_the_progress_log_cannot_be_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    std::fs::create_dir_all(space.progress().path()).unwrap();
+    let hc = a_turn_that_ends();
+    let mut out = Vec::new();
+
+    let result = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    let kinds: Vec<_> = space.news().read::<News>().unwrap().records;
+    assert!(
+        matches!(result, Err(Error::EventsEnded { .. })),
+        "{result:?}"
+    );
+    assert!(
+        out.contains("couldn't read what the runs reported: "),
+        "{out}"
+    );
+    assert_eq!(kinds, [news(Kind::TurnEnded, None)]);
+}
+
+#[test]
+fn watch_calls_a_worker_ready_that_ran_run_ready_and_ended_while_nothing_watched() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let ended = finished_terminal(worker("t2", "fix-anchors", None, 1), Some(0));
+    let hc = FakeHc {
+        events: vec![Event::Snapshot(vec![ended])],
+        ..FakeHc::default()
+    };
+
+    let kinds = kinds_recorded(folder.path(), &hc);
+
+    assert_eq!(kinds, [Kind::Ready]);
+}

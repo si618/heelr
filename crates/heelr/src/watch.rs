@@ -1,0 +1,741 @@
+//! `heelr watch`: follows a space's terminals, records each run's news, and sends the
+//! drover the news that needs its judgement. No model turn is spent on any of it.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::convert::Infallible;
+use std::io::Write;
+use std::path::Path;
+
+use crate::clean;
+use crate::error::Error;
+use crate::hc::{DEMO_LABEL, Detail, Event, Hc, Line, Role, SPACE_LABEL, space_of};
+use crate::publish_artifact::Asker;
+use crate::publish_file;
+use crate::report;
+use crate::reviewing::{self, Close, Closed, Owed, Readers, Said};
+use crate::run::latest_progress;
+use crate::settings;
+use crate::state::{Demo, Space};
+use crate::verdicts::{self, Announced};
+use crate::waiting::{self, Tried};
+
+#[cfg(test)]
+pub(crate) mod fixture;
+mod journal;
+mod news;
+mod shown;
+mod tracker;
+
+use journal::Journal;
+pub use journal::{LINES_KEPT, Logged, latest};
+pub(crate) use journal::{old_lines, trim};
+pub use news::{Kind, News};
+use shown::Shown;
+pub use tracker::{Latest, Tracker};
+
+/// How long the watcher leaves between two looks for something to clean up on its own.
+/// Each look asks `hc` for the space's terminals, which a heartbeat every 15 seconds
+/// shouldn't.
+const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
+
+/// Sends the drover the messages that wait for it, oldest first. `hc` refuses a blocked
+/// drover, so what it refuses stays in `pending` for the next try.
+fn deliver(
+    hc: &impl Hc,
+    drover: Option<&str>,
+    pending: &mut VecDeque<String>,
+    journal: &mut Journal<'_, impl Write>,
+) {
+    let Some(drover) = drover else {
+        if !pending.is_empty() {
+            journal.detail(&format!(
+                "  holding {} for a drover: the space has none",
+                pending.len()
+            ));
+        }
+        return;
+    };
+    while let Some(message) = pending.front() {
+        if let Err(error) = hc.send(drover, message) {
+            journal.line(&format!("not sent to {drover} yet: {error}"));
+            return;
+        }
+        journal.detail(&format!("  sent to {drover}: {message}"));
+        pending.pop_front();
+    }
+}
+
+/// Says each trouble once. The watcher tries again at every event, heartbeats included,
+/// so a page that can't be written for an hour would otherwise fill its terminal with
+/// one line, and bury the news.
+#[derive(Debug, Default)]
+struct Complaint {
+    last: Option<String>,
+}
+
+impl Complaint {
+    /// Writes `text`, unless it's what this last wrote.
+    fn say(&mut self, journal: &mut Journal<'_, impl Write>, text: String) {
+        if self.last.as_ref() != Some(&text) {
+            journal.line(&text);
+            self.last = Some(text);
+        }
+    }
+
+    /// Notes that the trouble is over, so the same trouble later is said again.
+    fn clear(&mut self) {
+        self.last = None;
+    }
+}
+
+/// Writes what a step of a review said, and keeps what the review still owes. A review
+/// that still owes something writes the same line once, so a heartbeat that tries again
+/// every 15 seconds doesn't repeat it. It returns how the review ended, when the step
+/// ended it.
+fn keep(
+    owed: &mut BTreeMap<String, (Owed, Complaint)>,
+    said: Said,
+    trouble: Option<Complaint>,
+    journal: &mut Journal<'_, impl Write>,
+) -> Option<Closed> {
+    let Said {
+        line,
+        owed: owes,
+        closed,
+    } = said;
+    match owes {
+        Some(owes) => {
+            let mut trouble = trouble.unwrap_or_default();
+            if !line.is_empty() {
+                trouble.say(journal, line);
+            }
+            owed.insert(owes.worktree.clone(), (owes, trouble));
+        }
+        None if !line.is_empty() => journal.line(&line),
+        None => {}
+    }
+    closed
+}
+
+/// Sends each submission that waited for a blocked worker, now that the worker might take
+/// it, and writes a line for each that went. A submission that can't go yet says why once,
+/// and is tried again at the next status or heartbeat.
+fn send_waiting(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    at: u64,
+    troubles: &mut BTreeMap<String, Complaint>,
+    journal: &mut Journal<'_, impl Write>,
+) {
+    // The trouble with reading what waits has no submission to name.
+    let reading = String::new();
+    match waiting::deliver(hc, space, space_id, at) {
+        Ok(tried) => {
+            troubles.remove(&reading);
+            for Tried { key, line } in tried {
+                match line {
+                    Ok(line) => {
+                        troubles.remove(&key);
+                        journal.line(&line);
+                    }
+                    Err(trouble) => troubles.entry(key).or_default().say(journal, trouble),
+                }
+            }
+        }
+        Err(error) => troubles.entry(reading).or_default().say(
+            journal,
+            format!("couldn't send the submissions that wait for a worker: {error}"),
+        ),
+    }
+}
+
+/// Makes the news of each verdict the engineer gave since the watcher last looked, and
+/// returns it. A verdict that's no news writes a line that says why. Each is recorded as
+/// told, so it's news once. A log that can't be read or written says so once, and the
+/// verdicts are tried again at the next status or heartbeat.
+fn tell_verdicts(
+    space: &Space,
+    tracker: &mut Tracker,
+    at: u64,
+    trouble: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+) -> Vec<News> {
+    let mut news = Vec::new();
+    let mut tell = || -> Result<(), Error> {
+        for decided in verdicts::untold(space)? {
+            let announced = verdicts::announce(space, &decided)?;
+            // The record goes first, so a log that can't be written makes no news, and
+            // the drover isn't told the same verdict at every heartbeat.
+            verdicts::told(space, &decided, at)?;
+            match announced {
+                Announced::News { kind, detail } => {
+                    match tracker.decided(&decided.run, kind, detail, at) {
+                        Some(item) => news.push(item),
+                        None => journal.line(&format!(
+                            "review of {}: {} is no news, because run `{}` has made none for it to follow",
+                            decided.worktree, decided.submission, decided.run
+                        )),
+                    }
+                }
+                Announced::Nothing(line) => journal.line(&line),
+            }
+        }
+        Ok(())
+    };
+    match tell() {
+        Ok(()) => trouble.clear(),
+        Err(error) => trouble.say(
+            journal,
+            format!("couldn't read the engineer's verdicts: {error}"),
+        ),
+    }
+    news
+}
+
+/// Removes what the space's finished runs left, when the engineer's `clean.auto` is on,
+/// and returns whether anything went. It keeps whatever is as new as the news `news.days`
+/// shows. The settings are read each time, so turning it on needs no restart. A clean-up
+/// that fails says so once, and doesn't stop the watcher.
+fn clean_up(
+    hc: &impl Hc,
+    root: &Path,
+    folder: &Space,
+    space_id: &str,
+    at: u64,
+    trouble: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+) -> bool {
+    let cleaned = folder.settings().and_then(|engineer| {
+        if !settings::clean_auto(&engineer) {
+            return Ok(None);
+        }
+        let days = settings::news_days(None, &engineer);
+        clean::clean_hidden(hc, root, space_id, days, at).map(Some)
+    });
+    match cleaned {
+        // The log's own old lines go without a line, which would only add to the log.
+        Ok(Some(cleaned)) if cleaned.left_by_others() => {
+            trouble.clear();
+            journal.line(&format!("`clean.auto` is on: {}", cleaned.to_text()));
+            true
+        }
+        Ok(_) => {
+            trouble.clear();
+            false
+        }
+        Err(error) => {
+            trouble.say(journal, format!("couldn't clean up on its own: {error}"));
+            false
+        }
+    }
+}
+
+/// What became of the progress report's page at one event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Render {
+    /// `heelr report on` hasn't turned the report on.
+    Off,
+    /// The page is up to date.
+    Done,
+    /// The page couldn't be written.
+    Failed,
+}
+
+/// Renders the space's progress report again when `heelr report on` turned it on, from
+/// the live terminals `shown` holds. A page that can't be written doesn't stop the
+/// watcher, which tries again at the next event.
+fn render_report(
+    root: &Path,
+    space_id: &str,
+    shown: &Shown,
+    at: u64,
+    journal: &mut Journal<'_, impl Write>,
+    complaint: &mut Complaint,
+) -> Render {
+    let rendered = Space::new(root, space_id)
+        .and_then(|space| report::is_on(&space))
+        .and_then(|on| {
+            if on {
+                report::render_live(root, space_id, shown.live(), at)?;
+            }
+            Ok(on)
+        });
+    match rendered {
+        Ok(true) => {
+            complaint.clear();
+            journal.detail("  rendered the progress report");
+            Render::Done
+        }
+        Ok(false) => {
+            complaint.clear();
+            Render::Off
+        }
+        Err(error) => {
+            complaint.say(
+                journal,
+                format!("couldn't render the progress report: {error}"),
+            );
+            Render::Failed
+        }
+    }
+}
+
+/// Copies the rendered page to the place `heelr report file` set, and returns whether
+/// nothing is left to copy. A copy that fails doesn't stop the watcher, which tries the
+/// copy again at the next event without rendering the page again.
+fn copy_report(
+    root: &Path,
+    space_id: &str,
+    journal: &mut Journal<'_, impl Write>,
+    complaint: &mut Complaint,
+) -> bool {
+    match Space::new(root, space_id).and_then(|space| publish_file::publish(&space)) {
+        Ok(to) => {
+            complaint.clear();
+            if let Some(to) = to {
+                journal.detail(&format!("  copied it to {}", to.display()));
+            }
+            true
+        }
+        Err(error) => {
+            // The error names the place.
+            complaint.say(journal, format!("{error}"));
+            false
+        }
+    }
+}
+
+/// `event` as the watcher of `space` takes it. `hc` follows terminals by their
+/// `herdr.space` label, and labels that name another space mean the terminal left.
+fn in_space(event: Event, space: &str) -> Event {
+    match event {
+        Event::Labels { address, labels }
+            if labels.get(SPACE_LABEL).is_none_or(|named| named != space) =>
+        {
+            Event::Left { address }
+        }
+        other => other,
+    }
+}
+
+/// `event` as a demo's watcher takes it: without the terminals this demo didn't start,
+/// which includes those an earlier demo started. A demo starts with no news, so a worker that ended in the space before it would
+/// otherwise read as a run that ended unseen, and the drover would be told.
+fn demo_only(event: Event, demo: &Demo) -> Event {
+    let label = demo.label();
+    let ours = |detail: &Detail| detail.labels.get(DEMO_LABEL) == Some(&label);
+    match event {
+        Event::Snapshot(mut terminals) => {
+            terminals.retain(ours);
+            Event::Snapshot(terminals)
+        }
+        Event::Created(detail) if !ours(&detail) => Event::Other,
+        // The tracker takes a terminal that new labels give a run.
+        Event::Labels { labels, .. } if labels.get(DEMO_LABEL) != Some(&label) => Event::Other,
+        other => other,
+    }
+}
+
+/// How many heartbeats in a row find the space with no live terminal before the watcher
+/// asks `hc` whether the space has closed. A core that restarts brings its terminals back.
+const EMPTY_HEARTBEATS: u32 = 2;
+
+/// Whether no live terminal carries the space's `herdr.space` label, by `hc`'s own count.
+/// The watcher's terminal carries none. A count that fails says the space is open.
+fn has_closed(hc: &impl Hc, space: &str) -> bool {
+    let live = |listed: crate::hc::Listed| {
+        hc.terminal(&listed.address)
+            .map_or(true, |detail| !detail.is_finished())
+    };
+    hc.app_terminals(space)
+        .is_ok_and(|terminals| !terminals.into_iter().any(live))
+}
+
+/// The address of a live watcher in the space, other than the terminal this runs in.
+fn other_watcher(hc: &impl Hc, space: &str) -> Result<Option<String>, Error> {
+    let own = hc.own_address();
+    for listed in hc.terminals_in_space(space)? {
+        if own == Some(listed.address.as_str()) {
+            continue;
+        }
+        let labels = hc.terminal(&listed.address)?.labels;
+        if Role::of(&labels) == Some(Role::Watch) {
+            return Ok(Some(listed.address));
+        }
+    }
+    Ok(None)
+}
+
+/// Sends the drover the request to publish the progress report, when one is due and the
+/// drover can take it, and returns whether `hc` refused it. The news goes first, so
+/// nothing is asked while news waits. A drover that hasn't got its task yet isn't asked:
+/// the request would arrive ahead of the task.
+fn ask_to_publish(
+    hc: &impl Hc,
+    drover: Option<&str>,
+    asker: &mut Asker,
+    space: &Space,
+    at: u64,
+    journal: &mut Journal<'_, impl Write>,
+    complaint: &mut Complaint,
+) -> bool {
+    let Some(drover) = drover else {
+        return false;
+    };
+    let request = match asker.due(space, at) {
+        Ok(Some(request)) => request,
+        Ok(None) => {
+            complaint.clear();
+            return false;
+        }
+        Err(error) => {
+            complaint.say(
+                journal,
+                format!("couldn't ask the drover to publish the progress report: {error}"),
+            );
+            return false;
+        }
+    };
+    complaint.clear();
+    if let Err(error) = hc.send(drover, &request.message) {
+        journal.line(&format!("not sent to {drover} yet: {error}"));
+        return true;
+    }
+    journal.detail(&format!("  sent to {drover}: {}", request.message));
+    asker.sent(&request, at);
+    false
+}
+
+/// Watches `space`, or the space this runs in. When `hc events` ends, `again` is asked
+/// whether to follow the space again, with how many times in a row following has failed.
+/// It waits before it answers. The watcher ends when `again` says no. It also ends once
+/// the space has closed: two heartbeats in a row find it with no live terminal, and `hc`
+/// then lists none with its `herdr.space` label. A space has one watcher, so a second one
+/// refuses to start. Each piece of news is added to the space's
+/// news log and written to `out`, and the drover is sent the news that needs its
+/// judgement. Each line written to `out` is also added to the space's `watch.jsonl`, with
+/// the time: `now` is read once for each event, and once for each line written outside
+/// one. A run that's delivered gets a review round and its reviewer, and a reviewer
+/// that finishes gets its verifier. A review that ends is news of its run. A round the
+/// engineer submitted while its worker was blocked is sent once the worker isn't. The
+/// engineer's approval of a round, or their request for changes, is news of its run. When
+/// the engineer's `clean.auto` is on, what finished runs left is removed once it's older
+/// than the news `news.days` shows, at most once every five minutes. When the space's progress report is on, the page is rendered again after
+/// each event that changes what it shows, from the terminals the events described. When
+/// the report's `artifact` publisher is on too, the drover is asked to publish the page.
+/// With `debug`, `out` also gets each line of `hc events` and what came of it. `settings`
+/// is the engineer's settings file, which a review reads `review.rounds` from, and the
+/// watcher `clean.auto`.
+#[expect(clippy::too_many_arguments, reason = "the arguments of `heelr watch`")]
+pub fn watch(
+    hc: &impl Hc,
+    root: &Path,
+    settings: Option<&Path>,
+    space: Option<&str>,
+    now: impl Fn() -> u64,
+    out: &mut impl Write,
+    debug: bool,
+    mut again: impl FnMut(u32) -> bool,
+) -> Result<Infallible, Error> {
+    let space_id = space_of(hc, space)?;
+    let folder = Space::new(root, &space_id)?.with_settings(settings.map(Path::to_path_buf));
+    let log = folder.news();
+    if let Some(address) = other_watcher(hc, &space_id)? {
+        return Err(Error::WatcherExists {
+            space: space_id,
+            address,
+        });
+    }
+    let mut tracker = Tracker::new(&log.read::<News>()?.records);
+    let mut pending = VecDeque::new();
+    let mut shown = Shown::default();
+    let mut readers = Readers::default();
+    // What each review still owes, by worktree, with the last trouble it reported. Each is
+    // tried again when one of its readers ends a turn, and at each heartbeat.
+    let mut owed: BTreeMap<String, (Owed, Complaint)> = BTreeMap::new();
+    // Whether the page is out of date. It stays so until a render works.
+    let mut stale = false;
+    // Whether the page's copy is out of date. It stays so until a copy works.
+    let mut copy_due = false;
+    // When a run that has no live terminal has been off the page's list for a day, and
+    // the page has to say so. Nothing else renders a page in a space where nothing
+    // happens.
+    let mut expiries: Vec<u64> = Vec::new();
+    let mut asker = Asker::new();
+    // Whether `hc` refused the last request to publish. A blocked drover refuses, and
+    // takes a send again once its own status changes.
+    let mut ask_refused = false;
+    let mut render_trouble = Complaint::default();
+    let mut copy_trouble = Complaint::default();
+    let mut ask_trouble = Complaint::default();
+    let mut progress_trouble = Complaint::default();
+    // The last trouble with each submission that waits for a blocked worker.
+    let mut waiting_trouble: BTreeMap<String, Complaint> = BTreeMap::new();
+
+    let mut verdict_trouble = Complaint::default();
+    // When the watcher next looks for something to clean up on its own.
+    let mut clean_due = 0;
+    let mut clean_trouble = Complaint::default();
+
+    // How many heartbeats in a row found the space with no live terminal.
+    let mut empty = 0;
+
+    let mut journal = Journal::new(out, debug).keeping(folder.watch_log(), &now);
+    journal.line(&format!("watching space {space_id}"));
+    let mut attempt = 0;
+    loop {
+        let stream = match hc.events(&space_id) {
+            Ok(stream) => stream,
+            Err(error) => {
+                attempt += 1;
+                journal.line(&format!("couldn't follow space {space_id}: {error}"));
+                if !again(attempt) {
+                    return Err(error);
+                }
+                continue;
+            }
+        };
+        for Line { raw, event } in stream {
+            let event = in_space(event, &space_id);
+            let event = match folder.demo() {
+                Some(demo) => demo_only(event, demo),
+                None => event,
+            };
+            // A stream that says anything is a working one, so the next wait starts short.
+            attempt = 0;
+            let at = now();
+            journal.during(at);
+            let quiet = match &event {
+                // A heartbeat every 15 seconds would bury the rest, so it isn't written. It
+                // still goes to the tracker, which counts heartbeats to settle a cleared
+                // status. It's also a chance to write a page that couldn't be written
+                // before, when nothing else happens.
+                Event::Heartbeat => None,
+                // This one shows without `--debug`, because it means `hc` changed.
+                Event::Unreadable => {
+                    journal.line(&format!("couldn't read a line from `hc events`: {raw}"));
+                    continue;
+                }
+                Event::Other => Some("  no news: Heelr doesn't act on this"),
+                _ => Some("  no news: nothing changed for a run"),
+            };
+            if quiet.is_some() {
+                journal.detail(&format!("event: {raw}"));
+            }
+            // A drover that was blocked takes a send again once its own status changes.
+            // New labels on its terminal say nothing about that, and the Herdr app sets
+            // them often.
+            let about_drover = match &event {
+                Event::Snapshot(_) | Event::Created(_) => true,
+                Event::Labels { .. } => false,
+                other => other.address().is_some() && other.address() == tracker.drover(),
+            };
+            // A snapshot lists the runs that have no live terminal as they are now, and
+            // a terminal that goes leaves its run without one. Either way, a day later
+            // the page lists a run it should have dropped.
+            let snapshot = matches!(&event, Event::Snapshot(_));
+            let runs_before = shown.runs();
+            if shown.changed(&event) {
+                stale = true;
+                let runs = shown.runs();
+                if snapshot || runs_before.iter().any(|run| !runs.contains(run)) {
+                    expiries.push(at.saturating_add(report::RUN_KEPT_MS).saturating_add(1));
+                }
+            }
+            let due = expiries.len();
+            expiries.retain(|expiry| *expiry > at);
+            stale |= expiries.len() < due;
+
+            let turns_ended = readers.apply(&event, hc);
+            let heartbeat = matches!(&event, Event::Heartbeat);
+            // The watcher carries no `herdr.space`, so the app doesn't end it with its
+            // space. It ends itself once the space has no terminal left.
+            if heartbeat {
+                empty = if shown.is_empty() { empty + 1 } else { 0 };
+                if empty >= EMPTY_HEARTBEATS {
+                    if has_closed(hc, &space_id) {
+                        let closed = Error::SpaceClosed { space: space_id };
+                        journal.line(&closed.to_string());
+                        return Err(closed);
+                    }
+                    empty = 0;
+                }
+            }
+            // A worker that was blocked takes a send again once its status changes. The
+            // heartbeat covers a worker that had stopped, or was still starting.
+            let may_unblock = matches!(
+                &event,
+                Event::Heartbeat | Event::Status { .. } | Event::Snapshot(_)
+            );
+
+            // A progress log that can't be read doesn't stop the watcher: the turn that
+            // ended is recorded without the word that the run is ready.
+            let mut unread = None;
+            let mut news = tracker.apply(event, at, &mut |run| {
+                latest_progress(&folder)
+                    .map_err(|error| unread = Some(error))
+                    .ok()?
+                    .remove(run)
+            });
+            if let Some(error) = unread {
+                progress_trouble.say(
+                    &mut journal,
+                    format!("couldn't read what the runs reported: {error}"),
+                );
+            }
+            if tracker.take_new_drover() {
+                asker.new_drover();
+            }
+            // A run that gets a review is ready when the review ends, and the drover hears
+            // of it then.
+            for item in news.iter_mut().filter(|item| item.kind == Kind::Ready) {
+                if reviewing::expected(&folder, &item.run) {
+                    tracker.reviewing(item);
+                }
+            }
+            if let (true, Some(quiet)) = (news.is_empty(), quiet) {
+                journal.detail(quiet);
+            }
+            for item in &news {
+                log.append(item)?;
+                journal.line(&item.to_text());
+                if item.kind.needs_judgement() {
+                    pending.push_back(item.to_message());
+                }
+            }
+            // The drover hears its news first, because starting a reader can take a while.
+            if !news.is_empty() || about_drover {
+                deliver(hc, tracker.drover(), &mut pending, &mut journal);
+                ask_refused = false;
+            }
+            let mut closed = Vec::new();
+            // A run that's ready here gets no review, and the line says why.
+            let delivered = |item: &&News| matches!(item.kind, Kind::Ready | Kind::Reviewing);
+            for item in news.iter().filter(delivered) {
+                let said = reviewing::of_run(hc, &folder, &space_id, &item.run, at);
+                closed.extend(keep(&mut owed, said, None, &mut journal));
+            }
+            for ended in &turns_ended {
+                let before = owed.remove(&ended.worktree);
+                let delivered = before.as_ref().and_then(|(owes, _)| owes.delivered.clone());
+                let said =
+                    reviewing::turn_ended(hc, &folder, &space_id, ended, delivered.as_deref(), at);
+                closed.extend(keep(
+                    &mut owed,
+                    said,
+                    before.map(|(_, trouble)| trouble),
+                    &mut journal,
+                ));
+            }
+            if heartbeat {
+                for (owes, trouble) in std::mem::take(&mut owed).into_values() {
+                    let said = reviewing::retry(hc, &folder, &space_id, &owes, at);
+                    closed.extend(keep(&mut owed, said, Some(trouble), &mut journal));
+                }
+            }
+            if may_unblock {
+                send_waiting(
+                    hc,
+                    &folder,
+                    &space_id,
+                    at,
+                    &mut waiting_trouble,
+                    &mut journal,
+                );
+            }
+            let mut decided = Vec::new();
+            if may_unblock {
+                decided = tell_verdicts(
+                    &folder,
+                    &mut tracker,
+                    at,
+                    &mut verdict_trouble,
+                    &mut journal,
+                );
+            }
+            // A review that ended is news of its run, which the inbox and the page show.
+            let mut ended_reviews = !decided.is_empty();
+            for item in decided {
+                log.append(&item)?;
+                journal.line(&item.to_text());
+                pending.push_back(item.to_message());
+            }
+            for Closed { run, close, detail } in closed {
+                let kind = match close {
+                    Close::Ready => Kind::Ready,
+                    Close::Stopped => Kind::ReviewStopped,
+                };
+                if let Some(item) = tracker.reviewed(&run, kind, detail, at) {
+                    log.append(&item)?;
+                    journal.line(&item.to_text());
+                    pending.push_back(item.to_message());
+                    ended_reviews = true;
+                }
+            }
+            if ended_reviews {
+                deliver(hc, tracker.drover(), &mut pending, &mut journal);
+                ask_refused = false;
+                stale = true;
+            }
+            if at >= clean_due {
+                clean_due = at.saturating_add(CLEAN_EVERY_MS);
+                stale |= clean_up(
+                    hc,
+                    root,
+                    &folder,
+                    &space_id,
+                    at,
+                    &mut clean_trouble,
+                    &mut journal,
+                );
+            }
+            if stale {
+                let render = render_report(
+                    root,
+                    &space_id,
+                    &shown,
+                    at,
+                    &mut journal,
+                    &mut render_trouble,
+                );
+                stale = render == Render::Failed;
+                // The page changed, so both publishers have work. A copy that fails
+                // later is the `file` publisher's trouble alone.
+                if render == Render::Done {
+                    copy_due = true;
+                    asker.owe();
+                }
+            }
+            if copy_due {
+                copy_due = !copy_report(root, &space_id, &mut journal, &mut copy_trouble);
+            }
+            // Every event is a chance to ask, heartbeats included, so a change that came
+            // too soon after the last request is published once the time has passed.
+            if pending.is_empty() && !ask_refused {
+                ask_refused = ask_to_publish(
+                    hc,
+                    tracker.settled_drover(),
+                    &mut asker,
+                    &folder,
+                    at,
+                    &mut journal,
+                    &mut ask_trouble,
+                );
+            }
+        }
+        // The core closes every connection when it stops, restarts, or updates.
+        journal.between();
+        attempt += 1;
+        if !again(attempt) {
+            break;
+        }
+        journal.line(&format!(
+            "`hc events` stopped for space {space_id}: following it again"
+        ));
+    }
+    Err(Error::EventsEnded { space: space_id })
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,50 @@
+# Orders
+
+The orders service places an order for a customer and keeps it in memory. It's the
+smallest thing that could work, and it now refuses an order it can't fill.
+
+## Placing an order
+
+Call `PlaceOrder` with the customer's name and the lines of the order. It gives back
+the order, with a new id and the time it was placed, in UTC.
+
+```csharp
+var orders = new OrderService();
+var order = orders.PlaceOrder("Ada", lines);
+decimal total = orders.Total(order.Id);
+```
+
+### What's refused
+
+`PlaceOrder` throws an `ArgumentException` for:
+
+1. A customer that's empty, or only spaces.
+2. No lines, or more than 50 of them.
+3. A line with a quantity of zero or less.
+
+> **Note:** `Total` throws a `KeyNotFoundException` for an id no order has. It used to
+> throw an `InvalidOperationException` from `First`.
+
+## What an order holds
+
+| Field      | Type              | What it is                       |
+| ---------- | ----------------- | -------------------------------- |
+| `Id`       | `Guid`            | Made when the order is made      |
+| `Customer` | `string`          | The customer's name, trimmed     |
+| `Lines`    | `List<OrderLine>` | What was ordered, 1 to 50 lines  |
+| `PlacedAt` | `DateTimeOffset`  | The time it was made, in **UTC** |
+
+## The ledger
+
+Each order's total is posted to the ledger, in cents:
+
+- `post` adds to an account, and a negative amount takes from it. It gives back the new
+  balance, or a `PostError` when the account would be overdrawn.
+- `balance` says what an account holds.
+- `total` says what every account holds together.
+
+## Not done yet
+
+- Orders aren't saved anywhere.
+- An order can't be changed once it's placed.
+- The ledger has no record of each posting, only of each balance.

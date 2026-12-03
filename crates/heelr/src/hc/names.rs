@@ -1,0 +1,84 @@
+//! The names Heelr gives `hc`: the labels it puts on a terminal, and the templates it starts.
+
+/// The label on every terminal a demo started. Its value is when that demo started.
+pub const DEMO_LABEL: &str = "heelr.demo";
+/// The id of the space a demo runs in, which is the demo's alone. The Herdr app makes a
+/// space for a `herdr.space` label it doesn't know, and closes it with its last terminal.
+pub const DEMO_SPACE: &str = "heelr-demo";
+
+/// The label Herdr puts on a terminal to say which space shows it.
+pub const SPACE_LABEL: &str = "herdr.space";
+/// The label Heelr puts on a space's watcher, to name the space it watches. A watcher
+/// carries no `herdr.space`, because the Herdr app gives a tab to every live terminal that
+/// has one and no pane.
+pub const WATCHED_LABEL: &str = "heelr.space";
+/// The label Heelr puts on a terminal it started, to say what the terminal is for.
+pub const ROLE_LABEL: &str = "heelr.role";
+/// The label Heelr puts on a worker, to name the run it's doing.
+pub const RUN_LABEL: &str = "heelr.run";
+/// The label Heelr puts on a worker it starts again, to name the agent session the worker
+/// resumes. `heelr run session` reads it in the worker's terminal.
+pub const SESSION_LABEL: &str = "heelr.session";
+/// The label Heelr puts on a round's reader, to name the review it reads: the worktree's
+/// name.
+pub const REVIEW_LABEL: &str = "heelr.review";
+/// The label Heelr puts on a round's reader, to name the round it was started for. A later
+/// round can open while a verifier still judges an earlier one.
+pub const ROUND_LABEL: &str = "heelr.round";
+/// The label `heelr run status` sets on a worker to the time of its last report. Setting
+/// it makes `hc` send the watcher a `labels` event, so nothing polls the progress log.
+pub const PROGRESS_LABEL: &str = "heelr.progress";
+
+/// The `hc` template a worker starts from, installed by `just install-templates`.
+pub const WORKER_TEMPLATE: &str = "heelr-worker";
+/// The `hc` template the drover starts from, installed by `just install-templates`.
+pub const DROVER_TEMPLATE: &str = "heelr-drover";
+/// The `hc` template a round's reviewer starts from, installed by `just install-templates`.
+pub const REVIEWER_TEMPLATE: &str = "heelr-reviewer";
+/// The `hc` template a round's verifier starts from, installed by `just install-templates`.
+pub const VERIFIER_TEMPLATE: &str = "heelr-verifier";
+/// The template a worker starts from when its agent is `heelr-fake-agent`.
+pub const FAKE_WORKER_TEMPLATE: &str = "heelr-fake-worker";
+/// The template the drover starts from when its agent is `heelr-fake-agent`.
+pub const FAKE_DROVER_TEMPLATE: &str = "heelr-fake-drover";
+
+/// The template a round's reader starts from when its agent is `heelr-fake-agent`.
+pub const FAKE_REVIEWER_TEMPLATE: &str = "heelr-fake-reviewer";
+/// The template a round's verifier starts from when its agent is `heelr-fake-agent`.
+pub const FAKE_VERIFIER_TEMPLATE: &str = "heelr-fake-verifier";
+
+/// The template a round's reader starts from. `fake` chooses the one that needs no model.
+pub const fn reviewer_template(fake: bool) -> &'static str {
+    if fake {
+        FAKE_REVIEWER_TEMPLATE
+    } else {
+        REVIEWER_TEMPLATE
+    }
+}
+
+/// The template a round's verifier starts from. `fake` chooses the one that needs no model.
+pub const fn verifier_template(fake: bool) -> &'static str {
+    if fake {
+        FAKE_VERIFIER_TEMPLATE
+    } else {
+        VERIFIER_TEMPLATE
+    }
+}
+
+/// The template a worker starts from. `fake` chooses the one that needs no model.
+pub const fn worker_template(fake: bool) -> &'static str {
+    if fake {
+        FAKE_WORKER_TEMPLATE
+    } else {
+        WORKER_TEMPLATE
+    }
+}
+
+/// The template the drover starts from. `fake` chooses the one that needs no model.
+pub const fn drover_template(fake: bool) -> &'static str {
+    if fake {
+        FAKE_DROVER_TEMPLATE
+    } else {
+        DROVER_TEMPLATE
+    }
+}

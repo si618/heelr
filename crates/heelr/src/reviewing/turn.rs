@@ -1,0 +1,1050 @@
+//! A reader or a verifier whose turn ended: what its record says, and what the review
+//! does then.
+
+use std::path::Path;
+
+use super::advance::{advance, said};
+use super::readers::named;
+use super::{Close, Closed, Ended, Owed, ReviewRole, Said, heading};
+use crate::error::Error;
+use crate::findings::{self, Thread, Verdict};
+use crate::fixes;
+use crate::hc::{Hc, live_terminals};
+use crate::review::Round;
+use crate::state::Space;
+
+/// Acts on a review's agent whose turn ended, and says what came of it. A reviewer that
+/// said it's done has its terminal ended, and so does a verifier. Then whatever the review
+/// owes starts: the verifier for the reviewer's findings, and a round for `delivered`, a
+/// delivery that came while the reviewer read.
+pub fn turn_ended(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    ended: &Ended,
+    delivered: Option<&Path>,
+    at: u64,
+) -> Said {
+    let worktree = &ended.worktree;
+    let owed_still = || Owed {
+        worktree: worktree.clone(),
+        delivered: delivered.map(Path::to_path_buf),
+    };
+    let rounds: Vec<Round> = match space.review(worktree).read() {
+        Ok(log) => log.records,
+        Err(error) => {
+            return Said {
+                line: format!("review of {worktree}: {error}"),
+                owed: Some(owed_still()),
+                closed: None,
+            };
+        }
+    };
+    let round = match ended.round {
+        Some(n) => rounds.iter().find(|round| round.n == n),
+        None => rounds.last(),
+    };
+    let Some(round) = round else {
+        let error = Error::NoReview {
+            worktree: worktree.clone(),
+        };
+        return Said {
+            line: format!("review of {worktree}: {error}"),
+            owed: delivered.map(|_| owed_still()),
+            closed: None,
+        };
+    };
+    let heading = heading(worktree, round.n);
+    let (threads, readers) = match findings::threads(space, worktree, round.n) {
+        Ok(read) => read,
+        Err(error) => {
+            return Said {
+                line: format!("{heading}: {error}"),
+                owed: Some(owed_still()),
+                closed: None,
+            };
+        }
+    };
+    let mut lines = Vec::new();
+    match ended.role.reader() {
+        // A round's verdicts are counted once, when the last of its verifiers ends.
+        None => lines.push(
+            match still_judging(hc, space_id, worktree, &ended.address) {
+                0 => format!("{heading}: {}", verdicts(&threads)),
+                1 => format!("{heading}: a verifier finished, and 1 still judges"),
+                more => format!("{heading}: a verifier finished, and {more} still judge"),
+            },
+        ),
+        Some(reader) => {
+            let title = reader.title();
+            let said: Vec<_> = readers
+                .iter()
+                .filter(|done| done.reader == reader)
+                .collect();
+            let Some(last) = said.last() else {
+                // A reviewer that hasn't said it's done hasn't finished, so it keeps its
+                // terminal, and what the review owes waits for it. Nobody carries the
+                // review on meanwhile, so its run waits on the engineer.
+                let closed = fixes::last_delivered(space, &round.root)
+                    .ok()
+                    .flatten()
+                    .map(|run| Closed {
+                        run,
+                        close: Close::Stopped,
+                        detail: format!(
+                            "the {title} of round {} of its review ended its turn in terminal {} without `heelr review done`",
+                            round.n, ended.address
+                        ),
+                    });
+                return Said {
+                    line: format!(
+                        "{heading}: the {title} ended its turn in terminal {} without `heelr review done`",
+                        ended.address
+                    ),
+                    owed: delivered.map(|_| owed_still()),
+                    closed,
+                };
+            };
+            if said.iter().any(|done| done.not_reviewed.is_none()) {
+                if threads.is_empty() {
+                    lines.push(format!("{heading}: the {title} found nothing"));
+                } else if threads
+                    .iter()
+                    .all(|thread| thread.verdict != Verdict::Unverified)
+                {
+                    lines.push(format!("{heading}: {}", verdicts(&threads)));
+                }
+            } else {
+                let why = last.not_reviewed.as_deref().unwrap_or_default();
+                lines.push(format!("{heading}: the {title} couldn't read it: {why}"));
+            }
+        }
+    }
+    // The reader's record is written, so its terminal ends before anything else starts,
+    // and a reader that fails to start doesn't keep it open.
+    if let Err(error) = hc.kill(&ended.address) {
+        lines.push(format!("couldn't end terminal {}: {error}", ended.address));
+    }
+    let advanced = advance(hc, space, space_id, worktree, delivered, at, &mut lines);
+    said(lines, advanced, worktree.clone())
+}
+
+/// How many verifiers of the review of `worktree` are live, apart from the one at
+/// `ended`. When `hc` can't say, it's none, and the verdicts are counted.
+fn still_judging(hc: &impl Hc, space_id: &str, worktree: &str, ended: &str) -> usize {
+    let Ok(terminals) = live_terminals(hc, space_id) else {
+        return 0;
+    };
+    terminals
+        .iter()
+        .filter(|terminal| terminal.address != ended)
+        .filter_map(|terminal| named(&terminal.labels))
+        .filter(|(role, of, _)| *role == ReviewRole::Verifier && *of == worktree)
+        .count()
+}
+
+/// How many of a round's threads have each verdict, such as `2 confirmed, 1 rejected`.
+fn verdicts(threads: &[Thread]) -> String {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for thread in threads {
+        let words = thread.verdict.words();
+        match counts.iter_mut().find(|(known, _)| *known == words) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((words, 1)),
+        }
+    }
+    if counts.is_empty() {
+        return "no findings".to_string();
+    }
+    let counted: Vec<String> = counts
+        .iter()
+        .map(|(words, count)| format!("{count} {words}"))
+        .collect();
+    counted.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::super::fixture::*;
+    use super::super::{ReviewRole, of_run, retry};
+    use super::*;
+    use crate::findings::{Proposal, Reader, Report};
+    use crate::git;
+    use crate::hc::fake::FakeHc;
+    use crate::hc::{REVIEW_LABEL, REVIEWER_TEMPLATE, ROUND_LABEL, WORKER_TEMPLATE, task_not_sent};
+    use crate::review;
+    use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
+    use crate::state::write_whole;
+
+    #[test]
+    fn turn_ended_starts_no_verifier_while_the_security_reviewer_still_reads() {
+        let (_state, repo, space) = reviewer_done_first();
+        let hc = securing(&repo);
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 8);
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(*hc.killed.borrow(), ["t5"]);
+        assert_eq!(said.closed, None);
+        assert_eq!(said.owed, Some(owed_of(&repo)));
+    }
+
+    #[test]
+    fn turn_ended_starts_no_verifier_while_the_adversary_still_reads() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        findings::record(&space, repo.path(), None, a_finding(), 6).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 7).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Security, None, 7).unwrap();
+        let mut hc = watcher();
+        let mut adversary = agent("t8", "adversary", Some("working"), 0);
+        adversary
+            .labels
+            .insert(REVIEW_LABEL.to_string(), name_of(&repo));
+        hc.terminals.push(adversary);
+
+        let said = turn_ended(&hc, &space, "sp1", &security_of(&repo), None, 8);
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(*hc.killed.borrow(), ["t7"]);
+        assert_eq!(said.closed, None);
+        assert_eq!(said.owed, Some(owed_of(&repo)));
+    }
+
+    #[test]
+    fn turn_ended_starts_the_verifier_once_every_reader_of_the_round_is_done() {
+        let (_state, repo, space) = reviewer_done_first();
+        findings::done(&space, repo.path(), None, Reader::Security, None, 8).unwrap();
+        let hc = watcher();
+
+        let said = turn_ended(&hc, &space, "sp1", &security_of(&repo), None, 9);
+
+        let launched = hc.launched.borrow();
+        assert_eq!(roles_of(&launched), ["verifier"]);
+        assert_eq!(*hc.killed.borrow(), ["t7"]);
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {}, round 1: started the verifier in terminal t99 for F1",
+                name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_says_the_run_is_ready_when_no_reader_found_anything() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Adversary, None, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Security, None, 7).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &security_of(&repo), None, 8);
+
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {}, round 1: the security reviewer found nothing",
+                name_of(&repo)
+            )
+        );
+        assert_eq!(
+            said.closed,
+            closed(Close::Ready, "round 1 of its review found nothing to fix")
+        );
+    }
+
+    #[test]
+    fn turn_ended_stops_the_review_of_a_run_whose_security_reviewer_never_said_it_is_done() {
+        let (_state, repo, space) = reviewer_done_first();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &security_of(&repo), None, 8);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the security reviewer of round 1 of its review ended its turn in terminal t7 without `heelr review done`"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_stops_a_review_whose_security_reviewer_could_not_read_the_round() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 6).unwrap();
+        let why = Some("the diff is empty");
+        findings::done(&space, repo.path(), None, Reader::Security, why, 7).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &security_of(&repo), None, 8);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the security reviewer couldn't read round 1 of its review: the diff is empty"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_verifies_the_reviewers_round_then_opens_the_owed_one_and_reads_it() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        findings::record(&space, repo.path(), None, a_finding(), 6).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 7).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Security, None, 7).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Adversary, None, 7).unwrap();
+        fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();
+        let hc = watcher();
+        let ended = Ended {
+            round: Some(1),
+            ..reviewer_of(&repo)
+        };
+
+        let said = turn_ended(&hc, &space, "sp1", &ended, Some(repo.path()), 8);
+
+        let launched = hc.launched.borrow();
+        assert_eq!(
+            roles_of(&launched),
+            ["verifier", "security", "adversary", "reviewer"]
+        );
+        assert_eq!(rounds_of(&space, &repo).len(), 2);
+        let round_of = |launch: &crate::hc::Launch| {
+            launch
+                .labels
+                .iter()
+                .find(|(key, _)| key == ROUND_LABEL)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(round_of(&launched[0]).as_deref(), Some("1"));
+        assert_eq!(round_of(&launched[1]).as_deref(), Some("2"));
+        assert_eq!(round_of(&launched[2]).as_deref(), Some("2"));
+        assert_eq!(round_of(&launched[3]).as_deref(), Some("2"));
+        assert_eq!(*hc.killed.borrow(), ["t5"]);
+        assert_eq!(said.owed, None);
+    }
+
+    #[test]
+    fn turn_ended_judges_the_round_the_reviewer_was_started_for() {
+        let (_state, repo, space) = reviewed();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+        review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+        let hc = watcher();
+        let ended = Ended {
+            round: Some(1),
+            ..reviewer_of(&repo)
+        };
+
+        let said = turn_ended(&hc, &space, "sp1", &ended, None, 5);
+
+        assert!(
+            said.line.starts_with(&format!(
+                "review of {}, round 1: started the verifier in terminal t99 for F1",
+                name_of(&repo)
+            )),
+            "{}",
+            said.line
+        );
+        assert_eq!(*hc.killed.borrow(), ["t5"]);
+    }
+
+    #[test]
+    fn turn_ended_ends_the_reviewer_and_owes_the_verifier_that_did_not_start() {
+        let (_state, repo, space) = reviewed();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        let hc = FakeHc {
+            templates: vec![REVIEWER_TEMPLATE.to_string()],
+            ..shell()
+        };
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 4);
+        let retried = retry(&watcher(), &space, "sp1", &said.owed.clone().unwrap(), 5);
+
+        let expected = Error::NoTemplate {
+            template: "heelr-verifier".to_string(),
+        };
+        assert_eq!(*hc.killed.borrow(), ["t5"]);
+        assert_eq!(
+            said.line,
+            format!("review of {name}: {expected}", name = name_of(&repo))
+        );
+        assert!(
+            retried
+                .line
+                .ends_with("round 1: started the verifier in terminal t99 for F1"),
+            "{}",
+            retried.line
+        );
+        assert_eq!(retried.owed, None);
+    }
+
+    #[test]
+    fn turn_ended_starts_the_verifier_and_ends_a_reviewer_that_said_it_is_done() {
+        let (_state, repo, space) = reviewed();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        let hc = watcher();
+
+        let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
+
+        let launched = hc.launched.borrow();
+        assert_eq!(launched.len(), 1);
+        assert_eq!(launched[0].template, "heelr-verifier");
+        assert_eq!(launched[0].cwd, Some(git::root(repo.path()).unwrap()));
+        assert_eq!(*hc.killed.borrow(), ["t5"]);
+        assert_eq!(
+            line,
+            format!(
+                "review of {}, round 1: started the verifier in terminal t99 for F1",
+                name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_says_when_the_verifiers_task_was_not_sent() {
+        let (_state, repo, space) = reviewed();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        let hc = FakeHc {
+            first_message: Some(crate::hc::FirstMessage {
+                sent: false,
+                reason: Some("a trust dialogue is open".to_string()),
+            }),
+            ..watcher()
+        };
+
+        let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
+
+        assert!(
+            line.ends_with(
+                "started the verifier in terminal t99 for F1\n\
+                 the task wasn't sent: a trust dialogue is open\n\
+                 check its screen with `hc read t99`"
+            ),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn turn_ended_leaves_a_reviewer_that_never_said_it_is_done() {
+        let (_state, repo, space) = reviewed();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Security, None, 3).unwrap();
+        let hc = watcher();
+
+        let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(hc.killed.borrow().len(), 0);
+        assert_eq!(
+            line,
+            format!(
+                "review of {}, round 1: the reviewer ended its turn in terminal t5 without `heelr review done`",
+                name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_stops_the_review_of_a_run_whose_reviewer_never_said_it_is_done() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 9);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the reviewer of round 1 of its review ended its turn in terminal t5 without `heelr review done`"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_closes_nothing_when_a_reviewer_stops_in_a_review_no_run_was_delivered_in() {
+        let (_state, repo, space) = reviewed();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 9);
+
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn turn_ended_says_a_reviewer_that_is_done_found_nothing() {
+        let (_state, repo, space) = reviewed();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        let hc = watcher();
+
+        let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(*hc.killed.borrow(), ["t5"]);
+        assert_eq!(
+            line,
+            format!(
+                "review of {}, round 1: the reviewer found nothing",
+                name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_starts_no_verifier_for_a_round_the_reviewer_could_not_read() {
+        let (_state, repo, space) = reviewed();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        findings::done(
+            &space,
+            repo.path(),
+            None,
+            Reader::Reviewer,
+            Some("no git"),
+            3,
+        )
+        .unwrap();
+        let hc = watcher();
+
+        let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(*hc.killed.borrow(), ["t5"]);
+        assert_eq!(
+            line,
+            format!(
+                "review of {}, round 1: the reviewer couldn't read it: no git",
+                name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_counts_the_verdicts_when_every_finding_already_has_one() {
+        let (_state, repo, space) = reviewed();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 4).unwrap();
+        let hc = watcher();
+
+        let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(
+            line,
+            format!("review of {}, round 1: 1 confirmed", name_of(&repo))
+        );
+    }
+
+    #[test]
+    fn turn_ended_ends_a_verifier_and_counts_the_verdicts_in_the_order_they_appear() {
+        let (_state, repo, space) = reviewed();
+        let on_line = |line| Report {
+            line,
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+        findings::record(&space, repo.path(), None, on_line(2), 3).unwrap();
+        fs::write(repo.path().join("more.txt"), "gamma\ndelta\n").unwrap();
+        review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+        let later = |line| Report {
+            file: "more.txt".to_string(),
+            ..on_line(line)
+        };
+        findings::record(&space, repo.path(), None, later(1), 5).unwrap();
+        findings::record(&space, repo.path(), None, later(2), 6).unwrap();
+        findings::vote(&space, repo.path(), "F3", false, "it's read", false, 7).unwrap();
+        let hc = watcher();
+
+        let line = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9).line;
+
+        // Round 2 was opened without its readers, so the ones it's owed start.
+        assert_eq!(
+            roles_of(&hc.launched.borrow()),
+            ["security", "adversary", "reviewer"]
+        );
+        assert_eq!(*hc.killed.borrow(), ["t6"]);
+        assert_eq!(
+            line,
+            format!(
+                "review of {name}, round 2: 1 rejected, 1 not verified\n\
+                 review of {name}, round 2: started the security reviewer in terminal t99\n\
+                 review of {name}, round 2: started the adversary in terminal t99\n\
+                 review of {name}, round 2: started the reviewer in terminal t99",
+                name = name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_refuses_an_agent_whose_review_has_no_round() {
+        let state = TempDir::new().unwrap();
+        let space = Space::own(state.path(), "sp1").unwrap();
+        let ended = told(ReviewRole::Verifier, "t6");
+        let hc = watcher();
+
+        let said = turn_ended(&hc, &space, "sp1", &ended, None, 9);
+
+        let error = Error::NoReview {
+            worktree: "work".to_string(),
+        };
+        assert_eq!(said.line, format!("review of work: {error}"));
+        assert_eq!(said.owed, None);
+        assert_eq!(hc.killed.borrow().len(), 0);
+    }
+
+    #[test]
+    fn verdicts_counts_several_threads_with_one_verdict_together() {
+        let (_state, repo, space) = reviewed();
+        let on_line = |line| Report {
+            line,
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+        findings::record(&space, repo.path(), None, on_line(2), 3).unwrap();
+        let (threads, _) = findings::threads(&space, &name_of(&repo), 1).unwrap();
+
+        let counted = verdicts(&threads);
+
+        assert_eq!(counted, "2 not verified");
+        assert_eq!(verdicts(&[]), "no findings");
+    }
+
+    #[test]
+    fn turn_ended_hands_the_confirmed_findings_back_to_the_runs_worker() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+
+        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {name}, round 1: 1 confirmed\n\
+                 review of {name}, round 1: handed F1 back to run `fix-anchors` in terminal t3",
+                name = name_of(&repo)
+            )
+        );
+        assert_eq!(said.owed, None);
+        let sent = hc.sent.borrow();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "t3");
+        assert!(space.fixes(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn turn_ended_starts_the_verifiers_that_review_verifiers_asks_for() {
+        let (state, repo, space) = reviewer_done_first();
+        findings::done(&space, repo.path(), None, Reader::Security, None, 8).unwrap();
+        let file = state.path().join("settings.json");
+        fs::write(&file, r#"{"review": {"verifiers": 3}}"#).unwrap();
+        let space = space.with_settings(Some(file));
+        let hc = watcher();
+
+        let said = turn_ended(&hc, &space, "sp1", &security_of(&repo), None, 9);
+
+        assert_eq!(
+            roles_of(&hc.launched.borrow()),
+            ["verifier", "verifier", "verifier"]
+        );
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {}, round 1: started 3 verifiers in terminals t99, t99, t99 for F1",
+                name_of(&repo)
+            )
+        );
+        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 10).unwrap();
+        let (threads, _) = findings::threads(&space, &name_of(&repo), 1).unwrap();
+        assert_eq!(threads[0].verdict, Verdict::Unverified);
+    }
+
+    #[test]
+    fn turn_ended_hands_nothing_back_while_another_verifier_of_the_review_judges() {
+        let (_state, repo, space) = confirmed();
+        let mut hc = with_worker();
+        for address in ["t6", "t9"] {
+            let mut verifier = agent(address, "verifier", Some("working"), 0);
+            verifier
+                .labels
+                .insert(REVIEW_LABEL.to_string(), name_of(&repo));
+            hc.terminals.push(verifier);
+        }
+        let mut elsewhere = agent("t10", "verifier", Some("working"), 0);
+        elsewhere
+            .labels
+            .insert(REVIEW_LABEL.to_string(), "another".to_string());
+        hc.terminals.push(elsewhere);
+
+        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {}, round 1: a verifier finished, and 1 still judges",
+                name_of(&repo)
+            )
+        );
+        assert_eq!(*hc.killed.borrow(), ["t6"]);
+        assert_eq!(hc.sent.borrow().len(), 0);
+        assert!(!space.fixes(&name_of(&repo), 1).exists());
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn turn_ended_says_a_stopped_worker_was_started_again_and_that_its_line_was_not_sent() {
+        let (_state, repo, space) = confirmed();
+        let mut hc = watcher();
+        hc.templates.push(WORKER_TEMPLATE.to_string());
+        hc.first_message = Some(crate::hc::FirstMessage {
+            sent: false,
+            reason: Some("a dialogue is open".to_string()),
+        });
+
+        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {name}, round 1: 1 confirmed\n\
+                 review of {name}, round 1: handed F1 back to run `fix-anchors` in terminal t99, which Heelr started again with a new session\n\
+                 {}",
+                task_not_sent("t99", Some("a dialogue is open")),
+                name = name_of(&repo)
+            )
+        );
+        assert_eq!(said.owed, None);
+    }
+
+    #[test]
+    fn turn_ended_owes_findings_whose_worker_does_not_start_again() {
+        let (_state, repo, space) = confirmed();
+        let hc = watcher();
+
+        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        let error = Error::NoTemplate {
+            template: WORKER_TEMPLATE.to_string(),
+        };
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {name}, round 1: 1 confirmed\n\
+                 review of {name}, round 1: {error}",
+                name = name_of(&repo)
+            )
+        );
+        let owed = Owed {
+            worktree: name_of(&repo),
+            delivered: None,
+        };
+        assert_eq!(said.owed, Some(owed));
+    }
+
+    #[test]
+    fn turn_ended_says_the_run_is_ready_when_its_reviewer_found_nothing() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+
+        assert_eq!(
+            said.closed,
+            closed(Close::Ready, "round 1 of its review found nothing to fix")
+        );
+    }
+
+    /// A run delivered in a space whose engineer wants two clean rounds in a row, with
+    /// round 1 open and its reviewer done, having found nothing.
+    fn clean_once_of_two() -> (TempDir, TempDir, Space) {
+        let (state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        let file = state.path().join("settings.json");
+        fs::write(&file, r#"{"review": {"clean_rounds": 2}}"#).unwrap();
+        (state, repo, space.with_settings(Some(file)))
+    }
+
+    /// Has every reader of the latest round say it's done, at `at`.
+    fn all_done(space: &Space, repo: &TempDir, at: u64) {
+        for reader in [Reader::Security, Reader::Adversary, Reader::Reviewer] {
+            findings::done(space, repo.path(), None, reader, None, at).unwrap();
+        }
+    }
+
+    #[test]
+    fn turn_ended_has_fresh_readers_read_a_clean_round_again_when_two_are_wanted() {
+        let (_state, repo, space) = clean_once_of_two();
+        let hc = watcher();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 4);
+
+        let rounds = rounds_of(&space, &repo);
+        assert_eq!(said.closed, None);
+        assert_eq!(rounds.len(), 2);
+        assert_eq!(
+            git::changes(repo.path(), &rounds[0].snapshot, &rounds[1].snapshot).unwrap(),
+            []
+        );
+        assert_eq!(
+            roles_of(&hc.launched.borrow()),
+            ["security", "adversary", "reviewer"]
+        );
+        assert!(
+            said.line.contains(&format!(
+                "review of {}, round 2: opened to read the same work again, because round 1 found nothing to fix and a review ends after 2 clean rounds in a row",
+                name_of(&repo)
+            )),
+            "{}",
+            said.line
+        );
+    }
+
+    #[test]
+    fn turn_ended_says_the_run_is_ready_after_the_second_clean_round_in_a_row() {
+        let (_state, repo, space) = clean_once_of_two();
+        turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+        all_done(&space, &repo, 5);
+        let hc = watcher();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 6);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 2);
+        assert_eq!(roles_of(&hc.launched.borrow()), Vec::<String>::new());
+        assert_eq!(
+            said.closed,
+            closed(Close::Ready, "round 2 of its review found nothing to fix")
+        );
+    }
+
+    #[test]
+    fn turn_ended_counts_a_clean_round_only_with_the_rounds_that_froze_the_same_work() {
+        let (_state, repo, space) = clean_once_of_two();
+        next_round(&space, &repo, 4);
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 5).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6);
+
+        assert_eq!(said.closed, None);
+        assert_eq!(rounds_of(&space, &repo).len(), 3);
+    }
+
+    #[test]
+    fn turn_ended_reads_no_round_again_that_has_a_finding_to_fix() {
+        let (state, repo, space) = confirmed();
+        let file = state.path().join("settings.json");
+        fs::write(&file, r#"{"review": {"clean_rounds": 2}}"#).unwrap();
+        let space = space.with_settings(Some(file));
+
+        turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 9);
+        turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 10);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+    }
+
+    #[test]
+    fn turn_ended_reads_no_round_again_whose_security_reviewer_never_said_it_is_done() {
+        let (_state, repo, space) = clean_once_of_two();
+        write_whole(
+            &space.reader_brief(&name_of(&repo), 1, Reader::Security),
+            "brief",
+        )
+        .unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+        assert_eq!(said.closed.map(|closed| closed.close), Some(Close::Stopped));
+    }
+
+    #[test]
+    fn turn_ended_reads_no_round_again_that_a_reader_could_not_read() {
+        let (_state, repo, space) = clean_once_of_two();
+        let why = Some("the diff is too long");
+        findings::done(&space, repo.path(), None, Reader::Security, why, 4).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 5);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+        assert_eq!(said.closed.map(|closed| closed.close), Some(Close::Stopped));
+    }
+
+    #[test]
+    fn turn_ended_reads_no_round_again_that_no_run_was_delivered_for() {
+        let (state, repo, space) = reviewed();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        let file = state.path().join("settings.json");
+        fs::write(&file, r#"{"review": {"clean_rounds": 2}}"#).unwrap();
+        let space = space.with_settings(Some(file));
+
+        turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+    }
+
+    #[test]
+    fn turn_ended_counts_the_findings_that_stand_when_none_is_to_fix() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let minor = Report {
+            severity: findings::Severity::Consider,
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, minor, 2).unwrap();
+        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &verifier_of(&repo), None, 5);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 of its review found nothing to fix, and 2 findings are still open: `heelr review show` lists them"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_leaves_out_of_the_count_a_finding_the_verifier_rejected() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+        findings::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &verifier_of(&repo), None, 5);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 of its review found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_keeps_a_review_open_in_the_step_that_hands_findings_back() {
+        let (_state, repo, space) = confirmed();
+
+        let said = turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert!(space.fixes(&name_of(&repo), 1).exists());
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn turn_ended_names_a_finding_declined_in_an_earlier_round_when_the_run_is_ready() {
+        let (_state, repo, space, hc) = answered(Proposal::Wontfix);
+        next_round(&space, &repo, 11);
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 12).unwrap();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 13);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 of its review found nothing to fix. Its worker declined F1: `heelr review show` gives why"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_stops_a_review_whose_third_round_in_a_row_has_findings_to_fix() {
+        let (_state, repo, space) = third_round_confirmed();
+        let hc = with_worker();
+
+        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "round 3 of its review still has F2 to fix, and a review stops after 3 rounds: `heelr review read --round 3` prints them, and `heelr review more` sends them to its worker"
+            )
+        );
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {name}, round 3: 1 confirmed\n\
+                 review of {name}, round 3: kept F2 for the engineer, because run `fix-anchors` has had 3 rounds",
+                name = name_of(&repo)
+            )
+        );
+        assert_eq!(said.owed, None);
+    }
+
+    #[test]
+    fn turn_ended_sends_the_worker_nothing_when_the_rounds_ran_out_and_keeps_the_findings() {
+        let (_state, repo, space) = third_round_confirmed();
+        let hc = with_worker();
+
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        let kept = fs::read_to_string(space.fixes(&name_of(&repo), 3)).unwrap();
+        assert_eq!(hc.sent.borrow().len(), 0);
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert!(kept.contains("### F2: must"), "{kept}");
+    }
+
+    #[test]
+    fn turn_ended_stops_a_review_whose_reviewer_could_not_read_the_round() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let why = Some("git refused the diff");
+        findings::done(&space, repo.path(), None, Reader::Reviewer, why, 3).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the reviewer couldn't read round 1 of its review: git refused the diff"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_closes_nothing_for_a_review_no_run_was_delivered_in() {
+        let (_state, repo, space) = reviewed();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn turn_ended_keeps_a_review_open_when_an_earlier_rounds_findings_go_back_in_the_step() {
+        let (_state, repo, space) = confirmed();
+        next_round(&space, &repo, 5);
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 6).unwrap();
+        let hc = with_worker();
+        let round_one = Ended {
+            round: Some(1),
+            ..verifier_of(&repo)
+        };
+
+        let said = turn_ended(&hc, &space, "sp1", &round_one, None, 9);
+
+        // Round 2 has nothing to fix, and the worker has only now got round 1's F1.
+        assert_eq!(hc.sent.borrow().len(), 1);
+        assert_eq!(said.closed, None);
+    }
+}

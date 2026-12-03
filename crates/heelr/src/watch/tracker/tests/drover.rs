@@ -1,0 +1,109 @@
+//! Which terminal is the space's drover, and when a new one has its task.
+
+use super::*;
+
+#[test]
+fn a_drover_whose_terminal_is_removed_or_leaves_is_not_the_drover() {
+    let mut removed_from = Tracker::default();
+    removed_from.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let mut left = Tracker::default();
+    left.hear(Event::Snapshot(vec![drover("t1")]), 1);
+
+    removed_from.hear(removed("t1"), 2);
+    left.hear(
+        Event::Left {
+            address: "t1".to_string(),
+        },
+        2,
+    );
+
+    assert_eq!(removed_from.drover(), None);
+    assert_eq!(left.drover(), None);
+}
+
+#[test]
+fn take_new_drover_says_once_that_the_space_has_another_drover() {
+    let mut tracker = Tracker::default();
+
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let first = [tracker.take_new_drover(), tracker.take_new_drover()];
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 2);
+    let same_again = tracker.take_new_drover();
+    tracker.hear(finished("t1", Some(0)), 3);
+    tracker.hear(Event::Created(drover("t9")), 4);
+    let another = tracker.take_new_drover();
+
+    assert_eq!(first, [true, false]);
+    assert!(!same_again);
+    assert!(another);
+}
+
+#[test]
+fn settled_drover_waits_until_a_new_drover_has_its_task() {
+    let mut tracker = Tracker::default();
+
+    tracker.hear(Event::Created(new_drover("t1")), 1);
+    let started = tracker.settled_drover().map(str::to_string);
+    tracker.hear(status("t1", "idle"), 2);
+    let idle = tracker.settled_drover().map(str::to_string);
+    tracker.hear(status("t1", "blocked"), 3);
+    let blocked = tracker.settled_drover().map(str::to_string);
+    tracker.hear(status("t1", "working"), 4);
+    let working = tracker.settled_drover().map(str::to_string);
+    tracker.hear(status("t1", "blocked"), 5);
+
+    assert_eq!([started, idle, blocked], [None, None, None]);
+    assert_eq!(working.as_deref(), Some("t1"));
+    assert_eq!(
+        tracker.settled_drover(),
+        Some("t1"),
+        "it still has its task"
+    );
+}
+
+#[test]
+fn settled_drover_takes_one_that_has_ended_a_turn() {
+    let mut tracker = Tracker::default();
+
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+
+    assert_eq!(tracker.settled_drover(), Some("t1"));
+}
+
+#[test]
+fn settled_drover_does_not_take_the_last_drovers_word_for_a_new_one() {
+    let mut tracker = Tracker::default();
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    tracker.hear(finished("t1", Some(0)), 2);
+
+    tracker.hear(Event::Created(new_drover("t9")), 3);
+
+    assert_eq!(tracker.drover(), Some("t9"));
+    assert_eq!(tracker.settled_drover(), None);
+}
+
+#[test]
+fn the_tracker_follows_the_drover_as_it_starts_and_ends() {
+    let mut tracker = Tracker::default();
+
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let from_snapshot = tracker.drover().map(str::to_string);
+    tracker.hear(
+        Event::Finished {
+            address: "t1".to_string(),
+            exit_code: Some(0),
+            reason: None,
+        },
+        2,
+    );
+    let after_it_ended = tracker.drover().map(str::to_string);
+    tracker.hear(Event::Created(drover("t9")), 3);
+    let after_a_restart = tracker.drover().map(str::to_string);
+    tracker.hear(Event::Snapshot(vec![]), 4);
+    let after_an_empty_snapshot = tracker.drover().map(str::to_string);
+
+    assert_eq!(from_snapshot.as_deref(), Some("t1"));
+    assert_eq!(after_it_ended, None);
+    assert_eq!(after_a_restart.as_deref(), Some("t9"));
+    assert_eq!(after_an_empty_snapshot, None);
+}

@@ -1,0 +1,394 @@
+//! A round the engineer submitted while its run's worker was blocked. `hc` refuses to type
+//! into a blocked program, so `heelr review submit` records the submission in the space's
+//! `inbox.jsonl` and sends nothing. The space's watcher sends the worker its line once the
+//! worker isn't blocked, and records that it went.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::Error;
+use crate::fixes::{self, Parcel, Sent};
+use crate::hc::{AgentState, Detail, Hc, RUN_LABEL, Role, live_terminals, task_not_sent};
+use crate::review;
+use crate::state::Space;
+use crate::submit::started_again;
+
+/// A submission that waits for its run's worker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    /// The name the review goes by.
+    pub worktree: String,
+    /// The worktree's top folder, which finds the review's rounds.
+    pub root: PathBuf,
+    /// The submission's id, such as `S1`.
+    pub submission: String,
+    /// The round the verdict is on.
+    pub round: u32,
+    /// The run whose worker was blocked.
+    pub run: String,
+    /// The line the worker is sent.
+    pub pointer: String,
+    /// When the engineer submitted it, in milliseconds since the Unix epoch.
+    pub at: u64,
+}
+
+/// A line of `inbox.jsonl`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+enum Record {
+    /// A submission started to wait.
+    Waiting(Waiting),
+    /// The watcher sent a submission that waited.
+    Sent {
+        worktree: String,
+        submission: String,
+        at: u64,
+    },
+    /// A line that says something else, such as a verdict the watcher makes news of.
+    #[serde(other)]
+    Other,
+}
+
+/// Records that a submission waits for its run's worker.
+pub(crate) fn keep(space: &Space, waiting: &Waiting) -> Result<(), Error> {
+    space.inbox().append(&Record::Waiting(waiting.clone()))
+}
+
+/// The submissions in the space that still wait for a worker, the earliest first.
+pub fn waiting(space: &Space) -> Result<Vec<Waiting>, Error> {
+    let mut waiting: Vec<Waiting> = Vec::new();
+    for record in space.inbox().read::<Record>()?.records {
+        match record {
+            Record::Waiting(new) => waiting.push(new),
+            Record::Sent {
+                worktree,
+                submission,
+                ..
+            } => waiting.retain(|kept| kept.worktree != worktree || kept.submission != submission),
+            Record::Other => {}
+        }
+    }
+    Ok(waiting)
+}
+
+/// The submissions of the review of `worktree` that still wait for a worker.
+pub fn of_worktree(space: &Space, worktree: &str) -> Result<Vec<Waiting>, Error> {
+    let mut waiting = waiting(space)?;
+    waiting.retain(|kept| kept.worktree == worktree);
+    Ok(waiting)
+}
+
+/// The live worker of `run` among `live`, when it reports `blocked`.
+pub(crate) fn blocked<'a>(live: &'a [Detail], run: &str) -> Option<&'a Detail> {
+    live.iter().find(|terminal| {
+        terminal.has_role(&Role::Worker)
+            && terminal.has_label(RUN_LABEL, run)
+            && terminal
+                .status
+                .as_ref()
+                .is_some_and(|reported| reported.state == AgentState::Blocked)
+    })
+}
+
+/// What the watcher did about one submission that waited.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Tried {
+    /// Names the submission, so the watcher says the same trouble once.
+    pub key: String,
+    /// The line that says the submission went, or the trouble that kept it.
+    pub line: Result<String, String>,
+}
+
+/// Sends each submission that waits in the space to its run's worker, unless the worker is
+/// still blocked or still starting. A worker that has stopped is started again, as
+/// `heelr review submit` starts one. A submission that went is recorded, so it goes once.
+/// One that didn't go still waits, and the next call tries again.
+pub(crate) fn deliver(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    at: u64,
+) -> Result<Vec<Tried>, Error> {
+    let waiting = waiting(space)?;
+    if waiting.is_empty() {
+        return Ok(Vec::new());
+    }
+    let live = live_terminals(hc, space_id)?;
+    let mut tried = Vec::new();
+    for kept in waiting {
+        if blocked(&live, &kept.run).is_some() {
+            continue;
+        }
+        let id = &kept.submission;
+        let line = match send(hc, space, space_id, &kept) {
+            Ok(sent) => {
+                space.inbox().append(&Record::Sent {
+                    worktree: kept.worktree.clone(),
+                    submission: id.clone(),
+                    at,
+                })?;
+                let mut line = format!(
+                    "sent {id}, which waited while run `{}` was blocked, to terminal {}{}",
+                    sent.run,
+                    sent.address,
+                    started_again(sent.reached)
+                );
+                if !sent.line_sent {
+                    line.push('\n');
+                    line.push_str(&task_not_sent(&sent.address, sent.reason.as_deref()));
+                }
+                Ok(line)
+            }
+            Err(Error::WorkerStarting { .. }) => continue,
+            Err(Error::WorkerLeft { run, address }) => Err(format!(
+                "the agent of run `{run}` left terminal {address} for a shell: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take {id}"
+            )),
+            Err(error) => Err(format!(
+                "couldn't send {id} to run `{}` yet: {error}",
+                kept.run
+            )),
+        };
+        tried.push(Tried {
+            key: format!("{} {id}", kept.worktree),
+            line,
+        });
+    }
+    Ok(tried)
+}
+
+/// Sends the worker of the run that `kept` waits for the file `heelr review submit` wrote.
+fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<Sent, Error> {
+    let rounds = review::rounds(space, &kept.worktree, &kept.root)?;
+    let round = rounds
+        .iter()
+        .find(|round| round.n == kept.round)
+        .ok_or_else(|| Error::NoRound {
+            worktree: kept.worktree.clone(),
+            round: kept.round,
+        })?;
+    let path = space.submission(&kept.worktree, &kept.submission);
+    let text = fs::read_to_string(&path).map_err(|source| Error::State {
+        path: path.clone(),
+        source,
+    })?;
+    let parcel = Parcel {
+        path: &path,
+        text: &text,
+        pointer: &kept.pointer,
+    };
+    fixes::send(
+        hc,
+        space,
+        space_id,
+        &kept.worktree,
+        round,
+        kept.run.clone(),
+        &parcel,
+    )
+}
+
+#[cfg(test)]
+pub(crate) mod fixture;
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::fixture::*;
+    use super::*;
+    use crate::fixes::fixture::{stopped, with_worker, without_worker, worker};
+    use crate::hc::fake::reported;
+    use crate::reviewer::fixture::{name_of, shell};
+
+    fn ids(space: &Space) -> Vec<String> {
+        waiting(space)
+            .unwrap()
+            .into_iter()
+            .map(|kept| kept.submission)
+            .collect()
+    }
+
+    #[test]
+    fn waiting_lists_a_submission_until_it_was_sent() {
+        let state = TempDir::new().unwrap();
+        let space = Space::own(state.path(), "sp1").unwrap();
+        let kept = |worktree: &str, submission: &str| Waiting {
+            worktree: worktree.to_string(),
+            root: PathBuf::from("work"),
+            submission: submission.to_string(),
+            round: 1,
+            run: "fix-anchors".to_string(),
+            pointer: "read it".to_string(),
+            at: 9,
+        };
+        keep(&space, &kept("heelr", "S1")).unwrap();
+        keep(&space, &kept("heelr", "S2")).unwrap();
+        keep(&space, &kept("herdr", "S1")).unwrap();
+
+        let sent = Record::Sent {
+            worktree: "heelr".to_string(),
+            submission: "S1".to_string(),
+            at: 10,
+        };
+        space.inbox().append(&sent).unwrap();
+
+        let log = fs::read_to_string(space.inbox().path()).unwrap();
+        assert_eq!(
+            log.lines().next(),
+            Some(
+                r#"{"kind":"waiting","worktree":"heelr","root":"work","submission":"S1","round":1,"run":"fix-anchors","pointer":"read it","at":9}"#
+            )
+        );
+        assert_eq!(
+            log.lines().last(),
+            Some(r#"{"kind":"sent","worktree":"heelr","submission":"S1","at":10}"#)
+        );
+        assert_eq!(
+            waiting(&space).unwrap(),
+            [kept("heelr", "S2"), kept("herdr", "S1")]
+        );
+        assert_eq!(of_worktree(&space, "herdr").unwrap(), [kept("herdr", "S1")]);
+    }
+
+    #[test]
+    fn blocked_finds_only_the_runs_own_worker_while_it_reports_blocked() {
+        let block = |mut terminal: Detail| {
+            terminal.status = Some(reported("blocked"));
+            terminal
+        };
+        let mut reviewer = block(worker("t4", "fix-anchors"));
+        reviewer
+            .labels
+            .insert(crate::hc::ROLE_LABEL.to_string(), "reviewer".to_string());
+        let live = [
+            reviewer,
+            block(worker("t5", "add-tests")),
+            worker("t6", "fix-docs"),
+            stopped("t7", "fix-shell"),
+            block(worker("t8", "fix-anchors")),
+        ];
+
+        let found = |run: &str| blocked(&live, run).map(|terminal| terminal.address.as_str());
+
+        assert_eq!(found("fix-anchors"), Some("t8"));
+        assert_eq!(found("add-tests"), Some("t5"));
+        assert_eq!(found("fix-docs"), None);
+        assert_eq!(found("fix-shell"), None);
+    }
+
+    #[test]
+    fn deliver_leaves_a_submission_whose_worker_is_still_blocked() {
+        let (_state, _repo, space) = kept();
+        let hc = with_blocked_worker();
+
+        let tried = deliver(&hc, &space, "sp1", 12).unwrap();
+
+        assert_eq!(tried, []);
+        assert_eq!(*hc.sent.borrow(), []);
+        assert_eq!(ids(&space), ["S1"]);
+    }
+
+    #[test]
+    fn deliver_sends_a_worker_that_is_no_longer_blocked_its_line_once() {
+        let (_state, repo, space) = kept();
+        let hc = with_worker();
+
+        let first = deliver(&hc, &space, "sp1", 12).unwrap();
+        let second = deliver(&hc, &space, "sp1", 13).unwrap();
+
+        assert_eq!(
+            first,
+            [Tried {
+                key: format!("{} S1", name_of(&repo)),
+                line: Ok(
+                    "sent S1, which waited while run `fix-anchors` was blocked, to terminal t3"
+                        .to_string()
+                ),
+            }]
+        );
+        assert_eq!(second, []);
+        assert_eq!(*hc.sent.borrow(), [("t3".to_string(), pointer(&repo))]);
+        assert_eq!(ids(&space), Vec::<String>::new());
+        let file = fs::read_to_string(space.submission(&name_of(&repo), "S1")).unwrap();
+        assert!(file.contains("### C1: `work.txt:2`"), "{file}");
+    }
+
+    #[test]
+    fn deliver_starts_a_worker_again_that_stopped_while_its_submission_waited() {
+        let (_state, repo, space) = kept();
+        let hc = without_worker();
+
+        let tried = deliver(&hc, &space, "sp1", 12).unwrap();
+
+        assert_eq!(
+            tried[0].line.as_deref(),
+            Ok(
+                "sent S1, which waited while run `fix-anchors` was blocked, to terminal t99, which Heelr started again with a new session"
+            )
+        );
+        let launched = hc.launched.borrow();
+        assert_eq!(launched.len(), 1);
+        assert!(launched[0].task.ends_with(&pointer(&repo)), "{launched:?}");
+        assert_eq!(ids(&space), Vec::<String>::new());
+    }
+
+    #[test]
+    fn deliver_keeps_a_submission_that_hc_refuses_and_says_why() {
+        let (_state, repo, space) = kept();
+        let hc = with_worker();
+        hc.refuse_send.set(true);
+
+        let tried = deliver(&hc, &space, "sp1", 12).unwrap();
+
+        assert_eq!(
+            tried,
+            [Tried {
+                key: format!("{} S1", name_of(&repo)),
+                line: Err(
+                    "couldn't send S1 to run `fix-anchors` yet: `hc send t3` failed: blocked"
+                        .to_string()
+                ),
+            }]
+        );
+        assert_eq!(ids(&space), ["S1"]);
+        assert!(space.submission(&name_of(&repo), "S1").exists());
+    }
+
+    #[test]
+    fn deliver_waits_for_a_worker_that_is_still_starting() {
+        let (_state, _repo, space) = kept();
+        let mut hc = shell();
+        hc.terminals.push(Detail {
+            turn: 0,
+            ..stopped("t3", "fix-anchors")
+        });
+
+        let tried = deliver(&hc, &space, "sp1", 12).unwrap();
+
+        assert_eq!(tried, []);
+        assert_eq!(ids(&space), ["S1"]);
+    }
+
+    #[test]
+    fn deliver_gives_a_shell_one_notice_before_it_starts_the_worker_again() {
+        let (_state, repo, space) = kept();
+        let mut hc = without_worker();
+        hc.terminals.push(stopped("t3", "fix-anchors"));
+
+        let first = deliver(&hc, &space, "sp1", 12).unwrap();
+        let waited = ids(&space);
+        let second = deliver(&hc, &space, "sp1", 13).unwrap();
+
+        assert_eq!(
+            first[0].line.as_ref().unwrap_err(),
+            "the agent of run `fix-anchors` left terminal t3 for a shell: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take S1"
+        );
+        assert_eq!(waited, ["S1"]);
+        assert!(second[0].line.is_ok(), "{second:?}");
+        assert_eq!(*hc.killed.borrow(), ["t3"]);
+        assert_eq!(first[0].key, format!("{} S1", name_of(&repo)));
+        assert_eq!(ids(&space), Vec::<String>::new());
+    }
+}

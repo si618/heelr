@@ -1,0 +1,558 @@
+//! A run that's delivered: whether it gets a review, and the round and the readers the
+//! watcher starts for it.
+
+use std::path::PathBuf;
+
+use super::Said;
+use super::advance::{advance, said};
+use super::settings::reviews_on;
+use crate::checks;
+use crate::error::Error;
+use crate::git;
+use crate::hc::Hc;
+use crate::review;
+use crate::run::latest_progress;
+use crate::state::Space;
+
+/// Starts the review of the run `run`, which has just been delivered, and says what came
+/// of it. A review that doesn't start never stops the watcher: the line says why, and
+/// what the review still owes is tried again later, so a run is never left unreviewed
+/// without a word.
+pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -> Said {
+    let not_started = |why: String| Said {
+        line: format!("no review of run `{run}`: {why}"),
+        owed: None,
+        closed: None,
+    };
+    match reviewed_in(space, run) {
+        Ok(Ok((folder, worktree))) => {
+            let mut lines = Vec::new();
+            let advanced = advance(
+                hc,
+                space,
+                space_id,
+                &worktree,
+                Some(&folder),
+                at,
+                &mut lines,
+            );
+            let mut said = said(lines, advanced, worktree);
+            said.line = format!("run `{run}`: {}", said.line);
+            said
+        }
+        Ok(Err(why)) => not_started(why),
+        Err(error) => not_started(error.to_string()),
+    }
+}
+
+/// Whether the delivery of `run` gets a review, so the run is ready when the review ends
+/// and not before. A delivery that names no folder gets none, and neither does one in a
+/// repository that turns reviews off.
+pub fn expected(space: &Space, run: &str) -> bool {
+    matches!(reviewed_in(space, run), Ok(Ok(_)))
+}
+
+/// The folder `run` was delivered in and the name of its worktree's review, or why the
+/// delivery gets no review.
+fn reviewed_in(space: &Space, run: &str) -> Result<Result<(PathBuf, String), String>, Error> {
+    let delivered = latest_progress(space)?.remove(run);
+    let Some(folder) = delivered.and_then(|progress| progress.folder) else {
+        return Ok(Err("its delivery doesn't say where the work is".to_string()));
+    };
+    let (root, prefix) = git::locate(&folder)?;
+    let name = review::worktree_name(&root);
+    let rounds = review::rounds(space, &name, &root)?;
+    if !reviews_on(&root, &prefix, &review::next_base(&root, &rounds)?)? {
+        return Ok(Err(format!(
+            "the base's `{}` turns reviews off",
+            checks::FILE
+        )));
+    }
+    Ok(Ok((folder, name)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::super::fixture::*;
+    use super::super::{Close, Owed, turn_ended};
+    use super::*;
+    use crate::findings::{self, Proposal, Reader};
+    use crate::git::fixture::{repository, run};
+    use crate::hc::fake::FakeHc;
+    use crate::reviewer::fixture::{a_finding, name_of, reviewed};
+    use crate::run::Progress;
+    use crate::state::write_whole;
+
+    #[test]
+    fn of_run_opens_a_round_and_starts_its_reviewer_where_the_run_was_delivered() {
+        let (_state, repo, space) = delivered();
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        let launched = hc.launched.borrow();
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+        assert_eq!(roles_of(&launched), ["security", "adversary", "reviewer"]);
+        for launch in launched.iter() {
+            assert_eq!(launch.template, "heelr-reviewer");
+            assert_eq!(launch.cwd, Some(git::root(repo.path()).unwrap()));
+        }
+        assert_eq!(
+            line,
+            format!(
+                "run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
+                 review of {name}, round 1: started the adversary in terminal t99\n\
+                 review of {name}, round 1: started the reviewer in terminal t99",
+                name = name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_starts_no_security_reviewer_when_the_base_turns_it_off() {
+        let (_state, repo, space) = delivered();
+        commit_settings(&repo, r#"{"review": {"security": false}}"#);
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        assert_eq!(roles_of(&hc.launched.borrow()), ["adversary", "reviewer"]);
+        assert_eq!(
+            line,
+            format!(
+                "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `heelr.json` turns it off\n\
+                 review of {name}, round 1: started the adversary in terminal t99\n\
+                 review of {name}, round 1: started the reviewer in terminal t99",
+                name = name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_starts_the_security_reviewer_of_work_that_turns_its_own_off() {
+        let (_state, repo, space) = delivered();
+        fs::write(
+            repo.path().join("heelr.json"),
+            r#"{"review": {"security": false}}"#,
+        )
+        .unwrap();
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            roles_of(&hc.launched.borrow()),
+            ["security", "adversary", "reviewer"]
+        );
+    }
+
+    #[test]
+    fn of_run_starts_no_adversary_when_the_base_turns_it_off() {
+        let (_state, repo, space) = delivered();
+        commit_settings(&repo, r#"{"review": {"adversary": false}}"#);
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        assert_eq!(roles_of(&hc.launched.borrow()), ["security", "reviewer"]);
+        assert_eq!(
+            line,
+            format!(
+                "run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
+                 review of {name}, round 1: no adversary, because the base's `heelr.json` turns it off\n\
+                 review of {name}, round 1: started the reviewer in terminal t99",
+                name = name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_starts_the_adversary_of_work_that_turns_its_own_off() {
+        let (_state, repo, space) = delivered();
+        fs::write(
+            repo.path().join("heelr.json"),
+            r#"{"review": {"adversary": false}}"#,
+        )
+        .unwrap();
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            roles_of(&hc.launched.borrow()),
+            ["security", "adversary", "reviewer"]
+        );
+    }
+
+    #[test]
+    fn of_run_reads_the_security_setting_nearest_the_folder_the_run_was_delivered_in() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        let part = repo.path().join("part");
+        fs::create_dir(&part).unwrap();
+        fs::write(
+            part.join("heelr.json"),
+            r#"{"review": {"security": false}}"#,
+        )
+        .unwrap();
+        commit_settings(&repo, r#"{"review": {"security": true}}"#);
+        run(repo.path(), &["add", "part"]);
+        run(repo.path(), &["commit", "--quiet", "--message", "part"]);
+        fs::write(part.join("work.txt"), "alpha\n").unwrap();
+        deliver(&space, Some(&part));
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(roles_of(&hc.launched.borrow()), ["adversary", "reviewer"]);
+    }
+
+    #[test]
+    fn of_run_opens_the_next_round_when_the_run_is_delivered_again() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();
+
+        let line = of_run(&watcher(), &space, "sp1", "fix-anchors", 6).line;
+
+        assert_eq!(rounds_of(&space, &repo).len(), 2);
+        assert!(
+            line.ends_with(", round 2: started the reviewer in terminal t99"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn of_run_says_when_the_reviewers_task_was_not_sent() {
+        let (_state, _repo, space) = delivered();
+        let hc = FakeHc {
+            first_message: Some(crate::hc::FirstMessage {
+                sent: false,
+                reason: Some("a trust dialogue is open".to_string()),
+            }),
+            ..watcher()
+        };
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        assert!(
+            line.ends_with(
+                "started the reviewer in terminal t99\n\
+                 the task wasn't sent: a trust dialogue is open\n\
+                 check its screen with `hc read t99`"
+            ),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn of_run_starts_no_reviewer_for_work_that_does_not_differ_from_the_base() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        deliver(&space, Some(repo.path()));
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(
+            line,
+            format!(
+                "run `fix-anchors`: nothing to review in {}: no file differs from the base",
+                name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_starts_no_review_when_the_delivery_names_no_folder() {
+        let state = TempDir::new().unwrap();
+        let space = Space::own(state.path(), "sp1").unwrap();
+        deliver(&space, None);
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(
+            line,
+            "no review of run `fix-anchors`: its delivery doesn't say where the work is"
+        );
+    }
+
+    #[test]
+    fn of_run_starts_no_review_for_a_run_that_reported_nothing() {
+        let (_state, _repo, space) = delivered();
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "another", 5).line;
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(
+            line,
+            "no review of run `another`: its delivery doesn't say where the work is"
+        );
+    }
+
+    #[test]
+    fn of_run_starts_no_review_when_the_base_turns_reviews_off() {
+        let (_state, repo, space) = delivered();
+        fs::write(repo.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
+        run(repo.path(), &["add", "heelr.json"]);
+        run(
+            repo.path(),
+            &["commit", "--quiet", "--message", "no reviews"],
+        );
+        let hc = watcher();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(rounds_of(&space, &repo).len(), 0);
+        assert_eq!(
+            said.line,
+            "no review of run `fix-anchors`: the base's `heelr.json` turns reviews off"
+        );
+        assert_eq!(said.owed, None);
+    }
+
+    #[test]
+    fn of_run_reviews_work_that_turns_its_own_review_off() {
+        let (_state, repo, space) = delivered();
+        fs::write(repo.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+        assert_eq!(hc.launched.borrow().len(), 3);
+    }
+
+    #[test]
+    fn of_run_reads_the_base_file_nearest_the_folder_the_run_was_delivered_in() {
+        let (_state, repo, space) = delivered();
+        fs::create_dir_all(repo.path().join("app")).unwrap();
+        fs::write(repo.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
+        fs::write(repo.path().join("app/heelr.json"), "{}").unwrap();
+        run(repo.path(), &["add", "heelr.json", "app/heelr.json"]);
+        run(
+            repo.path(),
+            &["commit", "--quiet", "--message", "reviews in app"],
+        );
+        fs::write(repo.path().join("app/work.txt"), "gamma\n").unwrap();
+        deliver(&space, Some(&repo.path().join("app")));
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+    }
+
+    #[test]
+    fn of_run_says_why_a_review_could_not_start() {
+        let (_state, repo, space) = delivered();
+        let hc = FakeHc {
+            templates: Vec::new(),
+            ..watcher()
+        };
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        let (name, expected) = (
+            name_of(&repo),
+            Error::NoTemplate {
+                template: "heelr-reviewer".to_string(),
+            },
+        );
+        assert_eq!(
+            said.line,
+            format!(
+                "run `fix-anchors`: review of {name}, round 1: opened\nreview of {name}: {expected}"
+            )
+        );
+        assert_eq!(
+            said.owed,
+            Some(Owed {
+                worktree: name,
+                delivered: Some(repo.path().to_path_buf()),
+            })
+        );
+    }
+
+    #[test]
+    fn of_run_starts_the_reviewer_of_an_unread_round_when_the_run_is_delivered_unchanged() {
+        let (_state, repo, space) = delivered();
+        let refusing = watcher();
+        refusing.refuse_start.set(true);
+        of_run(&refusing, &space, "sp1", "fix-anchors", 5);
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 6);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+        assert_eq!(
+            roles_of(&hc.launched.borrow()),
+            ["security", "adversary", "reviewer"]
+        );
+    }
+
+    #[test]
+    fn of_run_opens_no_round_while_a_reviewer_reads_and_owes_the_delivery() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();
+        let hc = reading_in(&repo);
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 6);
+
+        let name = name_of(&repo);
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert_eq!(
+            said.line,
+            format!(
+                "run `fix-anchors`: review of {name}: the reviewer in terminal t5 still reads round 1, so the delivery is read once it finishes"
+            )
+        );
+        assert_eq!(
+            said.owed,
+            Some(Owed {
+                worktree: name,
+                delivered: Some(repo.path().to_path_buf()),
+            })
+        );
+    }
+
+    #[test]
+    fn of_run_says_the_run_is_ready_when_its_worker_declined_all_it_was_given_to_fix() {
+        let (_state, _repo, space, hc) = answered(Proposal::Wontfix);
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 of its review has nothing left for its worker to fix. Its worker declined F1: `heelr review show` gives why"
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_keeps_a_review_open_when_its_worker_says_it_fixed_a_finding_and_changed_nothing() {
+        let (_state, _repo, space, hc) = answered(Proposal::Fixed);
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn of_run_keeps_a_review_open_while_one_finding_to_fix_is_not_declined() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
+        findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        findings::vote(&space, repo.path(), "F2", true, "traced it", false, 4).unwrap();
+        let hc = with_worker();
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        let wontfix = Proposal::Wontfix;
+        findings::reply(&space, repo.path(), "F1", wontfix, "main reads it", 10).unwrap();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 11);
+
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn of_run_keeps_a_review_open_when_it_starts_the_reviewer() {
+        let (_state, _repo, space) = delivered();
+
+        let said = of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn of_run_stops_a_review_whose_round_was_started_by_hand_and_has_findings_to_fix() {
+        let (_state, repo, space) = reviewed();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        let later = Progress {
+            run: "fix-anchors".to_string(),
+            at: 9,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: Some(repo.path().to_path_buf()),
+        };
+        space.progress().append(&later).unwrap();
+        let hc = with_worker();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 10);
+
+        assert_eq!(hc.sent.borrow().len(), 0);
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "round 1 of its review was started by hand, and has F1 to fix: `heelr review show` lists them"
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_says_the_run_is_ready_when_its_work_does_not_differ_from_the_base() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        deliver(&space, Some(repo.path()));
+
+        let said = of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "it got no review: no file differs from the base"
+            )
+        );
+    }
+
+    #[test]
+    fn expected_is_so_for_a_delivery_in_a_repository_that_reviews() {
+        let (_state, _repo, space) = delivered();
+
+        assert!(expected(&space, "fix-anchors"));
+    }
+
+    #[test]
+    fn expected_is_not_so_for_a_delivery_that_names_no_folder() {
+        let state = TempDir::new().unwrap();
+        let space = Space::own(state.path(), "sp1").unwrap();
+        deliver(&space, None);
+
+        assert!(!expected(&space, "fix-anchors"));
+    }
+
+    #[test]
+    fn expected_is_not_so_when_the_base_turns_reviews_off() {
+        let (_state, repo, space) = delivered();
+        fs::write(repo.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
+        run(repo.path(), &["add", "heelr.json"]);
+        run(
+            repo.path(),
+            &["commit", "--quiet", "--message", "no reviews"],
+        );
+
+        assert!(!expected(&space, "fix-anchors"));
+    }
+}

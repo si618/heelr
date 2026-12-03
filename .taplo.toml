@@ -2,7 +2,7 @@
 # `just format` formats, and `just format-check` checks.
 
 # Only the repository's own files: not .venv, node_modules, or website/build/.
-include = ["*.toml", "website/*.toml"]
+include = ["*.toml", "crates/*/Cargo.toml", "website/*.toml"]
 
 [formatting]
 # Keep an array on one line per entry when it's written that way, such as a list

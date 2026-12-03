@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "Marks the mods as ES modules for node --test. The Herdr app never reads this file.",
+  "type": "module"
+}

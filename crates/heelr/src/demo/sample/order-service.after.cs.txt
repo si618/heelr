@@ -1,0 +1,73 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Demo.Orders
+{
+    /// <summary>
+    /// Places orders and keeps them in memory. An order needs a customer and at
+    /// least one line, and every line a quantity above zero.
+    /// </summary>
+    public class OrderService
+    {
+        private const int MaxLines = 50;
+
+        private readonly List<Order> _orders = new List<Order>();
+        private readonly Func<DateTimeOffset> _now;
+
+        public OrderService(Func<DateTimeOffset> now = null)
+        {
+            _now = now ?? (() => DateTimeOffset.UtcNow);
+        }
+
+        public Order PlaceOrder(string customer, IEnumerable<OrderLine> lines)
+        {
+            if (string.IsNullOrWhiteSpace(customer))
+            {
+                throw new ArgumentException("An order needs a customer.", nameof(customer));
+            }
+
+            var kept = lines?.ToList() ?? new List<OrderLine>();
+            if (kept.Count == 0 || kept.Count > MaxLines)
+            {
+                throw new ArgumentException($"An order holds 1 to {MaxLines} lines.", nameof(lines));
+            }
+            if (kept.Any(line => line.Quantity <= 0))
+            {
+                throw new ArgumentException("Every line needs a quantity above zero.", nameof(lines));
+            }
+
+            var order = new Order
+            {
+                Id = Guid.NewGuid(),
+                Customer = customer.Trim(),
+                Lines = kept,
+                PlacedAt = _now(),
+            };
+            _orders.Add(order);
+            return order;
+        }
+
+        public decimal Total(Guid id)
+        {
+            var order = _orders.FirstOrDefault(o => o.Id == id)
+                ?? throw new KeyNotFoundException($"No order has the id {id}.");
+            return order.Lines.Sum(line => line.Quantity * line.UnitPrice);
+        }
+    }
+
+    public class Order
+    {
+        public Guid Id { get; set; }
+        public string Customer { get; set; }
+        public List<OrderLine> Lines { get; set; }
+        public DateTimeOffset PlacedAt { get; set; }
+    }
+
+    public class OrderLine
+    {
+        public string Sku { get; set; }
+        public int Quantity { get; set; }
+        public decimal UnitPrice { get; set; }
+    }
+}

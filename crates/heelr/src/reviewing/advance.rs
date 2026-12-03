@@ -1,0 +1,577 @@
+//! What a review does next once a step is done: it starts the verifier, hands findings
+//! back to the worker, or ends.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use super::readers::named;
+use super::settings::{clean_rounds, reader_on, rounds as rounds_allowed, verifiers};
+use super::{Close, Closed, Owed, READERS, ReviewRole, Said, heading};
+use crate::checks;
+use crate::error::Error;
+use crate::findings::{self, Reader, Thread, Verdict};
+use crate::fixes;
+use crate::git;
+use crate::hc::{Hc, live_terminals, task_not_sent};
+use crate::review::{self, Outcome, Round};
+use crate::reviewer;
+use crate::state::Space;
+use crate::submit::started_again;
+use crate::verifier;
+
+/// Turns the lines a review's step wrote, and whether the step finished, into what the
+/// watcher writes and keeps.
+pub(super) fn said(
+    lines: Vec<String>,
+    advanced: Result<Advanced, (Error, Option<PathBuf>)>,
+    worktree: String,
+) -> Said {
+    let mut lines = lines;
+    let (owed, closed) = match advanced {
+        Ok(Advanced::Done { closed }) => (None, closed),
+        Ok(Advanced::Waiting { delivered }) => (Some(delivered), None),
+        Err((error, delivered)) => {
+            lines.push(format!("review of {worktree}: {error}"));
+            (Some(delivered), None)
+        }
+    };
+    Said {
+        line: lines.join("\n"),
+        owed: owed.map(|delivered| Owed {
+            worktree,
+            delivered,
+        }),
+        closed,
+    }
+}
+
+/// How far [`advance`] got.
+#[derive(Debug)]
+pub(super) enum Advanced {
+    /// The review owes nothing more until a reader finishes or the run is delivered again.
+    /// `closed` says how the review ended, when no reader runs and no worker has findings.
+    Done { closed: Option<Closed> },
+    /// What the review owes waits: for a reader that still runs, or for a worker to take
+    /// its findings.
+    Waiting { delivered: Option<PathBuf> },
+}
+
+/// Starts what the review of `worktree` owes, and writes a line to `lines` for each step.
+/// In order, it starts the verifiers `review.verifiers` asks for, for the latest round
+/// whose reviewer finished and whose findings no verifier was started for, hands the findings of each judged round back to
+/// the run's worker, opens a round for `delivered`, opens one more round over the same
+/// work when the latest found nothing to fix and `review.clean_rounds` asks for more clean
+/// rounds in a row than the review has, and starts a reviewer for the latest round that no
+/// reviewer was started for. A brief in the space's
+/// state folder says a reader was started for a round. An error gives back `delivered`,
+/// so the round is opened when the watcher tries again. With no reader running or started,
+/// and no findings on their way to a worker, it says how the review ended.
+pub(super) fn advance(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    worktree: &str,
+    delivered: Option<&Path>,
+    at: u64,
+    lines: &mut Vec<String>,
+) -> Result<Advanced, (Error, Option<PathBuf>)> {
+    let owed = || delivered.map(Path::to_path_buf);
+    let mut step = || -> Result<Advanced, Error> {
+        let running = readers_of(hc, space_id, worktree)?;
+        let mut rounds: Vec<Round> = space.review(worktree).read()?.records;
+
+        let mut judging = running.contains_key(&ReviewRole::Verifier);
+        if let Some(round) = to_verify(space, worktree, &rounds)? {
+            let heading = heading(worktree, round.n);
+            match running.get(&ReviewRole::Verifier) {
+                Some(address) => lines.push(format!(
+                    "{heading}: the verifier in terminal {address} still judges, so this round's findings wait for it"
+                )),
+                None => {
+                    judging = true;
+                    let asked = verifiers(space, round)?;
+                    let verifying =
+                        verifier::judge(hc, space, space_id, worktree, round, asked)?;
+                    lines.push(format!("{heading}: started {}", verifying.started()));
+                }
+            }
+        }
+
+        // A worker that can't take its findings yet doesn't hold up the rest of the review.
+        let handed = if judging {
+            Handed::default()
+        } else {
+            hand_back(hc, space, space_id, worktree, &rounds, lines)?
+        };
+        let handing_back = !judging && !handed.all_went;
+        // A reader that runs, or findings a worker hasn't got yet, mean the review goes on.
+        let finished = |closed: &dyn Fn() -> Result<Option<Closed>, Error>| {
+            if handing_back {
+                return Ok(Advanced::Waiting { delivered: None });
+            }
+            let closed = if judging || handed.any_went {
+                None
+            } else {
+                closed()?
+            };
+            Ok(Advanced::Done { closed })
+        };
+
+        let reads = running
+            .iter()
+            .find_map(|(role, address)| Some((role.reader()?, address)));
+        if let Some((reader, address)) = reads {
+            if delivered.is_some() {
+                let reading = rounds
+                    .last()
+                    .map_or(String::new(), |last| format!(" round {}", last.n));
+                lines.push(format!(
+                    "review of {worktree}: the {} in terminal {address} still reads{reading}, so the delivery is read once it finishes",
+                    reader.title()
+                ));
+            }
+            return Ok(Advanced::Waiting { delivered: owed() });
+        }
+
+        let mut opened = None;
+        if let Some(folder) = delivered {
+            let review = review::start(space, space_id, folder, None, at)?;
+            match (review.outcome, &review.round) {
+                (Outcome::Opened, Some(round)) => opened = Some(round.n),
+                (Outcome::Unchanged, Some(round)) => lines.push(format!(
+                    "{}: nothing changed since it opened",
+                    heading(worktree, round.n)
+                )),
+                _ => {
+                    lines.push(review.to_text());
+                    return finished(&|| {
+                        let run = fixes::last_delivered(space, &git::root(folder)?)?;
+                        Ok(run.map(|run| Closed {
+                            run,
+                            close: Close::Ready,
+                            detail: "it got no review: no file differs from the base".to_string(),
+                        }))
+                    });
+                }
+            }
+            rounds = space.review(worktree).read()?.records;
+        }
+
+        // A reader that runs, a verifier that judges, or findings on their way to a worker
+        // mean the latest round isn't over, so it isn't a clean one yet.
+        if !judging
+            && !handing_back
+            && !handed.any_went
+            && let Some((wanted, last)) = read_again(space, worktree, &rounds)?
+            && let Some(round) = review::again(space, space_id, &last.root, at)?
+        {
+            lines.push(format!(
+                "{}: opened to read the same work again, because round {} found nothing to fix and a review ends after {wanted} clean rounds in a row",
+                heading(worktree, round.n),
+                last.n
+            ));
+            rounds.push(round);
+        }
+
+        let mut started = false;
+        // A round's readers start together, the reviewer last: its brief says every
+        // reader of the round was started, so a round with one gets no more.
+        if let Some(latest) = rounds.last()
+            && !space.reviewer_brief(worktree, latest.n).exists()
+            && !reader_said_done(space, worktree, latest.n, Reader::Reviewer)?
+        {
+            let heading = heading(worktree, latest.n);
+            for reader in READERS {
+                if space.reader_brief(worktree, latest.n, reader).exists()
+                    || reader_said_done(space, worktree, latest.n, reader)?
+                {
+                    continue;
+                }
+                if reader != Reader::Reviewer && !reader_on(space, latest, reader)? {
+                    lines.push(format!(
+                        "{heading}: no {}, because the base's `{}` turns it off",
+                        reader.title(),
+                        checks::FILE
+                    ));
+                    continue;
+                }
+                let reading = reviewer::read(hc, space, space_id, worktree, &rounds, reader)
+                    .inspect_err(|_| {
+                        if opened.is_some() && !started {
+                            lines.push(format!("{heading}: opened"));
+                        }
+                    })?;
+                let mut line = format!(
+                    "{heading}: started the {} in terminal {}",
+                    reader.title(),
+                    reading.address
+                );
+                if !reading.task_sent {
+                    let _ = write!(
+                        line,
+                        "\n{}",
+                        task_not_sent(&reading.address, reading.reason.as_deref())
+                    );
+                }
+                lines.push(line);
+                started = true;
+            }
+        }
+        if started {
+            return finished(&|| Ok(None));
+        }
+        if let Some(n) = opened {
+            lines.push(format!("{}: opened", heading(worktree, n)));
+        }
+        finished(&|| close(space, worktree, &rounds))
+    };
+    step().map_err(|error| (error, owed()))
+}
+
+/// Whether round `n` of the review of `worktree` is clean: a reader read it, every reader
+/// that was started read it, and it has nothing for a worker to fix.
+fn is_clean(space: &Space, worktree: &str, n: u32) -> Result<bool, Error> {
+    let (threads, readers) = findings::threads(space, worktree, n)?;
+    let mut any_read = false;
+    for reader in READERS {
+        let said: Vec<_> = readers
+            .iter()
+            .filter(|done| done.reader == reader)
+            .collect();
+        if said.is_empty() {
+            if space.reader_brief(worktree, n, reader).exists() {
+                return Ok(false);
+            }
+            continue;
+        }
+        if said.iter().all(|done| done.not_reviewed.is_some()) {
+            return Ok(false);
+        }
+        any_read = true;
+    }
+    Ok(any_read && fixes::to_fix(&threads).is_empty())
+}
+
+/// The latest of `rounds`, with how many clean rounds in a row its review ends after,
+/// when the round is clean and the review has fewer than that. Fresh readers then read
+/// the same work again. A clean round counts with the latest only when it froze the same
+/// work. `None` when `review.clean_rounds` is 1, and for a review no run was delivered
+/// for, which is nobody's to end.
+fn read_again(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+) -> Result<Option<(u32, Round)>, Error> {
+    let Some(last) = rounds.last() else {
+        return Ok(None);
+    };
+    let wanted = clean_rounds(space, last)?;
+    if wanted <= 1 || fixes::last_delivered(space, &last.root)?.is_none() {
+        return Ok(None);
+    }
+    let mut clean = 0;
+    for round in rounds.iter().rev() {
+        if !is_clean(space, worktree, round.n)?
+            || !git::changes(&last.root, &round.snapshot, &last.snapshot)?.is_empty()
+        {
+            break;
+        }
+        clean += 1;
+    }
+    Ok((clean > 0 && clean < wanted).then(|| (wanted, last.clone())))
+}
+
+/// What [`hand_back`] did with the findings that must go back to a worker.
+#[derive(Debug, Default, Clone, Copy)]
+struct Handed {
+    /// Whether none still waits for a worker that can't take it yet.
+    all_went: bool,
+    /// Whether a worker got findings in this step, so it has work in hand.
+    any_went: bool,
+}
+
+/// Hands the findings of each judged round of `rounds` back to the run's worker, unless
+/// they went back already, and writes a line to `lines` for each. A round is judged when
+/// none of its findings waits for a verifier to start. It says whether every round's
+/// findings that must go back went, so a worker that can't take them yet is tried again,
+/// and whether any went.
+fn hand_back(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    worktree: &str,
+    rounds: &[Round],
+    lines: &mut Vec<String>,
+) -> Result<Handed, Error> {
+    let mut handed = Handed {
+        all_went: true,
+        any_went: false,
+    };
+    for round in rounds {
+        let (threads, _) = findings::threads(space, worktree, round.n)?;
+        let waiting = threads
+            .iter()
+            .any(|thread| thread.verdict == Verdict::Unverified);
+        if waiting && !space.verifier_brief(worktree, round.n).exists() {
+            continue;
+        }
+        let fixes = fixes::to_fix(&threads);
+        // A finding that was confirmed after the round's others were written out goes too.
+        let written = fixes::written(space, worktree, round.n)?;
+        let new: Vec<&Thread> = fixes
+            .iter()
+            .copied()
+            .filter(|thread| !written.contains(&thread.finding.id))
+            .collect();
+        if new.is_empty() {
+            continue;
+        }
+        let heading = heading(worktree, round.n);
+        // The worker has had its rounds, so these wait for the engineer.
+        let allowed = rounds_allowed(space, round)?;
+        if ran_out(space, worktree, round.n, allowed) {
+            if let Some(run) = fixes::keep(space, worktree, round, &fixes)? {
+                lines.push(format!(
+                    "{heading}: kept {} for the engineer, because run `{run}` has had {}",
+                    ids(&new),
+                    count(allowed)
+                ));
+            }
+            continue;
+        }
+        match fixes::hand_back(hc, space, space_id, worktree, round, &fixes, &written) {
+            Ok(Some(back)) => {
+                let how = started_again(back.reached);
+                let mut line = format!(
+                    "{heading}: handed {} back to run `{}` in terminal {}{how}",
+                    back.findings.join(", "),
+                    back.run,
+                    back.address
+                );
+                if !back.line_sent {
+                    let _ = write!(
+                        line,
+                        "\n{}",
+                        task_not_sent(&back.address, back.reason.as_deref())
+                    );
+                }
+                lines.push(line);
+                handed.any_went = true;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                lines.push(format!("{heading}: {error}"));
+                handed.all_went = false;
+            }
+        }
+    }
+    Ok(handed)
+}
+
+/// Whether round `n` of the review of `worktree` is one too many for the worker, when a
+/// review stops after `allowed` rounds: each of the `allowed` − 1 rounds before it has
+/// findings that Heelr wrote out to fix. A round with nothing to fix has none, so the
+/// count starts again after it.
+pub(super) fn ran_out(space: &Space, worktree: &str, n: u32, allowed: u32) -> bool {
+    (1..allowed).all(|back| n > back && space.fixes(worktree, n - back).exists())
+}
+
+/// A number of rounds, such as `1 round` or `3 rounds`.
+fn count(rounds: u32) -> String {
+    if rounds == 1 {
+        "1 round".to_string()
+    } else {
+        format!("{rounds} rounds")
+    }
+}
+
+/// The ids of `threads`, such as `F3, F4`.
+fn ids(threads: &[&Thread]) -> String {
+    let ids: Vec<&str> = threads
+        .iter()
+        .map(|thread| thread.finding.id.as_str())
+        .collect();
+    ids.join(", ")
+}
+
+/// How the review of `worktree` ended, from its latest round. `None` while it goes on: no
+/// reviewer finished the round, or its worker has the round's findings to fix. Its caller
+/// has checked that no reader runs. `None` too when no run was delivered in the worktree,
+/// so the review is nobody's news.
+fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Closed>, Error> {
+    let Some(round) = rounds.last() else {
+        return Ok(None);
+    };
+    let n = round.n;
+    let (threads, readers) = findings::threads(space, worktree, n)?;
+    // The first reader that didn't finish stops the review. A reader that was never
+    // started, and said nothing, isn't one of the round's readers.
+    let mut stopped = None;
+    let mut any_said = false;
+    for reader in READERS {
+        let said: Vec<_> = readers
+            .iter()
+            .filter(|done| done.reader == reader)
+            .collect();
+        let why = match said.last() {
+            // A reader that was started and is gone, with no word that it finished.
+            None if space.reader_brief(worktree, n, reader).exists() => Some(format!(
+                "the {} of round {n} of its review ended before it finished",
+                reader.title()
+            )),
+            None => None,
+            Some(last) if said.iter().all(|done| done.not_reviewed.is_some()) => {
+                any_said = true;
+                Some(format!(
+                    "the {} couldn't read round {n} of its review: {}",
+                    reader.title(),
+                    last.not_reviewed.as_deref().unwrap_or_default()
+                ))
+            }
+            Some(_) => {
+                any_said = true;
+                None
+            }
+        };
+        stopped = stopped.or(why);
+    }
+    let fixes = fixes::to_fix(&threads);
+    // A finding the worker declined is one it won't fix, in whatever round it was given.
+    let declined = findings::declined(space, worktree)?;
+    let declined = match declined.iter().collect::<Vec<_>>() {
+        declined if declined.is_empty() => String::new(),
+        declined => format!(
+            ". Its worker declined {}: `heelr review show` gives why",
+            ids(&declined)
+        ),
+    };
+    let allowed = rounds_allowed(space, round)?;
+    let (close, detail) = match stopped {
+        Some(why) => (Close::Stopped, why),
+        None if !any_said => return Ok(None),
+        None if fixes.is_empty() => {
+            let stand = threads
+                .iter()
+                .filter(|thread| matches!(thread.verdict, Verdict::Confirmed | Verdict::Unverified))
+                .count();
+            let mut detail = format!("round {n} of its review found nothing to fix");
+            match stand {
+                0 => {}
+                1 => detail.push_str(", and 1 finding is still open: `heelr review show` lists it"),
+                _ => {
+                    let _ = write!(
+                        detail,
+                        ", and {stand} findings are still open: `heelr review show` lists them"
+                    );
+                }
+            }
+            detail.push_str(&declined);
+            (Close::Ready, detail)
+        }
+        // The worker answered every finding it was given with `wontfix`, so it has nothing
+        // to fix, and the engineer decides.
+        None if space.fixes(worktree, n).exists() && fixes.iter().all(|fix| fix.declined()) => (
+            Close::Ready,
+            format!("round {n} of its review has nothing left for its worker to fix{declined}"),
+        ),
+        None if ran_out(space, worktree, n, allowed) => (
+            Close::Stopped,
+            format!(
+                "round {n} of its review still has {} to fix, and a review stops after {}: `heelr review read --round {n}` prints them, and `heelr review more` sends them to its worker",
+                ids(&fixes),
+                count(allowed)
+            ),
+        ),
+        // The worker has the findings, and its next delivery opens the next round.
+        None if space.fixes(worktree, n).exists() => return Ok(None),
+        None => (
+            Close::Stopped,
+            format!(
+                "round {n} of its review was started by hand, and has {} to fix: `heelr review show` lists them",
+                ids(&fixes)
+            ),
+        ),
+    };
+    Ok(fixes::last_delivered(space, &round.root)?.map(|run| Closed { run, close, detail }))
+}
+
+/// The review's live readers, by role, each with its terminal's address.
+fn readers_of(
+    hc: &impl Hc,
+    space_id: &str,
+    worktree: &str,
+) -> Result<BTreeMap<ReviewRole, String>, Error> {
+    let mut running = BTreeMap::new();
+    for terminal in live_terminals(hc, space_id)? {
+        if let Some((role, of, _)) = named(&terminal.labels)
+            && of == worktree
+        {
+            running.entry(role).or_insert(terminal.address);
+        }
+    }
+    Ok(running)
+}
+
+/// Whether `reader` said it finished round `n`, whether or not it could read it.
+fn reader_said_done(space: &Space, worktree: &str, n: u32, reader: Reader) -> Result<bool, Error> {
+    let (_, readers) = findings::threads(space, worktree, n)?;
+    Ok(readers.iter().any(|done| done.reader == reader))
+}
+
+/// The latest round whose reviewer said it read the round, that has a finding no verifier
+/// judged, and that no verifier was started for.
+fn to_verify<'a>(
+    space: &Space,
+    worktree: &str,
+    rounds: &'a [Round],
+) -> Result<Option<&'a Round>, Error> {
+    for round in rounds.iter().rev() {
+        let (threads, readers) = findings::threads(space, worktree, round.n)?;
+        let read = readers.iter().any(|done| done.not_reviewed.is_none());
+        if !read {
+            continue;
+        }
+        // A reader that was started and hasn't said it's done might record more.
+        let reading = READERS.iter().any(|reader| {
+            space.reader_brief(worktree, round.n, *reader).exists()
+                && !readers.iter().any(|done| done.reader == *reader)
+        });
+        if reading {
+            return Ok(None);
+        }
+        let waiting = threads
+            .iter()
+            .any(|thread| thread.verdict == Verdict::Unverified);
+        if waiting && !space.verifier_brief(worktree, round.n).exists() {
+            return Ok(Some(round));
+        }
+        return Ok(None);
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    use crate::reviewer::fixture::{name_of, reviewed};
+
+    use crate::state::write_whole;
+
+    #[test]
+    fn ran_out_needs_findings_written_out_in_each_of_the_two_rounds_before() {
+        let (_state, repo, space) = reviewed();
+        let name = name_of(&repo);
+        write_whole(&space.fixes(&name, 1), "fixes").unwrap();
+        write_whole(&space.fixes(&name, 2), "fixes").unwrap();
+        write_whole(&space.fixes(&name, 4), "fixes").unwrap();
+
+        let out: Vec<bool> = (1..=6).map(|n| ran_out(&space, &name, n, 3)).collect();
+
+        // Round 3 follows two such rounds. Round 3 itself had nothing to fix, so the
+        // count starts again, and rounds 4 to 6 each have a round before with none.
+        assert_eq!(out, [false, false, true, false, false, false]);
+    }
+}
