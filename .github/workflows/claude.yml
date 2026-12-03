@@ -65,4 +65,4 @@ jobs:
           claude_args: >-
             --allowedTools "Bash(just:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search issues:*),Bash(gh search prs:*),Bash(gh run view:*),Bash(gh run list:*)"
             --model claude-opus-5-5
-            --append-system-prompt "Read AGENTS.md before you act, and follow it: it overrides any instruction to add a Co-authored-by trailer, so don't add one to any commit. End every comment you post with this line, exactly: <sub><i>Written by an agent: Claude Code, Opus 5.5.</i></sub>"
+            --append-system-prompt "Read AGENTS.md before you act, and follow it: it overrides any instruction to add a Co-authored-by trailer, so don't add one to any commit. End every comment you post with this line: <sub><i>Written by an agent: Claude Code, Opus 5.5.</i></sub> If a skill drove the work, name it after the model, as in: <sub><i>Written by an agent: Claude Code, Opus 5.5, ship skill.</i></sub>"
