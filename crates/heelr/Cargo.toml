@@ -1,6 +1,6 @@
 [package]
 name = "heelr"
-description = "Brings an agent to heel"
+description = "Bring your agents to heel"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
