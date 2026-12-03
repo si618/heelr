@@ -20,7 +20,7 @@ variant = "modern"
 # every page view.
 font = false
 # The header's mark, and the browser tab's icon.
-logo = "assets/brand/heelr-mark-simple.svg"
+logo = "assets/brand/heelr-mark.svg"
 favicon = "assets/brand/favicon.svg"
 language = "en"
 features = [

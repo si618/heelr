@@ -1,17 +1,17 @@
 /*
- * The page's colours are the brand's, as DESIGN.md names them: ink #0f1820, slate #2b4257,
- * blue #6b8faa, pale blue #a9c2d4, and cream #f6eddd. The other tones are tints and shades
+ * The page's colours are the brand's, as DESIGN.md names them: navy #051737, slate #4a5670,
+ * blue #6079a4, white #f0f0f1, cream #f4efe6, and night #0e1626. The other tones are tints and shades
  * of those, and the three status colours. Text keeps a contrast of at least 4.5 to 1 on
  * both backgrounds, in both themes.
  */
 :root {
-  --bg: #f6eddd;
+  --bg: #f4efe6;
   --surface: #ffffff;
-  --text: #0f1820;
-  --muted: #2b4257;
-  --line: #d5e0e8;
-  --accent: #6b8faa;
-  --accent-text: #3f627d;
+  --text: #051737;
+  --muted: #4a5670;
+  --line: #d9dde6;
+  --accent: #6079a4;
+  --accent-text: #3f5687;
   --good: #2f7a4d;
   --warn: #756000;
   --bad: #b3312b;
@@ -19,13 +19,13 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0b1218;
-    --surface: #16222e;
-    --text: #f6eddd;
-    --muted: #a9c2d4;
-    --line: #2b4257;
-    --accent: #6b8faa;
-    --accent-text: #8fb3cc;
+    --bg: #0e1626;
+    --surface: #17223a;
+    --text: #f0f0f1;
+    --muted: #a7b2c8;
+    --line: #2a3b5d;
+    --accent: #6079a4;
+    --accent-text: #9db1d6;
     --good: #7fc79a;
     --warn: #f0b85a;
     --bad: #f08a80;
@@ -33,13 +33,13 @@
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0b1218;
-  --surface: #16222e;
-  --text: #f6eddd;
-  --muted: #a9c2d4;
-  --line: #2b4257;
-  --accent: #6b8faa;
-  --accent-text: #8fb3cc;
+  --bg: #0e1626;
+  --surface: #17223a;
+  --text: #f0f0f1;
+  --muted: #a7b2c8;
+  --line: #2a3b5d;
+  --accent: #6079a4;
+  --accent-text: #9db1d6;
   --good: #7fc79a;
   --warn: #f0b85a;
   --bad: #f08a80;

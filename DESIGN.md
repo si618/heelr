@@ -25,18 +25,22 @@ This is the first version. It records what's decided and what's built, and [Not 
 
 ### The brand
 
-The mark and the lockups in `website/pages/assets/brand/` use six colours. Every other surface takes its colours from them.
+The mark and the lockups in `website/pages/assets/brand/` are traced from the blue heeler illustration. Five colours come from the dog, and three from what's around it. Every other surface takes its colours from them.
 
-| Name      | Value     |
-| --------- | --------- |
-| Ink       | `#0f1820` |
-| Slate     | `#2b4257` |
-| Blue      | `#6b8faa` |
-| Pale blue | `#a9c2d4` |
-| Tan       | `#e0a96d` |
-| Cream     | `#f6eddd` |
+| Name       | Value     | Where the brand uses it                  |
+| ---------- | --------- | ---------------------------------------- |
+| Navy       | `#051737` | The dog's outline, and the wordmark      |
+| Blue       | `#6079a4` | The coat, and the wordmark's `r`         |
+| Light blue | `#adbcd5` | The coat's shading                       |
+| Orange     | `#f1a85c` | The tan markings                         |
+| White      | `#f0f0f1` | The fur, and the wordmark on a dark page |
+| Slate      | `#4a5670` | The tagline                              |
+| Cream      | `#f4efe6` | The background of a light page           |
+| Night      | `#0e1626` | The background of a dark page            |
 
-Tan is the one warm colour. Use it for a single point of emphasis, never for text on a light background, where its contrast is under 4.5 to 1.
+Orange is the one warm colour. Use it for a single point of emphasis, never for text on a light background, where its contrast is under 4.5 to 1.
+
+Until 2026-12-03 the brand was drawn in six other colours, from ink `#0f1820` to cream `#f6eddd`. The third brand pack took its colours from the illustration, and the roles, the report, and the diagrams followed.
 
 ### Roles
 
@@ -44,13 +48,13 @@ A view names a colour by what it's for. The table gives each role's value where 
 
 | Role          | Light     | Dark      | Used for                                        |
 | ------------- | --------- | --------- | ----------------------------------------------- |
-| `bg`          | `#f6eddd` | `#0b1218` | The page                                        |
-| `surface`     | `#ffffff` | `#16222e` | A card or a table on the page                   |
-| `text`        | `#0f1820` | `#f6eddd` | Body text                                       |
-| `muted`       | `#2b4257` | `#a9c2d4` | Labels, times, and other secondary text         |
-| `line`        | `#d5e0e8` | `#2b4257` | Borders, and the empty part of a progress bar   |
-| `accent`      | `#6b8faa` | `#6b8faa` | The filled part of a progress bar, and a marker |
-| `accent-text` | `#3f627d` | `#8fb3cc` | Text that carries the accent, such as a kind    |
+| `bg`          | `#f4efe6` | `#0e1626` | The page                                        |
+| `surface`     | `#ffffff` | `#17223a` | A card or a table on the page                   |
+| `text`        | `#051737` | `#f0f0f1` | Body text                                       |
+| `muted`       | `#4a5670` | `#a7b2c8` | Labels, times, and other secondary text         |
+| `line`        | `#d9dde6` | `#2a3b5d` | Borders, and the empty part of a progress bar   |
+| `accent`      | `#6079a4` | `#6079a4` | The filled part of a progress bar, and a marker |
+| `accent-text` | `#3f5687` | `#9db1d6` | Text that carries the accent, such as a kind    |
 | `good`        | `#2f7a4d` | `#7fc79a` | Ready, approved, done                           |
 | `warn`        | `#756000` | `#f0b85a` | Waiting on you                                  |
 | `bad`         | `#b3312b` | `#f08a80` | Failed, stopped                                 |

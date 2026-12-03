@@ -2,9 +2,9 @@
 <title id="title">Heelr architecture</title>
 <desc id="desc">The engineer works in the Herdr app. Its mods, and the agents in herdr-core terminals, call the heelr CLI, which is the only writer of state on disk and publishes the progress report. Dashed parts are planned.</desc>
 <style>
-  svg { --bg: #f6eddd; --fg: #0f1820; --muted: #2b4257; --box: #ffffff; --inner: #eef3f6; --line: #6b8faa; --accent: #3f627d; --chip: #e4ecf1; }
+  svg { --bg: #f4efe6; --fg: #051737; --muted: #4a5670; --box: #ffffff; --inner: #eef1f6; --line: #6079a4; --accent: #3f5687; --chip: #e3e8f1; }
   @media (prefers-color-scheme: dark) {
-    svg { --bg: #0b1218; --fg: #f6eddd; --muted: #a9c2d4; --box: #16222e; --inner: #1d2c3a; --line: #4f7693; --accent: #8fb3cc; --chip: #2b4257; }
+    svg { --bg: #0e1626; --fg: #f0f0f1; --muted: #a7b2c8; --box: #17223a; --inner: #1e2b46; --line: #4b638f; --accent: #9db1d6; --chip: #2a3b5d; }
   }
   .bg { fill: var(--bg); }
   .box { fill: var(--box); stroke: var(--line); stroke-width: 1.5; }
