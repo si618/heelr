@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::Error;
 
 /// The `hc` versions Heelr's tests ran against. `heelr doctor` warns about any other.
-pub const TESTED_VERSIONS: &[&str] = &["0.1.21", "0.1.22"];
+pub const TESTED_VERSIONS: &[&str] = &["0.1.21", "0.1.22", "0.1.23"];
 
 /// What `heelr doctor` asks about the `hc` install itself. Tests replace it with a fake.
 pub trait Install {

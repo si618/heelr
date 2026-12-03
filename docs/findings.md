@@ -72,7 +72,7 @@ The four later fixes and the inbox item have unit tests, and none has been run l
 
 Read on 2026-11-30 from herdr-app `9a9ae13`, which is 0.1.18, and herdr-core `6e29846`, which is 0.1.22. Both were installed here, and `hc` 0.1.22 on the machine `windows`.
 
-- **`hc` 0.1.22 is a tested version.** `just verify` and `just verify-windows` pass against it, so `heelr doctor` no longer warns about it.
+- **`hc` 0.1.22 is a tested version.** `just verify` and `just verify-windows` pass against it, so `heelr doctor` no longer warns about it. From 2026-12-03, 0.1.23 is one too: it's the version the `justfile` pins, and CI runs the integration tests against it.
 - **Use Herdr app 0.1.18 or later.** Its changelog says that closing a tab no longer ends an agent started with `--outlive-parent`, or the space that shows it. Every agent Heelr starts is one, so before 0.1.18 a closed tab could end a drover or a worker. A mod's `palette` list in `mod.json` is new in 0.1.18 too, and `heelr-review` has one. `heelr doctor` doesn't check the app's version.
 - **The panel asks nothing while the window is hidden.** The app's `window()` has `visible` from 0.1.18. The `heelr` panel's 5 second timer reads it, as the `heelr-review` pane's does, so a minimised window runs no `heelr status`. `window()` is null in `herdr-app check`, and an earlier app gives no `visible`. Both count as shown.
 - **`hc events --doc <name>` follows a document.** A subscription that named only `herdr-app` printed nothing in 4 seconds on a core where nothing changed, so it gives no snapshot of the document. `hc` still has no command that reads one, so item 4 of [Decisions wanted](../PLAN.md#decisions-wanted) stands, and state stays in files.
