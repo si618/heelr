@@ -90,7 +90,9 @@ impl Complaint {
 
 /// The news the watcher couldn't write to its log yet, the earliest first. A log that
 /// can't be written doesn't stop the watcher: the news stays here, and each later event
-/// tries again, so the log gets every item in the order it was made.
+/// tries again, so the log gets every item in the order it was made. The watcher tries
+/// once more before it ends. What still waits then is lost to the log, though the drover
+/// was told it.
 #[derive(Debug, Default)]
 struct Unwritten {
     news: VecDeque<News>,
@@ -99,7 +101,7 @@ struct Unwritten {
 
 impl Unwritten {
     /// Writes what's kept to `log`, then `item`. What can't be written is kept, and the
-    /// trouble is said once.
+    /// trouble is said once, however many items wait.
     fn write(
         &mut self,
         log: &crate::state::Log,
@@ -111,13 +113,7 @@ impl Unwritten {
             if let Err(error) = log.append(next) {
                 self.trouble.say(
                     journal,
-                    format!(
-                        "couldn't write the news, so {}: {error}",
-                        match self.news.len() {
-                            1 => "1 item waits to be written".to_string(),
-                            items => format!("{items} items wait to be written"),
-                        }
-                    ),
+                    format!("couldn't write the news, which waits to be written: {error}"),
                 );
                 return;
             }
@@ -399,7 +395,7 @@ fn other_watcher(hc: &impl Hc, space: &str) -> Result<Option<String>, Error> {
             continue;
         }
         let detail = hc.terminal(&listed.address)?;
-        // `hc` lists a watcher for a day after `heelr down` ends it.
+        // `hc ls` leaves a finished terminal out, and one can end before this call.
         if !detail.is_finished() && Role::of(&detail.labels) == Some(Role::Watch) {
             return Ok(Some(listed.address));
         }
@@ -532,6 +528,7 @@ pub fn watch(
                 attempt += 1;
                 journal.line(&format!("couldn't follow space {space_id}: {error}"));
                 if !again(attempt) {
+                    unwritten.write(&log, None, &mut journal);
                     return Err(error);
                 }
                 continue;
@@ -598,6 +595,7 @@ pub fn watch(
                     if has_closed(hc, &space_id) {
                         let closed = Error::SpaceClosed { space: space_id };
                         journal.line(&closed.to_string());
+                        unwritten.write(&log, None, &mut journal);
                         return Err(closed);
                     }
                     empty = 0;
@@ -771,6 +769,7 @@ pub fn watch(
         journal.between();
         attempt += 1;
         if !again(attempt) {
+            unwritten.write(&log, None, &mut journal);
             break;
         }
         journal.line(&format!(

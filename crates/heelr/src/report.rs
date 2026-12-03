@@ -301,8 +301,8 @@ fn live(hc: &impl Hc, root: &Path, space_id: &str) -> Result<Vec<Live>, Error> {
     for listed in hc.terminals_in_space(space_id)? {
         // `hc ls` leaves the labels out, so each terminal takes one more call.
         let detail = hc.terminal(&listed.address)?;
-        // `hc` lists a terminal for a day after its program ends. The watcher's page
-        // leaves it out, and this one shows the same.
+        // `hc ls` leaves a finished terminal out, and one can end before this call. The
+        // watcher's page leaves it out, and this one shows the same.
         if detail.is_finished() {
             continue;
         }

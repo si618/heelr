@@ -303,7 +303,7 @@ impl fmt::Display for Error {
             ),
             Self::RoundOpened { worktree, round } => write!(
                 f,
-                "round {round} of the review of {worktree} was opened meanwhile, by the watcher or another `heelr review start`: `heelr review show` gives it"
+                "the review of {worktree} already has a round {round}, which the watcher or another `heelr review start` opened meanwhile: `heelr review show` gives the latest"
             ),
             Self::ReviewerRunning { worktree, address } => write!(
                 f,

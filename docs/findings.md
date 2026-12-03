@@ -38,7 +38,7 @@ Each fix has unit tests. A live restart on 2026-11-18 confirmed the second and t
 
 ## Phase 2 live test
 
-The Phase 2 "done when" test ran live on 2026-12-02, with `heelr demo` and real agents, and the engineer did each round in the review pane. Two demos ran. `hc` was 0.1.23 here, which `heelr doctor` warns Heelr wasn't tested against, and 0.1.22 on the machine `windows`.
+The Phase 2 "done when" test ran live on 2026-12-02, with `heelr demo` and real agents, and the engineer did each round in the review pane. Two demos ran. `hc` was 0.1.23 here, which `heelr doctor` warned Heelr wasn't tested against until 2026-12-03, and 0.1.22 on the machine `windows`.
 
 - **First demo, `alpha`:** round 1 had findings from the adversary and the reviewer on one line. A real verifier confirmed them, they were handed back, and the worker fixed them. Round 2 was clean. It's the first time a real verifier judged a finding, and the first time a real worker was handed one.
 - **First demo, `beta`:** round 1 had one `consider` finding. The engineer marked it 👍 and submitted, and the worker fixed it.

@@ -128,6 +128,17 @@ const labelOf = (
     : String(kind);
 
 /**
+ * `name`, with a count after it from the second time `seen` holds it, so no two rows of
+ * a list share a key.
+ * @param {Record<string, number>} seen
+ * @param {string} name
+ */
+function rowKey(seen, name) {
+  seen[name] = (seen[name] ?? 0) + 1;
+  return seen[name] === 1 ? name : `${name}-${seen[name]}`;
+}
+
+/**
  * Whether the report the panel holds is another space's: heelr was last asked about
  * `asked`, and the app now shows `shown`. The panel then drops it, so a click on a row
  * never acts on the space that's shown with what another space held.
@@ -140,15 +151,18 @@ export const staleFor = (asked, shown) => asked !== null && asked !== shown;
  * What waits on the engineer, as rows, in the order heelr gave: the most urgent first.
  * A run whose work heelr can place also has `review`, the command that opens its review.
  * A row's `key` is its own, because `address` isn't: a run with drafts and no terminal
- * has an empty one.
+ * has an empty one. It names who waits and why, so it stays the same when a row arrives
+ * above it, and counts from the second row that says the same.
  * @param {StatusReport} report
  * @param {number} now
  * @param {string} space The space's id as the app gives it.
  * @param {{ id: string, name: string }[]} [tabs] The space's tabs, as the app lists them.
  */
 export function inboxRows(report, now, space, tabs = []) {
-  return (report.inbox ?? []).map((item, index) => ({
-    key: `${index}-${item.run ?? item.role ?? ""}-${item.why}`,
+  /** @type {Record<string, number>} */
+  const seen = {};
+  return (report.inbox ?? []).map((item) => ({
+    key: rowKey(seen, `${item.run ?? item.role ?? ""}-${item.why}`),
     address: item.address,
     label: labelOf(item, item.why),
     colour: colourOf(item.why),

@@ -389,7 +389,7 @@ test("inboxRows keep heelr's order and say who waits, why, and how long", () => 
 
   assert.deepEqual(result, [
     {
-      key: "0-drover-needs-you",
+      key: "drover-needs-you",
       address: "t1",
       label: "needs you",
       colour: "blocked",
@@ -399,7 +399,7 @@ test("inboxRows keep heelr's order and say who waits, why, and how long", () => 
       review: null,
     },
     {
-      key: "1-fix-anchors-ready",
+      key: "fix-anchors-ready",
       address: "t2",
       label: "ready",
       colour: "done",
@@ -422,9 +422,9 @@ test("inboxRows give each row a key of its own, though two have no address", () 
   const keys = inboxRows({ ...report(), inbox }, 0).map((row) => row.key);
 
   assert.deepEqual(keys, [
-    "0-alpha-not-submitted",
-    "1-beta-not-submitted",
-    "2-beta-not-submitted",
+    "alpha-not-submitted",
+    "beta-not-submitted",
+    "beta-not-submitted-2",
   ]);
 });
 

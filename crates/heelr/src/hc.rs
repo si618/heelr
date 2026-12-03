@@ -99,7 +99,7 @@ pub fn find_labelled(
 ) -> Result<Option<String>, Error> {
     for listed in hc.terminals_in_space(space)? {
         let detail = hc.terminal(&listed.address)?;
-        // `hc` lists a terminal for a day after its program ends.
+        // `hc ls` leaves a finished terminal out, and one can end before this call.
         if !detail.is_finished() && detail.has_label(key, value) {
             return Ok(Some(listed.address));
         }

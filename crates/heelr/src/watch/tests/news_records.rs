@@ -726,16 +726,17 @@ fn unwritten_keeps_news_a_log_refuses_and_writes_it_first_once_the_log_takes_it(
 
     unwritten.write(&log, Some(&first), &mut journal(&mut out));
     unwritten.write(&log, None, &mut journal(&mut out));
+    unwritten.write(&log, Some(&second), &mut journal(&mut out));
     let kept = unwritten.news.len();
     std::fs::remove_dir(log.path()).unwrap();
-    unwritten.write(&log, Some(&second), &mut journal(&mut out));
+    unwritten.write(&log, None, &mut journal(&mut out));
 
-    assert_eq!(kept, 1);
+    assert_eq!(kept, 2);
     assert_eq!(log.read::<News>().unwrap().records, [first, second]);
     assert!(unwritten.news.is_empty());
     let said = String::from_utf8(out).unwrap();
     assert_eq!(
-        said.matches("couldn't write the news, so 1 item waits to be written")
+        said.matches("couldn't write the news, which waits to be written")
             .count(),
         1,
         "{said}"
