@@ -20,6 +20,13 @@
       "description": "Bump every action in one pull request. The bumps are mechanical, and CI runs the workflows on that pull request.",
       "matchManagers": ["github-actions"],
       "groupName": "github actions"
+    },
+    {
+      "description": "Hold the custom managers' tools to releases at least two weeks old, so a release gets time to show problems before CI installs it. strict keeps a younger release from being offered at all.",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["uv", "just", "lychee"],
+      "minimumReleaseAge": "14 days",
+      "internalChecksFilter": "strict"
     }
   ],
   "customManagers": [
