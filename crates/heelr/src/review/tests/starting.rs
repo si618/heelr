@@ -152,3 +152,37 @@ fn start_refuses_a_second_worktree_with_the_same_folder_name() {
         "{result:?}"
     );
 }
+
+#[test]
+fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    let space = space(&state);
+    let first = start(&space, "sp1", repo.path(), None, 7)
+        .unwrap()
+        .round
+        .unwrap();
+    let root = git::root(repo.path()).unwrap();
+    let worktree = worktree_name(&root);
+    let head = git::head(repo.path()).unwrap().unwrap();
+
+    let second = open(
+        &space,
+        "sp1",
+        &worktree,
+        &root,
+        1,
+        9,
+        (head.clone(), BaseFrom::Head),
+        (head.clone(), Some(head.clone())),
+    );
+
+    assert!(
+        matches!(&second, Err(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree),
+        "{second:?}"
+    );
+    assert_ne!(first.snapshot, head);
+    let named = run(repo.path(), &["rev-parse", &first.reference]);
+    assert_eq!(named.trim(), first.snapshot);
+    assert_eq!(rounds(&space, &worktree, &root).unwrap(), [first]);
+}

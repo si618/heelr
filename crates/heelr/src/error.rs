@@ -70,6 +70,8 @@ pub enum Error {
     NoReview { worktree: String },
     /// The worktree's review has rounds, and none with this number.
     NoRound { worktree: String, round: u32 },
+    /// Another process opened this round of the worktree's review first.
+    RoundOpened { worktree: String, round: u32 },
     /// A reviewer is already reading the worktree's review.
     ReviewerRunning { worktree: String, address: String },
     /// The reviewer already said it finished the round.
@@ -298,6 +300,10 @@ impl fmt::Display for Error {
             Self::NoRound { worktree, round } => write!(
                 f,
                 "the review of {worktree} has no round {round}: `heelr review show` gives the latest"
+            ),
+            Self::RoundOpened { worktree, round } => write!(
+                f,
+                "round {round} of the review of {worktree} was opened meanwhile, by the watcher or another `heelr review start`: `heelr review show` gives it"
             ),
             Self::ReviewerRunning { worktree, address } => write!(
                 f,
@@ -540,6 +546,7 @@ impl std::error::Error for Error {
             | Self::ReviewHasBase { .. }
             | Self::NoReview { .. }
             | Self::NoRound { .. }
+            | Self::RoundOpened { .. }
             | Self::ReviewerRunning { .. }
             | Self::RoundRead { .. }
             | Self::VerifierRunning { .. }

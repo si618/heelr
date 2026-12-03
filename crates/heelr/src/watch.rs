@@ -88,6 +88,45 @@ impl Complaint {
     }
 }
 
+/// The news the watcher couldn't write to its log yet, the earliest first. A log that
+/// can't be written doesn't stop the watcher: the news stays here, and each later event
+/// tries again, so the log gets every item in the order it was made.
+#[derive(Debug, Default)]
+struct Unwritten {
+    news: VecDeque<News>,
+    trouble: Complaint,
+}
+
+impl Unwritten {
+    /// Writes what's kept to `log`, then `item`. What can't be written is kept, and the
+    /// trouble is said once.
+    fn write(
+        &mut self,
+        log: &crate::state::Log,
+        item: Option<&News>,
+        journal: &mut Journal<'_, impl Write>,
+    ) {
+        self.news.extend(item.cloned());
+        while let Some(next) = self.news.front() {
+            if let Err(error) = log.append(next) {
+                self.trouble.say(
+                    journal,
+                    format!(
+                        "couldn't write the news, so {}: {error}",
+                        match self.news.len() {
+                            1 => "1 item waits to be written".to_string(),
+                            items => format!("{items} items wait to be written"),
+                        }
+                    ),
+                );
+                return;
+            }
+            self.news.pop_front();
+        }
+        self.trouble.clear();
+    }
+}
+
 /// Writes what a step of a review said, and keeps what the review still owes. A review
 /// that still owes something writes the same line once, so a heartbeat that tries again
 /// every 15 seconds doesn't repeat it. It returns how the review ended, when the step
@@ -474,6 +513,7 @@ pub fn watch(
     // The last trouble with each submission that waits for a blocked worker.
     let mut waiting_trouble: BTreeMap<String, Complaint> = BTreeMap::new();
 
+    let mut unwritten = Unwritten::default();
     let mut verdict_trouble = Complaint::default();
     // When the watcher next looks for something to clean up on its own.
     let mut clean_due = 0;
@@ -598,8 +638,10 @@ pub fn watch(
             if let (true, Some(quiet)) = (news.is_empty(), quiet) {
                 journal.detail(quiet);
             }
+            // News an earlier event couldn't write goes first.
+            unwritten.write(&log, None, &mut journal);
             for item in &news {
-                log.append(item)?;
+                unwritten.write(&log, Some(item), &mut journal);
                 journal.line(&item.to_text());
                 if item.kind.needs_judgement() {
                     pending.push_back(item.to_message());
@@ -658,7 +700,7 @@ pub fn watch(
             // A review that ended is news of its run, which the inbox and the page show.
             let mut ended_reviews = !decided.is_empty();
             for item in decided {
-                log.append(&item)?;
+                unwritten.write(&log, Some(&item), &mut journal);
                 journal.line(&item.to_text());
                 pending.push_back(item.to_message());
             }
@@ -668,7 +710,7 @@ pub fn watch(
                     Close::Stopped => Kind::ReviewStopped,
                 };
                 if let Some(item) = tracker.reviewed(&run, kind, detail, at) {
-                    log.append(&item)?;
+                    unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
                     pending.push_back(item.to_message());
                     ended_reviews = true;

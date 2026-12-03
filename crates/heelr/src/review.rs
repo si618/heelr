@@ -596,7 +596,10 @@ pub(crate) fn again(
 }
 
 /// Names the snapshot, then records the round. The ref comes first, so a round in the log
-/// always has its commit.
+/// always has its commit. Both happen under the log's lock, once the log is seen to hold
+/// no round `n` yet: the watcher and a `heelr review start` can each count the same next
+/// round, and the second ref would replace the first, whose snapshot `git gc` could then
+/// drop. The one that comes second is refused, and names nothing.
 #[expect(
     clippy::too_many_arguments,
     reason = "each is a field of the round it records"
@@ -611,8 +614,6 @@ fn open(
     (base, base_from): (String, BaseFrom),
     (snapshot, head): (String, Option<String>),
 ) -> Result<Round, Error> {
-    let reference = reference(space_id, worktree, n);
-    git::name(root, &reference, &snapshot)?;
     let round = Round {
         n,
         at,
@@ -620,11 +621,19 @@ fn open(
         base,
         base_from,
         snapshot,
-        reference,
+        reference: reference(space_id, worktree, n),
         head,
     };
-    space.review(worktree).append(&round)?;
-    Ok(round)
+    space.review(worktree).append_after(|rounds: Vec<Round>| {
+        if rounds.iter().any(|held| held.n >= n) {
+            return Err(Error::RoundOpened {
+                worktree: worktree.to_string(),
+                round: n,
+            });
+        }
+        git::name(root, &round.reference, &round.snapshot)?;
+        Ok((Some(round.clone()), round))
+    })
 }
 
 /// The commit the next round of the review of the worktree at `root` compares with: the
