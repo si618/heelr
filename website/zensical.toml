@@ -2,14 +2,14 @@
 # with `just site-serve`. docs_dir and site_dir are relative to this file.
 
 [project]
-site_name = "heelr"
+site_name = "Heelr"
 site_description = "Bring your agents to heel."
 site_url = "https://heelr.dev/"
 repo_url = "https://github.com/si618/heelr"
 repo_name = "si618/heelr"
 docs_dir = "pages"
 site_dir = "build/public"
-nav = [{ "heelr" = "index.md" }]
+nav = [{ "Heelr" = "index.md" }]
 
 [project.theme]
 # Template overrides, relative to this file.

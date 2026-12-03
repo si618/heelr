@@ -1,5 +1,14 @@
 {#- Theme overrides for every page. custom_dir in zensical.toml points here. -#}
 {% extends "base.html" %}
+{#- The home page's tab shows the site's name alone. The theme's check, page.is_homepage,
+isn't set here, so the page would fall back to its nav label and read "Heelr - Heelr". -#}
+{% block htmltitle %}
+{% if page.canonical_url == config.site_url %}
+<title>{{ config.site_name }}</title>
+{% else %}
+{{ super() }}
+{% endif %}
+{% endblock %}
 {#- Point agents at llms.txt. An agent told only "heelr.dev" lands on HTML, and this link
 leads it to the Markdown index. llmstxt.org names the relation describedby, because
 alternate means a Markdown copy of this page. -#}
@@ -20,6 +29,6 @@ needs a full URL, so it's built from site_url, not from the page's own path. -#}
 <meta property="og:image" content="{{ config.site_url }}assets/brand/og-image-1200x630.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="heelr: bring your agents to heel" />
+<meta property="og:image:alt" content="Heelr: bring your agents to heel" />
 <meta name="twitter:card" content="summary_large_image" />
 {% endblock %}
