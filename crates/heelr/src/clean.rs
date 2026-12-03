@@ -481,9 +481,7 @@ fn sweep(
         return Ok(cleaned);
     }
 
-    for log in [space.news(), space.progress(), space.sessions()] {
-        log.retain(|line: &OfRun| kept.contains(&line.run))?;
-    }
+    forget_runs(&space, &cleaned.runs)?;
     for run in &found.briefs {
         remove_file(&space.brief(run))?;
     }
@@ -506,6 +504,16 @@ fn sweep(
     }
     watch::trim(&space, since)?;
     Ok(cleaned)
+}
+
+/// Removes the news, the progress, and the sessions of `runs` from `space`. Only the runs
+/// the sweep found go: a run started since it listed them keeps its lines, though it
+/// isn't among the runs the sweep keeps.
+fn forget_runs(space: &Space, runs: &[String]) -> Result<(), Error> {
+    for log in [space.news(), space.progress(), space.sessions()] {
+        log.retain(|line: &OfRun| !runs.contains(&line.run))?;
+    }
+    Ok(())
 }
 
 /// Removes a file. One that's already gone is no error.
@@ -689,6 +697,21 @@ mod tests {
         assert_eq!(runs_of(&space.progress()), ["live", "live"]);
         assert_eq!(runs_of(&space.sessions()), ["live"]);
         assert_eq!(names(&space.briefs()).unwrap(), ["live.md"]);
+    }
+
+    #[test]
+    fn forget_runs_leaves_the_lines_of_a_run_it_was_not_given() {
+        let (_state, space) = space();
+        left(&space, "started-since", Kind::WorkingAgain, 7);
+
+        forget_runs(&space, &["old".to_string(), "older".to_string()]).unwrap();
+
+        assert_eq!(runs_of(&space.news()), ["live", "started-since"]);
+        assert_eq!(
+            runs_of(&space.progress()),
+            ["live", "live", "started-since", "started-since"]
+        );
+        assert_eq!(runs_of(&space.sessions()), ["live", "started-since"]);
     }
 
     #[test]

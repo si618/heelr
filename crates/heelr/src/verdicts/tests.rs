@@ -193,3 +193,50 @@ fn announce_makes_no_news_of_a_verdict_whose_submission_was_taken_out_again() {
         ))
     );
 }
+
+#[test]
+fn announce_makes_no_news_of_a_verdict_taken_out_again_whose_id_a_later_submission_took() {
+    let (_state, repo, space) = delivered();
+    let hc = with_worker();
+    hc.refuse_send.set(true);
+    let approval = Said {
+        round: None,
+        verdict: Verdict::Approve,
+        body: Some("as a whole".to_string()),
+    };
+    let refused = submit::submit(&hc, &space, "sp1", repo.path(), approval, 9);
+    hc.refuse_send.set(false);
+    let changes = Said {
+        round: None,
+        verdict: Verdict::RequestChanges,
+        body: Some("as a whole".to_string()),
+    };
+    submit::submit(&hc, &space, "sp1", repo.path(), changes, 12).unwrap();
+
+    let untold = untold(&space).unwrap();
+    let announced: Vec<Announced> = untold
+        .iter()
+        .map(|decided| announce(&space, decided).unwrap())
+        .collect();
+
+    assert!(refused.is_err(), "{refused:?}");
+    let ids: Vec<&str> = untold
+        .iter()
+        .map(|decided| decided.submission.as_str())
+        .collect();
+    assert_eq!(ids, ["S1", "S1"]);
+    assert_eq!(
+        announced,
+        [
+            Announced::Nothing(format!(
+                "review of {}: S1 isn't in the review's log, so it's no news of run `fix-anchors`",
+                name_of(&repo)
+            )),
+            Announced::News {
+                kind: Kind::ChangesRequested,
+                detail: "the engineer asked for changes on round 1 of its review, in S1"
+                    .to_string(),
+            },
+        ]
+    );
+}

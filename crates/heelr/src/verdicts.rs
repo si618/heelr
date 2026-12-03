@@ -105,7 +105,9 @@ pub(crate) enum Announced {
 /// one of a round that isn't the review's latest approves nothing: the worker has
 /// delivered since. A request for changes is news whatever round it's on, because the
 /// worker has the changes to make. A verdict whose submission the review's log doesn't
-/// hold was taken out again when its worker couldn't be reached, so it's no news.
+/// hold was taken out again when its worker couldn't be reached, so it's no news. The
+/// next submission takes the same id, so the log's one has to be of the same moment and
+/// give the same verdict.
 pub(crate) fn announce(space: &Space, decided: &Decided) -> Result<Announced, Error> {
     let Decided {
         worktree,
@@ -117,7 +119,7 @@ pub(crate) fn announce(space: &Space, decided: &Decided) -> Result<Announced, Er
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     let submitted = entries
         .iter()
-        .any(|entry| matches!(entry, Entry::Submission(held) if held.id == *submission));
+        .any(|entry| matches!(entry, Entry::Submission(held) if held.id == *submission && held.at == decided.at && held.verdict == decided.verdict));
     if !submitted {
         return Ok(Announced::Nothing(format!(
             "review of {worktree}: {submission} isn't in the review's log, so it's no news of run `{run}`"
