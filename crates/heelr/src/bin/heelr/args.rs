@@ -1,0 +1,777 @@
+//! The arguments `heelr` takes: each command, its options, and the help `--help` prints.
+//! Only the `heelr` program reads this file. The program's files are the ones in this
+//! folder, and the library's are in `src/`.
+
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+use heelr::{findings, settings, submit};
+
+#[derive(Parser)]
+#[command(version, about)]
+pub(crate) struct Cli {
+    #[command(subcommand)]
+    pub(crate) command: Command,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum Command {
+    /// Show the terminals in a space and what each one reports
+    Status {
+        /// The space to report on. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// How many days of news to show. Defaults to `news.days` in your settings, else 7
+        #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32).range(1..))]
+        news_days: Option<u32>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show what waits on you in a space: blocked agents, and runs that are ready, stopped, or failed
+    Inbox {
+        /// The space to report on. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// List what a space still holds about runs that are over, and remove it with `--yes`
+    Clean {
+        /// The space to clean. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Remove what it lists. Without this, nothing is removed
+        #[arg(long)]
+        yes: bool,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check that the install is whole, and say how to fix what isn't
+    Doctor {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Start the space's drover and its watcher, unless it already has them
+    Up {
+        /// The space to start it in. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Start the watcher with `--debug`. A watcher that's already live is left as it was
+        #[arg(long)]
+        debug: bool,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// End the space's watcher, so `heelr up` can start it again
+    Down {
+        /// The space to end it in. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// End the space's drover as well, which loses its conversation
+        #[arg(long)]
+        drover: bool,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Start workers, and report how far a run has got
+    Run {
+        #[command(subcommand)]
+        command: RunCommand,
+    },
+    /// Build the page that shows a space's progress outside Herdr
+    Report {
+        #[command(subcommand)]
+        command: ReportCommand,
+    },
+    /// Freeze a worktree's work as a review round, and show what a round covers
+    Review {
+        #[command(subcommand)]
+        command: ReviewCommand,
+    },
+    /// Show your own settings, and change them
+    Settings {
+        #[command(subcommand)]
+        command: SettingsCommand,
+    },
+    /// Show the features working together in a space of the demo's own, on work that doesn't matter
+    #[command(args_conflicts_with_subcommands = true)]
+    Demo {
+        #[command(subcommand)]
+        command: Option<DemoCommand>,
+        /// Also have the drover publish the progress report as an artifact
+        #[arg(long)]
+        artifact: bool,
+        /// Use fake agents, which need no model. They can't publish an artifact
+        #[arg(long, conflicts_with = "artifact")]
+        fake: bool,
+        /// Start the watcher with `--debug`
+        #[arg(long)]
+        debug: bool,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Follow a space's terminals and record the news. `heelr up` starts it
+    Watch {
+        /// The space to watch. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Also print each line of `hc events`, and what came of it
+        #[arg(long)]
+        debug: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum DemoCommand {
+    /// Stop the demo's terminals, and remove everything the demo wrote
+    End {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ReviewCommand {
+    /// Open the next round for the worktree this runs in: freeze its files, uncommitted and untracked ones too
+    Start {
+        /// The commit to compare with, for the first round. Defaults to where the branch started
+        #[arg(long)]
+        base: Option<String>,
+        /// Start the reviewer on the round: a fresh agent that records what it finds
+        #[arg(long)]
+        read: bool,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a defect in the latest round. Only a round's reader runs this
+    Finding {
+        /// The file, as a path from the top of the worktree
+        #[arg(long)]
+        file: String,
+        /// The first line it's about, in the file as the round froze it
+        #[arg(long)]
+        line: u32,
+        /// The last line it's about, when it covers more than one
+        #[arg(long)]
+        end_line: Option<u32>,
+        /// How much it matters
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(findings::Severity::NAMES))]
+        severity: String,
+        /// One sentence on what's wrong
+        #[arg(long)]
+        summary: String,
+        /// What goes wrong, for whom, from the code as written
+        #[arg(long)]
+        scenario: String,
+        /// What you read to try to disprove it
+        #[arg(long)]
+        evidence: Option<String>,
+        /// Another place with the same defect, as `file:line`. Repeat it for each
+        #[arg(long = "instance")]
+        instances: Vec<String>,
+        /// Which reader you are. Defaults to the one this terminal was started as, or the reviewer
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(findings::Reader::NAMES))]
+        reader: Option<String>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Say whether a finding's failure can happen. Only a verifier runs this
+    Vote {
+        /// The finding, such as F1
+        finding: String,
+        /// The failure can happen from the code as written
+        #[arg(
+            long,
+            conflicts_with = "not_real",
+            required_unless_present = "not_real"
+        )]
+        real: bool,
+        /// The failure can't happen
+        #[arg(long)]
+        not_real: bool,
+        /// Why, from the code you read
+        #[arg(long)]
+        reason: String,
+        /// The defect was there before the review's base
+        #[arg(long, conflicts_with = "not_real")]
+        pre_existing: bool,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Start the latest round's verifiers: fresh agents that each try to refute every finding
+    Verify {
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Say you have finished reading the latest round. Only a round's reader runs this
+    Done {
+        /// Which reader you are. Defaults to the one this terminal was started as, or the reviewer
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(findings::Reader::NAMES))]
+        reader: Option<String>,
+        /// Why you couldn't read what you were given. The round then isn't clean
+        #[arg(long)]
+        not_reviewed: Option<String>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Answer a finding a review gave you to fix, or a comment the engineer sent you.
+    /// Only a worker runs this
+    #[command(group(clap::ArgGroup::new("proposes").required(true)))]
+    Reply {
+        /// The finding or the comment, such as F1 or C1
+        id: String,
+        /// You changed the code
+        #[arg(long, group = "proposes")]
+        fixed: bool,
+        /// You left the code as it is, and the engineer decides
+        #[arg(long, group = "proposes")]
+        wontfix: bool,
+        /// It asked something, and the note answers it
+        #[arg(long, group = "proposes")]
+        answered: bool,
+        /// What you changed, or why you changed nothing
+        #[arg(long)]
+        note: String,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the findings a round handed back for you to fix, a round as the engineer
+    /// submitted it, or a question the engineer asked, in the worktree this runs in
+    Read {
+        /// The round. Defaults to the latest that handed findings back
+        #[arg(long)]
+        round: Option<u32>,
+        /// The engineer's submission to print instead, such as S1
+        #[arg(long, conflicts_with = "round")]
+        submission: Option<String>,
+        /// The engineer's question to print instead, such as C1
+        #[arg(long, conflicts_with_all = ["round", "submission"])]
+        ask: Option<String>,
+        /// The comment or the finding whose thread to print instead, with the engineer's
+        /// follow-up, such as C1 or F1
+        #[arg(long, value_name = "ID", conflicts_with_all = ["round", "submission", "ask"])]
+        follow_up: Option<String>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Grant one more round to a review that stopped when its rounds ran out: send the
+    /// findings it kept to the run's worker, in the worktree this runs in
+    More {
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add a pending comment of yours on a round: on a line, on a file, or on all of it.
+    /// With `--edit` or `--remove`, change a pending one. Only the engineer runs this
+    Comment {
+        /// What you want changed, or what you want to know
+        #[arg(long, required_unless_present = "remove")]
+        body: Option<String>,
+        /// Give a pending comment, such as C1, the new `--body`, in place of adding
+        /// another
+        #[arg(long, value_name = "COMMENT", conflicts_with_all = ["file", "round", "remove"])]
+        edit: Option<String>,
+        /// Remove a pending comment, such as C1
+        #[arg(long, value_name = "COMMENT", conflicts_with_all = ["body", "file", "round"])]
+        remove: Option<String>,
+        /// The file, as a path from the top of the worktree. Without one, the comment is on
+        /// the round
+        #[arg(long)]
+        file: Option<String>,
+        /// The first line it's about, in the file as the round froze it. Without one, the
+        /// comment is on the file
+        #[arg(long, requires = "file")]
+        line: Option<u32>,
+        /// The last line it's about, when it covers more than one
+        #[arg(long, requires = "line")]
+        end_line: Option<u32>,
+        /// Count the lines in the review's base, for a line the change removed
+        #[arg(long, requires = "line")]
+        old: bool,
+        /// The round. Defaults to the latest
+        #[arg(long)]
+        round: Option<u32>,
+        /// A folder in the worktree. Defaults to the folder this runs in
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Ask the run's worker a question about a round now, while you read it: on a line, on
+    /// a file, or on all of it. Only the engineer runs this
+    Ask {
+        /// What you want to know
+        #[arg(long)]
+        body: String,
+        /// The file, as a path from the top of the worktree. Without one, the question is on
+        /// the round
+        #[arg(long)]
+        file: Option<String>,
+        /// The first line it's about, in the file as the round froze it. Without one, the
+        /// question is on the file
+        #[arg(long, requires = "file")]
+        line: Option<u32>,
+        /// The last line it's about, when it covers more than one
+        #[arg(long, requires = "line")]
+        end_line: Option<u32>,
+        /// Count the lines in the review's base, for a line the change removed
+        #[arg(long, requires = "line")]
+        old: bool,
+        /// The round. Defaults to the latest
+        #[arg(long)]
+        round: Option<u32>,
+        /// A folder in the worktree. Defaults to the folder this runs in
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Submit a round with your verdict, and send the run's worker your pending comments.
+    /// Only the engineer runs this
+    Submit {
+        /// What you decide about the round
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(submit::Verdict::NAMES))]
+        verdict: String,
+        /// What you say about the round as a whole
+        #[arg(long)]
+        body: Option<String>,
+        /// The round. Defaults to the latest
+        #[arg(long)]
+        round: Option<u32>,
+        /// A folder in the worktree. Defaults to the folder this runs in
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mark the latest thing said on a comment of yours or on a finding: a thumb up, a
+    /// thumb down, or a question mark. That's the worker's latest answer, or the finding
+    /// itself until the worker answers it. Only the engineer runs this
+    #[command(group(clap::ArgGroup::new("mark").required(true)))]
+    Mark {
+        /// The comment or the finding, such as C1 or F1
+        #[arg(value_name = "ID")]
+        comment: String,
+        /// The answer settles it. On a finding the worker hasn't answered: you agree with
+        /// it, and the worker is told to fix it unless it already has it to fix
+        #[arg(long, group = "mark")]
+        up: bool,
+        /// The answer doesn't settle it. On a finding the worker hasn't answered: you
+        /// dispute it, and the worker is told not to fix it
+        #[arg(long, group = "mark")]
+        down: bool,
+        /// You can't tell what the answer means. On a finding the worker hasn't answered:
+        /// the worker is asked to explain it
+        #[arg(long, group = "mark")]
+        question: bool,
+        /// Take your mark off
+        #[arg(long, group = "mark")]
+        none: bool,
+        /// A folder in the worktree. Defaults to the folder this runs in
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Say more on a comment the worker answered or on a finding, on its own thread. It's
+    /// pending until your next submission, and `--now` sends it at once. Only the engineer runs this
+    FollowUp {
+        /// The comment or the finding, such as C1 or F1
+        #[arg(value_name = "ID")]
+        comment: String,
+        /// What the answer missed, why you marked it, or what you want to know next. A
+        /// second one takes the place of the pending one on the thread
+        #[arg(long, required_unless_present = "remove")]
+        body: Option<String>,
+        /// Send it to the run's worker now, as `heelr review ask` sends a question
+        #[arg(long, conflicts_with = "remove")]
+        now: bool,
+        /// Remove the pending follow-up on the thread
+        #[arg(long, conflicts_with = "body")]
+        remove: bool,
+        /// A folder in the worktree. Defaults to the folder this runs in
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a round's diff with each finding and comment on its line, for the worktree this runs in
+    Diff {
+        /// The round. Defaults to the latest
+        #[arg(long)]
+        round: Option<u32>,
+        /// A folder in the worktree to read. Defaults to the folder this runs in
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// A changed file to print every line of, and not three lines around each change.
+        /// Give it once for each file
+        #[arg(long, value_name = "PATH")]
+        expand: Vec<String>,
+        /// A file to print the rows of, when `--json` leaves the largest files' rows out of
+        /// a large diff and marks each `held`. Give it once for each file
+        #[arg(long, value_name = "PATH")]
+        rows: Vec<String>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the latest round for the worktree this runs in, as it was frozen
+    Show {
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ReportCommand {
+    /// Write the page to the space's state folder, from what `heelr status` reports
+    Render {
+        /// The space to report on. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Have the space's watcher render the page again whenever a status changes
+    On {
+        /// The space to turn it on for. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop the watcher rendering the page. The page stays as it last was
+    Off {
+        /// The space to turn it off for. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Copy the page to a file after each render, such as one on a shared drive
+    File {
+        /// Where the copy goes. A relative path starts from the current folder
+        #[arg(required_unless_present = "off", conflicts_with = "off")]
+        path: Option<PathBuf>,
+        /// Stop copying the page. The last copy stays as it is
+        #[arg(long)]
+        off: bool,
+        /// The space to copy the page for. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Have the watcher ask the drover to publish the page as an artifact
+    Artifact {
+        /// Record the artifact the page was published to, so the next publish updates it
+        #[arg(long, conflicts_with = "off")]
+        url: Option<String>,
+        /// Stop asking the drover to publish. The artifact stays as it last was
+        #[arg(long)]
+        off: bool,
+        /// The space to change it for. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum RunCommand {
+    /// Start a worker on a run, in a new terminal in the space
+    Start {
+        /// The run's name: 1 to 32 lowercase letters, digits, `-`, and `_`
+        name: String,
+        /// The file that holds the worker's brief
+        #[arg(long)]
+        brief: PathBuf,
+        /// The space to start it in. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Report how far this terminal's run has got. Only a worker runs this
+    Status {
+        /// One short line on what the worker is doing
+        text: String,
+        /// How much of the run is done, from 0 to 100
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
+        done: Option<u8>,
+    },
+    /// Print the arguments that give this terminal's Claude Code its session, and record the session. Only the worker template's command runs this
+    Session,
+    /// Hand in this terminal's run: it is ready once the checks in the repository's `heelr.json` pass. Only a worker runs this
+    Deliver {
+        /// One short line on what the run did
+        text: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply_with(flags: &[&str]) -> bool {
+        let start = ["heelr", "review", "reply", "F1", "--note", "main reads it"];
+        Cli::try_parse_from(start.iter().chain(flags)).is_ok()
+    }
+
+    #[test]
+    fn review_reply_takes_exactly_one_proposal() {
+        let none = reply_with(&[]);
+        let each = ["--fixed", "--wontfix", "--answered"].map(|flag| reply_with(&[flag]));
+        let two = reply_with(&["--fixed", "--wontfix"]);
+
+        assert_eq!((none, each, two), (false, [true, true, true], false));
+    }
+
+    #[test]
+    fn review_react_takes_exactly_one_mark() {
+        let mark_with = |flags: &[&str]| {
+            let start = ["heelr", "review", "mark", "C1"];
+            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
+        };
+
+        let none = mark_with(&[]);
+        let each = ["--up", "--down", "--question", "--none"].map(|flag| mark_with(&[flag]));
+        let two = mark_with(&["--up", "--down"]);
+
+        assert_eq!((none, each, two), (false, [true; 4], false));
+    }
+
+    #[test]
+    fn review_follow_up_takes_a_body_or_removes_and_sends_only_a_body_now() {
+        let follow_up_with = |flags: &[&str]| {
+            let start = ["heelr", "review", "follow-up", "C1"];
+            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
+        };
+
+        let taken = [
+            follow_up_with(&["--body", "which rows?"]),
+            follow_up_with(&["--body", "which rows?", "--now"]),
+            follow_up_with(&["--remove"]),
+        ];
+        let refused = [
+            follow_up_with(&[]),
+            follow_up_with(&["--now"]),
+            follow_up_with(&["--remove", "--body", "which rows?"]),
+            follow_up_with(&["--remove", "--now"]),
+        ];
+
+        assert_eq!((taken, refused), ([true; 3], [false; 4]));
+    }
+
+    #[test]
+    fn review_read_takes_a_follow_up_in_place_of_a_question() {
+        let read_with = |flags: &[&str]| {
+            let start = ["heelr", "review", "read"];
+            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
+        };
+
+        let alone = read_with(&["--follow-up", "C1"]);
+        let both = read_with(&["--follow-up", "C1", "--ask", "C1"]);
+
+        assert_eq!((alone, both), (true, false));
+    }
+
+    fn comment_with(flags: &[&str]) -> bool {
+        let start = ["heelr", "review", "comment", "--body", "name this"];
+        Cli::try_parse_from(start.iter().chain(flags)).is_ok()
+    }
+
+    #[test]
+    fn review_comment_takes_a_line_only_with_a_file_and_a_side_only_with_a_line() {
+        let places = [
+            comment_with(&[]),
+            comment_with(&["--file", "a.rs"]),
+            comment_with(&["--file", "a.rs", "--line", "2", "--end-line", "3", "--old"]),
+        ];
+        let refused = [
+            comment_with(&["--line", "2"]),
+            comment_with(&["--file", "a.rs", "--end-line", "3"]),
+            comment_with(&["--file", "a.rs", "--old"]),
+        ];
+
+        assert_eq!((places, refused), ([true; 3], [false; 3]));
+    }
+
+    #[test]
+    fn review_comment_edits_with_a_body_and_removes_without_one() {
+        let taken = [
+            parses(&["comment", "--edit", "C1", "--body", "more"]),
+            parses(&["comment", "--remove", "C1"]),
+            parses(&["comment", "--remove", "C1", "--folder", "work"]),
+        ];
+        let refused = [
+            parses(&["comment", "--edit", "C1"]),
+            parses(&["comment"]),
+            parses(&["comment", "--remove", "C1", "--body", "more"]),
+            parses(&[
+                "comment", "--edit", "C1", "--remove", "C1", "--body", "more",
+            ]),
+            parses(&[
+                "comment", "--edit", "C1", "--body", "more", "--file", "a.rs",
+            ]),
+            parses(&["comment", "--remove", "C1", "--round", "2"]),
+        ];
+
+        assert_eq!((taken, refused), ([true; 3], [false; 6]));
+    }
+
+    fn parses(arguments: &[&str]) -> bool {
+        Cli::try_parse_from(["heelr", "review"].iter().chain(arguments)).is_ok()
+    }
+
+    #[test]
+    fn review_submit_needs_a_verdict_it_knows() {
+        let named = submit::Verdict::NAMES.map(|name| parses(&["submit", "--verdict", name]));
+        let refused = [
+            parses(&["submit"]),
+            parses(&["submit", "--verdict", "reject"]),
+        ];
+
+        assert_eq!((named, refused), ([true; 3], [false; 2]));
+    }
+
+    #[test]
+    fn review_read_takes_a_round_a_submission_or_a_question() {
+        let either = [
+            parses(&["read", "--round", "2"]),
+            parses(&["read", "--submission", "S1"]),
+            parses(&["read", "--ask", "C1"]),
+        ];
+        let two = [
+            parses(&["read", "--round", "2", "--submission", "S1"]),
+            parses(&["read", "--round", "2", "--ask", "C1"]),
+            parses(&["read", "--submission", "S1", "--ask", "C1"]),
+        ];
+
+        assert_eq!((either, two), ([true; 3], [false; 3]));
+    }
+
+    #[test]
+    fn review_ask_takes_the_places_a_comment_takes() {
+        let ask = |flags: &[&str]| parses(&[&["ask", "--body", "why?"], flags].concat());
+
+        let places = [
+            ask(&[]),
+            ask(&["--file", "a.rs"]),
+            ask(&["--file", "a.rs", "--line", "2", "--end-line", "3", "--old"]),
+        ];
+        let refused = [
+            parses(&["ask"]),
+            ask(&["--line", "2"]),
+            ask(&["--file", "a.rs", "--old"]),
+        ];
+
+        assert_eq!((places, refused), ([true; 3], [false; 3]));
+    }
+}
+
+#[derive(Subcommand)]
+pub(crate) enum SettingsCommand {
+    /// List each setting with its value, and say where your settings file is
+    Show {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set one of your settings, in `settings.json` in Heelr's config folder
+    Set {
+        /// The setting
+        #[arg(value_parser = clap::builder::PossibleValuesParser::new(settings::Key::NAMES))]
+        key: String,
+        /// A whole number from 1 up, or `true` or `false` for a setting that's on or off
+        value: settings::Value,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove one of your settings, so it has its default again
+    Unset {
+        /// The setting
+        #[arg(value_parser = clap::builder::PossibleValuesParser::new(settings::Key::NAMES))]
+        key: String,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}

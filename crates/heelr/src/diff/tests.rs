@@ -1,0 +1,64 @@
+//! The tests of `heelr review diff`, sorted by what a diff holds.
+
+use std::fs;
+
+use tempfile::TempDir;
+
+use super::*;
+use crate::findings::Report;
+use crate::git::fixture::{repository, run};
+use crate::reviewer::fixture::{a_finding, name_of, reviewed};
+
+mod comment_rows;
+mod expand;
+mod finding_rows;
+mod held;
+mod parse;
+
+fn rows_of(patch: &str) -> Vec<(Kind, Option<u32>, Option<u32>, String)> {
+    parse(patch)
+        .into_iter()
+        .flat_map(|section| section.rows)
+        .map(|row| (row.kind, row.old, row.new, row.text))
+        .collect()
+}
+
+const PATCH: &str = "\
+diff --git a/work.txt b/work.txt
+index 1111111..2222222 100644
+--- a/work.txt
++++ b/work.txt
+@@ -3,4 +3,5 @@ fn heading() {
+ three
+-four
++4
++four and a half
+ five
+
+";
+
+fn file(path: &str, rows: Vec<Row>) -> File {
+    File {
+        change: Change {
+            path: path.to_string(),
+            old_path: None,
+            added: Some(1),
+            deleted: Some(0),
+        },
+        status: Status::Modified,
+        binary: false,
+        whole: false,
+        held: false,
+        too_large: false,
+        digest: digest(&rows),
+        rows,
+    }
+}
+
+/// A review with a second round, which adds `more.txt`.
+fn two_rounds() -> (TempDir, TempDir, Space) {
+    let (state, repo, space) = reviewed();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 3).unwrap();
+    (state, repo, space)
+}

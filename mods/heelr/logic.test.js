@@ -1,0 +1,1084 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  age,
+  LINE_NODE,
+  OPEN_SETTINGS,
+  banner,
+  beginCall,
+  canClean,
+  candidates,
+  cleanArgs,
+  cleanLine,
+  endCall,
+  hasHeelr,
+  headline,
+  inboxRows,
+  staleFor,
+  lineCommand,
+  LOG_DRAWN,
+  LOG_LINES,
+  LOGS_KEY,
+  logSection,
+  logsOpen,
+  logsStored,
+  newCalls,
+  newsRows,
+  nodeHidden,
+  parseCleaned,
+  parseReport,
+  rowIcon,
+  reviewTab,
+  rows,
+  shown,
+  showTerminal,
+  statusColour,
+  waitingLine,
+} from "./logic.js";
+
+const terminal = (address, status, extra = {}) => ({
+  address,
+  agent: "claude-code",
+  status,
+  message: null,
+  cwd: "/work",
+  role: null,
+  run: null,
+  ...extra,
+});
+
+const report = (...terminals) => ({ schema: 1, space: "sp1", terminals });
+
+test("parseReport reads a report with the schema it knows", () => {
+  const stdout = JSON.stringify(report(terminal("t1", "idle")));
+
+  const result = parseReport(stdout);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.report.terminals[0].address, "t1");
+});
+
+test("parseReport rejects a newer schema and names both versions", () => {
+  const stdout = JSON.stringify({ ...report(), schema: 4 });
+
+  const result = parseReport(stdout);
+
+  assert.equal(result.ok, false);
+  assert.match(result.error, /schema 1.*schema 4/);
+});
+
+test("parseReport rejects output that isn't JSON", () => {
+  const result = parseReport("heelr: couldn't start `hc`");
+
+  assert.deepEqual(result, {
+    ok: false,
+    error: "heelr printed something that isn't JSON",
+  });
+});
+
+test("parseReport rejects a report without terminals", () => {
+  const result = parseReport(JSON.stringify({ schema: 1, space: "sp1" }));
+
+  assert.equal(result.ok, false);
+});
+
+test("rows puts what needs the engineer first and keeps heelr's order within a status", () => {
+  const input = report(
+    terminal("t1", "idle"),
+    terminal("t2", "working"),
+    terminal("t3", null),
+    terminal("t4", "blocked"),
+    terminal("t5", "working"),
+    terminal("t6", "done"),
+  );
+
+  const addresses = rows(input).map((row) => row.address);
+
+  assert.deepEqual(addresses, ["t4", "t6", "t2", "t5", "t1", "t3"]);
+});
+
+test("rows turns missing fields into empty text", () => {
+  const [row] = rows(report(terminal("t1", null, { agent: null })));
+
+  assert.deepEqual(row, {
+    address: "t1",
+    agent: "",
+    status: "",
+    role: "",
+    message: "",
+    line: "",
+  });
+});
+
+test("rows give the whole of what a row says last, for a hover", () => {
+  const worker = terminal("t2", "working", {
+    role: "worker",
+    run: "fix-anchors",
+    message: "Reading files",
+  });
+  const shell = terminal("t3", null, { message: "Listing" });
+  const drover = terminal("t1", "idle", { role: "drover" });
+
+  const lines = rows(report(worker, shell, drover)).map((row) => row.line);
+
+  assert.deepEqual(lines, [
+    "worker fix-anchors  Reading files",
+    "drover",
+    "Listing",
+  ]);
+});
+
+test("rows carries the role and the agent's message", () => {
+  const [row] = rows(
+    report(
+      terminal("t1", "working", {
+        role: "worker",
+        message: "Moving the anchors",
+      }),
+    ),
+  );
+
+  assert.equal(row.role, "worker");
+  assert.equal(row.message, "Moving the anchors");
+});
+
+test("banner is the line a space in a demo reports", () => {
+  const line = "space sp1 is running a demo: `heelr demo end` removes it";
+
+  const shown = banner({ ...report(), demo: { line, left_behind: false } });
+
+  assert.equal(shown, line);
+});
+
+test("banner is null for a space that runs no demo", () => {
+  assert.equal(banner({ ...report(), demo: null }), null);
+  assert.equal(banner(report()), null);
+  assert.equal(banner({ ...report(), demo: { line: "" } }), null);
+});
+
+test("headline counts terminals by status, the most urgent first", () => {
+  const input = report(
+    terminal("t1", "working"),
+    terminal("t2", "blocked"),
+    terminal("t3", "working"),
+  );
+
+  assert.equal(headline(input), "3 terminals: 1 blocked, 2 working");
+});
+
+test("headline uses the singular for one terminal", () => {
+  assert.equal(headline(report(terminal("t1", "idle"))), "1 terminal: 1 idle");
+});
+
+test("headline leaves out the counts when nothing reports a status", () => {
+  assert.equal(
+    headline(report(terminal("t1", null), terminal("t2", null))),
+    "2 terminals",
+  );
+});
+
+test("headline says when a space has no terminals", () => {
+  assert.equal(headline(report()), "No live terminals");
+});
+
+test("statusColour names a theme colour for each status", () => {
+  assert.equal(statusColour("blocked"), "blocked");
+  assert.equal(statusColour("error"), "blocked");
+  assert.equal(statusColour("working"), "working");
+  assert.equal(statusColour(""), "dim");
+});
+
+test("candidates tries PATH first, then the install path under the home folder", () => {
+  assert.deepEqual(candidates(undefined), ["heelr", ".local/bin/heelr"]);
+});
+
+test("candidates tries the one that last started first", () => {
+  assert.deepEqual(candidates(".local/bin/heelr"), [
+    ".local/bin/heelr",
+    "heelr",
+  ]);
+});
+
+test("candidates ignores a name it doesn't know", () => {
+  assert.deepEqual(candidates("rm"), ["heelr", ".local/bin/heelr"]);
+});
+
+test("shown is false only for a window the platform hides", () => {
+  const hidden = shown({ visible: false });
+
+  assert.equal(hidden, false);
+});
+
+test("shown counts a window that doesn't say, and no window, as shown", () => {
+  const answers = [
+    shown({ visible: true }),
+    shown({}),
+    shown(null),
+    shown(undefined),
+  ];
+
+  assert.deepEqual(answers, [true, true, true, true]);
+});
+
+test("beginCall waits for a call that's still running for the same space", () => {
+  const calls = newCalls();
+  const first = beginCall(calls, "sp1");
+
+  const second = beginCall(calls, "sp1");
+
+  assert.equal(first, 1);
+  assert.equal(second, null);
+});
+
+test("beginCall starts again for a space once its call ends", () => {
+  const calls = newCalls();
+  const first = beginCall(calls, "sp1");
+  const shown = endCall(calls, first);
+
+  const second = beginCall(calls, "sp1");
+
+  assert.equal(shown, true);
+  assert.equal(second, 2);
+});
+
+test("beginCall starts a call for another space while one is running", () => {
+  const calls = newCalls();
+  beginCall(calls, "sp1");
+
+  const second = beginCall(calls, "sp2");
+
+  assert.equal(second, 2);
+});
+
+test("endCall drops the answer of a call that another space replaced", () => {
+  const calls = newCalls();
+  const first = beginCall(calls, "sp1");
+  const second = beginCall(calls, "sp2");
+
+  const shown = endCall(calls, first);
+
+  assert.equal(shown, false);
+  assert.equal(endCall(calls, second), true);
+});
+
+test("endCall drops an older answer for the same space after the engineer comes back to it", () => {
+  const calls = newCalls();
+  const first = beginCall(calls, "sp1");
+  beginCall(calls, "sp2");
+  const third = beginCall(calls, "sp1");
+
+  const shown = endCall(calls, first);
+
+  assert.equal(shown, false);
+  assert.equal(endCall(calls, third), true);
+});
+
+test("rows name a worker's run and show its last progress in place of its message", () => {
+  const worker = terminal("t2", "working", {
+    role: "worker",
+    run: "fix-anchors",
+    message: "Reading files",
+    progress: { run: "fix-anchors", at: 1, text: "Moved two", done: 40 },
+  });
+  const drover = terminal("t1", "working", {
+    role: "drover",
+    message: "Planning",
+  });
+
+  const result = rows(report(worker, drover));
+
+  assert.deepEqual(
+    result.map((row) => [row.role, row.message]),
+    [
+      ["worker fix-anchors", "40% Moved two"],
+      ["drover", "Planning"],
+    ],
+  );
+});
+
+test("rows show the agent's message for a worker that has only started", () => {
+  const quiet = terminal("t3", "working", {
+    role: "worker",
+    run: "add-tests",
+    message: "Reading files",
+    progress: { run: "add-tests", at: 1, text: "started", done: null },
+  });
+
+  const [row] = rows(report(quiet));
+
+  assert.equal(row.message, "Reading files");
+});
+
+test("rows show a report that says started once it gives a figure", () => {
+  const worker = terminal("t3", "working", {
+    role: "worker",
+    run: "add-tests",
+    message: "Reading files",
+    progress: { run: "add-tests", at: 1, text: "started", done: 5 },
+  });
+
+  const [row] = rows(report(worker));
+
+  assert.equal(row.message, "5% started");
+});
+
+test("rows show the agent's message for a report with nothing in it", () => {
+  const worker = terminal("t3", "working", {
+    role: "worker",
+    run: "add-tests",
+    message: "Reading files",
+    progress: { run: "add-tests", at: 1, text: "", done: null },
+  });
+
+  const [row] = rows(report(worker));
+
+  assert.equal(row.message, "Reading files");
+});
+
+test("age counts in minutes, then hours, then days", () => {
+  const minute = 60000;
+  const now = 1000 * minute;
+
+  const ages = [0, 0.9, 1, 59, 60, 23 * 60 + 59, 24 * 60, 49 * 60].map(
+    (minutes) => age(now - minutes * minute, now),
+  );
+
+  assert.deepEqual(ages, [
+    "now",
+    "now",
+    "1 min",
+    "59 min",
+    "1 h",
+    "23 h",
+    "1 d",
+    "2 d",
+  ]);
+});
+
+test("age is empty without a time, and now for a time ahead of the clock", () => {
+  assert.equal(age(null, 5), "");
+  assert.equal(age(undefined, 5), "");
+  assert.equal(age(10, 5), "now");
+});
+
+test("inboxRows keep heelr's order and say who waits, why, and how long", () => {
+  const minute = 60000;
+  const inbox = [
+    {
+      why: "needs-you",
+      label: "needs you",
+      address: "t1",
+      role: "drover",
+      run: null,
+      since: null,
+      detail: "question: Which repo?",
+    },
+    {
+      why: "ready",
+      label: "ready",
+      address: "t2",
+      role: "worker",
+      run: "fix-anchors",
+      since: 4 * minute,
+      detail: null,
+    },
+  ];
+
+  const result = inboxRows({ ...report(), inbox }, 9 * minute);
+
+  assert.deepEqual(result, [
+    {
+      key: "drover-needs-you",
+      address: "t1",
+      label: "needs you",
+      colour: "blocked",
+      who: "drover",
+      age: "",
+      detail: "question: Which repo?",
+      review: null,
+    },
+    {
+      key: "fix-anchors-ready",
+      address: "t2",
+      label: "ready",
+      colour: "done",
+      who: "fix-anchors",
+      age: "5 min",
+      detail: "",
+      review: null,
+    },
+  ]);
+});
+
+test("inboxRows give each row a key of its own, though two have no address", () => {
+  const drafts = { why: "not-submitted", address: "", since: 0, role: null };
+  const inbox = [
+    { ...drafts, run: "alpha" },
+    { ...drafts, run: "beta" },
+    { ...drafts, run: "beta" },
+  ];
+
+  const keys = inboxRows({ ...report(), inbox }, 0).map((row) => row.key);
+
+  assert.deepEqual(keys, [
+    "alpha-not-submitted",
+    "beta-not-submitted",
+    "beta-not-submitted-2",
+  ]);
+});
+
+test("staleFor is true once the app shows another space than heelr was asked about", () => {
+  assert.equal(staleFor("sp1", "sp2"), true);
+  assert.equal(staleFor("sp1", "sp1"), false);
+  assert.equal(staleFor(null, "sp1"), false);
+});
+
+test("inboxRows give a run with a live terminal the command that opens its review", () => {
+  const inbox = [{ why: "ready", label: "ready", address: "t2", run: "fix" }];
+  const live = report(terminal("t2", "done", { cwd: "/repos/fix" }));
+
+  const [row] = inboxRows({ ...live, inbox }, 0, "win/sp1");
+
+  assert.deepEqual(row.review, {
+    name: "tab.new",
+    args: {
+      mod: "heelr-review",
+      name: "review fix",
+      props: { folder: "/repos/fix", space: "win/sp1" },
+    },
+  });
+});
+
+test("inboxRows give a run whose terminal is gone the review of the folder heelr names", () => {
+  const inbox = [
+    {
+      why: "ready",
+      label: "ready",
+      address: "t9",
+      run: "fix",
+      folder: "/repos/fix",
+    },
+  ];
+
+  const [row] = inboxRows({ ...report(), inbox }, 0, "win/sp1");
+
+  assert.deepEqual(row.review, {
+    name: "tab.new",
+    args: {
+      mod: "heelr-review",
+      name: "review fix",
+      props: { folder: "/repos/fix", space: "win/sp1" },
+    },
+  });
+});
+
+test("reviewTab shows the tab a run's review already has in the space", () => {
+  const item = { address: "t2", run: "fix", folder: "/repos/fix" };
+  const tabs = [
+    { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "review fix" },
+    { id: "tab-8", name: "review fix-anchors" },
+  ];
+
+  const tab = reviewTab(item, report(), "sp1", tabs);
+
+  assert.deepEqual(tab, { name: "tab.select", args: { id: "tab-7" } });
+});
+
+test("reviewTab opens a new tab when only another run's review has one", () => {
+  const item = { address: "t2", run: "fix", folder: "/repos/fix" };
+  const tabs = [{ id: "tab-8", name: "review fix-anchors" }];
+
+  const tab = reviewTab(item, report(), "sp1", tabs);
+
+  assert.equal(tab.name, "tab.new");
+  assert.equal(tab.args.name, "review fix");
+});
+
+test("inboxRows show a review's own tab from the tabs they're given", () => {
+  const inbox = [
+    { why: "ready", label: "ready", address: "t9", run: "fix", folder: "/f" },
+  ];
+  const tabs = [{ id: "tab-7", name: "review fix" }];
+
+  const [row] = inboxRows({ ...report(), inbox }, 0, "sp1", tabs);
+
+  assert.deepEqual(row.review, { name: "tab.select", args: { id: "tab-7" } });
+});
+
+test("reviewTab takes the folder heelr names before the one its terminal is in", () => {
+  const live = report(terminal("t2", "done", { cwd: "/repos/main" }));
+  const item = { address: "t2", run: "fix", folder: "/repos/fix" };
+
+  const tab = reviewTab(item, live, "sp1");
+
+  assert.equal(tab.args.props.folder, "/repos/fix");
+});
+
+test("reviewTab opens no review of a folder for an item that names no run", () => {
+  const item = { address: "t1", run: null, folder: "/repos/main" };
+
+  const tab = reviewTab(item, report(), "sp1");
+
+  assert.equal(tab, null);
+});
+
+test("reviewTab is null without a run, a terminal, or a folder", () => {
+  const live = report(
+    terminal("t1", "blocked", { cwd: "/repos/main" }),
+    terminal("t2", "done", { cwd: null }),
+  );
+
+  const results = [
+    { address: "t1", run: null },
+    { address: "t2", run: "fix" },
+    { address: "t9", run: "gone" },
+  ].map((item) => reviewTab(item, live, "sp1"));
+
+  assert.deepEqual(results, [null, null, null]);
+});
+
+test("inboxRows and newsRows are empty for a report without them", () => {
+  assert.deepEqual(inboxRows(report(), 1), []);
+  assert.deepEqual(newsRows(report(), 1), []);
+});
+
+test("newsRows say which news names a terminal that is still there", () => {
+  const news = [
+    { at: 0, kind: "ready", label: "ready", run: "fix", address: "t2" },
+    { at: 0, kind: "failed", label: "failed", run: "old", address: "t9" },
+  ];
+
+  const told = newsRows({ ...report(terminal("t2", "done")), news }, 0);
+
+  assert.deepEqual(
+    told.map((row) => [row.address, row.live]),
+    [
+      ["t2", true],
+      ["t9", false],
+    ],
+  );
+});
+
+test("newsRows give each kind of news its own colour", () => {
+  const kinds = [
+    "ready",
+    "turn-ended",
+    "needs-you",
+    "failed",
+    "working-again",
+    "reviewing",
+    "review-stopped",
+    "approved",
+    "changes-requested",
+  ];
+  const news = kinds.map((kind) => ({
+    at: 0,
+    kind,
+    label: kind,
+    run: "fix-anchors",
+    address: "t2",
+    detail: null,
+  }));
+
+  const result = newsRows({ ...report(), news }, 120000);
+
+  assert.deepEqual(
+    result.map((row) => row.colour),
+    [
+      "done",
+      "idle",
+      "blocked",
+      "blocked",
+      "working",
+      "working",
+      "blocked",
+      "done",
+      "working",
+    ],
+  );
+});
+
+test("newsRows say which run, what happened in heelr's words, how long ago, and how", () => {
+  const news = [
+    {
+      at: 0,
+      kind: "failed",
+      label: "failed",
+      run: "fix-anchors",
+      address: "t2",
+      detail: "exited with code 3",
+    },
+  ];
+
+  const result = newsRows({ ...report(), news }, 120000);
+
+  assert.deepEqual(result, [
+    {
+      address: "t2",
+      live: false,
+      label: "failed",
+      colour: "blocked",
+      who: "fix-anchors",
+      age: "2 min",
+      detail: "exited with code 3",
+    },
+  ]);
+});
+
+test("inboxRows and newsRows show the words heelr gives, not words of their own", () => {
+  const inbox = [{ why: "ready", label: "ready for review", address: "t2" }];
+  const news = [{ at: 0, kind: "ready", label: "is ready", address: "t2" }];
+
+  const waiting = inboxRows({ ...report(), inbox }, 0);
+  const told = newsRows({ ...report(), news }, 0);
+
+  assert.equal(waiting[0].label, "ready for review");
+  assert.equal(told[0].label, "is ready");
+});
+
+test("newsRows show a kind this mod doesn't know by heelr's words, dimmed", () => {
+  const news = [
+    { at: 0, kind: "reviewed", label: "was reviewed", run: "a", address: "t2" },
+  ];
+
+  const [row] = newsRows({ ...report(), news }, 0);
+
+  assert.equal(row.label, "was reviewed");
+  assert.equal(row.colour, "dim");
+});
+
+test("newsRows show a kind by its name when heelr gives no words for it", () => {
+  const news = [{ at: 0, kind: "reviewed", run: "a", address: "t2" }];
+
+  const [row] = newsRows({ ...report(), news }, 0);
+
+  assert.equal(row.label, "reviewed");
+});
+
+test("hasHeelr is true for a role, something that waits, or news, and false without", () => {
+  const item = { why: "failed", address: "t9", run: "old" };
+  const told = { at: 0, kind: "ready", run: "old", address: "t9" };
+
+  const results = [
+    hasHeelr(report(terminal("t1", "idle", { role: "drover" }))),
+    hasHeelr({ ...report(terminal("t1", "idle")), inbox: [item] }),
+    hasHeelr({ ...report(), news: [told] }),
+    hasHeelr({ ...report(terminal("t1", "working")), inbox: [], news: [] }),
+    hasHeelr(report()),
+  ];
+
+  assert.deepEqual(results, [true, true, true, false, false]);
+});
+
+test("nodeHidden finds a node anywhere in the layout, and says when it has none", () => {
+  const layout = {
+    id: "root",
+    children: [
+      { id: "sidebar", children: [{ id: "heelr-line", hidden: true }] },
+      { id: "work", hidden: true, children: [{ id: "heelr" }] },
+    ],
+  };
+
+  assert.equal(nodeHidden(layout, "heelr-line"), true);
+  assert.equal(nodeHidden(layout, "heelr"), false);
+  assert.equal(nodeHidden(layout, "root"), false);
+  assert.equal(nodeHidden(layout, "other"), null);
+  assert.equal(nodeHidden(null, "heelr"), null);
+});
+
+test("lineCommand hides the line in a space heelr has nothing in, and shows it in one it has", () => {
+  const none = report(terminal("t1", "working"));
+  const some = report(terminal("t1", "idle", { role: "drover" }));
+
+  const hide = lineCommand(none, null, false);
+  const show = lineCommand(some, null, true);
+
+  assert.equal(LINE_NODE, "heelr-line");
+  assert.deepEqual(hide, { name: "layout.hide", args: { id: "heelr-line" } });
+  assert.deepEqual(show, { name: "layout.show", args: { id: "heelr-line" } });
+});
+
+test("lineCommand leaves a line that is already as it should be", () => {
+  const none = report(terminal("t1", "working"));
+  const some = report(terminal("t1", "idle", { role: "drover" }));
+
+  assert.equal(lineCommand(none, null, true), null);
+  assert.equal(lineCommand(some, null, false), null);
+});
+
+test("lineCommand shows the line for a status that failed, which the line says", () => {
+  const show = lineCommand(null, "couldn't run heelr", true);
+  const shown = lineCommand(null, "couldn't run heelr", false);
+
+  assert.deepEqual(show, { name: "layout.show", args: { id: "heelr-line" } });
+  assert.equal(shown, null);
+});
+
+test("lineCommand does nothing before heelr answers, or in a layout with no line", () => {
+  const none = report(terminal("t1", "working"));
+
+  assert.equal(lineCommand(null, null, false), null);
+  assert.equal(lineCommand(null, null, true), null);
+  assert.equal(lineCommand(none, null, null), null);
+});
+
+test("canClean offers a clean-up unless heelr counts nothing to remove", () => {
+  const results = [
+    canClean({ ...report(), leftovers: 2 }),
+    canClean({ ...report(), leftovers: 0 }),
+    canClean(report()),
+  ];
+
+  assert.deepEqual(results, [true, false, true]);
+});
+
+const cleaned = (extra = {}) => ({
+  schema: 1,
+  space: "sp1",
+  removed: false,
+  runs: [],
+  news: 0,
+  progress: 0,
+  sessions: 0,
+  briefs: 0,
+  reviews: [],
+  refs: 0,
+  ...extra,
+});
+
+test("cleanArgs list what a space holds, and remove it only when told to", () => {
+  const list = cleanArgs("wsl/sp1", false);
+  const remove = cleanArgs("wsl/sp1", true);
+
+  assert.deepEqual(list, ["clean", "--json", "--space", "wsl/sp1"]);
+  assert.deepEqual(remove, ["clean", "--json", "--space", "wsl/sp1", "--yes"]);
+});
+
+test("parseCleaned reads what heelr clean prints", () => {
+  const result = parseCleaned(JSON.stringify(cleaned({ runs: ["old"] })));
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.cleaned.runs, ["old"]);
+});
+
+test("parseCleaned refuses another schema, and what isn't JSON", () => {
+  const newer = parseCleaned(JSON.stringify(cleaned({ schema: 2 })));
+  const broken = parseCleaned("heelr: no such command");
+  const empty = parseCleaned("null");
+
+  assert.deepEqual(newer, {
+    ok: false,
+    error: "this mod reads clean schema 1, and heelr printed schema 2",
+  });
+  assert.deepEqual(broken, {
+    ok: false,
+    error: "heelr printed something that isn't JSON",
+  });
+  assert.equal(empty.ok, false);
+});
+
+test("cleanLine asks before it removes what runs and reviews left", () => {
+  const both = cleanLine(
+    cleaned({ runs: ["old", "older"], reviews: ["gone"] }),
+  );
+  const run = cleanLine(cleaned({ runs: ["old"] }));
+  const reviews = cleanLine(cleaned({ reviews: ["gone", "lost"] }));
+
+  assert.deepEqual(both, {
+    text: "2 runs that are over and 1 review of a worktree that's gone to clean up",
+    ask: true,
+  });
+  assert.deepEqual(run, { text: "1 run that is over to clean up", ask: true });
+  assert.deepEqual(reviews, {
+    text: "2 reviews of worktrees that are gone to clean up",
+    ask: true,
+  });
+});
+
+test("cleanLine counts the old lines of the watcher's log", () => {
+  const one = cleanLine(cleaned({ log: 1 }));
+  const more = cleanLine(cleaned({ runs: ["old"], log: 3 }));
+  const removed = cleanLine(cleaned({ removed: true, log: 2 }));
+  const none = cleanLine(cleaned({ log: 0 }));
+
+  assert.deepEqual(one, {
+    text: "1 old line of the watcher's log to clean up",
+    ask: true,
+  });
+  assert.equal(
+    more.text,
+    "1 run that is over and 3 old lines of the watcher's log to clean up",
+  );
+  assert.equal(
+    removed.text,
+    "Removed what 2 old lines of the watcher's log left",
+  );
+  assert.deepEqual(none, { text: "Nothing to clean up", ask: false });
+});
+
+const wrote = (at, text = `line ${at}`) => ({ at, text });
+
+test("logSection draws nothing of the log while it's closed", () => {
+  const report = { terminals: [], log: [wrote(1), wrote(2)] };
+
+  const section = logSection(report, false, 60000);
+
+  assert.deepEqual(section, {
+    open: false,
+    action: "show",
+    rows: [],
+    note: "",
+  });
+});
+
+test("logSection gives each thing the watcher wrote its age and its lines, in heelr's order", () => {
+  const report = {
+    terminals: [],
+    log: [
+      wrote(300000, "`clean.auto` is on: space sp1: removed\n  1 run"),
+      wrote(0, "watching space sp1"),
+    ],
+  };
+
+  const section = logSection(report, true, 300000);
+
+  assert.deepEqual(section, {
+    open: true,
+    action: "hide",
+    rows: [
+      {
+        age: "now",
+        lines: ["`clean.auto` is on: space sp1: removed", "  1 run"],
+      },
+      { age: "5 min", lines: ["watching space sp1"] },
+    ],
+    note: "",
+  });
+});
+
+test("logSection draws no more than its cap, and keeps the newest", () => {
+  const log = Array.from({ length: LOG_DRAWN + 5 }, (_, n) => wrote(n));
+
+  const section = logSection({ terminals: [], log }, true, 0);
+
+  assert.equal(section.rows.length, LOG_DRAWN);
+  assert.deepEqual(section.rows[0].lines, ["line 0"]);
+  assert.deepEqual(section.rows.at(-1).lines, [`line ${LOG_DRAWN - 1}`]);
+});
+
+test("logSection cuts a thing of many lines, and says how many it left out", () => {
+  const lines = Array.from({ length: LOG_LINES + 3 }, (_, n) => `l${n}`);
+  const exact = lines.slice(0, LOG_LINES);
+  const log = [wrote(1, lines.join("\n")), wrote(2, exact.join("\n"))];
+
+  const section = logSection({ terminals: [], log }, true, 0);
+
+  assert.deepEqual(section.rows[0].lines, [...exact, "and 3 more"]);
+  assert.deepEqual(section.rows[1].lines, exact);
+});
+
+test("logSection says so when the watcher wrote nothing, or heelr is too old to say", () => {
+  const none = logSection({ terminals: [], log: [] }, true, 0);
+  const old = logSection({ terminals: [] }, true, 0);
+  const odd = logSection({ terminals: [], log: [{ at: 1 }] }, true, 60000);
+
+  assert.equal(none.note, "The watcher has written nothing");
+  assert.deepEqual(none.rows, []);
+  assert.deepEqual(old, none);
+  assert.deepEqual(odd.rows, [{ age: "now", lines: [""] }]);
+});
+
+test("logsOpen reads what logsStored keeps, and is closed until then", () => {
+  const open = logsStored(true);
+  const closed = logsStored(false);
+
+  // Fails if the two agree with each other and keep the same word for both.
+  assert.equal(open, "open");
+  assert.equal(closed, "closed");
+  assert.equal(logsOpen(open), true);
+  assert.equal(logsOpen(closed), false);
+  assert.equal(logsOpen(null), false);
+  assert.equal(logsOpen(undefined), false);
+  assert.equal(LOGS_KEY, "logs");
+});
+
+test("cleanLine counts the spaces that have closed", () => {
+  const one = cleanLine(cleaned({ closed: ["sp2"] }));
+  const more = cleanLine(cleaned({ runs: ["old"], closed: ["sp2", "sp3"] }));
+
+  assert.deepEqual(one, {
+    text: "1 space that has closed to clean up",
+    ask: true,
+  });
+  assert.equal(
+    more.text,
+    "1 run that is over and 2 spaces that have closed to clean up",
+  );
+});
+
+test("cleanLine says what was removed, and asks nothing more", () => {
+  const line = cleanLine(cleaned({ removed: true, runs: ["old"] }));
+
+  assert.deepEqual(line, {
+    text: "Removed what 1 run that is over left",
+    ask: false,
+  });
+});
+
+test("cleanLine says when there is nothing to clean up, removed or not", () => {
+  const listed = cleanLine(cleaned());
+  const removed = cleanLine(cleaned({ removed: true }));
+  const bare = cleanLine({ schema: 1 });
+
+  assert.deepEqual(listed, { text: "Nothing to clean up", ask: false });
+  assert.deepEqual(removed, listed);
+  assert.deepEqual(bare, listed);
+});
+
+test("waitingLine counts what waits, in the colour of the most urgent", () => {
+  const inbox = [
+    { why: "needs-you", label: "needs you", address: "t1", role: "drover" },
+    { why: "ready", label: "ready", address: "t2", run: "fix-anchors" },
+    { why: "failed", address: "t3" },
+  ];
+
+  const line = waitingLine({ ...report(), inbox }, null);
+
+  assert.deepEqual(line, {
+    text: "Heelr: 3 waiting",
+    colour: "blocked",
+    hint: "drover needs you, fix-anchors ready, t3 failed",
+  });
+});
+
+test("waitingLine takes the colour of a ready run when that's the most urgent", () => {
+  const inbox = [{ why: "ready", label: "ready", address: "t2", run: "fix" }];
+
+  const line = waitingLine({ ...report(), inbox }, null);
+
+  assert.equal(line.text, "Heelr: 1 waiting");
+  assert.equal(line.colour, "done");
+});
+
+test("waitingLine is dim when there is nothing to do, and before heelr has answered", () => {
+  const empty = waitingLine({ ...report(), inbox: [] }, null);
+  const old = waitingLine(report(), null);
+  const asking = waitingLine(null, null);
+
+  assert.deepEqual(empty, {
+    text: "Heelr: nothing to do",
+    colour: "dim",
+    hint: "Nothing to do in this space",
+  });
+  assert.deepEqual(old, empty);
+  assert.deepEqual(asking, {
+    text: "Heelr",
+    colour: "dim",
+    hint: "Asking heelr",
+  });
+});
+
+test("waitingLine says that the status failed, with the reason on a hover", () => {
+  const line = waitingLine(null, "couldn't run heelr: no such file");
+
+  assert.deepEqual(line, {
+    text: "Heelr: no status",
+    colour: "blocked",
+    hint: "couldn't run heelr: no such file",
+  });
+});
+
+test("showTerminal focuses a terminal that has a pane, and peeks at one that has none", () => {
+  const panes = [{ terminal: null }, { terminal: "t2" }];
+
+  const shown = showTerminal("t2", panes);
+  const hidden = showTerminal("t3", panes);
+
+  assert.deepEqual(shown, { name: "pane.focus", args: { terminal: "t2" } });
+  assert.deepEqual(hidden, { name: "terminal.peek", args: { terminal: "t3" } });
+});
+
+const claude = { name: "Claude Code", icon: "icons/claude.svg", tint: false };
+const shell = { name: "bash", icon: "icons/shell.svg", tint: true };
+
+test("rowIcon is the icon of the program in the terminal's pane", () => {
+  const panes = [{ terminal: null }, { terminal: "t2", program: shell }];
+
+  const icon = rowIcon({ address: "t2", agent: "" }, panes, []);
+
+  assert.deepEqual(icon, { path: "icons/shell.svg", tint: true, name: "bash" });
+});
+
+test("rowIcon is the icon of an agent whose terminal has no pane", () => {
+  const agents = [{ address: "t3", program: claude }];
+
+  const icon = rowIcon({ address: "t3", agent: "claude-code" }, [], agents);
+
+  assert.deepEqual(icon, {
+    path: "icons/claude.svg",
+    tint: false,
+    name: "Claude Code",
+  });
+});
+
+test("rowIcon finds a terminal on another machine as the app names it", () => {
+  // `t2` here is this machine's own terminal, and not the one heelr names on `wsl`.
+  const panes = [
+    { terminal: "t2", program: shell },
+    { terminal: "wsl/t2", program: claude },
+  ];
+
+  const there = rowIcon({ address: "t2", agent: "" }, panes, [], "wsl");
+  const here = rowIcon({ address: "t2", agent: "" }, panes, [], null);
+
+  assert.equal(there.name, "Claude Code");
+  assert.equal(here.name, "bash");
+});
+
+test("rowIcon is the app's icon for any agent or any program when the app gives none", () => {
+  const panes = [
+    { terminal: "t4", program: { name: "odd", icon: null, tint: false } },
+    { terminal: "t5" },
+  ];
+
+  const agent = rowIcon({ address: "t4", agent: "fake-agent" }, panes, []);
+  const mod = rowIcon({ address: "t5", agent: "" }, panes, []);
+  const gone = rowIcon({ address: "t6", agent: "" }, panes, []);
+
+  assert.deepEqual(agent, {
+    path: "icons/agent.svg",
+    tint: true,
+    name: "fake-agent",
+  });
+  assert.deepEqual(mod, {
+    path: "icons/program.svg",
+    tint: true,
+    name: "terminal",
+  });
+  assert.deepEqual(gone, mod);
+});
+
+test("showTerminal names a terminal on another machine as the app does", () => {
+  // `t3` here is this machine's own terminal, and not the one heelr names on `wsl`.
+  const panes = [{ terminal: "wsl/t2" }, { terminal: "t3" }];
+
+  const shown = showTerminal("t2", panes, "wsl");
+  const hidden = showTerminal("t3", panes, "wsl");
+  const here = showTerminal("t4", panes, null);
+
+  assert.deepEqual(shown, { name: "pane.focus", args: { terminal: "wsl/t2" } });
+  assert.deepEqual(hidden, {
+    name: "terminal.peek",
+    args: { terminal: "wsl/t3" },
+  });
+  assert.deepEqual(here, { name: "terminal.peek", args: { terminal: "t4" } });
+});
+
+test("OPEN_SETTINGS opens the settings mod as the app opens a mod", () => {
+  assert.deepEqual(OPEN_SETTINGS, {
+    name: "mod.open",
+    args: { name: "heelr-settings" },
+  });
+});

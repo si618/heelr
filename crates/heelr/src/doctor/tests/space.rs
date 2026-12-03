@@ -1,0 +1,136 @@
+//! The checks of one space: its drover and its watcher, and a demo it runs.
+
+use super::*;
+
+fn entry(address: &str, role: Option<&str>) -> Entry {
+    Entry {
+        address: address.to_string(),
+        agent: None,
+        status: None,
+        message: None,
+        kind: None,
+        cwd: None,
+        role: role.map(Role::from),
+        run: None,
+        progress: None,
+        own: false,
+        turns: 0,
+    }
+}
+
+#[test]
+fn with_space_passes_a_space_with_a_drover_and_a_watcher() {
+    let live = [entry("t1", Some("drover")), entry("t2", Some("watch"))];
+
+    let report = with_space(report(&healthy()), "sp1", Ok(&live));
+
+    let space = check(&report, "space");
+    assert_eq!(space.outcome, Outcome::Ok);
+    assert_eq!(
+        space.summary,
+        "space sp1 has a drover in terminal t1 and a watcher in t2"
+    );
+}
+
+#[test]
+fn with_space_fails_a_drover_without_a_watcher() {
+    let live = [entry("t1", Some("drover")), entry("t3", Some("worker"))];
+
+    let report = with_space(report(&healthy()), "sp1", Ok(&live));
+
+    let space = check(&report, "space");
+    assert_eq!(space.outcome, Outcome::Fail);
+    assert_eq!(space.fix.as_deref(), Some("heelr up"));
+    assert!(!report.ok);
+}
+
+#[test]
+fn with_space_warns_of_a_watcher_without_a_drover() {
+    let report = with_space(report(&healthy()), "sp1", Ok(&[entry("t2", Some("watch"))]));
+
+    let space = check(&report, "space");
+    assert_eq!(space.outcome, Outcome::Warn);
+    assert_eq!(space.fix.as_deref(), Some("heelr up"));
+    assert!(report.ok);
+}
+
+#[test]
+fn with_space_passes_a_space_that_has_neither() {
+    let report = with_space(report(&healthy()), "sp1", Ok(&[entry("t3", None)]));
+
+    let space = check(&report, "space");
+    assert_eq!(space.outcome, Outcome::Ok);
+    assert_eq!(
+        space.summary,
+        "space sp1 has no drover: `heelr up` starts one"
+    );
+    assert_eq!(space.fix, None);
+}
+
+#[test]
+fn with_space_warns_when_the_spaces_terminals_are_not_read() {
+    let error = Error::HcFailed {
+        args: vec!["ls".to_string()],
+        stderr: "no answer".to_string(),
+    };
+
+    let report = with_space(report(&healthy()), "sp1", Err(&error));
+
+    let space = check(&report, "space");
+    assert_eq!(space.outcome, Outcome::Warn);
+    assert_eq!(
+        space.summary,
+        "space sp1's terminals weren't read: `hc ls` failed: no answer"
+    );
+    assert_eq!(space.fix.as_deref(), Some("heelr status"));
+    assert!(report.ok);
+}
+
+fn notice(left_behind: bool) -> Notice {
+    Notice {
+        at: 0,
+        folder: "/state/demo".into(),
+        left_behind,
+        line: "space sp1 says why".to_string(),
+    }
+}
+
+#[test]
+fn with_demo_adds_nothing_for_a_space_that_runs_no_demo() {
+    let report = with_demo(report(&healthy()), None);
+
+    assert_eq!(report.checks.len(), 7);
+    assert!(report.ok);
+}
+
+#[test]
+fn with_demo_passes_a_demo_that_runs() {
+    let report = with_demo(report(&healthy()), Some(&notice(false)));
+
+    assert_eq!(
+        report.checks[7],
+        Check {
+            id: "demo",
+            outcome: Outcome::Ok,
+            summary: "space sp1 says why".to_string(),
+            fix: None,
+        }
+    );
+    assert!(report.ok);
+}
+
+#[test]
+fn with_demo_fails_a_demo_that_was_left_behind_and_names_the_fix() {
+    let report = with_demo(report(&healthy()), Some(&notice(true)));
+
+    assert_eq!(
+        report.checks[7],
+        Check {
+            id: "demo",
+            outcome: Outcome::Fail,
+            summary: "space sp1 says why".to_string(),
+            fix: Some("heelr demo end".to_string()),
+        }
+    );
+    assert!(!report.ok);
+}

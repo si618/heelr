@@ -1,0 +1,35 @@
+# Orders
+
+The orders service places an order for a customer and keeps it in memory. It's the
+smallest thing that could work, and nothing else in the demo depends on it.
+
+## Placing an order
+
+Call `PlaceOrder` with the customer's name and the lines of the order. It gives back
+the order, with a new id and the time it was placed.
+
+```csharp
+var orders = new OrderService();
+var order = orders.PlaceOrder("Ada", lines);
+```
+
+## What an order holds
+
+| Field      | Type              | What it is                  |
+| ---------- | ----------------- | --------------------------- |
+| `Id`       | `Guid`            | Made when the order is made |
+| `Customer` | `string`          | The customer's name         |
+| `Lines`    | `List<OrderLine>` | What was ordered            |
+| `PlacedAt` | `DateTime`        | The local time it was made  |
+
+## The ledger
+
+Each order's total is posted to the ledger, in cents:
+
+- `post` adds to an account, and a negative amount takes from it.
+- `balance` says what an account holds.
+
+## Not done yet
+
+- Orders aren't saved anywhere.
+- An order can't be changed once it's placed.

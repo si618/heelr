@@ -1,0 +1,788 @@
+//! Where Heelr keeps a space's state, and the append-only logs in it.
+//!
+//! This module owns two platform differences: the state folder, and file locking. Agents,
+//! the watcher, and mods all write through the CLI at once, so a log is JSON lines that
+//! are only ever added under a lock, and the current view is worked out on read.
+
+use std::env;
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::error::Error;
+use crate::findings::Reader;
+use crate::settings::{self, Set};
+
+/// The variable that names the state folder, in place of the platform's own.
+pub const STATE_VARIABLE: &str = "HEELR_STATE";
+
+/// The platforms that keep state in different places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    /// Linux.
+    Linux,
+    MacOs,
+    Windows,
+}
+
+impl Platform {
+    /// The platform this program was built for.
+    pub const fn current() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::MacOs
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+/// The state folder: the one `HEELR_STATE` names, else the platform's own. `var` reads an
+/// environment variable. A variable set to nothing counts as unset.
+pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, Error> {
+    let folder = |name: &str| {
+        var(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(named) = folder(STATE_VARIABLE) {
+        return Ok(named);
+    }
+    let parent = match platform {
+        Platform::Linux => folder("XDG_STATE_HOME")
+            .or_else(|| folder("HOME").map(|home| home.join(".local").join("state"))),
+        Platform::MacOs => {
+            folder("HOME").map(|home| home.join("Library").join("Application Support"))
+        }
+        Platform::Windows => folder("LOCALAPPDATA"),
+    };
+    parent
+        .map(|parent| parent.join("heelr"))
+        .ok_or(Error::NoStateFolder)
+}
+
+/// The state folder for this process.
+pub fn root_from_env() -> Result<PathBuf, Error> {
+    root(Platform::current(), |name| env::var_os(name))
+}
+
+/// A demo that a space's state points at, as the space's `demo.json` holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Demo {
+    pub space: String,
+    /// The demo's folder, for a person to read. Nothing is read or removed by this path.
+    pub folder: PathBuf,
+    /// When the demo started, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// Whether the demo's agents are fake agents, which need no model.
+    #[serde(default)]
+    pub fake: bool,
+}
+
+impl Demo {
+    /// The value of the `heelr.demo` label on this demo's terminals: when it started. `hc`
+    /// lists a finished terminal for a day, so a value that every demo shared would make an
+    /// earlier demo's workers look like this one's.
+    pub fn label(&self) -> String {
+        self.at.to_string()
+    }
+}
+
+/// The demo that the `demo.json` at `path` holds. `None` when no file is there.
+pub fn read_demo(path: &Path) -> Result<Option<Demo>, Error> {
+    let failed = |source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    };
+    match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|source| failed(io::Error::new(io::ErrorKind::InvalidData, source))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(failed(source)),
+    }
+}
+
+/// The one folder a demo keeps everything in: its repository, its page, and its state.
+pub fn demo_folder(root: &Path) -> PathBuf {
+    root.join("demo")
+}
+
+/// One space's folder in the state folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Space {
+    dir: PathBuf,
+    demo: Option<Demo>,
+    /// The engineer's settings file. `None` reads no settings.
+    settings: Option<PathBuf>,
+}
+
+impl Space {
+    /// The folder for `space` under `root`. `space` is the id the `herdr.space` label
+    /// holds, without a machine in front. It becomes a folder name, so anything but
+    /// letters, digits, `-`, and `_` is refused. While the space runs a demo, this is the
+    /// demo's state, so every command shows the demo and the space's own logs stay as
+    /// they were.
+    pub fn new(root: &Path, space: &str) -> Result<Self, Error> {
+        let own = Self::own(root, space)?;
+        let Some(demo) = read_demo(&own.demo_pointer())? else {
+            return Ok(own);
+        };
+        Ok(Self {
+            dir: demo_folder(root).join("state"),
+            demo: Some(demo),
+            settings: None,
+        })
+    }
+
+    /// The space's own folder under `root`, whether or not it runs a demo.
+    pub fn own(root: &Path, space: &str) -> Result<Self, Error> {
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if space.is_empty() || !space.chars().all(plain) {
+            return Err(Error::SpaceName {
+                space: space.to_string(),
+            });
+        }
+        Ok(Self {
+            dir: root.join("spaces").join(space),
+            demo: None,
+            settings: None,
+        })
+    }
+
+    /// The space, reading the engineer's settings from `file`. Without this, a space
+    /// reads none. A demo's script counts on Heelr's own values, so a space that runs a
+    /// demo still reads none.
+    #[must_use]
+    pub fn with_settings(mut self, file: Option<PathBuf>) -> Self {
+        if self.demo.is_none() {
+            self.settings = file;
+        }
+        self
+    }
+
+    /// What the engineer's settings file sets now. It's read each time, so a change
+    /// reaches a watcher that's already running.
+    pub fn settings(&self) -> Result<Set, Error> {
+        settings::read(self.settings.as_deref())
+    }
+
+    /// The demo the space runs. `None` for a space that runs none, and from [`Self::own`].
+    pub fn demo(&self) -> Option<&Demo> {
+        self.demo.as_ref()
+    }
+
+    /// The file that points the space at a demo, in the space's own folder.
+    pub fn demo_pointer(&self) -> PathBuf {
+        self.dir.join("demo.json")
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The space's plan.
+    pub fn route(&self) -> PathBuf {
+        self.dir.join("route.md")
+    }
+
+    /// Everything in the space that is waiting on the engineer.
+    pub fn inbox(&self) -> Log {
+        Log::new(self.dir.join("inbox.jsonl"))
+    }
+
+    /// The status changes the watcher recorded.
+    pub fn news(&self) -> Log {
+        Log::new(self.dir.join("news.jsonl"))
+    }
+
+    /// Each line the space's watcher wrote to its terminal.
+    pub fn watch_log(&self) -> Log {
+        Log::new(self.dir.join("watch.jsonl"))
+    }
+
+    /// What each worker reported about its run with `heelr run status`.
+    pub fn progress(&self) -> Log {
+        Log::new(self.dir.join("progress.jsonl"))
+    }
+
+    /// The agent session each worker started with, which `heelr run session` records.
+    pub fn sessions(&self) -> Log {
+        Log::new(self.dir.join("sessions.jsonl"))
+    }
+
+    /// The progress report's page, which `heelr report render` writes.
+    pub fn report(&self) -> PathBuf {
+        self.dir.join("report.html")
+    }
+
+    /// Each time `heelr report on` or `heelr report off` ran. The last one holds.
+    pub fn report_switch(&self) -> Log {
+        Log::new(self.dir.join("report.jsonl"))
+    }
+
+    /// Each place `heelr report file` set for a copy of the page. The last one holds.
+    pub fn report_file(&self) -> Log {
+        Log::new(self.dir.join("report-file.jsonl"))
+    }
+
+    /// Each change to the report's `artifact` publisher. The last one holds.
+    pub fn report_artifact(&self) -> Log {
+        Log::new(self.dir.join("report-artifact.jsonl"))
+    }
+
+    /// The folder that holds each worktree's review log.
+    pub fn reviews(&self) -> PathBuf {
+        self.dir.join("reviews")
+    }
+
+    /// The rounds of the review of `worktree`, which must already be a name that
+    /// [`crate::review::worktree_name`] made.
+    pub fn review(&self, worktree: &str) -> Log {
+        Log::new(self.reviews().join(format!("{worktree}.jsonl")))
+    }
+
+    /// What the readers of the review of `worktree` recorded: findings, votes, and each
+    /// reader's word that it's done.
+    pub fn threads(&self, worktree: &str) -> Log {
+        Log::new(self.reviews().join(format!("{worktree}.threads.jsonl")))
+    }
+
+    /// The brief the reviewer of round `n` of the review of `worktree` reads.
+    pub fn reviewer_brief(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reader_brief(worktree, n, Reader::Reviewer)
+    }
+
+    /// The brief that `reader` reads for round `n` of the review of `worktree`. Heelr
+    /// writes it when it starts the reader, so it also says the reader was started.
+    pub fn reader_brief(&self, worktree: &str, n: u32, reader: Reader) -> PathBuf {
+        self.reviews()
+            .join(format!("{worktree}.round-{n}.{}.md", reader.name()))
+    }
+
+    /// The brief the verifier of round `n` of the review of `worktree` reads.
+    pub fn verifier_brief(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews()
+            .join(format!("{worktree}.round-{n}.verifier.md"))
+    }
+
+    /// The findings of round `n` of the review of `worktree` that its run's worker must
+    /// fix. Heelr writes it when it hands them back, so it also says they were handed back.
+    pub fn fixes(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews()
+            .join(format!("{worktree}.round-{n}.fixes.md"))
+    }
+
+    /// Round as the engineer submitted it, with the id `id`, for the worker of the run that
+    /// the review of `worktree` reads. `id` must be one the review's threads log holds.
+    pub fn submission(&self, worktree: &str, id: &str) -> PathBuf {
+        self.reviews()
+            .join(format!("{worktree}.submission-{id}.md"))
+    }
+
+    /// The question with the comment id `id` that the engineer asked the worker of the run
+    /// that the review of `worktree` reads. `id` must be one the review's threads log
+    /// holds.
+    pub fn question(&self, worktree: &str, id: &str) -> PathBuf {
+        self.reviews().join(format!("{worktree}.ask-{id}.md"))
+    }
+
+    /// The thread of the comment `id`, as the worker of the run that the review of
+    /// `worktree` reads was last sent it with a follow-up. `id` must be one the review's
+    /// threads log holds.
+    pub fn follow_up(&self, worktree: &str, id: &str) -> PathBuf {
+        self.reviews().join(format!("{worktree}.follow-up-{id}.md"))
+    }
+
+    /// The terminal that the worker's agent had left for a shell when round `n` of the
+    /// review of `worktree` first had findings for it. Heelr ends that terminal only when
+    /// it finds the same shell there a second time.
+    pub fn left(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews().join(format!("{worktree}.round-{n}.left"))
+    }
+
+    /// The folder that holds the brief each run started with.
+    pub fn briefs(&self) -> PathBuf {
+        self.dir.join("briefs")
+    }
+
+    /// The brief a run started with. `run` must already be a valid run name.
+    pub fn brief(&self, run: &str) -> PathBuf {
+        self.briefs().join(format!("{run}.md"))
+    }
+}
+
+/// What [`Log::amend`] does with a record.
+#[derive(Debug)]
+pub enum Amend<T> {
+    Keep,
+    Replace(T),
+    Remove,
+}
+
+/// What [`Log::move_then`] does to a log: the records it takes out, by their place among
+/// the log's records counted from 0, and the ones it appends.
+#[derive(Debug)]
+pub struct Moves<T> {
+    pub remove: Vec<usize>,
+    pub append: Vec<T>,
+}
+
+/// A file of JSON lines. It grows by a line at a time, and only [`Log::retain`] and
+/// [`Log::amend`] change a line that's there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Log {
+    path: PathBuf,
+}
+
+/// How much of a log's end [`Log::tail`] reads, in bytes.
+pub const TAIL_BYTES: u64 = 64 * 1024;
+
+/// What a log holds.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Records<T> {
+    /// The records, oldest first.
+    pub records: Vec<T>,
+    /// How many lines weren't a record. A write that a crash cut short leaves one.
+    pub skipped: usize,
+}
+
+impl Log {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Adds one record as the last line, and creates the file and its folder when they
+    /// don't exist. It waits while another process reads or writes the log.
+    pub fn append<T: Serialize>(&self, record: &T) -> Result<(), Error> {
+        self.try_append(record)
+            .map_err(|source| self.failed(source))
+    }
+
+    /// Reads every record, then appends the one `next` makes from them, under one lock, so
+    /// no other process adds a line in between. `next` gives the record to append, or
+    /// `None` to append nothing, and a result for the caller. An error from `next` appends
+    /// nothing.
+    pub fn append_after<T, R>(
+        &self,
+        next: impl FnOnce(Vec<T>) -> Result<(Option<T>, R), Error>,
+    ) -> Result<R, Error>
+    where
+        T: Serialize + DeserializeOwned,
+    {
+        if let Some(folder) = self.path.parent() {
+            fs::create_dir_all(folder).map_err(|source| self.failed(source))?;
+        }
+        let mut file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .open(&self.path)
+            .map_err(|source| self.failed(source))?;
+        // The lock ends when `file` closes.
+        file.lock().map_err(|source| self.failed(source))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|source| self.failed(source))?;
+        let (record, result) = next(parse_lines(&bytes).records)?;
+        if let Some(record) = record {
+            let mut line = Vec::new();
+            if bytes.last().is_some_and(|last| *last != b'\n') {
+                line.push(b'\n');
+            }
+            serde_json::to_writer(&mut line, &record)
+                .map_err(|source| self.failed(source.into()))?;
+            line.push(b'\n');
+            file.write_all(&line)
+                .map_err(|source| self.failed(source))?;
+        }
+        Ok(result)
+    }
+
+    /// Reads every record and appends the one `next` makes from them, then runs `then`,
+    /// all under one lock. The record is in the log before `then` starts, so whoever
+    /// `then` tells about the record finds it there. When `then` fails, the record is
+    /// taken out again, and the log is as it was. An error from `next` appends nothing.
+    /// `next` passes `then` what it needs as the second value.
+    pub fn append_then<T, P, R>(
+        &self,
+        next: impl FnOnce(Vec<T>) -> Result<(T, P), Error>,
+        then: impl FnOnce(P) -> Result<R, Error>,
+    ) -> Result<R, Error>
+    where
+        T: Serialize + DeserializeOwned,
+    {
+        if let Some(folder) = self.path.parent() {
+            fs::create_dir_all(folder).map_err(|source| self.failed(source))?;
+        }
+        // Windows refuses to shorten a file that was opened to append, so the file is
+        // opened to write, and the lock keeps every other writer out.
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&self.path)
+            .map_err(|source| self.failed(source))?;
+        // The lock ends when `file` closes.
+        file.lock().map_err(|source| self.failed(source))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|source| self.failed(source))?;
+        let (record, passed) = next(parse_lines(&bytes).records)?;
+        let mut line = Vec::new();
+        if bytes.last().is_some_and(|last| *last != b'\n') {
+            line.push(b'\n');
+        }
+        serde_json::to_writer(&mut line, &record).map_err(|source| self.failed(source.into()))?;
+        line.push(b'\n');
+        file.seek(SeekFrom::End(0))
+            .and_then(|_| file.write_all(&line))
+            .map_err(|source| self.failed(source))?;
+        then(passed).inspect_err(|_| {
+            // When this fails too, the record stays, and the caller still hears why
+            // `then` failed.
+            let _ = file.set_len(bytes.len() as u64);
+        })
+    }
+
+    /// Takes out every record that `keep` refuses, under one lock, and says how many went.
+    /// Each line that stays is left byte for byte as it was, and so is a line that isn't a
+    /// record. A log that doesn't exist yet stays that way.
+    pub fn retain<T: DeserializeOwned>(
+        &self,
+        mut keep: impl FnMut(&T) -> bool,
+    ) -> Result<usize, Error> {
+        // The file is opened to write and not to append, as in `append_then`, because
+        // Windows refuses to shorten a file that was opened to append.
+        let mut file = match OpenOptions::new().read(true).write(true).open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(self.failed(error)),
+        };
+        // The lock ends when `file` closes.
+        file.lock().map_err(|source| self.failed(source))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|source| self.failed(source))?;
+        let mut kept = Vec::with_capacity(bytes.len());
+        let mut removed = 0;
+        for line in bytes.split(|byte| *byte == b'\n') {
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            if serde_json::from_slice(line).is_ok_and(|record| !keep(&record)) {
+                removed += 1;
+                continue;
+            }
+            kept.extend_from_slice(line);
+            kept.push(b'\n');
+        }
+        if removed > 0 {
+            file.seek(SeekFrom::Start(0))
+                .and_then(|_| file.write_all(&kept))
+                .and_then(|()| file.set_len(kept.len() as u64))
+                .map_err(|source| self.failed(source))?;
+        }
+        Ok(removed)
+    }
+
+    /// Changes records in place, under one lock. `plan` reads every record first and
+    /// refuses the change with an error, which leaves the log as it was. `each` then says
+    /// what becomes of each record. A line that stays is left byte for byte as it was, and
+    /// so is a line that isn't a record.
+    pub fn amend<T, R>(
+        &self,
+        plan: impl FnOnce(&[T]) -> Result<R, Error>,
+        each: impl FnMut(&T) -> Amend<T>,
+    ) -> Result<R, Error>
+    where
+        T: Serialize + DeserializeOwned,
+    {
+        // Opened to write and not to append, as in `retain`.
+        let mut file = match OpenOptions::new().read(true).write(true).open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return plan(&[]),
+            Err(error) => return Err(self.failed(error)),
+        };
+        // The lock ends when `file` closes.
+        file.lock().map_err(|source| self.failed(source))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|source| self.failed(source))?;
+        let planned = plan(&parse_lines(&bytes).records)?;
+        let kept = self.rewrite(&bytes, each, &[])?;
+        if kept != bytes {
+            self.overwrite(&mut file, &kept)?;
+        }
+        Ok(planned)
+    }
+
+    /// Takes out the records `plan` names by place and appends the ones it gives, then runs
+    /// `then`, all under one lock, so no other process reads or writes the log between the
+    /// three. `plan` reads every record first, and refuses the change with an error, which
+    /// leaves the log as it was. It passes `then` what it needs as the second value. When
+    /// `then` fails, the log is written back as it was. A line that stays is left byte for
+    /// byte as it was, and so is a line that isn't a record.
+    pub fn move_then<T, P, R>(
+        &self,
+        plan: impl FnOnce(&[T]) -> Result<(Moves<T>, P), Error>,
+        then: impl FnOnce(P) -> Result<R, Error>,
+    ) -> Result<R, Error>
+    where
+        T: Serialize + DeserializeOwned,
+    {
+        if let Some(folder) = self.path.parent() {
+            fs::create_dir_all(folder).map_err(|source| self.failed(source))?;
+        }
+        // Opened to write and not to append, as in `retain`.
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&self.path)
+            .map_err(|source| self.failed(source))?;
+        // The lock ends when `file` closes.
+        file.lock().map_err(|source| self.failed(source))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|source| self.failed(source))?;
+        let (moves, passed) = plan(&parse_lines(&bytes).records)?;
+        let mut at = 0;
+        let kept = self.rewrite(
+            &bytes,
+            |_: &T| {
+                let place = at;
+                at += 1;
+                if moves.remove.contains(&place) {
+                    Amend::Remove
+                } else {
+                    Amend::Keep
+                }
+            },
+            &moves.append,
+        )?;
+        let changed = kept != bytes;
+        if changed {
+            self.overwrite(&mut file, &kept)?;
+        }
+        then(passed).inspect_err(|_| {
+            // When this fails too, the change stays, and the caller still hears why
+            // `then` failed.
+            if changed {
+                let _ = self.overwrite(&mut file, &bytes);
+            }
+        })
+    }
+
+    /// The log's `bytes` with what `each` says becomes of each record, and `added` as the
+    /// last lines. A line that stays is left byte for byte as it was, and so is a line that
+    /// isn't a record.
+    fn rewrite<T>(
+        &self,
+        bytes: &[u8],
+        mut each: impl FnMut(&T) -> Amend<T>,
+        added: &[T],
+    ) -> Result<Vec<u8>, Error>
+    where
+        T: Serialize + DeserializeOwned,
+    {
+        let mut kept = Vec::with_capacity(bytes.len());
+        for line in bytes.split(|byte| *byte == b'\n') {
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            match serde_json::from_slice(line).map(|record| each(&record)) {
+                Ok(Amend::Remove) => continue,
+                Ok(Amend::Replace(record)) => serde_json::to_writer(&mut kept, &record)
+                    .map_err(|source| self.failed(source.into()))?,
+                Ok(Amend::Keep) | Err(_) => kept.extend_from_slice(line),
+            }
+            kept.push(b'\n');
+        }
+        for record in added {
+            serde_json::to_writer(&mut kept, record)
+                .map_err(|source| self.failed(source.into()))?;
+            kept.push(b'\n');
+        }
+        Ok(kept)
+    }
+
+    /// Writes `bytes` over the whole of `file`, which is this log opened to write.
+    fn overwrite(&self, file: &mut File, bytes: &[u8]) -> Result<(), Error> {
+        file.seek(SeekFrom::Start(0))
+            .and_then(|_| file.write_all(bytes))
+            .and_then(|()| file.set_len(bytes.len() as u64))
+            .map_err(|source| self.failed(source))
+    }
+
+    /// Every record in the log. A log that doesn't exist yet holds none.
+    pub fn read<T: DeserializeOwned>(&self) -> Result<Records<T>, Error> {
+        self.try_read().map_err(|source| self.failed(source))
+    }
+
+    /// The last `most` records, oldest first, read from the log's last [`TAIL_BYTES`]
+    /// bytes alone, so a long log costs no more to read than a short one. Fewer come back
+    /// when those bytes hold fewer. A log that doesn't exist yet holds none.
+    pub fn tail<T: DeserializeOwned>(&self, most: usize) -> Result<Vec<T>, Error> {
+        self.try_tail(most).map_err(|source| self.failed(source))
+    }
+
+    fn failed(&self, source: io::Error) -> Error {
+        Error::State {
+            path: self.path.clone(),
+            source,
+        }
+    }
+
+    fn try_append<T: Serialize>(&self, record: &T) -> io::Result<()> {
+        if let Some(folder) = self.path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let mut file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .open(&self.path)?;
+        // The lock ends when `file` closes.
+        file.lock()?;
+
+        let mut line = Vec::new();
+        // A write that a crash cut short leaves no line ending. Start a new line, so the
+        // cut record is the only one lost.
+        if !ends_with_newline(&mut file)? {
+            line.push(b'\n');
+        }
+        serde_json::to_writer(&mut line, record)?;
+        line.push(b'\n');
+        // One write, so a reader on a platform that ignores the lock still sees whole lines.
+        file.write_all(&line)
+    }
+
+    fn try_read<T: DeserializeOwned>(&self) -> io::Result<Records<T>> {
+        let mut file = match File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(Records {
+                    records: Vec::new(),
+                    skipped: 0,
+                });
+            }
+            Err(error) => return Err(error),
+        };
+        file.lock_shared()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        // Closing the file ends the lock, so a writer doesn't wait while the lines are read.
+        drop(file);
+        Ok(parse_lines(&bytes))
+    }
+
+    fn try_tail<T: DeserializeOwned>(&self, most: usize) -> io::Result<Vec<T>> {
+        let mut file = match File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        file.lock_shared()?;
+        let from = file.metadata()?.len().saturating_sub(TAIL_BYTES);
+        file.seek(SeekFrom::Start(from))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        drop(file);
+        // A read that starts inside a line gets the line's end, which isn't a record.
+        let mut records = parse_lines(&bytes).records;
+        Ok(records.split_off(records.len().saturating_sub(most)))
+    }
+}
+
+/// The records in a log's bytes, one to a line. A line that isn't a record is skipped.
+fn parse_lines<T: DeserializeOwned>(bytes: &[u8]) -> Records<T> {
+    let mut records = Vec::new();
+    let mut skipped = 0;
+    for line in bytes.split(|byte| *byte == b'\n') {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        match serde_json::from_slice(line) {
+            Ok(record) => records.push(record),
+            Err(_) => skipped += 1,
+        }
+    }
+    Records { records, skipped }
+}
+
+/// The names of the files in `folder`, sorted. A folder that doesn't exist holds none.
+pub(crate) fn names(folder: &Path) -> Result<Vec<String>, Error> {
+    let failed = |source| Error::State {
+        path: folder.to_path_buf(),
+        source,
+    };
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(failed(error)),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        names.push(
+            entry
+                .map_err(failed)?
+                .file_name()
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Writes `text` to a file beside `path`, then moves it there, and creates the folder
+/// when it doesn't exist. Nothing that reads the file while it's written again gets half
+/// of it. The file beside it carries this process's id, so two programs that write the
+/// same file at once don't share one.
+pub fn write_whole(path: &Path, text: &str) -> Result<(), Error> {
+    try_write_whole(path, text).map_err(|source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// [`write_whole`] for a file outside the state folder, so the caller names the failure.
+pub fn try_write_whole(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.partial", std::process::id()));
+    let partial = path.with_file_name(name);
+    fs::write(&partial, text)?;
+    fs::rename(&partial, path).inspect_err(|_| {
+        // The move failed, so the half that was written is of no use to anyone.
+        let _ = fs::remove_file(&partial);
+    })
+}
+
+/// Whether the file is empty or its last byte ends a line.
+fn ends_with_newline(file: &mut File) -> io::Result<bool> {
+    if file.metadata()?.len() == 0 {
+        return Ok(true);
+    }
+    file.seek(SeekFrom::End(-1))?;
+    let mut last = [0];
+    file.read_exact(&mut last)?;
+    Ok(last[0] == b'\n')
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,15 @@
+using System.Collections.Generic;
+
+namespace Demo.Orders
+{
+    // Kept from before OrderService could total an order. Nothing calls it.
+    public static class LegacyTotals
+    {
+        public static decimal Sum(IEnumerable<OrderLine> lines)
+        {
+            decimal total = 0;
+            foreach (var line in lines) total += line.Quantity * line.UnitPrice;
+            return total;
+        }
+    }
+}

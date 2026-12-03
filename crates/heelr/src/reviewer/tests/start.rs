@@ -1,0 +1,483 @@
+//! Starting the reviewer: its terminal, its task, and what its brief says of a round.
+
+use super::*;
+
+#[test]
+fn start_launches_the_reviewer_template_in_the_worktree() {
+    let (_state, repo, space) = reviewed();
+    let hc = shell();
+
+    let reading = start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let launched = hc.launched.borrow();
+    assert_eq!(launched.len(), 1);
+    assert_eq!(launched[0].template, "heelr-reviewer");
+    assert_eq!(launched[0].cwd, Some(git::root(repo.path()).unwrap()));
+    assert_eq!(launched[0].parent, Parent::Outliving);
+    assert_eq!(reading.address, "t99");
+    assert_eq!(reading.round, 1);
+    assert!(reading.task_sent);
+}
+
+/// The shell's space with a drover in terminal `t4`, which is live unless `state` says
+/// otherwise.
+fn shell_with_a_drover(state: Option<&str>) -> FakeHc {
+    let mut hc = shell();
+    hc.terminals.push(Detail {
+        state: state.map(String::from),
+        ..terminal(
+            "t4",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Drover.as_str())],
+        )
+    });
+    hc
+}
+
+#[test]
+fn start_launches_the_reviewer_under_the_spaces_drover() {
+    let (_state, repo, space) = reviewed();
+    let hc = shell_with_a_drover(None);
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(
+        hc.launched.borrow()[0].parent,
+        Parent::Under("t4".to_string())
+    );
+}
+
+#[test]
+fn start_launches_the_reviewer_under_its_own_terminal_when_the_drover_has_ended() {
+    let (_state, repo, space) = reviewed();
+    let hc = shell_with_a_drover(Some("finished"));
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(hc.launched.borrow()[0].parent, Parent::Outliving);
+}
+
+#[test]
+fn start_launches_the_reviewer_under_its_own_terminal_when_the_drover_is_in_another_space() {
+    let (_state, repo, space) = reviewed();
+    let mut hc = shell();
+    hc.terminals.push(terminal(
+        "t4",
+        &[(SPACE_LABEL, "sp2"), (ROLE_LABEL, Role::Drover.as_str())],
+    ));
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(hc.launched.borrow()[0].parent, Parent::Outliving);
+}
+
+#[test]
+fn start_labels_the_reviewer_with_its_space_role_review_and_round() {
+    let (_state, repo, space) = reviewed();
+    let hc = shell();
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(
+        hc.launched.borrow()[0].labels,
+        [
+            ("herdr.space".to_string(), "sp1".to_string()),
+            ("heelr.role".to_string(), "reviewer".to_string()),
+            ("heelr.review".to_string(), name_of(&repo)),
+            ("heelr.round".to_string(), "1".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn start_in_a_demo_with_fake_agents_launches_the_fake_reviewer_with_the_demos_label() {
+    let (_state, repo, space) = reviewed_in_a_fake_demo();
+    let hc = fake_shell(FAKE_REVIEWER_TEMPLATE);
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let launched = hc.launched.borrow();
+    assert_eq!(launched[0].template, "heelr-fake-reviewer");
+    assert_eq!(
+        launched[0].labels.last(),
+        Some(&("heelr.demo".to_string(), "7".to_string()))
+    );
+    assert_eq!(launched[0].labels.len(), 5, "{:?}", launched[0].labels);
+}
+
+#[test]
+fn start_in_a_demo_with_fake_agents_writes_the_brief_as_a_scenario_with_one_finding() {
+    let (_state, repo, space) = reviewed_in_a_fake_demo();
+    let hc = fake_shell(FAKE_REVIEWER_TEMPLATE);
+
+    let reading = start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let task = hc.launched.borrow()[0].task.clone();
+    let scenario = heelr_fake_agent::scenario_in(&task, Path::new(".")).unwrap();
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert_eq!(
+        scenario,
+        serde_json::from_str::<heelr_fake_agent::Scenario>(&brief).unwrap()
+    );
+    let on_work = scenario.steps.iter().any(|step| {
+        matches!(step, heelr_fake_agent::Step::Run(argv)
+            if argv[..7] == ["heelr", "review", "finding", "--file", "work.txt", "--line", "1"])
+    });
+    assert!(on_work, "{scenario:?}");
+}
+
+#[test]
+fn start_in_a_demo_with_fake_agents_records_no_finding_once_a_round_found_one() {
+    let (_state, repo, space) = reviewed_in_a_fake_demo();
+    findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+    fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+
+    let reading = start(
+        &fake_shell(FAKE_REVIEWER_TEMPLATE),
+        &space,
+        "sp1",
+        repo.path(),
+    );
+
+    let brief = fs::read_to_string(reading.unwrap().brief).unwrap();
+    assert!(brief.contains("\"done\""), "{brief}");
+    assert!(!brief.contains("\"finding\""), "{brief}");
+}
+
+#[test]
+fn start_in_a_demo_with_fake_agents_refuses_without_the_fake_reviewers_template() {
+    let (_state, repo, space) = reviewed_in_a_fake_demo();
+
+    let result = start(&shell(), &space, "sp1", repo.path());
+
+    assert!(
+        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-reviewer"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn start_leaves_no_brief_when_the_reviewer_does_not_start() {
+    let (_state, repo, space) = reviewed();
+    let hc = shell();
+    hc.refuse_start.set(true);
+
+    let result = start(&hc, &space, "sp1", repo.path());
+
+    assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
+    assert!(!space.reviewer_brief(&name_of(&repo), 1).exists());
+}
+
+#[test]
+fn start_gives_the_reviewer_a_task_that_names_its_brief() {
+    let (_state, repo, space) = reviewed();
+    let hc = shell();
+
+    let reading = start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let expected = space
+        .reviews()
+        .join(format!("{}.round-1.reviewer.md", name_of(&repo)));
+    assert_eq!(reading.brief, expected);
+    assert!(expected.is_file());
+    assert_eq!(
+        hc.launched.borrow()[0].task,
+        format!(
+            "You read round 1 of the review of `{}`. Read your brief at {} before you start.",
+            name_of(&repo),
+            expected.display()
+        )
+    );
+}
+
+#[test]
+fn start_briefs_the_first_round_on_the_change_since_the_base() {
+    let (_state, repo, space) = reviewed();
+    let round = round_of(&space, &repo, 1);
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let diff = format!("`git diff {} {}`", round.base, round.snapshot);
+    assert!(brief.contains(&diff), "{brief}");
+    assert!(brief.contains("\n- work.txt +2 -0\n"), "{brief}");
+    assert!(!brief.contains("kept.txt"), "{brief}");
+    assert!(!brief.contains("Only what changed since"), "{brief}");
+    assert!(!brief.contains("Findings from earlier rounds"), "{brief}");
+}
+
+#[test]
+fn start_briefs_a_later_round_on_the_change_since_the_round_before() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 1).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+    let (first, second) = (round_of(&space, &repo, 1), round_of(&space, &repo, 2));
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let diff = format!("`git diff {} {}`", first.snapshot, second.snapshot);
+    assert_eq!(reading.round, 2);
+    assert!(brief.contains("# Review of"), "{brief}");
+    assert!(brief.contains(", round 2\n"), "{brief}");
+    assert!(brief.contains(&diff), "{brief}");
+    assert!(brief.contains("\n- more.txt +1 -0\n"), "{brief}");
+    assert!(!brief.contains("- work.txt"), "{brief}");
+    assert!(
+        brief.contains("Only what changed since round 1."),
+        "{brief}"
+    );
+}
+
+#[test]
+fn start_briefs_a_later_round_on_everything_since_the_base_when_no_round_was_read() {
+    let (_state, repo, space) = reviewed();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+    let second = round_of(&space, &repo, 2);
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let diff = format!("`git diff {} {}`", second.base, second.snapshot);
+    assert!(brief.contains(&diff), "{brief}");
+    assert!(brief.contains("\n- work.txt +2 -0\n"), "{brief}");
+    assert!(brief.contains("Everything since the base."), "{brief}");
+    assert!(!brief.contains("Only what changed"), "{brief}");
+}
+
+#[test]
+fn start_briefs_a_later_round_on_the_change_since_the_last_round_read_in_full() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 1).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+    findings::done(
+        &space,
+        repo.path(),
+        None,
+        Reader::Reviewer,
+        Some("no git"),
+        3,
+    )
+    .unwrap();
+    fs::write(repo.path().join("last.txt"), "delta\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+    let (first, third) = (round_of(&space, &repo, 1), round_of(&space, &repo, 3));
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let diff = format!("`git diff {} {}`", first.snapshot, third.snapshot);
+    assert!(brief.contains(&diff), "{brief}");
+    assert!(
+        brief.contains("Only what changed since round 1."),
+        "{brief}"
+    );
+    assert!(brief.contains("\n- more.txt +1 -0\n"), "{brief}");
+}
+
+#[test]
+fn start_asks_a_later_round_to_raise_again_what_no_verifier_judged() {
+    let (_state, repo, space) = reviewed();
+    findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let (open, settled) = (
+        brief.find("## Findings no verifier judged"),
+        brief.find("## Findings from earlier rounds"),
+    );
+    assert!(open.is_some(), "{brief}");
+    assert_eq!(settled, None, "{brief}");
+    assert!(
+        brief.contains("\n- F1 must (not verified) work.txt:2 beta is never read\n"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn check_can_read_refuses_a_template_that_is_not_installed() {
+    let repo = repository();
+    let hc = FakeHc {
+        templates: Vec::new(),
+        ..shell()
+    };
+
+    let state = TempDir::new().unwrap();
+    let space = Space::own(state.path(), "sp1").unwrap();
+
+    let result = check_can_read(&hc, &space, "sp1", repo.path());
+
+    assert!(
+        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-reviewer"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn check_can_read_asks_for_the_fake_reviewers_template_in_a_demo_with_fake_agents() {
+    let repo = repository();
+    let state = TempDir::new().unwrap();
+    let space = in_a_fake_demo(&state);
+
+    let without = check_can_read(&shell(), &space, "sp1", repo.path());
+    let with = check_can_read(
+        &fake_shell(FAKE_REVIEWER_TEMPLATE),
+        &space,
+        "sp1",
+        repo.path(),
+    );
+
+    assert!(
+        matches!(&without, Err(Error::NoTemplate { template }) if template == "heelr-fake-reviewer"),
+        "{without:?}"
+    );
+    assert!(with.is_ok(), "{with:?}");
+}
+
+#[test]
+fn check_can_read_refuses_while_a_reviewer_reads_the_worktree() {
+    let repo = repository();
+    let mut hc = shell();
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, Role::Reviewer.as_str()),
+            (REVIEW_LABEL, &name_of(&repo)),
+        ],
+    ));
+
+    let state = TempDir::new().unwrap();
+    let space = Space::own(state.path(), "sp1").unwrap();
+
+    let result = check_can_read(&hc, &space, "sp1", repo.path());
+
+    assert!(
+        matches!(&result, Err(Error::ReviewerRunning { address, .. }) if address == "t5"),
+        "{result:?}"
+    );
+    assert!(check_can_read(&shell(), &space, "sp1", repo.path()).is_ok());
+}
+
+#[test]
+fn start_tells_a_later_round_what_earlier_rounds_found() {
+    let (_state, repo, space) = reviewed();
+    findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+    findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(
+        brief.contains("\n- F1 must (confirmed) work.txt:2 beta is never read\n"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn start_leaves_the_rounds_own_findings_out_of_its_brief() {
+    let (_state, repo, space) = reviewed();
+    findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(!brief.contains("beta is never read"), "{brief}");
+}
+
+#[test]
+fn start_names_the_rules_file_when_the_round_holds_one() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    fs::write(repo.path().join("REVIEW.md"), "Report every typo.\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+    let round = round_of(&space, &repo, 1);
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let rules = format!("`git show {}:REVIEW.md`", round.snapshot);
+    assert!(brief.contains(&rules), "{brief}");
+    assert!(!brief.contains("has no `REVIEW.md`"), "{brief}");
+}
+
+#[test]
+fn start_gives_its_own_rule_when_the_round_holds_no_rules_file() {
+    let (_state, repo, space) = reviewed();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(
+        brief.contains("The repository has no `REVIEW.md`. Report a bug"),
+        "{brief}"
+    );
+    assert!(!brief.contains(":REVIEW.md"), "{brief}");
+}
+
+#[test]
+fn start_reads_the_rules_from_the_round_and_not_the_folder() {
+    let (_state, repo, space) = reviewed();
+    fs::write(repo.path().join("REVIEW.md"), "Added after the round.\n").unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(brief.contains("has no `REVIEW.md`"), "{brief}");
+}
+
+#[test]
+fn start_tells_the_reviewer_how_to_record_and_finish() {
+    let (_state, repo, space) = reviewed();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(
+        brief.contains("`heelr review finding --file <path> --line <n> --severity"),
+        "{brief}"
+    );
+    assert!(brief.contains("`heelr review done`"), "{brief}");
+    assert!(
+        brief.contains("`heelr review done --not-reviewed"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn start_refuses_a_worktree_with_no_round() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    let hc = shell();
+
+    let result = start(&hc, &space, "sp1", repo.path());
+
+    assert!(matches!(&result, Err(Error::NoReview { .. })), "{result:?}");
+    assert_eq!(hc.launched.borrow().len(), 0);
+}
+
+#[test]
+fn start_refuses_when_the_template_is_not_installed() {
+    let (_state, repo, space) = reviewed();
+    let hc = FakeHc {
+        templates: vec!["heelr-worker".to_string()],
+        ..shell()
+    };
+
+    let result = start(&hc, &space, "sp1", repo.path());
+
+    assert!(
+        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-reviewer"),
+        "{result:?}"
+    );
+    assert!(!space.reviewer_brief(&name_of(&repo), 1).exists());
+}

@@ -1,0 +1,86 @@
+# Design
+
+Heelr draws in four places: the Herdr app's mods, the progress report's page, the diagrams, and heelr.dev. This file holds the rules they share: where things go, what the colours are, and how things are worded. [PLAN.md](PLAN.md) says what Heelr does, and this file says how it looks and where things go. A view's section of the plan names only what departs from it.
+
+This is the first version. It records what's decided and what's built, and [Not decided yet](#not-decided-yet) lists the rest.
+
+## Where things go
+
+- **Actions are at the top.** A view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header. In the review pane, `Submit review` is in the header and its bar opens beside it, which is GitHub's place for finishing a review.
+- **An action on one thing is beside that thing.** A comment's `Edit` and `Remove`, its marks, and `Follow up` are on the rows under the comment's box. The composer's buttons are on the row under its text.
+- **Messages are at the foot.** What an action did, and an error that isn't about a field you're filling in, show at the foot of the view, as Herdr shows its own. An error about a field shows beside that field.
+- **A busy view says so where the action was taken.** It shows a spinner there, and dims what can't be changed until the action is done.
+- **The foot holds what's read rarely or set once.** Each thing there needs a reason, recorded below.
+
+  | At the foot                     | Reason                                                                                              |
+  | ------------------------------- | --------------------------------------------------------------------------------------------------- |
+  | `Heelr Settings`, in the panel  | It's set once, and the app draws its own `Settings` under its spaces                                |
+  | `Logs`, in the panel            | The inbox and the news hold what you act on. The log answers why something did or didn't happen     |
+  | The composer's bar, in a review | Only for a comment on a file, on the round, or on lines the page no longer shows, which have no row |
+
+- **One click for each row of a list.** The app takes no click handler from an element inside a list, so a row is one target. A row that needs several actions puts them side by side and works out which was clicked from the pointer's place. Move them into the row's own elements when the app allows it.
+- **What waits on you comes first.** The panel shows the inbox, then the herd, then the news. Within the inbox, the most urgent item is first.
+
+## Colour
+
+### The brand
+
+The mark and the lockups in `website/pages/assets/brand/` are traced from the blue heeler illustration. Five colours come from the dog, and three from what's around it. Every other surface takes its colours from them.
+
+| Name       | Value     | Where the brand uses it                  |
+| ---------- | --------- | ---------------------------------------- |
+| Navy       | `#051737` | The dog's outline, and the wordmark      |
+| Blue       | `#6079a4` | The coat, and the wordmark's `r`         |
+| Light blue | `#adbcd5` | The coat's shading                       |
+| Orange     | `#f1a85c` | The tan markings                         |
+| White      | `#f0f0f1` | The fur, and the wordmark on a dark page |
+| Slate      | `#4a5670` | The tagline                              |
+| Cream      | `#f4efe6` | The background of a light page           |
+| Night      | `#0e1626` | The background of a dark page            |
+
+Orange is the one warm colour. Use it for a single point of emphasis, never for text on a light background, where its contrast is under 4.5 to 1.
+
+Until 2026-12-03 the brand was drawn in six other colours, from ink `#0f1820` to cream `#f6eddd`. The third brand pack took its colours from the illustration, and the roles, the report, and the diagrams followed.
+
+### Roles
+
+A view names a colour by what it's for. The table gives each role's value where Heelr chooses the colours itself: the progress report today, and heelr.dev when it has pages of its own.
+
+| Role          | Light     | Dark      | Used for                                        |
+| ------------- | --------- | --------- | ----------------------------------------------- |
+| `bg`          | `#f4efe6` | `#0e1626` | The page                                        |
+| `surface`     | `#ffffff` | `#17223a` | A card or a table on the page                   |
+| `text`        | `#051737` | `#f0f0f1` | Body text                                       |
+| `muted`       | `#4a5670` | `#a7b2c8` | Labels, times, and other secondary text         |
+| `line`        | `#d9dde6` | `#2a3b5d` | Borders, and the empty part of a progress bar   |
+| `accent`      | `#6079a4` | `#6079a4` | The filled part of a progress bar, and a marker |
+| `accent-text` | `#3f5687` | `#9db1d6` | Text that carries the accent, such as a kind    |
+| `good`        | `#2f7a4d` | `#7fc79a` | Ready, approved, done                           |
+| `warn`        | `#756000` | `#f0b85a` | Waiting on you                                  |
+| `bad`         | `#b3312b` | `#f08a80` | Failed, stopped                                 |
+
+- **Text keeps a contrast of at least 4.5 to 1** on `bg` and on `surface`, in both themes. Check a new value against both before you use it. `accent` is for fills and marks alone, because it doesn't reach 4.5 to 1 on the light backgrounds.
+- **Every page has a light and a dark theme.** It follows the reader's `prefers-color-scheme`, and a page a reader keeps open, such as the progress report, also has an Auto, Dark, and Light toggle that it remembers.
+- **A diagram uses the same roles.** `assets/architecture.svg` and `assets/reviews.svg` set them as custom properties in their `<style>`, for light and dark.
+- **A diagram paints its own background.** GitHub can show a README in a theme other than the operating system's, and a transparent diagram would then put light text on a light page.
+
+### In the Herdr app
+
+- **A mod takes its colours from the app's theme.** The mods read `theme()`, so a Heelr view looks like the rest of the app in any theme. A mod names no brand colour.
+- **A diff's added and removed lines are the exception.** The review pane fixes `#2ea043` and `#f85149`, because a theme's own green and red are too pale to tint a line with.
+- **A colour says one thing in every view.** A finding's colour says what happens to it, and an inbox item's colour says how urgent it is. Don't reuse either for decoration.
+
+## Words
+
+- **Follow [AGENTS.md: Writing style](AGENTS.md#writing-style)** for every word a view shows: British English, plain words, and no filler.
+- **An action has one name in every view.** `Submit review`, `Add to review`, `Ask the worker now`, `Follow up`, and `clean up` read the same in the panel, the pane, and the CLI's output. A new view uses the name that exists.
+- **A label says what a click does or what a thing is.** A state that could surprise you is said in words, and not by colour or a mark alone. A 👎 on a finding stops its fix, so the row says `the worker won't fix F1`.
+- **Write _Heelr_ for the product and `heelr` for the CLI,** as the app writes Herdr. The lockup's own lettering is lower case, and that belongs to the lockup alone.
+
+## Not decided yet
+
+- **Type, spacing, and radius.** The mods use the app's sizes, and the report uses the system font at 16 pixels. Neither has named steps yet.
+- **The parts every view draws.** A button, a chip, a header bar, a list row, a banner, a thread's box, and a mark each need one look and one behaviour. Today each mod draws its own.
+- **One source for the names and values.** [PLAN.md: Design](PLAN.md#design) plans one file that `just` writes out as a JavaScript module for the mods and as CSS custom properties for the site and the report. Until then, the table above is the source, and `crates/heelr/src/report.css` copies it by hand.
+- **heelr.dev's theme.** The site uses Zensical's default palette. It takes the roles above when it gets pages beyond the landing page.
+- **The panel's `Reviews` section.** [docs/review-surface.md: Finding a review again](docs/review-surface.md#finding-a-review-again) designs it, and it's the first new part to be built under this file.

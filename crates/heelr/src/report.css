@@ -1,0 +1,189 @@
+/*
+ * The page's colours are the brand's, as DESIGN.md names them: navy #051737, slate #4a5670,
+ * blue #6079a4, white #f0f0f1, cream #f4efe6, and night #0e1626. The other tones are tints and shades
+ * of those, and the three status colours. Text keeps a contrast of at least 4.5 to 1 on
+ * both backgrounds, in both themes.
+ */
+:root {
+  --bg: #f4efe6;
+  --surface: #ffffff;
+  --text: #051737;
+  --muted: #4a5670;
+  --line: #d9dde6;
+  --accent: #6079a4;
+  --accent-text: #3f5687;
+  --good: #2f7a4d;
+  --warn: #756000;
+  --bad: #b3312b;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1626;
+    --surface: #17223a;
+    --text: #f0f0f1;
+    --muted: #a7b2c8;
+    --line: #2a3b5d;
+    --accent: #6079a4;
+    --accent-text: #9db1d6;
+    --good: #7fc79a;
+    --warn: #f0b85a;
+    --bad: #f08a80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1626;
+  --surface: #17223a;
+  --text: #f0f0f1;
+  --muted: #a7b2c8;
+  --line: #2a3b5d;
+  --accent: #6079a4;
+  --accent-text: #9db1d6;
+  --good: #7fc79a;
+  --warn: #f0b85a;
+  --bad: #f08a80;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  padding: 24px 16px 48px;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 760px;
+  margin: 0 auto;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+h1 {
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: 1.5rem;
+}
+h2 {
+  margin: 32px 0 8px;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.meta,
+.when,
+.empty {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.themes {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.themes button {
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.themes button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.status {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.status.working,
+.status.working-again {
+  color: var(--accent-text);
+}
+.status.done,
+.status.ready {
+  color: var(--good);
+}
+.status.blocked,
+.status.needs-you,
+.status.turn-ended {
+  color: var(--warn);
+}
+.status.failed,
+.status.error {
+  color: var(--bad);
+}
+/* A dot beside each status that has a colour, so the colour isn't the only thing that
+   tells a working run from a blocked one at a glance. */
+.status:not([class="status "])::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.status.working::before,
+.status.working-again::before {
+  background: var(--accent);
+}
+.status.idle::before {
+  background: transparent;
+  border: 1.5px solid currentColor;
+  box-sizing: border-box;
+}
+.text {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.bar {
+  height: 6px;
+  margin-top: 8px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}

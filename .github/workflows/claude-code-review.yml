@@ -60,4 +60,4 @@ jobs:
           claude_args: >-
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git blame:*)"
             --model claude-opus-5-5
-            --append-system-prompt "End every comment you post with this line, exactly: <sub><i>Written by an agent: Claude Code, Opus 5.5.</i></sub>"
+            --append-system-prompt "End every comment you post with this line: <sub><i>Written by an agent: Claude Code, Opus 5.5.</i></sub> If a skill drove the work, name it after the model, as in: <sub><i>Written by an agent: Claude Code, Opus 5.5, ship skill.</i></sub>"

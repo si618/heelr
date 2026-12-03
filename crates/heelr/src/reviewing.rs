@@ -1,0 +1,77 @@
+//! What the watcher does for a review, with no model turn: it opens a round and starts its
+//! reviewer when a run is delivered, starts its verifiers when the readers finish, hands
+//! the confirmed findings back to the run's worker when the verifiers finish, and ends
+//! each reader's terminal once the reader's record says it's done. It also says when the
+//! review has ended: a round has nothing for the worker to fix, the rounds ran out, or a
+//! reviewer stopped before it said it was done.
+//!
+//! A reviewer records against the latest round, so no round opens while one reads. A
+//! delivery that comes meanwhile is owed, and the round opens when the reviewer finishes.
+
+use std::path::PathBuf;
+
+use crate::findings::Reader;
+
+mod advance;
+mod delivery;
+#[cfg(test)]
+mod fixture;
+mod more;
+mod readers;
+mod retry;
+mod settings;
+mod turn;
+
+pub use delivery::{expected, of_run};
+pub(crate) use more::handed_back;
+pub use more::{More, more};
+pub use readers::{Ended, Readers, ReviewRole};
+pub use retry::retry;
+pub use settings::verifiers_in;
+pub use turn::turn_ended;
+
+/// The readers Heelr starts for a round, in the order it starts them. The security
+/// reviewer and the adversary are each left out when the base's `heelr.json` turns one
+/// off.
+pub(crate) const READERS: [Reader; 3] = [Reader::Security, Reader::Adversary, Reader::Reviewer];
+
+/// What the watcher still has to do for a review. It tries again when a reader's turn
+/// ends, and at each heartbeat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owed {
+    pub worktree: String,
+    /// The folder of a delivery that no round holds yet.
+    pub delivered: Option<PathBuf>,
+}
+
+/// What came of a step of a review: the lines to write, which can be none, what the
+/// watcher still owes the review, and how the review ended when the step ended it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub line: String,
+    pub owed: Option<Owed>,
+    pub closed: Option<Closed>,
+}
+
+/// How a review ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Close {
+    /// Nothing is left for the worker to fix, so the run is ready for the engineer.
+    Ready,
+    /// Findings are still open that nobody is fixing, so the engineer decides.
+    Stopped,
+}
+
+/// A review that ended, for the news of the run it reviewed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Closed {
+    /// The run last delivered in the review's worktree.
+    pub run: String,
+    pub close: Close,
+    /// What the news says of it.
+    pub detail: String,
+}
+
+fn heading(worktree: &str, round: u32) -> String {
+    format!("review of {worktree}, round {round}")
+}

@@ -1,0 +1,174 @@
+//! What `heelr doctor` asks of an install: the versions, the machines, and where each program is.
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::Error;
+
+/// The `hc` versions Heelr's tests ran against. `heelr doctor` warns about any other.
+pub const TESTED_VERSIONS: &[&str] = &["0.1.21", "0.1.22", "0.1.23"];
+
+/// What `heelr doctor` asks about the `hc` install itself. Tests replace it with a fake.
+pub trait Install {
+    /// The `hc` program Heelr runs, and how Heelr chose it.
+    fn location(&self) -> Location;
+    /// The version `hc --version` prints, such as `0.1.21`.
+    fn version(&self) -> Result<String, Error>;
+    /// The running core, as `hc server status --json` describes it.
+    fn core(&self) -> Result<Core, Error>;
+    /// The other machines `hc` knows, as `hc machine ls --json` lists them.
+    fn machines(&self) -> Result<Vec<Machine>, Error>;
+    /// What `heelr --version` prints on `machine`, started through `hc` as a mod starts it.
+    fn heelr_on(&self, machine: &str) -> Result<String, Error>;
+    /// The text of the mod `name`'s `logic.js` in the Herdr app home on `machine`, or on
+    /// this machine for `None`. `None` when the mod isn't installed there.
+    fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String>;
+}
+
+/// Where the logic of the mod `name` is, from a machine's home folder. `hc file read` and
+/// a path on Windows both take the forward slashes.
+pub fn mod_logic_path(name: &str) -> String {
+    format!(".config/herdr-app/mods/{name}/logic.js")
+}
+
+/// Another machine as `hc machine ls --json` describes it. It prints more fields than these.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Machine {
+    pub name: String,
+    /// `connected` when `hc` reaches it.
+    #[serde(default)]
+    pub state: Option<String>,
+    /// The version of `hc` there, when `hc` has reached it.
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+impl Machine {
+    pub fn is_connected(&self) -> bool {
+        self.state.as_deref() == Some("connected")
+    }
+}
+
+/// Reads the output of `hc machine ls --json`.
+pub fn parse_machines(json: &str) -> Result<Vec<Machine>, serde_json::Error> {
+    #[derive(Deserialize)]
+    struct Listing {
+        #[serde(default)]
+        machines: Vec<Machine>,
+    }
+    serde_json::from_str::<Listing>(json).map(|listing| listing.machines)
+}
+
+/// The `hc` program Heelr runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    pub program: String,
+    pub found: Found,
+}
+
+/// How Heelr chose the `hc` program it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Found {
+    /// `HEELR_HC` names it.
+    Named,
+    /// It's in the folder `heelr` is in.
+    Beside,
+    /// It's in a folder on `PATH`, or nowhere, and then it doesn't start.
+    Path,
+}
+
+/// The core as `hc server status --json` describes it. It prints more fields than these.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Core {
+    pub version: String,
+    pub pid: u32,
+    /// How long the core has run. `hc` starts a stopped core to answer, so a few
+    /// milliseconds here means the core wasn't running when Heelr asked.
+    #[serde(default)]
+    pub uptime_ms: Option<u64>,
+}
+
+/// Reads the output of `hc --version`, which is `hc 0.1.21`.
+pub fn parse_version(output: &str) -> Option<String> {
+    let version = output.trim().strip_prefix("hc ")?.trim();
+    let numeric = version.starts_with(|first: char| first.is_ascii_digit());
+    numeric.then(|| version.to_string())
+}
+
+/// Reads the output of `hc server status --json`.
+pub fn parse_core(json: &str) -> Result<Core, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_version_reads_the_number_after_the_program_name() {
+        assert_eq!(parse_version("hc 0.1.21\n").as_deref(), Some("0.1.21"));
+    }
+
+    #[test]
+    fn parse_version_rejects_output_without_a_version() {
+        assert_eq!(parse_version("0.1.21"), None);
+        assert_eq!(parse_version("hc - run programs"), None);
+        assert_eq!(parse_version(""), None);
+    }
+
+    #[test]
+    fn parse_core_reads_the_version_and_pid_and_ignores_unknown_fields() {
+        let json = r#"{"core":{"id":"bc1d","name":"box"},"finished":7,"holder":null,
+            "live":26,"pid":660341,"uptime_ms":6705597,"version":"0.1.21"}"#;
+
+        let core = parse_core(json).unwrap();
+
+        assert_eq!(
+            core,
+            Core {
+                version: "0.1.21".to_string(),
+                pid: 660_341,
+                uptime_ms: Some(6_705_597),
+            }
+        );
+    }
+
+    #[test]
+    fn parse_machines_reads_each_machines_name_state_and_version() {
+        let json = r#"{"machines":[
+            {"host":"box","id":"2df1","name":"windows","state":"connected","version":"0.1.21","via":true},
+            {"name":"vps","state":"needs_login"}]}"#;
+
+        let machines = parse_machines(json).unwrap();
+
+        assert_eq!(
+            machines,
+            [
+                Machine {
+                    name: "windows".to_string(),
+                    state: Some("connected".to_string()),
+                    version: Some("0.1.21".to_string()),
+                },
+                Machine {
+                    name: "vps".to_string(),
+                    state: Some("needs_login".to_string()),
+                    version: None,
+                },
+            ]
+        );
+        assert!(machines[0].is_connected());
+        assert!(!machines[1].is_connected());
+    }
+
+    #[test]
+    fn parse_machines_takes_a_listing_without_machines_as_none() {
+        assert_eq!(parse_machines("{}").unwrap(), []);
+    }
+
+    #[test]
+    fn parse_core_accepts_a_core_that_gives_no_uptime() {
+        let core = parse_core(r#"{"pid":7,"version":"0.1.21"}"#).unwrap();
+
+        assert_eq!(core.uptime_ms, None);
+    }
+}

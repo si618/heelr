@@ -1,0 +1,50 @@
+export interface OrderLine {
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface Order {
+  id: string;
+  customer: string;
+  lines: OrderLine[];
+  /** When the order was placed, as an ISO 8601 time in UTC. */
+  placedAt: string;
+}
+
+/** What the service says when it refuses an order. */
+export class OrderRefused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "OrderRefused";
+  }
+}
+
+const BASE_URL = "/api/orders";
+const MAX_LINES = 50;
+
+export async function placeOrder(
+  customer: string,
+  lines: readonly OrderLine[],
+  signal?: AbortSignal,
+): Promise<Order> {
+  if (lines.length === 0 || lines.length > MAX_LINES) {
+    throw new OrderRefused(`An order holds 1 to ${MAX_LINES} lines.`, 400);
+  }
+  const response = await fetch(BASE_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ customer: customer.trim(), lines }),
+    signal,
+  });
+  if (!response.ok) {
+    throw new OrderRefused(await response.text(), response.status);
+  }
+  return (await response.json()) as Order;
+}
+
+export const total = (order: Order): number =>
+  order.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);

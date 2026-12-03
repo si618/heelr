@@ -1,0 +1,898 @@
+//! What a review's readers record against a round: findings, a verifier's votes on them,
+//! and each reader's word that it's done. A reader calls `heelr review finding`, so
+//! nothing reads its screen, and the verdict on a finding is worked out from the votes
+//! each time it's read. The worker that's given a finding to fix records its reply here
+//! too.
+
+use std::path::Path;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+use crate::comments::Comment;
+use crate::error::Error;
+use crate::follow_ups::FollowUp;
+use crate::git;
+use crate::hc::{Hc, REVIEW_LABEL, ROUND_LABEL, Role};
+use crate::marks::Marking;
+use crate::review::{self, Round};
+use crate::state::Space;
+use crate::submit::Submission;
+
+/// How many verifiers vote on a finding of a round that no verifiers were asked for.
+pub const VERIFIERS: usize = 1;
+
+/// How much a finding matters, the least first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum Severity {
+    Note,
+    Consider,
+    Should,
+    Must,
+}
+
+impl Severity {
+    /// The words a reader gives for each, the most serious first.
+    pub const NAMES: [&str; 4] = ["must", "should", "consider", "note"];
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Must => "must",
+            Self::Should => "should",
+            Self::Consider => "consider",
+            Self::Note => "note",
+        }
+    }
+}
+
+impl FromStr for Severity {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "must" => Ok(Self::Must),
+            "should" => Ok(Self::Should),
+            "consider" => Ok(Self::Consider),
+            "note" => Ok(Self::Note),
+            other => Err(format!("`{other}` isn't one of {}", Self::NAMES.join(", "))),
+        }
+    }
+}
+
+/// Which of a round's readers recorded something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum Reader {
+    Reviewer,
+    Security,
+    Adversary,
+}
+
+impl Reader {
+    pub const NAMES: [&str; 3] = ["reviewer", "security", "adversary"];
+
+    /// The word a reader gives for itself, which also names its brief's file.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Reviewer => "reviewer",
+            Self::Security => "security",
+            Self::Adversary => "adversary",
+        }
+    }
+
+    /// What a line for a person calls it.
+    pub(crate) const fn title(self) -> &'static str {
+        match self {
+            Self::Reviewer => "reviewer",
+            Self::Security => "security reviewer",
+            Self::Adversary => "adversary",
+        }
+    }
+
+    /// The `heelr.role` of the terminal Heelr starts it in.
+    pub(crate) fn role(self) -> Role {
+        match self {
+            Self::Reviewer => Role::Reviewer,
+            Self::Security => Role::Security,
+            Self::Adversary => Role::Adversary,
+        }
+    }
+
+    /// The reader a terminal with the role `role` is, when it's one.
+    pub(crate) fn of(role: &Role) -> Option<Self> {
+        match role {
+            Role::Reviewer => Some(Self::Reviewer),
+            Role::Security => Some(Self::Security),
+            Role::Adversary => Some(Self::Adversary),
+            _ => None,
+        }
+    }
+}
+
+impl FromStr for Reader {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "reviewer" => Ok(Self::Reviewer),
+            "security" => Ok(Self::Security),
+            "adversary" => Ok(Self::Adversary),
+            other => Err(format!("`{other}` isn't one of {}", Self::NAMES.join(", "))),
+        }
+    }
+}
+
+/// A defect a reader says the author must act on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Finding {
+    /// `F1`, `F2`, and so on, counted across the review's rounds.
+    pub id: String,
+    /// The round whose snapshot it was read in.
+    pub round: u32,
+    pub at: u64,
+    pub reader: Reader,
+    pub file: String,
+    /// The first line it's about, counted from 1 in the round's snapshot.
+    pub line: u32,
+    /// The last line it's about.
+    pub end_line: u32,
+    pub severity: Severity,
+    pub summary: String,
+    /// What goes wrong, for whom, from the code as written.
+    pub failure_scenario: String,
+    /// What the reader read to try to disprove it.
+    pub evidence: Option<String>,
+    /// Other places with the same defect, as `file:line`.
+    pub instances: Vec<String>,
+    /// The lines it's about, as the snapshot holds them. Heelr reads them, so a reader
+    /// can't quote code that isn't there.
+    pub code: String,
+    /// What makes it the same finding in a later round: the file, and the code with its
+    /// white space collapsed.
+    pub key: String,
+}
+
+/// A verifier's answer on one finding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Vote {
+    pub finding: String,
+    pub at: u64,
+    /// Whether the failure can happen from the code as written.
+    pub real: bool,
+    pub reason: String,
+    /// Whether the defect was there before the review's base.
+    pub pre_existing: bool,
+}
+
+/// What a worker proposes for a finding it was given. Only the engineer closes a thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum Proposal {
+    /// The worker changed the code.
+    Fixed,
+    /// The worker left the code as it is, and says why.
+    Wontfix,
+    /// The finding asked something, and the note answers it.
+    Answered,
+}
+
+impl Proposal {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Wontfix => "wontfix",
+            Self::Answered => "answered",
+        }
+    }
+}
+
+/// A worker's reply on one finding, or on one of the engineer's comments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Reply {
+    /// The finding or the comment it answers, by id: `F1` or `C1`. A log written before
+    /// a comment could be answered calls it `finding`.
+    #[serde(alias = "finding")]
+    pub on: String,
+    pub at: u64,
+    pub proposes: Proposal,
+    /// What the worker changed, or why it changed nothing.
+    pub note: String,
+}
+
+/// A reader's word that it has finished a round.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Done {
+    pub round: u32,
+    pub at: u64,
+    pub reader: Reader,
+    /// Why it couldn't read what it was given. A round with one of these isn't clean.
+    pub not_reviewed: Option<String>,
+}
+
+/// How many verifiers Heelr asked to judge a round's findings, recorded when it starts
+/// them. A verdict counts its votes against this, so a setting that changes later doesn't
+/// judge the round again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    pub round: u32,
+    pub verifiers: u32,
+}
+
+/// One line of a worktree's threads log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "record", rename_all = "kebab-case")]
+pub enum Entry {
+    Finding(Finding),
+    Vote(Vote),
+    Done(Done),
+    Reply(Reply),
+    /// What the engineer says about a round.
+    Comment(Comment),
+    /// The engineer's verdict on a round, with the comments that went with it.
+    Submission(Submission),
+    /// How many verifiers were asked to judge a round's findings.
+    Verifiers(Asked),
+    /// What the engineer makes of the worker's answer to a comment.
+    #[serde(alias = "reaction")]
+    Mark(Marking),
+    /// What the engineer says next on a comment the worker answered.
+    FollowUp(FollowUp),
+}
+
+/// What the votes on a finding come to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "FindingVerdict"))]
+pub enum Verdict {
+    /// Most verifiers say the failure can happen, and the run brought it in.
+    Confirmed,
+    /// Most verifiers say it can happen, and that it was there before the base.
+    PreExisting,
+    /// Most verifiers say it can't happen.
+    Rejected,
+    /// Too few verifiers have voted either way. It isn't judged, and it isn't cleared.
+    Unverified,
+}
+
+impl Verdict {
+    pub(crate) const fn words(self) -> &'static str {
+        match self {
+            Self::Confirmed => "confirmed",
+            Self::PreExisting => "pre-existing",
+            Self::Rejected => "rejected",
+            Self::Unverified => "not verified",
+        }
+    }
+
+    /// Whether a later round leaves a finding with this verdict alone. An unverified one
+    /// is raised again, so it gets judged.
+    pub(crate) const fn settles(self) -> bool {
+        !matches!(self, Self::Unverified)
+    }
+}
+
+/// A finding with what its verifiers said. Findings on one line of one file are one
+/// thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Thread {
+    /// The finding the thread shows: the most serious on its line.
+    pub finding: Finding,
+    pub verdict: Verdict,
+    pub votes: Vec<Vote>,
+    /// The other findings on the same line, which this one stands for.
+    pub merged: Vec<String>,
+    /// What the worker said of the thread's findings, the earliest first.
+    pub replies: Vec<Reply>,
+}
+
+impl Thread {
+    /// Whether the worker left the code as it is: its latest reply proposes `wontfix`.
+    pub fn declined(&self) -> bool {
+        self.replies
+            .last()
+            .is_some_and(|reply| reply.proposes == Proposal::Wontfix)
+    }
+
+    /// One line for a person on the worker's latest reply, when it gave one.
+    pub fn reply_line(&self) -> Option<String> {
+        let reply = self.replies.last()?;
+        Some(format!(
+            "the worker proposes {}: {}",
+            reply.proposes.name(),
+            reply.note
+        ))
+    }
+
+    /// One line for a person: the id, the severity, the verdict, the place, and the summary.
+    pub fn to_line(&self) -> String {
+        let finding = &self.finding;
+        format!(
+            "{} {} ({}) {}:{} {}",
+            finding.id,
+            finding.severity.name(),
+            self.verdict.words(),
+            finding.file,
+            finding.line,
+            finding.summary
+        )
+    }
+}
+
+/// What a reader says about one place in the round's snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub reader: Reader,
+    pub file: String,
+    pub line: u32,
+    /// The last line, when the finding covers more than one.
+    pub end_line: Option<u32>,
+    pub severity: Severity,
+    pub summary: String,
+    pub failure_scenario: String,
+    pub evidence: Option<String>,
+    pub instances: Vec<String>,
+}
+
+/// What `heelr review finding` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Recorded {
+    pub schema: u32,
+    /// The finding it recorded. `None` when an earlier round already settled it.
+    pub finding: Option<Finding>,
+    /// The earlier finding with the same key, and its verdict, when one settled it.
+    pub known: Option<(String, Verdict)>,
+}
+
+impl Recorded {
+    /// The result as a reader sees it in its terminal.
+    pub fn to_text(&self) -> String {
+        match (&self.finding, &self.known) {
+            (Some(finding), _) => format!(
+                "recorded {} against round {}: {}:{}",
+                finding.id, finding.round, finding.file, finding.line
+            ),
+            (None, Some((id, verdict))) => format!(
+                "not recorded: {id} is the same finding from an earlier round, and it was {}",
+                verdict.words()
+            ),
+            (None, None) => "not recorded".to_string(),
+        }
+    }
+}
+
+/// The review and round a reader's terminal was started for, read from its labels. A
+/// reader records against that round, even when a later one has opened since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Assigned {
+    /// The review, by its worktree's name.
+    pub review: String,
+    pub round: u32,
+    /// Which reader the terminal's role makes it. A terminal that's no reader counts as
+    /// the reviewer, as a command run by hand does.
+    pub reader: Reader,
+}
+
+impl Assigned {
+    /// What the labels of the terminal this process runs in say it was started for. A
+    /// terminal with no round label, or none at all, gives `None`.
+    pub fn own(hc: &impl Hc) -> Option<Self> {
+        let address = hc.own_address()?;
+        let labels = hc.terminal(address).ok()?.labels;
+        Some(Self {
+            review: labels.get(REVIEW_LABEL)?.clone(),
+            round: labels.get(ROUND_LABEL)?.parse().ok()?,
+            reader: Role::of(&labels)
+                .and_then(|role| Reader::of(&role))
+                .unwrap_or(Reader::Reviewer),
+        })
+    }
+}
+
+/// What `heelr review done` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Finished {
+    pub schema: u32,
+    #[serde(flatten)]
+    pub done: Done,
+}
+
+impl Finished {
+    /// The result as a reader sees it in its terminal.
+    pub fn to_text(&self) -> String {
+        format!("recorded that you finished round {}", self.done.round)
+    }
+}
+
+/// What `heelr review vote` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Voted {
+    pub schema: u32,
+    pub finding: String,
+    pub verdict: Verdict,
+    pub votes: usize,
+}
+
+impl Voted {
+    pub fn to_text(&self) -> String {
+        format!(
+            "recorded a vote on {}: it's {} after {}",
+            self.finding,
+            self.verdict.words(),
+            match self.votes {
+                1 => "1 vote".to_string(),
+                votes => format!("{votes} votes"),
+            }
+        )
+    }
+}
+
+/// What `heelr review reply` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Replied {
+    pub schema: u32,
+    #[serde(flatten)]
+    pub reply: Reply,
+}
+
+impl Replied {
+    /// The result as a worker sees it in its terminal.
+    pub fn to_text(&self) -> String {
+        let reply = &self.reply;
+        match reply.proposes {
+            Proposal::Wontfix => format!(
+                "recorded your reply on {}: you propose wontfix, and the engineer decides",
+                reply.on
+            ),
+            proposes => format!(
+                "recorded your reply on {}: you propose {}",
+                reply.on,
+                proposes.name()
+            ),
+        }
+    }
+}
+
+/// The verdict `votes` come to, when `verifiers` were asked. More votes than that count
+/// as they are.
+pub fn verdict(votes: &[Vote], verifiers: usize) -> Verdict {
+    let asked = verifiers.max(votes.len());
+    let real: Vec<&Vote> = votes.iter().filter(|vote| vote.real).collect();
+    let not_real = votes.len() - real.len();
+    if real.len() * 2 > asked {
+        let before = real.iter().filter(|vote| vote.pre_existing).count();
+        if before * 2 > real.len() {
+            Verdict::PreExisting
+        } else {
+            Verdict::Confirmed
+        }
+    } else if not_real * 2 > asked {
+        Verdict::Rejected
+    } else {
+        Verdict::Unverified
+    }
+}
+
+/// What makes two findings the same one: the file, and the code with each run of white
+/// space as one space.
+pub fn key(file: &str, code: &str) -> String {
+    let collapsed: Vec<&str> = code.split_whitespace().collect();
+    format!("{file}\n{}", collapsed.join(" "))
+}
+
+fn entries(space: &Space, worktree: &str) -> Result<Vec<Entry>, Error> {
+    Ok(space.threads(worktree).read()?.records)
+}
+
+fn findings_of(entries: &[Entry]) -> Vec<&Finding> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Finding(finding) => Some(finding),
+            _ => None,
+        })
+        .collect()
+}
+
+fn votes_on(entries: &[Entry], id: &str) -> Vec<Vote> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Vote(vote) if vote.finding == id => Some(vote.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many verifiers were asked to judge the findings of round `n`: what the round's
+/// latest record says, and [`VERIFIERS`] for a round with none.
+fn asked_in(entries: &[Entry], n: u32) -> usize {
+    entries
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Verifiers(asked) if asked.round == n => Some(asked.verifiers as usize),
+            _ => None,
+        })
+        .unwrap_or(VERIFIERS)
+}
+
+/// Records that `verifiers` were asked to judge the findings of round `n` of the review of
+/// `worktree`, unless the round's latest record already says so.
+pub(crate) fn ask(space: &Space, worktree: &str, n: u32, verifiers: u32) -> Result<(), Error> {
+    space.threads(worktree).append_after(|entries: Vec<Entry>| {
+        let asked = Asked {
+            round: n,
+            verifiers,
+        };
+        let known = asked_in(&entries, n) == verifiers as usize;
+        Ok(((!known).then_some(Entry::Verifiers(asked)), ()))
+    })
+}
+
+fn replies_on(entries: &[Entry], id: &str) -> Vec<Reply> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Reply(reply) if reply.on == id => Some(reply.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The worktree `folder` is in, its review's name, and its rounds. A worktree with no
+/// round has nothing to record against.
+pub(crate) fn review_of(space: &Space, folder: &Path) -> Result<(String, Vec<Round>), Error> {
+    let root = git::root(folder)?;
+    let worktree = review::worktree_name(&root);
+    let rounds = review::rounds(space, &worktree, &root)?;
+    if rounds.is_empty() {
+        return Err(Error::NoReview { worktree });
+    }
+    Ok((worktree, rounds))
+}
+
+/// The round a reader records against: the one its terminal was started for, when its
+/// labels name this review and that round, and the latest otherwise.
+fn round_for<'a>(rounds: &'a [Round], worktree: &str, assigned: Option<&Assigned>) -> &'a Round {
+    let named = assigned
+        .filter(|assigned| assigned.review == worktree)
+        .and_then(|assigned| rounds.iter().find(|round| round.n == assigned.round));
+    named
+        .or_else(|| rounds.last())
+        .expect("`review_of` refuses a review with no round")
+}
+
+/// A path in a commit as git names it: folders split by `/`, with no `.` and no empty
+/// part, so `./src\lib.rs` and `src/lib.rs` name one file.
+pub fn tree_path(path: &str) -> String {
+    path.split(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Records a finding against a round of the review of the worktree `folder` is in: the
+/// round `assigned` names, or the latest. The place must be in the round's snapshot, and
+/// Heelr reads the code there itself. A finding that an earlier round settled isn't
+/// recorded again.
+pub fn record(
+    space: &Space,
+    folder: &Path,
+    assigned: Option<&Assigned>,
+    report: Report,
+    at: u64,
+) -> Result<Recorded, Error> {
+    let (worktree, rounds) = review_of(space, folder)?;
+    let round = round_for(&rounds, &worktree, assigned);
+    let report = Report {
+        file: tree_path(&report.file),
+        ..report
+    };
+    for (what, text) in [
+        ("summary", &report.summary),
+        ("failure scenario", &report.failure_scenario),
+    ] {
+        if text.trim().is_empty() {
+            return Err(Error::FindingIncomplete { what });
+        }
+    }
+    let end_line = report.end_line.unwrap_or(report.line);
+    let place = |reason: String| Error::FindingPlace {
+        file: report.file.clone(),
+        line: report.line,
+        reason,
+    };
+    let lines = git::lines(&round.root, &round.snapshot, &report.file)?
+        .ok_or_else(|| place(format!("round {} holds no such file", round.n)))?;
+    let (first, last) = (report.line as usize, end_line as usize);
+    if first == 0 || last < first || last > lines.len() {
+        return Err(place(format!(
+            "the file has {} lines in round {}",
+            lines.len(),
+            round.n
+        )));
+    }
+    let code = lines[first - 1..last].join("\n");
+    let key = key(&report.file, &code);
+
+    // The id counts the findings already in the log, so the count and the new line are
+    // read and written under one lock, or two readers at once could take one id.
+    space
+        .threads(&worktree)
+        .append_after(|entries: Vec<Entry>| {
+            let earlier = findings_of(&entries)
+                .into_iter()
+                .filter(|finding| finding.round < round.n && finding.key == key)
+                .map(|finding| {
+                    (
+                        finding.id.clone(),
+                        verdict(
+                            &votes_on(&entries, &finding.id),
+                            asked_in(&entries, finding.round),
+                        ),
+                    )
+                })
+                .find(|(_, verdict)| verdict.settles());
+            if let Some(known) = earlier {
+                let recorded = Recorded {
+                    schema: review::SCHEMA,
+                    finding: None,
+                    known: Some(known),
+                };
+                return Ok((None, recorded));
+            }
+            let finding = Finding {
+                id: format!("F{}", findings_of(&entries).len() + 1),
+                round: round.n,
+                at,
+                reader: report.reader,
+                file: report.file,
+                line: report.line,
+                end_line,
+                severity: report.severity,
+                summary: report.summary,
+                failure_scenario: report.failure_scenario,
+                evidence: report.evidence.filter(|text| !text.trim().is_empty()),
+                instances: report.instances,
+                code,
+                key,
+            };
+            let recorded = Recorded {
+                schema: review::SCHEMA,
+                finding: Some(finding.clone()),
+                known: None,
+            };
+            Ok((Some(Entry::Finding(finding)), recorded))
+        })
+}
+
+/// Records a verifier's vote on the finding with the id `id`, and gives the verdict the
+/// votes now come to.
+pub fn vote(
+    space: &Space,
+    folder: &Path,
+    id: &str,
+    real: bool,
+    reason: &str,
+    pre_existing: bool,
+    at: u64,
+) -> Result<Voted, Error> {
+    let (worktree, _) = review_of(space, folder)?;
+    let entries = entries(space, &worktree)?;
+    let Some(round) = findings_of(&entries)
+        .iter()
+        .find(|finding| finding.id == id)
+        .map(|finding| finding.round)
+    else {
+        return Err(Error::NoFinding {
+            id: id.to_string(),
+            worktree,
+        });
+    };
+    if reason.trim().is_empty() {
+        return Err(Error::FindingIncomplete { what: "reason" });
+    }
+    let vote = Vote {
+        finding: id.to_string(),
+        at,
+        real,
+        reason: reason.to_string(),
+        pre_existing: real && pre_existing,
+    };
+    space
+        .threads(&worktree)
+        .append(&Entry::Vote(vote.clone()))?;
+    let mut votes = votes_on(&entries, id);
+    votes.push(vote);
+    Ok(Voted {
+        schema: review::SCHEMA,
+        finding: id.to_string(),
+        verdict: verdict(&votes, asked_in(&entries, round)),
+        votes: votes.len(),
+    })
+}
+
+/// Records a worker's reply on the finding or the comment with the id `id`: what it
+/// proposes, and a note that says what it changed or why it changed nothing. A reply
+/// closes nothing.
+pub fn reply(
+    space: &Space,
+    folder: &Path,
+    id: &str,
+    proposes: Proposal,
+    note: &str,
+    at: u64,
+) -> Result<Replied, Error> {
+    let (worktree, _) = review_of(space, folder)?;
+    let entries = entries(space, &worktree)?;
+    let known = entries.iter().any(|entry| match entry {
+        Entry::Finding(finding) => finding.id == id,
+        Entry::Comment(comment) => comment.id == id,
+        _ => false,
+    });
+    if !known {
+        let id = id.to_string();
+        // A comment's id starts with C, so the error names what the worker meant.
+        return Err(if id.starts_with('C') {
+            Error::NoComment { id, worktree }
+        } else {
+            Error::NoFinding { id, worktree }
+        });
+    }
+    if note.trim().is_empty() {
+        return Err(Error::FindingIncomplete { what: "note" });
+    }
+    let reply = Reply {
+        on: id.to_string(),
+        at,
+        proposes,
+        note: note.trim().to_string(),
+    };
+    space
+        .threads(&worktree)
+        .append(&Entry::Reply(reply.clone()))?;
+    Ok(Replied {
+        schema: review::SCHEMA,
+        reply,
+    })
+}
+
+/// Records that `reader` has finished a round: the one `assigned` names, or the latest.
+/// `not_reviewed` says why it couldn't read what it was given.
+pub fn done(
+    space: &Space,
+    folder: &Path,
+    assigned: Option<&Assigned>,
+    reader: Reader,
+    not_reviewed: Option<&str>,
+    at: u64,
+) -> Result<Finished, Error> {
+    let (worktree, rounds) = review_of(space, folder)?;
+    let round = round_for(&rounds, &worktree, assigned);
+    let done = Done {
+        round: round.n,
+        at,
+        reader,
+        not_reviewed: not_reviewed
+            .map(str::trim)
+            .filter(|reason| !reason.is_empty())
+            .map(String::from),
+    };
+    space
+        .threads(&worktree)
+        .append(&Entry::Done(done.clone()))?;
+    Ok(Finished {
+        schema: review::SCHEMA,
+        done,
+    })
+}
+
+/// The threads of round `n` of the review of `worktree`, and the readers that finished
+/// it. Findings on one line of one file are one thread: it shows the most serious, and
+/// among equals the one that says the most, and it holds the votes on all of them. Its
+/// verdict comes from the votes on the finding it shows, so a serious finding that joins
+/// a line a verifier already judged waits for a verdict of its own.
+pub fn threads(space: &Space, worktree: &str, n: u32) -> Result<(Vec<Thread>, Vec<Done>), Error> {
+    let entries = entries(space, worktree)?;
+    let threads = threads_in(&entries, n);
+    let done = entries
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Entry::Done(done) if done.round == n => Some(done),
+            _ => None,
+        })
+        .collect();
+    Ok((threads, done))
+}
+
+/// The threads of the review of `worktree` that its worker declined, from every round: the
+/// ones whose latest reply proposes `wontfix`. They stay open for the engineer whatever a later
+/// round finds.
+pub fn declined(space: &Space, worktree: &str) -> Result<Vec<Thread>, Error> {
+    let entries = entries(space, worktree)?;
+    let mut rounds: Vec<u32> = findings_of(&entries)
+        .iter()
+        .map(|finding| finding.round)
+        .collect();
+    rounds.sort_unstable();
+    rounds.dedup();
+    Ok(rounds
+        .into_iter()
+        .flat_map(|n| threads_in(&entries, n))
+        .filter(Thread::declined)
+        .collect())
+}
+
+/// The thread in `entries` that holds the finding `id`: the one that shows it, or that
+/// stands for it. None for an id that's no finding's.
+pub(crate) fn thread_of(entries: &[Entry], id: &str) -> Option<Thread> {
+    let round = findings_of(entries)
+        .into_iter()
+        .find(|finding| finding.id == id)?
+        .round;
+    threads_in(entries, round)
+        .into_iter()
+        .find(|thread| thread.finding.id == id || thread.merged.iter().any(|other| other == id))
+}
+
+fn threads_in(entries: &[Entry], n: u32) -> Vec<Thread> {
+    let asked = asked_in(entries, n);
+    let mut threads: Vec<Thread> = Vec::new();
+    for finding in findings_of(entries) {
+        if finding.round != n {
+            continue;
+        }
+        let votes = votes_on(entries, &finding.id);
+        let replies = replies_on(entries, &finding.id);
+        let same_line = threads.iter_mut().find(|thread| {
+            thread.finding.file == finding.file && thread.finding.line == finding.line
+        });
+        let Some(thread) = same_line else {
+            threads.push(Thread {
+                finding: finding.clone(),
+                verdict: Verdict::Unverified,
+                votes,
+                merged: Vec::new(),
+                replies,
+            });
+            continue;
+        };
+        thread.votes.extend(votes);
+        thread.replies.extend(replies);
+        if (finding.severity, said(finding)) > (thread.finding.severity, said(&thread.finding)) {
+            let shown = std::mem::replace(&mut thread.finding, finding.clone());
+            thread.merged.push(shown.id);
+        } else {
+            thread.merged.push(finding.id.clone());
+        }
+    }
+    for thread in &mut threads {
+        thread.votes.sort_by_key(|vote| vote.at);
+        thread.replies.sort_by_key(|reply| reply.at);
+        let shown: Vec<Vote> = thread
+            .votes
+            .iter()
+            .filter(|vote| vote.finding == thread.finding.id)
+            .cloned()
+            .collect();
+        thread.verdict = verdict(&shown, asked);
+    }
+    threads
+}
+
+/// How much a finding says: the length of its scenario and its evidence.
+fn said(finding: &Finding) -> usize {
+    finding.failure_scenario.len() + finding.evidence.as_ref().map_or(0, String::len)
+}
+
+#[cfg(test)]
+mod tests;

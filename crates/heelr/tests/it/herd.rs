@@ -1,0 +1,357 @@
+//! Runs the built `heelr` against a real `hc` core: the herd, its news and inbox, and the demo.
+
+use std::fs;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+
+use crate::common::{DEMO_SPACE, HEELR, Herd, SPACE, inbox_of, news_of, with_role};
+
+#[test]
+fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leaves_nothing_when_it_ends()
+ {
+    let herd = Herd::start();
+
+    herd.heelr(&["demo", "--fake"]);
+    let status = herd.wait_for_in(DEMO_SPACE, "both runs being approved", |status| {
+        let approved = |run| {
+            news_of(status, run)
+                .last()
+                .is_some_and(|kind| kind == "approved")
+        };
+        approved("alpha") && approved("beta")
+    });
+    let demo = herd.state().join("demo");
+    let alpha = fs::read_to_string(demo.join("alpha/alpha.txt")).unwrap();
+    let read = ["review", "read", "--round", "1", "--space", DEMO_SPACE];
+    let handed_back = herd.in_folder(&demo.join("alpha"), HEELR, &read);
+    let read = [
+        "review",
+        "read",
+        "--submission",
+        "S1",
+        "--space",
+        DEMO_SPACE,
+    ];
+    let asked = herd.in_folder(&demo.join("alpha"), HEELR, &read);
+    // The comment is pending on round 2, so that round's diff has the worker's reply to it.
+    let diff = [
+        "review", "diff", "--round", "2", "--json", "--space", DEMO_SPACE,
+    ];
+    let diff = herd.in_folder(&demo.join("alpha"), HEELR, &diff);
+    let page = fs::read_to_string(demo.join("progress.html")).unwrap();
+    let typed_in = herd.status();
+    let ended: Value = serde_json::from_str(&herd.heelr(&["demo", "end", "--json"])).unwrap();
+    let after = herd.json_in(DEMO_SPACE, &["status"]);
+
+    assert_eq!(with_role(&status, "watch").len(), 1, "{status:#}");
+    assert_eq!(with_role(&status, "drover").len(), 1, "{status:#}");
+    let workers = with_role(&status, "worker");
+    assert_eq!(workers.len(), 2, "{status:#}");
+    for worker in workers {
+        assert_eq!(worker["progress"]["done"], 100, "{worker:#}");
+        assert_eq!(
+            worker["progress"]["text"], "made the change the engineer asked for",
+            "{worker:#}"
+        );
+    }
+    // Each run's first round hands a finding back, and its second finds nothing. The
+    // drover then asks for a change in the engineer's place, and approves the third.
+    for run in ["alpha", "beta"] {
+        // The status carries only the latest news, so the round's number is what says
+        // the run went round three times.
+        let approved = status["news"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|told| told["run"] == run)
+            .unwrap();
+        assert_eq!(approved["kind"], "approved", "{status:#}");
+        assert_eq!(
+            approved["detail"], "the engineer approved round 3 of its review, in S2",
+            "{status:#}"
+        );
+        // An approved run waits on nobody.
+        assert_eq!(inbox_of(&status, run), [] as [&str; 0]);
+    }
+    let fixes = String::from_utf8_lossy(&handed_back.stdout);
+    assert!(fixes.contains("### F1: must"), "{handed_back:?}");
+    let asked_text = String::from_utf8_lossy(&asked.stdout);
+    assert!(
+        asked_text.contains("### C1: `alpha.txt:6`\n\nAdd a seventh step after this one."),
+        "{asked:?}"
+    );
+    let diff: Value = serde_json::from_slice(&diff.stdout).unwrap();
+    let reply = &diff["replies"][0];
+    assert_eq!(reply["on"], "C1", "{diff:#}");
+    assert_eq!(reply["proposes"], "fixed", "{diff:#}");
+    assert_eq!(reply["note"], "added a seventh step", "{diff:#}");
+    assert_eq!(
+        alpha,
+        "step 1\nstep 2\nstep 3\nstep 4\nstep 5\nstep 6\nstep 7\n"
+    );
+    // The watcher ends each reader and verifier once it's done.
+    for role in ["reviewer", "security", "adversary", "verifier"] {
+        assert_eq!(with_role(&status, role).len(), 0, "{status:#}");
+    }
+    assert!(page.contains("Demo"), "{page}");
+    assert!(page.contains("alpha"), "{page}");
+    assert!(page.contains("beta"), "{page}");
+    assert!(status["demo"].is_object(), "{status:#}");
+    // The space the demo was started from shows nothing of it.
+    assert_eq!(typed_in["terminals"], json!([]));
+    assert!(typed_in["demo"].is_null(), "{typed_in:#}");
+    assert_eq!(ended["space"], DEMO_SPACE);
+    assert_eq!(ended["stopped"].as_array().unwrap().len(), 4, "{ended:#}");
+    assert_eq!(after["terminals"], json!([]));
+    assert!(after["demo"].is_null(), "{after:#}");
+    assert!(!demo.exists());
+    assert!(!herd.state().join("spaces").join(DEMO_SPACE).exists());
+}
+
+#[test]
+fn blocked_worker_waits_in_the_inbox_until_it_is_answered() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+
+    let worker = herd.start_run(
+        "ask",
+        &json!([
+            { "status": { "state": "blocked", "kind": "question", "msg": "Which file?" } },
+            "wait_for_message",
+            { "say": "Thanks." },
+        ]),
+    );
+    let blocked = herd.wait_for("the run waiting on the engineer", |status| {
+        inbox_of(status, "ask") == ["needs-you"]
+    });
+    // `hc` refuses to type into a blocked terminal unless it's told the text is the answer.
+    herd.hc(&["send", "--force", &worker, "the first one"]);
+    // The inbox reads a live terminal's status, so it can say the turn ended before the
+    // watcher has recorded it.
+    let answered = herd.wait_for("the news that the run ended its turn", |status| {
+        news_of(status, "ask")
+            .last()
+            .is_some_and(|kind| kind == "turn-ended")
+    });
+
+    let item = &blocked["inbox"][0];
+    assert_eq!(item["address"], worker.as_str(), "{item:#}");
+    assert_eq!(item["role"], "worker", "{item:#}");
+    assert_eq!(item["detail"], "question: Which file?", "{item:#}");
+    assert_eq!(
+        news_of(&answered, "ask"),
+        ["needs-you", "working-again", "turn-ended"]
+    );
+    assert_eq!(inbox_of(&answered, "ask"), ["turn-ended"]);
+}
+
+#[test]
+fn run_starts_with_no_name_when_another_terminal_holds_the_name_of_its_worker() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+    let first = herd.start_run("named", &json!(["wait_for_message"]));
+    let name = |address: &str| {
+        let detail: Value = serde_json::from_str(&herd.hc(&["get", "--json", address])).unwrap();
+        detail["name"].clone()
+    };
+    // Another space's run can have this run's name, and `hc` allows a name once.
+    herd.hc(&[
+        "run",
+        "--bg",
+        "--json",
+        "--no-parent",
+        "--name",
+        "worker-twin",
+        "--",
+        "sleep",
+        "60",
+    ]);
+
+    let second = herd.start_run("twin", &json!(["wait_for_message"]));
+
+    assert_eq!(name(&first), "worker-named");
+    assert_eq!(name(&second), Value::Null);
+}
+
+#[test]
+fn run_whose_worker_reports_an_error_is_news_and_waits_in_the_inbox_as_failed() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+
+    herd.start_run("broken", &json!([{ "run": ["git", "not-a-git-command"] }]));
+    let status = herd.wait_for("the news that the run failed", |status| {
+        news_of(status, "broken") == ["failed"]
+    });
+
+    assert_eq!(inbox_of(&status, "broken"), ["failed"]);
+    assert_eq!(with_role(&status, "worker")[0]["status"], "error");
+}
+
+#[test]
+fn new_drover_keeps_the_runs_of_the_one_that_ended_and_is_told_of_them() {
+    let herd = Herd::start();
+    let first = herd.json(&["up"]);
+    let worker = herd.start_run("steady", &json!(["wait_for_message"]));
+    herd.wait_for("the worker ending its turn", |status| {
+        news_of(status, "steady") == ["turn-ended"]
+    });
+    let old = first["address"].as_str().unwrap();
+
+    herd.hc(&["kill", old]);
+    herd.wait_for("the drover ending", |status| {
+        with_role(status, "drover").is_empty()
+    });
+    let second = herd.json(&["up"]);
+    let new = second["address"].as_str().unwrap();
+    let status = herd.wait_for("the new drover taking its task", |status| {
+        with_role(status, "drover")
+            .first()
+            .is_some_and(|drover| drover["status"] == "idle")
+    });
+    let screen = herd.hc(&["read", new]);
+
+    assert_ne!(new, old);
+    assert_eq!(second["watcher"], first["watcher"]);
+    assert_eq!(second["watcher_started"], false);
+    let workers = with_role(&status, "worker");
+    assert_eq!(workers.len(), 1, "{status:#}");
+    assert_eq!(workers[0]["address"], worker.as_str());
+    assert_eq!(workers[0]["run"], "steady");
+    let told = format!("its runs are live: `steady` in terminal {worker}.");
+    assert!(screen.contains(&told), "{screen}");
+}
+
+#[test]
+fn demo_makes_its_own_repository_when_git_is_pointed_at_another() {
+    let herd = Herd::start();
+    let other = herd.home.path().join("other.git");
+    let init = herd.output(
+        "git",
+        &["init", "--quiet", "--bare", other.to_str().unwrap()],
+    );
+    assert!(init.status.success(), "{init:?}");
+
+    let demo = herd
+        .command(HEELR)
+        .env("GIT_DIR", &other)
+        .args(["demo", "--fake"])
+        .output()
+        .unwrap();
+    let repo = herd.state().join("demo/heelr-demo");
+    let subject = herd.printed("git", &["-C", repo.to_str().unwrap(), "log", "--format=%s"]);
+    let in_other = herd.output(
+        "git",
+        &[
+            "--git-dir",
+            other.to_str().unwrap(),
+            "rev-parse",
+            "--verify",
+            "HEAD",
+        ],
+    );
+
+    assert!(demo.status.success(), "{demo:?}");
+    assert_eq!(subject, "chore: start the demo\n");
+    assert!(!in_other.status.success(), "{in_other:?}");
+}
+
+#[test]
+fn status_shows_the_days_of_news_that_the_flag_or_the_engineers_settings_say() {
+    let herd = Herd::start();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let three_days_ago = u64::try_from(now).unwrap() - 3 * 24 * 60 * 60 * 1000;
+    let space = herd.state().join("spaces").join(SPACE);
+    fs::create_dir_all(&space).unwrap();
+    let news = json!({ "at": three_days_ago, "kind": "approved", "run": "old", "address": "t9", "detail": null });
+    fs::write(space.join("news.jsonl"), format!("{news}\n")).unwrap();
+    let shown = |status: &Value| status["news"].as_array().unwrap().len();
+
+    let by_default = herd.status();
+    fs::create_dir_all(herd.config()).unwrap();
+    fs::write(
+        herd.config().join("settings.json"),
+        r#"{"news": {"days": 2}}"#,
+    )
+    .unwrap();
+    let by_settings = herd.status();
+    let by_flag = herd.json(&["status", "--news-days", "4"]);
+    fs::write(
+        herd.config().join("settings.json"),
+        r#"{"news": {"days": 0}}"#,
+    )
+    .unwrap();
+    let refused = herd.output(HEELR, &["status", "--space", SPACE]);
+
+    assert_eq!(shown(&by_default), 1, "{by_default:#}");
+    assert_eq!(shown(&by_settings), 0, "{by_settings:#}");
+    assert_eq!(shown(&by_flag), 1, "{by_flag:#}");
+    assert!(!refused.status.success(), "{refused:?}");
+    let said = String::from_utf8(refused.stderr).unwrap();
+    assert!(
+        said.contains("settings.json: `news.days` is 0, and it takes a whole number from 1 up"),
+        "{said}"
+    );
+}
+
+#[test]
+fn settings_set_writes_the_engineers_file_and_unset_gives_the_default_back() {
+    let herd = Herd::start();
+    let value_of = |shown: &Value| shown["settings"][0]["value"].clone();
+
+    let before: Value = serde_json::from_str(&herd.heelr(&["settings", "show", "--json"])).unwrap();
+    let set: Value =
+        serde_json::from_str(&herd.heelr(&["settings", "set", "news.days", "2", "--json"]))
+            .unwrap();
+    let written = fs::read_to_string(herd.config().join("settings.json")).unwrap();
+    let text = herd.heelr(&["settings", "show"]);
+    let unset: Value =
+        serde_json::from_str(&herd.heelr(&["settings", "unset", "news.days", "--json"])).unwrap();
+    let unknown = herd.output(HEELR, &["settings", "set", "news.weeks", "2"]);
+    let zero = herd.output(HEELR, &["settings", "set", "news.days", "0"]);
+
+    assert_eq!(before["settings"][0]["key"], "news.days");
+    assert_eq!(
+        (value_of(&before), value_of(&set), value_of(&unset)),
+        (json!(7), json!(2), json!(7))
+    );
+    assert_eq!(set["settings"][0]["set"], true);
+    assert_eq!(written, "{\n  \"news\": {\n    \"days\": 2\n  }\n}\n");
+    assert!(
+        text.contains("news.days           2    yours, and 7 without it"),
+        "{text}"
+    );
+    assert!(!unknown.status.success(), "{unknown:?}");
+    assert!(!zero.status.success(), "{zero:?}");
+}
+
+#[test]
+fn settings_set_turns_a_switch_on_and_refuses_a_count_for_it() {
+    let herd = Herd::start();
+    let auto = |shown: &Value| shown["settings"][4].clone();
+
+    let before: Value = serde_json::from_str(&herd.heelr(&["settings", "show", "--json"])).unwrap();
+    let on: Value =
+        serde_json::from_str(&herd.heelr(&["settings", "set", "clean.auto", "on", "--json"]))
+            .unwrap();
+    let written = fs::read_to_string(herd.config().join("settings.json")).unwrap();
+    let count = herd.output(HEELR, &["settings", "set", "clean.auto", "2"]);
+    let word = herd.output(HEELR, &["settings", "set", "clean.auto", "yes"]);
+
+    assert_eq!(auto(&before)["key"], "clean.auto");
+    assert_eq!(
+        (auto(&before)["value"].clone(), auto(&on)["value"].clone()),
+        (json!(false), json!(true))
+    );
+    assert_eq!(written, "{\n  \"clean\": {\n    \"auto\": true\n  }\n}\n");
+    assert!(!count.status.success(), "{count:?}");
+    let said = String::from_utf8_lossy(&count.stderr);
+    assert!(
+        said.contains("`clean.auto` takes `true` or `false`"),
+        "{said}"
+    );
+    assert!(!word.status.success(), "{word:?}");
+}

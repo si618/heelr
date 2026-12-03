@@ -1,0 +1,103 @@
+//! `heelr up` and `heelr run start` in a space that runs a demo.
+
+use super::*;
+
+#[test]
+fn up_refuses_a_space_that_runs_a_demo() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let hc = hc_in_a_demo();
+
+    let result = up::up(&hc, root.path(), None, Path::new("/bin/heelr"), false);
+
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "can't start a drover: space heelr-demo has been running a demo since 1970-01-01 00:01 UTC: `heelr demo end` removes it"
+    );
+    assert!(hc.launched.borrow().is_empty());
+    assert!(hc.programs.borrow().is_empty());
+}
+
+fn brief(root: &Path) -> PathBuf {
+    let brief = root.join("brief.md");
+    fs::write(&brief, "Do the thing.").unwrap();
+    brief
+}
+
+#[test]
+fn run_start_refuses_a_space_that_runs_a_demo_unless_the_demo_starts_the_run() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let hc = hc_in_a_demo();
+
+    let result = run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0);
+
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "can't start a run: space heelr-demo has been running a demo since 1970-01-01 00:01 UTC: `heelr demo end` removes it"
+    );
+    assert!(hc.launched.borrow().is_empty());
+}
+
+#[test]
+fn run_start_from_the_demos_drover_labels_the_worker_and_opens_its_task_with_the_demo() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let mut hc = hc_in_a_demo();
+    hc.own_address = Some("t6".to_string());
+
+    run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0).unwrap();
+
+    let launched = hc.launched.borrow();
+    assert!(
+        launched[0]
+            .labels
+            .contains(&(DEMO_LABEL.to_string(), "60000".to_string()))
+    );
+    assert!(
+        launched[0]
+            .task
+            .starts_with("This is a Heelr demo. Your run is `alpha`."),
+        "{}",
+        launched[0].task
+    );
+    let copy = root.path().join("demo").join("state").join("briefs");
+    assert!(copy.join("alpha.md").is_file());
+}
+
+#[test]
+fn run_start_in_a_demo_with_fake_agents_starts_the_fake_worker() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
+    let mut hc = hc_in_a_demo();
+    hc.templates.push(FAKE_WORKER_TEMPLATE.to_string());
+    hc.own_address = Some("t6".to_string());
+
+    run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0).unwrap();
+
+    assert_eq!(hc.launched.borrow()[0].template, "heelr-fake-worker");
+}
+
+#[test]
+fn run_start_in_a_demo_with_real_agents_starts_the_worker() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let mut hc = hc_in_a_demo();
+    hc.own_address = Some("t6".to_string());
+
+    run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0).unwrap();
+
+    assert_eq!(hc.launched.borrow()[0].template, "heelr-worker");
+}
+
+#[test]
+fn run_start_outside_a_demo_adds_no_demo_label_and_no_opening() {
+    let root = tempfile::tempdir().unwrap();
+    let hc = hc();
+
+    run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0).unwrap();
+
+    let launched = hc.launched.borrow();
+    assert!(launched[0].labels.iter().all(|(key, _)| key != DEMO_LABEL));
+    assert!(launched[0].task.starts_with("Your run is `alpha`."));
+}

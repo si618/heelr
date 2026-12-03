@@ -51,7 +51,8 @@ jobs:
         run: just install
 
       # Each step is one of the recipes just check runs, so CI checks what a local run
-      # checks, step by step.
+      # checks, step by step. rustup installs the toolchain rust-toolchain.toml pins when
+      # the format check first runs cargo.
       - name: Check formatting
         run: just format-check
 
@@ -62,11 +63,56 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: just lint
 
+      # A runner has no Herdr app to copy the mod typings from, so it fetches the ones
+      # herdr-app has released, at the commit the justfile pins.
       - name: Check types
-        run: just typecheck
+        run: |
+          just app-types-released
+          just typecheck
 
       - name: Check spelling
         run: just spell
+
+  test:
+    # The Rust lint and the tests, on Linux and Windows, because the CLI runs on both.
+    if: github.event_name != 'schedule' && github.event_name != 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node runs the mods' tests, and one of them reads the Prism that package.json pins.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: just@1.58.0
+
+      - name: Install the Node tools
+        run: just install-node
+
+      # The integration tests run the CLI against a real hc core. They're Unix only, so the
+      # Windows leg needs no hc.
+      - name: Install hc
+        if: runner.os == 'Linux'
+        run: |
+          just install-hc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # rustup installs the toolchain rust-toolchain.toml pins at the first cargo command.
+      - name: Lint Rust
+        run: just clippy
+
+      - name: Run the tests
+        run: just test
 
   links:
     runs-on: ubuntu-latest

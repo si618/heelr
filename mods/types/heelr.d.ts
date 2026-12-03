@@ -1,0 +1,728 @@
+// The JSON the `heelr` CLI prints for the mods, as TypeScript.
+// Generated from the CLI's Rust types by `just types`. Don't edit it.
+
+export type StatusReport = { schema: number, space: string, terminals: Array<Terminal>, 
+/**
+ * Why the space looks the way it does, while it runs a demo. `None` otherwise.
+ */
+demo: Notice | null, 
+/**
+ * What waits on the engineer, the most urgent first.
+ */
+inbox: Array<InboxItem>, 
+/**
+ * The latest news of the space's runs, the newest first.
+ */
+news: Array<Told>, 
+/**
+ * How many things `heelr clean` would list: the runs that are over, and the reviews
+ * whose worktree is gone.
+ */
+leftovers: number, 
+/**
+ * The last things the space's watcher wrote to its terminal, the newest first.
+ */
+log: Array<Logged>, };
+
+export type Terminal = { address: string, 
+/**
+ * The program in the terminal, as herdr-core names it: `claude-code`, or `bash`.
+ */
+agent: string | null, 
+/**
+ * What the agent reports: `working`, `blocked`, `idle`, or `done`. A shell reports nothing.
+ */
+status: AgentState | null, 
+/**
+ * One line on the agent's current step, when it gives one.
+ */
+message: string | null, 
+/**
+ * What a blocked agent waits for, as it names it: `permission`, or `question`.
+ */
+kind: string | null, cwd: string | null, 
+/**
+ * What Heelr started the terminal for: `drover`, `worker`, `reviewer`, or `watch`.
+ */
+role: Role | null, 
+/**
+ * The run a worker is doing.
+ */
+run: string | null, 
+/**
+ * What the worker last reported about its run with `heelr run status`.
+ */
+progress: Progress | null, 
+/**
+ * Whether the command that made this report ran in this terminal. An agent that reads
+ * the report then knows which line is its own. Only [`report`] sets it.
+ */
+own: boolean, };
+
+export type Told = { label: string, 
+/**
+ * When the watcher saw it, in milliseconds since the Unix epoch.
+ */
+at: number, kind: NewsKind, run: string, 
+/**
+ * The worker's terminal.
+ */
+address: string, 
+/**
+ * What a blocked worker waits for, or how a failed one ended.
+ */
+detail: string | null, };
+
+export type AgentState = string;
+
+export type Role = string;
+
+export type Progress = { run: string, 
+/**
+ * When it was reported, in milliseconds since the Unix epoch.
+ */
+at: number, text: string, 
+/**
+ * How much of the run is done, from 0 to 100, when the worker gave a figure.
+ */
+done: number | null, 
+/**
+ * Whether `heelr run deliver` made this record, after the repository's checks passed.
+ */
+ready?: boolean, 
+/**
+ * The folder `heelr run deliver` ran in, which says where the run's work is.
+ */
+folder?: string, };
+
+export type Notice = { 
+/**
+ * When the demo started, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * The demo's folder.
+ */
+folder: string, 
+/**
+ * True when none of the demo's terminals is live, after a restart for example.
+ */
+left_behind: boolean, 
+/**
+ * The one line that says all of it, and how to end the demo.
+ */
+line: string, };
+
+export type InboxItem = { why: Why, 
+/**
+ * The words for `why`, which a panel shows as they are.
+ */
+label: string, 
+/**
+ * The terminal to look at. The terminal of a run that failed, or whose review ended,
+ * might be gone. It's empty for a run with no live terminal that no news names.
+ */
+address: string, 
+/**
+ * What Heelr started the terminal for, when it's live: `drover` or `worker`.
+ */
+role: Role | null, run: string | null, 
+/**
+ * When the watcher recorded it, in milliseconds since the Unix epoch. `None` when no
+ * news says: a drover makes no news, and a watcher might not be running. For what the
+ * engineer hasn't submitted, it's when they said the earliest of it.
+ */
+since: number | null, 
+/**
+ * What a blocked agent waits for, how a failed run ended, or what the engineer has
+ * still to submit.
+ */
+detail: string | null, 
+/**
+ * Where the run's work is, which is the folder its review is opened in: the folder
+ * its live terminal is in, or the one Heelr recorded once the terminal is gone.
+ * `None` when nothing says, and for a terminal with no run.
+ */
+folder: string | null, };
+
+export type Why = "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
+
+export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "changes-requested";
+
+export type Logged = { 
+/**
+ * When it was written, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * What the watcher wrote to its terminal. What a clean-up removed takes several lines.
+ */
+text: string, };
+
+export type Cleaned = { schema: number, space: string, 
+/**
+ * Whether it was removed. `false` when the command only listed it.
+ */
+removed: boolean, 
+/**
+ * The runs that are over: none has a live terminal, and none waits on the engineer.
+ */
+runs: Array<string>, 
+/**
+ * How many pieces of news those runs have.
+ */
+news: number, 
+/**
+ * How many lines of progress those runs reported.
+ */
+progress: number, 
+/**
+ * How many agent sessions those runs recorded.
+ */
+sessions: number, 
+/**
+ * How many of those runs have a brief.
+ */
+briefs: number, 
+/**
+ * The reviews whose worktree is gone, by the name each goes by.
+ */
+reviews: Array<string>, 
+/**
+ * How many refs those reviews' rounds still have in a repository that could be found.
+ */
+refs: number, 
+/**
+ * The other spaces on the machine that have closed: each has state, and no terminal
+ * carries its label. Everything such a space left goes.
+ */
+closed: Array<string>, 
+/**
+ * How many lines of the watcher's log are older than the newest it keeps.
+ */
+log: number, };
+
+export type SettingsShown = { schema: number, 
+/**
+ * The engineer's settings file, whether or not it exists yet.
+ */
+file: string, settings: Array<Setting>, };
+
+export type Setting = { 
+/**
+ * The setting's name, such as `news.days`, which `heelr settings set` takes.
+ */
+key: string, 
+/**
+ * What a panel calls it.
+ */
+label: string, 
+/**
+ * What it decides, in one line.
+ */
+about: string, 
+/**
+ * The value in effect: the file's, else the default.
+ */
+value: SettingValue, default: SettingValue, 
+/**
+ * Whether the file sets it.
+ */
+set: boolean, };
+
+export type SettingValue = number | boolean;
+
+export type ReviewDiff = { schema: number, space: string, 
+/**
+ * The name the review goes by: the worktree's folder name.
+ */
+worktree: string, round: number, 
+/**
+ * The commit the review compares with.
+ */
+base: string, 
+/**
+ * The commit that holds the worktree as the round froze it.
+ */
+snapshot: string, files: Array<DiffFile>, 
+/**
+ * What the round's readers found, each with its verifiers' verdict.
+ */
+threads: Array<Thread>, 
+/**
+ * The readers Heelr started for the round that haven't said they're done, so the
+ * round's findings aren't all in yet. A reader that ended before it finished stays
+ * here, because it never read the whole round.
+ */
+reading: Array<Reader>, 
+/**
+ * The findings on a line the diff doesn't show, by id: a line too far from a change,
+ * or a file that didn't change.
+ */
+unplaced: Array<string>, 
+/**
+ * What the engineer said about the round: on a line, on a file, or on all of it.
+ */
+comments: Array<Comment>, 
+/**
+ * The comments on a line the diff doesn't show, or on a file that didn't change, by
+ * id.
+ */
+unplaced_comments: Array<string>, 
+/**
+ * What the worker answered to the round's comments, the earliest first. Each names
+ * its comment in `on`.
+ */
+replies: Array<Reply>, 
+/**
+ * What the engineer makes of the latest thing said in a thread, for each of the
+ * round's comments and findings with a mark: on the worker's latest answer, or on a
+ * finding the worker hasn't answered. The comments' marks come first.
+ */
+marks: Array<LatestMark>, 
+/**
+ * What the engineer said next on the round's comments and findings, each thread's
+ * earliest first, the comments' first. Each names its comment or its finding in `on`,
+ * and how many of the worker's answers to it came before it in `after`.
+ */
+follow_ups: Array<FollowUp>, 
+/**
+ * The round's findings that Heelr handed to the run's worker to fix, by the id their
+ * thread shows. A thumb up on one goes to nobody, and a thumb down reaches a worker
+ * that might be fixing it. A thumb up on any other finding tells the worker to fix it.
+ */
+handed_back: Array<string>, 
+/**
+ * Each submission that gave a verdict on the round or sent one of its comments. A
+ * comment that none names is still pending.
+ */
+submissions: Array<Submission>, 
+/**
+ * The comments still pending on an earlier round, which a submission of this round
+ * sends with its own. The diff has no row for them: their lines are counted in the
+ * round each was made on.
+ */
+pending_before: Array<Comment>, 
+/**
+ * The comments and the findings the next submission sends a mark on, by id, on this
+ * round or any other.
+ */
+marks_to_send: Array<string>, 
+/**
+ * The comments and the findings the next submission sends a follow-up on, by id, on
+ * this round or any other.
+ */
+follow_ups_to_send: Array<string>, 
+/**
+ * The submissions that wait for a blocked worker, by id. The space's watcher sends
+ * each once the worker isn't blocked.
+ */
+waiting: Array<string>, };
+
+export type DiffFile = { status: FileStatus, 
+/**
+ * Whether git treats the file as binary, so it has no rows.
+ */
+binary: boolean, 
+/**
+ * Whether the rows hold every line of the file, because the command was asked to
+ * expand it. A surface then folds the lines far from a change itself.
+ */
+whole: boolean, 
+/**
+ * Whether the rows were left out because the round's diff is large. A surface asks
+ * for them with `--rows <path>` when it shows the file.
+ */
+held: boolean, 
+/**
+ * Whether the file is held though it was asked for, because the rows of the files
+ * asked for weigh more than a surface can take. Asking again gives the same answer.
+ */
+too_large: boolean, 
+/**
+ * What the file's added and removed lines are, as a short string. It's the same
+ * whether or not the rows are here, so a surface can tell that a later round changed
+ * the file again.
+ */
+digest: string, rows: Array<DiffRow>, path: string, 
+/**
+ * The path it had before, when it was renamed.
+ */
+old_path: string | null, 
+/**
+ * The lines added. `None` for a file git treats as binary.
+ */
+added: number | null, 
+/**
+ * The lines removed. `None` for a file git treats as binary.
+ */
+deleted: number | null, };
+
+export type FileStatus = "added" | "deleted" | "renamed" | "modified";
+
+export type DiffRow = { kind: RowKind, 
+/**
+ * The line's number in the base, counted from 1. An added line has none.
+ */
+old: number | null, 
+/**
+ * The line's number in the round's snapshot. A removed line has none.
+ */
+new: number | null, 
+/**
+ * The line without its marker.
+ */
+text: string, 
+/**
+ * The findings on this line, by the id each one's thread shows.
+ */
+threads?: Array<string>, 
+/**
+ * The engineer's comments on this line, by id.
+ */
+comments?: Array<string>, };
+
+export type RowKind = "hunk" | "context" | "added" | "removed" | "note";
+
+export type Thread = { 
+/**
+ * The finding the thread shows: the most serious on its line.
+ */
+finding: Finding, verdict: FindingVerdict, votes: Array<Vote>, 
+/**
+ * The other findings on the same line, which this one stands for.
+ */
+merged: Array<string>, 
+/**
+ * What the worker said of the thread's findings, the earliest first.
+ */
+replies: Array<Reply>, };
+
+export type Finding = { 
+/**
+ * `F1`, `F2`, and so on, counted across the review's rounds.
+ */
+id: string, 
+/**
+ * The round whose snapshot it was read in.
+ */
+round: number, at: number, reader: Reader, file: string, 
+/**
+ * The first line it's about, counted from 1 in the round's snapshot.
+ */
+line: number, 
+/**
+ * The last line it's about.
+ */
+end_line: number, severity: Severity, summary: string, 
+/**
+ * What goes wrong, for whom, from the code as written.
+ */
+failure_scenario: string, 
+/**
+ * What the reader read to try to disprove it.
+ */
+evidence: string | null, 
+/**
+ * Other places with the same defect, as `file:line`.
+ */
+instances: Array<string>, 
+/**
+ * The lines it's about, as the snapshot holds them. Heelr reads them, so a reader
+ * can't quote code that isn't there.
+ */
+code: string, 
+/**
+ * What makes it the same finding in a later round: the file, and the code with its
+ * white space collapsed.
+ */
+key: string, };
+
+export type Reader = "reviewer" | "security" | "adversary";
+
+export type Severity = "note" | "consider" | "should" | "must";
+
+export type FindingVerdict = "confirmed" | "pre-existing" | "rejected" | "unverified";
+
+export type Vote = { finding: string, at: number, 
+/**
+ * Whether the failure can happen from the code as written.
+ */
+real: boolean, reason: string, 
+/**
+ * Whether the defect was there before the review's base.
+ */
+pre_existing: boolean, };
+
+export type Reply = { 
+/**
+ * The finding or the comment it answers, by id: `F1` or `C1`. A log written before
+ * a comment could be answered calls it `finding`.
+ */
+on: string, at: number, proposes: Proposal, 
+/**
+ * What the worker changed, or why it changed nothing.
+ */
+note: string, };
+
+export type Proposal = "fixed" | "wontfix" | "answered";
+
+export type LatestMark = { 
+/**
+ * The comment or the finding whose thread it's in, by id: `C1` or `F1`. It marks
+ * the worker's latest answer there, or the finding itself while the worker hasn't
+ * answered it.
+ */
+on: string, at: number, mark: Mark, 
+/**
+ * Whether a submission sends it to the worker: a thumb down or a question mark, and
+ * a thumb up on a finding the worker hasn't answered and wasn't handed to fix, which
+ * tells the worker to fix it. Any other thumb up goes to nobody.
+ */
+goes: boolean, 
+/**
+ * The submission that sent it to the worker, by id. None for a mark that goes to
+ * nobody, and for one the next submission still has to send.
+ */
+sent: string | null, 
+/**
+ * Whether a follow-up that `heelr review follow-up --now` sent at once took it to
+ * the worker, so no submission sends it.
+ */
+asked: boolean, };
+
+export type Mark = "up" | "down" | "question";
+
+export type FollowUp = { 
+/**
+ * The comment or the finding whose thread it's in, by id: `C1` or `F1`.
+ */
+on: string, at: number, body: string, 
+/**
+ * Whether it went to the worker at once.
+ */
+asked: boolean, 
+/**
+ * The submission that sent it to the worker, by id. None for one that went at
+ * once, and for one the next submission still has to send.
+ */
+sent: string | null, 
+/**
+ * How many of the worker's answers in the thread came before it. The worker has
+ * answered it once the thread has more answers than that. A pending one counts every
+ * answer, because its submission puts it after them.
+ */
+after: number, };
+
+export type Comment = { 
+/**
+ * `C1`, `C2`, and so on, counted across the review's rounds.
+ */
+id: string, 
+/**
+ * The round it was made on.
+ */
+round: number, at: number, 
+/**
+ * The file it's about. A comment on the round as a whole has none.
+ */
+file: string | null, side: Side, 
+/**
+ * The first line it's about, counted from 1 on its side. A comment on a file has
+ * none.
+ */
+line: number | null, 
+/**
+ * The last line it's about.
+ */
+end_line: number | null, body: string, 
+/**
+ * The lines it's about, as its side's commit holds them.
+ */
+code: string | null, 
+/**
+ * Whether it's a question that `heelr review ask` sent the worker at once. No
+ * submission sends one.
+ */
+asked?: boolean, };
+
+export type Side = "old" | "new";
+
+export type Submission = { 
+/**
+ * `S1`, `S2`, and so on, counted across the review's rounds.
+ */
+id: string, 
+/**
+ * The round the verdict is on.
+ */
+round: number, at: number, verdict: SubmitVerdict, 
+/**
+ * What the engineer says about the round as a whole.
+ */
+body: string | null, 
+/**
+ * The comments that went with it, by id: each one pending on this round or an
+ * earlier one, which no submission had sent.
+ */
+comments: Array<string>, 
+/**
+ * The comments and the findings whose thread the engineer marked with a thumb down
+ * or a question mark, which went to the worker with it, by id. A log written before
+ * a mark could go has none.
+ */
+marks: Array<string>, 
+/**
+ * The comments and the findings whose thread the engineer followed up on, by id: each
+ * one with a pending follow-up, which went to the worker with it. A log written before
+ * a thread could have a follow-up has none.
+ */
+follow_ups: Array<string>, };
+
+export type SubmitVerdict = "request-changes" | "comment" | "approve";
+
+export type Commented = { schema: number, 
+/**
+ * `C1`, `C2`, and so on, counted across the review's rounds.
+ */
+id: string, 
+/**
+ * The round it was made on.
+ */
+round: number, at: number, 
+/**
+ * The file it's about. A comment on the round as a whole has none.
+ */
+file: string | null, side: Side, 
+/**
+ * The first line it's about, counted from 1 on its side. A comment on a file has
+ * none.
+ */
+line: number | null, 
+/**
+ * The last line it's about.
+ */
+end_line: number | null, body: string, 
+/**
+ * The lines it's about, as its side's commit holds them.
+ */
+code: string | null, 
+/**
+ * Whether it's a question that `heelr review ask` sent the worker at once. No
+ * submission sends one.
+ */
+asked?: boolean, };
+
+export type Asked = { schema: number, worktree: string, 
+/**
+ * The file the worker reads.
+ */
+path: string, 
+/**
+ * The worker that was sent the file.
+ */
+sent: Sent, 
+/**
+ * `C1`, `C2`, and so on, counted across the review's rounds.
+ */
+id: string, 
+/**
+ * The round it was made on.
+ */
+round: number, at: number, 
+/**
+ * The file it's about. A comment on the round as a whole has none.
+ */
+file: string | null, side: Side, 
+/**
+ * The first line it's about, counted from 1 on its side. A comment on a file has
+ * none.
+ */
+line: number | null, 
+/**
+ * The last line it's about.
+ */
+end_line: number | null, body: string, 
+/**
+ * The lines it's about, as its side's commit holds them.
+ */
+code: string | null, 
+/**
+ * Whether it's a question that `heelr review ask` sent the worker at once. No
+ * submission sends one.
+ */
+asked?: boolean, };
+
+export type Submitted = { schema: number, worktree: string, 
+/**
+ * The file a worker reads. An approval that says nothing has none.
+ */
+path: string | null, 
+/**
+ * The worker that was sent the file. `None` when there's no file, or no run was
+ * delivered in the worktree.
+ */
+sent: Sent | null, 
+/**
+ * The worker the submission waits for, because it's blocked. `None` when the
+ * submission went, or had nobody to go to.
+ */
+waits: Waits | null, 
+/**
+ * The submission that already gave this verdict on the round, such as `S1`, when one
+ * did. The verdict was news of the run then, so this one is no news.
+ */
+repeats: string | null, 
+/**
+ * `S1`, `S2`, and so on, counted across the review's rounds.
+ */
+id: string, 
+/**
+ * The round the verdict is on.
+ */
+round: number, at: number, verdict: SubmitVerdict, 
+/**
+ * What the engineer says about the round as a whole.
+ */
+body: string | null, 
+/**
+ * The comments that went with it, by id: each one pending on this round or an
+ * earlier one, which no submission had sent.
+ */
+comments: Array<string>, 
+/**
+ * The comments and the findings whose thread the engineer marked with a thumb down
+ * or a question mark, which went to the worker with it, by id. A log written before
+ * a mark could go has none.
+ */
+marks: Array<string>, 
+/**
+ * The comments and the findings whose thread the engineer followed up on, by id: each
+ * one with a pending follow-up, which went to the worker with it. A log written before
+ * a thread could have a follow-up has none.
+ */
+follow_ups: Array<string>, };
+
+export type Sent = { run: string, 
+/**
+ * The worker's terminal.
+ */
+address: string, reached: Reached, 
+/**
+ * Whether the parcel's line reached the worker. When it didn't, the worker Heelr
+ * started is still running, and its screen says what it's waiting for.
+ */
+line_sent: boolean, reason: string | null, };
+
+export type Waits = { run: string, 
+/**
+ * The worker's terminal.
+ */
+address: string, 
+/**
+ * Whether the space has a watcher, which sends the submission once the worker isn't
+ * blocked.
+ */
+watched: boolean, };
+
+export type Reached = "live" | "resumed" | "fresh";

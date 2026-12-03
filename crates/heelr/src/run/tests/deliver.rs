@@ -1,0 +1,279 @@
+//! `heelr run deliver`: the checks it runs and the record it makes.
+
+use super::*;
+
+/// Makes `folder` a repository's root that declares `checks`.
+fn declare(folder: &Path, checks: &str) {
+    fs::create_dir(folder.join(".git")).unwrap();
+    fs::write(
+        folder.join("heelr.json"),
+        format!(r#"{{"checks": {checks}}}"#),
+    )
+    .unwrap();
+}
+
+#[test]
+fn ready_runs_each_check_the_repository_declares_in_its_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    declare(repo.path(), r#"[["just", "check"], ["cargo", "test"]]"#);
+    let mut ran = Vec::new();
+
+    deliver(
+        &worker(),
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |folder, command| {
+            ran.push((folder.to_path_buf(), command.join(" ")));
+            Ok(Some(0))
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        ran,
+        [
+            (repo.path().to_path_buf(), "just check".to_string()),
+            (repo.path().to_path_buf(), "cargo test".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn ready_says_how_many_checks_passed_and_where() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    declare(repo.path(), r#"[["just", "check"], ["cargo", "test"]]"#);
+
+    let ready = deliver(
+        &worker(),
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| Ok(Some(0)),
+    )
+    .unwrap();
+
+    assert_eq!(
+        ready,
+        Delivered {
+            run: "fix-anchors".to_string(),
+            checks: 2,
+            folder: Some(repo.path().to_path_buf()),
+        }
+    );
+}
+
+#[test]
+fn ready_fails_when_the_watcher_cannot_be_told() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    let hc = worker();
+    hc.refuse_label.set(true);
+
+    let result = deliver(
+        &hc,
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| Ok(Some(0)),
+    );
+
+    assert!(result.is_err(), "{result:?}");
+}
+
+#[test]
+fn ready_records_the_run_as_ready_and_done() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    declare(repo.path(), r#"[["just", "check"]]"#);
+    let space = Space::new(folder.path(), "sp1").unwrap();
+
+    deliver(
+        &worker(),
+        folder.path(),
+        repo.path(),
+        Some("Moved the anchors"),
+        || 7,
+        |_, _| Ok(Some(0)),
+    )
+    .unwrap();
+
+    assert_eq!(
+        space.progress().read::<Progress>().unwrap().records,
+        [Progress {
+            run: "fix-anchors".to_string(),
+            at: 7,
+            text: "Moved the anchors".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: Some(repo.path().to_path_buf()),
+        }]
+    );
+}
+
+#[test]
+fn a_progress_record_from_before_deliveries_named_a_folder_still_reads() {
+    let record: Progress = serde_json::from_str(
+        r#"{"run":"fix-anchors","at":7,"text":"ready","done":100,"ready":true}"#,
+    )
+    .unwrap();
+
+    assert!(record.ready);
+    assert_eq!(record.folder, None);
+}
+
+#[test]
+fn ready_records_the_time_its_checks_passed_and_not_the_time_they_started() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    declare(repo.path(), r#"[["just", "verify"]]"#);
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let clock = std::cell::Cell::new(7);
+
+    deliver(
+        &worker(),
+        folder.path(),
+        repo.path(),
+        None,
+        || clock.get(),
+        |_, _| {
+            clock.set(180_007);
+            Ok(Some(0))
+        },
+    )
+    .unwrap();
+
+    let records = space.progress().read::<Progress>().unwrap().records;
+    assert_eq!(records[0].at, 180_007);
+}
+
+#[test]
+fn ready_records_nothing_when_a_check_fails() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    declare(repo.path(), r#"[["just", "check"]]"#);
+    let hc = worker();
+
+    let result = deliver(
+        &hc,
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| Ok(Some(2)),
+    );
+
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    assert!(
+        matches!(&result, Err(Error::CheckFailed { command, code: Some(2), .. }) if command == "just check"),
+        "{result:?}"
+    );
+    assert_eq!(space.progress().read::<Progress>().unwrap().records, []);
+    assert!(hc.labelled.borrow().is_empty());
+}
+
+#[test]
+fn ready_passes_a_repository_that_declares_no_checks() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    fs::create_dir(repo.path().join(".git")).unwrap();
+
+    let ready = deliver(
+        &worker(),
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| panic!("no check is declared"),
+    )
+    .unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let records = space.progress().read::<Progress>().unwrap().records;
+
+    assert_eq!(
+        ready,
+        Delivered {
+            run: "fix-anchors".to_string(),
+            checks: 0,
+            folder: None,
+        }
+    );
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].text, "ready");
+    assert!(records[0].ready);
+}
+
+#[test]
+fn ready_labels_its_terminal_with_the_time_so_the_watcher_hears_of_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    fs::create_dir(repo.path().join(".git")).unwrap();
+    let hc = worker();
+
+    deliver(
+        &hc,
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| Ok(Some(0)),
+    )
+    .unwrap();
+
+    assert_eq!(
+        *hc.labelled.borrow(),
+        [(
+            "t2".to_string(),
+            "heelr.progress".to_string(),
+            "7".to_string()
+        )]
+    );
+}
+
+#[test]
+fn ready_refuses_a_terminal_without_a_run_before_it_runs_a_check() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    declare(repo.path(), r#"[["just", "check"]]"#);
+    let mut ran = 0;
+
+    let result = deliver(
+        &drover(),
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| {
+            ran += 1;
+            Ok(Some(0))
+        },
+    );
+
+    assert!(matches!(result, Err(Error::NoRun)), "{result:?}");
+    assert_eq!(ran, 0);
+}
+
+#[test]
+fn ready_to_text_says_how_many_checks_passed_and_where() {
+    let ready = |checks, folder: Option<&str>| Delivered {
+        run: "fix-anchors".to_string(),
+        checks,
+        folder: folder.map(PathBuf::from),
+    };
+
+    let none = ready(0, None).to_text();
+    let one = ready(1, Some("repo")).to_text();
+    let two = ready(2, Some("repo")).to_text();
+
+    assert_eq!(
+        none,
+        "run fix-anchors is ready: no `heelr.json` declares checks for this folder"
+    );
+    assert_eq!(one, "run fix-anchors is ready: 1 check passed in repo");
+    assert_eq!(two, "run fix-anchors is ready: 2 checks passed in repo");
+}

@@ -1,0 +1,8 @@
+# Changelog
+
+## Unreleased
+
+- `PlaceOrder` refuses an order with no customer, no lines, or more than 50 lines.
+- `Ledger::post` gives back the new balance, and refuses to overdraw an account.
+- `PlacedAt` is a `DateTimeOffset` in UTC. It was a local `DateTime`.
+- Removed `LegacyTotals`, which nothing called.

@@ -1,0 +1,160 @@
+//! `hc` and the core: where `hc` was found, its version, and whether the core answers.
+
+use super::*;
+
+#[test]
+fn report_fails_and_skips_the_rest_when_hc_fails_to_start() {
+    let install = FakeInstall {
+        version: None,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(
+        outcomes(&report),
+        [
+            ("hc-found", Outcome::Fail),
+            ("hc-version", Outcome::Skipped),
+            ("core-running", Outcome::Skipped),
+            ("hc-machines", Outcome::Skipped),
+            ("cli-reach", Outcome::Skipped),
+            ("mods", Outcome::Skipped),
+            ("review-mod", Outcome::Skipped),
+        ]
+    );
+    assert!(!report.ok);
+    assert_eq!(
+        report.checks[0].fix.as_deref(),
+        Some("install herdr-core, then run `just install-cli`")
+    );
+}
+
+#[test]
+fn report_points_at_heelr_hc_when_the_named_program_fails_to_start() {
+    let install = FakeInstall {
+        found: Found::Named,
+        version: None,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(
+        report.checks[0].fix.as_deref(),
+        Some("set HEELR_HC to the path of hc, or unset it")
+    );
+}
+
+#[test]
+fn report_warns_when_hc_is_found_on_path_and_not_beside_heelr() {
+    let install = FakeInstall {
+        found: Found::Path,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(report.checks[0].outcome, Outcome::Warn);
+    assert_eq!(report.checks[0].fix.as_deref(), Some("just install-cli"));
+    assert!(report.ok, "a warning doesn't fail the report");
+}
+
+#[test]
+fn report_accepts_an_hc_that_heelr_hc_names() {
+    let install = FakeInstall {
+        found: Found::Named,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(report.checks[0].outcome, Outcome::Ok);
+    assert_eq!(
+        report.checks[0].summary,
+        "hc is /opt/hc, which HEELR_HC names"
+    );
+}
+
+#[test]
+fn report_fails_when_the_core_gives_no_answer() {
+    let install = FakeInstall {
+        core_version: None,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(report.checks[2].outcome, Outcome::Fail);
+    assert_eq!(report.checks[2].fix.as_deref(), Some("hc server start"));
+    assert!(!report.ok);
+}
+
+#[test]
+fn report_fails_when_hc_started_a_stopped_core_to_answer() {
+    let install = FakeInstall {
+        uptime_ms: Some(JUST_STARTED_MS - 1),
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(report.checks[2].outcome, Outcome::Fail);
+    assert_eq!(
+        report.checks[2].summary,
+        "the core was stopped. hc started it to answer, 999 ms ago"
+    );
+    assert_eq!(
+        report.checks[2].fix.as_deref(),
+        Some("run `heelr status` to see which terminals are left")
+    );
+    assert!(!report.ok);
+}
+
+#[test]
+fn report_passes_a_core_that_gives_no_uptime() {
+    let install = FakeInstall {
+        uptime_ms: None,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(report.checks[2].outcome, Outcome::Ok);
+}
+
+#[test]
+fn report_warns_when_the_core_runs_another_version_than_hc() {
+    let install = FakeInstall {
+        core_version: Some("0.1.20"),
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(report.checks[2].outcome, Outcome::Warn);
+    assert_eq!(report.checks[2].fix.as_deref(), Some("hc server restart"));
+}
+
+#[test]
+fn check_version_tells_an_older_hc_to_update_to_the_newest_tested_version() {
+    let check = check_version("0.1.9", &["0.1.21", "0.1.100"]);
+
+    assert_eq!(check.outcome, Outcome::Warn);
+    assert_eq!(check.fix.as_deref(), Some("hc update --version 0.1.100"));
+}
+
+#[test]
+fn check_version_tells_a_newer_hc_to_update_heelr() {
+    let check = check_version("0.2.0", &["0.1.21"]);
+
+    assert_eq!(check.outcome, Outcome::Warn);
+    assert_eq!(
+        check.fix.as_deref(),
+        Some("update Heelr, then run `just install-cli`")
+    );
+    assert_eq!(
+        check.summary,
+        "hc 0.2.0 isn't a version Heelr was tested against (0.1.21)"
+    );
+}

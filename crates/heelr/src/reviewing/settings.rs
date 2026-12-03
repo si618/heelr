@@ -1,0 +1,249 @@
+//! What the `heelr.json` in a round's base says of its review: whether there is one,
+//! which readers it has, and how many rounds it runs. The work under review can't change
+//! its own review, so the file in the folder is never read.
+
+use std::path::{Path, PathBuf};
+
+use crate::checks;
+use crate::error::Error;
+use crate::findings::{self, Reader};
+use crate::fixes;
+use crate::git;
+use crate::review::Round;
+use crate::settings::{self, Set};
+use crate::state::Space;
+
+/// Whether reviews are on, by the `heelr.json` nearest the folder at `prefix` in the
+/// commit `base`. The work under review can't turn its own review off, so the file in the
+/// folder isn't read.
+pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> Result<bool, Error> {
+    match nearest(root, prefix, base)? {
+        Some((text, shown)) => checks::reviews_on(&text, &shown),
+        None => Ok(true),
+    }
+}
+
+/// The text of the `heelr.json` nearest the folder at `prefix` in the commit `base`, with
+/// the name an error gives it.
+fn nearest(root: &Path, prefix: &str, base: &str) -> Result<Option<(String, PathBuf)>, Error> {
+    let folders: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
+    for depth in (0..=folders.len()).rev() {
+        let mut path = folders[..depth].join("/");
+        if !path.is_empty() {
+            path.push('/');
+        }
+        path.push_str(checks::FILE);
+        if let Some(lines) = git::lines(root, base, &path)? {
+            let shown = PathBuf::from(format!("{base}:{path}"));
+            return Ok(Some((lines.join("\n"), shown)));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `reader`, the security reviewer or the adversary, reads `round`, by the
+/// `heelr.json` in the round's base that's nearest the folder the worktree's run was last
+/// delivered in. A round no run was delivered for reads the file at the worktree's top.
+/// The work under review can't turn one of its own readers off, so the file in the folder
+/// isn't read.
+pub(super) fn reader_on(space: &Space, round: &Round, reader: Reader) -> Result<bool, Error> {
+    match of_round(space, round)? {
+        Some((text, shown)) => checks::reader_on(&text, &shown, reader.name()),
+        None => Ok(true),
+    }
+}
+
+/// How many rounds in a row hand findings back to a worker before the review that `round`
+/// is in stops: the `review.rounds` of the `heelr.json` that [`reader_on`] reads, else the
+/// engineer's, else 3.
+pub(super) fn rounds(space: &Space, round: &Round) -> Result<u32, Error> {
+    Ok(settings::review_rounds(
+        &project(space, round)?,
+        &space.settings()?,
+    ))
+}
+
+/// How many rounds in a row with nothing to fix end the review that `round` is in as
+/// ready: the `review.clean_rounds` of the `heelr.json` that [`reader_on`] reads, else the
+/// engineer's, else 1.
+pub(super) fn clean_rounds(space: &Space, round: &Round) -> Result<u32, Error> {
+    Ok(settings::review_clean_rounds(
+        &project(space, round)?,
+        &space.settings()?,
+    ))
+}
+
+/// How many verifiers vote on each finding of `round`: the `review.verifiers` of the
+/// `heelr.json` that [`reader_on`] reads, else the engineer's, else 1.
+pub(super) fn verifiers(space: &Space, round: &Round) -> Result<u32, Error> {
+    Ok(settings::review_verifiers(
+        &project(space, round)?,
+        &space.settings()?,
+    ))
+}
+
+/// How many verifiers `heelr review verify` starts for the latest round of the review of
+/// the worktree `folder` is in: what [`verifiers`] gives for that round. The watcher
+/// starts as many, so the two agree.
+pub fn verifiers_in(space: &Space, folder: &Path) -> Result<u32, Error> {
+    let (_, rounds) = findings::review_of(space, folder)?;
+    let latest = rounds
+        .last()
+        .expect("`review_of` refuses a review with no round");
+    verifiers(space, latest)
+}
+
+/// What the `heelr.json` that [`reader_on`] reads for `round` sets.
+fn project(space: &Space, round: &Round) -> Result<Set, Error> {
+    match of_round(space, round)? {
+        Some((text, shown)) => settings::parse(&text, &shown),
+        None => Ok(Set::default()),
+    }
+}
+
+/// The text of the `heelr.json` in the base of `round` that's nearest the folder the
+/// worktree's run was last delivered in, with the name an error gives it.
+fn of_round(space: &Space, round: &Round) -> Result<Option<(String, PathBuf)>, Error> {
+    let folder = fixes::last_folder(space, &round.root)?;
+    let prefix = folder
+        .and_then(|folder| git::locate(&folder).ok())
+        .map_or_else(String::new, |(_, prefix)| prefix);
+    nearest(&round.root, &prefix, &round.base)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::review;
+    use crate::reviewing::fixture::{commit_settings, delivered, rounds_of};
+
+    /// A delivered run whose round 1 opened after `project` was committed as the
+    /// repository's `heelr.json`, in a space that reads `engineer` as the engineer's
+    /// settings. Either can be left out.
+    fn round_with(project: Option<&str>, engineer: Option<&str>) -> (TempDir, TempDir, Space) {
+        let (state, repo, space) = delivered();
+        if let Some(project) = project {
+            commit_settings(&repo, project);
+        }
+        review::start(&space, "sp1", repo.path(), None, 5).unwrap();
+        let file = state.path().join("settings.json");
+        if let Some(engineer) = engineer {
+            fs::write(&file, engineer).unwrap();
+        }
+        (state, repo, space.with_settings(Some(file)))
+    }
+
+    fn rounds_in(space: &Space, repo: &TempDir) -> Result<u32, Error> {
+        rounds(space, rounds_of(space, repo).last().unwrap())
+    }
+
+    #[test]
+    fn rounds_is_three_when_nothing_sets_it() {
+        let (_state, repo, space) = round_with(None, None);
+
+        let rounds = rounds_in(&space, &repo).unwrap();
+
+        assert_eq!(rounds, 3);
+    }
+
+    #[test]
+    fn rounds_reads_the_engineers_settings() {
+        let (_state, repo, space) = round_with(None, Some(r#"{"review": {"rounds": 5}}"#));
+
+        let rounds = rounds_in(&space, &repo).unwrap();
+
+        assert_eq!(rounds, 5);
+    }
+
+    #[test]
+    fn rounds_takes_the_heelr_json_in_the_rounds_base_over_the_engineers() {
+        let (_state, repo, space) = round_with(
+            Some(r#"{"review": {"rounds": 2}}"#),
+            Some(r#"{"review": {"rounds": 5}}"#),
+        );
+
+        let rounds = rounds_in(&space, &repo).unwrap();
+
+        assert_eq!(rounds, 2);
+    }
+
+    #[test]
+    fn clean_rounds_takes_the_base_then_the_engineers_then_one() {
+        let (_state, repo, space) = round_with(
+            Some(r#"{"review": {"clean_rounds": 2}}"#),
+            Some(r#"{"review": {"clean_rounds": 4}}"#),
+        );
+        let (_state, engineers, theirs) =
+            round_with(None, Some(r#"{"review": {"clean_rounds": 4}}"#));
+        let (_state, plain, unset) = round_with(None, None);
+        let of = |space: &Space, repo: &TempDir| {
+            clean_rounds(space, rounds_of(space, repo).last().unwrap()).unwrap()
+        };
+
+        assert_eq!(of(&space, &repo), 2);
+        assert_eq!(of(&theirs, &engineers), 4);
+        assert_eq!(of(&unset, &plain), 1);
+    }
+
+    #[test]
+    fn verifiers_takes_the_base_then_the_engineers_then_one() {
+        let (_state, repo, space) = round_with(
+            Some(r#"{"review": {"verifiers": 3}}"#),
+            Some(r#"{"review": {"verifiers": 5}}"#),
+        );
+        let (_state, engineers, theirs) = round_with(None, Some(r#"{"review": {"verifiers": 5}}"#));
+        let (_state, plain, unset) = round_with(None, None);
+        let of = |space: &Space, repo: &TempDir| {
+            verifiers(space, rounds_of(space, repo).last().unwrap()).unwrap()
+        };
+
+        assert_eq!(of(&space, &repo), 3);
+        assert_eq!(of(&theirs, &engineers), 5);
+        assert_eq!(of(&unset, &plain), 1);
+    }
+
+    #[test]
+    fn verifiers_in_reads_the_latest_round_of_the_folders_review() {
+        let (_state, repo, space) = round_with(Some(r#"{"review": {"verifiers": 3}}"#), None);
+        let elsewhere = crate::git::fixture::repository();
+
+        let asked = verifiers_in(&space, repo.path()).unwrap();
+        let none = verifiers_in(&space, elsewhere.path());
+
+        assert_eq!(asked, 3);
+        assert!(matches!(&none, Err(Error::NoReview { .. })), "{none:?}");
+    }
+
+    #[test]
+    fn rounds_ignores_a_heelr_json_the_work_under_review_wrote() {
+        let (_state, repo, space) = round_with(Some(r#"{"review": {"rounds": 2}}"#), None);
+        fs::write(
+            repo.path().join("heelr.json"),
+            r#"{"review": {"rounds": 9}}"#,
+        )
+        .unwrap();
+
+        let rounds = rounds_in(&space, &repo).unwrap();
+
+        assert_eq!(rounds, 2);
+    }
+
+    #[test]
+    fn rounds_names_the_commit_of_a_heelr_json_it_refuses() {
+        let (_state, repo, space) = round_with(Some(r#"{"review": {"rounds": 0}}"#), None);
+        let base = rounds_of(&space, &repo).last().unwrap().base.clone();
+
+        let error = rounds_in(&space, &repo).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "couldn't read the settings in {base}:heelr.json: `review.rounds` is 0, and it takes a whole number from 1 up"
+            )
+        );
+    }
+}

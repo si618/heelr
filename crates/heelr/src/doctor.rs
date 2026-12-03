@@ -1,0 +1,630 @@
+//! `heelr doctor`: checks that an install is whole, and names the command that fixes each
+//! fault. It reads and reports, and never repairs anything.
+
+use serde::Serialize;
+
+use crate::demo::Notice;
+use crate::error::Error;
+use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS};
+use crate::review;
+use crate::status::{self, Entry};
+
+/// The version of the JSON this command prints. A mod checks it before it reads the rest.
+pub const SCHEMA: u32 = 1;
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Report {
+    pub schema: u32,
+    /// False when any check failed. A warning leaves it true.
+    pub ok: bool,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Check {
+    /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
+    /// `hc-machines`, `cli-reach`, `mods`, `space`, or `demo`.
+    pub id: &'static str,
+    pub outcome: Outcome,
+    /// One line on what the check found.
+    pub summary: String,
+    /// The command that fixes it, when the check didn't pass.
+    pub fix: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Ok,
+    /// Heelr works now, and might not after the next change.
+    Warn,
+    Fail,
+    /// An earlier check failed, so this one couldn't run.
+    Skipped,
+}
+
+impl Outcome {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Warn => "warn",
+            Self::Fail => "fail",
+            Self::Skipped => "skip",
+        }
+    }
+}
+
+impl Report {
+    /// The report as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        let mut lines = Vec::new();
+        for check in &self.checks {
+            lines.push(format!("{:<5} {}", check.outcome.word(), check.summary));
+            if let Some(fix) = &check.fix {
+                lines.push(format!("      fix: {fix}"));
+            }
+        }
+        lines.join("\n")
+    }
+
+    /// Adds a check. A failed one fails the report.
+    fn push(&mut self, check: Check) {
+        self.ok &= check.outcome != Outcome::Fail;
+        self.checks.push(check);
+    }
+}
+
+/// Runs every check against the `hc` install.
+pub fn report(install: &impl Install) -> Report {
+    let location = install.location();
+    let version = install.version();
+    let core = match &version {
+        Ok(version) => check_core(version, install.core()),
+        Err(_) => skipped("core-running", "the core wasn't asked"),
+    };
+    let mut checks = vec![
+        check_found(&location, version.as_ref().err()),
+        match &version {
+            Ok(version) => check_version(version, TESTED_VERSIONS),
+            Err(_) => skipped("hc-version", "the hc version wasn't read"),
+        },
+        core,
+    ];
+    match &version {
+        Ok(version) => {
+            let machines = install.machines();
+            // `None` when the machines weren't listed, which isn't the same as none to ask.
+            let connected: Option<Vec<&Machine>> = machines.as_ref().ok().map(|machines| {
+                machines
+                    .iter()
+                    .filter(|machine| machine.is_connected())
+                    .collect()
+            });
+            let names: Option<Vec<&str>> = connected.as_ref().map(|connected| {
+                connected
+                    .iter()
+                    .map(|machine| machine.name.as_str())
+                    .collect()
+            });
+            let reach: Option<Vec<(&str, Result<String, Error>)>> = names.as_ref().map(|names| {
+                names
+                    .iter()
+                    .map(|name| (*name, install.heelr_on(name)))
+                    .collect()
+            });
+            checks.push(check_reach(env!("CARGO_PKG_VERSION"), reach.as_deref()));
+            for kept in &MODS {
+                // An app home is on a machine with a window: this one, or one `hc` reaches.
+                // Each one found is read, because nothing here says which one the window
+                // loads.
+                let homes: Vec<(Option<&str>, String)> = std::iter::once(None)
+                    .chain(names.iter().flatten().map(|name| Some(*name)))
+                    .filter_map(|machine| Some((machine, install.mod_logic(kept.name, machine)?)))
+                    .collect();
+                checks.push(check_mod(kept, &homes, names.as_deref()));
+            }
+            checks.insert(3, check_machines(version, machines));
+        }
+        Err(_) => {
+            checks.push(skipped("hc-machines", "the other machines weren't asked"));
+            checks.push(skipped(
+                "cli-reach",
+                "heelr wasn't started on other machines",
+            ));
+            for kept in &MODS {
+                checks.push(skipped(kept.id, "the mods weren't read"));
+            }
+        }
+    }
+
+    let mut report = Report {
+        schema: SCHEMA,
+        ok: true,
+        checks: Vec::new(),
+    };
+    for check in checks {
+        report.push(check);
+    }
+    report
+}
+
+/// `report` with a check for the demo this machine runs, when it runs one. A demo that
+/// was left behind is a fault, because `heelr demo` is refused until it's removed.
+pub fn with_demo(mut report: Report, notice: Option<&Notice>) -> Report {
+    if let Some(notice) = notice {
+        report.push(Check {
+            id: "demo",
+            outcome: if notice.left_behind {
+                Outcome::Fail
+            } else {
+                Outcome::Ok
+            },
+            summary: notice.line.clone(),
+            fix: notice.left_behind.then(|| "heelr demo end".to_string()),
+        });
+    }
+    report
+}
+
+/// `report` with a check that the space with the id `space` has both a drover and a
+/// watcher, from its live terminals. A drover without a watcher hears no news, and nothing
+/// says so when a watcher stops.
+///
+/// `live` is what `status::live` returned. `hc ls` leaves a finished terminal out of it,
+/// so a watcher whose program ended isn't there. A failure to read the terminals is a
+/// warning, because the check then knows nothing about the space.
+pub fn with_space(mut report: Report, space: &str, live: Result<&[Entry], &Error>) -> Report {
+    let id = "space";
+    let live = match live {
+        Ok(live) => live,
+        Err(error) => {
+            report.push(Check {
+                id,
+                outcome: Outcome::Warn,
+                summary: format!("space {space}'s terminals weren't read: {error}"),
+                fix: Some("heelr status".to_string()),
+            });
+            return report;
+        }
+    };
+    let has = |role: Role| {
+        live.iter()
+            .find(|entry| entry.role.as_ref() == Some(&role))
+            .map(|entry| entry.address.as_str())
+    };
+    let check = match (has(Role::Drover), has(Role::Watch)) {
+        (Some(drover), Some(watcher)) => Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!(
+                "space {space} has a drover in terminal {drover} and a watcher in {watcher}"
+            ),
+            fix: None,
+        },
+        (Some(drover), None) => Check {
+            id,
+            outcome: Outcome::Fail,
+            summary: format!(
+                "space {space} has a drover in terminal {drover} and no watcher, so no news is recorded and the drover hears none"
+            ),
+            fix: Some("heelr up".to_string()),
+        },
+        (None, Some(watcher)) => Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!(
+                "space {space} has a watcher in terminal {watcher} and no drover, so its news waits"
+            ),
+            fix: Some("heelr up".to_string()),
+        },
+        (None, None) => Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!("space {space} has no drover: `heelr up` starts one"),
+            fix: None,
+        },
+    };
+    report.push(check);
+    report
+}
+
+fn skipped(id: &'static str, what: &str) -> Check {
+    Check {
+        id,
+        outcome: Outcome::Skipped,
+        summary: format!("{what}, because hc didn't start"),
+        fix: None,
+    }
+}
+
+/// `hc` is found, and where. A mod starts `heelr` through herdr-core, which on Linux and
+/// macOS doesn't search the folder `hc` is installed in, so `heelr` belongs beside `hc`.
+fn check_found(location: &Location, failure: Option<&Error>) -> Check {
+    let id = "hc-found";
+    let program = &location.program;
+    if let Some(error) = failure {
+        return Check {
+            id,
+            outcome: Outcome::Fail,
+            summary: error.to_string(),
+            fix: Some(match location.found {
+                Found::Named => "set HEELR_HC to the path of hc, or unset it".to_string(),
+                Found::Beside | Found::Path => {
+                    "install herdr-core, then run `just install-cli`".to_string()
+                }
+            }),
+        };
+    }
+    match location.found {
+        Found::Beside => Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!("hc is {program}, beside heelr"),
+            fix: None,
+        },
+        Found::Named => Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!("hc is {program}, which HEELR_HC names"),
+            fix: None,
+        },
+        Found::Path => Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!(
+                "hc is {program}, found on PATH. heelr isn't beside it, so a mod might not find heelr"
+            ),
+            fix: Some("just install-cli".to_string()),
+        },
+    }
+}
+
+/// `hc` is a version Heelr was tested against.
+fn check_version(version: &str, tested: &[&str]) -> Check {
+    let id = "hc-version";
+    if tested.contains(&version) {
+        return Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!("hc {version} is a version Heelr was tested against"),
+            fix: None,
+        };
+    }
+    let newest = tested
+        .iter()
+        .copied()
+        .max_by_key(|tested| numbers(tested))
+        .unwrap_or_default();
+    // An older `hc` can move up to a tested one. A newer `hc` needs a newer Heelr.
+    let fix = if numbers(version) < numbers(newest) {
+        format!("hc update --version {newest}")
+    } else {
+        "update Heelr, then run `just install-cli`".to_string()
+    };
+    Check {
+        id,
+        outcome: Outcome::Warn,
+        summary: format!(
+            "hc {version} isn't a version Heelr was tested against ({})",
+            tested.join(", ")
+        ),
+        fix: Some(fix),
+    }
+}
+
+/// The parts of a version as numbers, so `0.1.9` sorts before `0.1.21`.
+fn numbers(version: &str) -> Vec<u64> {
+    version
+        .split('.')
+        .map(|part| part.parse().unwrap_or(0))
+        .collect()
+}
+
+/// `hc` is the same version on every machine it reaches. `hc update` on one side leaves
+/// the other behind until `hc machine update` copies it there.
+fn check_machines(version: &str, machines: Result<Vec<Machine>, Error>) -> Check {
+    let id = "hc-machines";
+    let machines = match machines {
+        Ok(machines) => machines,
+        Err(error) => {
+            return Check {
+                id,
+                outcome: Outcome::Warn,
+                summary: format!("the other machines weren't read: {error}"),
+                fix: Some("hc machine ls".to_string()),
+            };
+        }
+    };
+    if machines.is_empty() {
+        return Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: "hc knows no other machine".to_string(),
+            fix: None,
+        };
+    }
+    // Every machine that needs something is named, so one fault doesn't hide the next.
+    let faults: Vec<(String, String)> = machines
+        .iter()
+        .filter_map(|machine| {
+            if !machine.is_connected() {
+                return Some((
+                    format!(
+                        "hc doesn't reach the machine {}: it's {}",
+                        machine.name,
+                        machine.state.as_deref().unwrap_or("in no state hc names")
+                    ),
+                    format!("hc machine login {}", machine.name),
+                ));
+            }
+            (machine.version.as_deref() != Some(version)).then(|| {
+                (
+                    format!(
+                        "hc is {version} here and {} on the machine {}",
+                        machine.version.as_deref().unwrap_or("an unknown version"),
+                        machine.name
+                    ),
+                    format!("hc machine update {}", machine.name),
+                )
+            })
+        })
+        .collect();
+    if !faults.is_empty() {
+        let (summaries, fixes): (Vec<String>, Vec<String>) = faults.into_iter().unzip();
+        return Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: summaries.join("; "),
+            fix: Some(fixes.join(", then ")),
+        };
+    }
+    let names: Vec<&str> = machines
+        .iter()
+        .map(|machine| machine.name.as_str())
+        .collect();
+    Check {
+        id,
+        outcome: Outcome::Ok,
+        summary: format!("hc {version} is on every machine: {}", names.join(", ")),
+        fix: None,
+    }
+}
+
+/// `heelr` starts through `hc` on each machine `hc` reaches, and is this version. A mod
+/// starts the CLI that way on the machine a space lives on, so a machine where it doesn't
+/// start shows no panel for its spaces. `reach` is `None` when the machines weren't listed.
+fn check_reach(own: &str, reach: Option<&[(&str, Result<String, Error>)]>) -> Check {
+    let id = "cli-reach";
+    let Some(reach) = reach else {
+        return Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: "the other machines weren't listed, so heelr wasn't started on any"
+                .to_string(),
+            fix: Some("hc machine ls".to_string()),
+        };
+    };
+    if reach.is_empty() {
+        return Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: "no other machine to start heelr on".to_string(),
+            fix: None,
+        };
+    }
+    let expected = format!("heelr {own}");
+    for (machine, answer) in reach {
+        let (summary, fix) = match answer {
+            Ok(answer) if answer.trim() == expected => continue,
+            Ok(answer) => (
+                format!(
+                    "heelr is {own} here and `{}` on the machine {machine}",
+                    answer.trim()
+                ),
+                format!("run `just install-cli` on {machine}"),
+            ),
+            Err(error) => (
+                format!(
+                    "heelr doesn't start through hc on the machine {machine}, so a space there shows no panel: {error}"
+                ),
+                format!("run `just install-cli` on {machine}, if spaces live there"),
+            ),
+        };
+        return Check {
+            id,
+            outcome: Outcome::Warn,
+            summary,
+            fix: Some(fix),
+        };
+    }
+    let names: Vec<&str> = reach.iter().map(|(machine, _)| *machine).collect();
+    Check {
+        id,
+        outcome: Outcome::Ok,
+        summary: format!("{expected} starts through hc on: {}", names.join(", ")),
+        fix: None,
+    }
+}
+
+/// The schema number a mod reads, from the line of its `logic.js` that sets it.
+pub(crate) fn mod_schema(logic: &str) -> Option<u32> {
+    let rest = logic.split("export const SCHEMA =").nth(1)?;
+    rest.split(';').next()?.trim().parse().ok()
+}
+
+/// A machine as a summary names it: `None` is this one.
+fn place(machine: Option<&str>) -> String {
+    machine.map_or_else(
+        || "this machine".to_string(),
+        |machine| format!("the machine {machine}"),
+    )
+}
+
+/// A mod Heelr installs, and the schema it reads.
+struct Mod {
+    /// The mod's folder in a Herdr app home.
+    name: &'static str,
+    /// The check that reads it.
+    id: &'static str,
+    /// What its schema is of, as a summary says it: `status`, or `review`.
+    reads: &'static str,
+    /// The schema this CLI prints for it.
+    own: u32,
+}
+
+/// The mods, in the order their checks are reported.
+const MODS: [Mod; 2] = [
+    Mod {
+        name: "heelr",
+        id: "mods",
+        reads: "status",
+        own: status::SCHEMA,
+    },
+    Mod {
+        name: "heelr-review",
+        id: "review-mod",
+        reads: "review",
+        own: review::SCHEMA,
+    },
+];
+
+/// A mod in each Herdr app home reads the schema this CLI prints for it. A CLI updated
+/// without its mods, or the reverse, leaves the mod with an error.
+///
+/// `homes` holds each copy's `logic.js` and the machine it was found on, `None` for this
+/// one. Every one is compared, because a stale mod in one home doesn't excuse another.
+/// `machines` are the other machines that were asked, or `None` when they weren't listed.
+fn check_mod(kept: &Mod, homes: &[(Option<&str>, String)], machines: Option<&[&str]>) -> Check {
+    let Mod {
+        name,
+        id,
+        reads,
+        own,
+    } = *kept;
+    let fix = "just install-mods <your Herdr app home>";
+    let unlisted = ", and the other machines weren't listed";
+    if homes.is_empty() {
+        let mut places = vec!["this machine"];
+        places.extend(machines.unwrap_or_default());
+        return Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!(
+                "no {name} mod is in a Herdr app home on {}{}",
+                places.join(" or "),
+                if machines.is_none() { unlisted } else { "" }
+            ),
+            fix: Some(fix.to_string()),
+        };
+    }
+    let read: Vec<(String, Option<u32>)> = homes
+        .iter()
+        .map(|(machine, logic)| (place(*machine), mod_schema(logic)))
+        .collect();
+    let others: Vec<String> = read
+        .iter()
+        .filter_map(|(place, schema)| {
+            let schema = schema.filter(|schema| *schema != own)?;
+            Some(format!(
+                "the {name} mod on {place} reads {reads} schema {schema}, and this heelr prints {own}"
+            ))
+        })
+        .collect();
+    if !others.is_empty() {
+        return Check {
+            id,
+            outcome: Outcome::Fail,
+            summary: others.join("; "),
+            fix: Some(
+                "run `just install-cli` and `just install-mods <your Herdr app home>` from the same checkout"
+                    .to_string(),
+            ),
+        };
+    }
+    let silent: Vec<&str> = read
+        .iter()
+        .filter(|(_, schema)| schema.is_none())
+        .map(|(place, _)| place.as_str())
+        .collect();
+    if !silent.is_empty() {
+        return Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!(
+                "the {name} mod on {} doesn't say which {reads} schema it reads",
+                silent.join(" and ")
+            ),
+            fix: Some(fix.to_string()),
+        };
+    }
+    let places: Vec<&str> = read.iter().map(|(place, _)| place.as_str()).collect();
+    let summary = format!(
+        "the {name} mod on {} reads {reads} schema {own}, which this heelr prints",
+        places.join(" and ")
+    );
+    if machines.is_none() {
+        return Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!("{summary}{unlisted}"),
+            fix: Some("hc machine ls".to_string()),
+        };
+    }
+    Check {
+        id,
+        outcome: Outcome::Ok,
+        summary,
+        fix: None,
+    }
+}
+
+/// A core younger than this was started by the call that asked for its status.
+/// `hc server status` starts a stopped core in about 10 ms.
+const JUST_STARTED_MS: u64 = 1000;
+
+/// The core is running and answers, and it's the same version as `hc`. After `hc update`
+/// the two differ until the core restarts.
+///
+/// Every `hc` command starts a stopped core before it answers, so the call itself never
+/// fails on one. A core that has run for under a second is one this check started.
+fn check_core(hc_version: &str, core: Result<Core, Error>) -> Check {
+    let id = "core-running";
+    match core {
+        Err(error) => Check {
+            id,
+            outcome: Outcome::Fail,
+            summary: format!("the core didn't answer: {error}"),
+            fix: Some("hc server start".to_string()),
+        },
+        Ok(core)
+            if core
+                .uptime_ms
+                .is_some_and(|uptime| uptime < JUST_STARTED_MS) =>
+        {
+            Check {
+                id,
+                outcome: Outcome::Fail,
+                summary: format!(
+                    "the core was stopped. hc started it to answer, {} ms ago",
+                    core.uptime_ms.unwrap_or_default()
+                ),
+                fix: Some("run `heelr status` to see which terminals are left".to_string()),
+            }
+        }
+        Ok(core) if core.version != hc_version => Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!("the core runs {} and hc is {hc_version}", core.version),
+            fix: Some("hc server restart".to_string()),
+        },
+        Ok(core) => Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!("core {} is running, pid {}", core.version, core.pid),
+            fix: None,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests;

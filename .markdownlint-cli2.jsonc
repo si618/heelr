@@ -19,6 +19,7 @@
     "MD033": { "allowed_elements": ["h1", "picture", "source", "img"] }
   },
   "globs": ["**/*.md"],
-  // .venv is uv's environment, and website/build/ is the built site.
-  "ignores": ["node_modules", "**/.venv", "website/build"]
+  // .venv is uv's environment, website/build/ is the built site, and target/ is Cargo's
+  // build output.
+  "ignores": ["node_modules", "**/.venv", "website/build", "target"]
 }

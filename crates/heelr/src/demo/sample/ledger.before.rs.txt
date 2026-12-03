@@ -1,0 +1,44 @@
+//! A ledger of what each account holds, in cents.
+
+use std::collections::HashMap;
+
+/// The balances of every account that was ever posted to.
+#[derive(Debug, Default)]
+pub struct Ledger {
+    balances: HashMap<String, i64>,
+}
+
+impl Ledger {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds `cents` to an account, which a negative amount takes from.
+    pub fn post(&mut self, account: &str, cents: i64) {
+        let balance = self.balances.entry(account.to_string()).or_insert(0);
+        *balance += cents;
+    }
+
+    /// What an account holds. An account nobody posted to holds nothing.
+    pub fn balance(&self, account: &str) -> i64 {
+        match self.balances.get(account) {
+            Some(balance) => *balance,
+            None => 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn post_adds_to_an_account() {
+        let mut ledger = Ledger::new();
+
+        ledger.post("cash", 1_250);
+        ledger.post("cash", -250);
+
+        assert_eq!(ledger.balance("cash"), 1_000);
+    }
+}

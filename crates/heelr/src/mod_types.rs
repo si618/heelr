@@ -1,0 +1,141 @@
+//! The types of the JSON the mods read, written as TypeScript in `mods/types/heelr.d.ts`.
+//! `just typecheck` checks each mod against that file, so a field the CLI renames fails
+//! the check before it breaks a pane. The test here fails when the file is out of date,
+//! and `just types` writes it again. Three more tests fail when a mod in this checkout reads
+//! another schema number than the CLI prints.
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use ts_rs::{Config, TS};
+
+use crate::doctor::mod_schema;
+use crate::{
+    ask, clean, comments, demo, diff, findings, fixes, follow_ups, hc, inbox, marks, review, run,
+    settings, status, submit, watch,
+};
+
+const HEADER: &str = "\
+// The JSON the `heelr` CLI prints for the mods, as TypeScript.
+// Generated from the CLI's Rust types by `just types`. Don't edit it.
+";
+
+/// Where the declarations are kept, beside the mods that read them.
+fn path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mods/types/heelr.d.ts")
+}
+
+/// One exported declaration for each type, in the order given.
+macro_rules! declarations {
+    ($cfg:expr, $($ty:ty),+ $(,)?) => {{
+        let mut out = String::from(HEADER);
+        $(
+            let _ = write!(out, "\nexport {}\n", <$ty as TS>::decl($cfg));
+        )+
+        out
+    }};
+}
+
+/// Every type a mod reads. A type one of these holds and this list leaves out has no
+/// declaration, and `just typecheck` then fails on its name.
+fn rendered() -> String {
+    // The times and counts the CLI prints fit a JavaScript number.
+    let cfg = Config::new().with_large_int("number");
+    declarations!(
+        &cfg,
+        // `heelr status --json`
+        status::Report,
+        status::Entry,
+        status::Told,
+        hc::AgentState,
+        hc::Role,
+        run::Progress,
+        demo::Notice,
+        inbox::Item,
+        inbox::Why,
+        watch::Kind,
+        watch::Logged,
+        // `heelr clean --json`
+        clean::Cleaned,
+        // `heelr settings show --json`, and `set` and `unset`
+        settings::Shown,
+        settings::Setting,
+        settings::Value,
+        // `heelr review diff --json`
+        diff::Diff,
+        diff::File,
+        diff::Status,
+        diff::Row,
+        diff::Kind,
+        findings::Thread,
+        findings::Finding,
+        findings::Reader,
+        findings::Severity,
+        findings::Verdict,
+        findings::Vote,
+        findings::Reply,
+        findings::Proposal,
+        marks::LatestMark,
+        marks::Mark,
+        follow_ups::Listed,
+        comments::Comment,
+        comments::Side,
+        submit::Submission,
+        submit::Verdict,
+        // `heelr review comment --json`, `heelr review ask --json`, and
+        // `heelr review submit --json`
+        comments::Commented,
+        ask::Asked,
+        submit::Submitted,
+        fixes::Sent,
+        submit::Waits,
+        fixes::Reached,
+    )
+}
+
+// The file as it was when the tests were built. `just verify-windows` runs them on a
+// machine that has no checkout to read it from.
+const KEPT: &str = include_str!("../../../mods/types/heelr.d.ts");
+
+#[test]
+fn the_mods_types_match_the_types_the_cli_prints() {
+    let rendered = rendered();
+
+    // `just types` sets it, and the next build reads what this run wrote.
+    if std::env::var_os("HEELR_WRITE_TYPES").is_some() {
+        std::fs::write(path(), &rendered).unwrap();
+        return;
+    }
+
+    assert_eq!(
+        KEPT.replace("\r\n", "\n"),
+        rendered,
+        "mods/types/heelr.d.ts is out of date: run `just types`"
+    );
+}
+
+// Each mod's logic, as this checkout holds it.
+const PANEL: &str = include_str!("../../../mods/heelr/logic.js");
+const REVIEW: &str = include_str!("../../../mods/heelr-review/logic.js");
+const SETTINGS: &str = include_str!("../../../mods/heelr-settings/logic.js");
+
+#[test]
+fn the_panel_reads_the_status_schema_the_cli_prints() {
+    let reads = mod_schema(PANEL);
+
+    assert_eq!(reads, Some(status::SCHEMA));
+}
+
+#[test]
+fn the_review_mod_reads_the_review_schema_the_cli_prints() {
+    let reads = mod_schema(REVIEW);
+
+    assert_eq!(reads, Some(review::SCHEMA));
+}
+
+#[test]
+fn the_settings_mod_reads_the_settings_schema_the_cli_prints() {
+    let reads = mod_schema(SETTINGS);
+
+    assert_eq!(reads, Some(settings::SCHEMA));
+}

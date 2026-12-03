@@ -1,0 +1,655 @@
+//! Every call to `git` that a review makes. A review freezes the working tree as a commit
+//! without touching the index, the branch, or `HEAD`, so a worker can keep committing
+//! while its work is read.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use serde::{Deserialize, Serialize};
+
+use crate::checks::in_folder;
+use crate::error::Error;
+
+/// The tree with no files in it, which a repository with no commit is compared with.
+pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/// Who a snapshot's commit says made it. A snapshot is never pushed, and it mustn't fail
+/// in a repository where the engineer has set no name.
+const IDENTITY: [(&str, &str); 4] = [
+    ("GIT_AUTHOR_NAME", "heelr"),
+    ("GIT_AUTHOR_EMAIL", "heelr@localhost"),
+    ("GIT_COMMITTER_NAME", "heelr"),
+    ("GIT_COMMITTER_EMAIL", "heelr@localhost"),
+];
+
+/// One file that differs between two commits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Change {
+    pub path: String,
+    /// The path it had before, when it was renamed.
+    pub old_path: Option<String>,
+    /// The lines added. `None` for a file git treats as binary.
+    pub added: Option<u32>,
+    /// The lines removed. `None` for a file git treats as binary.
+    pub deleted: Option<u32>,
+}
+
+/// Runs `git <args>` in `folder`. `index` is the index file it works on in place of the
+/// repository's own.
+fn output(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<Output, Error> {
+    let mut command = in_folder("git", folder);
+    // Paths are printed as they are, so a name outside ASCII isn't quoted and escaped.
+    command.args(["-c", "core.quotepath=false"]).args(args);
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index).envs(IDENTITY);
+    }
+    command
+        .output()
+        .map_err(|source| Error::GitNotStarted { source })
+}
+
+/// What `git <args>` printed in `folder`, or `None` when git ran and failed, as it does
+/// to say that a name isn't there.
+fn try_git(folder: &Path, args: &[&str]) -> Result<Option<String>, Error> {
+    let output = output(folder, args, None)?;
+    Ok(output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
+/// What `git <args>` printed in `folder`. A git that fails is an error that says why.
+fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<String, Error> {
+    let output = output(folder, args, index)?;
+    if !output.status.success() {
+        return Err(Error::Git {
+            args: args.iter().map(ToString::to_string).collect(),
+            folder: folder.to_path_buf(),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The top folder of the working tree that `folder` is in.
+pub fn root(folder: &Path) -> Result<PathBuf, Error> {
+    let printed = try_git(folder, &["rev-parse", "--show-toplevel"])?;
+    match printed.as_deref().map(str::trim) {
+        Some(top) if !top.is_empty() => Ok(PathBuf::from(top)),
+        _ => Err(Error::NotARepository {
+            folder: folder.to_path_buf(),
+        }),
+    }
+}
+
+/// The top folder of the working tree that `folder` is in, and where `folder` sits in it:
+/// a path with `/` after each folder, empty at the top. One git call gives both.
+pub fn locate(folder: &Path) -> Result<(PathBuf, String), Error> {
+    let printed = try_git(folder, &["rev-parse", "--show-toplevel", "--show-prefix"])?;
+    let mut lines = printed.as_deref().unwrap_or_default().lines();
+    match (lines.next().map(str::trim), lines.next()) {
+        (Some(top), prefix) if !top.is_empty() => Ok((
+            PathBuf::from(top),
+            prefix.unwrap_or_default().trim().to_string(),
+        )),
+        _ => Err(Error::NotARepository {
+            folder: folder.to_path_buf(),
+        }),
+    }
+}
+
+/// The commit `revision` names in the repository at `root`, or `None` when it names none.
+pub fn commit(root: &Path, revision: &str) -> Result<Option<String>, Error> {
+    let name = format!("{revision}^{{commit}}");
+    let printed = try_git(root, &["rev-parse", "--verify", "--quiet", &name])?;
+    Ok(printed
+        .map(|sha| sha.trim().to_string())
+        .filter(|sha| !sha.is_empty()))
+}
+
+/// The commit `HEAD` is at. A repository with no commit yet has none.
+pub fn head(root: &Path) -> Result<Option<String>, Error> {
+    commit(root, "HEAD")
+}
+
+/// Where this branch left the others: the parent of the oldest commit that only this
+/// branch holds. `head` is the commit `HEAD` is at, which the caller already knows. A
+/// branch with no commit of its own gives `HEAD`, so only uncommitted work is compared,
+/// and a repository with no commit gives the empty tree.
+pub fn branch_point(root: &Path, head: Option<&str>) -> Result<String, Error> {
+    let Some(head) = head else {
+        return Ok(EMPTY_TREE.to_string());
+    };
+    let branch = try_git(root, &["rev-parse", "--abbrev-ref", "HEAD"])?
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty() && name != "HEAD");
+    let mut args = vec!["rev-list".to_string(), "--first-parent".to_string()];
+    args.extend(["HEAD".to_string(), "--not".to_string()]);
+    // An `--exclude` applies to the next option alone, so the branch itself, and a remote's
+    // copy of it, don't count as other branches.
+    if let Some(branch) = &branch {
+        args.push(format!("--exclude={branch}"));
+    }
+    args.push("--branches".to_string());
+    if let Some(branch) = &branch {
+        args.push(format!("--exclude=*/{branch}"));
+    }
+    args.push("--remotes".to_string());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    let own = try_git(root, &args)?.unwrap_or_default();
+    let Some(oldest) = own.lines().last() else {
+        return Ok(head.to_string());
+    };
+    Ok(commit(root, &format!("{oldest}^"))?.unwrap_or_else(|| head.to_string()))
+}
+
+/// Freezes the working tree at `root` as a commit, and gives its id. The commit holds
+/// every tracked and untracked file that `.gitignore` doesn't leave out, and its parent
+/// is `head`, the commit `HEAD` is at. It's built in the index file at `index`, which is removed afterwards, so
+/// the repository's own index, its branch, and `HEAD` stay as they were. No ref names the
+/// commit until [`name`] gives it one.
+pub fn freeze(
+    root: &Path,
+    head: Option<&str>,
+    index: &Path,
+    message: &str,
+) -> Result<String, Error> {
+    let frozen = try_freeze(root, head, index, message);
+    let _ = std::fs::remove_file(index);
+    frozen
+}
+
+fn try_freeze(
+    root: &Path,
+    head: Option<&str>,
+    index: &Path,
+    message: &str,
+) -> Result<String, Error> {
+    if let Some(head) = head {
+        git(root, &["read-tree", head], Some(index))?;
+    }
+    git(root, &["add", "--all", "."], Some(index))?;
+    let tree = git(root, &["write-tree"], Some(index))?;
+    let mut args = vec!["commit-tree", tree.trim(), "-m", message];
+    if let Some(head) = head {
+        args.extend(["-p", head]);
+    }
+    Ok(git(root, &args, Some(index))?.trim().to_string())
+}
+
+/// The lines of the file at `path` in `commit`, without their line endings, or `None`
+/// when the commit holds no such file. A folder isn't a file, and neither is a submodule.
+pub fn lines(root: &Path, commit: &str, path: &str) -> Result<Option<Vec<String>>, Error> {
+    // `git show` prints a folder's listing as if it were text. `cat-file blob` fails for
+    // anything but a file.
+    let printed = try_git(root, &["cat-file", "blob", &format!("{commit}:{path}")])?;
+    Ok(printed.map(|text| text.lines().map(String::from).collect()))
+}
+
+/// Makes `reference` name `commit`, so `git gc` keeps the commit. Git runs no hooks for
+/// it: a review names a round's ref under the lock on its log, where a
+/// `reference-transaction` hook that ran `heelr review` would wait for that lock without end.
+pub fn name(root: &Path, reference: &str, commit: &str) -> Result<(), Error> {
+    let no_hooks = format!(
+        "core.hooksPath={}",
+        root.join(".git/heelr-no-hooks").display()
+    );
+    git(
+        root,
+        &["-c", &no_hooks, "update-ref", reference, commit],
+        None,
+    )
+    .map(|_| ())
+}
+
+/// Removes `reference`, so `git gc` can drop the commit it kept.
+pub fn forget(root: &Path, reference: &str) -> Result<(), Error> {
+    git(root, &["update-ref", "-d", reference], None).map(|_| ())
+}
+
+/// What makes `git diff` print the same thing whatever the engineer's git config says, so
+/// [`changes`] and [`patch`] list the same files, and a row's number counts a line of the
+/// file itself. `diff.submodule=log` prints a changed submodule with no `diff --git` line,
+/// and a `textconv` driver prints converted text in place of the file's.
+const AS_STORED: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=short"];
+
+/// The files that differ between `from` and `to`, with a rename as one change.
+pub fn changes(root: &Path, from: &str, to: &str) -> Result<Vec<Change>, Error> {
+    let [no_ext_diff, no_textconv, submodule] = AS_STORED;
+    let args = [
+        "diff",
+        "--numstat",
+        "-z",
+        "--find-renames",
+        no_ext_diff,
+        no_textconv,
+        submodule,
+        from,
+        to,
+        "--",
+    ];
+    Ok(parse_changes(&git(root, &args, None)?))
+}
+
+/// The patch that turns `from` into `to`, with three lines of context around each change.
+/// It lists the files [`changes`] lists, in the same order.
+pub fn patch(root: &Path, from: &str, to: &str) -> Result<String, Error> {
+    let [no_ext_diff, no_textconv, submodule] = AS_STORED;
+    let args = [
+        "diff",
+        "--patch",
+        "--no-color",
+        "--unified=3",
+        "--find-renames",
+        no_ext_diff,
+        no_textconv,
+        submodule,
+        from,
+        to,
+        "--",
+    ];
+    git(root, &args, None)
+}
+
+/// The patch that turns `from` into `to` for the files at `paths` alone, with every line
+/// of each file as context. A path is taken as it's written, so one that holds `*` names
+/// one file. A renamed file needs both of its paths, or git reads it as a new file.
+pub fn patch_whole(root: &Path, from: &str, to: &str, paths: &[&str]) -> Result<String, Error> {
+    let [no_ext_diff, no_textconv, submodule] = AS_STORED;
+    let mut args = vec![
+        "--literal-pathspecs",
+        "diff",
+        "--patch",
+        "--no-color",
+        WHOLE,
+        "--find-renames",
+        no_ext_diff,
+        no_textconv,
+        submodule,
+        from,
+        to,
+        "--",
+    ];
+    args.extend(paths);
+    git(root, &args, None)
+}
+
+/// As many lines of context as a file a person reviews has lines.
+const WHOLE: &str = "--unified=1000000";
+
+/// Reads what `git diff --numstat -z` prints. Each file is `added TAB deleted TAB path
+/// NUL`. A rename leaves the path empty, and the old and new paths follow as two more
+/// fields. A binary file has `-` for both counts.
+pub fn parse_changes(printed: &str) -> Vec<Change> {
+    let mut changes = Vec::new();
+    let mut fields = printed.split('\0');
+    while let Some(field) = fields.next() {
+        let mut parts = field.splitn(3, '\t');
+        let (Some(added), Some(deleted), Some(path)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let (path, old_path) = if path.is_empty() {
+            let old = fields.next().unwrap_or_default();
+            let new = fields.next().unwrap_or_default();
+            (new.to_string(), Some(old.to_string()))
+        } else {
+            (path.to_string(), None)
+        };
+        changes.push(Change {
+            path,
+            old_path,
+            added: added.parse().ok(),
+            deleted: deleted.parse().ok(),
+        });
+    }
+    changes
+}
+
+#[cfg(test)]
+pub(crate) mod fixture;
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::fixture::*;
+    use super::*;
+
+    fn index_in(folder: &TempDir) -> PathBuf {
+        folder.path().join(".git").join("heelr-test-index")
+    }
+
+    #[test]
+    fn locate_finds_the_top_and_the_folders_place_in_it() {
+        let repo = repository();
+        let inside = repo.path().join("deep/er");
+        fs::create_dir_all(&inside).unwrap();
+
+        let (top, prefix) = locate(&inside).unwrap();
+        let (_, at_top) = locate(repo.path()).unwrap();
+
+        assert_eq!(
+            fs::canonicalize(top).unwrap(),
+            fs::canonicalize(repo.path()).unwrap()
+        );
+        assert_eq!(prefix, "deep/er/");
+        assert_eq!(at_top, "");
+    }
+
+    #[test]
+    fn locate_refuses_a_folder_outside_a_repository() {
+        let folder = TempDir::new().unwrap();
+
+        let result = locate(folder.path());
+
+        assert!(
+            matches!(&result, Err(Error::NotARepository { .. })),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn root_finds_the_top_of_the_working_tree_from_a_folder_inside_it() {
+        let repo = repository();
+        let inside = repo.path().join("deep/er");
+        fs::create_dir_all(&inside).unwrap();
+
+        let top = root(&inside).unwrap();
+
+        assert_eq!(
+            fs::canonicalize(top).unwrap(),
+            fs::canonicalize(repo.path()).unwrap()
+        );
+    }
+
+    #[test]
+    fn root_refuses_a_folder_that_no_repository_holds() {
+        let folder = TempDir::new().unwrap();
+
+        let result = root(folder.path());
+
+        assert!(
+            matches!(result, Err(Error::NotARepository { .. })),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn freeze_holds_uncommitted_and_untracked_files_and_leaves_the_index_alone() {
+        let repo = repository();
+        fs::write(repo.path().join("kept.txt"), "one\ntwo\nthree\n").unwrap();
+        fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+        let before = head(repo.path()).unwrap().unwrap();
+
+        let frozen = freeze(
+            repo.path(),
+            head(repo.path()).unwrap().as_deref(),
+            &index_in(&repo),
+            "a snapshot",
+        )
+        .unwrap();
+
+        let files = run(repo.path(), &["ls-tree", "-r", "--name-only", &frozen]);
+        assert_eq!(files, "kept.txt\nnew.txt\n");
+        let kept = run(repo.path(), &["show", &format!("{frozen}:kept.txt")]);
+        assert_eq!(kept, "one\ntwo\nthree\n");
+        let parent = run(repo.path(), &["rev-parse", &format!("{frozen}^")]);
+        assert_eq!(parent.trim(), before);
+        assert_eq!(head(repo.path()).unwrap().unwrap(), before);
+        let status = run(repo.path(), &["status", "--porcelain"]);
+        assert_eq!(status, " M kept.txt\n?? new.txt\n");
+        assert!(!index_in(&repo).exists());
+    }
+
+    #[test]
+    fn freeze_leaves_out_what_gitignore_names() {
+        let repo = repository();
+        fs::write(repo.path().join(".gitignore"), "secret.txt\n").unwrap();
+        fs::write(repo.path().join("secret.txt"), "hidden\n").unwrap();
+
+        let frozen = freeze(
+            repo.path(),
+            head(repo.path()).unwrap().as_deref(),
+            &index_in(&repo),
+            "a snapshot",
+        )
+        .unwrap();
+
+        let files = run(repo.path(), &["ls-tree", "-r", "--name-only", &frozen]);
+        assert_eq!(files, ".gitignore\nkept.txt\n");
+    }
+
+    #[test]
+    fn freeze_works_in_a_repository_with_no_commit() {
+        let folder = TempDir::new().unwrap();
+        run(
+            folder.path(),
+            &["init", "--quiet", "--initial-branch", "main"],
+        );
+        fs::write(folder.path().join("first.txt"), "hello\n").unwrap();
+
+        let frozen = freeze(
+            folder.path(),
+            head(folder.path()).unwrap().as_deref(),
+            &index_in(&folder),
+            "a snapshot",
+        )
+        .unwrap();
+
+        let changed = changes(folder.path(), EMPTY_TREE, &frozen).unwrap();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].path, "first.txt");
+        assert_eq!(changed[0].added, Some(1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn name_runs_no_reference_transaction_hook() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = repository();
+        let hook = repo.path().join(".git/hooks/reference-transaction");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let commit = head(repo.path()).unwrap().unwrap();
+
+        let named = name(repo.path(), "refs/heelr/sp1/work/round-1", &commit);
+
+        assert!(named.is_ok(), "{named:?}");
+        let held = run(repo.path(), &["rev-parse", "refs/heelr/sp1/work/round-1"]);
+        assert_eq!(held.trim(), commit);
+    }
+
+    #[test]
+    fn name_makes_a_ref_that_holds_the_commit() {
+        let repo = repository();
+        let frozen = freeze(
+            repo.path(),
+            head(repo.path()).unwrap().as_deref(),
+            &index_in(&repo),
+            "a snapshot",
+        )
+        .unwrap();
+
+        name(repo.path(), "refs/heelr/sp1/repo/round-1", &frozen).unwrap();
+
+        let named = run(repo.path(), &["rev-parse", "refs/heelr/sp1/repo/round-1"]);
+        assert_eq!(named.trim(), frozen);
+    }
+
+    #[test]
+    fn changes_counts_the_lines_of_each_file_between_two_commits() {
+        let repo = repository();
+        let before = head(repo.path()).unwrap().unwrap();
+        fs::write(repo.path().join("kept.txt"), "one\nthree\nfour\n").unwrap();
+        fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+        let frozen = freeze(
+            repo.path(),
+            head(repo.path()).unwrap().as_deref(),
+            &index_in(&repo),
+            "a snapshot",
+        )
+        .unwrap();
+
+        let changed = changes(repo.path(), &before, &frozen).unwrap();
+
+        assert_eq!(
+            changed,
+            [
+                Change {
+                    path: "kept.txt".to_string(),
+                    old_path: None,
+                    added: Some(2),
+                    deleted: Some(1),
+                },
+                Change {
+                    path: "new.txt".to_string(),
+                    old_path: None,
+                    added: Some(1),
+                    deleted: Some(0),
+                },
+            ]
+        );
+    }
+
+    /// Commits a tree that holds `kept.txt` and the submodule `sub` at `commit`, and gives
+    /// the new commit.
+    fn with_submodule(repo: &TempDir, commit: &str) -> String {
+        let entry = format!("160000,{commit},sub");
+        run(
+            repo.path(),
+            &["update-index", "--add", "--cacheinfo", &entry],
+        );
+        run(repo.path(), &["commit", "--quiet", "--message", "sub"]);
+        head(repo.path()).unwrap().unwrap()
+    }
+
+    #[test]
+    fn patch_and_changes_list_a_changed_submodule_whatever_the_config_says() {
+        let repo = repository();
+        let first = with_submodule(&repo, &"1".repeat(40));
+        let second = with_submodule(&repo, &"2".repeat(40));
+        run(repo.path(), &["config", "diff.submodule", "log"]);
+
+        let changed = changes(repo.path(), &first, &second).unwrap();
+        let patch = patch(repo.path(), &first, &second).unwrap();
+
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].path, "sub");
+        let headings: Vec<&str> = patch
+            .lines()
+            .filter(|line| line.starts_with("diff --git "))
+            .collect();
+        assert_eq!(headings, ["diff --git a/sub b/sub"]);
+    }
+
+    #[test]
+    fn patch_and_changes_read_a_file_as_stored_when_it_has_a_textconv_driver() {
+        let repo = repository();
+        let before = head(repo.path()).unwrap().unwrap();
+        fs::write(repo.path().join(".gitattributes"), "kept.txt diff=hashed\n").unwrap();
+        fs::write(repo.path().join("kept.txt"), "one\ntwo\nthree\n").unwrap();
+        run(repo.path(), &["add", "."]);
+        run(repo.path(), &["commit", "--quiet", "--message", "more"]);
+        let after = head(repo.path()).unwrap().unwrap();
+        // The driver prints one line for the file, whatever it holds.
+        let driver = ["config", "diff.hashed.textconv", "git hash-object"];
+        run(repo.path(), &driver);
+
+        let changed = changes(repo.path(), &before, &after).unwrap();
+        let patch = patch(repo.path(), &before, &after).unwrap();
+
+        let kept = changed.iter().find(|change| change.path == "kept.txt");
+        assert_eq!(kept.and_then(|change| change.added), Some(1));
+        assert!(patch.contains("\n one\n two\n+three\n"), "{patch}");
+    }
+
+    #[test]
+    fn lines_reads_a_file_and_refuses_a_folder() {
+        let repo = repository();
+        fs::create_dir(repo.path().join("src")).unwrap();
+        fs::write(repo.path().join("src/a.txt"), "alpha\nbeta\n").unwrap();
+        run(repo.path(), &["add", "."]);
+        run(repo.path(), &["commit", "--quiet", "--message", "src"]);
+        let commit = head(repo.path()).unwrap().unwrap();
+
+        let file = lines(repo.path(), &commit, "src/a.txt").unwrap();
+        let folder = lines(repo.path(), &commit, "src").unwrap();
+        let missing = lines(repo.path(), &commit, "src/b.txt").unwrap();
+
+        assert_eq!(file, Some(vec!["alpha".to_string(), "beta".to_string()]));
+        assert_eq!(folder, None);
+        assert_eq!(missing, None);
+    }
+
+    #[test]
+    fn parse_changes_reads_a_rename_and_a_binary_file() {
+        let printed = "1\t0\t\0old name.txt\0new name.txt\0-\t-\tlogo.png\0";
+
+        let changed = parse_changes(printed);
+
+        assert_eq!(
+            changed,
+            [
+                Change {
+                    path: "new name.txt".to_string(),
+                    old_path: Some("old name.txt".to_string()),
+                    added: Some(1),
+                    deleted: Some(0),
+                },
+                Change {
+                    path: "logo.png".to_string(),
+                    old_path: None,
+                    added: None,
+                    deleted: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn branch_point_is_the_commit_a_branch_started_from() {
+        let repo = repository();
+        let started = head(repo.path()).unwrap().unwrap();
+        run(repo.path(), &["switch", "--quiet", "--create", "work"]);
+        for text in ["a\n", "a\nb\n"] {
+            fs::write(repo.path().join("work.txt"), text).unwrap();
+            run(repo.path(), &["add", "work.txt"]);
+            run(repo.path(), &["commit", "--quiet", "--message", "work"]);
+        }
+
+        let point = branch_point(repo.path(), head(repo.path()).unwrap().as_deref()).unwrap();
+
+        assert_eq!(point, started);
+        assert_ne!(head(repo.path()).unwrap().unwrap(), started);
+    }
+
+    #[test]
+    fn branch_point_is_head_for_a_branch_with_no_commit_of_its_own() {
+        let repo = repository();
+        let only = head(repo.path()).unwrap().unwrap();
+        run(repo.path(), &["switch", "--quiet", "--create", "work"]);
+
+        let point = branch_point(repo.path(), head(repo.path()).unwrap().as_deref()).unwrap();
+
+        assert_eq!(point, only);
+    }
+
+    #[test]
+    fn branch_point_is_the_empty_tree_before_the_first_commit() {
+        let folder = TempDir::new().unwrap();
+        run(
+            folder.path(),
+            &["init", "--quiet", "--initial-branch", "main"],
+        );
+
+        let point = branch_point(folder.path(), head(folder.path()).unwrap().as_deref()).unwrap();
+
+        assert_eq!(point, EMPTY_TREE);
+    }
+}

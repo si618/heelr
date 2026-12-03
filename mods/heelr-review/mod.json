@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Heelr review",
+  "palette": [
+    {
+      "title": "Heelr: review this space's worktree",
+      "command": "tab.new",
+      "args": { "mod": "heelr-review", "name": "review" },
+      "words": "review diff findings round"
+    }
+  ]
+}

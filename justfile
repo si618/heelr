@@ -1,7 +1,11 @@
-# Every local and CI entry point. CI calls these recipes, never npm or uv directly, so a
-# step runs the same way on every machine. Run `just` to list them.
+# Every local and CI entry point. CI, agents, and people call these
+# recipes, never npm, uv, or cargo directly, so a step runs the same way on every machine.
+# Run `just` to list them.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# On Windows, run the recipes with the bash that Git for Windows installs.
+set windows-shell := ["bash.exe", "-euo", "pipefail", "-c"]
 
 # Recipes read their arguments as "$1" and "$@", never as {{ }}, which would paste a
 # caller's input into the script as code.
@@ -11,10 +15,21 @@ set positional-arguments
 set ignore-comments
 
 # The Node tools that package-lock.json pins, so a recipe never reaches for npx.
-export PATH := justfile_directory() / "node_modules/.bin:" + env("PATH")
+export PATH := justfile_directory() / "node_modules/.bin" + PATH_VAR_SEP + env("PATH")
 
 # The site's Python environment, website/.venv, which also holds the Python-packaged tools.
 export UV_PROJECT := justfile_directory() / "website"
+
+# What Windows adds to a program's file name.
+exe := if os_family() == "windows" { ".exe" } else { "" }
+
+# The herdr-app commit whose released mod typings `just app-types-released` fetches. Move it
+# on when a mod uses something newer.
+herdr_app_ref := "c915328fe85228197e6d1b1378db738784785f9e"
+
+# The `hc` version `just install-hc` installs, which is the one the integration tests are
+# run against. Move it on with herdr-core's releases.
+hc_version := "0.1.23"
 
 # What Prettier formats.
 prettier_files := '"**/*.{md,json,jsonc,yml,yaml,css,js,mjs}"'
@@ -38,43 +53,78 @@ install-python:
 format:
     prettier --prose-wrap preserve --write {{ prettier_files }}
     uv run taplo fmt
+    cargo fmt --all
     # Placeholder: turn on with the first Python file, and add ruff to website/pyproject.toml.
     # uv run ruff format
 
-# Run every check CI runs on a pull request, except the link check and the site build
+# Run every check CI's check job runs on a pull request: formatting, lint, types, and spelling
 check: format-check lint typecheck spell
 
 # Check that the formatters leave every file unchanged
 format-check:
     prettier --prose-wrap preserve --check {{ prettier_files }}
     uv run taplo fmt --check
+    cargo fmt --all --check
     # Placeholder: turn on with the first Python file, and add ruff to website/pyproject.toml.
     # uv run ruff format --check
 
-# Lint Markdown and the workflows
+# Lint Markdown, the workflows, and the mods' JavaScript and the other scripts here
 lint:
     markdownlint-cli2
     uv run actionlint
     uv run zizmor .github/workflows
+    eslint
     # Placeholder: turn on with the site's first stylesheet. Add stylelint and
     # stylelint-config-recommended to package.json, and a .stylelintrc.json that extends it.
     # stylelint "website/pages/**/*.css"
-    # Placeholder: turn on with the site's first script. Add eslint, @eslint/js, and globals
-    # to package.json, and an eslint.config.mjs for website/pages/javascripts/.
-    # eslint
+    # Placeholder: with the site's first script, add website/pages/javascripts/ to
+    # eslint.config.mjs with the browser's globals.
     # Placeholder: turn on with the first Python file, and add ruff to website/pyproject.toml.
     # uv run ruff check
 
-# Check types. A placeholder until there's Python to check
-typecheck:
+# Check each mod's JavaScript against the Herdr app's typings and the types of the CLI's JSON
+typecheck: app-types
+    tsc -p mods/jsconfig.json
     # Placeholder: turn on with the first Python file. Add pyright to package.json, and a
     # [tool.pyright] table to website/pyproject.toml.
     # uv sync --quiet && pyright
-    @echo "typecheck: nothing to check yet"
+
+# Copy the Herdr app's typings from an app home into mods/types/herdr, where `just typecheck` reads them
+app-types app_home="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The app writes both files to its home when it starts, for the version that runs. Git
+    # ignores the copies, so each machine checks against the app it has.
+    kept=mods/types/herdr
+    home="${1:-}"
+    if [ -z "$home" ]; then
+        candidates=("${HERDR_APP_HOME:-}" "$HOME/.config/herdr-app")
+        # From WSL, the app is the Windows one, and its home is in the Windows profile.
+        # A shell that WSL didn't start with the Windows PATH has no `cmd.exe` on it.
+        cmd="$(command -v cmd.exe || echo /mnt/c/Windows/System32/cmd.exe)"
+        if command -v wslpath >/dev/null && [ -x "$cmd" ]; then
+            profile="$(cd /mnt/c && "$cmd" /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r' || true)"
+            if [ -n "$profile" ]; then candidates+=("$(wslpath "$profile")/.config/herdr-app"); fi
+        fi
+        for candidate in "${candidates[@]}"; do
+            if [ -n "$candidate" ] && [ -f "$candidate/gpui-kit.d.ts" ] && [ -f "$candidate/herdr.d.ts" ]; then home="$candidate"; break; fi
+        done
+    fi
+    if [ -n "$home" ]; then
+        mkdir -p "$kept"
+        for file in gpui-kit.d.ts herdr.d.ts; do
+            if ! cmp -s "$home/$file" "$kept/$file"; then cp "$home/$file" "$kept/$file"; echo "app-types: copied $file from $home"; fi
+        done
+    elif [ -f "$kept/gpui-kit.d.ts" ] && [ -f "$kept/herdr.d.ts" ]; then
+        echo "app-types: no Herdr app home found, so the typings in $kept stay as they are" >&2
+    else
+        echo "app-types: no Herdr app home found. Start the Herdr app once, or run: just app-types <your Herdr app home>" >&2
+        exit 1
+    fi
 
 # Check spelling with cspell
 spell:
-    cspell lint --no-progress --dot "**/*.{md,txt,yml,yaml,json,jsonc,toml,css,js,mjs,html}" justfile
+    cspell lint --no-progress --dot "**/*.{md,txt,yml,yaml,json,jsonc,toml,css,js,mjs,html,rs}" justfile
 
 # CI installs lychee 0.24.2: install the same with `cargo install lychee@0.24.2 --locked`.
 # Check links with lychee, a Rust binary that neither npm nor uv installs
@@ -92,3 +142,185 @@ site-serve:
 # Delete the built site and Zensical's page cache
 site-clean:
     rm -rf website/build website/.cache
+
+# Fetch the mod typings herdr-app has released into mods/types/herdr, for a machine without the app, such as a CI runner
+app-types-released:
+    mkdir -p mods/types/herdr
+    for file in gpui-kit.d.ts herdr.d.ts; do curl -fsSL "https://raw.githubusercontent.com/herdrdev/herdr-app/{{ herdr_app_ref }}/api/released/$file" -o "mods/types/herdr/$file"; done
+
+# Install `hc` into ~/.local/bin at the version the integration tests are run against, for a machine without it, such as a CI runner
+install-hc:
+    curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION={{ hc_version }} sh
+
+# Write mods/types/heelr.d.ts again from the CLI's Rust types, after a change to what the CLI prints
+types:
+    HEELR_WRITE_TYPES=1 cargo test --locked -p heelr --lib mod_types
+
+# Write mods/heelr-review/prism.js again from the Prism that package.json pins, after a change to its version or its grammars
+vendor-prism:
+    node mods/vendor-prism.mjs
+
+# Lint the Rust workspace, denying every warning
+clippy:
+    CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked
+
+# Run the Rust tests, doc tests included, and each mod's logic tests
+test:
+    # The integration tests start `heelr-fake-agent`, and `cargo test` builds only the
+    # programs of the crate whose tests it runs.
+    cargo build --workspace --locked
+    cargo test --workspace --locked
+    # A mod's decisions are all in its logic.js, so a line or a function of one that no test
+    # runs fails here.
+    node --test --experimental-test-coverage --test-coverage-include="mods/*/logic.js" \
+        --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 \
+        "mods/*/*.test.js"
+    # What makes the `heelr` layout from the app's own files.
+    node --test "layouts/*.test.mjs"
+
+# Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them
+install-cli dir=`hc="$(command -v hc)" && dirname "$hc"`:
+    cargo build --release --locked
+    install -m 755 "target/release/heelr{{ exe }}" "$1/heelr{{ exe }}"
+    install -m 755 "target/release/heelr-fake-agent{{ exe }}" "$1/heelr-fake-agent{{ exe }}"
+
+# Teach your shells to complete `heelr` subcommands and options, by asking the installed CLI
+install-completions:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v heelr >/dev/null || { echo "install-completions: heelr isn't on PATH, run just install-cli first" >&2; exit 1; }
+    # A heelr from before completions answers with its usage, and a shell would show that at every start.
+    script="$(HEELR_COMPLETE=fish heelr 2>/dev/null || true)"
+    if [[ "$script" != *HEELR_COMPLETE* ]]; then
+        echo "install-completions: the heelr on PATH doesn't complete, run just install-cli first" >&2
+        exit 1
+    fi
+    # Each line asks heelr for its completions when the shell loads it, so it never goes stale.
+    write() {
+        if [ -e "$1" ] && [ "$(cat "$1")" != "$2" ]; then
+            echo "left $1 as it is, because this recipe didn't write it"
+            return
+        fi
+        mkdir -p "$(dirname "$1")"
+        echo "$2" > "$1"
+        echo "installed $1"
+    }
+    if command -v fish >/dev/null; then
+        write "${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions/heelr.fish" 'HEELR_COMPLETE=fish heelr | source'
+    fi
+    bash_line='eval "$(HEELR_COMPLETE=bash heelr)"'
+    # bash-completion 2 loads a command's file from its user folder at the first Tab. Without
+    # it, as on macOS's own bash and Git for Windows, nothing reads that folder.
+    loader=""
+    for prefix in /usr/share /usr/local/share /opt/homebrew/share; do
+        if [ -f "$prefix/bash-completion/bash_completion" ]; then loader="$prefix"; fi
+    done
+    if [ -n "$loader" ]; then
+        write "${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion}/completions/heelr" "$bash_line"
+    else
+        echo "bash: add this line to ~/.bashrc: $bash_line"
+    fi
+    if command -v zsh >/dev/null; then
+        echo 'zsh: add this line to ~/.zshrc, after compinit: source <(HEELR_COMPLETE=zsh heelr)'
+    fi
+
+# Copy the `hc` templates to where herdr-core reads them, with each agent's PATH and program resolved
+install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templates"`:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # herdr-core runs a template's command with the PATH the core started with, which can
+    # leave out the folder the agent is in, and the folder `just install-cli` put heelr in.
+    hc="$(command -v hc)" || { echo "install-templates: hc isn't on PATH" >&2; exit 1; }
+    bin="$(dirname "$hc")"
+    dir="$1"
+    mkdir -p "$dir"
+    for template in templates/*.md; do
+        command="$(sed -n 's/^command: *//p' "$template" | head -n 1)"
+        program="${command%% *}"
+        # One missing program doesn't keep the other templates from being installed.
+        resolved="$(command -v "$program")" || { echo "skipped $(basename "$template" .md): $program isn't on PATH" >&2; skipped=1; continue; }
+        # The PATH is exported first, because a command such as `claude $(heelr run session)`
+        # runs heelr before the agent starts.
+        line="command: export PATH='$bin':\"\$PATH\"; exec $resolved${command#"$program"}"
+        awk -v line="$line" '!done && /^command:/ { print line; done = 1; next } { print }' "$template" > "$dir/$(basename "$template")"
+        echo "installed $(basename "$template" .md): $line"
+    done
+    if [ -n "${skipped:-}" ]; then echo "install-templates: a template was skipped, run just install-cli and try again" >&2; exit 1; fi
+
+# Copy the mods into a Herdr app home, such as /mnt/c/Users/<you>/.config/herdr-app
+install-mods app_home:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    app_home="$1"
+    for mod in mods/*/; do
+        # A folder without a mod.json is no mod: mods/types holds the typings.
+        if [ ! -f "$mod/mod.json" ]; then continue; fi
+        name="$(basename "$mod")"
+        mkdir -p "$app_home/mods/$name"
+        # Tests stay out of the app home: the app reloads a mod when any file in it changes.
+        find "$mod" -maxdepth 1 -type f ! -name '*.test.js' -exec cp {} "$app_home/mods/$name/" \;
+    done
+
+# Make the `heelr` layout in a Herdr app home from the layout and tab bar the app ships there. Show it with `herdr-app do layout.switch --name heelr`
+install-layouts app_home:
+    node layouts/install.mjs "$1"
+
+# Load each mod in the Herdr app and check its first frame, which needs the app on this machine
+check-mods app="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # `herdr-app check` runs a mod's main.js in the app's own engine, which no other check
+    # here does. It isn't in `just verify`, because a machine without the app can't run it.
+    app="${1:-}"
+    if [ -z "$app" ]; then
+        app="$(command -v herdr-app || command -v herdr-app.exe || true)"
+        # From WSL, the app is the Windows one, under the Windows profile.
+        cmd="$(command -v cmd.exe || echo /mnt/c/Windows/System32/cmd.exe)"
+        if [ -z "$app" ] && command -v wslpath >/dev/null && [ -x "$cmd" ]; then
+            local_data="$(cd /mnt/c && "$cmd" /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r' || true)"
+            found="$(wslpath "$local_data")/Programs/herdr-app/herdr-app.exe"
+            if [ -n "$local_data" ] && [ -x "$found" ]; then app="$found"; fi
+        fi
+    fi
+    if [ -z "$app" ]; then echo "check-mods: no herdr-app found, run: just check-mods <the herdr-app program>" >&2; exit 1; fi
+    failed=""
+    for mod in mods/*/; do
+        if [ ! -f "$mod/mod.json" ]; then continue; fi
+        # A Windows program takes a Windows path, also for a folder in WSL.
+        case "$app" in *.exe) folder="$(wslpath -w "$mod" 2>/dev/null || echo "$mod")" ;; *) folder="$mod" ;; esac
+        if ! "$app" check "$folder"; then failed="$failed $(basename "$mod")"; fi
+        # The app writes its typings and an editor's settings beside a mod it checks.
+        rm -f "$mod/gpui-kit.d.ts" "$mod/jsconfig.json"
+    done
+    if [ -n "$failed" ]; then echo "check-mods: failed:$failed" >&2; exit 1; fi
+
+# Run every offline check: `just check`, the Rust lint, and the tests
+verify: check clippy test
+
+# From WSL, lint the CLI for Windows and run its tests on the `hc` machine `machine`
+verify-windows machine="windows":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    machine="$1"
+    CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc
+    # The tests build with mingw-w64 here, then run as Windows processes on the machine.
+    tests="$(cargo test --workspace --locked --no-run --target x86_64-pc-windows-gnu \
+        --message-format=json-render-diagnostics |
+        node -e 'for (const line of require("fs").readFileSync(0, "utf8").split("\n")) {
+            const m = line && JSON.parse(line);
+            if (m && m.reason === "compiler-artifact" && m.profile.test && m.executable) console.log(m.executable);
+        }')"
+    if [ -z "$tests" ]; then echo "verify-windows: cargo built no test programs" >&2; exit 1; fi
+    temp="$(hc exec --on "$machine" "echo %TEMP%" | tr -d '\r')"
+    if [[ ! "$temp" =~ ^[A-Za-z]:\\ ]]; then echo "verify-windows: $machine gave no TEMP folder: $temp" >&2; exit 1; fi
+    win_dir="$temp\heelr-verify-windows"
+    wsl_dir="$(wslpath -u "$win_dir")"
+    rm -rf "$wsl_dir" && mkdir -p "$wsl_dir"
+    trap 'rm -rf "$wsl_dir"' EXIT
+    for test in $tests; do
+        cp "$test" "$wsl_dir/"
+        echo "Running $(basename "$test") on $machine"
+        # `hc exec` ends a program after 60 seconds unless it's told otherwise, and the
+        # tests that make a git repository take longer than that on Windows.
+        hc exec --on "$machine" --timeout 600 "\"$win_dir\\$(basename "$test")\""
+    done

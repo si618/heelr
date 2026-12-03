@@ -1,0 +1,89 @@
+//! What tests share of a review: the engineer's shell, a repository with a round, a
+//! demo with fake agents, and a finding.
+
+use std::fs;
+
+use tempfile::TempDir;
+
+use super::*;
+use crate::findings::{Report, Severity};
+use crate::git::fixture::repository;
+use crate::hc::fake::{FakeHc, terminal};
+use crate::hc::{FirstMessage, REVIEWER_TEMPLATE};
+use crate::state::Demo;
+
+/// The engineer's shell in space `sp1`, in terminal `t1`, with the reviewer's template
+/// installed.
+pub(crate) fn shell() -> FakeHc {
+    FakeHc {
+        own_address: Some("t1".to_string()),
+        terminals: vec![terminal("t1", &[(SPACE_LABEL, "sp1")])],
+        templates: vec![REVIEWER_TEMPLATE.to_string()],
+        first_message: Some(FirstMessage {
+            sent: true,
+            reason: None,
+        }),
+        ..FakeHc::default()
+    }
+}
+
+/// A space, and a repository whose review has one round that adds `work.txt`.
+pub(crate) fn reviewed() -> (TempDir, TempDir, Space) {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    fs::write(repo.path().join("work.txt"), "alpha\nbeta\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+    (state, repo, space)
+}
+
+/// Points space `sp1` in `state` at a demo with fake agents that started at 7, as
+/// `heelr demo --fake` does, and gives the space as every command then reads it.
+pub(crate) fn in_a_fake_demo(state: &TempDir) -> Space {
+    let demo = Demo {
+        space: "sp1".to_string(),
+        folder: state.path().join("demo"),
+        at: 7,
+        fake: true,
+    };
+    let pointer = Space::own(state.path(), "sp1").unwrap().demo_pointer();
+    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+    Space::new(state.path(), "sp1").unwrap()
+}
+
+/// A space that runs a demo with fake agents, and a repository whose review has one
+/// round that adds `work.txt`.
+pub(crate) fn reviewed_in_a_fake_demo() -> (TempDir, TempDir, Space) {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = in_a_fake_demo(&state);
+    fs::write(repo.path().join("work.txt"), "alpha\nbeta\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+    (state, repo, space)
+}
+
+/// The shell of [`shell`], with the fake reader's template installed and no other.
+pub(crate) fn fake_shell(template: &str) -> FakeHc {
+    FakeHc {
+        templates: vec![template.to_string()],
+        ..shell()
+    }
+}
+
+/// The name the review of `repo` goes by. The repository is the temporary folder
+/// itself, so its name needs no call to git.
+pub(crate) fn name_of(repo: &TempDir) -> String {
+    review::worktree_name(repo.path())
+}
+
+pub(crate) fn a_finding() -> Report {
+    Report {
+        reader: Reader::Reviewer,
+        file: "work.txt".to_string(),
+        line: 2,
+        end_line: None,
+        severity: Severity::Must,
+        summary: "beta is never read".to_string(),
+        failure_scenario: "a caller that passes beta gets alpha".to_string(),
+        evidence: None,
+        instances: Vec::new(),
+    }
+}

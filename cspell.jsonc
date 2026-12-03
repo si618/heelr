@@ -8,6 +8,7 @@
   "language": "en-GB",
   "dictionaries": [
     "softwareTerms",
+    "rust",
     "css",
     "html",
     "npm",
@@ -32,10 +33,27 @@
     "website/build",
     "package-lock.json",
     "uv.lock",
+    "target",
+    "Cargo.lock",
+    // Prism, as `just vendor-prism` writes it from the package.
+    "mods/heelr-review/prism.js",
+    "mods/types/herdr",
     "LICENSE"
   ],
 
   "overrides": [
+    {
+      // Herdr's own spelling of an overlay kind, which a mod.json has to use.
+      "filename": "**/mod.json",
+      // cspell:disable-next-line
+      "words": ["dialog"]
+    },
+    {
+      // Claude Code's own name for a permission mode, in a template's command.
+      "filename": "**/templates/*.md",
+      // cspell:disable-next-line
+      "words": ["dont"]
+    },
     {
       // Skip what keeps its own spelling: link text (usually a third-party
       // title), inline code (an identifier someone else named), and a quotation.

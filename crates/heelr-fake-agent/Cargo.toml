@@ -1,0 +1,26 @@
+[package]
+name = "heelr-fake-agent"
+description = "Stands in for a coding agent, so Heelr can be tried and tested without a model"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.154"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["termios"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_System_Console",
+] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

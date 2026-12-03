@@ -1,0 +1,8 @@
+{
+  // This file replaces the root config for templates/, so it repeats the root's MD013.
+  "MD013": false,
+
+  // A template is an `hc` agent prompt: front matter, then the opening instructions. A
+  // heading would cost tokens on every run, so the first line needn't be one.
+  "MD041": false
+}

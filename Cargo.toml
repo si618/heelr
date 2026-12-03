@@ -1,0 +1,16 @@
+[workspace]
+members = ["crates/*"]
+# A virtual workspace has no edition to imply resolver 3, which prefers dependency versions
+# that match `rust-version`.
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[workspace.lints.clippy]
+# Suppress with #[expect(..., reason = "...")], which reports itself once the lint stops firing.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+manual_let_else = "warn"

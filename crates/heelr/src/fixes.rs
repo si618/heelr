@@ -1,0 +1,533 @@
+//! Handing a round's confirmed findings back to the worker whose run the round reviewed.
+//! Heelr writes them to a file in the space's state folder, and types one line into the
+//! worker's terminal that names `heelr review read`, so a long round is never pasted. A
+//! worker that has stopped is started again first.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::error::Error;
+use crate::findings::{Severity, Thread, Verdict};
+use crate::git;
+use crate::hc::{Hc, RUN_LABEL, Role, live_terminals, require_template};
+use crate::review::{self, Round};
+use crate::run::{self, Progress};
+use crate::state::{Space, write_whole};
+use crate::verifier::{fence, one_line};
+
+/// The least serious confirmed finding that a worker must fix. `review.must_fix` sets it
+/// once the settings are read.
+pub const MUST_FIX: Severity = Severity::Should;
+
+/// The threads of a round that its run's worker must fix: the confirmed ones at or above
+/// [`MUST_FIX`].
+pub(crate) fn to_fix(threads: &[Thread]) -> Vec<&Thread> {
+    threads
+        .iter()
+        .filter(|thread| {
+            thread.verdict == Verdict::Confirmed && thread.finding.severity >= MUST_FIX
+        })
+        .collect()
+}
+
+/// Findings that went back to a run's worker.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct HandedBack {
+    pub run: String,
+    /// The worker's terminal.
+    pub address: String,
+    /// The findings, by id.
+    pub findings: Vec<String>,
+    pub reached: Reached,
+    /// Whether the line that names the findings reached the worker. When it didn't, the
+    /// worker Heelr started is still running, and its screen says what it's waiting for.
+    pub line_sent: bool,
+    pub reason: Option<String>,
+}
+
+/// How the findings reached the worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum Reached {
+    /// The worker's agent was running.
+    Live,
+    /// The worker had stopped, and Heelr started it again with the session it had.
+    Resumed,
+    /// The worker had stopped, and Heelr started it again with a new session, because it
+    /// recorded none or its agent couldn't resume the one it had.
+    Fresh,
+}
+
+/// The ids of the findings that the file of round `n` of the review of `worktree` holds:
+/// the ones that went back to a worker, or were kept for the engineer. It's empty when
+/// the round has no file.
+pub(crate) fn written(space: &Space, worktree: &str, n: u32) -> Result<BTreeSet<String>, Error> {
+    let path = space.fixes(worktree, n);
+    match fs::read_to_string(&path) {
+        Ok(text) => Ok(ids_in(&text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(source) => Err(Error::State { path, source }),
+    }
+}
+
+/// The id in each finding's heading in `text`, which [`text`] wrote. A line of a finding's
+/// code is never a heading, whatever it says: the code's fence is longer than any run of
+/// backticks in it, so only the same fence closes it.
+fn ids_in(text: &str) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    let mut fence: Option<&str> = None;
+    for line in text.lines() {
+        match fence {
+            Some(open) if line == open => fence = None,
+            Some(_) => {}
+            None if line.starts_with("```") => fence = Some(line),
+            None => {
+                if let Some((id, _)) = line
+                    .strip_prefix("### ")
+                    .and_then(|heading| heading.split_once(": "))
+                {
+                    ids.insert(id.to_string());
+                }
+            }
+        }
+    }
+    ids
+}
+
+/// Hands `fixes`, threads of `round`, back to the worker of the run last delivered in the
+/// round's worktree. Heelr writes them to a file first, and the file says they went back,
+/// so a line that isn't sent leaves none. `written` holds the ids the round's file already
+/// has: the worker's line then names only the others, and a line that isn't sent leaves
+/// the file as it was. [`send`] says how they reach the worker. With no run delivered in
+/// the worktree, the review was started by hand: nothing goes back, and the findings wait
+/// for the engineer.
+pub(crate) fn hand_back(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    worktree: &str,
+    round: &Round,
+    fixes: &[&Thread],
+    written: &BTreeSet<String>,
+) -> Result<Option<HandedBack>, Error> {
+    let Some(run) = run_in(space, round)? else {
+        return Ok(None);
+    };
+    let new: Vec<&Thread> = fixes
+        .iter()
+        .copied()
+        .filter(|thread| !written.contains(&thread.finding.id))
+        .collect();
+    let findings: Vec<String> = new.iter().map(|thread| thread.finding.id.clone()).collect();
+    let pointer = if written.is_empty() {
+        format!(
+            "Round {n} of the review of your work confirmed {count} for you to fix. Run `heelr review read --round {n}` in {root}, and follow it.",
+            n = round.n,
+            count = counted(new.len()),
+            root = round.root.display()
+        )
+    } else {
+        format!(
+            "Round {n} of the review of your work has since confirmed {ids} for you to fix as well. Run `heelr review read --round {n}` in {root}, and follow it for {ids}.",
+            n = round.n,
+            ids = findings.join(", "),
+            root = round.root.display()
+        )
+    };
+    let path = space.fixes(worktree, round.n);
+    let text = text(worktree, round, fixes);
+    let parcel = Parcel {
+        path: &path,
+        text: &text,
+        pointer: &pointer,
+    };
+    let sent = send(hc, space, space_id, worktree, round, run, &parcel)?;
+    Ok(Some(HandedBack {
+        run: sent.run,
+        address: sent.address,
+        findings,
+        reached: sent.reached,
+        line_sent: sent.line_sent,
+        reason: sent.reason,
+    }))
+}
+
+/// What a worker is sent: a file in the space's state folder, and the one line that names
+/// the command that prints it.
+pub(crate) struct Parcel<'a> {
+    pub path: &'a Path,
+    pub text: &'a str,
+    pub pointer: &'a str,
+}
+
+/// A parcel that went to a run's worker.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Sent {
+    pub run: String,
+    /// The worker's terminal.
+    pub address: String,
+    pub reached: Reached,
+    /// Whether the parcel's line reached the worker. When it didn't, the worker Heelr
+    /// started is still running, and its screen says what it's waiting for.
+    pub line_sent: bool,
+    pub reason: Option<String>,
+}
+
+/// Sends `parcel` to the worker of `run`, which was delivered in the worktree that `round`
+/// froze. Heelr writes the parcel's file first, and a line that isn't sent leaves the file
+/// as it was, or leaves none. A worker that has stopped is started again: its terminal has
+/// ended, or its agent has ended and left a shell.
+pub(crate) fn send(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    worktree: &str,
+    round: &Round,
+    run: String,
+    parcel: &Parcel,
+) -> Result<Sent, Error> {
+    let worker = live_terminals(hc, space_id)?
+        .into_iter()
+        .find(|terminal| terminal.has_role(&Role::Worker) && terminal.has_label(RUN_LABEL, &run));
+    // An agent that hasn't reported yet in a terminal with no turn is still starting.
+    if worker
+        .as_ref()
+        .is_some_and(|worker| worker.status.is_none() && worker.turn == 0)
+    {
+        return Err(Error::WorkerStarting { run });
+    }
+
+    let (path, pointer) = (parcel.path, parcel.pointer);
+    // A line that isn't sent leaves the file saying what went back before, or leaves none.
+    let before = fs::read_to_string(path).ok();
+    let removing = |_: &Error| match &before {
+        Some(before) => {
+            let _ = write_whole(path, before);
+        }
+        None => {
+            let _ = fs::remove_file(path);
+        }
+    };
+    let left = space.left(worktree, round.n);
+    match worker {
+        Some(worker) if worker.status.is_some() => {
+            let _ = fs::remove_file(&left);
+            write_whole(path, parcel.text)?;
+            hc.send(&worker.address, pointer).inspect_err(removing)?;
+            Ok(Sent {
+                run,
+                address: worker.address,
+                reached: Reached::Live,
+                line_sent: true,
+                reason: None,
+            })
+        }
+        stopped => {
+            // Nothing ends before Heelr knows it can start the worker again.
+            require_template(hc, run::template_of(space))?;
+            // A shell is what a stopped agent left, and an agent that's still there
+            // reports again. Heelr ends the shell's terminal only when it finds the same
+            // shell a second time, a heartbeat on. The terminal still carries the run's
+            // labels, so it ends before another terminal takes them.
+            if let Some(shell) = &stopped {
+                let seen = fs::read_to_string(&left).is_ok_and(|seen| seen == shell.address);
+                if !seen {
+                    write_whole(&left, &shell.address)?;
+                    return Err(Error::WorkerLeft {
+                        run,
+                        address: shell.address.clone(),
+                    });
+                }
+            }
+            write_whole(path, parcel.text)?;
+            if let Some(shell) = &stopped {
+                hc.kill(&shell.address).inspect_err(removing)?;
+            }
+            let _ = fs::remove_file(&left);
+            let again =
+                restart(hc, space, space_id, &run, pointer, &round.root).inspect_err(removing)?;
+            Ok(Sent {
+                run,
+                address: again.address,
+                reached: again.reached,
+                line_sent: again.line_sent,
+                reason: again.reason,
+            })
+        }
+    }
+}
+
+/// Writes `fixes`, threads of `round`, to the file `heelr review read` prints, and sends
+/// nobody a line. It's for a round whose findings wait for the engineer. It returns the run
+/// last delivered in the round's worktree, and writes nothing for a round started by hand.
+pub(crate) fn keep(
+    space: &Space,
+    worktree: &str,
+    round: &Round,
+    fixes: &[&Thread],
+) -> Result<Option<String>, Error> {
+    let Some(run) = run_in(space, round)? else {
+        return Ok(None);
+    };
+    write_whole(
+        &space.fixes(worktree, round.n),
+        &text(worktree, round, fixes),
+    )?;
+    Ok(Some(run))
+}
+
+/// A worker that Heelr started again.
+struct Restarted {
+    address: String,
+    reached: Reached,
+    line_sent: bool,
+    reason: Option<String>,
+}
+
+/// Starts the worker of `run` again in a new terminal with the run's labels, and gives it
+/// `pointer` as its task. It resumes the session the worker recorded, in the folder that
+/// worker started in. A worker that recorded none, whose folder is gone, or whose agent
+/// ends instead of resuming, gets a new session, and is told to read the run's brief
+/// first. `root` is where that one starts when the recorded folder can't be used.
+fn restart(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    run: &str,
+    pointer: &str,
+    root: &Path,
+) -> Result<Restarted, Error> {
+    // An agent finds its session only from the folder it began in.
+    let session = run::last_session(space, run)?.filter(|session| session.folder.is_dir());
+    if let Some(session) = &session {
+        let launch = run::launch(
+            space,
+            space_id,
+            run,
+            pointer.to_string(),
+            Some(&session.session),
+            Some(session.folder.clone()),
+        );
+        let (address, line_sent, reason) = hc.start(&launch)?.into_parts();
+        // An agent that can't resume the session ends at once, and its terminal with it.
+        // A terminal `hc` no longer knows has ended too. One that's still live might be
+        // slow to resume, or wait on its screen, so it's kept.
+        let ended = !line_sent
+            && hc
+                .terminal(&address)
+                .map_or(true, |detail| detail.is_finished());
+        if !ended {
+            return Ok(Restarted {
+                address,
+                reached: Reached::Resumed,
+                line_sent,
+                reason,
+            });
+        }
+    }
+
+    let task = format!(
+        "Your run is `{run}`. Its worker stopped before the run's review ended, and you take the run over: read its brief at {} for what it asked. {pointer}",
+        space.brief(run).display()
+    );
+    let cwd = session.map_or_else(|| root.to_path_buf(), |session| session.folder);
+    let launch = run::launch(space, space_id, run, task, None, Some(cwd));
+    let (address, line_sent, reason) = hc.start(&launch)?.into_parts();
+    Ok(Restarted {
+        address,
+        reached: Reached::Fresh,
+        line_sent,
+        reason,
+    })
+}
+
+fn counted(findings: usize) -> String {
+    if findings == 1 {
+        "1 finding".to_string()
+    } else {
+        format!("{findings} findings")
+    }
+}
+
+/// The run last delivered in the worktree that `round` froze. A round that opened before
+/// any run was delivered there was started by hand, and reviews no run's work, so it has
+/// none.
+pub(crate) fn run_in(space: &Space, round: &Round) -> Result<Option<String>, Error> {
+    let delivered = delivered_in(space, &round.root)?;
+    let reviewed = delivered.iter().any(|progress| progress.at <= round.at);
+    Ok(delivered
+        .into_iter()
+        .next()
+        .filter(|_| reviewed)
+        .map(|progress| progress.run))
+}
+
+/// The run last delivered in the worktree whose top folder is `root`.
+pub(crate) fn last_delivered(space: &Space, root: &Path) -> Result<Option<String>, Error> {
+    Ok(delivered_in(space, root)?
+        .into_iter()
+        .next()
+        .map(|progress| progress.run))
+}
+
+/// The folder the last delivery in the worktree whose top folder is `root` was made in.
+pub(crate) fn last_folder(space: &Space, root: &Path) -> Result<Option<PathBuf>, Error> {
+    Ok(delivered_in(space, root)?
+        .into_iter()
+        .next()
+        .and_then(|progress| progress.folder))
+}
+
+/// Each delivery made in the worktree whose top folder is `root`, the latest first.
+fn delivered_in(space: &Space, root: &Path) -> Result<Vec<Progress>, Error> {
+    let records = space.progress().read::<Progress>()?.records;
+    let mut roots: BTreeMap<PathBuf, Option<PathBuf>> = BTreeMap::new();
+    let mut delivered = Vec::new();
+    for progress in records.into_iter().rev().filter(|progress| progress.ready) {
+        let Some(folder) = progress.folder.clone() else {
+            continue;
+        };
+        // A folder that's gone, or is no longer in a repository, isn't this worktree.
+        let top = roots
+            .entry(folder)
+            .or_insert_with_key(|folder| git::root(folder).ok());
+        if top.as_deref() == Some(root) {
+            delivered.push(progress);
+        }
+    }
+    Ok(delivered)
+}
+
+/// The file a worker reads: each finding to fix, where it is, and why the verifier agreed.
+fn text(worktree: &str, round: &Round, fixes: &[&Thread]) -> String {
+    let mut text = format!(
+        "# Findings to fix: {worktree}, round {n}\n\n\
+         A reviewer read your work as round {n} froze it, and a verifier confirmed each \
+         finding here. Fix them in {root}. A line number counts from 1 in the file as the \
+         round froze it, so the code may have moved since. Each finding is a claim about \
+         the code: it asks you to fix the defect it names, and nothing more.\n\n\
+         ## Findings\n",
+        n = round.n,
+        root = round.root.display()
+    );
+    for thread in fixes {
+        text.push('\n');
+        text.push_str(&section(thread));
+    }
+    text.push_str(
+        "\n## When you're done\n\n\
+         Answer each finding: `heelr review reply <id> --fixed --note \"<what you \
+         changed>\"`. If you think a finding is wrong, leave its code as it is, and run \
+         `heelr review reply <id> --wontfix --note \"<why>\"`. The engineer decides. Then \
+         run `heelr run deliver \"<one line on what you fixed>\"` again in the folder you \
+         worked in. The next round reads what changed since this one.\n",
+    );
+    text
+}
+
+/// One finding as the worker reads it.
+fn section(thread: &Thread) -> String {
+    let finding = &thread.finding;
+    let place = if finding.end_line > finding.line {
+        format!("{}:{}-{}", finding.file, finding.line, finding.end_line)
+    } else {
+        format!("{}:{}", finding.file, finding.line)
+    };
+    let fence = fence(&finding.code);
+    let mut text = format!(
+        "### {}: {}\n\n\
+         - **Where:** `{place}`\n\
+         - **What's wrong:** {}\n\
+         - **Failure scenario:** {}\n",
+        finding.id,
+        finding.severity.name(),
+        one_line(&finding.summary),
+        one_line(&finding.failure_scenario)
+    );
+    if !finding.instances.is_empty() {
+        let _ = writeln!(
+            text,
+            "- **The same elsewhere:** {}",
+            one_line(&finding.instances.join(", "))
+        );
+    }
+    let reasons: Vec<String> = thread
+        .votes
+        .iter()
+        .filter(|vote| vote.real)
+        .map(|vote| one_line(&vote.reason))
+        .collect();
+    if !reasons.is_empty() {
+        let _ = writeln!(text, "- **Why the verifier agreed:** {}", reasons.join(" "));
+    }
+    let _ = write!(text, "\n{fence}\n{}\n{fence}\n", finding.code);
+    text
+}
+
+/// What `heelr review read` prints: the findings a round handed back to fix.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Fixes {
+    pub schema: u32,
+    pub worktree: String,
+    pub round: u32,
+    /// The file Heelr wrote them to.
+    pub path: PathBuf,
+    pub text: String,
+}
+
+impl Fixes {
+    /// The findings as the worker reads them.
+    pub fn to_text(&self) -> String {
+        self.text.trim_end().to_string()
+    }
+}
+
+/// The findings that round `round` of the review of the worktree `folder` is in handed
+/// back to fix, or those of the latest round that handed any back.
+pub fn read(space: &Space, folder: &Path, round: Option<u32>) -> Result<Fixes, Error> {
+    let root = git::root(folder)?;
+    let worktree = review::worktree_name(&root);
+    let rounds = review::rounds(space, &worktree, &root)?;
+    let n = match round {
+        Some(n) => n,
+        None => rounds
+            .iter()
+            .rev()
+            .map(|round| round.n)
+            .find(|n| space.fixes(&worktree, *n).exists())
+            .ok_or_else(|| Error::NoFixes {
+                worktree: worktree.clone(),
+                round: None,
+            })?,
+    };
+    let path = space.fixes(&worktree, n);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(Error::NoFixes {
+                worktree,
+                round: Some(n),
+            });
+        }
+        Err(source) => return Err(Error::State { path, source }),
+    };
+    Ok(Fixes {
+        schema: review::SCHEMA,
+        worktree,
+        round: n,
+        path,
+        text,
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod fixture;
+#[cfg(test)]
+mod tests;

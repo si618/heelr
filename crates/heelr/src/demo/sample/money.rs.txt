@@ -1,0 +1,19 @@
+//! Amounts as people read them.
+
+/// An amount of cents as dollars and cents, such as `-12.05`.
+pub fn format_cents(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    let cents = cents.unsigned_abs();
+    format!("{sign}{}.{:02}", cents / 100, cents % 100)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_cents_keeps_two_places_and_the_sign() {
+        assert_eq!(format_cents(1_250), "12.50");
+        assert_eq!(format_cents(-5), "-0.05");
+    }
+}

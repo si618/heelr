@@ -20,9 +20,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Only the workflows for now. Add rust and javascript-typescript when the code lands.
         include:
           - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: rust
             build-mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

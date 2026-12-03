@@ -1,0 +1,195 @@
+//! `heelr review start`: the round it opens and the base it compares with.
+
+use super::*;
+
+#[test]
+fn start_opens_round_one_with_uncommitted_and_untracked_work_since_the_base() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    fs::write(repo.path().join("kept.txt"), "one\ntwo\nthree\n").unwrap();
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    let head = git::head(repo.path()).unwrap().unwrap();
+
+    let review = start(&space(&state), "sp1", repo.path(), None, 7).unwrap();
+
+    let round = review.round.unwrap();
+    assert_eq!(review.outcome, Outcome::Opened);
+    assert_eq!(round.n, 1);
+    assert_eq!(round.at, 7);
+    assert_eq!(round.base, head);
+    assert_eq!(round.base_from, BaseFrom::Head);
+    assert_eq!(round.head, Some(head));
+    assert_eq!(paths(&review.files), ["kept.txt", "new.txt"]);
+    assert_eq!(review.since_last, None);
+    let worktree = worktree_name(&git::root(repo.path()).unwrap());
+    assert_eq!(review.worktree, worktree);
+    assert_eq!(
+        round.reference,
+        format!("refs/heelr/sp1/{worktree}/round-1")
+    );
+    let named = run(repo.path(), &["rev-parse", &round.reference]);
+    assert_eq!(named.trim(), round.snapshot);
+}
+
+#[test]
+fn start_opens_no_round_when_nothing_differs_from_the_base() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+
+    let review = start(&space, "sp1", repo.path(), None, 7).unwrap();
+
+    assert_eq!(review.outcome, Outcome::NoChanges);
+    assert_eq!(review.round, None);
+    let worktree = worktree_name(&git::root(repo.path()).unwrap());
+    let logged: Vec<Round> = space.review(&worktree).read().unwrap().records;
+    assert_eq!(logged, []);
+    let refs = run(repo.path(), &["for-each-ref", "refs/heelr"]);
+    assert_eq!(refs, "");
+}
+
+#[test]
+fn start_compares_with_the_base_it_is_given() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let first = git::head(repo.path()).unwrap().unwrap();
+    fs::write(repo.path().join("second.txt"), "more\n").unwrap();
+    run(repo.path(), &["add", "second.txt"]);
+    run(repo.path(), &["commit", "--quiet", "--message", "second"]);
+
+    let review = start(&space(&state), "sp1", repo.path(), Some("HEAD~1"), 7).unwrap();
+
+    let round = review.round.unwrap();
+    assert_eq!(round.base, first);
+    assert_eq!(round.base_from, BaseFrom::Given);
+    assert_eq!(paths(&review.files), ["second.txt"]);
+}
+
+#[test]
+fn start_refuses_a_base_that_names_no_commit() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+
+    let result = start(&space(&state), "sp1", repo.path(), Some("no-such"), 7);
+
+    assert!(
+        matches!(&result, Err(Error::NoCommit { revision, .. }) if revision == "no-such"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn start_opens_round_two_with_what_changed_since_round_one_and_the_same_base() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    let first = start(&space, "sp1", repo.path(), None, 7).unwrap();
+    // The worker commits its work and fixes one file, as a review allows.
+    run(repo.path(), &["add", "new.txt"]);
+    run(repo.path(), &["commit", "--quiet", "--message", "work"]);
+    fs::write(repo.path().join("kept.txt"), "one\n").unwrap();
+
+    let second = start(&space, "sp1", repo.path(), None, 9).unwrap();
+
+    let (first, second_round) = (first.round.unwrap(), second.round.unwrap());
+    assert_eq!(second.outcome, Outcome::Opened);
+    assert_eq!(second_round.n, 2);
+    assert_eq!(second_round.base, first.base);
+    assert_eq!(second_round.base_from, first.base_from);
+    assert_ne!(second_round.snapshot, first.snapshot);
+    assert_eq!(paths(&second.files), ["kept.txt", "new.txt"]);
+    assert_eq!(paths(&second.since_last.unwrap()), ["kept.txt"]);
+    let kept = run(repo.path(), &["rev-parse", &first.reference]);
+    assert_eq!(kept.trim(), first.snapshot);
+}
+
+#[test]
+fn start_keeps_the_last_round_as_the_latest_when_nothing_changed_since() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    let first = start(&space, "sp1", repo.path(), None, 7).unwrap();
+
+    let again = start(&space, "sp1", repo.path(), None, 9).unwrap();
+
+    assert_eq!(again.outcome, Outcome::Unchanged);
+    assert_eq!(again.round, first.round);
+    assert_eq!(paths(&again.files), ["new.txt"]);
+    let logged: Vec<Round> = space.review(&again.worktree).read().unwrap().records;
+    assert_eq!(logged.len(), 1);
+}
+
+#[test]
+fn start_refuses_a_base_once_the_review_has_a_round() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    start(&space, "sp1", repo.path(), None, 7).unwrap();
+
+    let result = start(&space, "sp1", repo.path(), Some("HEAD"), 9);
+
+    assert!(
+        matches!(result, Err(Error::ReviewHasBase { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn start_refuses_a_second_worktree_with_the_same_folder_name() {
+    let state = TempDir::new().unwrap();
+    let space = space(&state);
+    let (here, there) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let mut roots = Vec::new();
+    for parent in [&here, &there] {
+        let root = parent.path().join("same");
+        fs::create_dir(&root).unwrap();
+        run(&root, &["init", "--quiet", "--initial-branch", "main"]);
+        fs::write(root.join("file.txt"), "text\n").unwrap();
+        roots.push(root);
+    }
+    start(&space, "sp1", &roots[0], None, 7).unwrap();
+
+    let result = start(&space, "sp1", &roots[1], None, 9);
+
+    assert!(
+        matches!(&result, Err(Error::ReviewElsewhere { worktree, .. }) if worktree == "same"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    let space = space(&state);
+    let first = start(&space, "sp1", repo.path(), None, 7)
+        .unwrap()
+        .round
+        .unwrap();
+    let root = git::root(repo.path()).unwrap();
+    let worktree = worktree_name(&root);
+    let head = git::head(repo.path()).unwrap().unwrap();
+
+    let second = open(
+        &space,
+        "sp1",
+        &worktree,
+        &root,
+        1,
+        9,
+        (head.clone(), BaseFrom::Head),
+        (head.clone(), Some(head.clone())),
+    );
+
+    assert!(
+        matches!(&second, Err(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree),
+        "{second:?}"
+    );
+    assert!(
+        second
+            .unwrap_err()
+            .to_string()
+            .contains("already has a round 1,"),
+        "the error names a round the review has"
+    );
+    assert_ne!(first.snapshot, head);
+    let named = run(repo.path(), &["rev-parse", &first.reference]);
+    assert_eq!(named.trim(), first.snapshot);
+    assert_eq!(rounds(&space, &worktree, &root).unwrap(), [first]);
+}

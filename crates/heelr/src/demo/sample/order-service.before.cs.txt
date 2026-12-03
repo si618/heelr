@@ -1,0 +1,53 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Demo.Orders
+{
+    /// <summary>
+    /// Places orders and keeps them in memory.
+    /// </summary>
+    public class OrderService
+    {
+        private readonly List<Order> _orders = new List<Order>();
+
+        public Order PlaceOrder(string customer, IEnumerable<OrderLine> lines)
+        {
+            var order = new Order
+            {
+                Id = Guid.NewGuid(),
+                Customer = customer,
+                Lines = lines.ToList(),
+                PlacedAt = DateTime.Now,
+            };
+            _orders.Add(order);
+            return order;
+        }
+
+        public decimal Total(Guid id)
+        {
+            var order = _orders.First(o => o.Id == id);
+            decimal total = 0;
+            foreach (var line in order.Lines)
+            {
+                total += line.Quantity * line.UnitPrice;
+            }
+            return total;
+        }
+    }
+
+    public class Order
+    {
+        public Guid Id { get; set; }
+        public string Customer { get; set; }
+        public List<OrderLine> Lines { get; set; }
+        public DateTime PlacedAt { get; set; }
+    }
+
+    public class OrderLine
+    {
+        public string Sku { get; set; }
+        public int Quantity { get; set; }
+        public decimal UnitPrice { get; set; }
+    }
+}

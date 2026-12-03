@@ -1,0 +1,176 @@
+//! Every call Heelr makes to herdr-core goes through this module, so a change in `hc`
+//! is a change in one place.
+
+use crate::error::Error;
+
+mod cli;
+mod event;
+#[cfg(test)]
+pub(crate) mod fake;
+mod install;
+mod launch;
+mod names;
+mod terminal;
+
+pub use cli::HcCli;
+pub use event::{Event, Events, Line, parse_event};
+pub use install::{
+    Core, Found, Install, Location, Machine, TESTED_VERSIONS, mod_logic_path, parse_core,
+    parse_machines, parse_version,
+};
+pub use launch::{
+    FirstMessage, Launch, Parent, Program, Started, parse_started, parse_templates, terminal_name,
+};
+pub use names::{
+    DEMO_LABEL, DEMO_SPACE, DROVER_TEMPLATE, FAKE_DROVER_TEMPLATE, FAKE_REVIEWER_TEMPLATE,
+    FAKE_VERIFIER_TEMPLATE, FAKE_WORKER_TEMPLATE, PROGRESS_LABEL, REVIEW_LABEL, REVIEWER_TEMPLATE,
+    ROLE_LABEL, ROUND_LABEL, RUN_LABEL, SESSION_LABEL, SPACE_LABEL, VERIFIER_TEMPLATE,
+    WATCHED_LABEL, WORKER_TEMPLATE, drover_template, reviewer_template, verifier_template,
+    worker_template,
+};
+pub use terminal::{AgentState, Detail, Listed, Reported, Role, parse_detail, parse_listing};
+
+/// What Heelr needs from herdr-core. Tests replace it with a fake.
+pub trait Hc {
+    /// The terminals Heelr counts as the space's: those that carry `herdr.space=<space>`,
+    /// and the space's watcher, which carries `heelr.space=<space>` in its place.
+    fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error>;
+    /// The terminals the Herdr app shows in the space: those that carry
+    /// `herdr.space=<space>`. A space with none has closed, whatever watches it.
+    fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error>;
+    /// One terminal, with its labels and what its agent reports.
+    fn terminal(&self, address: &str) -> Result<Detail, Error>;
+    /// The address of the terminal this process runs in, if it runs in one.
+    fn own_address(&self) -> Option<&str>;
+    /// The names of the templates `hc run` can start.
+    fn templates(&self) -> Result<Vec<String>, Error>;
+    /// Starts a template in a new terminal, a child of this one that outlives it, and
+    /// comes back once the task is sent or `hc` gives up waiting to send it.
+    fn start(&self, launch: &Launch) -> Result<Started, Error>;
+    /// Starts a program in a new terminal with no parent, and comes back at once.
+    fn run_program(&self, program: &Program) -> Result<Started, Error>;
+    /// Types `text` into a terminal and submits it. `hc` refuses a blocked program.
+    fn send(&self, address: &str, text: &str) -> Result<(), Error>;
+    /// Sets one label on a terminal. Everything that follows `hc events` hears of it.
+    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error>;
+    /// Ends the program in a terminal, and comes back once it has ended.
+    fn kill(&self, address: &str) -> Result<(), Error>;
+    /// The space's terminals as they are now, then each change as it happens. The stream
+    /// ends when `hc events` does.
+    fn events(&self, space: &str) -> Result<Events, Error>;
+}
+
+/// The lines that tell a person a task wasn't sent, and how to look at the terminal.
+pub fn task_not_sent(address: &str, reason: Option<&str>) -> String {
+    let reason = reason.unwrap_or("hc gave no reason");
+    format!("the task wasn't sent: {reason}\ncheck its screen with `hc read {address}`")
+}
+
+/// Fails unless `hc run` can start the template `name`. `hc` runs an unknown template
+/// name as a program, which would fail with a less useful message.
+pub fn require_template(hc: &impl Hc, name: &str) -> Result<(), Error> {
+    if hc.templates()?.iter().any(|template| template == name) {
+        return Ok(());
+    }
+    Err(Error::NoTemplate {
+        template: name.to_string(),
+    })
+}
+
+/// The terminals in the space with the id `space` whose program hasn't ended, each with
+/// its labels. One listing answers every question a command asks of the space.
+pub fn live_terminals(hc: &impl Hc, space: &str) -> Result<Vec<Detail>, Error> {
+    let mut live = Vec::new();
+    for listed in hc.terminals_in_space(space)? {
+        let detail = hc.terminal(&listed.address)?;
+        if !detail.is_finished() {
+            live.push(detail);
+        }
+    }
+    Ok(live)
+}
+
+/// The address of the first live terminal in the space that carries `key=value`.
+pub fn find_labelled(
+    hc: &impl Hc,
+    space: &str,
+    key: &str,
+    value: &str,
+) -> Result<Option<String>, Error> {
+    for listed in hc.terminals_in_space(space)? {
+        let detail = hc.terminal(&listed.address)?;
+        // `hc ls` leaves a finished terminal out, and one can end before this call.
+        if !detail.is_finished() && detail.has_label(key, value) {
+            return Ok(Some(listed.address));
+        }
+    }
+    Ok(None)
+}
+
+/// The space to act on: the one named, else the space of the terminal this runs in.
+/// The Herdr app names a space on another machine `<machine>/<id>`, and the label on
+/// that machine holds the id alone, so the machine is dropped.
+pub fn space_of(hc: &impl Hc, named: Option<&str>) -> Result<String, Error> {
+    if let Some(space) = named {
+        let id = space.rsplit_once('/').map_or(space, |(_machine, id)| id);
+        return Ok(id.to_string());
+    }
+    let address = hc.own_address().ok_or(Error::NoSpace)?;
+    let mut labels = hc.terminal(address)?.labels;
+    labels.remove(SPACE_LABEL).ok_or(Error::NoSpace)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_terminals_leaves_out_a_terminal_whose_program_has_ended() {
+        let finished = Detail {
+            state: Some("finished".to_string()),
+            ..fake::terminal("t3", &[(SPACE_LABEL, "sp1")])
+        };
+        let hc = fake::FakeHc {
+            terminals: vec![fake::terminal("t2", &[(SPACE_LABEL, "sp1")]), finished],
+            ..fake::FakeHc::default()
+        };
+
+        let live = live_terminals(&hc, "sp1").unwrap();
+
+        let addresses: Vec<&str> = live.iter().map(|detail| detail.address.as_str()).collect();
+        assert_eq!(addresses, ["t2"]);
+    }
+
+    #[test]
+    fn find_labelled_passes_over_a_terminal_whose_program_has_ended() {
+        let labels = [(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")];
+        let finished = Detail {
+            state: Some("finished".to_string()),
+            ..fake::terminal("t2", &labels)
+        };
+        let hc = fake::FakeHc {
+            terminals: vec![finished, fake::terminal("t3", &labels)],
+            ..fake::FakeHc::default()
+        };
+
+        let found = find_labelled(&hc, "sp1", RUN_LABEL, "fix-anchors").unwrap();
+
+        assert_eq!(found.as_deref(), Some("t3"));
+    }
+
+    #[test]
+    fn find_labelled_finds_none_when_the_only_terminal_with_the_label_has_ended() {
+        let finished = Detail {
+            state: Some("finished".to_string()),
+            ..fake::terminal("t2", &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")])
+        };
+        let hc = fake::FakeHc {
+            terminals: vec![finished],
+            ..fake::FakeHc::default()
+        };
+
+        let found = find_labelled(&hc, "sp1", RUN_LABEL, "fix-anchors").unwrap();
+
+        assert_eq!(found, None);
+    }
+}

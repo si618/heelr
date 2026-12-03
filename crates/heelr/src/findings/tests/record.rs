@@ -1,0 +1,301 @@
+//! `heelr review finding`: what a reader's finding holds, and when it's refused or left out.
+
+use super::*;
+
+#[test]
+fn record_keeps_a_finding_with_the_code_the_snapshot_holds_at_its_lines() {
+    let (_state, repo, space) = reviewed();
+    let said = Report {
+        end_line: Some(3),
+        ..report(2)
+    };
+
+    let recorded = record(&space, repo.path(), None, said, 5).unwrap();
+
+    let finding = recorded.finding.unwrap();
+    assert_eq!(finding.id, "F1");
+    assert_eq!(finding.round, 1);
+    assert_eq!(finding.at, 5);
+    assert_eq!((finding.line, finding.end_line), (2, 3));
+    assert_eq!(finding.code, "  beta  gamma\ndelta");
+    assert_eq!(finding.key, "work.txt\nbeta gamma delta");
+    assert_eq!(finding.severity, Severity::Should);
+    assert_eq!(finding.instances, ["kept.txt:1"]);
+    assert_eq!(recorded.known, None);
+}
+
+#[test]
+fn record_reads_the_snapshot_and_not_the_worktree_as_it_is_now() {
+    let (_state, repo, space) = reviewed();
+    fs::write(repo.path().join("work.txt"), "changed since\n").unwrap();
+
+    let recorded = record(&space, repo.path(), None, report(3), 5).unwrap();
+
+    assert_eq!(recorded.finding.unwrap().code, "delta");
+}
+
+#[test]
+fn record_numbers_findings_in_the_order_they_arrive() {
+    let (_state, repo, space) = reviewed();
+    record(&space, repo.path(), None, report(1), 5).unwrap();
+
+    let second = record(&space, repo.path(), None, report(2), 6).unwrap();
+
+    assert_eq!(second.finding.unwrap().id, "F2");
+}
+
+#[test]
+fn record_refuses_a_file_the_round_does_not_hold() {
+    let (_state, repo, space) = reviewed();
+    let said = Report {
+        file: "missing.txt".to_string(),
+        ..report(1)
+    };
+
+    let result = record(&space, repo.path(), None, said, 5);
+
+    assert!(
+        matches!(&result, Err(Error::FindingPlace { file, .. }) if file == "missing.txt"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn record_refuses_a_line_past_the_end_of_the_file() {
+    let (_state, repo, space) = reviewed();
+
+    let past = record(&space, repo.path(), None, report(4), 5);
+    let zero = record(&space, repo.path(), None, report(0), 5);
+    let backwards = record(
+        &space,
+        repo.path(),
+        None,
+        Report {
+            end_line: Some(1),
+            ..report(2)
+        },
+        5,
+    );
+
+    for result in [past, zero, backwards] {
+        assert!(
+            matches!(result, Err(Error::FindingPlace { .. })),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
+fn record_refuses_a_finding_with_no_failure_scenario() {
+    let (_state, repo, space) = reviewed();
+    let said = Report {
+        failure_scenario: "  ".to_string(),
+        ..report(1)
+    };
+
+    let result = record(&space, repo.path(), None, said, 5);
+
+    assert!(
+        matches!(
+            result,
+            Err(Error::FindingIncomplete {
+                what: "failure scenario"
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn record_refuses_a_worktree_with_no_round() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+
+    let result = record(&space, repo.path(), None, report(1), 5);
+
+    assert!(matches!(result, Err(Error::NoReview { .. })), "{result:?}");
+}
+
+/// Opens round 2 after a change to a line the finding isn't about.
+fn next_round(repo: &TempDir, space: &Space) {
+    fs::write(
+        repo.path().join("work.txt"),
+        "first\nalpha\nbeta gamma\ndelta\n",
+    )
+    .unwrap();
+    review::start(space, "sp1", repo.path(), None, 9).unwrap();
+}
+
+#[test]
+fn record_leaves_out_a_finding_that_an_earlier_round_settled() {
+    let (_state, repo, space) = reviewed();
+    record(&space, repo.path(), None, report(2), 5).unwrap();
+    vote(
+        &space,
+        repo.path(),
+        "F1",
+        false,
+        "beta is read in main",
+        false,
+        6,
+    )
+    .unwrap();
+    next_round(&repo, &space);
+
+    // The same code is one line lower now, and spaced differently.
+    let again = record(&space, repo.path(), None, report(3), 10).unwrap();
+
+    assert_eq!(again.finding, None);
+    assert_eq!(again.known, Some(("F1".to_string(), Verdict::Rejected)));
+    let (threads, _) = threads(&space, &review_of(&space, repo.path()).unwrap().0, 2).unwrap();
+    assert_eq!(threads, []);
+}
+
+#[test]
+fn record_keeps_the_same_code_at_another_place_in_the_same_round() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    fs::write(repo.path().join("work.txt"), "same\nother\nsame\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+    record(&space, repo.path(), None, report(1), 5).unwrap();
+    vote(&space, repo.path(), "F1", false, "it's guarded", false, 6).unwrap();
+
+    // Only an earlier round's verdict applies to a finding. Here it's a second place.
+    let second = record(&space, repo.path(), None, report(3), 7).unwrap();
+
+    let finding = second.finding.unwrap();
+    assert_eq!(finding.id, "F2");
+    assert_eq!(finding.key, "work.txt\nsame");
+    assert_eq!(second.known, None);
+}
+
+#[test]
+fn record_raises_a_finding_again_when_no_verifier_judged_it() {
+    let (_state, repo, space) = reviewed();
+    record(&space, repo.path(), None, report(2), 5).unwrap();
+    next_round(&repo, &space);
+
+    let again = record(&space, repo.path(), None, report(3), 10).unwrap();
+
+    let finding = again.finding.unwrap();
+    assert_eq!(finding.id, "F2");
+    assert_eq!(finding.round, 2);
+}
+
+#[test]
+fn record_gives_findings_recorded_at_once_an_id_each() {
+    let (_state, repo, space) = reviewed();
+    let worktree = review_of(&space, repo.path()).unwrap().0;
+    let log = space.threads(&worktree);
+    fs::write(log.path(), "").unwrap();
+    // Holding the log's lock lines the readers up at it, so they all reach the log
+    // together when it's let go. A record that reads the count and appends under two
+    // locks then hands out one id more than once.
+    let holder = fs::File::open(log.path()).unwrap();
+    holder.lock().unwrap();
+    let readers: Vec<_> = (1..=3)
+        .flat_map(|line| [line; 4])
+        .map(|line| {
+            let (space, folder) = (space.clone(), repo.path().to_path_buf());
+            std::thread::spawn(move || {
+                record(&space, &folder, None, report(line), 5).unwrap();
+            })
+        })
+        .collect();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    holder.unlock().unwrap();
+
+    for reader in readers {
+        reader.join().unwrap();
+    }
+
+    let entries = entries(&space, &worktree).unwrap();
+    let mut ids: Vec<&str> = findings_of(&entries)
+        .iter()
+        .map(|finding| finding.id.as_str())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 12, "{ids:?}");
+}
+
+/// A second round, opened after `work.txt` gained a fourth line.
+fn second_round(space: &Space, repo: &TempDir) {
+    fs::write(
+        repo.path().join("work.txt"),
+        "alpha\n  beta  gamma\ndelta\nepsilon\n",
+    )
+    .unwrap();
+    review::start(space, "sp1", repo.path(), None, 3).unwrap();
+}
+
+#[test]
+fn record_and_done_use_the_round_the_reader_was_started_for() {
+    let (_state, repo, space) = reviewed();
+    let worktree = review_of(&space, repo.path()).unwrap().0;
+    second_round(&space, &repo);
+    let assigned = Assigned {
+        reader: Reader::Reviewer,
+        review: worktree.clone(),
+        round: 1,
+    };
+
+    let recorded = record(&space, repo.path(), Some(&assigned), report(1), 4).unwrap();
+    let finished = done(
+        &space,
+        repo.path(),
+        Some(&assigned),
+        Reader::Reviewer,
+        None,
+        5,
+    )
+    .unwrap();
+
+    assert_eq!(recorded.finding.unwrap().round, 1);
+    assert_eq!(finished.done.round, 1);
+}
+
+#[test]
+fn record_and_done_use_the_latest_round_for_a_reader_of_another_review() {
+    let (_state, repo, space) = reviewed();
+    second_round(&space, &repo);
+    let elsewhere = Assigned {
+        reader: Reader::Reviewer,
+        review: "another".to_string(),
+        round: 1,
+    };
+
+    let recorded = record(&space, repo.path(), Some(&elsewhere), report(4), 4).unwrap();
+    let finished = done(
+        &space,
+        repo.path(),
+        Some(&elsewhere),
+        Reader::Reviewer,
+        None,
+        5,
+    )
+    .unwrap();
+
+    assert_eq!(recorded.finding.unwrap().round, 2);
+    assert_eq!(finished.done.round, 2);
+}
+
+#[test]
+fn record_takes_a_path_with_a_dot_or_a_backslash_as_the_same_file() {
+    let (_state, repo, space) = reviewed();
+    fs::create_dir_all(repo.path().join("src")).unwrap();
+    fs::write(repo.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+    let at = |file: &str| Report {
+        file: file.to_string(),
+        ..report(1)
+    };
+
+    let dotted = record(&space, repo.path(), None, at("./src/lib.rs"), 3).unwrap();
+    let backslashed = record(&space, repo.path(), None, at("src\\lib.rs"), 4).unwrap();
+
+    let (dotted, backslashed) = (dotted.finding.unwrap(), backslashed.finding.unwrap());
+    assert_eq!(dotted.file, "src/lib.rs");
+    assert_eq!(backslashed.file, "src/lib.rs");
+    assert_eq!(dotted.key, backslashed.key);
+}

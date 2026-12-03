@@ -1,0 +1,160 @@
+//! `heelr down`: ends a space's watcher, and its drover when asked. It undoes `heelr up`.
+//!
+//! The watcher has no tab to close, because it carries no `herdr.space` label, so this is
+//! how the engineer ends one, or makes room for `heelr up` to start another.
+
+use serde::Serialize;
+
+use crate::error::Error;
+use crate::hc::{Detail, Hc, Role, live_terminals, space_of};
+
+/// What `heelr down` ended.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Down {
+    pub space: String,
+    /// The terminal of each watcher it ended. A space has one, and none when it had none.
+    pub watchers: Vec<String>,
+    /// The terminal of each drover it ended. None without `--drover`.
+    pub drovers: Vec<String>,
+}
+
+impl Down {
+    /// The result as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        let ended = |what: &str, terminals: &[String]| {
+            format!(
+                "ended the {what} of space {} in terminal {}",
+                self.space,
+                terminals.join(", ")
+            )
+        };
+        let mut lines = Vec::new();
+        if self.watchers.is_empty() {
+            lines.push(format!("space {} has no watcher", self.space));
+        } else {
+            lines.push(ended("watcher", &self.watchers));
+        }
+        if !self.drovers.is_empty() {
+            lines.push(ended("drover", &self.drovers));
+        }
+        lines.join("\n")
+    }
+}
+
+/// Ends the watcher of `space`, or of the space this runs in, and its drover too when
+/// `drover` is set. Workers are left: a worker outlives its drover, and `heelr up` gives
+/// a new drover the runs that are live. The terminal this runs in is never ended.
+pub fn down(hc: &impl Hc, space: Option<&str>, drover: bool) -> Result<Down, Error> {
+    let space = space_of(hc, space)?;
+    let terminals = live_terminals(hc, &space)?;
+    let end = |role: Role| -> Result<Vec<String>, Error> {
+        let mut ended = Vec::new();
+        let with_role = |detail: &&Detail| {
+            detail.has_role(&role) && hc.own_address() != Some(detail.address.as_str())
+        };
+        for detail in terminals.iter().filter(with_role) {
+            hc.kill(&detail.address)?;
+            ended.push(detail.address.clone());
+        }
+        Ok(ended)
+    };
+    let watchers = end(Role::Watch)?;
+    let drovers = if drover {
+        end(Role::Drover)?
+    } else {
+        Vec::new()
+    };
+    Ok(Down {
+        space,
+        watchers,
+        drovers,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hc::fake::{FakeHc, terminal};
+    use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL};
+
+    /// Space `sp1` with a drover, a watcher, and a worker, and a watcher in space `sp2`.
+    fn hc() -> FakeHc {
+        FakeHc {
+            terminals: vec![
+                terminal("t1", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")]),
+                terminal("t2", &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")]),
+                terminal("t3", &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")]),
+                terminal("t4", &[(WATCHED_LABEL, "sp2"), (ROLE_LABEL, "watch")]),
+            ],
+            ..FakeHc::default()
+        }
+    }
+
+    #[test]
+    fn down_ends_the_spaces_watcher_and_leaves_its_drover_and_workers() {
+        let hc = hc();
+
+        let down = down(&hc, Some("sp1"), false).unwrap();
+
+        assert_eq!(*hc.killed.borrow(), ["t2"]);
+        assert_eq!(
+            down,
+            Down {
+                space: "sp1".to_string(),
+                watchers: vec!["t2".to_string()],
+                drovers: vec![],
+            }
+        );
+        assert_eq!(
+            down.to_text(),
+            "ended the watcher of space sp1 in terminal t2"
+        );
+    }
+
+    #[test]
+    fn down_ends_the_drover_too_when_asked() {
+        let hc = hc();
+
+        let down = down(&hc, Some("sp1"), true).unwrap();
+
+        assert_eq!(*hc.killed.borrow(), ["t2", "t1"]);
+        assert_eq!(
+            down.to_text(),
+            "ended the watcher of space sp1 in terminal t2\n\
+             ended the drover of space sp1 in terminal t1"
+        );
+    }
+
+    #[test]
+    fn down_ends_a_watcher_from_before_it_had_a_label_of_its_own() {
+        let mut hc = hc();
+        hc.terminals[1] = terminal("t2", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "watch")]);
+
+        down(&hc, Some("sp1"), false).unwrap();
+
+        assert_eq!(*hc.killed.borrow(), ["t2"]);
+    }
+
+    #[test]
+    fn down_says_so_when_the_space_has_no_watcher() {
+        let hc = hc();
+
+        let down = down(&hc, Some("sp3"), true).unwrap();
+
+        assert!(hc.killed.borrow().is_empty());
+        assert_eq!(down.to_text(), "space sp3 has no watcher");
+    }
+
+    #[test]
+    fn down_leaves_a_terminal_that_has_finished_and_the_one_it_runs_in() {
+        let mut hc = hc();
+        hc.terminals[1].state = Some("finished".to_string());
+        hc.own_address = Some("t1".to_string());
+
+        let down = down(&hc, None, true).unwrap();
+
+        assert!(hc.killed.borrow().is_empty());
+        assert_eq!(down.space, "sp1");
+        assert_eq!((down.watchers.len(), down.drovers.len()), (0, 0));
+    }
+}

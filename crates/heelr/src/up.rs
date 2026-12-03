@@ -1,0 +1,759 @@
+//! `heelr up`: starts a space's drover and its watcher, unless the space already has them.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::demo;
+use crate::error::Error;
+use crate::hc::{
+    Detail, Hc, Launch, Parent, Program, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, WATCHED_LABEL,
+    drover_template, live_terminals, require_template, space_of, task_not_sent,
+};
+use crate::run;
+use crate::state::Space;
+
+/// What `heelr up` found or did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Up {
+    pub space: String,
+    /// The drover's terminal.
+    pub address: String,
+    /// False when the space already had a live drover, which is left as it was.
+    pub started: bool,
+    /// The route the drover was pointed at. It might not exist yet.
+    pub route: PathBuf,
+    /// The task a drover started now was given, for whoever has to send it again.
+    #[serde(skip)]
+    pub task: Option<String>,
+    /// Whether the task reached a drover started now. Always true for one already running.
+    pub task_sent: bool,
+    pub reason: Option<String>,
+    /// The watcher's terminal.
+    pub watcher: String,
+    /// False when the space already had a live watcher, which is left as it was.
+    pub watcher_started: bool,
+}
+
+impl Up {
+    /// The result as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        let mut text = if self.started {
+            format!(
+                "started the drover for space {} in terminal {}",
+                self.space, self.address
+            )
+        } else {
+            format!(
+                "space {} already has a drover, in terminal {}",
+                self.space, self.address
+            )
+        };
+        if self.watcher_started {
+            let _ = write!(text, "\nstarted its watcher in terminal {}", self.watcher);
+        }
+        if !self.task_sent {
+            text.push('\n');
+            text.push_str(&task_not_sent(&self.address, self.reason.as_deref()));
+        }
+        text
+    }
+}
+
+/// Starts the drover and the watcher for `space`, or for the space this runs in. A space
+/// has one of each, so a live one is reported and left as it was. Neither has a parent
+/// terminal, so closing the terminal that ran `heelr up` doesn't end them. `heelr` is the
+/// program the watcher runs, which is this one, and `debug` starts that watcher with
+/// `--debug`.
+pub fn up(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    heelr: &Path,
+    debug: bool,
+) -> Result<Up, Error> {
+    let space_id = space_of(hc, space)?;
+    if let Some(demo) = Space::new(root, &space_id)?.demo() {
+        return Err(Error::DemoRunning {
+            what: "start a drover",
+            line: demo::line(hc, demo)?,
+        });
+    }
+    up_with(hc, root, &space_id, heelr, debug, &Extras::default())
+}
+
+/// What a demo changes about the terminals `up` starts.
+#[derive(Debug, Default)]
+pub(crate) struct Extras {
+    /// Labels for the drover's terminal and the watcher's, on top of their own.
+    pub labels: Vec<(String, String)>,
+    /// The folder the drover and the watcher start in. `None` is the folder this program
+    /// runs in.
+    pub cwd: Option<PathBuf>,
+    /// What the drover's task opens with.
+    pub opening: &'static str,
+    /// Whether the drover's agent is a fake agent, which needs no model.
+    pub fake: bool,
+}
+
+/// The task a drover starts with. `runs` are the space's live runs, each with its worker's
+/// terminal. A space that has some had a drover before, so the task says where the new one
+/// finds what the last one planned.
+fn drover_task(
+    opening: &str,
+    space_id: &str,
+    route: &Path,
+    runs: &[(String, String)],
+    briefs: &Path,
+) -> String {
+    let mut task = format!(
+        "{opening}Your space is `{space_id}`. Its route is in {}.",
+        route.display()
+    );
+    if !runs.is_empty() {
+        let listed: Vec<String> = runs
+            .iter()
+            .map(|(run, address)| format!("`{run}` in terminal {address}"))
+            .collect();
+        let _ = write!(
+            task,
+            " You take over from a drover that ended, and its runs are live: {}. Each run's brief is in {}, named after the run. Read them before you ask the engineer anything, and don't start those runs again.",
+            listed.join(", "),
+            briefs.display()
+        );
+    }
+    task
+}
+
+/// The address of the first of `terminals` that Heelr started as `role`.
+pub(crate) fn with_role(terminals: &[Detail], role: &Role) -> Option<String> {
+    terminals
+        .iter()
+        .find(|detail| detail.has_role(role))
+        .map(|detail| detail.address.clone())
+}
+
+/// The runs among `terminals` that `space` holds a brief for, each with its worker's
+/// terminal. A demo keeps its own briefs, so a run from before the demo isn't one of its
+/// runs. A label that isn't a run's name names no brief.
+fn live_runs(terminals: &[Detail], space: &Space) -> Vec<(String, String)> {
+    terminals
+        .iter()
+        .filter_map(|detail| Some((detail.labels.get(RUN_LABEL)?, &detail.address)))
+        .filter(|(run, _)| run::check_name(run).is_ok() && space.brief(run).is_file())
+        .map(|(run, address)| (run.clone(), address.clone()))
+        .collect()
+}
+
+/// [`up`] for the space with the id `space_id`, whether or not it runs a demo.
+pub(crate) fn up_with(
+    hc: &impl Hc,
+    root: &Path,
+    space_id: &str,
+    heelr: &Path,
+    debug: bool,
+    extras: &Extras,
+) -> Result<Up, Error> {
+    let space_id = space_id.to_string();
+    let folder = Space::new(root, &space_id)?;
+    let route = folder.route();
+    // Everything is read before anything starts, so a failure leaves the space as it was.
+    let terminals = live_terminals(hc, &space_id)?;
+    let drover = with_role(&terminals, &Role::Drover);
+    let template = drover_template(extras.fake);
+    if drover.is_none() {
+        require_template(hc, template)?;
+    }
+    // The watcher starts first, so it sees the drover start.
+    let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
+        Some(address) => (address, false),
+        None => (start_watcher(hc, &space_id, heelr, debug, extras)?, true),
+    };
+    if let Some(address) = drover {
+        return Ok(Up {
+            space: space_id,
+            address,
+            started: false,
+            route,
+            task: None,
+            task_sent: true,
+            reason: None,
+            watcher,
+            watcher_started,
+        });
+    }
+
+    let task = drover_task(
+        extras.opening,
+        &space_id,
+        &route,
+        &live_runs(&terminals, &folder),
+        &folder.briefs(),
+    );
+    let started = hc.start(&Launch {
+        template: template.to_string(),
+        task: task.clone(),
+        labels: [
+            (SPACE_LABEL.to_string(), space_id.clone()),
+            (ROLE_LABEL.to_string(), Role::Drover.into()),
+        ]
+        .into_iter()
+        .chain(extras.labels.iter().cloned())
+        .collect(),
+        parent: Parent::None,
+        name: None,
+        cwd: extras.cwd.clone(),
+    })?;
+
+    let (address, task_sent, reason) = started.into_parts();
+    Ok(Up {
+        space: space_id,
+        task: Some(task),
+        task_sent,
+        reason,
+        address,
+        started: true,
+        route,
+        watcher,
+        watcher_started,
+    })
+}
+
+/// Starts `heelr watch` for the space in a terminal of its own, and returns its address.
+fn start_watcher(
+    hc: &impl Hc,
+    space: &str,
+    heelr: &Path,
+    debug: bool,
+    extras: &Extras,
+) -> Result<String, Error> {
+    let mut argv = vec![
+        heelr.to_string_lossy().into_owned(),
+        "watch".to_string(),
+        "--space".to_string(),
+        space.to_string(),
+    ];
+    if debug {
+        argv.push("--debug".to_string());
+    }
+    let started = hc.run_program(&Program {
+        argv,
+        // No `herdr.space`: the app would give the watcher a tab.
+        labels: [
+            (WATCHED_LABEL.to_string(), space.to_string()),
+            (ROLE_LABEL.to_string(), Role::Watch.into()),
+        ]
+        .into_iter()
+        .chain(extras.labels.iter().cloned())
+        .collect(),
+        cwd: extras.cwd.clone(),
+    })?;
+    Ok(started.address)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hc::fake::{FakeHc, terminal};
+    use crate::hc::{DROVER_TEMPLATE, Detail, FirstMessage, RUN_LABEL, WORKER_TEMPLATE};
+
+    /// The engineer's shell in space `sp1`, in terminal `t1`, with both templates installed.
+    fn shell() -> FakeHc {
+        FakeHc {
+            own_address: Some("t1".to_string()),
+            terminals: vec![terminal("t1", &[(SPACE_LABEL, "sp1")])],
+            templates: vec![WORKER_TEMPLATE.to_string(), DROVER_TEMPLATE.to_string()],
+            first_message: Some(FirstMessage {
+                sent: true,
+                reason: None,
+            }),
+            ..FakeHc::default()
+        }
+    }
+
+    #[test]
+    fn up_starts_the_drover_template_without_a_parent() {
+        let hc = shell();
+
+        up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        let launched = hc.launched.borrow();
+        assert_eq!(launched.len(), 1);
+        assert_eq!(launched[0].template, "heelr-drover");
+        assert_eq!(launched[0].parent, Parent::None);
+        assert_eq!(
+            launched[0].labels,
+            [
+                ("herdr.space".to_string(), "sp1".to_string()),
+                ("heelr.role".to_string(), "drover".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn up_points_the_drover_at_the_spaces_route() {
+        let hc = shell();
+        let root = Path::new("/state");
+
+        let result = up(&hc, root, None, Path::new("/bin/heelr"), false).unwrap();
+
+        let route = Space::new(root, "sp1").unwrap().route();
+        assert_eq!(result.route, route);
+        assert_eq!(
+            hc.launched.borrow()[0].task,
+            format!("Your space is `sp1`. Its route is in {}.", route.display())
+        );
+    }
+
+    #[test]
+    fn up_reports_the_drover_it_started() {
+        let result = up(
+            &shell(),
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(result.started);
+        assert_eq!(result.address, "t99");
+        assert_eq!(
+            result.to_text(),
+            "started the drover for space sp1 in terminal t99\n\
+             started its watcher in terminal t98"
+        );
+    }
+
+    #[test]
+    fn up_tells_a_drover_that_takes_over_which_runs_are_live_and_where_their_briefs_are() {
+        let root = tempfile::tempdir().unwrap();
+        let space = Space::new(root.path(), "sp1").unwrap();
+        crate::state::write_whole(&space.brief("fix-anchors"), "Move the anchors.\n").unwrap();
+        let mut hc = shell();
+        hc.terminals.extend([
+            terminal(
+                "t2",
+                &[(SPACE_LABEL, "sp1"), (crate::hc::RUN_LABEL, "fix-anchors")],
+            ),
+            terminal(
+                "t3",
+                &[
+                    (SPACE_LABEL, "sp1"),
+                    (crate::hc::RUN_LABEL, "from-elsewhere"),
+                ],
+            ),
+        ]);
+
+        up(&hc, root.path(), None, Path::new("/bin/heelr"), false).unwrap();
+
+        assert_eq!(
+            hc.launched.borrow()[0].task,
+            format!(
+                "Your space is `sp1`. Its route is in {}. You take over from a drover that \
+                 ended, and its runs are live: `fix-anchors` in terminal t2. Each run's brief \
+                 is in {}, named after the run. Read them before you ask the engineer \
+                 anything, and don't start those runs again.",
+                space.route().display(),
+                space.briefs().display()
+            )
+        );
+    }
+
+    #[test]
+    fn up_starts_the_watcher_from_this_program_without_a_parent() {
+        let hc = shell();
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(
+            *hc.programs.borrow(),
+            [Program {
+                argv: ["/bin/heelr", "watch", "--space", "sp1"]
+                    .map(String::from)
+                    .to_vec(),
+                // No `herdr.space`, which would have the app give the watcher a tab.
+                labels: vec![
+                    ("heelr.space".to_string(), "sp1".to_string()),
+                    ("heelr.role".to_string(), "watch".to_string()),
+                ],
+                cwd: None,
+            }]
+        );
+        assert!(result.watcher_started);
+        assert_eq!(result.watcher, "t98");
+    }
+
+    #[test]
+    fn up_passes_debug_to_the_watcher_it_starts() {
+        let hc = shell();
+
+        up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(
+            hc.programs.borrow()[0].argv,
+            ["/bin/heelr", "watch", "--space", "sp1", "--debug"]
+        );
+    }
+
+    #[test]
+    fn up_leaves_a_watcher_that_names_the_space_with_its_own_label() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t5",
+            &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")],
+        ));
+        hc.terminals.push(terminal(
+            "t6",
+            &[(WATCHED_LABEL, "sp2"), (ROLE_LABEL, "watch")],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(hc.programs.borrow().is_empty());
+        assert_eq!(result.watcher, "t5");
+    }
+
+    #[test]
+    fn up_leaves_a_live_watcher_alone() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t5",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "watch")],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(hc.programs.borrow().is_empty());
+        assert!(!result.watcher_started);
+        assert_eq!(result.watcher, "t5");
+        assert_eq!(
+            result.to_text(),
+            "started the drover for space sp1 in terminal t99"
+        );
+    }
+
+    #[test]
+    fn up_starts_a_watcher_when_only_another_space_has_one() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t5",
+            &[(SPACE_LABEL, "sp2"), (ROLE_LABEL, "watch")],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(result.watcher_started);
+        assert_eq!(hc.programs.borrow().len(), 1);
+    }
+
+    #[test]
+    fn up_starts_a_missing_watcher_beside_a_live_drover() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t4",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(hc.launched.borrow().is_empty());
+        assert_eq!(hc.programs.borrow().len(), 1);
+        assert_eq!(
+            result.to_text(),
+            "space sp1 already has a drover, in terminal t4\n\
+             started its watcher in terminal t98"
+        );
+    }
+
+    #[test]
+    fn up_leaves_a_live_drover_alone() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t4",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+        hc.terminals.push(terminal(
+            "t5",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "watch")],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(hc.launched.borrow().is_empty());
+        assert!(hc.programs.borrow().is_empty());
+        assert!(!result.started);
+        assert!(result.task_sent, "a running drover has its task");
+        assert_eq!(result.address, "t4");
+        assert_eq!(
+            result.to_text(),
+            "space sp1 already has a drover, in terminal t4"
+        );
+    }
+
+    #[test]
+    fn up_starts_a_drover_when_only_another_space_has_one() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t4",
+            &[(SPACE_LABEL, "sp2"), (ROLE_LABEL, "drover")],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(result.started);
+        assert_eq!(hc.launched.borrow().len(), 1);
+    }
+
+    #[test]
+    fn up_does_not_count_a_worker_as_the_drover() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t4",
+            &[
+                (SPACE_LABEL, "sp1"),
+                (ROLE_LABEL, "worker"),
+                (RUN_LABEL, "drover"),
+            ],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(result.started);
+    }
+
+    #[test]
+    fn up_uses_the_named_space_without_its_machine() {
+        let hc = FakeHc {
+            own_address: None,
+            ..shell()
+        };
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            Some("linux/sp2"),
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(result.space, "sp2");
+        assert_eq!(hc.launched.borrow()[0].labels[0].1, "sp2");
+    }
+
+    #[test]
+    fn up_refuses_when_the_drover_template_is_not_installed() {
+        let hc = FakeHc {
+            templates: vec![WORKER_TEMPLATE.to_string()],
+            ..shell()
+        };
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        );
+
+        assert!(
+            matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-drover"),
+            "{result:?}"
+        );
+        assert!(hc.launched.borrow().is_empty());
+        assert!(
+            hc.programs.borrow().is_empty(),
+            "a watcher started for a drover that can't"
+        );
+    }
+
+    #[test]
+    fn up_says_how_to_look_when_the_task_was_not_sent() {
+        let hc = FakeHc {
+            first_message: Some(FirstMessage {
+                sent: false,
+                reason: Some("a trust dialogue is waiting".to_string()),
+            }),
+            ..shell()
+        };
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(!result.task_sent);
+        assert_eq!(
+            result.to_text(),
+            "started the drover for space sp1 in terminal t99\n\
+             started its watcher in terminal t98\n\
+             the task wasn't sent: a trust dialogue is waiting\n\
+             check its screen with `hc read t99`"
+        );
+    }
+
+    fn finished(address: &str, labels: &[(&str, &str)]) -> Detail {
+        Detail {
+            state: Some("finished".to_string()),
+            ..terminal(address, labels)
+        }
+    }
+
+    #[test]
+    fn up_does_not_tell_a_new_drover_of_a_run_whose_terminal_finished() {
+        let root = tempfile::tempdir().unwrap();
+        let space = Space::new(root.path(), "sp1").unwrap();
+        crate::state::write_whole(&space.brief("fix-anchors"), "Move the anchors.\n").unwrap();
+        let mut hc = shell();
+        hc.terminals.push(finished(
+            "t2",
+            &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")],
+        ));
+
+        up(&hc, root.path(), None, Path::new("/bin/heelr"), false).unwrap();
+
+        assert_eq!(
+            hc.launched.borrow()[0].task,
+            format!(
+                "Your space is `sp1`. Its route is in {}.",
+                space.route().display()
+            )
+        );
+    }
+
+    #[test]
+    fn up_starts_a_drover_when_the_last_ones_terminal_finished() {
+        let mut hc = shell();
+        hc.terminals.push(finished(
+            "t2",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Drover.as_str())],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert!(result.started);
+        assert_eq!(result.address, "t99");
+    }
+
+    #[test]
+    fn up_does_not_look_for_a_brief_under_a_label_that_is_no_run_name() {
+        let root = tempfile::tempdir().unwrap();
+        let space = Space::new(root.path(), "sp1").unwrap();
+        crate::state::write_whole(&space.route(), "# Route\n").unwrap();
+        crate::state::write_whole(&space.briefs().join("kept.md"), "Kept.\n").unwrap();
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t2",
+            &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "../route")],
+        ));
+
+        up(&hc, root.path(), None, Path::new("/bin/heelr"), false).unwrap();
+
+        assert_eq!(
+            hc.launched.borrow()[0].task,
+            format!(
+                "Your space is `sp1`. Its route is in {}.",
+                space.route().display()
+            )
+        );
+    }
+
+    #[test]
+    fn up_keeps_the_task_it_gave_the_drover_it_started() {
+        let hc = shell();
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(result.task, Some(hc.launched.borrow()[0].task.clone()));
+    }
+}
