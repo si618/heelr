@@ -2,20 +2,20 @@
 
 Most behaviour is in the CLI, so most tests are Rust. Each layer below catches what the one above it can't.
 
-| Layer                   | What it covers                                                                                             | Runs with                                                                            | Gates a pull request |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------- |
-| Rust unit tests         | Every verb, the review engine's anchoring, the route parser                                                | `cargo nextest`, against a fake `hc` on `PATH` that records calls and replays events | Yes                  |
-| Provider contract tests | One suite run against every provider, on recorded responses                                                | `cargo nextest`                                                                      | Yes                  |
-| CLI integration tests   | The CLI and the watcher against a real `hc` server, with a fake agent in place of Claude                   | `cargo nextest`, in a temporary `hc` home                                            | Yes                  |
-| Mod logic tests         | The pure JavaScript in each mod: grouping a diff into hunks, ordering the inbox, keyboard navigation state | `node --test`, with no test framework, and a coverage gate on each `logic.js`        | Yes                  |
-| Mod type check          | Each mod against `herdr.d.ts`, `gpui-kit.d.ts`, and the types generated from the CLI's JSON                | `tsc --checkJs`                                                                      | Yes                  |
-| Mod lint                | Each mod's JavaScript, and the other scripts                                                               | `eslint`                                                                             | Yes                  |
-| Mod load check          | Each mod loads and describes its first frame                                                               | `just check-mods`, which runs `herdr-app check`                                      | No: it needs the app |
-| UI flow tests           | A few end-to-end flows through the real app                                                                | `just ui-test`, on a developer's machine                                             | No                   |
+| Layer                   | What it covers                                                                                             | Runs with                                                                                                        | Gates a pull request |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------- |
+| Rust unit tests         | Every verb, the review engine's anchoring, the route parser                                                | `cargo test`, against a fake `hc` in the test's own process, `hc/fake.rs`, that records calls and replays events | Yes                  |
+| Provider contract tests | One suite run against every provider, on recorded responses                                                | Not built yet: it comes with the providers, in Phase 3                                                           | Not built yet        |
+| CLI integration tests   | The CLI and the watcher against a real `hc` server, with a fake agent in place of Claude                   | `cargo test`, in a temporary `hc` home                                                                           | Yes                  |
+| Mod logic tests         | The pure JavaScript in each mod: grouping a diff into hunks, ordering the inbox, keyboard navigation state | `node --test`, with no test framework, and a coverage gate on each `logic.js`                                    | Yes                  |
+| Mod type check          | Each mod against `herdr.d.ts`, `gpui-kit.d.ts`, and the types generated from the CLI's JSON                | `tsc --checkJs`                                                                                                  | Yes                  |
+| Mod lint                | Each mod's JavaScript, and the other scripts                                                               | `eslint`                                                                                                         | Yes                  |
+| Mod load check          | Each mod loads and describes its first frame                                                               | `just check-mods`, which runs `herdr-app check`                                                                  | No: it needs the app |
+| UI flow tests           | A few end-to-end flows through the real app                                                                | Not built yet: planned as `just ui-test`, on a developer's machine                                               | No                   |
 
 ## The fake agent
 
-The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a coding agent, so it runs the same on every platform. It reads a scenario file and emits the status sequence a real agent would: working, blocked on a question, idle, done. The integration tests and the UI flow tests both use it, so neither needs a model, a network, or a token budget, and each run is the same. `heelr demo --fake` uses it too.
+The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a coding agent, so it runs the same on every platform. It reads a scenario file and emits the status sequence a real agent would: working, blocked on a question, idle, done. The integration tests use it, and the UI flow tests will, so neither needs a model, a network, or a token budget, and each run is the same. `heelr demo --fake` uses it too.
 
 - **It's a crate of its own,** `crates/heelr-fake-agent`, and `just install-cli` installs it beside `heelr`. Four templates start it: `heelr-fake-drover`, `heelr-fake-worker`, `heelr-fake-reviewer`, and `heelr-fake-verifier`.
 - **It behaves as an agent does in a terminal.** It reports `idle` when it starts, so `hc` sends it the template's first message. It asks for bracketed paste, so a message of several lines arrives as one. It turns the terminal's echo off and prints each line of a message itself after a `>`, as a coding agent draws its own input. With the echo on, a message showed between the paste's marks, `^[[200~` and `^[[201~`.
@@ -39,13 +39,13 @@ The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a 
 
 ## Mods
 
-A mod's `main.js` only builds elements. Everything it decides goes in sibling files that import nothing from the app, which the app allows: its own shipped mods import siblings. Those files are what `node --test` runs. A fake `hc` is the same seam on the Rust side.
+A mod's `main.js` only builds elements. Everything it decides goes in sibling files that import nothing from the app, which the app allows: its own shipped mods import siblings. Those files are what `node --test` runs. The fake `hc` behind the `Hc` trait is the same seam on the Rust side.
 
-`herdr-app check` is shallow. It loads a mod once and checks its first description, and it doesn't lay the mod out or run later states. A mod can pass it and still show nothing useful, which is the gap the UI flow tests cover.
+`herdr-app check` is shallow. It loads a mod once and checks its first description, and it doesn't lay the mod out or run later states. A mod can pass it and still show nothing useful, which is the gap the UI flow tests are planned to cover.
 
 ## UI flow tests
 
-Heelr needs a few of these, because the product is the three pieces working together and nothing else tests the app's side of that. It doesn't need many, because the mods hold no logic.
+Not built yet: no `just ui-test` recipe exists, and this section is the plan for it. Heelr needs a few of these, because the product is the three pieces working together and nothing else tests the app's side of that. It doesn't need many, because the mods hold no logic.
 
 - **What they do:** each test starts a space with fake agents, drives the app with `herdr-app do <command>`, and asserts on state: `heelr status --json`, `herdr-app ls`, and the files a review writes.
 - **What they don't do:** compare screenshots. A theme or font change would fail every test. `herdr-app shot` saves a frame from each flow for the reviewer to look at, and the same frames become each mod's `preview.png`.

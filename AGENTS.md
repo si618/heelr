@@ -81,7 +81,7 @@ Write unit tests with the code they cover, in the same pull request. Follow Rust
 - **Assertions:** Use `assert_eq!` and `assert_ne!` instead of `assert!(a == b)`, because they print both values when they fail. Add a message when the two values don't explain the failure.
 - **Errors:** `unwrap()` and `expect()` are fine in a test. A test can also return `Result` and use `?`.
 - **Panics:** To test a panic, use `#[should_panic(expected = "...")]`. Without the expected text, any panic passes the test.
-- **Doc tests:** An example in a public item's doc comment runs as a test. `cargo nextest` doesn't run doc tests, so `just test` runs `cargo test --doc` as well.
+- **Doc tests:** An example in a public item's doc comment runs as a test. `just test` runs `cargo test`, which runs the doc tests with the rest.
 - **When a test fails after a deliberate change,** change the test to match the new behaviour. Don't change the code to match the old test.
 
 ### Seeing tests fail
