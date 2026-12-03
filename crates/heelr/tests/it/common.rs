@@ -100,6 +100,11 @@ impl Herd {
             .env("HEELR_STATE", self.state())
             .env("HEELR_CONFIG", self.config())
             .env("PATH", &self.path)
+            // The demo commits under the engineer's own name, and a CI runner has none.
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@localhost")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@localhost")
             .current_dir(self.home.path());
         command
     }
