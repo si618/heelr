@@ -1,8 +1,5 @@
 {#- Theme overrides for every page. custom_dir in zensical.toml points here. -#}
 {% extends "base.html" %}
-{#- Point agents at llms.txt. An agent told only "heelr.dev" lands on HTML, and this link
-leads it to the Markdown index. llmstxt.org names the relation describedby, because
-alternate means a Markdown copy of this page. -#}
 {#- The home page's tab shows the site's name alone. The theme's check, page.is_homepage,
 isn't set here, so the page would fall back to its nav label and read "Heelr - Heelr". -#}
 {% block htmltitle %}
@@ -12,6 +9,9 @@ isn't set here, so the page would fall back to its nav label and read "Heelr - H
 {{ super() }}
 {% endif %}
 {% endblock %}
+{#- Point agents at llms.txt. An agent told only "heelr.dev" lands on HTML, and this link
+leads it to the Markdown index. llmstxt.org names the relation describedby, because
+alternate means a Markdown copy of this page. -#}
 {% block extrahead %}
 <link rel="describedby" title="llms.txt" href="{{ 'llms.txt' | url }}" />
 {#- The home screen icon, and the card a link to the site unfurls as. A card's image

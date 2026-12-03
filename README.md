@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="website/pages/assets/brand/heelr-lockup-tagline-dark.svg">
-    <img src="website/pages/assets/brand/heelr-lockup-tagline.svg" alt="heelr: bring your agents to heel" width="520">
+    <img src="website/pages/assets/brand/heelr-lockup-tagline.svg" alt="Heelr: bring your agents to heel" width="520">
   </picture>
 </h1>
 

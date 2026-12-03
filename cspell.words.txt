@@ -18,6 +18,7 @@ heelr
 herdr
 hexdigit
 Hinnant
+htmltitle
 javascripts
 Jinja
 katex
