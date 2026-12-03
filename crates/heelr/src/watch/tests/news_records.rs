@@ -742,3 +742,48 @@ fn unwritten_keeps_news_a_log_refuses_and_writes_it_first_once_the_log_takes_it(
         "{said}"
     );
 }
+
+#[test]
+fn watch_writes_the_news_that_waits_before_it_ends() {
+    let (plain, refused) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    say_ready(plain.path(), "fix-anchors", 5);
+    say_ready(refused.path(), "fix-anchors", 5);
+    let expected = kinds_recorded(plain.path(), &a_run_from_start_to_ready());
+    let log = Space::new(refused.path(), "sp1").unwrap().news();
+    let blocked = std::cell::Cell::new(false);
+
+    let result = watch(
+        &a_run_from_start_to_ready(),
+        refused.path(),
+        None,
+        None,
+        // The watcher has read the log by its first event. A folder in the log's place
+        // then refuses every write.
+        || {
+            if !blocked.replace(true) {
+                std::fs::create_dir_all(log.path()).unwrap();
+            }
+            5
+        },
+        &mut Vec::new(),
+        false,
+        |_| {
+            std::fs::remove_dir(log.path()).unwrap();
+            false
+        },
+    );
+
+    assert!(
+        matches!(&result, Err(Error::EventsEnded { .. })),
+        "{result:?}"
+    );
+    let kinds: Vec<Kind> = log
+        .read::<News>()
+        .unwrap()
+        .records
+        .into_iter()
+        .map(|news| news.kind)
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(kinds, expected);
+}

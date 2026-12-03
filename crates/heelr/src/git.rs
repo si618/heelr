@@ -188,9 +188,20 @@ pub fn lines(root: &Path, commit: &str, path: &str) -> Result<Option<Vec<String>
     Ok(printed.map(|text| text.lines().map(String::from).collect()))
 }
 
-/// Makes `reference` name `commit`, so `git gc` keeps the commit.
+/// Makes `reference` name `commit`, so `git gc` keeps the commit. Git runs no hooks for
+/// it: a review names a round's ref under the lock on its log, where a
+/// `reference-transaction` hook that ran `heelr review` would wait for that lock without end.
 pub fn name(root: &Path, reference: &str, commit: &str) -> Result<(), Error> {
-    git(root, &["update-ref", reference, commit], None).map(|_| ())
+    let no_hooks = format!(
+        "core.hooksPath={}",
+        root.join(".git/heelr-no-hooks").display()
+    );
+    git(
+        root,
+        &["-c", &no_hooks, "update-ref", reference, commit],
+        None,
+    )
+    .map(|_| ())
 }
 
 /// Removes `reference`, so `git gc` can drop the commit it kept.
@@ -434,6 +445,24 @@ mod tests {
         assert_eq!(changed.len(), 1);
         assert_eq!(changed[0].path, "first.txt");
         assert_eq!(changed[0].added, Some(1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn name_runs_no_reference_transaction_hook() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = repository();
+        let hook = repo.path().join(".git/hooks/reference-transaction");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let commit = head(repo.path()).unwrap().unwrap();
+
+        let named = name(repo.path(), "refs/heelr/sp1/work/round-1", &commit);
+
+        assert!(named.is_ok(), "{named:?}");
+        let held = run(repo.path(), &["rev-parse", "refs/heelr/sp1/work/round-1"]);
+        assert_eq!(held.trim(), commit);
     }
 
     #[test]

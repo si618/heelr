@@ -481,10 +481,7 @@ fn sweep(
         return Ok(cleaned);
     }
 
-    forget_runs(&space, &cleaned.runs)?;
-    for run in &found.briefs {
-        remove_file(&space.brief(run))?;
-    }
+    forget_runs(&space, &cleaned.runs, &found.briefs, at)?;
     let reviews = space.reviews();
     let files = names(&reviews)?;
     for ((worktree, _), refs) in found.gone.iter().zip(&refs) {
@@ -506,12 +503,24 @@ fn sweep(
     Ok(cleaned)
 }
 
-/// Removes the news, the progress, and the sessions of `runs` from `space`. Only the runs
-/// the sweep found go: a run started since it listed them keeps its lines, though it
-/// isn't among the runs the sweep keeps.
-fn forget_runs(space: &Space, runs: &[String]) -> Result<(), Error> {
+/// Removes the news, the progress, and the sessions of `runs` from `space`, and the briefs
+/// of the runs in `briefs`. `at` is when the sweep began. Only
+/// the runs the sweep found go: a run started since it listed them keeps its lines,
+/// though it isn't among the runs the sweep keeps. A run started since under the name of
+/// one that's over keeps the lines it wrote from `at` on, and its brief, which is new.
+fn forget_runs(space: &Space, runs: &[String], briefs: &[String], at: u64) -> Result<(), Error> {
+    let mut restarted = BTreeSet::new();
     for log in [space.news(), space.progress(), space.sessions()] {
-        log.retain(|line: &OfRun| !runs.contains(&line.run))?;
+        log.retain(|line: &OfRun| {
+            let since = runs.contains(&line.run) && line.at >= at;
+            if since {
+                restarted.insert(line.run.clone());
+            }
+            since || !runs.contains(&line.run)
+        })?;
+    }
+    for run in briefs.iter().filter(|run| !restarted.contains(*run)) {
+        remove_file(&space.brief(run))?;
     }
     Ok(())
 }
@@ -704,7 +713,7 @@ mod tests {
         let (_state, space) = space();
         left(&space, "started-since", Kind::WorkingAgain, 7);
 
-        forget_runs(&space, &["old".to_string(), "older".to_string()]).unwrap();
+        forget_runs(&space, &["old".to_string(), "older".to_string()], &[], NOW).unwrap();
 
         assert_eq!(runs_of(&space.news()), ["live", "started-since"]);
         assert_eq!(
@@ -712,6 +721,21 @@ mod tests {
             ["live", "live", "started-since", "started-since"]
         );
         assert_eq!(runs_of(&space.sessions()), ["live", "started-since"]);
+    }
+
+    #[test]
+    fn forget_runs_keeps_what_a_run_started_again_wrote_since_the_sweep_began() {
+        let (_state, space) = space();
+        left(&space, "old", Kind::WorkingAgain, NOW);
+
+        let runs = ["old".to_string(), "older".to_string()];
+
+        forget_runs(&space, &runs, &runs, NOW).unwrap();
+
+        assert_eq!(names(&space.briefs()).unwrap(), ["live.md", "old.md"]);
+        assert_eq!(runs_of(&space.news()), ["live", "old"]);
+        assert_eq!(runs_of(&space.progress()), ["live", "live", "old", "old"]);
+        assert_eq!(runs_of(&space.sessions()), ["live", "old"]);
     }
 
     #[test]

@@ -181,6 +181,13 @@ fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
         matches!(&second, Err(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree),
         "{second:?}"
     );
+    assert!(
+        second
+            .unwrap_err()
+            .to_string()
+            .contains("already has a round 1,"),
+        "the error names a round the review has"
+    );
     assert_ne!(first.snapshot, head);
     let named = run(repo.path(), &["rev-parse", &first.reference]);
     assert_eq!(named.trim(), first.snapshot);
