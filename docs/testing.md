@@ -15,7 +15,7 @@ Most behaviour is in the CLI, so most tests are Rust. Each layer below catches w
 
 ## The fake agent
 
-The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a coding agent, so it runs the same on every platform. It reads a scenario file and emits the status sequence a real agent would: working, blocked on a question, idle, done. The integration tests use it, and the UI flow tests are planned to, so neither needs a model, a network, or a token budget, and each run is the same. `heelr demo --fake` uses it too.
+The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a coding agent, so it runs the same on every platform. It reads a scenario file and emits the status sequence a real agent would: working, blocked on a question, idle, done. The integration tests use it, so they need no model, network, or token budget, and each run is the same. The UI flow tests are planned to use it too. `heelr demo --fake` uses it too.
 
 - **It's a crate of its own,** `crates/heelr-fake-agent`, and `just install-cli` installs it beside `heelr`. Four templates start it: `heelr-fake-drover`, `heelr-fake-worker`, `heelr-fake-reviewer`, and `heelr-fake-verifier`.
 - **It behaves as an agent does in a terminal.** It reports `idle` when it starts, so `hc` sends it the template's first message. It asks for bracketed paste, so a message of several lines arrives as one. It turns the terminal's echo off and prints each line of a message itself after a `>`, as a coding agent draws its own input. With the echo on, a message showed between the paste's marks, `^[[200~` and `^[[201~`.

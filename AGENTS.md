@@ -33,9 +33,9 @@ When a change adds, removes, or renames a component, a `heelr` command, a label,
 ## Build and check
 
 ```sh
-just install      # the Node and Python tools, at the versions the lock files pin, and Vale's packages
+just install      # the Node and Python tools, at the versions the lock files pin
 just format       # format every file
-just check        # formatting, lint, types, spelling, and prose
+just check        # formatting, lint, types, and spelling
 just verify       # just check, the Rust lint, and the tests
 just site-build   # build website/build/public/, failing on any broken link
 ```
@@ -57,7 +57,7 @@ just site-build   # build website/build/public/, failing on any broken link
 - **Pin Rust too.** `rust-toolchain.toml` pins the toolchain, and `Cargo.lock` the crates.
 - **Turn on a placeholder check when its first file arrives.** The `justfile` and `website/pyproject.toml` hold commented-out entries for stylelint, Ruff, and pyright. Each comment says what to add.
 - **Keep `website/pages/llms.txt` current.** It follows [llmstxt.org](https://llmstxt.org), and links what an agent should read. Add a page there when you add one to the site.
-- **Write prose in British English,** one paragraph per line, unwrapped. cspell checks the spelling, and Vale the style. [Writing style](#writing-style) has the rest.
+- **Write prose in British English,** one paragraph per line, unwrapped. cspell checks the spelling. [Writing style](#writing-style) has the rest.
 - **Write dates in ISO 8601 (`YYYY-MM-DD`), in UTC.**
 
 ## Code
