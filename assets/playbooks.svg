@@ -33,63 +33,63 @@
 <rect x="30" y="100" width="1140" height="90" rx="10" class="box"/>
 <text x="46" y="140" class="h2 mono" text-anchor="start">addy-osmani</text>
 <text x="46" y="164" class="small muted" text-anchor="start">from addyosmani/agent-skills</text>
-<rect x="260" y="125" width="136" height="40" rx="10" class="inner"/>
-<text x="328" y="150" class="h3" text-anchor="middle">Define</text>
-<line x1="397" y1="145" x2="409" y2="145" class="arrow" marker-end="url(#head)"/>
-<rect x="411" y="125" width="136" height="40" rx="10" class="inner"/>
-<text x="479" y="150" class="h3" text-anchor="middle">Plan</text>
-<line x1="548" y1="145" x2="560" y2="145" class="arrow" marker-end="url(#head)"/>
-<rect x="562" y="125" width="136" height="40" rx="10" class="inner"/>
-<text x="630" y="150" class="h3" text-anchor="middle">Build</text>
-<line x1="699" y1="145" x2="711" y2="145" class="arrow" marker-end="url(#head)"/>
-<rect x="713" y="125" width="136" height="40" rx="10" class="inner"/>
-<text x="781" y="150" class="h3" text-anchor="middle">Verify</text>
-<line x1="850" y1="145" x2="862" y2="145" class="arrow" marker-end="url(#head)"/>
-<rect x="864" y="125" width="136" height="40" rx="10" class="inner"/>
-<text x="932" y="150" class="h3" text-anchor="middle">Review</text>
-<line x1="1001" y1="145" x2="1013" y2="145" class="arrow" marker-end="url(#head)"/>
-<rect x="1015" y="125" width="136" height="40" rx="10" class="inner"/>
-<text x="1083" y="150" class="h3" text-anchor="middle">Ship</text>
+<rect x="290" y="125" width="130" height="40" rx="10" class="inner"/>
+<text x="355" y="150" class="h3" text-anchor="middle">Define</text>
+<line x1="421" y1="145" x2="432" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="434" y="125" width="130" height="40" rx="10" class="inner"/>
+<text x="499" y="150" class="h3" text-anchor="middle">Plan</text>
+<line x1="565" y1="145" x2="576" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="578" y="125" width="130" height="40" rx="10" class="inner"/>
+<text x="643" y="150" class="h3" text-anchor="middle">Build</text>
+<line x1="709" y1="145" x2="720" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="722" y="125" width="130" height="40" rx="10" class="inner"/>
+<text x="787" y="150" class="h3" text-anchor="middle">Verify</text>
+<line x1="853" y1="145" x2="864" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="866" y="125" width="130" height="40" rx="10" class="inner"/>
+<text x="931" y="150" class="h3" text-anchor="middle">Review</text>
+<line x1="997" y1="145" x2="1008" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="1010" y="125" width="130" height="40" rx="10" class="inner"/>
+<text x="1075" y="150" class="h3" text-anchor="middle">Ship</text>
 <rect x="30" y="204" width="1140" height="90" rx="10" class="box"/>
 <text x="46" y="244" class="h2 mono" text-anchor="start">lauren-tan</text>
 <text x="46" y="268" class="small muted" text-anchor="start">from poteto/noodle</text>
-<rect x="260" y="229" width="136" height="40" rx="10" class="inner"/>
-<text x="328" y="254" class="h3" text-anchor="middle">Plan</text>
-<line x1="397" y1="249" x2="409" y2="249" class="arrow" marker-end="url(#head)"/>
-<rect x="411" y="229" width="136" height="40" rx="10" class="inner"/>
-<text x="479" y="254" class="h3" text-anchor="middle">Execute</text>
-<line x1="548" y1="249" x2="560" y2="249" class="arrow" marker-end="url(#head)"/>
-<rect x="562" y="229" width="136" height="40" rx="10" class="inner"/>
-<text x="630" y="254" class="h3" text-anchor="middle">Quality</text>
-<line x1="699" y1="249" x2="711" y2="249" class="arrow" marker-end="url(#head)"/>
-<rect x="713" y="229" width="136" height="40" rx="10" class="inner"/>
-<text x="781" y="254" class="h3" text-anchor="middle">Adversarial review</text>
-<line x1="850" y1="249" x2="862" y2="249" class="arrow" marker-end="url(#head)"/>
-<rect x="864" y="229" width="136" height="40" rx="10" class="inner"/>
-<text x="932" y="254" class="h3" text-anchor="middle">Reflect</text>
+<rect x="290" y="229" width="130" height="40" rx="10" class="inner"/>
+<text x="355" y="254" class="h3" text-anchor="middle">Plan</text>
+<line x1="421" y1="249" x2="432" y2="249" class="arrow" marker-end="url(#head)"/>
+<rect x="434" y="229" width="130" height="40" rx="10" class="inner"/>
+<text x="499" y="254" class="h3" text-anchor="middle">Execute</text>
+<line x1="565" y1="249" x2="576" y2="249" class="arrow" marker-end="url(#head)"/>
+<rect x="578" y="229" width="130" height="40" rx="10" class="inner"/>
+<text x="643" y="254" class="h3" text-anchor="middle">Quality</text>
+<line x1="709" y1="249" x2="720" y2="249" class="arrow" marker-end="url(#head)"/>
+<rect x="722" y="229" width="190" height="40" rx="10" class="inner"/>
+<text x="817" y="254" class="h3" text-anchor="middle">Adversarial review</text>
+<line x1="913" y1="249" x2="924" y2="249" class="arrow" marker-end="url(#head)"/>
+<rect x="926" y="229" width="130" height="40" rx="10" class="inner"/>
+<text x="991" y="254" class="h3" text-anchor="middle">Reflect</text>
 <rect x="30" y="308" width="1140" height="90" rx="10" class="box"/>
 <text x="46" y="348" class="h2 mono" text-anchor="start">matt-pocock</text>
 <text x="46" y="372" class="small muted" text-anchor="start">from mattpocock/skills</text>
-<rect x="260" y="333" width="136" height="40" rx="10" class="inner"/>
-<text x="328" y="358" class="h3" text-anchor="middle">Grill</text>
-<line x1="397" y1="353" x2="409" y2="353" class="arrow" marker-end="url(#head)"/>
-<rect x="411" y="333" width="136" height="40" rx="10" class="inner"/>
-<text x="479" y="358" class="h3" text-anchor="middle">Research</text>
-<line x1="548" y1="353" x2="560" y2="353" class="arrow" marker-end="url(#head)"/>
-<rect x="562" y="333" width="136" height="40" rx="10" class="inner"/>
-<text x="630" y="358" class="h3" text-anchor="middle">Spec</text>
-<line x1="699" y1="353" x2="711" y2="353" class="arrow" marker-end="url(#head)"/>
-<rect x="713" y="333" width="136" height="40" rx="10" class="inner"/>
-<text x="781" y="358" class="h3" text-anchor="middle">Tickets</text>
-<line x1="850" y1="353" x2="862" y2="353" class="arrow" marker-end="url(#head)"/>
-<rect x="864" y="333" width="136" height="40" rx="10" class="inner"/>
-<text x="932" y="358" class="h3" text-anchor="middle">Implement</text>
-<line x1="1001" y1="353" x2="1013" y2="353" class="arrow" marker-end="url(#head)"/>
-<rect x="1015" y="333" width="136" height="40" rx="10" class="inner"/>
-<text x="1083" y="358" class="h3" text-anchor="middle">Review</text>
+<rect x="290" y="333" width="130" height="40" rx="10" class="inner"/>
+<text x="355" y="358" class="h3" text-anchor="middle">Grill</text>
+<line x1="421" y1="353" x2="432" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="434" y="333" width="130" height="40" rx="10" class="inner"/>
+<text x="499" y="358" class="h3" text-anchor="middle">Research</text>
+<line x1="565" y1="353" x2="576" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="578" y="333" width="130" height="40" rx="10" class="inner"/>
+<text x="643" y="358" class="h3" text-anchor="middle">Spec</text>
+<line x1="709" y1="353" x2="720" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="722" y="333" width="130" height="40" rx="10" class="inner"/>
+<text x="787" y="358" class="h3" text-anchor="middle">Tickets</text>
+<line x1="853" y1="353" x2="864" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="866" y="333" width="130" height="40" rx="10" class="inner"/>
+<text x="931" y="358" class="h3" text-anchor="middle">Implement</text>
+<line x1="997" y1="353" x2="1008" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="1010" y="333" width="130" height="40" rx="10" class="inner"/>
+<text x="1075" y="358" class="h3" text-anchor="middle">Review</text>
 <rect x="30" y="412" width="1140" height="60" rx="10" class="box planned"/>
 <text x="46" y="448" class="h2 mono muted" text-anchor="start">&lt;your own&gt;</text>
-<text x="260" y="448" class="muted" text-anchor="start">a Markdown file in playbooks/ in Heelr's config folder, with the stages you work by</text>
+<text x="290" y="448" class="muted" text-anchor="start">a Markdown file in playbooks/ in Heelr's config folder, with the stages you work by</text>
 <rect x="30" y="488" width="1140" height="76" rx="10" class="cli"/>
 <text x="46" y="518" class="h2 accent" text-anchor="start">Under every playbook</text>
 <text x="46" y="544" class="small" text-anchor="start">heelr run deliver runs the repository's checks · three readers and a verifier review each run · you hold the gate</text>
