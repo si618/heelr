@@ -48,7 +48,7 @@
       "datasourceTemplate": "github-releases"
     },
     {
-      "description": "lychee, which install-action installs in CI and the justfile names for a local install. Its release tags carry a lychee-v prefix.",
+      "description": "lychee, which install-action installs in CI and the justfile's install-lychee recipe installs locally. Its release tags carry a lychee-v prefix.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^\\.github/workflows/[^/]+\\.ya?ml$/",

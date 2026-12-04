@@ -38,7 +38,7 @@ just verify       # just check, the Rust lint, and the tests
 just site-build   # build website/build/public/, failing on any broken link
 ```
 
-`just` with no arguments lists the recipes. Each check also has its own: `just format-check`, `just lint`, `just typecheck`, `just spell`, `just clippy`, and `just test`. CI runs each on a pull request, and checks links with `just links`. The Rust lint and the tests run on Linux and Windows, and the integration tests under `crates/heelr/tests/` on Linux alone, where CI installs `hc` for them with `just install-hc`.
+`just` with no arguments lists the recipes. Each check also has its own: `just format-check`, `just lint`, `just typecheck`, `just spell`, `just clippy`, and `just test`. CI runs each on a pull request, and checks links with `just links`. To run `just links` locally, install lychee first with `just install-lychee`. The Rust lint and the tests run on Linux and Windows, and the integration tests under `crates/heelr/tests/` on Linux alone, where CI installs `hc` for them with `just install-hc`.
 
 - `just lint` also lints JavaScript with ESLint, configured in `eslint.config.mjs`. It catches what the type check doesn't: a name nothing reads, `==`, and `var`.
 - `just typecheck` checks each mod's JavaScript with `tsc`, against the Herdr app's typings and `mods/types/heelr.d.ts`. It copies the app's typings from your Herdr app home first, so it needs the app to have started once on the machine. CI has no app, so it runs `just app-types-released` first, which fetches the typings herdr-app has released at the commit the `justfile` pins. Give a function's parameters their types in a JSDoc comment.
