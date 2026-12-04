@@ -33,9 +33,9 @@ When a change adds, removes, or renames a component, a `heelr` command, a label,
 ## Build and check
 
 ```sh
-just install      # the Node and Python tools, at the versions the lock files pin
+just install      # the Node and Python tools, at the versions the lock files pin, and Vale's packages
 just format       # format every file
-just check        # formatting, lint, types, and spelling
+just check        # formatting, lint, types, spelling, and prose
 just verify       # just check, the Rust lint, and the tests
 just site-build   # build website/build/public/, failing on any broken link
 ```
@@ -57,7 +57,7 @@ just site-build   # build website/build/public/, failing on any broken link
 - **Pin Rust too.** `rust-toolchain.toml` pins the toolchain, and `Cargo.lock` the crates.
 - **Turn on a placeholder check when its first file arrives.** The `justfile` and `website/pyproject.toml` hold commented-out entries for stylelint, Ruff, and pyright. Each comment says what to add.
 - **Keep `website/pages/llms.txt` current.** It follows [llmstxt.org](https://llmstxt.org), and links what an agent should read. Add a page there when you add one to the site.
-- **Write prose in British English,** one paragraph per line, unwrapped. cspell checks the spelling. [Writing style](#writing-style) has the rest.
+- **Write prose in British English,** one paragraph per line, unwrapped. cspell checks the spelling, and Vale the style. [Writing style](#writing-style) has the rest.
 - **Write dates in ISO 8601 (`YYYY-MM-DD`), in UTC.**
 
 ## Code
@@ -163,7 +163,7 @@ These rules cover all prose here: the plan, this file, the site's pages, skills,
 - **Make every sentence carry a fact the reader can act on or check.** Name the exact command, label, file, or version. A measured number beats an adjective.
 - **Cut what doesn't add a fact.** Delete a sentence that restates the one before it, or that comments on the text instead of the subject.
 - **Keep sentences and paragraphs short.** Aim for about 20 words a sentence, and split one over 35. Three or four sentences is plenty for a paragraph.
-- **Make it easy to scan.** Use a numbered list for steps in order, a bulleted list for items that aren't, and a table when the same attributes repeat across items. Use sentence-style capitalisation for headings.
+- **Help a reader scan.** Use a numbered list for steps in order, a bulleted list for items that aren't, and a table when the same attributes repeat across items. Use sentence-style capitalisation for headings.
 - **Write a description-list line as `**Label:** definition`.** Don't use an em dash as the separator.
 - **Use the serial comma,** and write a range with _to_, not an en dash.
 - **Write dates as ISO 8601 (`2026-11-13`), in UTC.** To get today's date, run `date -u +%F`.
@@ -177,7 +177,24 @@ Agents write most of the prose here. Four patterns are fine occasionally and rea
 - **Parenthetical asides.** If an aside carries real content, make it a sentence. If it restates its sentence, delete it.
 - **Lists of three.** Don't pad a list to three items because three sounds complete.
 
-Replace a stock phrase with the plain statement it stands for. Avoid _load-bearing_, _escape hatch_, _for free_, _reach for_, _worth noting_, and _honest_, _genuinely_, or _quietly_ as intensifiers.
+### Stock phrases
+
+Agents bring a few idioms of their own. Replace each with the plain statement it stands for: the failure a check catches, the decision the plan rests on, or the cost a feature repays.
+
+| Avoid                                              | Write instead                                   |
+| -------------------------------------------------- | ----------------------------------------------- |
+| load-bearing                                       | what depends on it                              |
+| belt and braces                                    | the second check, and what it catches           |
+| earns its keep, earns its place                    | the benefit, measured                           |
+| escape hatch                                       | the setting, flag, or command that opts out     |
+| bites                                              | the failure, and when it happens                |
+| for free                                           | without extra code, or what's actually included |
+| pull the other way                                 | the opposing claim, and who makes it            |
+| reach for                                          | use                                             |
+| worth noting                                       | (delete it, and state the fact)                 |
+| _honest_, _genuinely_, _quietly_ (as intensifiers) | (delete them)                                   |
+
+A literal use isn't an idiom. _Silently_ for a failure that raises no error stays, and so does _drift_ for two copies that diverge. Heelr's vocabulary, such as _drover_, _herd_, and _route_, isn't a stock phrase either.
 
 ### Spelling and terms
 
@@ -192,4 +209,4 @@ A template or a skill is read on every session, so each sentence costs tokens ev
 
 ### Scope
 
-Spelling is the only rule a check enforces. The others are review guidance. They apply to prose written here, never to a third party's title, quotation, or identifier.
+Spelling is the only rule a check enforces. The others are review guidance: whether a contrast or an aside is justified can't be decided by counting. The Claude review on each pull request reads the prose the change adds against them. They apply to prose written here, never to a third party's title, quotation, or identifier.

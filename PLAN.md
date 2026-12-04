@@ -30,7 +30,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 3. **Engineer-paced.** The drover plans in question-and-response with the recommendation first. There is no autopilot loop. It never pushes, merges, or removes a worktree unless the engineer says so. An autopilot loop for some processes might come later, once this way of working has proven itself, or once models and harnesses have improved. It would always be opt-in, and never on by default.
 4. **Herdr-native.** Built on `hc` (herdr-core) and Herdr app mods only. No tmux, no Windows Terminal tabs, and no terminal `herdr` CLI. `hc` runs every agent. A Claude Code mod and a web UI are later views over the CLI, and neither is a base.
 5. **Status is reported, never guessed.** Agent state comes only from `hc` status (OSC 7501). No screen scraping, no `pgrep`, no grace timers.
-6. **Invisible from the outside.** Nothing Heelr-shaped is committed to a target repo or posted to a PR. Team-mates who do not use Heelr see ordinary branches, commits and review comments. The one deliberate exception is the progress report, which is opt-in per space.
+6. **Invisible from the outside.** Nothing Heelr-shaped is committed to a target repo or posted to a PR. Team-mates who don't use Heelr see ordinary branches, commits and review comments. The one deliberate exception is the progress report, which is opt-in per space.
 7. **One review engine, two sources.** Reviewing an agent's local diff and reviewing a pull request use the same thread model, the same anchoring, and the same mod.
 
 ## Vocabulary
@@ -92,7 +92,7 @@ Each JSON output carries a `schema` number, and every one stays at 1 until Heelr
 
 The agent a template starts is fixed today: `heelr-drover.md` and `heelr-worker.md` each carry `command: claude`. Once Heelr runs with another agent, that becomes a Heelr setting, so an engineer chooses the agent for the drover and for workers without editing a template. `just install-templates` already rewrites the `command` line when it installs a template, so the setting has a place to apply. The setting has no design yet.
 
-Mods cannot share code, and copying shared code into every mod breeds bugs. Heelr avoids the problem by keeping mods thin: all logic is in the CLI, and each mod is a renderer over JSON.
+Mods can't share code, and copying shared code into every mod breeds bugs. Heelr avoids the problem by keeping mods thin: all logic is in the CLI, and each mod is a renderer over JSON.
 
 ### State
 
@@ -106,7 +106,7 @@ Mods cannot share code, and copying shared code into every mod breeds bugs. Heel
 
 A space is one route. Two pieces of work that need separate plans are two spaces, each with its own drover. Work that shares a plan shares a space, however many branches and pull requests the plan produces. Decided on 2026-12-01.
 
-The engineer answers one question when work starts: is this part of the route I already have, or a new one?
+The engineer answers one question when work starts: is this part of a route they already have, or a new one?
 
 | The work                                              | Its shape                                                                        |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -265,7 +265,7 @@ The provider is chosen from the remote URL and sits behind one interface:
 | Gates                     | Branch policies, required reviewers            | Checks, required reviews          |
 | Suggestions               | Not native: rendered as a code block           | Native suggestion blocks          |
 
-Each provider declares its capabilities, and the mod hides what a provider cannot do. Azure DevOps comes first, and no gallery mod supports Azure DevOps at all. GitLab and others are a new provider module, with no change to the engine or the mods.
+Each provider declares its capabilities, and the mod hides what a provider can't do. Azure DevOps comes first, and no gallery mod supports Azure DevOps at all. GitLab and others are a new provider module, with no change to the engine or the mods.
 
 The same interface serves the outbound direction: `heelr pr open` assembles a PR from the route (description, checks, the reviewers the diff triggers) and creates it through the provider.
 
@@ -475,7 +475,7 @@ On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: t
 
 ## Decisions wanted
 
-1. **Order of Phases 2 and 3:** local review first is proposed. PR review first would give value to people who do not use a drover at all.
+1. **Order of Phases 2 and 3:** local review first is proposed. PR review first would give value to people who don't use a drover at all.
 2. **Removing declined work:** Heelr refuses to remove a worktree with work that isn't pushed, and nothing is pushed without the engineer. So a branch the engineer declined in its review can't be removed through Heelr. A removal that the engineer confirms would discard the work is one answer.
 3. **A review's baseline in a child worktree:** the scope is a session baseline, and there's one review for each worktree. A new session in a child worktree records a new baseline, so the review leaves out the branch's earlier commits. The commit the branch started from is the natural baseline there. Rounds as built take the base from `--base` or the branch's starting commit, and no session baseline exists yet. So this is open only for a review that should start from a session and not from the branch.
 4. **Cleaning up rounds:** `heelr clean` removes a review's logs and its rounds' refs once the worktree's folder is gone: [Cleaning up](docs/cleaning-up.md#cleaning-up). A space that has closed is cleaned too, by the rule that no terminal carries its label. Two things are still open. That rule can't tell a closed space from one whose terminals a reboot ended, so `clean.auto` waits `news.days` before it removes one: reading the app's `herdr-app` document would be exact, and `hc` has no command for it. And a ref is found only from a folder above the worktree's, so the refs of a worktree that was outside its repository's folder stay.
