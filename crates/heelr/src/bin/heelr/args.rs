@@ -63,6 +63,10 @@ pub(crate) enum Command {
         /// Start the watcher with `--debug`. A watcher that's already live is left as it was
         #[arg(long)]
         debug: bool,
+        /// The playbook the drover moves the work by. `heelr playbook list` names them. The
+        /// space keeps a copy, which a later drover reads without the flag
+        #[arg(long, value_name = "NAME")]
+        playbook: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
@@ -98,6 +102,11 @@ pub(crate) enum Command {
     Settings {
         #[command(subcommand)]
         command: SettingsCommand,
+    },
+    /// List the playbooks a drover can move work by, and print one
+    Playbook {
+        #[command(subcommand)]
+        command: PlaybookCommand,
     },
     /// Show the features working together in a space of the demo's own, on work that doesn't matter
     #[command(args_conflicts_with_subcommands = true)]
@@ -744,6 +753,24 @@ mod tests {
 
         assert_eq!((places, refused), ([true; 3], [false; 3]));
     }
+}
+
+#[derive(Subcommand)]
+pub(crate) enum PlaybookCommand {
+    /// List each playbook in Heelr's config folder with what it's for
+    List {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a playbook as a drover reads it
+    Show {
+        /// The playbook's name, as `heelr playbook list` gives it
+        name: String,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]

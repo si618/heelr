@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 588" width="1200" height="588" role="img" aria-labelledby="title desc">
+<title id="title">Playbooks in Heelr</title>
+<desc id="desc">A playbook is a row of stages that a drover moves a space's work through. Heelr ships three: addy-osmani, lauren-tan, and matt-pocock. Under every playbook, the heelr CLI runs the checks and the review, and the engineer holds the gate.</desc>
+<style>
+  svg { --bg: #f4efe6; --fg: #051737; --muted: #4a5670; --box: #ffffff; --inner: #eef1f6; --line: #6079a4; --accent: #3f5687; --chip: #e3e8f1; }
+  @media (prefers-color-scheme: dark) {
+    svg { --bg: #0e1626; --fg: #f0f0f1; --muted: #a7b2c8; --box: #17223a; --inner: #1e2b46; --line: #4b638f; --accent: #9db1d6; --chip: #2a3b5d; }
+  }
+  .bg { fill: var(--bg); }
+  .box { fill: var(--box); stroke: var(--line); stroke-width: 1.5; }
+  .cli { fill: var(--chip); stroke: var(--accent); stroke-width: 2; }
+  .inner { fill: var(--inner); stroke: var(--line); stroke-width: 1; }
+  .chip { fill: var(--box); stroke: var(--accent); stroke-width: 1; }
+  .planned { stroke-dasharray: 6 4; fill: none; }
+  .arrow { stroke: var(--line); stroke-width: 1.5; }
+  .arrow.planned { fill: none; }
+  .head { fill: var(--line); }
+  text { fill: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; }
+  .h1 { font-size: 28px; font-weight: 700; }
+  .h2 { font-size: 19px; font-weight: 700; }
+  .h3 { font-size: 15px; font-weight: 600; }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 14px; }
+  .small { font-size: 14px; }
+  .muted { fill: var(--muted); }
+  .accent { fill: var(--accent); }
+</style>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="head"/></marker></defs>
+<rect width="1200" height="588" class="bg"/>
+<text x="30" y="52" class="h1" text-anchor="start">Playbooks</text>
+<text x="30" y="78" class="muted" text-anchor="start">A playbook says which stages the drover moves a space's work through. You choose one, or write your own</text>
+<rect x="840" y="30" width="330" height="30" rx="15" class="chip"/>
+<text x="856" y="50" class="mono" text-anchor="start">heelr up --playbook &lt;name&gt;</text>
+<rect x="30" y="100" width="1140" height="90" rx="10" class="box"/>
+<text x="46" y="140" class="h2 mono" text-anchor="start">addy-osmani</text>
+<text x="46" y="164" class="small muted" text-anchor="start">from addyosmani/agent-skills</text>
+<rect x="260" y="125" width="136" height="40" rx="10" class="inner"/>
+<text x="328" y="150" class="h3" text-anchor="middle">Define</text>
+<line x1="397" y1="145" x2="409" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="411" y="125" width="136" height="40" rx="10" class="inner"/>
+<text x="479" y="150" class="h3" text-anchor="middle">Plan</text>
+<line x1="548" y1="145" x2="560" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="562" y="125" width="136" height="40" rx="10" class="inner"/>
+<text x="630" y="150" class="h3" text-anchor="middle">Build</text>
+<line x1="699" y1="145" x2="711" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="713" y="125" width="136" height="40" rx="10" class="inner"/>
+<text x="781" y="150" class="h3" text-anchor="middle">Verify</text>
+<line x1="850" y1="145" x2="862" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="864" y="125" width="136" height="40" rx="10" class="inner"/>
+<text x="932" y="150" class="h3" text-anchor="middle">Review</text>
+<line x1="1001" y1="145" x2="1013" y2="145" class="arrow" marker-end="url(#head)"/>
+<rect x="1015" y="125" width="136" height="40" rx="10" class="inner"/>
+<text x="1083" y="150" class="h3" text-anchor="middle">Ship</text>
+<rect x="30" y="204" width="1140" height="90" rx="10" class="box"/>
+<text x="46" y="244" class="h2 mono" text-anchor="start">lauren-tan</text>
+<text x="46" y="268" class="small muted" text-anchor="start">from poteto/noodle</text>
+<rect x="260" y="229" width="136" height="40" rx="10" class="inner"/>
+<text x="328" y="254" class="h3" text-anchor="middle">Plan</text>
+<line x1="397" y1="249" x2="409" y2="249" class="arrow" marker-end="url(#head)"/>
+<rect x="411" y="229" width="136" height="40" rx="10" class="inner"/>
+<text x="479" y="254" class="h3" text-anchor="middle">Execute</text>
+<line x1="548" y1="249" x2="560" y2="249" class="arrow" marker-end="url(#head)"/>
+<rect x="562" y="229" width="136" height="40" rx="10" class="inner"/>
+<text x="630" y="254" class="h3" text-anchor="middle">Quality</text>
+<line x1="699" y1="249" x2="711" y2="249" class="arrow" marker-end="url(#head)"/>
+<rect x="713" y="229" width="136" height="40" rx="10" class="inner"/>
+<text x="781" y="254" class="h3" text-anchor="middle">Adversarial review</text>
+<line x1="850" y1="249" x2="862" y2="249" class="arrow" marker-end="url(#head)"/>
+<rect x="864" y="229" width="136" height="40" rx="10" class="inner"/>
+<text x="932" y="254" class="h3" text-anchor="middle">Reflect</text>
+<rect x="30" y="308" width="1140" height="90" rx="10" class="box"/>
+<text x="46" y="348" class="h2 mono" text-anchor="start">matt-pocock</text>
+<text x="46" y="372" class="small muted" text-anchor="start">from mattpocock/skills</text>
+<rect x="260" y="333" width="136" height="40" rx="10" class="inner"/>
+<text x="328" y="358" class="h3" text-anchor="middle">Grill</text>
+<line x1="397" y1="353" x2="409" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="411" y="333" width="136" height="40" rx="10" class="inner"/>
+<text x="479" y="358" class="h3" text-anchor="middle">Research</text>
+<line x1="548" y1="353" x2="560" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="562" y="333" width="136" height="40" rx="10" class="inner"/>
+<text x="630" y="358" class="h3" text-anchor="middle">Spec</text>
+<line x1="699" y1="353" x2="711" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="713" y="333" width="136" height="40" rx="10" class="inner"/>
+<text x="781" y="358" class="h3" text-anchor="middle">Tickets</text>
+<line x1="850" y1="353" x2="862" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="864" y="333" width="136" height="40" rx="10" class="inner"/>
+<text x="932" y="358" class="h3" text-anchor="middle">Implement</text>
+<line x1="1001" y1="353" x2="1013" y2="353" class="arrow" marker-end="url(#head)"/>
+<rect x="1015" y="333" width="136" height="40" rx="10" class="inner"/>
+<text x="1083" y="358" class="h3" text-anchor="middle">Review</text>
+<rect x="30" y="412" width="1140" height="60" rx="10" class="box planned"/>
+<text x="46" y="448" class="h2 mono muted" text-anchor="start">&lt;your own&gt;</text>
+<text x="260" y="448" class="muted" text-anchor="start">a Markdown file in playbooks/ in Heelr's config folder, with the stages you work by</text>
+<rect x="30" y="488" width="1140" height="76" rx="10" class="cli"/>
+<text x="46" y="518" class="h2 accent" text-anchor="start">Under every playbook</text>
+<text x="46" y="544" class="small" text-anchor="start">heelr run deliver runs the repository's checks · three readers and a verifier review each run · you hold the gate</text>
+</svg>

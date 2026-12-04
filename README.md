@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wikipedia.org/wiki/Australian_Cattle_Dog) that helps a drover move a herd along a stock route. Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents along a planned route, and brings their work through review to a merged pull request.
+Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wikipedia.org/wiki/Australian_Cattle_Dog) that helps a drover move a herd along a stock route. Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents along a planned route, and brings their work through review to a merged pull request. A playbook says which stages the drover moves the work through, and you choose it.
 
 ![Heelr architecture: the Herdr app and the agents in herdr-core terminals call the heelr CLI, which alone writes state and publishes the progress report](assets/architecture.svg)
 
@@ -19,6 +19,7 @@ You need the Herdr app, `hc`, Rust, [just](https://just.systems), and Node.js.
 just install-cli                          # build the CLI and the fake agent, and copy them beside hc
 just install-mods <your Herdr app home>   # for example /mnt/c/Users/<you>/.config/herdr-app
 just install-templates                    # the agent templates, where herdr-core reads them
+just install-playbooks                      # optional: the playbooks Heelr ships, beside your own
 just install-layouts <your app home>      # optional: the heelr layout, with the panel docked
 just install-completions                  # optional: Tab completes heelr's commands in your shell
 ```
@@ -31,12 +32,31 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 
 ### The drover and its workers
 
-- **`heelr up`** in a terminal of a space starts the space's drover, which asks what the space is for, and its watcher, which runs with no tab.
+- **`heelr up`** in a terminal of a space starts the space's drover, which asks what the space is for, and its watcher, which runs with no tab. `--playbook <name>` gives the drover a [playbook](#playbooks).
 - **`heelr down`** ends the watcher, and `heelr down --drover` ends both. When news goes missing, `heelr up --debug` starts a watcher that prints each event it reads.
 - **`heelr run start <name> --brief <file>`** starts a worker by hand. The drover does the same for each piece of its plan.
 - **`heelr status`** lists the space's terminals and what each last reported.
 
 The `heelr` panel shows what waits on you, then the herd, then the news of the last 7 days. A click on a row goes to its terminal. `Logs` at its foot shows what the watcher did. To dock the panel, run `herdr-app do layout.switch --name heelr`. In any other layout, `herdr-app do mod.open --name heelr` opens it as a dialog.
+
+### Playbooks
+
+![Three playbooks, each a row of stages the drover moves a space's work through, with Heelr's checks and review under every one](assets/playbooks.svg)
+
+A playbook is a Markdown file that tells the drover which stages to move the work through, and what each stage asks of a worker. Without one, the drover plans as its own instructions say.
+
+- **`heelr playbook list`** lists the playbooks you have, and `heelr playbook show <name>` prints one.
+- **`heelr up --playbook <name>`** starts the space's drover with one. The space keeps a copy, so a drover you start later reads the same playbook.
+
+Heelr ships three as starting points, each written from an engineer's public skills:
+
+| Playbook      | Stages                                              | Written from                                                                                                        |
+| ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `addy-osmani` | Define, plan, build, verify, review, ship           | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills)                                               |
+| `matt-pocock` | Grill, research, spec, tickets, implement, review   | [mattpocock/skills](https://github.com/mattpocock/skills)                                                           |
+| `lauren-tan`  | Plan, execute, quality, adversarial review, reflect | [poteto/noodle](https://github.com/poteto/noodle) and [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) |
+
+To write your own, add `<name>.md` to `playbooks/` in Heelr's config folder. A playbook guides the drover and turns nothing off: the checks and the review run whatever it says. [docs/playbooks.md](docs/playbooks.md) has the form and the rules.
 
 ### The inbox
 
@@ -121,19 +141,20 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 
 ## Repository layout
 
-| Path                       | Holds                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------ |
-| `crates/heelr/`            | The `heelr` CLI, in Rust. It alone writes Heelr's state.                             |
-| `crates/heelr-fake-agent/` | A program that stands in for a coding agent, for the tests and `heelr demo --fake`.  |
-| `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.     |
-| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier. |
-| `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                   |
-| `PLAN.md`                  | The design, its phases, and the decisions.                                           |
-| `DESIGN.md`                | Where things go in a view, the colours, and the wording.                             |
-| `docs/`                    | What each part does as built, with its history.                                      |
-| `assets/`                  | The diagrams this README shows.                                                      |
-| `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment. |
-| `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                      |
+| Path                       | Holds                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| `crates/heelr/`            | The `heelr` CLI, in Rust. It alone writes Heelr's state.                                |
+| `crates/heelr-fake-agent/` | A program that stands in for a coding agent, for the tests and `heelr demo --fake`.     |
+| `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.        |
+| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier.    |
+| `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder. |
+| `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                      |
+| `PLAN.md`                  | The design, its phases, and the decisions.                                              |
+| `DESIGN.md`                | Where things go in a view, the colours, and the wording.                                |
+| `docs/`                    | What each part does as built, with its history.                                         |
+| `assets/`                  | The diagrams this README shows.                                                         |
+| `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment.    |
+| `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                         |
 
 ## Working here
 

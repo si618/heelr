@@ -11,6 +11,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | File                                             | What it holds                                                             |
 | ------------------------------------------------ | ------------------------------------------------------------------------- |
 | [docs/drover.md](docs/drover.md)                 | The drover, its workers, news, the inbox, checks, and worktrees           |
+| [docs/playbooks.md](docs/playbooks.md)           | Playbooks: the ones Heelr ships, using one, and writing your own          |
 | [docs/review.md](docs/review.md)                 | The reviewer's design, and each review command as built                   |
 | [docs/review-surface.md](docs/review-surface.md) | The `heelr-review` pane, its stages, its keys, and finding a review again |
 | [docs/doctor.md](docs/doctor.md)                 | `heelr doctor` and its checks                                             |
@@ -34,15 +35,16 @@ The plan holds the design and the decisions. What each part does as built, with 
 
 ## Vocabulary
 
-| Term        | Meaning                                                                                 |
-| ----------- | --------------------------------------------------------------------------------------- |
-| **Drover**  | The lead agent for a space                                                              |
-| **Herd**    | The worker and reviewer agents the drover started in that space                         |
-| **Route**   | The space's plan: an ordered list of steps with a marker each and one `next` pointer    |
-| **Inbox**   | Everything in the space that is waiting on the engineer                                 |
-| **News**    | A status change the watcher pushes to the drover                                        |
-| **Report**  | A read-only progress page for a space, kept current as the herd moves                   |
-| **Pending** | A comment or follow-up the engineer wrote that no submission has sent to the worker yet |
+| Term         | Meaning                                                                                 |
+| ------------ | --------------------------------------------------------------------------------------- |
+| **Drover**   | The lead agent for a space                                                              |
+| **Herd**     | The worker and reviewer agents the drover started in that space                         |
+| **Route**    | The space's plan: an ordered list of steps with a marker each and one `next` pointer    |
+| **Playbook** | A file that says which stages a drover moves a space's work through                     |
+| **Inbox**    | Everything in the space that is waiting on the engineer                                 |
+| **News**     | A status change the watcher pushes to the drover                                        |
+| **Report**   | A read-only progress page for a space, kept current as the herd moves                   |
+| **Pending**  | A comment or follow-up the engineer wrote that no submission has sent to the worker yet |
 
 ## Architecture
 
@@ -74,6 +76,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | `heelr` CLI          | Rust, one static binary, which also runs the watcher                                                                                                                                                                                                                                                                                                                             | Herdr's own language. A mod runs the CLI on every refresh, so start-up time counts, and one binary installs on any machine a space lives on without a runtime                                                                                                                                                                                                       |
 | Watcher              | `heelr watch`, one per space, started with the drover as an `hc` background child                                                                                                                                                                                                                                                                                                | Consumes `hc events --label herdr.space=<id>`; updates inbox and news with no model turn. `--debug` prints each event and what came of it. Each line it prints is also kept in the space's `watch.jsonl`                                                                                                                                                            |
 | `hc` templates       | `heelr-drover.md`, `heelr-worker.md`, `heelr-reviewer.md`, `heelr-verifier.md` in `~/.config/herdr-core/templates/`                                                                                                                                                                                                                                                              | Target under 4 KB for the drover                                                                                                                                                                                                                                                                                                                                    |
+| Playbooks            | Markdown files in `playbooks/` in Heelr's config folder, three of them shipped. `heelr up --playbook <name>` copies one into the space for its drover                                                                                                                                                                                                                            | Guidance for the drover, and no rule: [Playbooks](#playbooks)                                                                                                                                                                                                                                                                                                       |
 | Mod `heelr`          | Side panel: herd, inbox, route, a "start drover" action when the space has none                                                                                                                                                                                                                                                                                                  | Forked from the shipped `agents` mod. Docked by the `heelr` layout, and a dialog in any other                                                                                                                                                                                                                                                                       |
 | Layout `heelr`       | Herdr's `main` layout with the `heelr` panel docked on the right of the shown tab, a `Heelr` button in the tab bar that hides and shows it, and one line under the list of spaces that counts what waits. The line hides its own node in a space Heelr has nothing in, and the tab bar shows it once when it starts, because the app starts a mod only when its node first shows | The app docks no mod into a layout it ships, read from herdr-app `1180a5c`, so the panel needs a layout of Heelr's own. `just install-layouts` makes the layout and a copy of the tab bar, `heelr-tabs`, from the files the app ships in its home, so neither is kept here. It refuses a tab bar it can't add the button to, and is run again after the app updates |
 | Mod `heelr-settings` | Dialog mod: the engineer's settings, in sections, each setting with its control                                                                                                                                                                                                                                                                                                  | Laid out as the app's own Settings, the `frame-settings` mod, and opened the same way: as a dialog 880 wide                                                                                                                                                                                                                                                         |
@@ -93,7 +96,7 @@ Mods cannot share code, and copying shared code into every mod breeds bugs. Heel
 
 ### State
 
-- **Per space:** the state directory has a folder for each space, `spaces/<space-id>/`, which holds `route.md`, `inbox.jsonl`, `news.jsonl`, `progress.jsonl`, what the watcher wrote in `watch.jsonl`, each worker's agent session in `sessions.jsonl`, a copy of each run's brief in `briefs/<run>.md`, and from Phase 2 each worktree's review in `reviews/`: its rounds in `<worktree>.jsonl`, what its readers recorded in `<worktree>.threads.jsonl`, the brief each round's reviewer read in `<worktree>.round-<n>.reviewer.md`, the brief its verifier read in `<worktree>.round-<n>.verifier.md`, the findings a round handed back in `<worktree>.round-<n>.fixes.md`, and each round the engineer submitted in `<worktree>.submission-<id>.md`. Opening a session reads `route.md` and nothing else is mandatory.
+- **Per space:** the state directory has a folder for each space, `spaces/<space-id>/`, which holds `route.md`, the space's copy of its playbook in `playbook.md`, `inbox.jsonl`, `news.jsonl`, `progress.jsonl`, what the watcher wrote in `watch.jsonl`, each worker's agent session in `sessions.jsonl`, a copy of each run's brief in `briefs/<run>.md`, and from Phase 2 each worktree's review in `reviews/`: its rounds in `<worktree>.jsonl`, what its readers recorded in `<worktree>.threads.jsonl`, the brief each round's reviewer read in `<worktree>.round-<n>.reviewer.md`, the brief its verifier read in `<worktree>.round-<n>.verifier.md`, the findings a round handed back in `<worktree>.round-<n>.fixes.md`, and each round the engineer submitted in `<worktree>.submission-<id>.md`. Opening a session reads `route.md` and nothing else is mandatory.
 - **Per repo:** `<git-dir>/heelr/` holds session baselines. Snapshots are commit objects at `refs/heelr/<space>/<worktree>/round-N`, built with a temporary index so the engineer's index is never touched.
 - **The state directory is the platform's own:** `~/.local/state/heelr/` on Linux, `%LOCALAPPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. On Linux, `XDG_STATE_HOME` replaces `~/.local/state`. `HEELR_STATE` names another folder on any platform, which the tests use.
 - **Logs are append-only JSONL under a file lock**, with the current view derived on read. This is because agents, the watcher and mods all write through the CLI at once and a mutable `state.json` would race. A crash can cut a write short. The next write starts a new line, and a read skips the cut line and counts it.
@@ -130,6 +133,20 @@ Not built yet:
 `heelr up` starts a space's drover and its watcher. The drover starts each worker with `heelr run start`. A worker reports with `heelr run status` and hands in its run with `heelr run deliver`, which runs the repository's checks. The watcher turns status changes into news for the drover, and `heelr inbox` lists what waits on the engineer. Built in Phase 1.
 
 For each part as built, see [docs/drover.md](docs/drover.md): starting, delegating, progress, news, the inbox, checks, and worktrees.
+
+### Playbooks
+
+A playbook is a Markdown file that says which stages a drover moves a space's work through, such as research, design, plan, implement, test, and review, and what each stage's brief asks of a worker. `heelr up --playbook <name>` starts a drover with one. Built on 2026-12-04.
+
+- **Why:** dogfooding showed that one fixed way of working is too narrow. Engineers already publish how they work with agents as skills, and they differ: one starts from a spec, another from an interview, another from principles. A playbook lets the engineer choose, and change the choice for each space.
+- **It guides, and the CLI still enforces.** A playbook is prose the drover reads. The checks, the review, and the engineer's gate are code, and no playbook turns them off. Principle 2 holds: the rules that must hold are in the CLI.
+- **Heelr ships three as starting points:** `addy-osmani`, `matt-pocock`, and `lauren-tan`, each written from that engineer's public, MIT-licensed skills. Each takes the skills that fit any repository, and names its sources.
+- **The engineer adds their own** as a Markdown file in `playbooks/` in Heelr's config folder. Nothing is committed to a repository, so Principle 6 holds.
+- **A space keeps a copy of its playbook,** so a drover that takes over reads what the last one read, and an edit to the file doesn't change work that's under way.
+- **A playbook and the route:** the playbook says how any work moves, and the route says where this work is. In Phase 4, a route's steps can come from the playbook's stages. That isn't designed.
+- **A playbook and the review:** the three readers stay as built. A playbook's review stage adds runs that only read. Item 19 of [Decisions wanted](#decisions-wanted) proposes that a playbook names the readers.
+
+For the shipped playbooks, the commands, and how to write one, see [docs/playbooks.md](docs/playbooks.md).
 
 ## Review
 
@@ -392,6 +409,7 @@ On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: t
 - **The engineer's verdict:** an approval makes the run's news `approved`, and a request for changes makes it `changes-requested`. Either takes the run out of the inbox, and the drover is told. `ready` still means that the checks and the readers' review passed, so it's the state before the engineer's approval and never after it.
 - **The reviewer:** a reviewer, a security reviewer, and an adversary read every run, and all three are part of Heelr. The security reviewer and the adversary are on by default, and each has a setting. A worker fixes what it must before the engineer looks, and `review.fix` turns that off. The reviewer starts the same agent as the worker, and `review.template` names another. A fresh reader also reads each brief before its run starts, and `review.briefs` turns that off.
 - **Where a pull request is reviewed:** someone else's pull request, or one for other work, gets a space and a worktree of its own. The pull request a space's own work produced is reviewed in that space.
+- **Playbooks:** how a drover moves work is a playbook the engineer chooses, and Heelr fixes no one method. Heelr ships three as starting points, and the engineer adds their own. A playbook guides the drover, and the CLI still enforces the checks and the review. The name is a plain one: muster was tried first, and it reads as gathering the herd, not as the stages work moves through. Decided on 2026-12-04.
 - **Open source:** Heelr is open source, under the Apache License 2.0.
 
 ## Decisions wanted
@@ -414,3 +432,6 @@ On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: t
 16. **When the work on spaces is built:** [Spaces](#spaces) lists four parts that aren't built, and none has a phase. The line that says what waits across spaces is proposed first, because a drover for each piece of work gives the engineer several inboxes. `heelr new` fits Phase 4, which takes a piece of work from its first prompt.
 17. **What `DESIGN.md` still lacks:** its first version is written, with where things go, the colours, and the wording. The design system's parts, and its names for type, spacing, and radius, are open: [DESIGN.md: Not decided yet](DESIGN.md#not-decided-yet).
 18. **heelr.dev's pages:** whether they're built from `README.md` and `DESIGN.md` or written apart. The site is in `website/`, built with Zensical and hosted on Cloudflare.
+19. **A playbook that names a review's readers:** the reviewer, the security reviewer, and the adversary are fixed in the code, and what the last two read for is text in `crates/heelr/src/reviewer.rs`. Dogfooding found that too narrow. Proposed: each reader's brief becomes a Markdown file that Heelr ships, and a playbook's review stage names the readers a round starts, each with its brief and its template. The round, the finding, the verifier, and a reader that can't write stay in the CLI. The watcher would read the playbook from the space's copy, never from the work under review. Wait for real runs to show which readers earn a session in every round.
+20. **A default playbook:** no setting names one, so each `heelr up` that wants one passes `--playbook`. A `playbook` key in `settings.json`, and in a repository's `heelr.json` over it, needs a setting that holds text. The settings hold counts and switches today.
+21. **A project's own playbooks:** a playbook is in the engineer's config folder alone. A team that wants to share one would keep it in the repository, which Principle 6 rules out by default. `heelr.json` could name a path, as it does for a check.
