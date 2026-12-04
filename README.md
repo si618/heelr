@@ -19,7 +19,7 @@ You need the Herdr app, `hc`, Rust, [just](https://just.systems), and Node.js.
 just install-cli                          # build the CLI and the fake agent, and copy them beside hc
 just install-mods <your Herdr app home>   # for example /mnt/c/Users/<you>/.config/herdr-app
 just install-templates                    # the agent templates, where herdr-core reads them
-just install-playbooks                      # optional: the playbooks Heelr ships, beside your own
+just install-playbooks                    # optional: the playbooks Heelr ships, beside your own
 just install-layouts <your app home>      # optional: the heelr layout, with the panel docked
 just install-completions                  # optional: Tab completes heelr's commands in your shell
 ```

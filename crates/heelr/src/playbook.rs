@@ -101,17 +101,24 @@ pub fn check_name(name: &str) -> Result<(), Error> {
 }
 
 /// What a playbook's front matter gives as its description: the `description:` line between
-/// the `---` lines the file opens with. Empty without front matter, or without the line.
+/// the `---` lines the file opens with. Empty without front matter that a second `---`
+/// closes, or without the line.
 fn description(text: &str) -> String {
     let mut lines = text.lines();
     if lines.next().map(str::trim_end) != Some("---") {
         return String::new();
     }
-    lines
-        .take_while(|line| line.trim_end() != "---")
-        .find_map(|line| line.strip_prefix(DESCRIPTION))
-        .map(|rest| rest.trim().to_string())
-        .unwrap_or_default()
+    let mut found = String::new();
+    for line in lines {
+        if line.trim_end() == "---" {
+            return found;
+        }
+        if let (true, Some(rest)) = (found.is_empty(), line.strip_prefix(DESCRIPTION)) {
+            found = rest.trim().to_string();
+        }
+    }
+    // A first `---` that nothing closes is a rule, and the file has no front matter.
+    String::new()
 }
 
 /// Reads the playbook in the file `path`, named `name`.
@@ -235,9 +242,11 @@ mod tests {
     fn description_is_empty_outside_front_matter() {
         let without = "# A playbook\n\ndescription: not front matter\n";
         let after = "---\nsource: x\n---\ndescription: in the body\n";
+        let never_closed = "---\n\n# A playbook\n\ndescription: under a rule\n";
 
         assert_eq!(description(without), "");
         assert_eq!(description(after), "");
+        assert_eq!(description(never_closed), "");
     }
 
     #[test]

@@ -798,8 +798,13 @@ mod tests {
                     .collect::<Vec<_>>()
             })
             .filter(|wanted| {
-                let word = wanted.rsplit(": ").next().unwrap_or(wanted);
-                !PLAYBOOKS.contains(&format!(">{word}<"))
+                // A stage counts only in its own playbook's row, which runs from the
+                // playbook's name to the next row's box.
+                let (name, stage) = wanted.split_once(": ").unwrap_or((wanted, ""));
+                let row = PLAYBOOKS
+                    .split_once(&format!(">{name}<"))
+                    .map(|(_, after)| after.split("class=\"box").next().unwrap_or(after));
+                !row.is_some_and(|row| stage.is_empty() || row.contains(&format!(">{stage}<")))
             })
             .collect();
 

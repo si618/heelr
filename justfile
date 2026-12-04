@@ -248,12 +248,25 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
     if [ -n "${skipped:-}" ]; then echo "install-templates: a template was skipped, run just install-cli and try again" >&2; exit 1; fi
 
 # Copy the playbooks Heelr ships into the playbooks folder of Heelr's config folder, beside your own
-install-playbooks dir=`echo "${HEELR_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/heelr}/playbooks"`:
+install-playbooks dir="":
     #!/usr/bin/env bash
     set -euo pipefail
     dir="$1"
+    if [ -z "$dir" ]; then
+        # The config folder heelr reads on this platform, as `settings::file` finds it.
+        if [ -n "${HEELR_CONFIG:-}" ]; then config="$HEELR_CONFIG"
+        else
+            case "$(uname -s)" in
+                Darwin) config="$HOME/Library/Application Support/heelr" ;;
+                MINGW*|MSYS*|CYGWIN*) config="$(cygpath -u "$APPDATA")/heelr" ;;
+                *) config="${XDG_CONFIG_HOME:-$HOME/.config}/heelr" ;;
+            esac
+        fi
+        dir="$config/playbooks"
+    fi
     mkdir -p "$dir"
-    # A playbook of yours with another name is left as it is.
+    # A playbook of yours with another name is left as it is. One with a shipped name is
+    # replaced, so an edit to it is kept under another name.
     for playbook in playbooks/*.md; do
         cp "$playbook" "$dir/"
         echo "installed $(basename "$playbook" .md)"

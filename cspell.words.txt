@@ -1,9 +1,11 @@
+# Words cspell.jsonc accepts on top of its en-GB and software dictionaries:
+# names, identifiers, and terms the dictionaries lack. One per line, sorted
+# case-insensitively. Never add an American spelling.
 Addy
 anthropics
 atrule
 binstall
 cacheinfo
-# case-insensitively. Never add an American spelling.
 clike
 compinit
 Deque
@@ -30,8 +32,8 @@ lockups
 lycheecache
 lycheeverse
 msvc
+MSYS
 nameof
-# names, identifiers, and terms the dictionaries lack. One per line, sorted
 numstat
 Osmani
 pathspecs
@@ -62,7 +64,6 @@ USERPROFILE
 vars
 venv
 wordmark
-# Words cspell.jsonc accepts on top of its en-GB and software dictionaries:
 worktrees
 wslpath
 zizmor

@@ -205,6 +205,12 @@ pub(crate) fn up_with(
         (Some(_), None) => {}
         (None, _) => require_template(hc, template)?,
     }
+    // It's written before anything starts, so a copy that can't be written starts nothing.
+    // The space keeps a copy, so a drover that takes over reads what the last one read, and
+    // a later edit to the playbook doesn't change work that's under way.
+    if let Some(playbook) = extras.playbook {
+        write_whole(&folder.playbook(), &playbook.text)?;
+    }
     // The watcher starts first, so it sees the drover start.
     let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
         Some(address) => (address, false),
@@ -225,11 +231,6 @@ pub(crate) fn up_with(
         });
     }
 
-    // The space keeps a copy, so a drover that takes over reads what the last one read, and
-    // a later edit to the playbook doesn't change work that's under way.
-    if let Some(playbook) = extras.playbook {
-        write_whole(&folder.playbook(), &playbook.text)?;
-    }
     let playbook = Some(folder.playbook()).filter(|path| path.is_file());
     let task = drover_task(
         extras.opening,
@@ -487,6 +488,22 @@ mod tests {
         assert_eq!(result.playbook, None);
         assert!(!hc.launched.borrow()[0].task.contains("playbook"));
         assert!(!result.to_text().contains("playbook"));
+    }
+
+    #[test]
+    fn up_with_a_playbook_that_cannot_be_copied_starts_nothing() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let space = Space::new(root.path(), "sp1").unwrap();
+        // A folder where the copy goes, so the copy can't be written.
+        std::fs::create_dir_all(space.playbook()).unwrap();
+        let heelr = Path::new("/bin/heelr");
+
+        let result = up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()));
+
+        assert!(matches!(result, Err(Error::State { .. })), "{result:?}");
+        assert_eq!(hc.programs.borrow().len(), 0);
+        assert_eq!(hc.launched.borrow().len(), 0);
     }
 
     #[test]
