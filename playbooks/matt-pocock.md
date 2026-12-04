@@ -5,7 +5,7 @@ source: https://github.com/mattpocock/skills
 
 # Matt Pocock's playbook
 
-This playbook follows the engineering skills in Matt Pocock's [skills](https://github.com/mattpocock/skills), which are MIT-licensed. Heelr wrote this summary, and Matt Pocock hasn't endorsed it. Each stage names the skill it comes from. Read that skill when a stage needs more than this gives.
+This playbook follows the engineering skills in Matt Pocock's [skills](https://github.com/mattpocock/skills), which are MIT-licensed. Heelr wrote this summary, and Matt Pocock hasn't endorsed it. Each stage names the skill it comes from. When that skill is installed, use it for the stage. When it isn't, carry on from what this gives.
 
 Move the space's work through the stages in order. Finish a stage's gate before you start the next. The engineer can skip or change a stage.
 

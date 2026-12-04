@@ -4,7 +4,7 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 
 ## The playbooks Heelr ships
 
-Each is a starting point, written from an engineer's public, MIT-licensed skills. Heelr wrote each summary, and its author hasn't endorsed it. A playbook names the skill each stage comes from, so the drover or the engineer can read the full method.
+Each is a starting point, written from an engineer's public, MIT-licensed skills. Heelr wrote each summary, and its author hasn't endorsed it. A playbook names the skill each stage comes from. It tells the drover to use that skill when it's installed, and to carry on from the summary when it isn't. `heelr up` doesn't check whether a skill is installed, so a playbook works with none of them.
 
 | Playbook      | Stages                                              | Written from                                                                                                        |
 | ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -66,4 +66,4 @@ description: One line that `heelr playbook list` shows.
   - The panel doesn't show a space's playbook or its stage. Heelr doesn't record the stage: the drover says it in its terminal.
   - A playbook doesn't choose a review's readers. [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) has the proposal.
   - `heelr demo` uses no playbook.
-  - No drover has moved real work by a playbook yet, so each one's wording is untested.
+  - No drover has moved real work by a playbook yet, so each one's wording is untested. Whether a stage goes as well from the summary as from the installed skill isn't tested either: items 22 and 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted).
