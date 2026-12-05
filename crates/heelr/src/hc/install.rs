@@ -63,6 +63,9 @@ pub fn parse_machines(json: &str) -> Result<Vec<Machine>, serde_json::Error> {
 pub struct Location {
     pub program: String,
     pub found: Found,
+    /// Whether this `heelr` is the one at `.local/bin/heelr` under the home folder, which a
+    /// mod tries when the core's `PATH` doesn't hold `heelr`.
+    pub heelr_in_local_bin: bool,
 }
 
 /// How Heelr chose the `hc` program it runs.

@@ -47,7 +47,7 @@ fn report_points_at_heelr_hc_when_the_named_program_fails_to_start() {
 }
 
 #[test]
-fn report_warns_when_hc_is_found_on_path_and_not_beside_heelr() {
+fn report_warns_when_hc_is_found_on_path_and_heelr_is_nowhere_a_mod_looks() {
     let install = FakeInstall {
         found: Found::Path,
         ..healthy()
@@ -56,8 +56,30 @@ fn report_warns_when_hc_is_found_on_path_and_not_beside_heelr() {
     let report = report(&install);
 
     assert_eq!(report.checks[0].outcome, Outcome::Warn);
+    assert_eq!(
+        report.checks[0].summary,
+        "hc is /opt/hc, found on PATH. heelr isn't beside it or in ~/.local/bin, so a mod might not find heelr"
+    );
     assert_eq!(report.checks[0].fix.as_deref(), Some("just install-cli"));
     assert!(report.ok, "a warning doesn't fail the report");
+}
+
+#[test]
+fn report_accepts_an_hc_on_path_when_heelr_is_in_local_bin() {
+    let install = FakeInstall {
+        found: Found::Path,
+        heelr_in_local_bin: true,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(report.checks[0].outcome, Outcome::Ok);
+    assert_eq!(
+        report.checks[0].summary,
+        "hc is /opt/hc, found on PATH, and heelr is in ~/.local/bin, where a mod looks"
+    );
+    assert_eq!(report.checks[0].fix, None);
 }
 
 #[test]
