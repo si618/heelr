@@ -398,3 +398,48 @@ fn a_file_named_for_a_rounds_own_file_is_no_reviewer() {
     assert_eq!(refused, [true; 2]);
     assert!(matches!(of_space(&space), Err(Error::ReviewerName { name }) if name == "fixes"));
 }
+
+#[test]
+fn find_gives_the_skill_a_reviewers_front_matter_names() {
+    let folder = folder_with(&[
+        (
+            "lean.md",
+            "---\nskill: lean-review\n---\n\nFind what can go.\n",
+        ),
+        ("plain.md", "skill: body\n"),
+    ]);
+
+    let lean = find(folder.path(), "lean").unwrap();
+    let plain = find(folder.path(), "plain").unwrap();
+
+    assert_eq!(
+        (lean.skill.as_str(), plain.skill.as_str()),
+        ("lean-review", "")
+    );
+    assert_eq!(serde_json::to_value(&lean).unwrap()["skill"], "lean-review");
+    assert_eq!(find(folder.path(), "security").unwrap().skill, "");
+}
+
+#[test]
+fn shipped_reviewers_written_from_a_skill_name_it_as_their_credit_does() {
+    let shipped = [
+        include_str!("../../../../reviewers/architect.md"),
+        include_str!("../../../../reviewers/five-axes.md"),
+        include_str!("../../../../reviewers/minimalist.md"),
+        include_str!("../../../../reviewers/ponytail.md"),
+        include_str!("../../../../reviewers/sceptic.md"),
+        include_str!("../../../../reviewers/spec.md"),
+    ];
+
+    for text in shipped {
+        let skill = playbook::front(text, SKILL);
+        let credit = playbook::body(text).lines().next().unwrap_or_default();
+
+        assert!(!skill.is_empty(), "{credit}");
+        assert!(
+            credit.contains(&format!("of `{skill}` in"))
+                || credit.contains(&format!("follows `{skill}` in")),
+            "{credit}"
+        );
+    }
+}

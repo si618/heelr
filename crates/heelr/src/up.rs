@@ -549,6 +549,7 @@ mod tests {
             name: name.to_string(),
             description: String::new(),
             path: None,
+            skill: String::new(),
             brief: false,
             text: format!("Read as {name}.\n"),
         }

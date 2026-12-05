@@ -1,6 +1,7 @@
 ---
 description: Judges the change against what its run was asked for. What's missing, what wasn't asked for, and what's done wrong.
 source: https://github.com/mattpocock/skills
+skill: code-review
 brief: true
 ---
 

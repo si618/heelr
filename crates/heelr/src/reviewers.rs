@@ -24,6 +24,10 @@ pub const FOLDER: &str = "reviewers";
 /// made the work.
 const BRIEF: &str = "brief:";
 
+/// The line of a reviewer's front matter that names the published skill its file was
+/// written from.
+const SKILL: &str = "skill:";
+
 /// What the security reviewer reads for, when the config folder holds no file for it.
 const SECURITY: &str = include_str!("../../../reviewers/security.md");
 
@@ -43,6 +47,10 @@ pub struct Reviewer {
     pub description: String,
     /// The file. `None` for one Heelr builds in that no file replaces.
     pub path: Option<PathBuf>,
+    /// The published skill its front matter says the file was written from. Empty when it
+    /// names none. It says where the file came from: a reviewer reads its file, and Heelr
+    /// never looks for the skill.
+    pub skill: String,
     /// Whether it's given the brief of the run that made the work, to judge the work by.
     pub brief: bool,
     /// The whole file. Empty for `rules`, which reads the repository's rules.
@@ -69,6 +77,7 @@ impl Reviewer {
             name: name.to_string(),
             description: playbook::front(&text, playbook::DESCRIPTION),
             path,
+            skill: playbook::front(&text, SKILL),
             brief: playbook::front(&text, BRIEF) == "true",
             text,
         }
@@ -126,6 +135,7 @@ fn built_in(name: &str) -> Option<Reviewer> {
             name: name.to_string(),
             description: RULES.to_string(),
             path: None,
+            skill: String::new(),
             brief: false,
             text: String::new(),
         }),
@@ -158,6 +168,7 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
                 description: playbook::unreadable(&error),
                 name,
                 path: Some(path),
+                skill: String::new(),
                 brief: false,
                 text: String::new(),
             })

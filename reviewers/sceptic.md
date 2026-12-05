@@ -1,6 +1,7 @@
 ---
 description: Challenges whether the change is correct and complete. Inputs that break it, errors nobody handles, and claims nobody proved.
 source: https://github.com/poteto/noodle
+skill: adversarial-review
 brief: true
 ---
 

@@ -1,6 +1,7 @@
 ---
 description: Challenges whether the change's structure fits. The goal it serves, where it couples, and what it assumes.
 source: https://github.com/poteto/noodle
+skill: adversarial-review
 brief: true
 ---
 
