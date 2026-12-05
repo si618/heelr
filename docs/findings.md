@@ -25,7 +25,7 @@ Phase 0 built the first slice end to end: `heelr status --json` in Rust, and a `
 
 ## Phase 1 live test
 
-The Phase 1 "done when" test ran by hand on 2026-11-18, and passed: a drover and two workers, a drover restart that lost neither worker, and an artifact that the new drover updated at the same URL. `heelr demo` then ran it as one command. It showed four faults, and each is fixed:
+The Phase 1 "done when" test ran by hand on 2026-11-18, and passed. It had a drover and two workers, a drover restart that lost neither worker, and an artifact that the new drover updated at the same URL. `heelr demo` then ran it as one command. It showed four faults, and each is fixed:
 
 | Fault                                                                                                   | Fix                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,7 +58,9 @@ It showed seven faults. Three were fixed on the day, and four after it:
 | An approved run came back into the inbox as `ready`. A question had started its stopped worker in a new terminal, and the news named the old one | An approval counts for the run's live worker, whatever terminal it has, until the worker reports progress, delivers again, blocks, or fails. [The drover](drover.md#the-drover) has the rule, under Inbox.                            |
 | The pane's header said `0 findings` while the inbox counted two findings of `alpha`'s round 1, and the readers' tabs still showed a spinner      | The header says `0 findings so far` and names each reader that hasn't finished the round.                                                                                                                                             |
 
-The cause of the last one wasn't confirmed, because the demo's state was gone. The count was right for the round the pane showed in each case rebuilt afterwards. Two findings on one line gave one thread, which the header counted, and a fake demo's rounds gave 1, 0, and 0. The pane follows the latest round, and a round's diff holds its own findings alone. So the likeliest cause is that the pane showed a round its readers were still reading, while the inbox's line counted the round before.
+The cause of the last one wasn't confirmed, because the demo's state was gone. The count was right for the round the pane showed in each case rebuilt afterwards. Two findings on one line gave one thread, which the header counted, and a fake demo's rounds gave 1, 0, and 0.
+
+The pane follows the latest round, and a round's diff holds its own findings alone. So the likeliest cause is that the pane showed a round its readers were still reading, while the inbox's line counted the round before.
 
 The four later fixes and the inbox item have unit tests, and none has been run live.
 
