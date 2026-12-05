@@ -2779,8 +2779,8 @@ test("headline says which readers haven't finished the round, and counts the fin
     "1 file · 0 findings so far · the security reviewer, the adversary, and the reviewer haven't finished",
   );
   assert.equal(
-    read(["auditor"]).split(" · ")[2],
-    "the auditor hasn't finished",
+    read(["spec"]).split(" · ")[2],
+    "the `spec` reviewer hasn't finished",
   );
   assert.equal(read([]), "1 file · 0 findings");
   assert.equal(

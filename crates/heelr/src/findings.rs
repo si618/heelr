@@ -4,8 +4,10 @@
 //! each time it's read. The worker that's given a finding to fix records its reply here
 //! too.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -13,8 +15,9 @@ use crate::comments::Comment;
 use crate::error::Error;
 use crate::follow_ups::FollowUp;
 use crate::git;
-use crate::hc::{Hc, REVIEW_LABEL, ROUND_LABEL, Role};
+use crate::hc::{Hc, REVIEW_LABEL, REVIEWER_LABEL, ROUND_LABEL, Role};
 use crate::marks::Marking;
+use crate::playbook;
 use crate::review::{self, Round};
 use crate::state::Space;
 use crate::submit::Submission;
@@ -61,18 +64,42 @@ impl FromStr for Severity {
     }
 }
 
-/// Which of a round's readers recorded something.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// Which of a round's readers recorded something. Heelr builds three in. Any other is one
+/// a playbook names, by the name of its file in `reviewers/`.
+///
+/// A name is kept for the life of the process, so a reader stays as cheap to copy as when
+/// there were only three. The names a process meets are the few its playbooks use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(type = "string"))]
 pub enum Reader {
+    /// The reader that judges by the repository's rules. It reads every round.
     Reviewer,
     Security,
     Adversary,
+    Named(&'static str),
 }
 
 impl Reader {
+    /// The readers Heelr builds in, by the names they record under.
     pub const NAMES: [&str; 3] = ["reviewer", "security", "adversary"];
+
+    /// What a playbook calls the reader that judges by the repository's rules.
+    pub const RULES: &str = "rules";
+
+    /// The reader a playbook calls `name`, which is one of the three or a file's name.
+    pub fn named(name: &str) -> Result<Self, String> {
+        match name {
+            "reviewer" | Self::RULES => Ok(Self::Reviewer),
+            "security" => Ok(Self::Security),
+            "adversary" => Ok(Self::Adversary),
+            other => {
+                playbook::check_name(other)
+                    .map_err(|_| format!("`{other}` can't name a reviewer"))?;
+                Ok(Self::Named(kept(other)))
+            }
+        }
+    }
 
     /// The word a reader gives for itself, which also names its brief's file.
     pub(crate) const fn name(self) -> &'static str {
@@ -80,48 +107,81 @@ impl Reader {
             Self::Reviewer => "reviewer",
             Self::Security => "security",
             Self::Adversary => "adversary",
+            Self::Named(name) => name,
         }
     }
 
     /// What a line for a person calls it.
-    pub(crate) const fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            Self::Reviewer => "reviewer",
-            Self::Security => "security reviewer",
-            Self::Adversary => "adversary",
+            Self::Reviewer => "reviewer".to_string(),
+            Self::Security => "security reviewer".to_string(),
+            Self::Adversary => "adversary".to_string(),
+            Self::Named(name) => format!("`{name}` reviewer"),
         }
     }
 
-    /// The `heelr.role` of the terminal Heelr starts it in.
-    pub(crate) fn role(self) -> Role {
+    /// The `heelr.role` of the terminal Heelr starts it in. A reader a playbook named is a
+    /// reviewer, and its `heelr.reviewer` label says which.
+    pub(crate) const fn role(self) -> Role {
         match self {
-            Self::Reviewer => Role::Reviewer,
+            Self::Reviewer | Self::Named(_) => Role::Reviewer,
             Self::Security => Role::Security,
             Self::Adversary => Role::Adversary,
         }
     }
 
-    /// The reader a terminal with the role `role` is, when it's one.
-    pub(crate) fn of(role: &Role) -> Option<Self> {
-        match role {
-            Role::Reviewer => Some(Self::Reviewer),
+    /// The reader that a terminal with `labels` is, when it's one.
+    pub(crate) fn of(labels: &BTreeMap<String, String>) -> Option<Self> {
+        match Role::of(labels)? {
+            Role::Reviewer => Some(
+                labels
+                    .get(REVIEWER_LABEL)
+                    .and_then(|name| Self::named(name).ok())
+                    .unwrap_or(Self::Reviewer),
+            ),
             Role::Security => Some(Self::Security),
             Role::Adversary => Some(Self::Adversary),
             _ => None,
         }
     }
+
+    /// Whether the live terminal with `labels` is this reader.
+    pub(crate) fn is(self, labels: &BTreeMap<String, String>) -> bool {
+        Self::of(labels) == Some(self)
+    }
+}
+
+/// `name` as text that lasts as long as the process. Each name is kept once.
+fn kept(name: &str) -> &'static str {
+    static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = names.get(name) {
+        return known;
+    }
+    let new: &'static str = Box::leak(name.to_string().into_boxed_str());
+    names.insert(new);
+    new
 }
 
 impl FromStr for Reader {
     type Err = String;
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
-        match name {
-            "reviewer" => Ok(Self::Reviewer),
-            "security" => Ok(Self::Security),
-            "adversary" => Ok(Self::Adversary),
-            other => Err(format!("`{other}` isn't one of {}", Self::NAMES.join(", "))),
-        }
+        Self::named(name)
+    }
+}
+
+impl Serialize for Reader {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
+impl<'de> Deserialize<'de> for Reader {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Self::named(&name).map_err(serde::de::Error::custom)
     }
 }
 
@@ -390,9 +450,7 @@ impl Assigned {
         Some(Self {
             review: labels.get(REVIEW_LABEL)?.clone(),
             round: labels.get(ROUND_LABEL)?.parse().ok()?,
-            reader: Role::of(&labels)
-                .and_then(|role| Reader::of(&role))
-                .unwrap_or(Reader::Reviewer),
+            reader: Reader::of(&labels).unwrap_or(Reader::Reviewer),
         })
     }
 }

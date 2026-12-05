@@ -22,6 +22,10 @@ pub const SESSION_LABEL: &str = "heelr.session";
 /// The label Heelr puts on a round's reader, to name the review it reads: the worktree's
 /// name.
 pub const REVIEW_LABEL: &str = "heelr.review";
+/// The label Heelr puts on a round's reader that a playbook named, to say which one it is:
+/// the name of its file. Its `heelr.role` is `reviewer`, so whatever follows a reviewer
+/// follows it. The three readers Heelr builds in carry no such label.
+pub const REVIEWER_LABEL: &str = "heelr.reviewer";
 /// The label Heelr puts on a round's reader, to name the round it was started for. A later
 /// round can open while a verifier still judges an earlier one.
 pub const ROUND_LABEL: &str = "heelr.round";

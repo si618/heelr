@@ -12,6 +12,7 @@ use crate::hc::{
     drover_template, live_terminals, require_template, space_of, task_not_sent,
 };
 use crate::playbook::Playbook;
+use crate::reviewers::Reviewer;
 use crate::run;
 use crate::state::{Space, write_whole};
 
@@ -79,11 +80,12 @@ pub fn up(
     heelr: &Path,
     debug: bool,
 ) -> Result<Up, Error> {
-    up_with_playbook(hc, root, space, heelr, debug, None)
+    up_with_playbook(hc, root, space, heelr, debug, None, &[])
 }
 
-/// [`up`], with `playbook` as the space's playbook from now on. A space with a live drover
-/// refuses one.
+/// [`up`], with `playbook` as the space's playbook from now on, and `reviewers` as the
+/// reviewers it names, which [`reviewers::of_playbook`] reads. A space with a live drover
+/// refuses a playbook.
 pub fn up_with_playbook(
     hc: &impl Hc,
     root: &Path,
@@ -91,6 +93,7 @@ pub fn up_with_playbook(
     heelr: &Path,
     debug: bool,
     playbook: Option<&Playbook>,
+    reviewers: &[Reviewer],
 ) -> Result<Up, Error> {
     let space_id = space_of(hc, space)?;
     if let Some(demo) = Space::new(root, &space_id)?.demo() {
@@ -101,6 +104,7 @@ pub fn up_with_playbook(
     }
     let extras = Extras {
         playbook,
+        reviewers,
         ..Extras::default()
     };
     up_with(hc, root, &space_id, heelr, debug, &extras)
@@ -111,6 +115,8 @@ pub fn up_with_playbook(
 pub(crate) struct Extras<'a> {
     /// The playbook to copy into the space before its drover starts. A demo has none.
     pub playbook: Option<&'a Playbook>,
+    /// The reviewers the playbook names, to copy into the space with it.
+    pub reviewers: &'a [Reviewer],
     /// Labels for the drover's terminal and the watcher's, on top of their own.
     pub labels: Vec<(String, String)>,
     /// The folder the drover and the watcher start in. `None` is the folder this program
@@ -208,7 +214,25 @@ pub(crate) fn up_with(
     // It's written before anything starts, so a copy that can't be written starts nothing.
     // The space keeps a copy, so a drover that takes over reads what the last one read, and
     // a later edit to the playbook doesn't change work that's under way.
+    // The reviewers a round starts are the ones the space's copy of the playbook names, so
+    // their copies are written first, and the last playbook's are gone before then.
     if let Some(playbook) = extras.playbook {
+        let copies = folder.reviewer_file("any");
+        if let Some(copies) = copies.parent() {
+            match std::fs::remove_dir_all(copies) {
+                Ok(()) => {}
+                Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
+                Err(source) => {
+                    return Err(Error::State {
+                        path: copies.to_path_buf(),
+                        source,
+                    });
+                }
+            }
+        }
+        for reviewer in extras.reviewers {
+            write_whole(&folder.reviewer_file(&reviewer.name), &reviewer.text)?;
+        }
         write_whole(&folder.playbook(), &playbook.text)?;
     }
     // The watcher starts first, so it sees the drover start.
@@ -434,7 +458,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let heelr = Path::new("/bin/heelr");
 
-        let result = up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine())).unwrap();
+        let result =
+            up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()), &[]).unwrap();
 
         let space = Space::new(root.path(), "sp1").unwrap();
         assert_eq!(
@@ -464,7 +489,16 @@ mod tests {
     fn up_names_the_playbook_the_space_already_holds() {
         let root = tempfile::tempdir().unwrap();
         let heelr = Path::new("/bin/heelr");
-        up_with_playbook(&shell(), root.path(), None, heelr, false, Some(&mine())).unwrap();
+        up_with_playbook(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&mine()),
+            &[],
+        )
+        .unwrap();
         let hc = shell();
 
         let result = up(&hc, root.path(), None, heelr, false).unwrap();
@@ -476,6 +510,87 @@ mod tests {
                 .task
                 .contains(&format!("Its playbook is in {}.", playbook.display()))
         );
+    }
+
+    /// A reviewer named `name`, as `reviewers::of_playbook` reads one.
+    fn reviewer(name: &str) -> Reviewer {
+        Reviewer {
+            name: name.to_string(),
+            description: String::new(),
+            path: None,
+            brief: false,
+            text: format!("Read as {name}.\n"),
+        }
+    }
+
+    #[test]
+    fn up_with_a_playbook_copies_the_reviewers_it_names_into_the_space() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+        let named = [reviewer("spec"), reviewer("lean")];
+
+        up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()), &named).unwrap();
+
+        let space = Space::new(root.path(), "sp1").unwrap();
+        let copies = ["spec", "lean"]
+            .map(|name| std::fs::read_to_string(space.reviewer_file(name)).unwrap());
+        assert_eq!(copies, ["Read as spec.\n", "Read as lean.\n"]);
+    }
+
+    #[test]
+    fn up_with_another_playbook_leaves_no_copy_of_the_last_ones_reviewers() {
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+        let first = [reviewer("spec"), reviewer("lean")];
+        up_with_playbook(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&mine()),
+            &first,
+        )
+        .unwrap();
+        let second = [reviewer("lean")];
+
+        up_with_playbook(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&mine()),
+            &second,
+        )
+        .unwrap();
+
+        let space = Space::new(root.path(), "sp1").unwrap();
+        assert!(!space.reviewer_file("spec").exists());
+        assert!(space.reviewer_file("lean").is_file());
+    }
+
+    #[test]
+    fn up_without_a_playbook_keeps_the_copies_the_space_holds() {
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+        let named = [reviewer("spec")];
+        up_with_playbook(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&mine()),
+            &named,
+        )
+        .unwrap();
+
+        up(&shell(), root.path(), None, heelr, false).unwrap();
+
+        let space = Space::new(root.path(), "sp1").unwrap();
+        assert!(space.reviewer_file("spec").is_file());
     }
 
     #[test]
@@ -499,7 +614,7 @@ mod tests {
         std::fs::create_dir_all(space.playbook()).unwrap();
         let heelr = Path::new("/bin/heelr");
 
-        let result = up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()));
+        let result = up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()), &[]);
 
         assert!(matches!(result, Err(Error::State { .. })), "{result:?}");
         assert_eq!(hc.programs.borrow().len(), 0);
@@ -517,7 +632,7 @@ mod tests {
         let heelr = Path::new("/bin/heelr");
 
         let error =
-            up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine())).unwrap_err();
+            up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()), &[]).unwrap_err();
 
         assert!(
             matches!(&error, Error::PlaybookDrover { address } if address == "t5"),

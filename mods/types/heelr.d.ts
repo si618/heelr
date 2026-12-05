@@ -438,7 +438,7 @@ code: string,
  */
 key: string, };
 
-export type Reader = "reviewer" | "security" | "adversary";
+export type Reader = string;
 
 export type Severity = "note" | "consider" | "should" | "must";
 

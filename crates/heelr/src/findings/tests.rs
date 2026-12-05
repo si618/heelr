@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::git::fixture::repository;
+use crate::hc::ROLE_LABEL;
 
 mod record;
 mod threads;
@@ -89,14 +90,65 @@ fn reader_names_its_role_its_brief_and_itself() {
     assert_eq!(security.role().as_str(), "security");
     assert_eq!(Reader::Reviewer.role().as_str(), "reviewer");
     assert_eq!(Reader::Adversary.role().as_str(), "adversary");
-    assert_eq!(Reader::of(&Role::Adversary), Some(Reader::Adversary));
-    assert_eq!(Reader::of(&security.role()), Some(security));
-    assert_eq!(Reader::of(&Role::Verifier), None);
+    let labelled = |role: &str| BTreeMap::from([(ROLE_LABEL.to_string(), role.to_string())]);
+    assert_eq!(Reader::of(&labelled("adversary")), Some(Reader::Adversary));
+    assert_eq!(Reader::of(&labelled("security")), Some(security));
+    assert_eq!(Reader::of(&labelled("reviewer")), Some(Reader::Reviewer));
+    assert_eq!(Reader::of(&labelled("verifier")), None);
+    assert_eq!(Reader::of(&BTreeMap::new()), None);
     assert_eq!(
-        (security.name(), security.title()),
+        (security.name(), security.title().as_str()),
         ("security", "security reviewer")
     );
     assert_eq!(Reader::Reviewer.title(), "reviewer");
+}
+
+#[test]
+fn reader_a_playbook_named_is_a_reviewer_with_a_label_that_names_it() {
+    let ponytail = Reader::named("ponytail").unwrap();
+    let mut labels = BTreeMap::from([(ROLE_LABEL.to_string(), "reviewer".to_string())]);
+    labels.insert(REVIEWER_LABEL.to_string(), "ponytail".to_string());
+
+    assert_eq!(ponytail, Reader::Named("ponytail"));
+    assert_eq!(ponytail.role().as_str(), "reviewer");
+    assert_eq!(
+        (ponytail.name(), ponytail.title().as_str()),
+        ("ponytail", "`ponytail` reviewer")
+    );
+    assert_eq!(Reader::of(&labels), Some(ponytail));
+    assert!(ponytail.is(&labels));
+    assert!(!Reader::Reviewer.is(&labels));
+}
+
+#[test]
+fn reader_named_reads_rules_as_the_reviewer_and_refuses_what_is_no_name() {
+    let known = ["rules", "reviewer", "security", "adversary"].map(Reader::named);
+    let refused = ["Bad Name", "../x", ""].map(|name| Reader::named(name).is_err());
+
+    assert_eq!(
+        known,
+        [
+            Ok(Reader::Reviewer),
+            Ok(Reader::Reviewer),
+            Ok(Reader::Security),
+            Ok(Reader::Adversary)
+        ]
+    );
+    assert_eq!(refused, [true; 3]);
+}
+
+#[test]
+fn reader_is_written_and_read_as_its_name() {
+    let readers = [Reader::Reviewer, Reader::Security, Reader::Named("spec")];
+
+    let json = serde_json::to_string(&readers).unwrap();
+    let read: Vec<Reader> = serde_json::from_str(&json).unwrap();
+    let rules: Reader = serde_json::from_str(r#""rules""#).unwrap();
+
+    assert_eq!(json, r#"["reviewer","security","spec"]"#);
+    assert_eq!(read, readers);
+    assert_eq!(rules, Reader::Reviewer);
+    assert!(serde_json::from_str::<Reader>(r#""Bad Name""#).is_err());
 }
 
 #[test]
@@ -185,6 +237,7 @@ fn severity_and_reader_read_their_names_and_refuse_others() {
         [Reader::Reviewer, Reader::Security, Reader::Adversary]
     );
     assert!("blocker".parse::<Severity>().is_err());
-    assert!("worker".parse::<Reader>().is_err());
+    assert_eq!("worker".parse::<Reader>(), Ok(Reader::Named("worker")));
+    assert!("Not a name".parse::<Reader>().is_err());
     assert!(Severity::Must > Severity::Should && Severity::Consider > Severity::Note);
 }

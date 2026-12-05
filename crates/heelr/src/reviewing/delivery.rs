@@ -112,6 +112,85 @@ mod tests {
         );
     }
 
+    /// Gives `space` a playbook that names `reviewers`, with a copy of a file for `spec`.
+    fn playbook_naming(space: &Space, reviewers: &str) {
+        write_whole(
+            &space.playbook(),
+            &format!("---\nreviewers: {reviewers}\n---\n\n# Mine\n"),
+        )
+        .unwrap();
+        write_whole(
+            &space.reviewer_file("spec"),
+            "Judge it by what was asked.\n",
+        )
+        .unwrap();
+    }
+
+    /// The `heelr.reviewer` of each terminal that was started, where it has one.
+    fn names_of(launched: &[crate::hc::Launch]) -> Vec<Option<String>> {
+        launched
+            .iter()
+            .map(|launch| {
+                let named = launch
+                    .labels
+                    .iter()
+                    .find(|(key, _)| key == "heelr.reviewer");
+                named.map(|(_, name)| name.clone())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn of_run_starts_the_reviewers_the_spaces_playbook_names_and_then_the_reviewer() {
+        let (_state, repo, space) = delivered();
+        playbook_naming(&space, "rules, spec");
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        let launched = hc.launched.borrow();
+        assert_eq!(roles_of(&launched), ["reviewer", "reviewer"]);
+        assert_eq!(names_of(&launched), [Some("spec".to_string()), None]);
+        assert_eq!(
+            line,
+            format!(
+                "run `fix-anchors`: review of {name}, round 1: started the `spec` reviewer in terminal t99\n\
+                 review of {name}, round 1: started the reviewer in terminal t99",
+                name = name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn of_run_starts_no_named_reviewer_that_the_base_turns_off() {
+        let (_state, repo, space) = delivered();
+        playbook_naming(&space, "spec, security");
+        commit_settings(&repo, r#"{"review": {"spec": false}}"#);
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        assert_eq!(roles_of(&hc.launched.borrow()), ["security", "reviewer"]);
+        assert!(
+            line.contains(
+                "round 1: no `spec` reviewer, because the base's `heelr.json` turns it off"
+            ),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn of_run_starts_nothing_for_a_playbook_that_names_a_reviewer_with_no_copy() {
+        let (_state, _repo, space) = delivered();
+        playbook_naming(&space, "gone");
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert!(line.contains("no reviewer `gone`"), "{line}");
+    }
+
     #[test]
     fn of_run_starts_no_security_reviewer_when_the_base_turns_it_off() {
         let (_state, repo, space) = delivered();

@@ -278,7 +278,7 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
     done
     if [ -n "${skipped:-}" ]; then echo "install-templates: a template was skipped, run just install-cli and try again" >&2; exit 1; fi
 
-# Copy the playbooks Heelr ships into the playbooks folder of Heelr's config folder, beside your own
+# Copy the playbooks Heelr ships, and the reviewers they name, into Heelr's config folder, beside your own
 install-playbooks dir="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -301,6 +301,13 @@ install-playbooks dir="":
     for playbook in playbooks/*.md; do
         cp "$playbook" "$dir/"
         echo "installed $(basename "$playbook" .md)"
+    done
+    # The reviewers the playbooks name go in the folder beside it, by the same rule.
+    reviewers="$(dirname "$dir")/reviewers"
+    mkdir -p "$reviewers"
+    for reviewer in reviewers/*.md; do
+        cp "$reviewer" "$reviewers/"
+        echo "installed the reviewer $(basename "$reviewer" .md)"
     done
 
 # Copy the mods into a Herdr app home, such as /mnt/c/Users/<you>/.config/herdr-app

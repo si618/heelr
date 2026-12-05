@@ -196,6 +196,13 @@ impl Space {
         self.dir.join("playbook.md")
     }
 
+    /// The space's copy of what the reviewer `name` reads for, which `heelr up --playbook`
+    /// makes for each reviewer the playbook names. A round reads the copy, so an edit to
+    /// the file in the config folder doesn't change a review that's under way.
+    pub fn reviewer_file(&self, name: &str) -> PathBuf {
+        self.dir.join("reviewers").join(format!("{name}.md"))
+    }
+
     /// Everything in the space that is waiting on the engineer.
     pub fn inbox(&self) -> Log {
         Log::new(self.dir.join("inbox.jsonl"))

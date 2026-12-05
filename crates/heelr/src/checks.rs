@@ -77,8 +77,8 @@ pub fn reviews_on(text: &str, path: &Path) -> Result<bool, Error> {
 }
 
 /// Whether the `heelr.json` text read from `path` leaves on the reader of a review that
-/// `key` names: `security` or `adversary`. Only `false` at that key under `review` turns
-/// the reader off.
+/// `key` names, such as `security`, `adversary`, or a reviewer a playbook named. Only
+/// `false` at that key under `review` turns the reader off.
 pub fn reader_on(text: &str, path: &Path, key: &str) -> Result<bool, Error> {
     let declared: Declared = serde_json::from_str(text).map_err(|source| Error::Checks {
         path: path.to_path_buf(),

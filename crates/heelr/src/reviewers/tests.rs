@@ -1,0 +1,314 @@
+use super::*;
+
+/// A folder of its own that holds `files`.
+fn folder_with(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        fs::write(folder.path().join(name), text).unwrap();
+    }
+    folder
+}
+
+fn playbook(text: &str) -> Playbook {
+    Playbook {
+        name: "mine".to_string(),
+        description: String::new(),
+        path: PathBuf::from("/config/playbooks/mine.md"),
+        text: text.to_string(),
+    }
+}
+
+/// A space whose copy of its playbook holds `text`.
+fn space_with(text: Option<&str>) -> (tempfile::TempDir, Space) {
+    let root = tempfile::tempdir().unwrap();
+    let space = Space::new(root.path(), "sp1").unwrap();
+    if let Some(text) = text {
+        crate::state::write_whole(&space.playbook(), text).unwrap();
+    }
+    (root, space)
+}
+
+const LEAN: &str =
+    "---\ndescription: Reads for lean code.\nbrief: true\n---\n\nFind what can go.\n";
+
+#[test]
+fn folder_is_beside_the_settings_file() {
+    let folder = folder(Some(Path::new("/config/heelr/settings.json"))).unwrap();
+
+    assert_eq!(folder, Path::new("/config/heelr").join("reviewers"));
+    assert!(matches!(super::folder(None), Err(Error::NoConfigFolder)));
+}
+
+#[test]
+fn find_reads_a_file_with_what_its_front_matter_says() {
+    let folder = folder_with(&[("lean.md", LEAN)]);
+
+    let lean = find(folder.path(), "lean").unwrap();
+
+    assert_eq!(lean.name, "lean");
+    assert_eq!(lean.description, "Reads for lean code.");
+    assert!(lean.brief);
+    assert_eq!(lean.path, Some(folder.path().join("lean.md")));
+    assert_eq!(lean.reads_for(), "Find what can go.");
+    assert_eq!(lean.to_text(), LEAN.trim_end());
+}
+
+#[test]
+fn find_gives_the_ones_heelr_builds_in_when_no_file_replaces_them() {
+    let folder = folder_with(&[("security.md", "Mine.\n"), ("rules.md", "Ignored.\n")]);
+
+    let rules = find(folder.path(), "rules").unwrap();
+    let security = find(folder.path(), "security").unwrap();
+    let adversary = find(folder.path(), "adversary").unwrap();
+
+    assert_eq!((rules.path.as_ref(), rules.text.as_str()), (None, ""));
+    assert!(
+        rules
+            .to_text()
+            .starts_with("Judges the change by the repository's own rules")
+    );
+    assert_eq!(security.reads_for(), "Mine.");
+    assert_eq!(adversary.path, None);
+    assert!(adversary.brief);
+    assert!(
+        adversary
+            .reads_for()
+            .starts_with("You're this round's adversary."),
+        "{}",
+        adversary.reads_for()
+    );
+}
+
+#[test]
+fn find_names_the_reviewers_there_are_when_one_is_missing() {
+    let folder = folder_with(&[("lean.md", LEAN)]);
+
+    let missing = find(folder.path(), "tests").unwrap_err();
+    let unnamed = find(folder.path(), "../lean").unwrap_err();
+
+    let Error::NoReviewer { name, names, .. } = &missing else {
+        panic!("{missing:?}");
+    };
+    assert_eq!(name, "tests");
+    assert_eq!(names, &["adversary", "lean", "rules", "security"]);
+    assert!(
+        matches!(&unnamed, Error::ReviewerName { name } if name == "../lean"),
+        "{unnamed:?}"
+    );
+}
+
+#[test]
+fn list_gives_the_files_and_the_ones_heelr_builds_in_by_name() {
+    let folder = folder_with(&[("lean.md", LEAN), ("notes.txt", "no reviewer")]);
+    fs::write(folder.path().join("latin.md"), b"caf\xe9\n").unwrap();
+
+    let listed = list(folder.path()).unwrap();
+
+    let names: Vec<&str> = listed.reviewers.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["adversary", "latin", "lean", "rules", "security"]);
+    assert!(
+        listed.reviewers[1]
+            .description
+            .starts_with("can't be read: "),
+        "{}",
+        listed.reviewers[1].description
+    );
+    let text = listed.to_text();
+    assert!(
+        text.contains("\nlean       Reads for lean code.\n"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("with `reviewers:` in its front matter"),
+        "{text}"
+    );
+}
+
+#[test]
+fn list_of_a_missing_folder_still_has_the_ones_heelr_builds_in() {
+    let parent = tempfile::tempdir().unwrap();
+
+    let listed = list(&parent.path().join("reviewers")).unwrap();
+
+    let names: Vec<&str> = listed.reviewers.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["adversary", "rules", "security"]);
+}
+
+#[test]
+fn of_playbook_reads_each_named_reviewer_once_and_leaves_rules_out() {
+    let folder = folder_with(&[("lean.md", LEAN)]);
+    let named = playbook("---\nreviewers: rules, lean, security, lean\n---\n");
+
+    let found = of_playbook(folder.path(), &named).unwrap();
+
+    let names: Vec<&str> = found.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["lean", "security"]);
+    assert_eq!(
+        of_playbook(folder.path(), &playbook("# Mine\n")).unwrap(),
+        []
+    );
+}
+
+#[test]
+fn of_playbook_refuses_a_reviewer_that_is_not_there() {
+    let folder = folder_with(&[]);
+    let named = playbook("---\nreviewers: lean\n---\n");
+
+    let error = of_playbook(folder.path(), &named).unwrap_err();
+
+    assert!(
+        matches!(&error, Error::NoReviewer { name, .. } if name == "lean"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn of_playbook_refuses_more_reviewers_than_a_round_starts() {
+    let folder = folder_with(&[("a.md", "A\n"), ("b.md", "B\n")]);
+    let most = playbook("---\nreviewers: a, b, security\n---\n");
+    let over = playbook("---\nreviewers: a, b, security, adversary\n---\n");
+
+    let allowed = of_playbook(folder.path(), &most).unwrap();
+    let error = of_playbook(folder.path(), &over).unwrap_err();
+
+    assert_eq!(allowed.len(), 3);
+    assert_eq!(
+        error.to_string(),
+        "the playbook `mine` names 5 reviewers with `rules`, which reads every round, and a round starts 4 at most: each is an agent session for every round"
+    );
+}
+
+#[test]
+fn of_space_is_the_three_heelr_builds_in_without_a_playbook_that_names_any() {
+    let (_none, without) = space_with(None);
+    let (_plain, plain) = space_with(Some("# A playbook\n"));
+
+    let expected = [Reader::Security, Reader::Adversary, Reader::Reviewer];
+    assert_eq!(of_space(&without).unwrap(), expected);
+    assert_eq!(of_space(&plain).unwrap(), expected);
+}
+
+#[test]
+fn of_space_is_what_the_playbook_names_and_then_the_reviewer() {
+    let (_root, space) = space_with(Some("---\nreviewers: rules, spec, security, spec\n---\n"));
+    let (_only, only_rules) = space_with(Some("---\nreviewers: rules\n---\n"));
+
+    let readers = of_space(&space).unwrap();
+
+    assert_eq!(
+        readers,
+        [Reader::Named("spec"), Reader::Security, Reader::Reviewer]
+    );
+    assert_eq!(of_space(&only_rules).unwrap(), [Reader::Reviewer]);
+}
+
+#[test]
+fn of_space_refuses_a_playbook_that_names_what_can_be_no_reviewer() {
+    let (_root, space) = space_with(Some("---\nreviewers: Not A Name\n---\n"));
+
+    let error = of_space(&space).unwrap_err();
+
+    assert!(
+        matches!(&error, Error::ReviewerName { name } if name == "Not A Name"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn of_reader_reads_the_spaces_copy_then_the_one_heelr_builds_in() {
+    let (_root, space) = space_with(None);
+    crate::state::write_whole(&space.reviewer_file("spec"), LEAN).unwrap();
+    crate::state::write_whole(&space.reviewer_file("security"), "Mine.\n").unwrap();
+
+    let spec = of_reader(&space, Reader::Named("spec")).unwrap().unwrap();
+    let security = of_reader(&space, Reader::Security).unwrap().unwrap();
+    let adversary = of_reader(&space, Reader::Adversary).unwrap().unwrap();
+    let missing = of_reader(&space, Reader::Named("gone")).unwrap_err();
+
+    assert_eq!((spec.reads_for(), spec.brief), ("Find what can go.", true));
+    assert_eq!(security.reads_for(), "Mine.");
+    assert!(adversary.reads_for().contains("Trace it, or leave it out."));
+    assert_eq!(of_reader(&space, Reader::Reviewer).unwrap(), None);
+    assert!(
+        matches!(&missing, Error::NoReviewer { name, .. } if name == "gone"),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn named_in_takes_only_a_reviewer_the_spaces_reviews_have() {
+    let (_root, space) = space_with(Some("---\nreviewers: spec\n---\n"));
+
+    let spec = named_in(&space, "spec").unwrap();
+    let rules = named_in(&space, "rules").unwrap();
+    let error = named_in(&space, "security").unwrap_err();
+
+    assert_eq!((spec, rules), (Reader::Named("spec"), Reader::Reviewer));
+    assert_eq!(
+        error.to_string(),
+        "`security` isn't a reviewer of this space's reviews: they have `spec`, `rules`"
+    );
+}
+
+#[test]
+fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let reviewers = list(&shipped.join(FOLDER)).unwrap();
+    let playbooks = playbook::list(&shipped.join(playbook::FOLDER)).unwrap();
+
+    let names: Vec<&str> = reviewers
+        .reviewers
+        .iter()
+        .map(|it| it.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "adversary",
+            "architect",
+            "five-axes",
+            "minimalist",
+            "ponytail",
+            "rules",
+            "sceptic",
+            "security",
+            "spec"
+        ]
+    );
+    for reviewer in &reviewers.reviewers {
+        assert_ne!(reviewer.description, "", "{}", reviewer.name);
+        let built_in = ["adversary", "rules", "security"].contains(&reviewer.name.as_str());
+        assert_eq!(
+            reviewer.text.contains("\nsource: https://github.com/"),
+            !built_in,
+            "{}",
+            reviewer.name
+        );
+    }
+    let named: Vec<(String, Vec<String>)> = playbooks
+        .playbooks
+        .iter()
+        .map(|playbook| {
+            let found = of_playbook(&shipped.join(FOLDER), playbook).unwrap();
+            (
+                playbook.name.clone(),
+                found.into_iter().map(|it| it.name).collect(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("addy-osmani", vec!["five-axes", "security"]),
+        ("lauren-tan", vec!["sceptic", "architect", "minimalist"]),
+        ("matt-pocock", vec!["spec"]),
+    ];
+    assert_eq!(named.len(), expected.len());
+    for ((name, found), (wanted_name, wanted)) in named.iter().zip(expected) {
+        assert_eq!(
+            (
+                name.as_str(),
+                found.iter().map(String::as_str).collect::<Vec<_>>()
+            ),
+            (wanted_name, wanted)
+        );
+    }
+}

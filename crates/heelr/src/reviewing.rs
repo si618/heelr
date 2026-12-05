@@ -10,8 +10,6 @@
 
 use std::path::PathBuf;
 
-use crate::findings::Reader;
-
 mod advance;
 mod delivery;
 #[cfg(test)]
@@ -29,11 +27,6 @@ pub use readers::{Ended, Readers, ReviewRole};
 pub use retry::retry;
 pub use settings::verifiers_in;
 pub use turn::turn_ended;
-
-/// The readers Heelr starts for a round, in the order it starts them. The security
-/// reviewer and the adversary are each left out when the base's `heelr.json` turns one
-/// off.
-pub(crate) const READERS: [Reader; 3] = [Reader::Security, Reader::Adversary, Reader::Reviewer];
 
 /// What the watcher still has to do for a review. It tries again when a reader's turn
 /// ends, and at each heartbeat.

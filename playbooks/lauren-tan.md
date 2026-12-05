@@ -1,6 +1,7 @@
 ---
 description: Lauren Tan's loop. Plan in phases from principles, execute one commit at a time, gate on quality, review adversarially, reflect.
 source: https://github.com/poteto/noodle
+reviewers: rules, sceptic, architect, minimalist
 ---
 
 # Lauren Tan's playbook
@@ -37,8 +38,8 @@ From `quality`.
 
 From `adversarial-review`.
 
-- **Who:** Heelr's review reads each run when it's delivered, and its adversary is one such reader. For a change of 200 lines or more, also start runs that only read.
-- **Brief:** state what the author meant to do, then ask whether the work does it well. Give each reader one lens. The sceptic looks for what breaks. The architect looks at boundaries and coupling. The minimalist looks for what could be deleted. The skill asks for a reader on a different model from the author's.
+- **Who:** Heelr's review reads each run when it's delivered, with a reviewer for each lens. `sceptic` looks for what breaks. `architect` looks at boundaries and coupling. `minimalist` looks for what could be deleted. `rules` judges by the repository's rules.
+- **Brief:** none to write. State in each run's brief what the work is meant to do, because each lens asks whether the work does that well. The skill starts fewer reviewers for a small change, and asks for them on a different model from the author's. Heelr starts every one for each round, on the model its reviewer template names.
 - **Gate:** the run is ready, and the engineer has reviewed it.
 
 ## 5. Reflect

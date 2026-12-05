@@ -41,7 +41,7 @@ fn nearest(root: &Path, prefix: &str, base: &str) -> Result<Option<(String, Path
     Ok(None)
 }
 
-/// Whether `reader`, the security reviewer or the adversary, reads `round`, by the
+/// Whether `reader`, which is any but the reviewer, reads `round`, by the
 /// `heelr.json` in the round's base that's nearest the folder the worktree's run was last
 /// delivered in. A round no run was delivered for reads the file at the worktree's top.
 /// The work under review can't turn one of its own readers off, so the file in the folder

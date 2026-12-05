@@ -1,6 +1,7 @@
 ---
 description: Addy Osmani's lifecycle. Define a spec, plan small tasks, build in slices, verify, review on five axes, ship.
 source: https://github.com/addyosmani/agent-skills
+reviewers: rules, five-axes, security
 ---
 
 # Addy Osmani's playbook
@@ -45,8 +46,8 @@ From `test-driven-development` and `debugging-and-error-recovery`.
 
 From `code-review-and-quality`.
 
-- **Who:** Heelr's review reads each run when it's delivered. For a large change, also start a run that only reads.
-- **Brief:** review on five axes: correctness, readability and simplicity, architecture, security, and performance. Report each problem with its file and line, and how serious it is.
+- **Who:** Heelr's review reads each run when it's delivered, with three reviewers. `five-axes` reads for correctness, readability and simplicity, architecture, security, and performance. `security` reads for security alone, and `rules` judges by the repository's rules.
+- **Brief:** none to write. Give each run's brief what the task asked for, because `five-axes` judges the change against it.
 - **Gate:** the run is ready, and the engineer has reviewed it.
 
 ## 6. Ship

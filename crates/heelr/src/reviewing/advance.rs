@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::readers::named;
 use super::settings::{clean_rounds, reader_on, rounds as rounds_allowed, verifiers};
-use super::{Close, Closed, Owed, READERS, ReviewRole, Said, heading};
+use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
 use crate::error::Error;
 use crate::findings::{self, Reader, Thread, Verdict};
@@ -16,6 +16,7 @@ use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
 use crate::review::{self, Outcome, Round};
 use crate::reviewer;
+use crate::reviewers;
 use crate::state::Space;
 use crate::submit::started_again;
 use crate::verifier;
@@ -182,7 +183,7 @@ pub(super) fn advance(
             && !reader_said_done(space, worktree, latest.n, Reader::Reviewer)?
         {
             let heading = heading(worktree, latest.n);
-            for reader in READERS {
+            for reader in reviewers::of_space(space)? {
                 if space.reader_brief(worktree, latest.n, reader).exists()
                     || reader_said_done(space, worktree, latest.n, reader)?
                 {
@@ -234,7 +235,7 @@ pub(super) fn advance(
 fn is_clean(space: &Space, worktree: &str, n: u32) -> Result<bool, Error> {
     let (threads, readers) = findings::threads(space, worktree, n)?;
     let mut any_read = false;
-    for reader in READERS {
+    for reader in reviewers::of_space(space)? {
         let said: Vec<_> = readers
             .iter()
             .filter(|done| done.reader == reader)
@@ -409,7 +410,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
     // started, and said nothing, isn't one of the round's readers.
     let mut stopped = None;
     let mut any_said = false;
-    for reader in READERS {
+    for reader in reviewers::of_space(space)? {
         let said: Vec<_> = readers
             .iter()
             .filter(|done| done.reader == reader)
@@ -533,9 +534,9 @@ fn to_verify<'a>(
             continue;
         }
         // A reader that was started and hasn't said it's done might record more.
-        let reading = READERS.iter().any(|reader| {
-            space.reader_brief(worktree, round.n, *reader).exists()
-                && !readers.iter().any(|done| done.reader == *reader)
+        let reading = reviewers::of_space(space)?.into_iter().any(|reader| {
+            space.reader_brief(worktree, round.n, reader).exists()
+                && !readers.iter().any(|done| done.reader == reader)
         });
         if reading {
             return Ok(None);
