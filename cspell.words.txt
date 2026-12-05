@@ -1,16 +1,25 @@
-# Words cspell.jsonc accepts on top of its en-GB and software dictionaries:
+# Words cspell.jsonc accepts on top of its en-AU and software dictionaries:
 # names, identifiers, and terms the dictionaries lack. One per line, sorted
 # case-insensitively. Never add an American spelling.
 Addy
 anthropics
 atrule
+backslashed
+backticks
 binstall
+breadboarding
 cacheinfo
+chatrooms
 clike
 compinit
 Deque
 dialog
+dogfooding
+expiries
 extrahead
+followable
+formatters
+Gebert
 Geist
 gpgsign
 gpui
@@ -30,11 +39,13 @@ llmstxt
 LOCALAPPDATA
 lockup
 lockups
+lossy
 lycheecache
 lycheeverse
 msvc
 MSYS
 nameof
+natively
 numstat
 Osmani
 pathspecs
@@ -49,11 +60,14 @@ resumable
 rfind
 rsplit
 rustix
+severities
 Shepherdr
 Shiki
 smol
 splitn
+subagents
 Swatinem
+taiki
 taplo
 tcgetattr
 tcsetattr
@@ -61,7 +75,10 @@ termios
 textconv
 timezone
 titlebar
+tokenises
+unreviewed
 unsandboxed
+uptime
 USERPROFILE
 vars
 venv

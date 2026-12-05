@@ -1,6 +1,6 @@
 # Doctor
 
-`heelr doctor` checks that an install is whole and says how to fix what isn't. Heelr is three programs on up to two machines, and a fault in the install shows up somewhere else: a panel that reports "No such file or directory" when herdr-core's `PATH` leaves out the folder the CLI is in.
+`heelr doctor` checks that an install is whole and says how to fix what isn't. Heelr is three programs on up to two machines, and a fault in the install shows up somewhere else. For example, a panel reports "No such file or directory" when herdr-core's `PATH` leaves out the folder the CLI is in.
 
 | Check                                                           | What it catches                                          | Arrives in |
 | --------------------------------------------------------------- | -------------------------------------------------------- | ---------- |
@@ -28,5 +28,3 @@ Four rules keep it small:
 - **A check passes, warns, or fails.** A warning means Heelr works now and might not after the next change, such as an `hc` version Heelr wasn't tested against. Only a failure makes the command exit with an error.
 - **It prints JSON with `--json`.** The panel shows one line when a check fails, in place of the error the fault would otherwise cause, and the drover can read the same output.
 - **It runs where the CLI runs.** The checks that span machines ask `hc` about the other machine, so the engineer runs one command, not one on each side.
-
-It's narrower than an installer's doctor: it repairs nothing.
