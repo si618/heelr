@@ -37,7 +37,7 @@ For each arm, with `<slug>` a short name for the trial:
 3. In the worktree's folder, because the drover starts where the command runs: `heelr up --space <id> --playbook <name> --json`. Leave `--playbook` out for the baseline. It prints the drover's terminal as `address`.
 4. `hc send <address> "Read <trial>/task.md and do it."`, with the same words for every arm. Record the time in `key.json`.
 
-Then follow each arm with `heelr inbox --space <id> --json`. Tell the engineer which arm waits when an item's `why` is `needs-you` or `turn-ended`.
+Then follow each arm with `heelr status --space <id> --json`. An arm waits on the engineer when its `inbox` has an item, or when the terminal whose `role` is `drover` has a `status` of `idle` or `blocked`. The inbox lists no drover that ended its turn with a question, so read the drover's status too. Tell the engineer which arm waits.
 
 An arm has finished when the engineer says so. It ends at `ready`: the engineer reviews no arm until every diff is graded, because a review's comments would change the work. An arm that stopped or failed is a result, so record it as it is.
 
