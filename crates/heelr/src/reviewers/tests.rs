@@ -252,9 +252,9 @@ fn of_reader_reads_the_spaces_copy_then_the_one_heelr_builds_in() {
 fn named_in_takes_only_a_reviewer_the_spaces_reviews_have() {
     let (_root, space) = space_with(Some("---\nreviewers: spec\n---\n"));
 
-    let spec = named_in(&space, "spec").unwrap();
-    let rules = named_in(&space, "rules").unwrap();
-    let error = named_in(&space, "security").unwrap_err();
+    let spec = named_in(&space, None, "spec").unwrap();
+    let rules = named_in(&space, None, "rules").unwrap();
+    let error = named_in(&space, None, "security").unwrap_err();
 
     assert_eq!((spec, rules), (Reader::Named("spec"), Reader::Reviewer));
     assert_eq!(
@@ -333,4 +333,67 @@ fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
             (wanted_name, wanted)
         );
     }
+}
+
+#[test]
+fn starting_keeps_the_readers_a_round_starts_and_of_round_reads_them_back() {
+    let (_root, space) = space_with(Some("---\nreviewers: spec, security\n---\n"));
+    let started = [Reader::Named("spec"), Reader::Security, Reader::Reviewer];
+
+    let before = of_round(&space, "work", 1).unwrap();
+    let first = starting(&space, "work", 1).unwrap();
+    crate::state::write_whole(&space.playbook(), "---\nreviewers: rules\n---\n").unwrap();
+    let again = starting(&space, "work", 1).unwrap();
+
+    assert_eq!(
+        (before.as_slice(), first.as_slice()),
+        (&started[..], &started[..])
+    );
+    assert_eq!(again, started);
+    assert_eq!(of_round(&space, "work", 1).unwrap(), started);
+    assert_eq!(of_round(&space, "work", 2).unwrap(), [Reader::Reviewer]);
+    assert_eq!(
+        fs::read_to_string(space.readers("work", 1)).unwrap(),
+        "spec\nsecurity\nrules\n"
+    );
+}
+
+#[test]
+fn named_in_takes_a_reviewer_the_round_started_with_and_not_the_playbooks() {
+    let (_root, space) = space_with(Some("---\nreviewers: spec\n---\n"));
+    starting(&space, "work", 1).unwrap();
+    crate::state::write_whole(&space.playbook(), "---\nreviewers: lean\n---\n").unwrap();
+
+    let spec = named_in(&space, Some(("work", 1)), "spec").unwrap();
+    let error = named_in(&space, Some(("work", 1)), "lean").unwrap_err();
+
+    assert_eq!(spec, Reader::Named("spec"));
+    assert_eq!(
+        error.to_string(),
+        "`lean` isn't a reviewer of this space's reviews: they have `spec`, `rules`"
+    );
+    assert_eq!(
+        named_in(&space, Some(("work", 2)), "lean").unwrap(),
+        Reader::Named("lean")
+    );
+}
+
+#[test]
+fn a_file_named_for_a_rounds_own_file_is_no_reviewer() {
+    let folder = folder_with(&[("fixes.md", LEAN), ("verifier.md", LEAN), ("lean.md", LEAN)]);
+    let (_root, space) = space_with(Some("---\nreviewers: fixes\n---\n"));
+
+    let names: Vec<String> = list(folder.path())
+        .unwrap()
+        .reviewers
+        .into_iter()
+        .map(|reviewer| reviewer.name)
+        .collect();
+    let refused = ["fixes", "verifier"].map(|name| {
+        matches!(find(folder.path(), name), Err(Error::ReviewerName { name: said }) if said == name)
+    });
+
+    assert_eq!(names, ["adversary", "lean", "rules", "security"]);
+    assert_eq!(refused, [true; 2]);
+    assert!(matches!(of_space(&space), Err(Error::ReviewerName { name }) if name == "fixes"));
 }

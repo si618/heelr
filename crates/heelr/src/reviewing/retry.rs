@@ -353,4 +353,32 @@ mod tests {
             )
         );
     }
+    #[test]
+    fn retry_waits_for_the_reviewers_a_round_started_with_after_the_playbook_changes() {
+        let (_state, repo, space) = delivered();
+        let naming = |names: &str| format!("---\nreviewers: {names}\n---\n");
+        write_whole(&space.playbook(), &naming("spec")).unwrap();
+        write_whole(
+            &space.reviewer_file("spec"),
+            "Judge it by what was asked.\n",
+        )
+        .unwrap();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        write_whole(&space.playbook(), &naming("rules")).unwrap();
+        let spec = Reader::named("spec").unwrap();
+        let name = name_of(&repo);
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 6).unwrap();
+
+        let still = crate::reviewers::named_in(&space, Some((&name, 1)), "spec");
+        let said = retry(&watcher(), &space, "sp1", &owed_of(&repo), 7);
+
+        assert_eq!(still.ok(), Some(spec));
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the `spec` reviewer of round 1 of its review ended before it finished"
+            )
+        );
+    }
 }

@@ -266,7 +266,7 @@ fn read(
         .collect();
     expand_files(&root, found, &mut files, expand)?;
     let (threads, done) = findings::threads(space, &worktree, found.n)?;
-    let reading = reviewers::of_space(space)?
+    let reading = reviewers::of_round(space, &worktree, found.n)?
         .into_iter()
         .filter(|reader| space.reader_brief(&worktree, found.n, *reader).exists())
         .filter(|reader| !done.iter().any(|done| done.reader == *reader))

@@ -277,6 +277,13 @@ impl Space {
             .join(format!("{worktree}.round-{n}.{}.md", reader.name()))
     }
 
+    /// The readers that round `n` of the review of `worktree` started with, one name to a
+    /// line. Heelr writes it before it starts the first, so a playbook that changes while
+    /// the round is read changes only the rounds after it.
+    pub fn readers(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews().join(format!("{worktree}.round-{n}.readers"))
+    }
+
     /// The brief the verifier of round `n` of the review of `worktree` reads.
     pub fn verifier_brief(&self, worktree: &str, n: u32) -> PathBuf {
         self.reviews()

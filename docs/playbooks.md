@@ -78,8 +78,9 @@ A reviewer is a Markdown file that says what one reader of a round reads for. A 
 - **`heelr reviewer list`** lists each reviewer a playbook can name with what it reads for, and `heelr reviewer show <name>` prints one. Both take `--json`.
 - **`just install-playbooks` installs the shipped reviewers too,** into `reviewers/` beside `playbooks/`, by the same rule: a file of yours with another name is left as it is.
 - **`heelr up --playbook` copies each named reviewer into the space,** as `reviewers/<name>.md` in its state folder, before anything starts. A name that's no reviewer starts nothing, and the error lists the ones there are. A round reads the copies, so an edit in the config folder doesn't change a review that's under way, and the work under review can't change its own reviewers.
+- **A round keeps the reviewers it started with,** in `reviews/<worktree>.round-<n>.readers` in the space's state folder, written before the first one starts. If `heelr up --playbook` changes the playbook while a round is being read, that round still waits for its own reviewers and takes their findings, and the new list starts with the next round. A reviewer of the old list that hadn't started yet can't start, because its copy went with the old playbook, and Heelr says which one.
 - **A repository can turn one off.** `"review": {"spec": false}` in the `heelr.json` of a round's base leaves `spec` out, as `security` and `adversary` already could be. Nothing turns `rules` off but turning reviews off.
-- **A reviewer records under its name.** Its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, and its brief gives `heelr review finding --reviewer <name>` and `heelr review done --reviewer <name>`. `--reviewer` takes only a reviewer the space's reviews have. `--reader` still works as another spelling of the flag.
+- **A reviewer records under its name.** Its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, and its brief gives `heelr review finding --reviewer <name>` and `heelr review done --reviewer <name>`. `--reviewer` takes only a reviewer the round has. `--reader` still works as another spelling of the flag.
 
 ### Writing a reviewer
 
@@ -98,7 +99,8 @@ Read the change for one thing, and say what that is.
 
 - **The file is only what to read for.** Heelr puts it in the reviewer's brief under `What to read for`, between the files of the round and how to record a finding. The file can't change how a finding is recorded, so leave out a report format of your own.
 - **`brief: true` gives the reviewer the brief of the run that made the work,** as what the change must do. Leave it out for a reviewer that judges the code alone.
-- **`rules` has no file.** A file named `rules.md` is ignored. A file named `security.md` or `adversary.md` replaces the one Heelr builds in.
+- **`rules` has no file.** A file named `rules.md` is ignored.
+- **`verifier` and `fixes` can't name a reviewer.** A round keeps a file of its own under each name, beside its reviewers' briefs, so Heelr refuses a playbook that names either and leaves the file out of the list. A file named `security.md` or `adversary.md` replaces the one Heelr builds in.
 - **Keep it short.** Every reviewer of every round reads its file. The shipped ones are under 2 KB each.
 
 ## As built

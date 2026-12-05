@@ -146,12 +146,13 @@ fn read(name: &str, path: PathBuf) -> Result<Reviewer, Error> {
 
 /// Every reviewer a playbook can name: the files in `folder`, and the ones Heelr builds in
 /// that no file replaces. A file named `rules` replaces nothing, because that reviewer
-/// reads the repository's rules. A file that can't be read is listed with that as its
+/// reads the repository's rules, and one named `verifier` or `fixes` is no reviewer,
+/// because a round keeps a file of its own under each of those names. A file that can't be read is listed with that as its
 /// description, so one bad file doesn't hide the rest.
 pub fn list(folder: &Path) -> Result<Listed, Error> {
     let mut reviewers: Vec<Reviewer> = playbook::files(folder)?
         .into_iter()
-        .filter(|(name, _)| name != Reader::RULES)
+        .filter(|(name, _)| name != Reader::RULES && !Reader::KEPT.contains(&name.as_str()))
         .map(|(name, path)| {
             read(&name, path.clone()).unwrap_or_else(|error| Reviewer {
                 description: playbook::unreadable(&error),
@@ -177,7 +178,7 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
 /// The reviewer named `name`: the file in `folder`, else the one Heelr builds in. The
 /// error for one that's neither names those a playbook can name.
 pub fn find(folder: &Path, name: &str) -> Result<Reviewer, Error> {
-    playbook::check_name(name).map_err(|_| Error::ReviewerName {
+    Reader::named(name).map_err(|_| Error::ReviewerName {
         name: name.to_string(),
     })?;
     let path = folder.join(format!("{name}.md"));
@@ -235,10 +236,53 @@ pub fn of_space(space: &Space) -> Result<Vec<Reader>, Error> {
     Ok(readers)
 }
 
-/// The reader that `name` is in a review in `space`. Refuses one that the space's reviews
-/// don't have, so a name that's typed wrong records nothing.
-pub fn named_in(space: &Space, name: &str) -> Result<Reader, Error> {
-    let readers = of_space(space)?;
+/// What a playbook calls `reader`.
+fn name_of(reader: Reader) -> &'static str {
+    match reader {
+        Reader::Reviewer => Reader::RULES,
+        other => other.name(),
+    }
+}
+
+/// The readers of round `n` of the review of `worktree`: the ones the round started
+/// with, or the ones the space's reviews have now when it started none yet. So a playbook
+/// that changes while a round is read doesn't change who the round waits for.
+pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reader>, Error> {
+    let path = space.readers(worktree, n);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => return of_space(space),
+        Err(source) => return Err(Error::State { path, source }),
+    };
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            Reader::named(line.trim()).map_err(|_| Error::ReviewerName {
+                name: line.trim().to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The readers that round `n` of the review of `worktree` starts, which this keeps for
+/// the round the first time it's asked.
+pub fn starting(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reader>, Error> {
+    let path = space.readers(worktree, n);
+    if !path.is_file() {
+        let names: Vec<&str> = of_space(space)?.into_iter().map(name_of).collect();
+        crate::state::write_whole(&path, &format!("{}\n", names.join("\n")))?;
+    }
+    of_round(space, worktree, n)
+}
+
+/// The reader that `name` is in round `n` of the review of `worktree`, or in the space's
+/// reviews when `round` is `None`. Refuses one the round doesn't have, so a name that's
+/// typed wrong records nothing.
+pub fn named_in(space: &Space, round: Option<(&str, u32)>, name: &str) -> Result<Reader, Error> {
+    let readers = match round {
+        Some((worktree, n)) => of_round(space, worktree, n)?,
+        None => of_space(space)?,
+    };
     Reader::named(name)
         .ok()
         .filter(|reader| readers.contains(reader))
@@ -246,10 +290,7 @@ pub fn named_in(space: &Space, name: &str) -> Result<Reader, Error> {
             name: name.to_string(),
             names: readers
                 .iter()
-                .map(|reader| match reader {
-                    Reader::Reviewer => Reader::RULES.to_string(),
-                    other => other.name().to_string(),
-                })
+                .map(|reader| name_of(*reader).to_string())
                 .collect(),
         })
 }

@@ -314,7 +314,7 @@ impl fmt::Display for Error {
             ),
             Self::ReviewerName { name } => write!(
                 f,
-                "`{name}` can't name a reviewer: use 1 to 64 lowercase letters, digits, `-`, and `_`"
+                "`{name}` can't name a reviewer: use 1 to 64 lowercase letters, digits, `-`, and `_`, and not `verifier` or `fixes`, which name a round's own files"
             ),
             Self::PlaybookDrover { address } => write!(
                 f,

@@ -183,7 +183,7 @@ pub(super) fn advance(
             && !reader_said_done(space, worktree, latest.n, Reader::Reviewer)?
         {
             let heading = heading(worktree, latest.n);
-            for reader in reviewers::of_space(space)? {
+            for reader in reviewers::starting(space, worktree, latest.n)? {
                 if space.reader_brief(worktree, latest.n, reader).exists()
                     || reader_said_done(space, worktree, latest.n, reader)?
                 {
@@ -235,7 +235,7 @@ pub(super) fn advance(
 fn is_clean(space: &Space, worktree: &str, n: u32) -> Result<bool, Error> {
     let (threads, readers) = findings::threads(space, worktree, n)?;
     let mut any_read = false;
-    for reader in reviewers::of_space(space)? {
+    for reader in reviewers::of_round(space, worktree, n)? {
         let said: Vec<_> = readers
             .iter()
             .filter(|done| done.reader == reader)
@@ -410,7 +410,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
     // started, and said nothing, isn't one of the round's readers.
     let mut stopped = None;
     let mut any_said = false;
-    for reader in reviewers::of_space(space)? {
+    for reader in reviewers::of_round(space, worktree, n)? {
         let said: Vec<_> = readers
             .iter()
             .filter(|done| done.reader == reader)
@@ -534,10 +534,12 @@ fn to_verify<'a>(
             continue;
         }
         // A reader that was started and hasn't said it's done might record more.
-        let reading = reviewers::of_space(space)?.into_iter().any(|reader| {
-            space.reader_brief(worktree, round.n, reader).exists()
-                && !readers.iter().any(|done| done.reader == reader)
-        });
+        let reading = reviewers::of_round(space, worktree, round.n)?
+            .into_iter()
+            .any(|reader| {
+                space.reader_brief(worktree, round.n, reader).exists()
+                    && !readers.iter().any(|done| done.reader == reader)
+            });
         if reading {
             return Ok(None);
         }

@@ -87,9 +87,16 @@ impl Reader {
     /// What a playbook calls the reader that judges by the repository's rules.
     pub const RULES: &str = "rules";
 
+    /// The names no file's reviewer can have, because a round keeps a file of its own
+    /// under each, beside the readers' briefs.
+    pub const KEPT: [&'static str; 2] = ["verifier", "fixes"];
+
     /// The reader a playbook calls `name`, which is one of the three or a file's name.
     pub fn named(name: &str) -> Result<Self, String> {
         match name {
+            kept if Self::KEPT.contains(&kept) => Err(format!(
+                "`{kept}` can't name a reviewer: a round keeps a file of its own under that name"
+            )),
             "reviewer" | Self::RULES => Ok(Self::Reviewer),
             "security" => Ok(Self::Security),
             "adversary" => Ok(Self::Adversary),
@@ -627,6 +634,18 @@ fn round_for<'a>(rounds: &'a [Round], worktree: &str, assigned: Option<&Assigned
     named
         .or_else(|| rounds.last())
         .expect("`review_of` refuses a review with no round")
+}
+
+/// The review of the worktree `folder` is in, and the round of it that a reader records
+/// against: the one `assigned` names, or the latest.
+pub fn round_of(
+    space: &Space,
+    folder: &Path,
+    assigned: Option<&Assigned>,
+) -> Result<(String, u32), Error> {
+    let (worktree, rounds) = review_of(space, folder)?;
+    let n = round_for(&rounds, &worktree, assigned).n;
+    Ok((worktree, n))
 }
 
 /// A path in a commit as git names it: folders split by `/`, with no `.` and no empty
