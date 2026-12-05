@@ -70,6 +70,7 @@ The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an ag
   - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
   - It runs each arm once, and an agent's results vary, so a small difference between two arms says nothing.
   - Its judge might favour work its own model wrote. The comparison names the judge's model and each arm's.
+  - It doesn't compare reviewers. Every arm gets the same three today, so the findings compare. Once a playbook names its reviewers they won't, and comparing reviewers on one diff is a skill of its own, which isn't written: item 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted).
   - It leaves every space, worktree, and branch for the engineer to remove.
 - **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own, with two arms from one commit. `heelr up --space` started a drover and a watcher for each arm, and copied the playbook into the one that named it. A fake worker delivered in each, and the status, the rounds, a confirmed `should` finding, and each diff's size were read as the skill says. `herdr-app do space.new` was run once in the app, and printed the space's id. Not tried: an arm with a real drover, the answers, the judge, and the comparison file.
 
