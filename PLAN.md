@@ -144,9 +144,28 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 - **The engineer adds their own** as a Markdown file in `playbooks/` in Heelr's config folder. Nothing is committed to a repository, so Principle 6 holds.
 - **A space keeps a copy of its playbook,** so a drover that takes over reads what the last one read, and an edit to the file doesn't change work that's under way.
 - **A playbook and the route:** the playbook says how any work moves, and the route says where this work is. In Phase 4, a route's steps can come from the playbook's stages. That isn't designed.
-- **A playbook and the review:** the three readers stay as built. A playbook's review stage adds runs that only read. Item 19 of [Decisions wanted](#decisions-wanted) proposes that a playbook names the readers.
+- **A playbook and the review:** the three readers stay as built for now. A playbook's review stage adds runs that only read, which are outside the round and its report. [Reviewers as files](#reviewers-as-files) replaces that: a playbook names the reviewers a round starts.
 
 For the shipped playbooks, the commands, and how to write one, see [docs/playbooks.md](docs/playbooks.md).
+
+### Reviewers as files
+
+A reviewer is a Markdown file that says what one reviewer of a round reads for, and a playbook names the reviewers its review starts. Decided on 2026-12-05, and not built. It waits for playbooks to merge.
+
+- **Why:** the reviewer, the security reviewer, and the adversary are fixed in the code. An engineer who wants a reviewer for lean code, for tests, or for architecture has no place to put one, and each shipped playbook's own review runs outside Heelr's round.
+- **What the published reviewers show:** eight were read on 2026-12-05, among them ponytail's `ponytail-review`, Matt Pocock's `code-review`, Addy Osmani's `code-review-and-quality`, Lauren Tan's `adversarial-review`, and the review skills of superpowers, gstack, and compound-engineering. Each is two things. One is a process: fix the diff, start reviewers with a fresh context, gather findings, print a report. `heelr review` already does that. The other is one or more lists of what to read for, and that list is the part to take.
+- **The word:** reviewer is the kind, and each has a name, such as `rules`, `security`, `adversary`, or `ponytail`. The plan and the code say reader today, because the reviewer is one of the three. The one built in takes the name `rules`, so reviewer is free to mean any of them, and it's the word every published one uses. When this is built, reader leaves the vocabulary, and `--reader` on the `heelr review` commands becomes `--reviewer`.
+- **A reviewer's file is only what to read for.** It's the text a round's brief puts under `What to read for`, as the security reviewer's and the adversary's texts in `crates/heelr/src/reviewer.rs` are today. Its front matter can hold `description`, `source`, and `brief`, which says the reviewer is given the brief of the run that made the work.
+- **The CLI keeps the rest:** the frozen round, what a reviewer can run, the finding and its evidence, the verifier, the verdicts, and the engineer's gate. A reviewer's file can't change how a finding is recorded, so a published reviewer's own output format is left out when its list is taken.
+- **Where they are:** `reviewers/` in Heelr's config folder, beside `playbooks/`. Heelr ships `security` and `adversary` there with the texts it has now, and `just install-playbooks` copies them.
+- **`rules` stays built in.** What it reads for is the repository's own rules file, which no shipped file can hold.
+- **A playbook names its reviewers** in its front matter, such as `reviewers: rules, spec`. A playbook without the line, and a space without a playbook, get today's three. The space keeps a copy of each reviewer's file beside its copy of the playbook, and the watcher reads those copies and never the work under review.
+- **The settings still apply.** `security` and `adversary` under `review` in `heelr.json` turn off the reviewer of that name, whichever playbook names it. A new setting caps the reviewers of a round, because each is an agent session for every round. Four is proposed.
+- **Reviewers to ship first,** each written from its source and naming it, as the playbooks do: `ponytail` from `ponytail-review`; `spec` from Matt Pocock's spec axis; `skeptic`, `architect`, and `minimalist` from Lauren Tan's lenses; `five-axes` from Addy Osmani's. The three shipped playbooks then name theirs: `rules, spec` for `matt-pocock`, `skeptic, architect, minimalist` for `lauren-tan`, and `rules, five-axes, security` for `addy-osmani`.
+- **Commands:** `heelr reviewer list` and `heelr reviewer show <name>`, as for playbooks. `heelr up --playbook` refuses a playbook that names a reviewer that isn't there, before anything starts.
+- **What changes with it:** `assets/reviews.svg` draws three fixed reviewers, and the report, the panel, and the labels name one by one of three roles. Each takes a reviewer's name instead.
+
+Item 19 of [Decisions wanted](#decisions-wanted) holds what's still open.
 
 ## Review
 
@@ -286,6 +305,45 @@ A step's marker is the state of the run that works on it, so the route says who 
 
 A space's progress can be followed from outside Herdr on a page that updates as the herd moves. `heelr report render` writes it with no model, and a publisher puts it somewhere: an artifact, a file, or later the pull request's description. It's opt-in for each space. For what it shows and how it's published, see [docs/report.md](docs/report.md).
 
+## Tokens and cost
+
+Not built. Heelr will say how many tokens each agent session in a space used, and what they cost at list price, from `heelr up` to the last `heelr down`. Designed on 2026-12-04 from [Token use and cost findings](docs/findings.md#token-use-and-cost-findings). It's four steps, each a pull request of its own, because it changes how every agent starts and waits on five decisions.
+
+- **Usage is read, never estimated.** Each agent's harness already records the tokens of every request, in a file on the machine the space lives on. Heelr reads that file. It counts no tokens itself and reads no screen, as Principle 5 asks of status.
+- **Heelr sends nothing anywhere.** "Not doing" rules out usage telemetry, and [Compared with OpenRig](docs/comparisons.md#openrig) kept cost out until Phase 2 ran. Phase 2 now starts four or more agents for each round, and nothing says what a round costs. `heelr usage` reads local files and prints to the engineer who runs it, so nothing leaves the machine.
+- **Every terminal records its session.** Today only a worker does, through `heelr run session`. The drover, the reviewer, the security reviewer, the adversary, and the verifier each start with `command: claude` and no id, so Heelr can't find their records. `heelr session` replaces `heelr run session` and works in any terminal that carries `heelr.role`. Each template's command becomes `claude $(heelr session)` with its other arguments.
+- **What a session's record holds:** the role, the run, the review and its round for a reader or a verifier, the terminal's address, the agent's name, the session id, the folder, and the time. It's one line in `sessions.jsonl`, with the fields a worker's line has today and five more. A terminal that starts a second session adds a second line.
+- **One reader for each agent.** A module for each agent finds a session's file and returns its requests: the model, and the tokens of each kind. Claude Code's is first. Codex's comes with its templates in Phase 5.
+
+  | Agent       | Where it records                                                                                      | What Heelr reads                                                                                                                                   |
+  | ----------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Claude Code | `projects/<folder>/<session>.jsonl` in its config folder, and `<session>/subagents/` beside it        | `message.usage` and `message.model` of each `assistant` line, once for each `message.id`, because a message has a line for each block of its reply |
+  | Codex       | `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl` in its home, which is `~/.codex` by default | The last `token_count` event's `total_token_usage`, and the model from `turn_context`                                                              |
+
+- **Heelr keeps the totals.** Claude Code removes a session's file after 30 days by default, and `heelr clean` removes a run's lines from `sessions.jsonl`. So each read writes one line for a session to the space's `usage.jsonl`, with the session's totals for each model it used. The last line for a session is its whole total, subagents on another model included. The watcher writes one when a terminal ends, and `heelr down` writes one for each session. `heelr clean` keeps `usage.jsonl` while the space is open. It holds counts and model names, and no text of a conversation.
+- **Cost comes from a price list in a file, never from a model's memory.** `prices.json` holds, for each model id, the price of a million tokens of input, output, each kind of cache write, and cache read, with the page it came from and the date it was read. Heelr ships one, which a `just` recipe writes from the published page, and a copy in Heelr's config folder replaces it. A model with no entry is shown with its tokens and `not priced`. Heelr never uses another model's price for it.
+- **A price a request can't be given is said, not rounded.** A request's price also depends on what the file's first version leaves out: fast mode, inference in the US alone, a prompt over 100,000 tokens on Claude Haiku 5.5, web searches, a cloud platform's own prices, and a contract's. The record of each request names the first four, so `heelr usage` counts those requests as `not priced` until the file can express them.
+- **It's the list price, and the report says so.** An engineer on a subscription pays nothing for each token, and one with a contract pays other rates. Claude Code labels its own figure an estimate at list price for the same reason. In the test of 2026-12-04, the list prices applied to the tokens Heelr would read gave the figure Claude Code printed, to the last digit.
+- **The report:** `heelr usage` prints a space's total, then a line for each run with its worker, its readers, and its verifiers, then the drover. `--json` carries the same with `schema` 1, as each other view does. The progress page gets a part with the totals for each run, and the panel a line with the space's total.
+- **What it doesn't count:** a session an engineer starts by hand in the space, a fake agent, and the tokens a worker uses after the engineer clears its conversation, until item 8 of [Decisions wanted](#decisions-wanted) is settled.
+
+The steps:
+
+| Step | Delivers                                                                                                                          | Done when                                                                                           |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 1    | `heelr session`, the four templates' commands, and the new fields of a session's record                                           | After a demo with real agents, `sessions.jsonl` has a line for every terminal `heelr status` showed |
+| 2    | Claude Code's reader, `usage.jsonl`, `heelr usage` with tokens alone, what `heelr clean` keeps, and the total `heelr down` writes | A demo's tokens for each session equal what Claude Code's `/usage` shows in that session            |
+| 3    | `prices.json`, the recipe that writes it, cost in `heelr usage`, and a `heelr doctor` check that warns of a model with no price   | A demo's cost for each session equals Claude Code's own figure for it                               |
+| 4    | The progress page's part, the panel's line, and Codex's reader with its templates                                                 | The page shows a run's cost as its review ends, and a Codex worker's tokens are counted             |
+
+Decisions it waits on:
+
+1. **Where the prices come from.** A file Heelr ships and the engineer can replace is proposed. The other two were ruled out. Reading Claude Code's own figure needs the status line, which is the engineer's to set. Fetching a price list when the report runs makes a report depend on the network and on a third party: the public list LiteLLM keeps matched the published page for the four current models on 2026-12-04, and a recipe can check against it.
+2. **Whether cost is shown to an engineer on a subscription.** Showing it, labelled as the list price, is proposed, with a `usage.cost` setting that turns it off and leaves the tokens.
+3. **Whether the progress page shows cost.** The page can be shared outside the team, and Principle 6 keeps Heelr's own facts out of sight. Tokens and cost on the page only when `heelr report usage` turns them on is proposed.
+4. **How a cleared conversation is followed.** `/clear` starts a new session with a new record, and nothing tells Heelr its id. A `SessionStart` hook receives the new id and the record's path. It could arrive with the Phase 5 plugin, or with `--settings` on each template's command, which isn't tested. This is item 8 of [Decisions wanted](#decisions-wanted), and a worker's resumed session depends on the same answer.
+5. **When it's built.** Steps 1 to 3 before Phase 3 is proposed, because Phase 2's reviews are what cost most and their settings, such as `review.verifiers`, are chosen without the numbers. Step 4 fits Phase 5.
+
 ## Demo
 
 `heelr demo` shows the features working together in a space of its own, on work that doesn't matter, with real agents or with `--fake`. It's also where each phase's "done when" test starts. For what it runs and each demo that ran, see [docs/demo.md](docs/demo.md).
@@ -353,7 +411,7 @@ The usual arrangement is the app on Windows and the code on Linux, in a WSL dist
 - **Nothing assumes a Unix shell.** The CLI calls `git`, `hc`, and provider tools directly, never through `sh`. Test helpers are Rust binaries, not shell scripts.
 - **Line endings are the repository's, not the platform's.** The review engine anchors on bytes, so a file checked out with CRLF on Windows and LF on Linux must anchor the same way. `.gitattributes` pins LF in this repository, and a test covers a CRLF target repository.
 
-On each pull request, CI checks formatting, lint, types, and spelling on Linux, and lints the Rust and runs the tests on Linux and Windows. The integration tests run on Linux alone: [CLI integration tests](docs/testing.md#cli-integration-tests). `just verify` runs the same locally. For a change to the CLI, `just verify-windows` builds the tests on Linux with mingw-w64 and runs them on Windows through `hc`, so Windows needs no Rust toolchain. macOS joins when someone can test on it.
+On each pull request, CI checks formatting, lint, types, and spelling on Linux, and lints the Rust and runs the tests on Linux and Windows. A pull request skips the jobs its changes can't affect: `just changes` lists the paths each job covers, and a change to `website/` alone skips the Rust lint, the tests, and CodeQL's Rust analysis. A change to a shared file, such as the `justfile`, `Cargo.lock`, or `.github/`, runs every job. The integration tests run on Linux alone: [CLI integration tests](docs/testing.md#cli-integration-tests). `just verify` runs the same locally. For a change to the CLI, `just verify-windows` builds the tests on Linux with mingw-w64 and runs them on Windows through `hc`, so Windows needs no Rust toolchain. macOS joins when someone can test on it.
 
 ## Language
 
@@ -388,6 +446,8 @@ Phase 0 built the first slice end to end, and answered the questions the design 
 
 A background service, multi-machine reach, scheduled or autopilot runs, files an agent keeps as proof of its work, a secrets vault, voice, usage telemetry, status heuristics, and auto-merge.
 
+Usage telemetry means usage sent to anyone. Reading an agent's own record of its tokens for the engineer who runs `heelr usage` is planned: [Tokens and cost](#tokens-and-cost).
+
 ### Other hosts
 
 On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: the Herdr app, a Claude Code mod, and [Rex](https://www.superlogical.com/rex/docs), another terminal multiplexer. Four decisions came of it.
@@ -410,6 +470,7 @@ On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: t
 - **The reviewer:** a reviewer, a security reviewer, and an adversary read every run, and all three are part of Heelr. The security reviewer and the adversary are on by default, and each has a setting. A worker fixes what it must before the engineer looks, and `review.fix` turns that off. The reviewer starts the same agent as the worker, and `review.template` names another. A fresh reader also reads each brief before its run starts, and `review.briefs` turns that off.
 - **Where a pull request is reviewed:** someone else's pull request, or one for other work, gets a space and a worktree of its own. The pull request a space's own work produced is reviewed in that space.
 - **Playbooks:** how a drover moves work is a playbook the engineer chooses, and Heelr fixes no one method. Heelr ships three as starting points, and the engineer adds their own. A playbook guides the drover, and the CLI still enforces the checks and the review. The name is a plain one: muster was tried first, and it reads as gathering the herd, not as the stages work moves through. Decided on 2026-12-04.
+- **Reviewers as files:** what a reviewer reads for is a Markdown file, and a playbook names the reviewers its review starts. Reviewer becomes the word for any of them, and the one built in is named `rules`. The round, the finding, the verifier, and the gate stay in the CLI. It replaces the fixed three as the only choice, and they stay the default: [Reviewers as files](#reviewers-as-files). Decided on 2026-12-05, and not built.
 - **Open source:** Heelr is open source, under the Apache License 2.0.
 
 ## Decisions wanted
@@ -432,7 +493,7 @@ On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: t
 16. **When the work on spaces is built:** [Spaces](#spaces) lists four parts that aren't built, and none has a phase. The line that says what waits across spaces is proposed first, because a drover for each piece of work gives the engineer several inboxes. `heelr new` fits Phase 4, which takes a piece of work from its first prompt.
 17. **What `DESIGN.md` still lacks:** its first version is written, with where things go, the colours, and the wording. The design system's parts, and its names for type, spacing, and radius, are open: [DESIGN.md: Not decided yet](DESIGN.md#not-decided-yet).
 18. **heelr.dev's pages:** whether they're built from `README.md` and `DESIGN.md` or written apart. The site is in `website/`, built with Zensical and hosted on Cloudflare.
-19. **A playbook that names a review's readers:** the reviewer, the security reviewer, and the adversary are fixed in the code, and what the last two read for is text in `crates/heelr/src/reviewer.rs`. Dogfooding found that too narrow. Proposed: each reader's brief becomes a Markdown file that Heelr ships, and a playbook's review stage names the readers a round starts, each with its brief and its template. The round, the finding, the verifier, and a reader that can't write stay in the CLI. The watcher would read the playbook from the space's copy, never from the work under review. Wait for real runs to show which readers earn a session in every round.
+19. **What reviewers as files leaves open:** [Reviewers as files](#reviewers-as-files) is decided, and three parts aren't. A reviewer on another model: Lauren Tan's review and compound-engineering's both run one on another vendor's model, which here is a template named for each reviewer, where `review.template` names one for all. The cap on a round's reviewers: four is a guess until the token report gives a round's cost. Reviewers by the size of the change: Lauren Tan's review starts one for a small change and three for a large one, and Heelr starts every reviewer in every round.
 20. **A default playbook:** no setting names one, so each `heelr up` that wants one passes `--playbook`. A `playbook` key in `settings.json`, and in a repository's `heelr.json` over it, needs a setting that holds text. The settings hold counts and switches today.
 21. **A project's own playbooks:** a playbook is in the engineer's config folder alone. A team that wants to share one would keep it in the repository, which Principle 6 rules out by default. `heelr.json` could name a path, as it does for a check.
 22. **Whether a playbook's summary is enough:** each shipped playbook sums up its author's skills, and tells the drover to use a skill when it's installed and to carry on from the summary when it isn't. Nothing has tested that. Test it before anything else is built on playbooks: run one task twice with each shipped playbook, once with the author's skills installed and once without, and compare what the drover and its workers did at each stage. If the summary does worse, the choices are a longer summary, a `heelr doctor` check that names the skills a playbook wants, or a playbook that requires its skills and a `heelr up` that refuses without them. The last ties a playbook to one agent's way of installing skills.

@@ -82,7 +82,7 @@ The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an ag
   - Nothing removes a space's playbook. Until a command does, `heelr up --playbook` with another playbook replaces it.
   - `heelr doctor` doesn't check that the playbooks folder holds any.
   - The panel doesn't show a space's playbook or its stage. Heelr doesn't record the stage: the drover says it in its terminal.
-  - A playbook doesn't choose a review's readers. [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) has the proposal.
+  - A playbook doesn't choose a review's reviewers. [PLAN.md: Reviewers as files](../PLAN.md#reviewers-as-files) is the decided design, and it isn't built.
   - `heelr demo` uses no playbook.
   - No command compares playbooks. A skill does it by hand: [Comparing playbooks](#comparing-playbooks).
   - No drover has moved real work by a playbook yet, so each one's wording is untested. Whether a stage goes as well from the summary as from the installed skill isn't tested either: items 22 and 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted).

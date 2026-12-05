@@ -24,7 +24,8 @@ const DESCRIPTION: &str = "description:";
 pub struct Playbook {
     /// The file's name without `.md`, which is what `--playbook` takes.
     pub name: String,
-    /// What the playbook's front matter says it's for. Empty when it says nothing.
+    /// What the playbook's front matter says it's for. Empty when it says nothing. In a
+    /// list, a file that can't be read says so here.
     pub description: String,
     pub path: PathBuf,
     /// The whole file, as the drover reads it.
@@ -135,8 +136,19 @@ fn read(name: &str, path: PathBuf) -> Result<Playbook, Error> {
     })
 }
 
+/// What a list says in place of the description of a playbook that `error` kept it from
+/// reading.
+fn unreadable(error: &Error) -> String {
+    match error {
+        Error::State { source, .. } => format!("can't be read: {source}"),
+        other => format!("can't be read: {other}"),
+    }
+}
+
 /// Every playbook in `folder`, by name. A folder that isn't there holds none. A file whose
 /// name `--playbook` couldn't take isn't a playbook, and neither is one that isn't Markdown.
+/// A file that can't be read, such as one that isn't UTF-8, is listed with that as its
+/// description and no text, so one bad file doesn't hide the rest.
 pub fn list(folder: &Path) -> Result<Listed, Error> {
     let state = |source| Error::State {
         path: folder.to_path_buf(),
@@ -162,7 +174,12 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
             continue;
         };
         if check_name(name).is_ok() {
-            playbooks.push(read(name, path.clone())?);
+            playbooks.push(read(name, path.clone()).unwrap_or_else(|error| Playbook {
+                name: name.to_string(),
+                description: unreadable(&error),
+                path: path.clone(),
+                text: String::new(),
+            }));
         }
     }
     playbooks.sort_by(|a, b| a.name.cmp(&b.name));
@@ -267,6 +284,38 @@ mod tests {
             .collect();
         assert_eq!(found, [("alpha", "First"), ("zeta", "")]);
         assert_eq!(listed.playbooks[0].path, folder.path().join("alpha.md"));
+    }
+
+    #[test]
+    fn list_keeps_going_past_a_file_it_cannot_read() {
+        let folder = folder_with(&[("good.md", "---\ndescription: Good\n---\n")]);
+        fs::write(folder.path().join("latin.md"), b"caf\xe9\n").unwrap();
+
+        let listed = list(folder.path()).unwrap();
+
+        let found: Vec<(&str, &str)> = listed
+            .playbooks
+            .iter()
+            .map(|playbook| (playbook.name.as_str(), playbook.description.as_str()))
+            .collect();
+        assert_eq!(found[0], ("good", "Good"));
+        assert_eq!(found[1].0, "latin");
+        assert!(found[1].1.starts_with("can't be read: "), "{}", found[1].1);
+    }
+
+    #[test]
+    fn find_names_the_playbooks_past_one_it_cannot_read() {
+        let folder = folder_with(&[("mine.md", "Body\n")]);
+        fs::write(folder.path().join("latin.md"), b"caf\xe9\n").unwrap();
+
+        let missing = find(folder.path(), "theirs").unwrap_err();
+        let unread = find(folder.path(), "latin").unwrap_err();
+
+        let Error::NoPlaybook { names, .. } = &missing else {
+            panic!("{missing:?}");
+        };
+        assert_eq!(names, &["latin".to_string(), "mine".to_string()]);
+        assert!(matches!(unread, Error::State { .. }), "{unread:?}");
     }
 
     #[test]

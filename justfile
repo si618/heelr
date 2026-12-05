@@ -126,8 +126,7 @@ app-types app_home="":
 spell:
     cspell lint --no-progress --dot "**/*.{md,txt,yml,yaml,json,jsonc,toml,css,js,mjs,html,rs}" justfile
 
-# CI installs the same lychee as `cargo install lychee@0.24.2 --locked`, and Renovate bumps both.
-# Check links with lychee, a Rust binary that neither npm nor uv installs
+# Check links with lychee, which `just install-lychee` installs
 links:
     lychee --config lychee.toml --no-progress --cache --max-cache-age 1d .
 
@@ -143,6 +142,34 @@ site-serve:
 site-clean:
     rm -rf website/build website/.cache
 
+# Print which CI jobs the changes since a base commit can affect, as GitHub Actions outputs
+changes base:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # rust: the Rust lint, the tests, and CodeQL's Rust analysis. site: the site's build.
+    # The check and links jobs read every file, so they always run.
+    rust=false
+    site=false
+    while IFS= read -r path; do
+        case "$path" in
+            # Each of these can change how any job runs.
+            justfile | package.json | package-lock.json | .node-version | Cargo.toml | Cargo.lock | rust-toolchain.toml | .github/*)
+                rust=true
+                site=true
+                ;;
+            website/*) site=true ;;
+            # Prose, and settings that only the check and links jobs read.
+            docs/* | cspell.jsonc | cspell.words.txt | lychee.toml) ;;
+            # Everything else in a folder, including assets/, mods/, and templates/, which the tests read.
+            */*) rust=true ;;
+            # The prose at the root, such as PLAN.md and README.md, which no test reads.
+            *.md) ;;
+            *) rust=true ;;
+        esac
+    done < <(git diff --name-only --no-renames "$1" HEAD)
+    echo "rust=$rust"
+    echo "site=$site"
+
 # Fetch the mod typings herdr-app has released into mods/types/herdr, for a machine without the app, such as a CI runner
 app-types-released:
     mkdir -p mods/types/herdr
@@ -151,6 +178,10 @@ app-types-released:
 # Install `hc` into ~/.local/bin at the version the integration tests are run against, for a machine without it, such as a CI runner
 install-hc:
     curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION={{ hc_version }} sh
+
+# Install lychee into ~/.cargo/bin at the version CI's links job uses, since neither npm nor uv installs it. Renovate bumps both.
+install-lychee:
+    cargo install lychee@0.24.2 --locked
 
 # Write mods/types/heelr.d.ts again from the CLI's Rust types, after a change to what the CLI prints
 types:
