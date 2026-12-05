@@ -12,6 +12,8 @@ mod space;
 struct FakeInstall {
     found: Found,
     heelr_in_local_bin: bool,
+    /// Whether the core on this machine starts `hc` by name.
+    core_starts_hc: bool,
     version: Option<&'static str>,
     core_version: Option<&'static str>,
     uptime_ms: Option<u64>,
@@ -76,6 +78,16 @@ impl Install for FakeInstall {
             .collect())
     }
 
+    fn hc_from_core(&self) -> Result<String, Error> {
+        if self.core_starts_hc {
+            return Ok("hc 0.1.21\n".to_string());
+        }
+        Err(Error::HcFailed {
+            args: vec!["exec".to_string()],
+            stderr: "cannot start hc".to_string(),
+        })
+    }
+
     fn heelr_on(&self, machine: &str) -> Result<String, Error> {
         self.heelr
             .iter()
@@ -126,6 +138,7 @@ fn healthy() -> FakeInstall {
     FakeInstall {
         found: Found::Beside,
         heelr_in_local_bin: false,
+        core_starts_hc: true,
         version: Some(TESTED_VERSIONS[0]),
         core_version: Some(TESTED_VERSIONS[0]),
         uptime_ms: Some(JUST_STARTED_MS),
@@ -194,7 +207,10 @@ fn report_serialises_the_schema_version_first_and_outcomes_in_lowercase() {
         ),
         "{json}"
     );
-    assert!(json.contains(r#""fix":"just install-cli"}"#), "{json}");
+    assert!(
+        json.contains(r#""fix":"run `just install-cli`, or `just install-cli ~/.local/bin` when you can't write to the folder hc is in"}"#),
+        "{json}"
+    );
 }
 
 #[test]

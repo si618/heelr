@@ -17,6 +17,9 @@ pub trait Install {
     fn core(&self) -> Result<Core, Error>;
     /// The other machines `hc` knows, as `hc machine ls --json` lists them.
     fn machines(&self) -> Result<Vec<Machine>, Error>;
+    /// What `hc --version` prints when the core on this machine starts `hc` by name. A
+    /// `heelr` that a mod starts finds `hc` the same way when none is beside it.
+    fn hc_from_core(&self) -> Result<String, Error>;
     /// What `heelr --version` prints on `machine`, started through `hc` as a mod starts it.
     fn heelr_on(&self, machine: &str) -> Result<String, Error>;
     /// The text of the mod `name`'s `logic.js` in the Herdr app home on `machine`, or on

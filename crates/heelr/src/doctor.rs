@@ -82,8 +82,15 @@ pub fn report(install: &impl Install) -> Report {
         Ok(version) => check_core(version, install.core()),
         Err(_) => skipped("core-running", "the core wasn't asked"),
     };
+    // Asked only for a `heelr` in `~/.local/bin` with `hc` elsewhere, which is the one
+    // place the answer decides the check. It comes after `install.core()`, because the
+    // call starts a stopped core.
+    let core_starts_hc = version.is_ok()
+        && location.found == Found::Path
+        && location.heelr_in_local_bin
+        && install.hc_from_core().is_ok();
     let mut checks = vec![
-        check_found(&location, version.as_ref().err()),
+        check_found(&location, version.as_ref().err(), core_starts_hc),
         match &version {
             Ok(version) => check_version(version, TESTED_VERSIONS),
             Err(_) => skipped("hc-version", "the hc version wasn't read"),
@@ -237,11 +244,17 @@ fn skipped(id: &'static str, what: &str) -> Check {
     }
 }
 
+/// The fix for a `heelr` that's nowhere a mod looks. A package can put `hc` in a folder
+/// such as `/usr/bin`, where `just install-cli` can't write.
+const INSTALL_CLI_FIX: &str = "run `just install-cli`, or `just install-cli ~/.local/bin` when you can't write to the folder hc is in";
+
 /// `hc` is found, and `heelr` is where a mod finds it. A mod starts `heelr` through
 /// herdr-core, with the `PATH` the core started with, and then tries `.local/bin/heelr`
 /// under the home folder. Beside `hc` is where `just install-cli` puts `heelr`, and
-/// `heelr` anywhere else starts only while the core's `PATH` holds that folder.
-fn check_found(location: &Location, failure: Option<&Error>) -> Check {
+/// `heelr` anywhere else starts only while the core's `PATH` holds that folder. A `heelr`
+/// in `.local/bin` has no `hc` beside it, so it passes only when `core_starts_hc` says the
+/// core started `hc` by name.
+fn check_found(location: &Location, failure: Option<&Error>, core_starts_hc: bool) -> Check {
     let id = "hc-found";
     let program = &location.program;
     if let Some(error) = failure {
@@ -270,7 +283,7 @@ fn check_found(location: &Location, failure: Option<&Error>) -> Check {
             summary: format!("hc is {program}, which HEELR_HC names"),
             fix: None,
         },
-        Found::Path if location.heelr_in_local_bin => Check {
+        Found::Path if location.heelr_in_local_bin && core_starts_hc => Check {
             id,
             outcome: Outcome::Ok,
             summary: format!(
@@ -278,13 +291,21 @@ fn check_found(location: &Location, failure: Option<&Error>) -> Check {
             ),
             fix: None,
         },
+        Found::Path if location.heelr_in_local_bin => Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!(
+                "hc is {program}, found on PATH, and heelr is in ~/.local/bin. The core didn't start hc by name, so a heelr that a mod starts might not find hc"
+            ),
+            fix: Some(format!("ln -s {program} ~/.local/bin/hc")),
+        },
         Found::Path => Check {
             id,
             outcome: Outcome::Warn,
             summary: format!(
                 "hc is {program}, found on PATH. heelr isn't beside it or in ~/.local/bin, so a mod might not find heelr"
             ),
-            fix: Some("just install-cli".to_string()),
+            fix: Some(INSTALL_CLI_FIX.to_string()),
         },
     }
 }

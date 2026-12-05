@@ -263,11 +263,14 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
     # leave out the folder the agent is in, and the folder heelr is in.
     hc="$(command -v hc)" || { echo "install-templates: hc isn't on PATH" >&2; exit 1; }
     bin="$(dirname "$hc")"
-    # heelr isn't always beside hc: `just install-cli ~/.local/bin` puts it elsewhere. Its
-    # own folder goes first, and the folder hc is in stays, because heelr runs hc.
-    heelr="$(command -v heelr)" || { echo "install-templates: heelr isn't on PATH, run just install-cli first" >&2; exit 1; }
     path="'$bin'"
-    if [ "$(dirname "$heelr")" != "$bin" ]; then path="'$(dirname "$heelr")':$path"; fi
+    # heelr isn't always beside hc: `just install-cli ~/.local/bin` puts it elsewhere. Only
+    # then does its folder go first, so an older heelr earlier on PATH never replaces the
+    # one beside hc. The folder hc is in stays, because heelr runs hc.
+    if [ ! -x "$bin/heelr{{ exe }}" ]; then
+        heelr="$(command -v heelr)" || { echo "install-templates: heelr isn't on PATH, run just install-cli first" >&2; exit 1; }
+        path="'$(dirname "$heelr")':$path"
+    fi
     dir="$1"
     mkdir -p "$dir"
     for template in templates/*.md; do

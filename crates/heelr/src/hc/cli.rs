@@ -50,7 +50,7 @@ const HC_FILE_NAME: &str = "hc";
 
 /// Picks the `hc` to run. herdr-core starts a program with the `PATH` the core itself
 /// started with, which can leave out the folder `hc` is installed in. `just install-cli`
-/// puts Heelr in that same folder, so an `hc` beside it is tried before `PATH`.
+/// puts `heelr` in that same folder, so an `hc` beside it is tried before `PATH`.
 fn choose_program(
     named: Option<OsString>,
     beside: Option<PathBuf>,
@@ -240,6 +240,11 @@ impl Install for HcCli {
             args: args.iter().map(ToString::to_string).collect(),
             source,
         })
+    }
+
+    fn hc_from_core(&self) -> Result<String, Error> {
+        let args = ["exec", "--timeout", EXEC_TIMEOUT_SECS, "hc", "--version"];
+        self.run_within(&args, REMOTE_LIMIT)
     }
 
     fn heelr_on(&self, machine: &str) -> Result<String, Error> {
