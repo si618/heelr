@@ -4,7 +4,9 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 
 ## The playbooks Heelr ships
 
-Each is a starting point, written from an engineer's public, MIT-licensed skills. Heelr wrote each summary, and its author hasn't endorsed it. A playbook names the skill each stage comes from. It tells the drover to use that skill when it's installed, and to carry on from the summary when it isn't. `heelr up` doesn't check whether a skill is installed, so a playbook works with none of them.
+Each is a starting point, written from an engineer's public, MIT-licensed skills. Heelr wrote each summary, and its author hasn't endorsed it.
+
+A playbook names the skill each stage comes from. It tells the drover to use that skill when it's installed, and to work from the summary when it isn't. `heelr up` doesn't check whether a skill is installed, so a playbook works with none of them.
 
 | Playbook      | Stages                                              | Written from                                                                                                        |
 | ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -58,7 +60,7 @@ description: One line that `heelr playbook list` shows.
 ## As built
 
 - **`crates/heelr/src/playbook.rs`** lists, finds, and reads playbooks. A name is checked before any file is read, so `--playbook ../settings` names no file outside the folder.
-- **The drover's template has one line for it:** when the task names a playbook, read it before planning, tell the engineer which stage the work is at, and let the engineer skip or change a stage.
+- **The drover's template has one line for it:** when the task names a playbook, read it before planning, tell the engineer which stage the work is at, and let them skip or change a stage.
 - **Not built yet:**
   - No setting names a default playbook, in `settings.json` or in a repository's `heelr.json`. [Heelr's settings](settings.md#heelrs-settings) holds counts and switches alone, and a playbook's name is text.
   - Nothing removes a space's playbook. Until a command does, `heelr up --playbook` with another playbook replaces it.

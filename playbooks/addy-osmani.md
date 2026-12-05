@@ -5,7 +5,9 @@ source: https://github.com/addyosmani/agent-skills
 
 # Addy Osmani's playbook
 
-This playbook follows the lifecycle of Addy Osmani's [agent-skills](https://github.com/addyosmani/agent-skills), which is MIT-licensed: define, plan, build, verify, review, ship. Heelr wrote this summary, and Addy Osmani hasn't endorsed it. Each stage names the skill it comes from. When that skill is installed, use it for the stage. When it isn't, carry on from what this gives.
+This playbook follows the lifecycle of Addy Osmani's [agent-skills](https://github.com/addyosmani/agent-skills), which is MIT-licensed: define, plan, build, verify, review, ship. Heelr wrote this summary, and Addy Osmani hasn't endorsed it.
+
+Each stage names the skill it comes from. When that skill is installed, use it for the stage. When it isn't, work from what this gives.
 
 Move the space's work through the stages in order. Finish a stage's gate before you start the next. The engineer can skip or change a stage.
 

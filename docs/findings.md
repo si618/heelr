@@ -101,5 +101,8 @@ Read on 2026-12-04 on Linux, with Claude Code 2.1.337 and Codex 0.167.2, for [To
 | Where does Codex record usage?                   | In `~/.codex/sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`. An `event_msg` line of type `token_count` carries `total_token_usage` for the session so far: `input_tokens`, `cached_input_tokens`, `output_tokens`, and `reasoning_output_tokens`. The cached tokens are part of the input tokens: 73,628 input with 61,312 cached and 549 output gave a total of 74,177. `turn_context` names the model                 |
 | Is there a price list a program can read?        | The published pages are prose and tables: [Claude's pricing](https://platform.claude.com/docs/en/about-claude/pricing). LiteLLM keeps `model_prices_and_context_window.json` in its repository. At `c6143238568d` its entries for Claude Fable 5.2, Opus 5.5, Sonnet 5.5, and Haiku 5.5 matched the published page, with Haiku's prices over 100,000 tokens                                                                       |
 
-- **Not tested:** whether Codex takes a session id from the caller, what a Codex subscription's record says of cost, and Claude Code on Windows and macOS, where the config folder is `.claude` in the user's home unless `CLAUDE_CONFIG_DIR` names another.
+- **Not tested:**
+  - Whether Codex takes a session id from the caller
+  - What a Codex subscription's record says of cost
+  - Claude Code on Windows and macOS, where the config folder is `.claude` in the user's home unless `CLAUDE_CONFIG_DIR` names another
 - **What Heelr records today:** `heelr run session` writes a worker's run, session id, folder, and time to `sessions.jsonl`. No other terminal has a session id, and a record doesn't name its terminal or its role.
