@@ -297,7 +297,12 @@ fn check_found(location: &Location, failure: Option<&Error>, core_starts_hc: boo
             summary: format!(
                 "hc is {program}, found on PATH, and heelr is in ~/.local/bin. The core didn't start hc by name, so a heelr that a mod starts might not find hc"
             ),
-            fix: Some(format!("ln -s {program} ~/.local/bin/hc")),
+            // The folder is the one `heelr` runs from, which isn't `~/.local/bin` when the
+            // file there is a link. No command is named, because each platform has its own.
+            fix: Some(match &location.heelr_folder {
+                Some(folder) => format!("link or copy {program} into {folder}, beside heelr"),
+                None => format!("link or copy {program} into the folder heelr runs from"),
+            }),
         },
         Found::Path => Check {
             id,

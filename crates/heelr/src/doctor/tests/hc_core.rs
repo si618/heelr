@@ -87,7 +87,25 @@ fn report_warns_when_heelr_is_in_local_bin_and_the_core_cannot_start_hc() {
     );
     assert_eq!(
         report.checks[0].fix.as_deref(),
-        Some("ln -s /opt/hc ~/.local/bin/hc")
+        Some("link or copy /opt/hc into /home/me/.cargo/bin, beside heelr")
+    );
+}
+
+#[test]
+fn report_names_no_folder_in_the_fix_when_the_system_gives_none() {
+    let install = FakeInstall {
+        found: Found::Path,
+        heelr_in_local_bin: true,
+        heelr_folder: None,
+        core_starts_hc: false,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    assert_eq!(
+        report.checks[0].fix.as_deref(),
+        Some("link or copy /opt/hc into the folder heelr runs from")
     );
 }
 

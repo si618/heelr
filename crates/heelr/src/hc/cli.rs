@@ -97,6 +97,7 @@ pub struct HcCli {
     program: OsString,
     found: Found,
     heelr_in_local_bin: bool,
+    heelr_folder: Option<String>,
     own_address: Option<String>,
 }
 
@@ -109,6 +110,10 @@ impl HcCli {
             .as_deref()
             .and_then(|exe| exe.parent().map(|folder| folder.join(HC_FILE_NAME)))
             .filter(|candidate| candidate.is_file());
+        let heelr_folder = exe
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|folder| folder.to_string_lossy().into_owned());
         let heelr_in_local_bin = exe
             .zip(home())
             .is_some_and(|(exe, home)| is_in_local_bin(&exe, Path::new(&home)));
@@ -118,6 +123,7 @@ impl HcCli {
             program,
             found,
             heelr_in_local_bin,
+            heelr_folder,
             own_address: env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty()),
         }
     }
@@ -216,6 +222,7 @@ impl Install for HcCli {
             program: self.program.to_string_lossy().into_owned(),
             found: self.found,
             heelr_in_local_bin: self.heelr_in_local_bin,
+            heelr_folder: self.heelr_folder.clone(),
         }
     }
 

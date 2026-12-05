@@ -12,6 +12,8 @@ mod space;
 struct FakeInstall {
     found: Found,
     heelr_in_local_bin: bool,
+    /// The folder `heelr` runs from, when the system says.
+    heelr_folder: Option<&'static str>,
     /// Whether the core on this machine starts `hc` by name.
     core_starts_hc: bool,
     version: Option<&'static str>,
@@ -35,6 +37,7 @@ impl Install for FakeInstall {
             program: "/opt/hc".to_string(),
             found: self.found,
             heelr_in_local_bin: self.heelr_in_local_bin,
+            heelr_folder: self.heelr_folder.map(str::to_string),
         }
     }
 
@@ -138,6 +141,7 @@ fn healthy() -> FakeInstall {
     FakeInstall {
         found: Found::Beside,
         heelr_in_local_bin: false,
+        heelr_folder: Some("/home/me/.cargo/bin"),
         core_starts_hc: true,
         version: Some(TESTED_VERSIONS[0]),
         core_version: Some(TESTED_VERSIONS[0]),
