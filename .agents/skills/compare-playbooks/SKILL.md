@@ -32,10 +32,10 @@ A drover asks the engineer questions, and two arms then differ by their answers.
 
 For each arm, with `<slug>` a short name for the trial:
 
-1. In the repository: `git worktree add -b <slug>/<letter> <trial>/arms/<slug>-<letter> <base>`.
+1. In the repository: `git worktree add -b <slug>/<letter> <arms>/<letter>/<slug>-<letter> <base>`, where `<arms>` is a folder beside the trial folder. Copy `task.md` to `<arms>/<letter>/task.md`. No arm is told the trial folder, which holds the key and the answers.
 2. `herdr-app do space.new --name <slug>-<letter> --folder <worktree> --focus false`. It prints the space's id as `space`.
 3. In the worktree's folder, because the drover starts where the command runs: `heelr up --space <id> --playbook <name> --json`. Leave `--playbook` out for the baseline. It prints the drover's terminal as `address`. When `task_sent` is `false`, the drover hasn't had its opening task: give the engineer the `reason` and the arm to clear, and go on once they have.
-4. `hc send <address> "Read <trial>/task.md and do it."`, with the same words for every arm. Record the time in `key.json`.
+4. `hc send <address> "Read ../task.md and do it."`, with the same words for every arm. Record the time in `key.json`.
 
 Then follow each arm with `heelr status --space <id> --json`. An arm waits on the engineer when its `inbox` has an item, or when the terminal whose `role` is `drover` has a `status` of `idle` or `blocked`. The inbox lists no drover that ended its turn with a question, so read the drover's status too. Tell the engineer which arm waits.
 
@@ -45,7 +45,7 @@ An arm has finished when the engineer says so. It ends at `ready`: the engineer 
 
 For each arm:
 
-- `heelr status --space <id> --news-days 30 --json`. Its `news` names each run and what happened to it. A run's checks passed if it has `reviewing` or `ready` news, because `heelr run deliver` opens a review only after they pass. The arm's time runs from the task you sent to its last news.
+- `heelr status --space <id> --json`. Its `news` holds only the five newest items, so count the arm's runs from the `run` of its `terminals` and of its `inbox` items. A run's checks passed if its worker's `progress.ready` is `true`, or its inbox item's `why` is `ready`. The arm's time runs from the task you sent to the `at` of its newest news.
 - For each folder the arm's `inbox` items name, once: `heelr review diff --folder <folder> --space <id> --json`. A review belongs to a worktree, so runs that share a folder share one review. Its `round` is the number of rounds. Read each earlier round with `--round <n>`. Count each finding's `id` once by `finding.severity`, and leave out a `verdict` of `rejected` or `pre-existing`, because a pre-existing defect was in the base before the arm started.
 - `git diff --shortstat <base>...<slug>/<letter>` for the size, and `git diff <base>...<slug>/<letter>` written to `<trial>/diffs/<letter>.diff`.
 - Tokens and cost: write `not reported`. Heelr doesn't report them yet. When `heelr usage --space <id> --json` exists, fill both columns from it.
@@ -79,6 +79,7 @@ Finish by listing what the trial left: each space, worktree, and branch. The eng
 
 State these in the comparison:
 
+- **An arm isn't sealed off.** Git lists every arm's worktree and branch, so an agent that looks can read another arm's work.
 - **No cost.** Heelr doesn't report token use yet, so an arm that scores higher might have cost several times more.
 - **One run of each arm says little.** An agent's results vary from run to run. Treat a small difference as none, and repeat the trial before you act on one.
 - **The judge might favour work its own model wrote.** Name the judge's model and each arm's model. Where you can, use a judge on another model.
