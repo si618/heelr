@@ -156,13 +156,15 @@ fn read(name: &str, path: PathBuf) -> Result<Reviewer, Error> {
 
 /// Every reviewer a playbook can name: the files in `folder`, and the ones Heelr builds in
 /// that no file replaces. A file named `rules` replaces nothing, because that reviewer
-/// reads the repository's rules, and one named `verifier` or `fixes` is no reviewer,
+/// reads the repository's rules. Neither does one named `reviewer`, the name `rules` had.
+/// One named `verifier` or `fixes` is no reviewer,
 /// because a round keeps a file of its own under each of those names. A file that can't be read is listed with that as its
 /// description, so one bad file doesn't hide the rest.
 pub fn list(folder: &Path) -> Result<Listed, Error> {
     let mut reviewers: Vec<Reviewer> = playbook::files(folder)?
         .into_iter()
-        .filter(|(name, _)| name != Reader::RULES && !Reader::KEPT.contains(&name.as_str()))
+        // Neither a name that can be no reviewer's, nor one that means `rules`.
+        .filter(|(name, _)| Reader::named(name).is_ok_and(|reader| reader != Reader::Reviewer))
         .map(|(name, path)| {
             read(&name, path.clone()).unwrap_or_else(|error| Reviewer {
                 description: playbook::unreadable(&error),
@@ -189,11 +191,15 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
 /// The reviewer named `name`: the file in `folder`, else the one Heelr builds in. The
 /// error for one that's neither names those a playbook can name.
 pub fn find(folder: &Path, name: &str) -> Result<Reviewer, Error> {
-    Reader::named(name).map_err(|_| Error::ReviewerName {
+    let reader = Reader::named(name).map_err(|_| Error::ReviewerName {
         name: name.to_string(),
     })?;
+    // `reviewer` is the name `rules` had, and neither has a file.
+    if reader == Reader::Reviewer {
+        return Ok(built_in(Reader::RULES).expect("Heelr builds `rules` in"));
+    }
     let path = folder.join(format!("{name}.md"));
-    if name != Reader::RULES && path.is_file() {
+    if path.is_file() {
         return read(name, path);
     }
     built_in(name).ok_or_else(|| Error::NoReviewer {
@@ -212,10 +218,11 @@ pub fn find(folder: &Path, name: &str) -> Result<Reviewer, Error> {
 pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<Reviewer>, Error> {
     let mut found: Vec<Reviewer> = Vec::new();
     for name in playbook.reviewers().unwrap_or_default() {
-        if name == Reader::RULES || found.iter().any(|known| known.name == name) {
+        let reviewer = find(folder, &name)?;
+        if reviewer.name == Reader::RULES || found.iter().any(|known| known.name == name) {
             continue;
         }
-        found.push(find(folder, &name)?);
+        found.push(reviewer);
     }
     Ok(found)
 }

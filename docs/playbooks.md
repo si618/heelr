@@ -103,9 +103,10 @@ Read the change for one thing, and say what that is.
 - **The file is only what to read for.** Heelr puts it in the reviewer's brief under `What to read for`, between the files of the round and how to record a finding. The file can't change how a finding is recorded, so leave out a report format of your own.
 - **`brief: true` gives the reviewer the brief of the run that made the work,** as what the change must do. Leave it out for a reviewer that judges the code alone.
 - **`skill:` names the published skill the file was written from,** beside `source:`, as each shipped one does. It's a record of where the text came from, and `heelr reviewer show --json` gives it as `skill`. A reviewer reads its file and never the skill, so a review reads the same on every machine, and the work under review can't change it by changing a skill in the repository.
-- **`rules` has no file.** A file named `rules.md` is ignored. A file named `security.md` or `adversary.md` replaces the one Heelr builds in.
+- **`rules` has no file.** A file named `rules.md` is ignored, and so is one named `reviewer.md`, because `reviewer` is another name for `rules`.
+- **A file can replace `security` or `adversary`,** when a playbook names that reviewer in its `reviewers:` line. A space with no playbook, or with one that has no such line, reads the two Heelr builds in, whatever the config folder holds.
 - **`verifier` and `fixes` can't name a reviewer.** A round keeps a file of its own under each name, beside its reviewers' briefs, so Heelr refuses a playbook that names either and leaves the file out of the list.
-- **Keep it short.** Every reviewer of every round reads its file. The shipped ones are under 2 KB each.
+- **Keep it short.** Every reviewer of every round reads its file. The shipped ones are under 2.5 KB each.
 
 ## Comparing playbooks
 

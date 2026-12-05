@@ -443,3 +443,25 @@ fn shipped_reviewers_written_from_a_skill_name_it_as_their_credit_does() {
         );
     }
 }
+
+#[test]
+fn a_file_named_reviewer_is_no_reviewer_because_the_name_means_rules() {
+    let folder = folder_with(&[("reviewer.md", LEAN), ("lean.md", LEAN)]);
+
+    let listed = list(folder.path()).unwrap();
+    let shown = find(folder.path(), "reviewer").unwrap();
+    let named = of_playbook(
+        folder.path(),
+        &playbook("---\nreviewers: reviewer, lean\n---\n"),
+    )
+    .unwrap();
+
+    let names: Vec<&str> = listed.reviewers.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["adversary", "lean", "rules", "security"]);
+    assert_eq!(
+        (shown.name.as_str(), shown.path, shown.text.as_str()),
+        ("rules", None, "")
+    );
+    let named: Vec<&str> = named.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(named, ["lean"]);
+}
