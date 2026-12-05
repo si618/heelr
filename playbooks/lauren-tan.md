@@ -46,7 +46,7 @@ From `quality`.
 From `adversarial-review`.
 
 - **Who:** Heelr's review reads each run when it's delivered, and its adversary is one such reader. For a change of 200 lines or more, also start runs that only read.
-- **Brief:** state what the author meant to do, then ask whether the work does it well. Give each reader one lens, and put one reader on a model other than the author's, as the skill asks.
+- **Brief:** state what the author meant to do, then ask whether the work does it well. Give each reader one lens. The skill asks for a reader on a different model from the author's.
   - The sceptic looks for what breaks.
   - The architect looks at boundaries and coupling.
   - The minimalist looks for what could be deleted.
