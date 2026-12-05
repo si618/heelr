@@ -40,7 +40,9 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 - **`heelr run start <name> --brief <file>`** starts a worker by hand. The drover does the same for each piece of its plan.
 - **`heelr status`** lists the space's terminals and what each last reported.
 
-The `heelr` panel shows what waits on you, then the herd, then the news of the last 7 days. A click on a row goes to its terminal. `Logs` at its foot shows what the watcher did. To dock the panel, run `herdr-app do layout.switch --name heelr`. In any other layout, `herdr-app do mod.open --name heelr` opens it as a dialog.
+The `heelr` panel shows what waits on you, then the herd, then the news of the last 7 days. A click on a row goes to its terminal. `Logs` at its foot shows what the watcher did.
+
+To dock the panel, run `herdr-app do layout.switch --name heelr`. In any other layout, `herdr-app do mod.open --name heelr` opens it as a dialog.
 
 ### Playbooks
 
@@ -81,7 +83,7 @@ Each check is a program and its arguments, and no shell reads it. A worker ends 
 
 ![A run's review: a worker delivers, the watcher opens a round, three readers and a verifier judge it, and the findings go back to the worker until a round is clean or three have run](assets/reviews.svg)
 
-A run's work is reviewed when its worker delivers it, with no command from you:
+When a worker delivers a run, the watcher starts its review, with no command from you:
 
 1. The watcher freezes the worktree as a round, and starts three fresh agents to read it: a reviewer, a security reviewer, and an adversary.
 2. A verifier tries to refute each finding, and votes.
@@ -114,12 +116,12 @@ A repository's `heelr.json` can turn parts of a review off, and set its numbers:
 
 The watcher reads the file from the commit the work started from, so a change can't turn its own review off.
 
-Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `heelr.json` wins over, and two more:
+Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `heelr.json` overrides, and two more:
 
-| Setting      | What it sets                                                           | Default |
-| ------------ | ---------------------------------------------------------------------- | ------- |
-| `news.days`  | How many days of news `heelr status` and the panel show                | 7       |
-| `clean.auto` | Whether the watcher removes what `heelr clean --yes` removes, once old | `false` |
+| Setting      | What it sets                                                                                   | Default |
+| ------------ | ---------------------------------------------------------------------------------------------- | ------- |
+| `news.days`  | How many days of news `heelr status` and the panel show                                        | 7       |
+| `clean.auto` | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days` | `false` |
 
 To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. `heelr settings show` lists each with its value.
 
@@ -137,7 +139,7 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 
 ### The demo
 
-`heelr demo` runs all of it in a space of its own, `heelr-demo`, on a small repository it makes with no remote: a drover, two workers that each do one small task, and the review of each. `heelr demo end` stops it and removes everything it wrote.
+`heelr demo` runs a drover, two workers that each do one small task, and the review of each. It runs them in a space of its own, `heelr-demo`, on a small repository it makes with no remote. `heelr demo end` stops it and removes everything it wrote.
 
 - **With real agents,** it costs their model turns, and Claude Code asks once whether you trust the new repository. The drover asks you to review each run, and the demo is finished once you've approved both.
 - **With `--fake`,** every agent is `heelr-fake-agent`, which plays a script. It costs nothing, and plays your part of the review too.
@@ -146,20 +148,20 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 
 | Path                       | Holds                                                                                                |
 | -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `crates/heelr/`            | The `heelr` CLI, in Rust. It alone writes Heelr's state.                                             |
-| `crates/heelr-fake-agent/` | A program that stands in for a coding agent, for the tests and `heelr demo --fake`.                  |
-| `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.                     |
-| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier.                 |
-| `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder.              |
-| `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                                   |
 | `.agents/skills/`          | The agent skills for work on Heelr, such as `compare-playbooks`, which trials playbooks on one task. |
 | `.claude/skills/`          | A pointer to each of those skills, because Claude Code reads skills from this folder alone.          |
-| `PLAN.md`                  | The design, its phases, and the decisions.                                                           |
+| `assets/`                  | The diagrams this README shows.                                                                      |
+| `crates/heelr/`            | The `heelr` CLI, in Rust. It alone writes Heelr's state.                                             |
+| `crates/heelr-fake-agent/` | A program that stands in for a coding agent, for the tests and `heelr demo --fake`.                  |
 | `DESIGN.md`                | Where things go in a view, the colours, and the wording.                                             |
 | `docs/`                    | What each part does as built, with its history.                                                      |
-| `assets/`                  | The diagrams this README shows.                                                                      |
-| `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment.                 |
 | `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                                      |
+| `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                                   |
+| `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.                     |
+| `PLAN.md`                  | The design, its phases, and the decisions.                                                           |
+| `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder.              |
+| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier.                 |
+| `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment.                 |
 
 ## Working here
 
@@ -175,6 +177,6 @@ just site-build   # build website/build/public/, failing on any broken link
 
 A pull request that changes `website/` deploys a preview, and GitHub links it from the pull request. A merge to `main` that changes `website/` deploys to heelr.dev.
 
-## License
+## Licence
 
 Heelr is licensed under the [Apache License 2.0](LICENSE).
