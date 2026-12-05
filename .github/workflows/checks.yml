@@ -16,7 +16,42 @@ on:
 permissions:
   contents: read
 
+# A pull request's new push cancels the run for the push before. Main finishes every run,
+# so each merge saves its caches.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Decides which jobs a pull request's changes can affect, with `just changes`, which lists
+  # the paths each job covers. A pull request's checkout is its merge commit, so HEAD^1 is
+  # the base, as in site.yml. Every other event runs every job.
+  changes:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.changes.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: just@1.58.0
+
+      - name: List what the changes affect
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            just changes HEAD^1 | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "rust=true" | tee -a "$GITHUB_OUTPUT"
+          fi
+
   # The main ruleset requires this job by name.
   check:
     # Formatting, linting, and spelling are deterministic, so they gate pull requests.
@@ -76,43 +111,71 @@ jobs:
 
   test:
     # The Rust lint and the tests, on Linux and Windows, because the CLI runs on both.
-    if: github.event_name != 'schedule' && github.event_name != 'push'
+    #
+    # A push to main runs them too, so the Rust cache a pull request restores is saved on
+    # main. A pull request whose changes can't affect them skips each step, not the job:
+    # a skipped matrix job reports as `test`, never as the `test (ubuntu-latest)` and
+    # `test (windows-latest)` the main ruleset requires, which would then wait forever.
+    needs: changes
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      RUST_AFFECTED: ${{ needs.changes.outputs.rust }}
+      # Line tables keep a panic's file and line, and build and link faster than full debug
+      # information, which matters most on Windows.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
+      - name: Say why the steps skip
+        if: env.RUST_AFFECTED != 'true'
+        run: echo "This pull request changes nothing the Rust lint or the tests read."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.RUST_AFFECTED == 'true'
         with:
           persist-credentials: false
 
       # Node runs the mods' tests, and one of them reads the Prism that package.json pins.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.RUST_AFFECTED == 'true'
         with:
           node-version-file: .node-version
           cache: npm
 
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        if: env.RUST_AFFECTED == 'true'
         with:
           tool: just@1.58.0
 
       - name: Install the Node tools
+        if: env.RUST_AFFECTED == 'true'
         run: just install-node
 
       # The integration tests run the CLI against a real hc core. They're Unix only, so the
       # Windows leg needs no hc.
       - name: Install hc
-        if: runner.os == 'Linux'
+        if: env.RUST_AFFECTED == 'true' && runner.os == 'Linux'
         run: |
           just install-hc
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # rustup installs the toolchain rust-toolchain.toml pins at the first cargo command.
+      # The build cache, keyed on the toolchain, Cargo.lock, and the OS. Only main saves
+      # it, so pull requests share one copy and don't evict each other's. The step runs
+      # rustc for the key, so rustup installs the toolchain rust-toolchain.toml pins here.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.RUST_AFFECTED == 'true'
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Lint Rust
+        if: env.RUST_AFFECTED == 'true'
         run: just clippy
 
       - name: Run the tests
+        if: env.RUST_AFFECTED == 'true'
         run: just test
 
   links:

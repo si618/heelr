@@ -2,11 +2,12 @@ name: Site
 
 # Builds heelr.dev from website/ and deploys it to Cloudflare, using website/wrangler.jsonc.
 #
-# Every pull request and every push to main builds the site, because the main ruleset
-# requires the build job. Only a change under website/ deploys: a pull request uploads a
-# preview version at its own URL without touching the live site, and a push to main
-# deploys to heelr.dev. A manual run on main deploys whatever changed, and on any other
-# branch it only builds.
+# Every push to main builds the site, and so does every pull request that changes website/
+# or a file `just changes` lists as shared. Any other pull request skips the build job,
+# which the main ruleset requires, and a skipped job satisfies it. Only a change under
+# website/ deploys: a pull request uploads a preview version at its own URL without
+# touching the live site, and a push to main deploys to heelr.dev. A manual run on main
+# deploys whatever changed, and on any other branch it only builds.
 #
 # The deploy job declares a GitHub environment, preview or production. GitHub then shows
 # a View deployment link on the pull request and lists each deploy on the Deployments page.
@@ -29,8 +30,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides which jobs a pull request's changes can affect, as checks.yml does.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      site: ${{ steps.changes.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: just@1.58.0
+
+      - name: List what the changes affect
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            just changes HEAD^1 | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'site=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
   # The main ruleset requires this job by name.
   build:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

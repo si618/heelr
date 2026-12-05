@@ -143,6 +143,34 @@ site-serve:
 site-clean:
     rm -rf website/build website/.cache
 
+# Print which CI jobs the changes since a base commit can affect, as GitHub Actions outputs
+changes base:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # rust: the Rust lint, the tests, and CodeQL's Rust analysis. site: the site's build.
+    # The check and links jobs read every file, so they always run.
+    rust=false
+    site=false
+    while IFS= read -r path; do
+        case "$path" in
+            # Each of these can change how any job runs.
+            justfile | package.json | package-lock.json | .node-version | Cargo.toml | Cargo.lock | rust-toolchain.toml | .github/*)
+                rust=true
+                site=true
+                ;;
+            website/*) site=true ;;
+            # Prose, and settings that only the check and links jobs read.
+            docs/* | cspell.jsonc | cspell.words.txt | lychee.toml) ;;
+            # Everything else in a folder, including assets/, mods/, and templates/, which the tests read.
+            */*) rust=true ;;
+            # The prose at the root, such as PLAN.md and README.md, which no test reads.
+            *.md) ;;
+            *) rust=true ;;
+        esac
+    done < <(git diff --name-only "$1" HEAD)
+    echo "rust=$rust"
+    echo "site=$site"
+
 # Fetch the mod typings herdr-app has released into mods/types/herdr, for a machine without the app, such as a CI runner
 app-types-released:
     mkdir -p mods/types/herdr
