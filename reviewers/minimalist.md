@@ -1,6 +1,7 @@
 ---
 description: Challenges whether each part of the change is needed. What can go, and what solves a problem nobody has yet.
 source: https://github.com/poteto/noodle
+skill: adversarial-review
 brief: true
 ---
 

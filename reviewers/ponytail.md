@@ -1,6 +1,7 @@
 ---
 description: Reads like the developer who is paged when it breaks. In order, is it correct, safe, fit for its load, tested, fast, and lean.
 source: https://github.com/DietrichGebert/ponytail
+skill: ponytail-review
 ---
 
 This follows `ponytail-review` in Dietrich Gebert's [ponytail](https://github.com/DietrichGebert/ponytail), which is MIT-licensed. Heelr wrote this summary, and Dietrich Gebert hasn't endorsed it.

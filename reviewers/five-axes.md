@@ -1,6 +1,7 @@
 ---
 description: Reads the change on five axes. Correctness, readability and simplicity, architecture, security, and performance.
 source: https://github.com/addyosmani/agent-skills
+skill: code-review-and-quality
 brief: true
 ---
 

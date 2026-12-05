@@ -1,12 +1,15 @@
 ---
 description: Matt Pocock's flow. Grill the idea, research, write a spec, cut tracer-bullet tickets, implement test-first, review against standards and spec.
 source: https://github.com/mattpocock/skills
+skills: grill-me, grill-with-docs, research, to-spec, to-tickets, implement, tdd, code-review
 reviewers: rules, spec, security, adversary
 ---
 
 # Matt Pocock's playbook
 
-This playbook follows the engineering skills in Matt Pocock's [skills](https://github.com/mattpocock/skills), which are MIT-licensed. Heelr wrote this summary, and Matt Pocock hasn't endorsed it. Each stage names the skill it comes from. When that skill is installed, use it for the stage. When it isn't, carry on from what this gives.
+This playbook follows the engineering skills in Matt Pocock's [skills](https://github.com/mattpocock/skills), which are MIT-licensed. Heelr wrote this summary, and Matt Pocock hasn't endorsed it.
+
+Each stage names the skill it comes from. When that skill is installed, use it for the stage. When it isn't, work from what this gives.
 
 Move the space's work through the stages in order. Finish a stage's gate before you start the next. The engineer can skip or change a stage.
 

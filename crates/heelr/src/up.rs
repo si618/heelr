@@ -478,6 +478,7 @@ mod tests {
             name: "mine".to_string(),
             description: String::new(),
             path: PathBuf::from("/config/playbooks/mine.md"),
+            skills: Vec::new(),
             text: "# Mine\n\n1. Plan\n".to_string(),
         }
     }
@@ -548,6 +549,7 @@ mod tests {
             name: name.to_string(),
             description: String::new(),
             path: None,
+            skill: String::new(),
             brief: false,
             text: format!("Read as {name}.\n"),
         }

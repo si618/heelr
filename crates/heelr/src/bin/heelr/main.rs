@@ -402,7 +402,7 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
         } => {
             let assigned = findings::Assigned::own(hc);
             let report = findings::Report {
-                reader: reader_of(&space, reviewer.as_deref(), assigned.as_ref())?,
+                reader: reader_of(&space, &folder, reviewer.as_deref(), assigned.as_ref())?,
                 file,
                 line,
                 end_line,
@@ -661,7 +661,7 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
             ..
         } => {
             let assigned = findings::Assigned::own(hc);
-            let reader = reader_of(&space, reviewer.as_deref(), assigned.as_ref())?;
+            let reader = reader_of(&space, &folder, reviewer.as_deref(), assigned.as_ref())?;
             let done = findings::done(
                 &space,
                 &folder,
@@ -681,14 +681,20 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
 }
 
 /// Which reader a command records as: the one `--reviewer` names, which must be one of
-/// the space's, or the one its terminal was started as, or the reviewer.
+/// the round's it records against, or the one its terminal was started as, or the
+/// reviewer. A worktree with no review has no round, and the command says so itself.
 fn reader_of(
     space: &state::Space,
+    folder: &std::path::Path,
     named: Option<&str>,
     assigned: Option<&findings::Assigned>,
 ) -> Result<findings::Reader, Error> {
     match (named, assigned) {
-        (Some(name), _) => reviewers::named_in(space, name),
+        (Some(name), _) => {
+            let round = findings::round_of(space, folder, assigned).ok();
+            let round = round.as_ref().map(|(worktree, n)| (worktree.as_str(), *n));
+            reviewers::named_in(space, round, name)
+        }
         (None, Some(assigned)) => Ok(assigned.reader),
         (None, None) => Ok(findings::Reader::Reviewer),
     }
@@ -792,10 +798,10 @@ mod tests {
         };
 
         let readers = [
-            reader_of(&space, Some("adversary"), Some(&assigned)).unwrap(),
-            reader_of(&space, Some("rules"), Some(&assigned)).unwrap(),
-            reader_of(&space, None, Some(&assigned)).unwrap(),
-            reader_of(&space, None, None).unwrap(),
+            reader_of(&space, root.path(), Some("adversary"), Some(&assigned)).unwrap(),
+            reader_of(&space, root.path(), Some("rules"), Some(&assigned)).unwrap(),
+            reader_of(&space, root.path(), None, Some(&assigned)).unwrap(),
+            reader_of(&space, root.path(), None, None).unwrap(),
         ];
 
         assert_eq!(
@@ -814,7 +820,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let space = state::Space::new(root.path(), "sp1").unwrap();
 
-        let error = reader_of(&space, Some("performance"), None).unwrap_err();
+        let error = reader_of(&space, root.path(), Some("performance"), None).unwrap_err();
 
         assert_eq!(
             error.to_string(),

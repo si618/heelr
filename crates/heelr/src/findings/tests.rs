@@ -124,6 +124,7 @@ fn reader_a_playbook_named_is_a_reviewer_with_a_label_that_names_it() {
 fn reader_named_reads_rules_as_the_reviewer_and_refuses_what_is_no_name() {
     let known = ["rules", "reviewer", "security", "adversary"].map(Reader::named);
     let refused = ["Bad Name", "../x", ""].map(|name| Reader::named(name).is_err());
+    let kept = ["verifier", "fixes"].map(|name| Reader::named(name).unwrap_err());
 
     assert_eq!(
         known,
@@ -135,6 +136,11 @@ fn reader_named_reads_rules_as_the_reviewer_and_refuses_what_is_no_name() {
         ]
     );
     assert_eq!(refused, [true; 3]);
+    assert_eq!(
+        kept[1],
+        "`fixes` can't name a reviewer: a round keeps a file of its own under that name"
+    );
+    assert!(kept[0].starts_with("`verifier` can't name a reviewer"));
 }
 
 #[test]
