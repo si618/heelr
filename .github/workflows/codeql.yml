@@ -10,9 +10,47 @@ on:
 
 permissions: {}
 
+# A pull request's new push cancels the analysis of the push before.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Decides which jobs a pull request's changes can affect, as checks.yml does.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      rust: ${{ steps.changes.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: just@1.58.0
+
+      - name: List what the changes affect
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            just changes HEAD^1 | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'rust=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    # A pull request whose changes can't affect the Rust skips the Rust analysis's steps.
+    # The actions and JavaScript analyses are quick, so they always run. A failed changes
+    # job runs every analysis.
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -27,14 +65,22 @@ jobs:
             build-mode: none
           - language: rust
             build-mode: none
+    env:
+      ANALYZE: ${{ matrix.language != 'rust' || needs.changes.result != 'success' || needs.changes.outputs.rust == 'true' }}
     steps:
+      - name: Say why the steps skip
+        if: env.ANALYZE != 'true'
+        run: echo "This pull request changes no Rust."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.ANALYZE == 'true'
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: env.ANALYZE == 'true'
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: env.ANALYZE == 'true'
         with:
           category: /language:${{ matrix.language }}
