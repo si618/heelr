@@ -116,15 +116,16 @@ jobs:
     # main. A pull request whose changes can't affect them skips each step, not the job:
     # a skipped matrix job reports as `test`, never as the `test (ubuntu-latest)` and
     # `test (windows-latest)` the main ruleset requires, which would then wait forever.
+    # Fail closed: a failed changes job runs every step, so the required checks still report.
     needs: changes
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !cancelled()
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      RUST_AFFECTED: ${{ needs.changes.outputs.rust }}
+      RUST_AFFECTED: ${{ needs.changes.result != 'success' || needs.changes.outputs.rust == 'true' }}
       # Line tables keep a panic's file and line, and build and link faster than full debug
       # information, which matters most on Windows.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only

@@ -47,8 +47,10 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     # A pull request whose changes can't affect the Rust skips the Rust analysis's steps.
-    # The actions and JavaScript analyses are quick, so they always run.
+    # The actions and JavaScript analyses are quick, so they always run. A failed changes
+    # job runs every analysis.
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,7 +66,7 @@ jobs:
           - language: rust
             build-mode: none
     env:
-      ANALYZE: ${{ matrix.language != 'rust' || needs.changes.outputs.rust == 'true' }}
+      ANALYZE: ${{ matrix.language != 'rust' || needs.changes.result != 'success' || needs.changes.outputs.rust == 'true' }}
     steps:
       - name: Say why the steps skip
         if: env.ANALYZE != 'true'
