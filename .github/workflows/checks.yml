@@ -16,8 +16,8 @@ on:
 permissions:
   contents: read
 
-# A pull request's new push cancels the run for the push before. Main finishes every run,
-# so each merge saves its caches.
+# A pull request's new push cancels the run for the push before. Main never cancels a
+# running run, so the last merge in a burst saves its caches.
 concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

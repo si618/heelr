@@ -61,7 +61,11 @@ jobs:
   # The main ruleset requires this job by name.
   build:
     needs: changes
-    if: needs.changes.outputs.site == 'true'
+    # Fail closed: a failed changes job runs the build, because the ruleset counts a skipped
+    # job as passing.
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' || needs.changes.outputs.site == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
