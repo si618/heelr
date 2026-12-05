@@ -66,7 +66,7 @@ The four later fixes and the inbox item have unit tests, and none has been run l
 
 ## What changed in the plan
 
-- **The install has two halves.** The CLI goes in the folder `hc` is in, on each machine a space lives on, and the mods go in the app home on the machine with the window. `just install-cli` finds that folder from `hc` on `PATH`, and `just install-mods` does the other half. `heelr doctor` warns when the CLI runs from anywhere else.
+- **The install has two halves.** The CLI goes in the folder `hc` is in, on each machine a space lives on, and the mods go in the app home on the machine with the window. `just install-cli` finds that folder from `hc` on `PATH`, and `just install-mods` does the other half. `heelr doctor` warns when the CLI runs from anywhere else. Since 2026-12-05 it also passes a CLI in `~/.local/bin`, which is the second place a mod looks, and `just install-templates` puts the folder `heelr` is in on the agent's `PATH` when that isn't the folder `hc` is in.
 - **State stays in files.** Phase 1 tested a core document for the inbox and the news and chose JSON lines files. The findings table gives the reasons. The store sits behind one module, `state.rs`, so it can move if the app later gives a mod document events.
 - **A terminal's message is in the first slice.** `hc get` returns the one line an agent reports about its current step, so the panel shows what each agent is doing without a self-report command.
 

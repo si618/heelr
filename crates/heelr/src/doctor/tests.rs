@@ -11,6 +11,7 @@ mod space;
 /// An `hc` install that answers with fixed values. `None` stands for a failure.
 struct FakeInstall {
     found: Found,
+    heelr_in_local_bin: bool,
     version: Option<&'static str>,
     core_version: Option<&'static str>,
     uptime_ms: Option<u64>,
@@ -31,6 +32,7 @@ impl Install for FakeInstall {
         Location {
             program: "/opt/hc".to_string(),
             found: self.found,
+            heelr_in_local_bin: self.heelr_in_local_bin,
         }
     }
 
@@ -123,6 +125,7 @@ fn reads_own(places: &str) -> String {
 fn healthy() -> FakeInstall {
     FakeInstall {
         found: Found::Beside,
+        heelr_in_local_bin: false,
         version: Some(TESTED_VERSIONS[0]),
         core_version: Some(TESTED_VERSIONS[0]),
         uptime_ms: Some(JUST_STARTED_MS),

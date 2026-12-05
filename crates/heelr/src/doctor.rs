@@ -237,8 +237,10 @@ fn skipped(id: &'static str, what: &str) -> Check {
     }
 }
 
-/// `hc` is found, and where. A mod starts `heelr` through herdr-core, which on Linux and
-/// macOS doesn't search the folder `hc` is installed in, so `heelr` belongs beside `hc`.
+/// `hc` is found, and `heelr` is where a mod finds it. A mod starts `heelr` through
+/// herdr-core, with the `PATH` the core started with, and then tries `.local/bin/heelr`
+/// under the home folder. Beside `hc` is where `just install-cli` puts `heelr`, and
+/// `heelr` anywhere else starts only while the core's `PATH` holds that folder.
 fn check_found(location: &Location, failure: Option<&Error>) -> Check {
     let id = "hc-found";
     let program = &location.program;
@@ -268,11 +270,19 @@ fn check_found(location: &Location, failure: Option<&Error>) -> Check {
             summary: format!("hc is {program}, which HEELR_HC names"),
             fix: None,
         },
+        Found::Path if location.heelr_in_local_bin => Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!(
+                "hc is {program}, found on PATH, and heelr is in ~/.local/bin, where a mod looks"
+            ),
+            fix: None,
+        },
         Found::Path => Check {
             id,
             outcome: Outcome::Warn,
             summary: format!(
-                "hc is {program}, found on PATH. heelr isn't beside it, so a mod might not find heelr"
+                "hc is {program}, found on PATH. heelr isn't beside it or in ~/.local/bin, so a mod might not find heelr"
             ),
             fix: Some("just install-cli".to_string()),
         },

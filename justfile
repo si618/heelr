@@ -260,9 +260,14 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
     #!/usr/bin/env bash
     set -euo pipefail
     # herdr-core runs a template's command with the PATH the core started with, which can
-    # leave out the folder the agent is in, and the folder `just install-cli` put heelr in.
+    # leave out the folder the agent is in, and the folder heelr is in.
     hc="$(command -v hc)" || { echo "install-templates: hc isn't on PATH" >&2; exit 1; }
     bin="$(dirname "$hc")"
+    # heelr isn't always beside hc: `just install-cli ~/.local/bin` puts it elsewhere. Its
+    # own folder goes first, and the folder hc is in stays, because heelr runs hc.
+    heelr="$(command -v heelr)" || { echo "install-templates: heelr isn't on PATH, run just install-cli first" >&2; exit 1; }
+    path="'$bin'"
+    if [ "$(dirname "$heelr")" != "$bin" ]; then path="'$(dirname "$heelr")':$path"; fi
     dir="$1"
     mkdir -p "$dir"
     for template in templates/*.md; do
@@ -272,7 +277,7 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
         resolved="$(command -v "$program")" || { echo "skipped $(basename "$template" .md): $program isn't on PATH" >&2; skipped=1; continue; }
         # The PATH is exported first, because a command such as `claude $(heelr run session)`
         # runs heelr before the agent starts.
-        line="command: export PATH='$bin':\"\$PATH\"; exec $resolved${command#"$program"}"
+        line="command: export PATH=$path:\"\$PATH\"; exec $resolved${command#"$program"}"
         awk -v line="$line" '!done && /^command:/ { print line; done = 1; next } { print }' "$template" > "$dir/$(basename "$template")"
         echo "installed $(basename "$template" .md): $line"
     done
