@@ -7,9 +7,12 @@
 
 Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wikipedia.org/wiki/Australian_Cattle_Dog) that helps a drover move a herd along a stock route. Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents along a planned route, and brings their work through review to a merged pull request. A playbook says which stages the drover moves the work through, and you choose it.
 
+> [!NOTE]
+> Heelr is in development, and it has no releases yet.
+
 ![Heelr architecture: the Herdr app and the agents in herdr-core terminals call the heelr CLI, which alone writes state and publishes the progress report](assets/architecture.svg)
 
-Heelr is in development. The drover, its workers, the inbox, the progress report, and the review of a run are built. Reviewing a pull request and the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
+The drover, its workers, the inbox, the progress report, and the review of a run are built. Reviewing a pull request and the route come next. [PLAN.md](PLAN.md) has the design, the files under [docs/](docs/) say what each part does as built, and [DESIGN.md](DESIGN.md) says how a view looks.
 
 ## Trying it
 
