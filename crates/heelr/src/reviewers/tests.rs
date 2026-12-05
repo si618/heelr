@@ -310,9 +310,18 @@ fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
         })
         .collect();
     let expected = [
-        ("addy-osmani", vec!["five-axes", "security"]),
-        ("lauren-tan", vec!["sceptic", "architect", "minimalist"]),
-        ("matt-pocock", vec!["spec"]),
+        ("addy-osmani", vec!["five-axes", "security", "adversary"]),
+        (
+            "lauren-tan",
+            vec![
+                "sceptic",
+                "architect",
+                "minimalist",
+                "security",
+                "adversary",
+            ],
+        ),
+        ("matt-pocock", vec!["spec", "security", "adversary"]),
     ];
     assert_eq!(named.len(), expected.len());
     for ((name, found), (wanted_name, wanted)) in named.iter().zip(expected) {

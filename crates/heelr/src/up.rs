@@ -7,12 +7,13 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::Error;
+use crate::findings::Reader;
 use crate::hc::{
     Detail, Hc, Launch, Parent, Program, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, WATCHED_LABEL,
     drover_template, live_terminals, require_template, space_of, task_not_sent,
 };
 use crate::playbook::Playbook;
-use crate::reviewers::Reviewer;
+use crate::reviewers::{self, Reviewer};
 use crate::run;
 use crate::state::{Space, write_whole};
 
@@ -28,6 +29,10 @@ pub struct Up {
     pub route: PathBuf,
     /// The space's copy of its playbook, when a drover started now was pointed at one.
     pub playbook: Option<PathBuf>,
+    /// The reviewers that each round of a review in the space starts, when a drover started
+    /// now has a playbook. Each is an agent session for every round, so the engineer is
+    /// told how many the playbook costs.
+    pub reviewers: Vec<String>,
     /// The task a drover started now was given, for whoever has to send it again.
     #[serde(skip)]
     pub task: Option<String>,
@@ -56,6 +61,17 @@ impl Up {
         };
         if let Some(playbook) = &self.playbook {
             let _ = write!(text, "\nits playbook is in {}", playbook.display());
+        }
+        if !self.reviewers.is_empty() {
+            let count = match self.reviewers.len() {
+                1 => "1 reviewer".to_string(),
+                more => format!("{more} reviewers"),
+            };
+            let _ = write!(
+                text,
+                "\neach round of a review starts {count}, `{}`: each is an agent session, in every round of every run's review",
+                self.reviewers.join("`, `")
+            );
         }
         if self.watcher_started {
             let _ = write!(text, "\nstarted its watcher in terminal {}", self.watcher);
@@ -235,6 +251,18 @@ pub(crate) fn up_with(
         }
         write_whole(&folder.playbook(), &playbook.text)?;
     }
+    // Read before anything starts, so a copy that names what's no reviewer starts nothing.
+    let reviewers: Vec<String> = if folder.playbook().is_file() {
+        reviewers::of_space(&folder)?
+            .into_iter()
+            .map(|reader| match reader {
+                Reader::Reviewer => Reader::RULES.to_string(),
+                other => other.name().to_string(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     // The watcher starts first, so it sees the drover start.
     let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
         Some(address) => (address, false),
@@ -247,6 +275,7 @@ pub(crate) fn up_with(
             started: false,
             route,
             playbook: None,
+            reviewers: Vec::new(),
             task: None,
             task_sent: true,
             reason: None,
@@ -289,6 +318,7 @@ pub(crate) fn up_with(
         started: true,
         route,
         playbook,
+        reviewers,
         watcher,
         watcher_started,
     })
@@ -539,6 +569,58 @@ mod tests {
     }
 
     #[test]
+    fn up_says_which_reviewers_each_round_starts_and_that_each_is_a_session() {
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+        let naming = Playbook {
+            text: "---\nreviewers: spec, lean\n---\n# Mine\n".to_string(),
+            ..mine()
+        };
+        let named = [reviewer("spec"), reviewer("lean")];
+
+        let first = up_with_playbook(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&naming),
+            &named,
+        )
+        .unwrap();
+        let later = up(&shell(), root.path(), None, heelr, false).unwrap();
+
+        assert_eq!(first.reviewers, ["spec", "lean", "rules"]);
+        assert!(
+            first.to_text().contains(
+                "\neach round of a review starts 3 reviewers, `spec`, `lean`, `rules`: each is an agent session, in every round of every run's review"
+            ),
+            "{}",
+            first.to_text()
+        );
+        assert_eq!(later.reviewers, first.reviewers);
+    }
+
+    #[test]
+    fn up_with_a_playbook_that_names_no_reviewers_says_the_three_it_gets() {
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+
+        let result = up_with_playbook(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&mine()),
+            &[],
+        )
+        .unwrap();
+
+        assert_eq!(result.reviewers, ["security", "adversary", "rules"]);
+    }
+
+    #[test]
     fn up_with_another_playbook_leaves_no_copy_of_the_last_ones_reviewers() {
         let root = tempfile::tempdir().unwrap();
         let heelr = Path::new("/bin/heelr");
@@ -601,6 +683,8 @@ mod tests {
         let result = up(&hc, root.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert_eq!(result.playbook, None);
+        assert_eq!(result.reviewers, Vec::<String>::new());
+        assert!(!result.to_text().contains("reviewer"));
         assert!(!hc.launched.borrow()[0].task.contains("playbook"));
         assert!(!result.to_text().contains("playbook"));
     }

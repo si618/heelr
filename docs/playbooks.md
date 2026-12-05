@@ -73,8 +73,8 @@ A reviewer is a Markdown file that says what one reader of a round reads for. A 
 
 - **A playbook names them in its front matter,** split by commas: `reviewers: rules, spec`. `rules` reads every round whether the line names it or not, and Heelr starts it last.
 - **Without the line, a review has `security`, `adversary`, and `rules`.** That's every space with no playbook, and a playbook of your own that names none.
-- **The shipped playbooks name theirs:** `addy-osmani` has `rules`, `five-axes`, and `security`. `matt-pocock` has `rules` and `spec`. `lauren-tan` has `rules`, `sceptic`, `architect`, and `minimalist`. So a space started with one of them has no `adversary`, and only `addy-osmani` keeps `security`. Add either to the line in a copy of the playbook to keep it.
-- **Nothing limits how many a playbook names.** Each reviewer is an agent session for every round of every review, so a long list costs that many sessions a round.
+- **The shipped playbooks add theirs to Heelr's three.** `addy-osmani` adds `five-axes`, which makes four reviewers a round. `matt-pocock` adds `spec`, which makes four. `lauren-tan` adds `sceptic`, `architect`, and `minimalist`, which makes six. To start fewer, copy the playbook to a new name and shorten its `reviewers` line.
+- **Nothing limits how many a playbook names, and `heelr up` says what the list costs.** Each reviewer is an agent session, in every round of every run's review. A review of three rounds with four reviewers is twelve reviewer sessions for one run, before its verifiers. When a space has a playbook, `heelr up` prints the reviewers each round starts and says so, and `--json` gives them as `reviewers`.
 - **`heelr reviewer list`** lists each reviewer a playbook can name with what it reads for, and `heelr reviewer show <name>` prints one. Both take `--json`.
 - **`just install-playbooks` installs the shipped reviewers too,** into `reviewers/` beside `playbooks/`, by the same rule: a file of yours with another name is left as it is.
 - **`heelr up --playbook` copies each named reviewer into the space,** as `reviewers/<name>.md` in its state folder, before anything starts. A name that's no reviewer starts nothing, and the error lists the ones there are. A round reads the copies, so an edit in the config folder doesn't change a review that's under way, and the work under review can't change its own reviewers.
@@ -111,7 +111,7 @@ Read the change for one thing, and say what that is.
   - Nothing removes a space's playbook. Until a command does, `heelr up --playbook` with another playbook replaces it.
   - `heelr doctor` doesn't check that the playbooks folder holds any.
   - The panel doesn't show a space's playbook or its stage. Heelr doesn't record the stage: the drover says it in its terminal.
-  - Nothing limits the reviewers of a round, and nothing shows what a round's reviewers cost until the token report does.
+  - `heelr up` says how many reviewers a round starts, and nothing says what they cost in tokens or money until the token report does.
   - Every reviewer starts from the one template, so none runs on another model, and every one reads every round whatever the size of the change. Item 19 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) has both.
   - The plan and the other docs still say reader for a reviewer, and the state files still record `rules` as `reviewer`.
   - No reviewer a playbook names has read real work yet, so each one's wording is untested.
