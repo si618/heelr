@@ -167,7 +167,7 @@ changes base:
             *.md) ;;
             *) rust=true ;;
         esac
-    done < <(git diff --name-only "$1" HEAD)
+    done < <(git diff --name-only --no-renames "$1" HEAD)
     echo "rust=$rust"
     echo "site=$site"
 
