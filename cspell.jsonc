@@ -4,8 +4,10 @@
   // read this file too, so the editor and CI flag the same words.
   "version": "0.2",
 
-  // British spelling. The flagWords below catch the American forms en-GB misses.
-  "language": "en-GB",
+  // Australian spelling. The flagWords below catch the American forms en-AU
+  // misses.
+  "import": ["@cspell/dict-en-au/cspell-ext.json"],
+  "language": "en-AU",
   "dictionaries": [
     "softwareTerms",
     "rust",
@@ -55,6 +57,12 @@
       "words": ["dont"]
     },
     {
+      // The American spelling the plain-words rule tells a writer not to use.
+      "filename": "AGENTS.md",
+      // cspell:disable-next-line
+      "words": ["utilize"]
+    },
+    {
       // Skip what keeps its own spelling: link text (usually a third-party
       // title), inline code (an identifier someone else named), and a quotation.
       "filename": "**/*.md",
@@ -64,7 +72,7 @@
         "/\"[^\"\\n]*\"/g"
       ],
       // The software dictionaries accept these because API names use them, so
-      // en-GB alone lets them through in prose. Code files aren't covered: an
+      // en-AU alone lets them through in prose. Code files aren't covered: an
       // identifier keeps its platform's spelling.
       // cspell:disable
       "flagWords": [

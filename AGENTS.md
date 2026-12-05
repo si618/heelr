@@ -7,12 +7,12 @@ Heelr brings your agents to heel. It gives a Herdr space one lead agent, the dro
 - **[PLAN.md](PLAN.md) is the design.** It holds the principles, the architecture, the phases, and the decisions. Read it before you propose a change.
 - **`docs/` says what's built.** Each file there is one area as built, with its dated history: [PLAN.md: What's built](PLAN.md#whats-built) lists them. When a change alters what a command or a mod does, update that area's file in the same pull request. When it changes the design or a decision, update the plan.
 - **`crates/heelr/` is the `heelr` CLI, and `mods/` holds the Herdr app mods.** Both are built on `hc` and the app's mod API. Don't use the terminal `herdr` CLI, tmux, or a browser as a dependency. `crates/heelr-fake-agent/` stands in for a coding agent in the tests and the fake demo, `templates/` holds the `hc` agent templates, `playbooks/` holds the playbooks Heelr ships, and `layouts/` makes the `heelr` layout.
-- **[DESIGN.md](DESIGN.md) is how it looks.** It says where a view's actions and messages go, what the colours are, and how things are worded. Follow it when you change a mod, the report's page, a diagram, or the site.
+- **[DESIGN.md](DESIGN.md) is how it looks.** It says where a view's actions and messages go, what the colours are, and how things are worded. When you change a mod, the report's page, a diagram, or the site, follow it.
 - **One vocabulary.** Use the terms in [PLAN.md: Vocabulary](PLAN.md#vocabulary).
 - **`website/` is the heelr.dev site.** It holds the Zensical configuration, the pages under `website/pages/`, the template overrides, and `wrangler.jsonc`, which deploys the built site to Cloudflare as a Worker serving static assets.
 - **`website/pages/assets/brand/` is the brand.** It holds the mark, the lockups, the favicon, and the share image, and the README shows a lockup from there, so there's one copy of each. Add a file only when something uses it.
 - **The `justfile` is every entry point.** CI calls its recipes, never npm, uv, or cargo directly, so a step runs the same way on every machine.
-- **The root is kept for the code.** The site's files stay under `website/`, apart from the check tooling, which covers the whole repository.
+- **Keep the root for the code.** The site's files stay under `website/`, apart from the check tooling, which covers the whole repository.
 
 ## Design rules
 
@@ -24,7 +24,9 @@ Heelr brings your agents to heel. It gives a Herdr space one lead agent, the dro
 
 When a change contradicts the plan, change the plan in the same pull request and say why under `## Why`.
 
-When a change adds, removes, or renames a component, a `heelr` command, a label, or a state file, or builds something the diagram shows as planned, update [assets/architecture.svg](assets/architecture.svg) in the same pull request. The README shows it. The SVG is hand-written: keep its light and dark colours and its own background, mark planned parts dashed with their phase, and look at it in both colour schemes before you commit. List the commands in the `heelr CLI` box in the order `heelr --help` does, which is the order of `Command` in `crates/heelr/src/bin/heelr/args.rs`. Put a new command where it reads best in the help, then give its chip the same place. Two tests in `crates/heelr/src/bin/heelr/main.rs` fail when a top-level `heelr` command is missing from the diagram, or when the two orders differ.
+When a change adds, removes, or renames a component, a `heelr` command, a label, or a state file, or builds something the diagram shows as planned, update [assets/architecture.svg](assets/architecture.svg) in the same pull request. The README shows it.
+
+The SVG is hand-written: keep its light and dark colours and its own background, mark planned parts dashed with their phase, and look at it in both colour schemes before you commit. List the commands in the `heelr CLI` box in the order `heelr --help` does, which is the order of `Command` in `crates/heelr/src/bin/heelr/args.rs`. Put a new command where it reads best in the help, then give its chip the same place. Two tests in `crates/heelr/src/bin/heelr/main.rs` fail when a top-level `heelr` command is missing from the diagram, or when the two orders differ.
 
 [assets/reviews.svg](assets/reviews.svg) draws a run's review, from `heelr run deliver` to ready or stopped, and the README shows it too. Update it the same way when a change adds a reader, a step of a review, or a way a review ends. Two tests beside the first fail when it names no box for a reader, or leaves out a `heelr review` command.
 
@@ -40,31 +42,33 @@ just verify       # just check, the Rust lint, and the tests
 just site-build   # build website/build/public/, failing on any broken link
 ```
 
-`just` with no arguments lists the recipes. Each check also has its own: `just format-check`, `just lint`, `just typecheck`, `just spell`, `just clippy`, and `just test`. CI runs each on a pull request, and checks links with `just links`. To run `just links` locally, install lychee first with `just install-lychee`. The Rust lint and the tests run on Linux and Windows, and the integration tests under `crates/heelr/tests/` on Linux alone, where CI installs `hc` for them with `just install-hc`.
+`just` with no arguments lists the recipes. Each check also has its own: `just format-check`, `just lint`, `just typecheck`, `just spell`, `just clippy`, and `just test`. CI runs each on a pull request, and checks links with `just links`.
+
+To run `just links` locally, install lychee first with `just install-lychee`. The Rust lint and the tests run on Linux and Windows, and the integration tests under `crates/heelr/tests/` on Linux alone, where CI installs `hc` for them with `just install-hc`.
 
 - `just lint` also lints JavaScript with ESLint, configured in `eslint.config.mjs`. It catches what the type check doesn't: a name nothing reads, `==`, and `var`.
 - `just typecheck` checks each mod's JavaScript with `tsc`, against the Herdr app's typings and `mods/types/heelr.d.ts`. It copies the app's typings from your Herdr app home first, so it needs the app to have started once on the machine. CI has no app, so it runs `just app-types-released` first, which fetches the typings herdr-app has released at the commit the `justfile` pins. Give a function's parameters their types in a JSDoc comment.
 - When a change alters what the CLI prints as JSON for a mod, run `just types` to write `mods/types/heelr.d.ts` again, and commit it. A test fails while the file is out of date. To let a mod read a type it doesn't yet, derive `ts_rs::TS` on it and add it to `crates/heelr/src/mod_types.rs`.
-- `just test` fails when a test runs under 95% of the branches of a mod's `logic.js`, or leaves a line or a function of it out. Put a mod's decisions in `logic.js`, where a test reaches them.
+- `just test` fails when a test runs under 95% of the branches of a mod's `logic.js`, or leaves a line or a function of it out. Put a mod's decisions in `logic.js`, where a test reaches them. The mods' tests don't depend on the platform, so they run on Linux alone.
 - When a change touches a mod, run `just check-mods` before you open the pull request. It loads each mod in the Herdr app with `herdr-app check`, which is the only check that runs `main.js`. It needs the app on your machine, so `just verify` leaves it out. Say in the description whether it passed.
-- When a change touches `crates/`, run `just verify-windows`. From WSL, it lints the CLI for Windows, and runs its tests as Windows processes on the `hc` machine `windows`. Name the commit in the pull request description, for example "Windows: `just verify-windows` passes at `3c794b9`". It needs `mingw-w64` from `apt`, and Windows needs only `hc`. The mods' tests don't depend on the platform, so they run on Linux alone.
+- When a change touches `crates/`, run `just verify-windows`. From WSL, it lints the CLI for Windows, and runs its tests as Windows processes on the `hc` machine `windows`. Name the commit in the pull request description, for example "Windows: `just verify-windows` passes at `3c794b9`". It needs `mingw-w64` from `apt`, and Windows needs only `hc`.
 - Add a check as a `just` recipe, and add it to `just verify`. Don't put a check inline in a workflow.
 
 ## Conventions
 
 - **Run `just format` and `just check` before you open a pull request.** Never run a tool through `npx` or `uvx`.
-- **Pin every tool and action.** Node is pinned in `.node-version`, Node tools in `package.json`, uv and the Python tools in `website/pyproject.toml`, Python in `website/.python-version`, and actions by commit digest, so a new release arrives as a reviewed Renovate pull request.
+- **Pin every tool and action.** `.node-version` pins Node, `package.json` the Node tools, `website/pyproject.toml` uv and the Python tools, `website/.python-version` Python, and each workflow its actions by commit digest. A new release then arrives as a reviewed Renovate pull request.
 - **Pin Rust too.** `rust-toolchain.toml` pins the toolchain, and `Cargo.lock` the crates.
 - **Turn on a placeholder check when its first file arrives.** The `justfile` and `website/pyproject.toml` hold commented-out entries for stylelint, Ruff, and pyright. Each comment says what to add.
 - **Keep `website/pages/llms.txt` current.** It follows [llmstxt.org](https://llmstxt.org), and links what an agent should read. Add a page there when you add one to the site.
-- **Write prose in British English,** one paragraph per line, unwrapped. cspell checks the spelling. [Writing style](#writing-style) has the rest.
+- **Write prose in Australian English,** one paragraph per line, unwrapped. cspell checks the spelling. [Writing style](#writing-style) has the rest.
 - **Write dates in ISO 8601 (`YYYY-MM-DD`), in UTC.**
 
 ## Code
 
 The CLI is Rust, and the mods are JavaScript. [PLAN.md: Language](PLAN.md#language) gives the reasons.
 
-Follow the conventions at [awesome-humans.net/rust/llms.txt](https://awesome-humans.net/rust/llms.txt) when writing Rust code.
+When you write Rust code, follow [the Awesome Humans of Rust conventions](https://awesome-humans.net/rust/llms.txt).
 
 Give a module one topic. When a file holds a second, give each topic a module in a folder named after the file, such as `hc/event.rs`, and re-export from the file so callers keep their paths. Split by what belongs together and not by size: a file past about 1,000 lines is a sign to look for a second topic, and no more than that. Sibling modules depend on each other one way, so when two need the same function, move it to a module both use.
 
@@ -80,7 +84,7 @@ Write unit tests with the code they cover, in the same pull request. Follow Rust
 - **Integration tests:** Put them in the one test program, `crates/heelr/tests/it/`, as a module for each area declared in `it/main.rs`, with shared helpers in `it/common.rs`. Don't add a file directly under `tests/`: each one is its own crate, linked against the library again. The tests see only the public API. Keep the binary's `main.rs` thin and the logic in the library crate, so an integration test can call it. The program's files are in `crates/heelr/src/bin/heelr/`, and every file in `crates/heelr/src/` belongs to the library.
 - **Names:** Write a snake_case phrase that names the unit, then what it does: `parse_reads_a_mapping`, or `anchor_follows_its_line_when_lines_are_added_above`. Don't prefix a name with `test_`. The `#[test]` attribute and the `tests` module already say it.
 - **Structure:** Set up, act, then assert, with a blank line between the three parts. Don't label them with comments. Test one behaviour in each test.
-- **Assertions:** Use `assert_eq!` and `assert_ne!` instead of `assert!(a == b)`, because they print both values when they fail. Add a message when the two values don't explain the failure.
+- **Assertions:** Use `assert_eq!` and `assert_ne!` instead of `assert!(a == b)`, because they print both values when they fail. When the two values don't explain the failure, add a message.
 - **Errors:** `unwrap()` and `expect()` are fine in a test. A test can also return `Result` and use `?`.
 - **Panics:** To test a panic, use `#[should_panic(expected = "...")]`. Without the expected text, any panic passes the test.
 - **Doc tests:** An example in a public item's doc comment runs as a test. `just test` runs `cargo test`, which runs the doc tests with the rest.
@@ -89,7 +93,7 @@ Write unit tests with the code they cover, in the same pull request. Follow Rust
 ### Seeing tests fail
 
 - **See every test fail on its assertion before you trust it to pass.** A test that has never failed might assert a tautology or lock in a bug, and coverage and a green run can't tell it from a working test. Writing the test first isn't enough: a test that failed only because the function didn't exist might pass whatever the function does. After a test passes, break the code under test once for each assertion, and see the test fail on that assertion's line. Then revert, and see it pass.
-- **Review a passing suite as the devil's advocate.** Write the simplest wrong implementation that passes every test, then add a test case that catches it. Stop when a wrong implementation takes real effort. Round trips are the usual gap: an encoder and a decoder that share a mistake pass any test that only compares output with input, so assert the intermediate value too. In the example, a label without the `heelr.run=` prefix would round-trip, and `hc` would never find the terminal.
+- **Review a passing suite by trying to break it.** Write the simplest wrong implementation that passes every test, then add a test case that catches it. Stop when a wrong implementation takes real effort. Round trips are the usual gap: an encoder and a decoder that share a mistake pass any test that only compares output with input, so assert the intermediate value too. In the example, a label without the `heelr.run=` prefix would round-trip, and `hc` would never find the terminal.
 
   ```rust
   #[test]
@@ -135,11 +139,11 @@ A pull request squash-merges with its description as the commit body. GitHub ren
 
 ### Herdr's sources
 
-herdr-app and herdr-core are still in development, and a change in either can break Heelr. Keep a local clone of each, [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) and [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core), and read from it when the plan or the code depends on how Herdr behaves.
+herdr-app and herdr-core are still in development, and a change in either can break Heelr. Keep a local clone of each, [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) and [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core). When the plan or the code depends on how Herdr behaves, read from the clone.
 
 - **Keep each clone on its default branch, clean, and up to date.** Before you read from one, run `git status` and `git pull --ff-only` in it. Don't commit or leave edits there.
-- **When a pull brings a change that Heelr depends on,** say so, and check what it breaks before you carry on: `just verify`, and `heelr doctor` against the new build.
-- **Name the commit you read from** when you record a finding in the plan, as [docs/findings.md: Phase 0 findings](docs/findings.md#phase-0-findings) does.
+- **When a pull brings a change that Heelr depends on,** say so, and check what it breaks before you continue: `just verify`, and `heelr doctor` against the new build.
+- **When you record a finding in the plan, name the commit you read from,** as [docs/findings.md: Phase 0 findings](docs/findings.md#phase-0-findings) does.
 
 ## Writing style
 
@@ -162,8 +166,8 @@ These rules cover all prose here: the plan, this file, the site's pages, skills,
 - **Make link text say where the link goes.** Never use _here_ or a bare URL.
 - **Make every sentence carry a fact the reader can act on or check.** Name the exact command, label, file, or version. A measured number beats an adjective.
 - **Cut what doesn't add a fact.** Delete a sentence that restates the one before it, or that comments on the text instead of the subject.
-- **Keep sentences and paragraphs short.** Aim for about 20 words a sentence, and split one over 35. Three or four sentences is plenty for a paragraph.
-- **Make it easy to scan.** Use a numbered list for steps in order, a bulleted list for items that aren't, and a table when the same attributes repeat across items. Use sentence-style capitalisation for headings.
+- **Keep sentences and paragraphs short.** Aim for about 20 words a sentence, and split one over 35. Three or four sentences is plenty for a paragraph. A bold lead on a list item is its label, so it doesn't count as one of them.
+- **Help a reader scan.** Use a numbered list for steps in order, a bulleted list for items that aren't, and a table when the same attributes repeat across items. Use sentence-style capitalisation for headings.
 - **Write a description-list line as `**Label:** definition`.** Don't use an em dash as the separator.
 - **Use the serial comma,** and write a range with _to_, not an en dash.
 - **Write dates as ISO 8601 (`2026-11-13`), in UTC.** To get today's date, run `date -u +%F`.
@@ -172,24 +176,41 @@ These rules cover all prose here: the plan, this file, the site's pages, skills,
 
 Agents write most of the prose here. Four patterns are fine occasionally and read as machine-written in bulk:
 
-- **Em dashes.** Use at most one a sentence, and only for a real turn. A colon, a comma, or a full stop usually works better.
-- **"X, not Y" contrasts.** Keep one only when a reader would otherwise choose the rejected option.
-- **Parenthetical asides.** If an aside carries real content, make it a sentence. If it restates its sentence, delete it.
-- **Lists of three.** Don't pad a list to three items because three sounds complete.
+- **Em dashes:** Use at most one a sentence, and only for a real turn. A colon, a comma, or a full stop usually works better.
+- **"X, not Y" contrasts:** Keep one only when a reader would otherwise choose the rejected option.
+- **Parenthetical asides:** If an aside carries real content, make it a sentence. If it restates its sentence, delete it.
+- **Lists of three:** Don't pad a list to three items because three sounds complete.
 
-Replace a stock phrase with the plain statement it stands for. Avoid _load-bearing_, _escape hatch_, _for free_, _reach for_, _worth noting_, and _honest_, _genuinely_, or _quietly_ as intensifiers.
+### Stock phrases
+
+Agents bring a few idioms of their own. Replace each with the plain statement it stands for: the failure a check catches, the decision the plan rests on, or the cost a feature repays.
+
+| Avoid                                              | Write instead                               |
+| -------------------------------------------------- | ------------------------------------------- |
+| load-bearing                                       | what depends on it                          |
+| belt and braces                                    | the second check, and what it catches       |
+| earns its keep, earns its place                    | the benefit, measured                       |
+| escape hatch                                       | the setting, flag, or command that opts out |
+| bites                                              | the failure, and when it happens            |
+| for free                                           | without extra code, or what's included      |
+| pull the other way                                 | the opposing claim, and who makes it        |
+| reach for                                          | use                                         |
+| worth noting                                       | (delete it, and state the fact)             |
+| _honest_, _genuinely_, _quietly_ (as intensifiers) | (delete them)                               |
+
+A literal use isn't an idiom. _Silently_ for a failure that raises no error stays, and so does _drift_ for two copies that diverge. Heelr's vocabulary, such as _drover_, _herd_, and _route_, isn't a stock phrase either.
 
 ### Spelling and terms
 
-- **Use British spelling, except where a platform names the word.** Write _behaviour_ and _colour_. A Herdr command, an `hc` label, an Azure DevOps field, or a GitHub API name keeps its own spelling.
+- **Use Australian spelling, except where a platform names the word.** Write _behaviour_ and _organise_. A Herdr command, an `hc` label, an Azure DevOps field, or a GitHub API name keeps its own spelling.
 - **Write _Heelr_ for the product and `heelr` for the CLI.** The capital matches Herdr. Anything a machine reads stays lowercase: the command, a label such as `heelr.role`, a mod name, and a path.
 - **Use Heelr's vocabulary.** Write _drover_, _herd_, and _route_ as [PLAN.md: Vocabulary](PLAN.md#vocabulary) defines them. Name another project's term only when you describe that project.
 - **`just spell` checks spelling.** When it flags a correctly spelled name or term, add the word to `cspell.words.txt` in the same commit, sorted and ignoring case. Never add an American spelling there.
 
 ### Agent prompts
 
-A template or a skill is read on every session, so each sentence costs tokens every time. Cut what doesn't change the agent's behaviour.
+An agent reads a template or a skill in every session, so each sentence costs tokens every time. Cut what doesn't change the agent's behaviour.
 
 ### Scope
 
-Spelling is the only rule a check enforces. The others are review guidance. They apply to prose written here, never to a third party's title, quotation, or identifier.
+Spelling is the only rule a check enforces. The others are review guidance: no count can tell whether a contrast or an aside is justified. The Claude review on each pull request reads the prose the change adds against them. They apply to prose written here, never to a third party's title, quotation, or identifier.
