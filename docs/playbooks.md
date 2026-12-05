@@ -122,10 +122,28 @@ The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an ag
   - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
   - It runs each arm once, and an agent's results vary, so a small difference between two arms says nothing.
   - Its judge might favour work its own model wrote. The comparison names the judge's model and each arm's.
-  - It doesn't compare reviewers. Every arm gets the same three today, so the findings compare. Once a playbook names its reviewers they won't, and comparing reviewers on one diff is a skill of its own, which isn't written: item 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted).
+  - It doesn't compare reviewers. Each arm gets the reviewers its playbook names, so two arms' findings differ by who read the work as well as by the work. Comparing reviewers on one change is a skill of its own: [Comparing reviewers](#comparing-reviewers).
   - It doesn't seal an arm off. Each arm's worktree is outside the trial folder, which holds the key and the answers, but git lists every arm's worktree and branch.
   - It leaves every space, worktree, and branch for the engineer to remove.
 - **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own, with two arms from one commit. `heelr up --space` started a drover and a watcher for each arm, and copied the playbook into the one that named it. A fake worker delivered in each, and the status, the rounds, a confirmed `should` finding, and each diff's size were read as the skill says. `herdr-app do space.new` was run once in the app, and printed the space's id. Not tried: an arm with a real drover, the answers, the judge, and the comparison file.
+
+## Comparing reviewers
+
+The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an agent give one change to several reviewers and compare what each found. It uses the commands Heelr has. Written on 2026-12-05.
+
+- **An arm for each reviewer.** Each arm is a space, a worktree with the change squashed onto the base as one commit, and a playbook of one line, `reviewers: <name>`. A worker with nothing to do delivers, and the watcher opens the round. `rules` reads every arm, because nothing turns it off.
+- **Why not one round with every reviewer:** Heelr merges the findings on one line into one thread, and `heelr review diff --json` names only the most serious one's reviewer. Two reviewers that find the same defect would show as one. In an arm of its own, a reviewer shares a line only with `rules`.
+- **What it compares:** each reviewer's findings by severity, the verifiers' verdicts, which defects the engineer already knew of it found and missed, and what no other reviewer found.
+- **The engineer grades the findings without the reviewers' names,** from one shuffled list, before the comparison names them.
+- **Two files come of it,** `findings.md` and `comparison.md`, in a trial folder outside the repository. The arms' worktrees are in a folder beside it, so no reviewer is near the list of known defects.
+- **What it doesn't do:**
+  - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
+  - It reads the change once with each reviewer, and a reviewer's findings vary from run to run.
+  - It proves no finding. A verdict is a verifier's, on the same model as the reviewers.
+  - It doesn't show a reviewer's own severity on a line `rules` also found.
+  - It starts a drover and a worker in each arm that do nothing, because only a delivery starts a playbook's reviewers. `heelr review start --read` starts `rules` alone.
+  - It leaves every space, worktree, branch, and `compare-<reviewer>.md` for the engineer to remove.
+- **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own. With `ponytail` and `minimalist` in one round, two findings on one line came back as one thread under `ponytail`. With an arm for each, `heelr up` gave each arm its reviewer and `rules`, each round's base was the trial's base, and a line that `rules` shared came back under `reviewer` with the other finding in `merged`. Not tried: a real reviewer, the known defects, the engineer's grades, and the two files.
 
 ## As built
 
