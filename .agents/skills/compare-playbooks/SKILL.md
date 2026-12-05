@@ -46,7 +46,7 @@ An arm has finished when the engineer says so. It ends at `ready`: the engineer 
 For each arm:
 
 - `heelr status --space <id> --news-days 30 --json`. Its `news` names each run and what happened to it. A run's checks passed if it has `reviewing` or `ready` news, because `heelr run deliver` opens a review only after they pass. The arm's time runs from the task you sent to its last news.
-- For each run, `heelr review diff --folder <folder> --space <id> --json`, with the `folder` of the run's item in `inbox`. Its `round` is the number of rounds. Read each earlier round with `--round <n>`. Count each finding's `id` once by `finding.severity`, and leave out a `verdict` of `rejected`.
+- For each run, `heelr review diff --folder <folder> --space <id> --json`, with the `folder` of the run's item in `inbox`. Its `round` is the number of rounds. Read each earlier round with `--round <n>`. Count each finding's `id` once by `finding.severity`, and leave out a `verdict` of `rejected` or `pre-existing`, because a pre-existing defect was in the base before the arm started.
 - `git diff --shortstat <base>...<slug>/<letter>` for the size, and `git diff <base>...<slug>/<letter>` written to `<trial>/diffs/<letter>.diff`.
 - Tokens and cost: write `not reported`. Heelr doesn't report them yet. When `heelr usage --space <id> --json` exists, fill both columns from it.
 
