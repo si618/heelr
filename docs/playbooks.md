@@ -101,6 +101,24 @@ Read the change for one thing, and say what that is.
 - **`rules` has no file.** A file named `rules.md` is ignored. A file named `security.md` or `adversary.md` replaces the one Heelr builds in.
 - **Keep it short.** Every reviewer of every round reads its file. The shipped ones are under 2 KB each.
 
+## Comparing reviewers
+
+The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an agent give one change to several reviewers and compare what each found. It uses the commands Heelr has. Written on 2026-12-05.
+
+- **An arm for each reviewer.** Each arm is a space, a worktree with the change squashed onto the base as one commit, and a playbook of one line, `reviewers: <name>`. A worker with nothing to do delivers, and the watcher opens the round. `rules` reads every arm, because nothing turns it off.
+- **Why not one round with every reviewer:** Heelr merges the findings on one line into one thread, and `heelr review diff --json` names only the most serious one's reviewer. Two reviewers that find the same defect would show as one. In an arm of its own, a reviewer shares a line only with `rules`.
+- **What it compares:** each reviewer's findings by severity, the verifiers' verdicts, which defects the engineer already knew of it found and missed, and what no other reviewer found.
+- **The engineer grades the findings without the reviewers' names,** from one shuffled list, before the comparison names them.
+- **Two files come of it,** `findings.md` and `comparison.md`, in a trial folder outside the repository. The arms' worktrees are in a folder beside it, so no reviewer is near the list of known defects.
+- **What it doesn't do:**
+  - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
+  - It reads the change once with each reviewer, and a reviewer's findings vary from run to run.
+  - It proves no finding. A verdict is a verifier's, on the same model as the reviewers.
+  - It doesn't show a reviewer's own severity on a line `rules` also found.
+  - It starts a drover and a worker in each arm that do nothing, because only a delivery starts a playbook's reviewers. `heelr review start --read` starts `rules` alone.
+  - It leaves every space, worktree, branch, and `compare-<reviewer>.md` for the engineer to remove.
+- **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own. With `ponytail` and `minimalist` in one round, two findings on one line came back as one thread under `ponytail`. With an arm for each, `heelr up` gave each arm its reviewer and `rules`, each round's base was the trial's base, and a line that `rules` shared came back under `reviewer` with the other finding in `merged`. Not tried: a real reviewer, the known defects, the engineer's grades, and the two files.
+
 ## As built
 
 - **`crates/heelr/src/reviewers.rs`** lists, finds, and reads reviewers, and says which a round in a space starts. `crates/heelr/src/reviewer.rs` writes each one's brief.
