@@ -3,6 +3,7 @@
   "private": true,
   "description": "Formatting and checks for every file in this repository, and what the mods' tests and the Prism copy need: run just check. The justfile holds the commands, and the site builds with Python: see website/pyproject.toml.",
   "devDependencies": {
+    "@cspell/dict-en-au": "1.1.31",
     "@eslint/js": "10.0.1",
     "cspell": "10.7.0",
     "eslint": "10.15.0",

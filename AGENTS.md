@@ -202,7 +202,7 @@ A literal use isn't an idiom. _Silently_ for a failure that raises no error stay
 
 ### Spelling and terms
 
-- **Use Australian spelling, except where a platform names the word.** Write _behaviour_ and _organise_. cspell checks it with its British dictionary, which spells these words the same way. A Herdr command, an `hc` label, an Azure DevOps field, or a GitHub API name keeps its own spelling.
+- **Use Australian spelling, except where a platform names the word.** Write _behaviour_ and _organise_. A Herdr command, an `hc` label, an Azure DevOps field, or a GitHub API name keeps its own spelling.
 - **Write _Heelr_ for the product and `heelr` for the CLI.** The capital matches Herdr. Anything a machine reads stays lowercase: the command, a label such as `heelr.role`, a mod name, and a path.
 - **Use Heelr's vocabulary.** Write _drover_, _herd_, and _route_ as [PLAN.md: Vocabulary](PLAN.md#vocabulary) defines them. Name another project's term only when you describe that project.
 - **`just spell` checks spelling.** When it flags a correctly spelled name or term, add the word to `cspell.words.txt` in the same commit, sorted and ignoring case. Never add an American spelling there.
