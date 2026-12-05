@@ -49,8 +49,8 @@ const HC_FILE_NAME: &str = "hc.exe";
 const HC_FILE_NAME: &str = "hc";
 
 /// Picks the `hc` to run. herdr-core starts a program with the `PATH` the core itself
-/// started with, which can leave out the folder `hc` is installed in. Heelr is installed
-/// in that same folder, so an `hc` beside it is tried before `PATH`.
+/// started with, which can leave out the folder `hc` is installed in. `just install-cli`
+/// puts `heelr` in that same folder, so an `hc` beside it is tried before `PATH`.
 fn choose_program(
     named: Option<OsString>,
     beside: Option<PathBuf>,
@@ -73,10 +73,31 @@ fn search_path(path: &OsStr, is_file: impl Fn(&Path) -> bool) -> Option<PathBuf>
         .find(|candidate| is_file(candidate))
 }
 
+/// Whether the program `exe` is the file at `.local/bin/heelr` under `home`. Each mod's
+/// `candidates` tries that path when the core's `PATH` doesn't hold `heelr`. Both paths are
+/// resolved first, so a link there to this program counts.
+fn is_in_local_bin(exe: &Path, home: &Path) -> bool {
+    let candidate = home
+        .join(".local")
+        .join("bin")
+        .join(format!("heelr{}", env::consts::EXE_SUFFIX));
+    match (exe.canonicalize(), candidate.canonicalize()) {
+        (Ok(exe), Ok(candidate)) => exe == candidate,
+        _ => false,
+    }
+}
+
+/// The home folder, which is where herdr-core starts a program.
+fn home() -> Option<OsString> {
+    env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"))
+}
+
 /// herdr-core, reached by running the `hc` program.
 pub struct HcCli {
     program: OsString,
     found: Found,
+    heelr_in_local_bin: bool,
+    heelr_folder: Option<String>,
     own_address: Option<String>,
 }
 
@@ -84,15 +105,25 @@ impl HcCli {
     /// Uses the program `HEELR_HC` names, else an `hc` beside this executable, else `hc`
     /// from `PATH`. The terminal is the one `HC_TERMINAL_ID` names.
     pub fn from_env() -> Self {
-        let beside = env::current_exe()
-            .ok()
+        let exe = env::current_exe().ok();
+        let beside = exe
+            .as_deref()
             .and_then(|exe| exe.parent().map(|folder| folder.join(HC_FILE_NAME)))
             .filter(|candidate| candidate.is_file());
+        let heelr_folder = exe
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|folder| folder.to_string_lossy().into_owned());
+        let heelr_in_local_bin = exe
+            .zip(home())
+            .is_some_and(|(exe, home)| is_in_local_bin(&exe, Path::new(&home)));
         let on_path = env::var_os("PATH").and_then(|path| search_path(&path, Path::is_file));
         let (program, found) = choose_program(env::var_os("HEELR_HC"), beside, on_path);
         Self {
             program,
             found,
+            heelr_in_local_bin,
+            heelr_folder,
             own_address: env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty()),
         }
     }
@@ -190,6 +221,8 @@ impl Install for HcCli {
         Location {
             program: self.program.to_string_lossy().into_owned(),
             found: self.found,
+            heelr_in_local_bin: self.heelr_in_local_bin,
+            heelr_folder: self.heelr_folder.clone(),
         }
     }
 
@@ -216,6 +249,11 @@ impl Install for HcCli {
         })
     }
 
+    fn hc_from_core(&self) -> Result<String, Error> {
+        let args = ["exec", "--timeout", EXEC_TIMEOUT_SECS, "hc", "--version"];
+        self.run_within(&args, REMOTE_LIMIT)
+    }
+
     fn heelr_on(&self, machine: &str) -> Result<String, Error> {
         let args = [
             "exec",
@@ -236,7 +274,7 @@ impl Install for HcCli {
                 .run_within(&["file", "read", "--on", machine, &path], REMOTE_LIMIT)
                 .ok(),
             None => {
-                let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"))?;
+                let home = home()?;
                 std::fs::read_to_string(Path::new(&home).join(path)).ok()
             }
         }
@@ -357,6 +395,62 @@ impl Hc for HcCli {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A home folder with an empty file at `.local/bin/heelr`, and that file's path.
+    fn home_with_heelr() -> (tempfile::TempDir, PathBuf) {
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join(".local").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let heelr = bin.join(format!("heelr{}", env::consts::EXE_SUFFIX));
+        std::fs::write(&heelr, "").unwrap();
+        (home, heelr)
+    }
+
+    #[test]
+    fn is_in_local_bin_accepts_the_program_at_local_bin_under_home() {
+        let (home, heelr) = home_with_heelr();
+
+        let found = is_in_local_bin(&heelr, home.path());
+
+        assert!(found);
+    }
+
+    #[test]
+    fn is_in_local_bin_rejects_a_program_in_another_folder() {
+        let (home, _heelr) = home_with_heelr();
+        let elsewhere = home.path().join("heelr");
+        std::fs::write(&elsewhere, "").unwrap();
+
+        let found = is_in_local_bin(&elsewhere, home.path());
+
+        assert!(!found);
+    }
+
+    #[test]
+    fn is_in_local_bin_rejects_a_home_without_heelr_in_local_bin() {
+        let home = tempfile::tempdir().unwrap();
+        let elsewhere = home.path().join("heelr");
+        std::fs::write(&elsewhere, "").unwrap();
+
+        let found = is_in_local_bin(&elsewhere, home.path());
+
+        assert!(!found);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_in_local_bin_accepts_a_link_in_local_bin_to_the_program() {
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join(".local").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let program = home.path().join("heelr");
+        std::fs::write(&program, "").unwrap();
+        std::os::unix::fs::symlink(&program, bin.join("heelr")).unwrap();
+
+        let found = is_in_local_bin(&program, home.path());
+
+        assert!(found);
+    }
 
     #[test]
     fn choose_program_prefers_the_named_program() {
