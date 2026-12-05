@@ -14,6 +14,7 @@ fn playbook(text: &str) -> Playbook {
         name: "mine".to_string(),
         description: String::new(),
         path: PathBuf::from("/config/playbooks/mine.md"),
+        skills: Vec::new(),
         text: text.to_string(),
     }
 }

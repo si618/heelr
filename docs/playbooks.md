@@ -20,6 +20,7 @@ Each is a starting point, written from an engineer's public, MIT-licensed skills
 
 - **`just install-playbooks`** copies the shipped playbooks into `playbooks/` in Heelr's config folder, beside `settings.json`: [Heelr's settings](settings.md#heelrs-settings) says where that is on each platform. It leaves a playbook of yours with another name as it is, and replaces one with a shipped name. To change a shipped playbook, copy it to a new name and edit the copy.
 - **`heelr playbook list`** lists each playbook in that folder with its description. `heelr playbook show <name>` prints one as a drover reads it. Both take `--json`.
+- **A playbook lists the skills its stages come from,** split by commas in its front matter: `skills: to-spec, tdd`. `heelr playbook show` prints the line with the rest of the file, and `--json` gives the names as `skills`. Heelr doesn't look for a skill and refuses nothing without one, because where a skill is installed depends on the agent. The drover uses each skill it has and the playbook's own words for the rest. A test keeps each shipped playbook's line the same as the skills its stages name.
 - **`heelr up --playbook <name>`** starts the space's drover with that playbook. The command copies the file to `playbook.md` in the space's state folder, and the drover's task names the copy and says to read it before it plans.
 - **The space keeps its playbook.** A later `heelr up` with no flag names the same copy, so a drover that takes over moves the work by the playbook the last one read. A change to the file in the config folder doesn't reach a space until `heelr up --playbook` names it again.
 - **A live drover isn't given a new playbook.** A drover reads its playbook once, when it starts. So `heelr up --playbook` in a space with a live drover is refused, starts nothing, and names `heelr down --drover`.
@@ -50,7 +51,7 @@ description: One line that `heelr playbook list` shows.
 - **Done-criterion:** what the run has to show.
 ```
 
-- **The front matter is optional.** Heelr reads its `description` line and its `reviewers` line, and nothing else. The drover reads the whole file, so the body can take any form.
+- **The front matter is optional.** Heelr reads its `description` line, its `skills` line, and its `reviewers` line, and nothing else. The drover reads the whole file, so the body can take any form.
 - **The shipped playbooks use one form:** a numbered stage with `Who`, then `Do` for a stage the drover does itself or `Brief` for one a run does, then a `Gate` or a `Done-criterion`. Copying one is the fastest start.
 - **Keep it short.** The drover reads the playbook in every session. The shipped ones are about 3 KB each.
 - **The drover's template wins.** A playbook can't have the drover push, merge, or skip a review: the template says its own rules come first, and the CLI enforces the checks and the review whatever a playbook says.

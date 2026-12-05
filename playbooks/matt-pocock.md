@@ -1,6 +1,7 @@
 ---
 description: Matt Pocock's flow. Grill the idea, research, write a spec, cut tracer-bullet tickets, implement test-first, review against standards and spec.
 source: https://github.com/mattpocock/skills
+skills: grill-me, grill-with-docs, research, to-spec, to-tickets, implement, tdd, code-review
 reviewers: rules, spec, security, adversary
 ---
 

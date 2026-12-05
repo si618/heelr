@@ -1,6 +1,7 @@
 ---
 description: Addy Osmani's lifecycle. Define a spec, plan small tasks, build in slices, verify, review on five axes, ship.
 source: https://github.com/addyosmani/agent-skills
+skills: spec-driven-development, idea-refine, planning-and-task-breakdown, incremental-implementation, test-driven-development, debugging-and-error-recovery, code-review-and-quality, shipping-and-launch
 reviewers: rules, five-axes, security, adversary
 ---
 

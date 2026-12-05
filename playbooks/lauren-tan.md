@@ -1,6 +1,7 @@
 ---
 description: Lauren Tan's loop. Plan in phases from principles, execute one commit at a time, gate on quality, review adversarially, reflect.
 source: https://github.com/poteto/noodle
+skills: plan, execute, testing, quality, adversarial-review, reflect
 reviewers: rules, sceptic, architect, minimalist, security, adversary
 ---
 

@@ -23,16 +23,24 @@ pub(crate) const DESCRIPTION: &str = "description:";
 /// commas.
 const REVIEWERS: &str = "reviewers:";
 
-/// The reviewers that the front matter of a playbook's `text` names, in its order. `None`
-/// when the line is missing or empty.
-pub(crate) fn reviewers(text: &str) -> Option<Vec<String>> {
-    let names: Vec<String> = front(text, REVIEWERS)
+/// The line of a playbook's front matter that names the skills its stages come from, split
+/// by commas.
+const SKILLS: &str = "skills:";
+
+/// The names that the front matter of `text` lists at `key`, split by commas, in its order.
+fn names(text: &str, key: &str) -> Vec<String> {
+    front(text, key)
         .split(',')
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(str::to_string)
-        .collect();
-    Some(names).filter(|names| !names.is_empty())
+        .collect()
+}
+
+/// The reviewers that the front matter of a playbook's `text` names, in its order. `None`
+/// when the line is missing or empty.
+pub(crate) fn reviewers(text: &str) -> Option<Vec<String>> {
+    Some(names(text, REVIEWERS)).filter(|names| !names.is_empty())
 }
 
 /// One playbook the engineer can start a drover with.
@@ -44,6 +52,10 @@ pub struct Playbook {
     /// list, a file that can't be read says so here.
     pub description: String,
     pub path: PathBuf,
+    /// The skills its front matter says its stages come from, in its order. Heelr doesn't
+    /// look for them: the drover uses each one it has, and the playbook's own words for
+    /// the rest.
+    pub skills: Vec<String>,
     /// The whole file, as the drover reads it.
     pub text: String,
 }
@@ -178,6 +190,7 @@ fn read(name: &str, path: PathBuf) -> Result<Playbook, Error> {
         name: name.to_string(),
         description: description(&text),
         path,
+        skills: names(&text, SKILLS),
         text,
     })
 }
@@ -232,6 +245,7 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
                 description: unreadable(&error),
                 name,
                 path,
+                skills: Vec::new(),
                 text: String::new(),
             })
         })
@@ -429,12 +443,14 @@ mod tests {
                     name: "a".to_string(),
                     description: "One".to_string(),
                     path: PathBuf::from("/config/playbooks/a.md"),
+                    skills: Vec::new(),
                     text: String::new(),
                 },
                 Playbook {
                     name: "long".to_string(),
                     description: "Two".to_string(),
                     path: PathBuf::from("/config/playbooks/long.md"),
+                    skills: Vec::new(),
                     text: String::new(),
                 },
             ],
@@ -495,5 +511,50 @@ mod tests {
         let error = find(Path::new("/nowhere"), "../settings").unwrap_err();
 
         assert!(matches!(error, Error::PlaybookName { .. }));
+    }
+
+    #[test]
+    fn find_gives_the_skills_the_front_matter_names_in_its_order() {
+        let folder = folder_with(&[
+            (
+                "mine.md",
+                "---\nskills: to-spec , tdd,, grill-me\n---\n\n# Mine\n",
+            ),
+            ("plain.md", "# Plain\n\nskills: body\n"),
+        ]);
+
+        let mine = find(folder.path(), "mine").unwrap();
+        let plain = find(folder.path(), "plain").unwrap();
+
+        assert_eq!(mine.skills, ["to-spec", "tdd", "grill-me"]);
+        assert_eq!(plain.skills, Vec::<String>::new());
+        let json = serde_json::to_value(&mine).unwrap();
+        assert_eq!(
+            json["skills"],
+            serde_json::json!(["to-spec", "tdd", "grill-me"])
+        );
+    }
+
+    #[test]
+    fn shipped_playbooks_list_every_skill_a_stage_says_it_comes_from() {
+        for shipped in [
+            include_str!("../../../playbooks/addy-osmani.md"),
+            include_str!("../../../playbooks/lauren-tan.md"),
+            include_str!("../../../playbooks/matt-pocock.md"),
+        ] {
+            let listed = names(shipped, SKILLS);
+            let mut said: Vec<String> = Vec::new();
+            for line in shipped.lines().filter(|line| line.starts_with("From `")) {
+                let sentence = line.split_once('.').map_or(line, |(first, _)| first);
+                for name in sentence.split('`').skip(1).step_by(2) {
+                    if !said.iter().any(|known| known == name) {
+                        said.push(name.to_string());
+                    }
+                }
+            }
+
+            assert!(!listed.is_empty());
+            assert_eq!(listed, said);
+        }
     }
 }
