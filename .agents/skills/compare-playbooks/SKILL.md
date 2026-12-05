@@ -34,7 +34,7 @@ For each arm, with `<slug>` a short name for the trial:
 
 1. In the repository: `git worktree add -b <slug>/<letter> <trial>/arms/<slug>-<letter> <base>`.
 2. `herdr-app do space.new --name <slug>-<letter> --folder <worktree> --focus false`. It prints the space's id as `space`.
-3. In the worktree's folder, because the drover starts where the command runs: `heelr up --space <id> --playbook <name> --json`. Leave `--playbook` out for the baseline. It prints the drover's terminal as `address`.
+3. In the worktree's folder, because the drover starts where the command runs: `heelr up --space <id> --playbook <name> --json`. Leave `--playbook` out for the baseline. It prints the drover's terminal as `address`. When `task_sent` is `false`, the drover hasn't had its opening task: give the engineer the `reason` and the arm to clear, and go on once they have.
 4. `hc send <address> "Read <trial>/task.md and do it."`, with the same words for every arm. Record the time in `key.json`.
 
 Then follow each arm with `heelr status --space <id> --json`. An arm waits on the engineer when its `inbox` has an item, or when the terminal whose `role` is `drover` has a `status` of `idle` or `blocked`. The inbox lists no drover that ended its turn with a question, so read the drover's status too. Tell the engineer which arm waits.
