@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wikipedia.org/wiki/Australian_Cattle_Dog) that helps a drover move a herd along a stock route. Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents along a planned route, and brings their work through review to a merged pull request. A playbook says which stages the drover moves the work through, and you choose it.
+Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents through a piece of work. You choose a playbook, which says the stages the work moves through. Whichever you choose, Heelr checks and reviews each agent's work before it reaches you, and nothing is pushed or merged unless you ask. It's named after the Blue Heeler, an [Australian Cattle Dog](https://en.wikipedia.org/wiki/Australian_Cattle_Dog) that helps a drover move a herd along a stock route.
 
 > [!NOTE]
 > Heelr is in development, and it has no releases yet.
