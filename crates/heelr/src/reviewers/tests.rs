@@ -163,19 +163,32 @@ fn of_playbook_refuses_a_reviewer_that_is_not_there() {
 }
 
 #[test]
-fn of_playbook_refuses_more_reviewers_than_a_round_starts() {
-    let folder = folder_with(&[("a.md", "A\n"), ("b.md", "B\n")]);
-    let most = playbook("---\nreviewers: a, b, security\n---\n");
-    let over = playbook("---\nreviewers: a, b, security, adversary\n---\n");
-
-    let allowed = of_playbook(folder.path(), &most).unwrap();
-    let error = of_playbook(folder.path(), &over).unwrap_err();
-
-    assert_eq!(allowed.len(), 3);
-    assert_eq!(
-        error.to_string(),
-        "the playbook `mine` names 5 reviewers with `rules`, which reads every round, and a round starts 4 at most: each is an agent session for every round"
+fn of_playbook_reads_as_many_reviewers_as_the_playbook_names() {
+    let folder = folder_with(&[
+        (
+            "a.md", "A
+",
+        ),
+        (
+            "b.md", "B
+",
+        ),
+        (
+            "c.md", "C
+",
+        ),
+    ]);
+    let named = playbook(
+        "---
+reviewers: a, b, c, security, adversary
+---
+",
     );
+
+    let found = of_playbook(folder.path(), &named).unwrap();
+
+    let names: Vec<&str> = found.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["a", "b", "c", "security", "adversary"]);
 }
 
 #[test]

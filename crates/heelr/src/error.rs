@@ -63,13 +63,6 @@ pub enum Error {
     NotAReviewer { name: String, names: Vec<String> },
     /// A playbook names a reviewer by a word that can't be a file's name.
     ReviewerName { name: String },
-    /// A playbook names more reviewers than a round starts. `named` counts the reviewer
-    /// that reads every round.
-    TooManyReviewers {
-        playbook: String,
-        named: usize,
-        most: usize,
-    },
     /// `heelr up --playbook` ran in a space whose drover is live in `address`, and a drover
     /// reads its playbook once, when it starts.
     PlaybookDrover { address: String },
@@ -322,14 +315,6 @@ impl fmt::Display for Error {
             Self::ReviewerName { name } => write!(
                 f,
                 "`{name}` can't name a reviewer: use 1 to 64 lowercase letters, digits, `-`, and `_`"
-            ),
-            Self::TooManyReviewers {
-                playbook,
-                named,
-                most,
-            } => write!(
-                f,
-                "the playbook `{playbook}` names {named} reviewers with `rules`, which reads every round, and a round starts {most} at most: each is an agent session for every round"
             ),
             Self::PlaybookDrover { address } => write!(
                 f,
@@ -623,7 +608,6 @@ impl std::error::Error for Error {
             | Self::NoReviewer { .. }
             | Self::ReviewerName { .. }
             | Self::NotAReviewer { .. }
-            | Self::TooManyReviewers { .. }
             | Self::NoRun
             | Self::Git { .. }
             | Self::NotARepository { .. }

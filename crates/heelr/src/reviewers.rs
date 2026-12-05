@@ -20,10 +20,6 @@ use crate::state::Space;
 /// The folder that holds the reviewers, beside the engineer's settings file.
 pub const FOLDER: &str = "reviewers";
 
-/// The most reviewers a round starts, with `rules`. Each is an agent session for every
-/// round of a review.
-pub const MOST: usize = 4;
-
 /// The line of a reviewer's front matter that says it's given the brief of the run that
 /// made the work.
 const BRIEF: &str = "brief:";
@@ -200,8 +196,7 @@ pub fn find(folder: &Path, name: &str) -> Result<Reviewer, Error> {
 
 /// The reviewers that `playbook` names and a space keeps a copy of, read from `folder`:
 /// each one once, in the playbook's order, without `rules`, which has no file. None when
-/// the playbook names none. Refuses a name that's no reviewer, and more than a round
-/// starts.
+/// the playbook names none. Refuses a name that's no reviewer.
 pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<Reviewer>, Error> {
     let mut found: Vec<Reviewer> = Vec::new();
     for name in playbook.reviewers().unwrap_or_default() {
@@ -209,14 +204,6 @@ pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<Reviewer>, 
             continue;
         }
         found.push(find(folder, &name)?);
-    }
-    // `rules` reads every round, whether the playbook names it or not.
-    if found.len() + 1 > MOST {
-        return Err(Error::TooManyReviewers {
-            playbook: playbook.name.clone(),
-            named: found.len() + 1,
-            most: MOST,
-        });
     }
     Ok(found)
 }
@@ -242,7 +229,6 @@ pub fn of_space(space: &Space) -> Result<Vec<Reader>, Error> {
                     readers.push(reader);
                 }
             }
-            readers.truncate(MOST - 1);
         }
     }
     readers.push(Reader::Reviewer);
