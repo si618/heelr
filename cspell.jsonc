@@ -4,7 +4,8 @@
   // read this file too, so the editor and CI flag the same words.
   "version": "0.2",
 
-  // British spelling. The flagWords below catch the American forms en-GB misses.
+  // Australian spelling, which en-GB matches. The flagWords below catch the
+  // American forms en-GB misses.
   "language": "en-GB",
   "dictionaries": [
     "softwareTerms",

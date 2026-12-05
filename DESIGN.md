@@ -72,7 +72,7 @@ A view names a colour by what it's for. The table gives each role's value where 
 
 ## Words
 
-- **Follow [AGENTS.md: Writing style](AGENTS.md#writing-style)** for every word a view shows: British English, plain words, and no filler.
+- **Follow [AGENTS.md: Writing style](AGENTS.md#writing-style)** for every word a view shows: Australian English, plain words, and no filler.
 - **An action has one name in every view.** `Submit review`, `Add to review`, `Ask the worker now`, `Follow up`, and `clean up` read the same in the panel, the pane, and the CLI's output. A new view uses the name that exists.
 - **A label says what a click does or what a thing is.** A state that could surprise you is said in words, and not by colour or a mark alone. A 👎 on a finding stops its fix, so the row says `the worker won't fix F1`.
 - **Write _Heelr_ for the product and `heelr` for the CLI,** as the app writes Herdr. The lockup's own lettering is lower case, and that belongs to the lockup alone.

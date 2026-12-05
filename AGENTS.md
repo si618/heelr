@@ -61,7 +61,7 @@ To run `just links` locally, install lychee first with `just install-lychee`. Th
 - **Pin Rust too.** `rust-toolchain.toml` pins the toolchain, and `Cargo.lock` the crates.
 - **Turn on a placeholder check when its first file arrives.** The `justfile` and `website/pyproject.toml` hold commented-out entries for stylelint, Ruff, and pyright. Each comment says what to add.
 - **Keep `website/pages/llms.txt` current.** It follows [llmstxt.org](https://llmstxt.org), and links what an agent should read. Add a page there when you add one to the site.
-- **Write prose in British English,** one paragraph per line, unwrapped. cspell checks the spelling. [Writing style](#writing-style) has the rest.
+- **Write prose in Australian English,** one paragraph per line, unwrapped. cspell checks the spelling. [Writing style](#writing-style) has the rest.
 - **Write dates in ISO 8601 (`YYYY-MM-DD`), in UTC.**
 
 ## Code
@@ -202,7 +202,7 @@ A literal use isn't an idiom. _Silently_ for a failure that raises no error stay
 
 ### Spelling and terms
 
-- **Use British spelling, except where a platform names the word.** Write _behaviour_ and _colour_. A Herdr command, an `hc` label, an Azure DevOps field, or a GitHub API name keeps its own spelling.
+- **Use Australian spelling, except where a platform names the word.** Write _behaviour_ and _organise_. cspell checks it with its British dictionary, which spells these words the same way. A Herdr command, an `hc` label, an Azure DevOps field, or a GitHub API name keeps its own spelling.
 - **Write _Heelr_ for the product and `heelr` for the CLI.** The capital matches Herdr. Anything a machine reads stays lowercase: the command, a label such as `heelr.role`, a mod name, and a path.
 - **Use Heelr's vocabulary.** Write _drover_, _herd_, and _route_ as [PLAN.md: Vocabulary](PLAN.md#vocabulary) defines them. Name another project's term only when you describe that project.
 - **`just spell` checks spelling.** When it flags a correctly spelled name or term, add the word to `cspell.words.txt` in the same commit, sorted and ignoring case. Never add an American spelling there.
