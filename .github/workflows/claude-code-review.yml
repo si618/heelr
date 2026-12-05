@@ -51,9 +51,9 @@ jobs:
             - A pull request title that isn't Conventional Commits, or a description that doesn't follow AGENTS.md.
             - Prose the change adds or rewrites that breaks the Writing style section of AGENTS.md. This covers
               Markdown, code comments, agent templates, and the description. Look for a phrase from Stock phrases,
-              a Rhythm pattern used in bulk, filler, a condition after the instruction it limits, a sentence over 35 words, a missing contraction,
-              a non-ISO date, or the product written as `heelr` or the CLI as Heelr. Quote the words and give the
-              plain rewrite. Leave prose the change doesn't touch alone, and treat a third party's title,
+              a Rhythm pattern used in bulk, filler, a condition after the instruction it limits, a sentence
+              over 35 words, a missing contraction, a non-ISO date, or the product written as `heelr` or the CLI
+              as Heelr. Quote the words and give the plain rewrite. Leave prose the change doesn't touch alone, and treat a third party's title,
               quotation, or identifier as written.
 
             Report only findings you're confident in, and skip style nits that just format already enforces.

@@ -181,18 +181,18 @@ Agents write most of the prose here. Four patterns are fine occasionally and rea
 
 Agents bring a few idioms of their own. Replace each with the plain statement it stands for: the failure a check catches, the decision the plan rests on, or the cost a feature repays.
 
-| Avoid                                              | Write instead                                   |
-| -------------------------------------------------- | ----------------------------------------------- |
-| load-bearing                                       | what depends on it                              |
-| belt and braces                                    | the second check, and what it catches           |
-| earns its keep, earns its place                    | the benefit, measured                           |
-| escape hatch                                       | the setting, flag, or command that opts out     |
-| bites                                              | the failure, and when it happens                |
-| for free                                           | without extra code, or what's actually included |
-| pull the other way                                 | the opposing claim, and who makes it            |
-| reach for                                          | use                                             |
-| worth noting                                       | (delete it, and state the fact)                 |
-| _honest_, _genuinely_, _quietly_ (as intensifiers) | (delete them)                                   |
+| Avoid                                              | Write instead                               |
+| -------------------------------------------------- | ------------------------------------------- |
+| load-bearing                                       | what depends on it                          |
+| belt and braces                                    | the second check, and what it catches       |
+| earns its keep, earns its place                    | the benefit, measured                       |
+| escape hatch                                       | the setting, flag, or command that opts out |
+| bites                                              | the failure, and when it happens            |
+| for free                                           | without extra code, or what's included      |
+| pull the other way                                 | the opposing claim, and who makes it        |
+| reach for                                          | use                                         |
+| worth noting                                       | (delete it, and state the fact)             |
+| _honest_, _genuinely_, _quietly_ (as intensifiers) | (delete them)                               |
 
 A literal use isn't an idiom. _Silently_ for a failure that raises no error stays, and so does _drift_ for two copies that diverge. Heelr's vocabulary, such as _drover_, _herd_, and _route_, isn't a stock phrase either.
 
@@ -209,4 +209,4 @@ A template or a skill is read on every session, so each sentence costs tokens ev
 
 ### Scope
 
-Spelling is the only rule a check enforces. The others are review guidance: whether a contrast or an aside is justified can't be decided by counting. The Claude review on each pull request reads the prose the change adds against them. They apply to prose written here, never to a third party's title, quotation, or identifier.
+Spelling is the only rule a check enforces. The others are review guidance: no count can tell whether a contrast or an aside is justified. The Claude review on each pull request reads the prose the change adds against them. They apply to prose written here, never to a third party's title, quotation, or identifier.
