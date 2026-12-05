@@ -69,8 +69,9 @@ pub struct Location {
     /// Whether this `heelr` is the one at `.local/bin/heelr` under the home folder, which a
     /// mod tries when the core's `PATH` doesn't hold `heelr`.
     pub heelr_in_local_bin: bool,
-    /// The folder this `heelr` runs from, with a link to it resolved. `heelr` looks for
-    /// `hc` there first. `None` when the system doesn't say.
+    /// The folder this `heelr` runs from, as `std::env::current_exe` gives it. Linux resolves
+    /// a link to it, and macOS might not. `heelr` looks for `hc` there first. `None` when
+    /// the system doesn't say.
     pub heelr_folder: Option<String>,
 }
 
