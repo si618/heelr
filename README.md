@@ -141,20 +141,22 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 
 ## Repository layout
 
-| Path                       | Holds                                                                                   |
-| -------------------------- | --------------------------------------------------------------------------------------- |
-| `crates/heelr/`            | The `heelr` CLI, in Rust. It alone writes Heelr's state.                                |
-| `crates/heelr-fake-agent/` | A program that stands in for a coding agent, for the tests and `heelr demo --fake`.     |
-| `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.        |
-| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier.    |
-| `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder. |
-| `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                      |
-| `PLAN.md`                  | The design, its phases, and the decisions.                                              |
-| `DESIGN.md`                | Where things go in a view, the colours, and the wording.                                |
-| `docs/`                    | What each part does as built, with its history.                                         |
-| `assets/`                  | The diagrams this README shows.                                                         |
-| `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment.    |
-| `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                         |
+| Path                       | Holds                                                                                                |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `crates/heelr/`            | The `heelr` CLI, in Rust. It alone writes Heelr's state.                                             |
+| `crates/heelr-fake-agent/` | A program that stands in for a coding agent, for the tests and `heelr demo --fake`.                  |
+| `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.                     |
+| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier.                 |
+| `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder.              |
+| `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                                   |
+| `.agents/skills/`          | The agent skills for work on Heelr, such as `compare-playbooks`, which trials playbooks on one task. |
+| `.claude/skills/`          | A pointer to each of those skills, because Claude Code reads skills from this folder alone.          |
+| `PLAN.md`                  | The design, its phases, and the decisions.                                                           |
+| `DESIGN.md`                | Where things go in a view, the colours, and the wording.                                             |
+| `docs/`                    | What each part does as built, with its history.                                                      |
+| `assets/`                  | The diagrams this README shows.                                                                      |
+| `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment.                 |
+| `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                                      |
 
 ## Working here
 

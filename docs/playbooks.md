@@ -55,6 +55,24 @@ description: One line that `heelr playbook list` shows.
 - **Keep it short.** The drover reads the playbook in every session. The shipped ones are about 3 KB each.
 - **The drover's template wins.** A playbook can't have the drover push, merge, or skip a review: the template says its own rules come first, and the CLI enforces the checks and the review whatever a playbook says.
 
+## Comparing playbooks
+
+The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an agent run one task under several playbooks and compare the results. It's the trial that item 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) proposes, done by hand with the commands Heelr has. Written on 2026-12-05.
+
+- **An arm for each playbook, and one with none.** Each arm is a worktree from the same commit, a space that `herdr-app do space.new` makes, and a drover that `heelr up --space <id> --playbook <name>` starts in the worktree's folder. An arm is named by a letter, so no branch, folder, or space names its playbook.
+- **The answers are written first.** The agent lists what a drover is likely to ask, and the engineer answers each question once, in `answers.md`. The engineer then answers every drover in the sheet's words.
+- **What it collects:** from `heelr status --json`, each run's news and when the arm's last news came. From `heelr review diff --json`, a run's rounds and its findings by severity. From git, the diff and its size.
+- **A fresh agent grades each diff.** It reads the task, a rubric, and one diff, and isn't told the playbook. The engineer's own grade has a column beside it, and the playbooks' names are added once the engineer has graded.
+- **One file comes of it,** `comparison.md` in a trial folder outside the repository, with the diffs and the key beside it.
+- **Claude Code reads a skill from `.claude/skills/` alone,** so `.claude/skills/compare-playbooks/SKILL.md` is a few lines that say to read the skill in `.agents/skills/`. A file was chosen over a symbolic link because git on Windows checks a link out as a text file unless symbolic links are turned on. Read from [Claude Code's skills page](https://code.claude.com/docs/en/skills) on 2026-12-05, and checked on Claude Code 2.1.337, which listed the skill with that file and didn't without it.
+- **The skill follows the [Agent Skills specification](https://agentskills.io/specification),** read on 2026-12-05: a folder named as the skill's `name`, and a `SKILL.md` with `name` and `description` in its front matter.
+- **What it doesn't do:**
+  - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
+  - It runs each arm once, and an agent's results vary, so a small difference between two arms says nothing.
+  - Its judge might favour work its own model wrote. The comparison names the judge's model and each arm's.
+  - It leaves every space, worktree, and branch for the engineer to remove.
+- **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own, with two arms from one commit. `heelr up --space` started a drover and a watcher for each arm, and copied the playbook into the one that named it. A fake worker delivered in each, and the status, the rounds, a confirmed `should` finding, and each diff's size were read as the skill says. `herdr-app do space.new` was run once in the app, and printed the space's id. Not tried: an arm with a real drover, the answers, the judge, and the comparison file.
+
 ## As built
 
 - **`crates/heelr/src/playbook.rs`** lists, finds, and reads playbooks. A name is checked before any file is read, so `--playbook ../settings` names no file outside the folder.
@@ -66,4 +84,5 @@ description: One line that `heelr playbook list` shows.
   - The panel doesn't show a space's playbook or its stage. Heelr doesn't record the stage: the drover says it in its terminal.
   - A playbook doesn't choose a review's readers. [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) has the proposal.
   - `heelr demo` uses no playbook.
+  - No command compares playbooks. A skill does it by hand: [Comparing playbooks](#comparing-playbooks).
   - No drover has moved real work by a playbook yet, so each one's wording is untested. Whether a stage goes as well from the summary as from the installed skill isn't tested either: items 22 and 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted).

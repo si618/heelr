@@ -32,7 +32,7 @@ herdr_app_ref := "c915328fe85228197e6d1b1378db738784785f9e"
 hc_version := "0.1.23"
 
 # What Prettier formats.
-prettier_files := '"**/*.{md,json,jsonc,yml,yaml,css,js,mjs}"'
+prettier_files := '"**/*.{md,json,jsonc,yml,yaml,css,js,mjs}" ".agents/**/*.md" ".claude/**/*.md"'
 
 # List the recipes
 default:
