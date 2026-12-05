@@ -14,14 +14,17 @@ use heelr::hc::HcCli;
 use heelr::publish_artifact::{self, Change};
 use heelr::{
     ask, checks, clean, comments, demo, diff, doctor, down, findings, fixes, follow_ups, inbox,
-    marks, publish_file, report, review, reviewer, reviewing, run, settings, state, status, submit,
-    up, verifier, watch,
+    marks, playbook, publish_file, report, review, reviewer, reviewing, run, settings, state,
+    status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
 mod args;
 
-use args::{Cli, Command, DemoCommand, ReportCommand, ReviewCommand, RunCommand, SettingsCommand};
+use args::{
+    Cli, Command, DemoCommand, PlaybookCommand, ReportCommand, ReviewCommand, RunCommand,
+    SettingsCommand,
+};
 
 /// The environment variable a shell sets to ask for completions, as `just
 /// install-completions` writes it.
@@ -87,12 +90,28 @@ fn main() -> ExitCode {
             };
             Ok((render(&report, json, doctor::Report::to_text), code))
         }
-        Command::Up { space, debug, json } => state::root_from_env()
+        Command::Up {
+            space,
+            debug,
+            playbook,
+            json,
+        } => state::root_from_env()
             .and_then(|root| {
+                // The playbook is read before anything starts, so a wrong name starts nothing.
+                let playbook = playbook
+                    .map(|name| playbook::find(&playbooks()?, &name))
+                    .transpose()?;
                 // herdr-core doesn't search this terminal's `PATH`, so the watcher starts
                 // from the full path of this program.
                 let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
-                up::up(&hc, &root, space.as_deref(), &heelr, debug)
+                up::up_with_playbook(
+                    &hc,
+                    &root,
+                    space.as_deref(),
+                    &heelr,
+                    debug,
+                    playbook.as_ref(),
+                )
             })
             .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),
         Command::Down {
@@ -108,6 +127,24 @@ fn main() -> ExitCode {
         Command::Run { command } => run_command(&hc, command),
         Command::Report { command } => report_command(&hc, command),
         Command::Review { command } => review_command(&hc, command),
+        Command::Playbook { command } => match command {
+            PlaybookCommand::List { json } => playbooks()
+                .and_then(|folder| playbook::list(&folder))
+                .map(|listed| {
+                    (
+                        render(&listed, json, playbook::Listed::to_text),
+                        ExitCode::SUCCESS,
+                    )
+                }),
+            PlaybookCommand::Show { name, json } => playbooks()
+                .and_then(|folder| playbook::find(&folder, &name))
+                .map(|found| {
+                    (
+                        render(&found, json, playbook::Playbook::to_text),
+                        ExitCode::SUCCESS,
+                    )
+                }),
+        },
         Command::Settings { command } => {
             let file = settings::file_from_env();
             let named = "clap offers only the names the library reads";
@@ -690,6 +727,11 @@ fn report_command(hc: &HcCli, command: ReportCommand) -> Result<(String, ExitCod
     Ok((with_notice(hc, &root, space.as_deref(), json, output), exit))
 }
 
+/// The playbooks folder in Heelr's config folder.
+fn playbooks() -> Result<PathBuf, Error> {
+    playbook::folder(settings::file_from_env().as_deref())
+}
+
 fn render<T: Serialize>(value: &T, json: bool, to_text: impl Fn(&T) -> String) -> String {
     if json {
         serde_json::to_string(value).expect("a report is always valid JSON")
@@ -729,6 +771,48 @@ mod tests {
                 findings::Reader::Security,
                 findings::Reader::Reviewer
             ]
+        );
+    }
+
+    /// The diagram of the playbooks Heelr ships, which the README shows too.
+    const PLAYBOOKS: &str = include_str!("../../../../../assets/playbooks.svg");
+
+    #[test]
+    fn playbooks_diagram_names_every_shipped_playbook_and_its_stages() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
+        let listed = playbook::list(&shipped).unwrap();
+
+        // A stage is a heading such as `## 2. Plan`.
+        let missing: Vec<String> = listed
+            .playbooks
+            .iter()
+            .flat_map(|playbook| {
+                let stages = playbook
+                    .text
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("## "))
+                    .filter_map(|heading| heading.split_once(". "))
+                    .map(|(_, stage)| format!("{}: {stage}", playbook.name));
+                std::iter::once(playbook.name.clone())
+                    .chain(stages)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|wanted| {
+                // A stage counts only in its own playbook's row, which runs from the
+                // playbook's name to the next row's box.
+                let (name, stage) = wanted.split_once(": ").unwrap_or((wanted, ""));
+                let row = PLAYBOOKS
+                    .split_once(&format!(">{name}<"))
+                    .map(|(_, after)| after.split("class=\"box").next().unwrap_or(after));
+                !row.is_some_and(|row| stage.is_empty() || row.contains(&format!(">{stage}<")))
+            })
+            .collect();
+
+        assert_eq!(listed.playbooks.len(), 3);
+        assert_eq!(
+            missing,
+            Vec::<String>::new(),
+            "assets/playbooks.svg leaves these out"
         );
     }
 

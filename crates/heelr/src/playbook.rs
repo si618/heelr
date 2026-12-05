@@ -1,0 +1,407 @@
+//! Playbooks: the files that say which stages a drover moves a space's work through.
+//!
+//! A playbook is a Markdown file in `playbooks/` in Heelr's config folder, named after the
+//! playbook. Heelr ships some, and the engineer adds their own beside them. `heelr up
+//! --playbook <name>` copies one into the space, and the drover's task names that copy.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::error::Error;
+
+/// The folder that holds the playbooks, beside the engineer's settings file.
+pub const FOLDER: &str = "playbooks";
+
+/// The line of a playbook's front matter that says what it's for.
+const DESCRIPTION: &str = "description:";
+
+/// One playbook the engineer can start a drover with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Playbook {
+    /// The file's name without `.md`, which is what `--playbook` takes.
+    pub name: String,
+    /// What the playbook's front matter says it's for. Empty when it says nothing. In a
+    /// list, a file that can't be read says so here.
+    pub description: String,
+    pub path: PathBuf,
+    /// The whole file, as the drover reads it.
+    pub text: String,
+}
+
+impl Playbook {
+    /// The playbook as `heelr playbook show` prints it: the file as it is.
+    pub fn to_text(&self) -> String {
+        self.text.trim_end().to_string()
+    }
+}
+
+/// The playbooks in one folder, by name.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    pub folder: PathBuf,
+    pub playbooks: Vec<Playbook>,
+}
+
+impl Listed {
+    /// The list as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        if self.playbooks.is_empty() {
+            return format!(
+                "no playbooks in {}: run `just install-playbooks` in a clone of Heelr, or add a Markdown file there",
+                self.folder.display()
+            );
+        }
+        let width = self
+            .playbooks
+            .iter()
+            .map(|playbook| playbook.name.len())
+            .max()
+            .unwrap_or(0);
+        let mut text = String::new();
+        for playbook in &self.playbooks {
+            let _ = writeln!(
+                text,
+                "{:width$}  {}",
+                playbook.name,
+                playbook.description,
+                width = width
+            );
+        }
+        let _ = write!(
+            text,
+            "\nplaybooks are in {}: start a drover with one with `heelr up --playbook <name>`",
+            self.folder.display()
+        );
+        text
+    }
+}
+
+/// The playbooks folder that goes with the settings file `settings`. `None` when no variable
+/// names a config folder.
+pub fn folder(settings: Option<&Path>) -> Result<PathBuf, Error> {
+    settings
+        .and_then(Path::parent)
+        .map(|config| config.join(FOLDER))
+        .ok_or(Error::NoConfigFolder)
+}
+
+/// Checks that `name` can be a file name: 1 to 64 lowercase letters, digits, `-`, and `_`.
+/// A name with a `.` or a separator in it could name a file outside the folder.
+pub fn check_name(name: &str) -> Result<(), Error> {
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
+    if name.is_empty() || name.len() > 64 || !name.chars().all(allowed) {
+        return Err(Error::PlaybookName {
+            name: name.to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// What a playbook's front matter gives as its description: the `description:` line between
+/// the `---` lines the file opens with. Empty without front matter that a second `---`
+/// closes, or without the line.
+fn description(text: &str) -> String {
+    let mut lines = text.lines();
+    if lines.next().map(str::trim_end) != Some("---") {
+        return String::new();
+    }
+    let mut found = String::new();
+    for line in lines {
+        if line.trim_end() == "---" {
+            return found;
+        }
+        if let (true, Some(rest)) = (found.is_empty(), line.strip_prefix(DESCRIPTION)) {
+            found = rest.trim().to_string();
+        }
+    }
+    // A first `---` that nothing closes is a rule, and the file has no front matter.
+    String::new()
+}
+
+/// Reads the playbook in the file `path`, named `name`.
+fn read(name: &str, path: PathBuf) -> Result<Playbook, Error> {
+    let text = fs::read_to_string(&path).map_err(|source| Error::State {
+        path: path.clone(),
+        source,
+    })?;
+    Ok(Playbook {
+        name: name.to_string(),
+        description: description(&text),
+        path,
+        text,
+    })
+}
+
+/// What a list says in place of the description of a playbook that `error` kept it from
+/// reading.
+fn unreadable(error: &Error) -> String {
+    match error {
+        Error::State { source, .. } => format!("can't be read: {source}"),
+        other => format!("can't be read: {other}"),
+    }
+}
+
+/// Every playbook in `folder`, by name. A folder that isn't there holds none. A file whose
+/// name `--playbook` couldn't take isn't a playbook, and neither is one that isn't Markdown.
+/// A file that can't be read, such as one that isn't UTF-8, is listed with that as its
+/// description and no text, so one bad file doesn't hide the rest.
+pub fn list(folder: &Path) -> Result<Listed, Error> {
+    let state = |source| Error::State {
+        path: folder.to_path_buf(),
+        source,
+    };
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            return Ok(Listed {
+                folder: folder.to_path_buf(),
+                playbooks: Vec::new(),
+            });
+        }
+        Err(source) => return Err(state(source)),
+    };
+    let mut playbooks = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(state)?.path();
+        if path.extension().and_then(|it| it.to_str()) != Some("md") || !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_stem().and_then(|it| it.to_str()) else {
+            continue;
+        };
+        if check_name(name).is_ok() {
+            playbooks.push(read(name, path.clone()).unwrap_or_else(|error| Playbook {
+                name: name.to_string(),
+                description: unreadable(&error),
+                path: path.clone(),
+                text: String::new(),
+            }));
+        }
+    }
+    playbooks.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Listed {
+        folder: folder.to_path_buf(),
+        playbooks,
+    })
+}
+
+/// The playbook named `name` in `folder`. The error for one that isn't there names those
+/// that are.
+pub fn find(folder: &Path, name: &str) -> Result<Playbook, Error> {
+    check_name(name)?;
+    let path = folder.join(format!("{name}.md"));
+    if !path.is_file() {
+        return Err(Error::NoPlaybook {
+            name: name.to_string(),
+            folder: folder.to_path_buf(),
+            names: list(folder)?
+                .playbooks
+                .into_iter()
+                .map(|playbook| playbook.name)
+                .collect(),
+        });
+    }
+    read(name, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of its own that holds `files`.
+    fn folder_with(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let folder = tempfile::tempdir().unwrap();
+        for (name, text) in files {
+            fs::write(folder.path().join(name), text).unwrap();
+        }
+        folder
+    }
+
+    #[test]
+    fn folder_is_beside_the_settings_file() {
+        let settings = Path::new("/config/heelr/settings.json");
+
+        let folder = folder(Some(settings)).unwrap();
+
+        assert_eq!(folder, Path::new("/config/heelr").join("playbooks"));
+    }
+
+    #[test]
+    fn folder_needs_a_config_folder() {
+        let result = folder(None);
+
+        assert!(matches!(result, Err(Error::NoConfigFolder)));
+    }
+
+    #[test]
+    fn check_name_refuses_a_name_that_leaves_the_folder() {
+        let refused: Vec<bool> = ["../secret", "a/b", "a.b", "", "Upper"]
+            .iter()
+            .map(|name| matches!(check_name(name), Err(Error::PlaybookName { .. })))
+            .collect();
+
+        assert_eq!(refused, [true; 5]);
+        assert!(check_name("matt-pocock_2").is_ok());
+    }
+
+    #[test]
+    fn description_reads_the_front_matter() {
+        let text = "---\nsource: https://example.com\ndescription:  Spec, then slices. \n---\n\n# A playbook\n";
+
+        assert_eq!(description(text), "Spec, then slices.");
+    }
+
+    #[test]
+    fn description_is_empty_outside_front_matter() {
+        let without = "# A playbook\n\ndescription: not front matter\n";
+        let after = "---\nsource: x\n---\ndescription: in the body\n";
+        let never_closed = "---\n\n# A playbook\n\ndescription: under a rule\n";
+
+        assert_eq!(description(without), "");
+        assert_eq!(description(after), "");
+        assert_eq!(description(never_closed), "");
+    }
+
+    #[test]
+    fn list_gives_the_markdown_files_by_name() {
+        let folder = folder_with(&[
+            ("zeta.md", "# Zeta\n"),
+            ("alpha.md", "---\ndescription: First\n---\n# Alpha\n"),
+            ("notes.txt", "not a playbook"),
+            ("Bad Name.md", "not a playbook either"),
+        ]);
+
+        let listed = list(folder.path()).unwrap();
+
+        let found: Vec<(&str, &str)> = listed
+            .playbooks
+            .iter()
+            .map(|playbook| (playbook.name.as_str(), playbook.description.as_str()))
+            .collect();
+        assert_eq!(found, [("alpha", "First"), ("zeta", "")]);
+        assert_eq!(listed.playbooks[0].path, folder.path().join("alpha.md"));
+    }
+
+    #[test]
+    fn list_keeps_going_past_a_file_it_cannot_read() {
+        let folder = folder_with(&[("good.md", "---\ndescription: Good\n---\n")]);
+        fs::write(folder.path().join("latin.md"), b"caf\xe9\n").unwrap();
+
+        let listed = list(folder.path()).unwrap();
+
+        let found: Vec<(&str, &str)> = listed
+            .playbooks
+            .iter()
+            .map(|playbook| (playbook.name.as_str(), playbook.description.as_str()))
+            .collect();
+        assert_eq!(found[0], ("good", "Good"));
+        assert_eq!(found[1].0, "latin");
+        assert!(found[1].1.starts_with("can't be read: "), "{}", found[1].1);
+    }
+
+    #[test]
+    fn find_names_the_playbooks_past_one_it_cannot_read() {
+        let folder = folder_with(&[("mine.md", "Body\n")]);
+        fs::write(folder.path().join("latin.md"), b"caf\xe9\n").unwrap();
+
+        let missing = find(folder.path(), "theirs").unwrap_err();
+        let unread = find(folder.path(), "latin").unwrap_err();
+
+        let Error::NoPlaybook { names, .. } = &missing else {
+            panic!("{missing:?}");
+        };
+        assert_eq!(names, &["latin".to_string(), "mine".to_string()]);
+        assert!(matches!(unread, Error::State { .. }), "{unread:?}");
+    }
+
+    #[test]
+    fn list_of_a_missing_folder_is_empty_and_says_how_to_fill_it() {
+        let parent = tempfile::tempdir().unwrap();
+
+        let listed = list(&parent.path().join("playbooks")).unwrap();
+
+        assert_eq!(listed.playbooks, []);
+        assert!(listed.to_text().contains("just install-playbooks"));
+    }
+
+    #[test]
+    fn listed_text_lines_up_each_description() {
+        let listed = Listed {
+            folder: PathBuf::from("/config/playbooks"),
+            playbooks: vec![
+                Playbook {
+                    name: "a".to_string(),
+                    description: "One".to_string(),
+                    path: PathBuf::from("/config/playbooks/a.md"),
+                    text: String::new(),
+                },
+                Playbook {
+                    name: "long".to_string(),
+                    description: "Two".to_string(),
+                    path: PathBuf::from("/config/playbooks/long.md"),
+                    text: String::new(),
+                },
+            ],
+        };
+
+        let text = listed.to_text();
+
+        assert!(text.starts_with("a     One\nlong  Two\n"), "{text}");
+        assert!(text.ends_with("`heelr up --playbook <name>`"), "{text}");
+    }
+
+    #[test]
+    fn find_reads_the_named_playbook() {
+        let folder = folder_with(&[("mine.md", "---\ndescription: Mine\n---\nBody\n")]);
+
+        let playbook = find(folder.path(), "mine").unwrap();
+
+        assert_eq!(playbook.name, "mine");
+        assert_eq!(playbook.description, "Mine");
+        assert_eq!(playbook.text, "---\ndescription: Mine\n---\nBody\n");
+        assert_eq!(playbook.to_text(), "---\ndescription: Mine\n---\nBody");
+    }
+
+    #[test]
+    fn find_names_the_playbooks_there_are_when_one_is_missing() {
+        let folder = folder_with(&[("mine.md", "Body\n")]);
+
+        let error = find(folder.path(), "theirs").unwrap_err();
+
+        let Error::NoPlaybook { name, names, .. } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(name, "theirs");
+        assert_eq!(names, &["mine".to_string()]);
+        assert!(error.to_string().contains("it has `mine`"), "{error}");
+    }
+
+    #[test]
+    fn shipped_playbooks_each_say_what_they_are_for_and_where_they_come_from() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
+
+        let listed = list(&shipped).unwrap();
+
+        let names: Vec<&str> = listed.playbooks.iter().map(|it| it.name.as_str()).collect();
+        assert_eq!(names, ["addy-osmani", "lauren-tan", "matt-pocock"]);
+        for playbook in &listed.playbooks {
+            assert_ne!(playbook.description, "", "{}", playbook.name);
+            assert!(
+                playbook.text.contains("\nsource: https://github.com/"),
+                "{}",
+                playbook.name
+            );
+        }
+    }
+
+    #[test]
+    fn find_refuses_a_bad_name_before_it_reads_a_file() {
+        let error = find(Path::new("/nowhere"), "../settings").unwrap_err();
+
+        assert!(matches!(error, Error::PlaybookName { .. }));
+    }
+}

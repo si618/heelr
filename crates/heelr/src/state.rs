@@ -191,6 +191,11 @@ impl Space {
         self.dir.join("route.md")
     }
 
+    /// The space's copy of the playbook its drover was started with.
+    pub fn playbook(&self) -> PathBuf {
+        self.dir.join("playbook.md")
+    }
+
     /// Everything in the space that is waiting on the engineer.
     pub fn inbox(&self) -> Log {
         Log::new(self.dir.join("inbox.jsonl"))

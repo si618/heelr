@@ -43,6 +43,17 @@ pub enum Error {
     RunExists { run: String, address: String },
     /// The template a run starts from isn't installed where the core reads templates.
     NoTemplate { template: String },
+    /// A playbook's name can't be a file name.
+    PlaybookName { name: String },
+    /// The playbooks folder holds no playbook of this name. `names` are the ones it holds.
+    NoPlaybook {
+        name: String,
+        folder: PathBuf,
+        names: Vec<String>,
+    },
+    /// `heelr up --playbook` ran in a space whose drover is live in `address`, and a drover
+    /// reads its playbook once, when it starts.
+    PlaybookDrover { address: String },
     /// The brief a run starts with couldn't be read.
     Brief {
         path: PathBuf,
@@ -256,6 +267,28 @@ impl fmt::Display for Error {
             Self::RunExists { run, address } => {
                 write!(f, "the run `{run}` is already live in terminal {address}")
             }
+            Self::PlaybookName { name } => write!(
+                f,
+                "`{name}` can't name a playbook: use 1 to 64 lowercase letters, digits, `-`, and `_`"
+            ),
+            Self::NoPlaybook {
+                name,
+                folder,
+                names,
+            } => {
+                write!(f, "no playbook `{name}` in {}: ", folder.display())?;
+                if names.is_empty() {
+                    f.write_str(
+                        "it's empty, so run `just install-playbooks` in a clone of Heelr, or add a Markdown file there",
+                    )
+                } else {
+                    write!(f, "it has `{}`", names.join("`, `"))
+                }
+            }
+            Self::PlaybookDrover { address } => write!(
+                f,
+                "the space's drover is live in terminal {address}, and a drover reads its playbook when it starts: end it with `heelr down --drover`, then run `heelr up --playbook` again"
+            ),
             Self::NoTemplate { template } => write!(
                 f,
                 "the `hc` template `{template}` isn't installed: run `just install-templates`"
@@ -538,6 +571,9 @@ impl std::error::Error for Error {
             | Self::RunName { .. }
             | Self::RunExists { .. }
             | Self::NoTemplate { .. }
+            | Self::PlaybookName { .. }
+            | Self::NoPlaybook { .. }
+            | Self::PlaybookDrover { .. }
             | Self::NoRun
             | Self::Git { .. }
             | Self::NotARepository { .. }

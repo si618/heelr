@@ -1,6 +1,7 @@
 # Words cspell.jsonc accepts on top of its en-GB and software dictionaries:
 # names, identifiers, and terms the dictionaries lack. One per line, sorted
 # case-insensitively. Never add an American spelling.
+Addy
 anthropics
 atrule
 binstall
@@ -13,6 +14,7 @@ extrahead
 Geist
 gpgsign
 gpui
+gstack
 Heelers
 heelr
 herdr
@@ -31,9 +33,12 @@ lockups
 lycheecache
 lycheeverse
 msvc
+MSYS
 nameof
 numstat
+Osmani
 pathspecs
+Pocock
 prolog
 pypi
 pyproject

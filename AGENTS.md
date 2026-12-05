@@ -6,7 +6,7 @@ Heelr brings your agents to heel. It gives a Herdr space one lead agent, the dro
 
 - **[PLAN.md](PLAN.md) is the design.** It holds the principles, the architecture, the phases, and the decisions. Read it before you propose a change.
 - **`docs/` says what's built.** Each file there is one area as built, with its dated history: [PLAN.md: What's built](PLAN.md#whats-built) lists them. When a change alters what a command or a mod does, update that area's file in the same pull request. When it changes the design or a decision, update the plan.
-- **`crates/heelr/` is the `heelr` CLI, and `mods/` holds the Herdr app mods.** Both are built on `hc` and the app's mod API. Don't use the terminal `herdr` CLI, tmux, or a browser as a dependency. `crates/heelr-fake-agent/` stands in for a coding agent in the tests and the fake demo, `templates/` holds the `hc` agent templates, and `layouts/` makes the `heelr` layout.
+- **`crates/heelr/` is the `heelr` CLI, and `mods/` holds the Herdr app mods.** Both are built on `hc` and the app's mod API. Don't use the terminal `herdr` CLI, tmux, or a browser as a dependency. `crates/heelr-fake-agent/` stands in for a coding agent in the tests and the fake demo, `templates/` holds the `hc` agent templates, `playbooks/` holds the playbooks Heelr ships, and `layouts/` makes the `heelr` layout.
 - **[DESIGN.md](DESIGN.md) is how it looks.** It says where a view's actions and messages go, what the colours are, and how things are worded. Follow it when you change a mod, the report's page, a diagram, or the site.
 - **One vocabulary.** Use the terms in [PLAN.md: Vocabulary](PLAN.md#vocabulary).
 - **`website/` is the heelr.dev site.** It holds the Zensical configuration, the pages under `website/pages/`, the template overrides, and `wrangler.jsonc`, which deploys the built site to Cloudflare as a Worker serving static assets.
@@ -27,6 +27,8 @@ When a change contradicts the plan, change the plan in the same pull request and
 When a change adds, removes, or renames a component, a `heelr` command, a label, or a state file, or builds something the diagram shows as planned, update [assets/architecture.svg](assets/architecture.svg) in the same pull request. The README shows it. The SVG is hand-written: keep its light and dark colours and its own background, mark planned parts dashed with their phase, and look at it in both colour schemes before you commit. List the commands in the `heelr CLI` box in the order `heelr --help` does, which is the order of `Command` in `crates/heelr/src/bin/heelr/args.rs`. Put a new command where it reads best in the help, then give its chip the same place. Two tests in `crates/heelr/src/bin/heelr/main.rs` fail when a top-level `heelr` command is missing from the diagram, or when the two orders differ.
 
 [assets/reviews.svg](assets/reviews.svg) draws a run's review, from `heelr run deliver` to ready or stopped, and the README shows it too. Update it the same way when a change adds a reader, a step of a review, or a way a review ends. Two tests beside the first fail when it names no box for a reader, or leaves out a `heelr review` command.
+
+[assets/playbooks.svg](assets/playbooks.svg) draws the stages of each playbook Heelr ships. Update it when a change adds a playbook to `playbooks/`, or adds, removes, or renames a stage of one. A test beside the others fails when it leaves out a shipped playbook or one of its stages.
 
 ## Build and check
 

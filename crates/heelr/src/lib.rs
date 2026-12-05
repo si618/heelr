@@ -19,6 +19,7 @@ pub mod inbox;
 pub mod marks;
 #[cfg(test)]
 mod mod_types;
+pub mod playbook;
 pub mod publish_artifact;
 pub mod publish_file;
 pub mod report;

@@ -11,8 +11,9 @@ use crate::hc::{
     Detail, Hc, Launch, Parent, Program, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, WATCHED_LABEL,
     drover_template, live_terminals, require_template, space_of, task_not_sent,
 };
+use crate::playbook::Playbook;
 use crate::run;
-use crate::state::Space;
+use crate::state::{Space, write_whole};
 
 /// What `heelr up` found or did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -24,6 +25,8 @@ pub struct Up {
     pub started: bool,
     /// The route the drover was pointed at. It might not exist yet.
     pub route: PathBuf,
+    /// The space's copy of its playbook, when a drover started now was pointed at one.
+    pub playbook: Option<PathBuf>,
     /// The task a drover started now was given, for whoever has to send it again.
     #[serde(skip)]
     pub task: Option<String>,
@@ -50,6 +53,9 @@ impl Up {
                 self.space, self.address
             )
         };
+        if let Some(playbook) = &self.playbook {
+            let _ = write!(text, "\nits playbook is in {}", playbook.display());
+        }
         if self.watcher_started {
             let _ = write!(text, "\nstarted its watcher in terminal {}", self.watcher);
         }
@@ -73,6 +79,19 @@ pub fn up(
     heelr: &Path,
     debug: bool,
 ) -> Result<Up, Error> {
+    up_with_playbook(hc, root, space, heelr, debug, None)
+}
+
+/// [`up`], with `playbook` as the space's playbook from now on. A space with a live drover
+/// refuses one.
+pub fn up_with_playbook(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    heelr: &Path,
+    debug: bool,
+    playbook: Option<&Playbook>,
+) -> Result<Up, Error> {
     let space_id = space_of(hc, space)?;
     if let Some(demo) = Space::new(root, &space_id)?.demo() {
         return Err(Error::DemoRunning {
@@ -80,12 +99,18 @@ pub fn up(
             line: demo::line(hc, demo)?,
         });
     }
-    up_with(hc, root, &space_id, heelr, debug, &Extras::default())
+    let extras = Extras {
+        playbook,
+        ..Extras::default()
+    };
+    up_with(hc, root, &space_id, heelr, debug, &extras)
 }
 
 /// What a demo changes about the terminals `up` starts.
 #[derive(Debug, Default)]
-pub(crate) struct Extras {
+pub(crate) struct Extras<'a> {
+    /// The playbook to copy into the space before its drover starts. A demo has none.
+    pub playbook: Option<&'a Playbook>,
     /// Labels for the drover's terminal and the watcher's, on top of their own.
     pub labels: Vec<(String, String)>,
     /// The folder the drover and the watcher start in. `None` is the folder this program
@@ -97,13 +122,14 @@ pub(crate) struct Extras {
     pub fake: bool,
 }
 
-/// The task a drover starts with. `runs` are the space's live runs, each with its worker's
-/// terminal. A space that has some had a drover before, so the task says where the new one
-/// finds what the last one planned.
+/// The task a drover starts with. `playbook` is the space's copy of its playbook. `runs` are the
+/// space's live runs, each with its worker's terminal. A space that has some had a drover
+/// before, so the task says where the new one finds what the last one planned.
 fn drover_task(
     opening: &str,
     space_id: &str,
     route: &Path,
+    playbook: Option<&Path>,
     runs: &[(String, String)],
     briefs: &Path,
 ) -> String {
@@ -111,6 +137,13 @@ fn drover_task(
         "{opening}Your space is `{space_id}`. Its route is in {}.",
         route.display()
     );
+    if let Some(playbook) = playbook {
+        let _ = write!(
+            task,
+            " Its playbook is in {}. Read it before you plan.",
+            playbook.display()
+        );
+    }
     if !runs.is_empty() {
         let listed: Vec<String> = runs
             .iter()
@@ -153,7 +186,7 @@ pub(crate) fn up_with(
     space_id: &str,
     heelr: &Path,
     debug: bool,
-    extras: &Extras,
+    extras: &Extras<'_>,
 ) -> Result<Up, Error> {
     let space_id = space_id.to_string();
     let folder = Space::new(root, &space_id)?;
@@ -162,8 +195,21 @@ pub(crate) fn up_with(
     let terminals = live_terminals(hc, &space_id)?;
     let drover = with_role(&terminals, &Role::Drover);
     let template = drover_template(extras.fake);
-    if drover.is_none() {
-        require_template(hc, template)?;
+    match (&drover, extras.playbook) {
+        // A drover reads its playbook once, so a live one would never see a new playbook.
+        (Some(address), Some(_)) => {
+            return Err(Error::PlaybookDrover {
+                address: address.clone(),
+            });
+        }
+        (Some(_), None) => {}
+        (None, _) => require_template(hc, template)?,
+    }
+    // It's written before anything starts, so a copy that can't be written starts nothing.
+    // The space keeps a copy, so a drover that takes over reads what the last one read, and
+    // a later edit to the playbook doesn't change work that's under way.
+    if let Some(playbook) = extras.playbook {
+        write_whole(&folder.playbook(), &playbook.text)?;
     }
     // The watcher starts first, so it sees the drover start.
     let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
@@ -176,6 +222,7 @@ pub(crate) fn up_with(
             address,
             started: false,
             route,
+            playbook: None,
             task: None,
             task_sent: true,
             reason: None,
@@ -184,10 +231,12 @@ pub(crate) fn up_with(
         });
     }
 
+    let playbook = Some(folder.playbook()).filter(|path| path.is_file());
     let task = drover_task(
         extras.opening,
         &space_id,
         &route,
+        playbook.as_deref(),
         &live_runs(&terminals, &folder),
         &folder.briefs(),
     );
@@ -215,6 +264,7 @@ pub(crate) fn up_with(
         address,
         started: true,
         route,
+        playbook,
         watcher,
         watcher_started,
     })
@@ -226,7 +276,7 @@ fn start_watcher(
     space: &str,
     heelr: &Path,
     debug: bool,
-    extras: &Extras,
+    extras: &Extras<'_>,
 ) -> Result<String, Error> {
     let mut argv = vec![
         heelr.to_string_lossy().into_owned(),
@@ -366,6 +416,115 @@ mod tests {
                 space.briefs().display()
             )
         );
+    }
+
+    /// A playbook named `mine`, as `playbook::find` reads one.
+    fn mine() -> Playbook {
+        Playbook {
+            name: "mine".to_string(),
+            description: String::new(),
+            path: PathBuf::from("/config/playbooks/mine.md"),
+            text: "# Mine\n\n1. Plan\n".to_string(),
+        }
+    }
+
+    #[test]
+    fn up_with_a_playbook_copies_it_into_the_space_and_names_the_copy() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+
+        let result = up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine())).unwrap();
+
+        let space = Space::new(root.path(), "sp1").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(space.playbook()).unwrap(),
+            "# Mine\n\n1. Plan\n"
+        );
+        assert_eq!(result.playbook, Some(space.playbook()));
+        assert_eq!(
+            hc.launched.borrow()[0].task,
+            format!(
+                "Your space is `sp1`. Its route is in {}. Its playbook is in {}. Read it before you plan.",
+                space.route().display(),
+                space.playbook().display()
+            )
+        );
+        assert!(
+            result.to_text().contains(&format!(
+                "\nits playbook is in {}",
+                space.playbook().display()
+            )),
+            "{}",
+            result.to_text()
+        );
+    }
+
+    #[test]
+    fn up_names_the_playbook_the_space_already_holds() {
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+        up_with_playbook(&shell(), root.path(), None, heelr, false, Some(&mine())).unwrap();
+        let hc = shell();
+
+        let result = up(&hc, root.path(), None, heelr, false).unwrap();
+
+        let playbook = Space::new(root.path(), "sp1").unwrap().playbook();
+        assert_eq!(result.playbook, Some(playbook.clone()));
+        assert!(
+            hc.launched.borrow()[0]
+                .task
+                .contains(&format!("Its playbook is in {}.", playbook.display()))
+        );
+    }
+
+    #[test]
+    fn up_without_a_playbook_names_none() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+
+        let result = up(&hc, root.path(), None, Path::new("/bin/heelr"), false).unwrap();
+
+        assert_eq!(result.playbook, None);
+        assert!(!hc.launched.borrow()[0].task.contains("playbook"));
+        assert!(!result.to_text().contains("playbook"));
+    }
+
+    #[test]
+    fn up_with_a_playbook_that_cannot_be_copied_starts_nothing() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let space = Space::new(root.path(), "sp1").unwrap();
+        // A folder where the copy goes, so the copy can't be written.
+        std::fs::create_dir_all(space.playbook()).unwrap();
+        let heelr = Path::new("/bin/heelr");
+
+        let result = up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()));
+
+        assert!(matches!(result, Err(Error::State { .. })), "{result:?}");
+        assert_eq!(hc.programs.borrow().len(), 0);
+        assert_eq!(hc.launched.borrow().len(), 0);
+    }
+
+    #[test]
+    fn up_with_a_playbook_refuses_a_space_whose_drover_is_live() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t5",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+
+        let error =
+            up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine())).unwrap_err();
+
+        assert!(
+            matches!(&error, Error::PlaybookDrover { address } if address == "t5"),
+            "{error:?}"
+        );
+        assert!(!Space::new(root.path(), "sp1").unwrap().playbook().exists());
+        assert_eq!(hc.programs.borrow().len(), 0);
     }
 
     #[test]
