@@ -61,7 +61,14 @@ Heelr ships three as starting points, each written from an engineer's public ski
 
 To write your own, add `<name>.md` to `playbooks/` in Heelr's config folder. A playbook guides the drover and turns nothing off: the checks and the review run whatever it says. [docs/playbooks.md](docs/playbooks.md) has the form and the rules.
 
-A playbook also names the reviewers of its review, with `reviewers:` in its front matter. A reviewer is a Markdown file that says what one reader of a round reads for, such as `spec`, `ponytail`, or one you write. `heelr reviewer list` lists them. Each reviewer is an agent session in every round of a review, and `heelr up` says how many your playbook starts. Without the line, a review has the three Heelr builds in: [docs/playbooks.md: Reviewers](docs/playbooks.md#reviewers).
+A playbook also names the reviewers of its review. A reviewer is a Markdown file that says what one reader of a round reads for.
+
+- **`heelr reviewer list`** lists the reviewers you have, and `heelr reviewer show <name>` prints one. Heelr builds in `rules`, `security`, and `adversary`, and ships six more, such as `spec` and `ponytail`.
+- **To use one,** name it in a playbook's front matter: `reviewers: rules, spec, security`. Without the line, a review has the three Heelr builds in.
+- **To write your own,** add `<name>.md` to `reviewers/` in Heelr's config folder, beside `playbooks/`, and name it in a playbook. The file holds only what to read for: Heelr still freezes the round, records the findings, and has a verifier vote on them.
+- **Each reviewer is an agent session** in every round of a review, and `heelr up` says how many your playbook starts.
+
+[docs/playbooks.md: Reviewers](docs/playbooks.md#reviewers) lists them all, and [Writing a reviewer](docs/playbooks.md#writing-a-reviewer) has the form.
 
 ### The inbox
 

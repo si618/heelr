@@ -112,6 +112,7 @@ Read the change for one thing, and say what that is.
   - `heelr doctor` doesn't check that the playbooks folder holds any.
   - The panel doesn't show a space's playbook or its stage. Heelr doesn't record the stage: the drover says it in its terminal.
   - `heelr up` says how many reviewers a round starts, and nothing says what they cost in tokens or money until the token report does.
+  - A reviewer of your own needs a playbook that names it. No setting adds one to the reviews of a space with no playbook.
   - Every reviewer starts from the one template, so none runs on another model, and every one reads every round whatever the size of the change. Item 19 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) has both.
   - The plan and the other docs still say reader for a reviewer, and the state files still record `rules` as `reviewer`.
   - No reviewer a playbook names has read real work yet, so each one's wording is untested.
