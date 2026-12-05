@@ -108,6 +108,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: PlaybookCommand,
     },
+    /// List the reviewers a playbook can name for a review, and print one
+    Reviewer {
+        #[command(subcommand)]
+        command: ReviewerCommand,
+    },
     /// Show the features working together in a space of the demo's own, on work that doesn't matter
     #[command(args_conflicts_with_subcommands = true)]
     Demo {
@@ -190,9 +195,9 @@ pub(crate) enum ReviewCommand {
         /// Another place with the same defect, as `file:line`. Repeat it for each
         #[arg(long = "instance")]
         instances: Vec<String>,
-        /// Which reader you are. Defaults to the one this terminal was started as, or the reviewer
-        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(findings::Reader::NAMES))]
-        reader: Option<String>,
+        /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `rules`
+        #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
+        reviewer: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
@@ -238,9 +243,9 @@ pub(crate) enum ReviewCommand {
     },
     /// Say you have finished reading the latest round. Only a round's reader runs this
     Done {
-        /// Which reader you are. Defaults to the one this terminal was started as, or the reviewer
-        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(findings::Reader::NAMES))]
-        reader: Option<String>,
+        /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `rules`
+        #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
+        reviewer: Option<String>,
         /// Why you couldn't read what you were given. The round then isn't clean
         #[arg(long)]
         not_reviewed: Option<String>,
@@ -771,6 +776,29 @@ pub(crate) enum PlaybookCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ReviewerCommand {
+    /// List each reviewer a playbook can name with what it reads for
+    List {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print what a reviewer reads for, as its file gives it
+    Show {
+        /// The reviewer's name, as `heelr reviewer list` gives it
+        name: String,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// A name `--reviewer` takes: one Heelr builds in, or one that can be a file's name.
+fn reviewer_name(name: &str) -> Result<String, String> {
+    findings::Reader::named(name).map(|_| name.to_string())
 }
 
 #[derive(Subcommand)]

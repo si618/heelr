@@ -1,0 +1,7 @@
+{
+  // A reviewer's file is the text a round's brief puts under its `What to read for`
+  // heading, so it opens with a paragraph and has no heading of its own.
+  "config": {
+    "MD041": false
+  }
+}

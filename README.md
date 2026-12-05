@@ -22,7 +22,7 @@ You need the Herdr app, `hc`, Rust, [just](https://just.systems), and Node.js.
 just install-cli                          # build the CLI and the fake agent, and copy them beside hc
 just install-mods <your Herdr app home>   # for example /mnt/c/Users/<you>/.config/herdr-app
 just install-templates                    # the agent templates, where herdr-core reads them
-just install-playbooks                    # optional: the playbooks Heelr ships, beside your own
+just install-playbooks                    # optional: the playbooks and reviewers Heelr ships
 just install-layouts <your app home>      # optional: the heelr layout, with the panel docked
 just install-completions                  # optional: Tab completes heelr's commands in your shell
 ```
@@ -63,6 +63,15 @@ Heelr ships three as starting points, each written from an engineer's public ski
 
 To write your own, add `<name>.md` to `playbooks/` in Heelr's config folder. A playbook guides the drover and turns nothing off: the checks and the review run whatever it says. [docs/playbooks.md](docs/playbooks.md) has the form and the rules.
 
+A playbook also names the reviewers of its review. A reviewer is a Markdown file that says what one reader of a round reads for.
+
+- **`heelr reviewer list`** lists the reviewers you have, and `heelr reviewer show <name>` prints one. Heelr builds in `rules`, `security`, and `adversary`, and ships six more, such as `spec` and `ponytail`.
+- **To use one,** name it in a playbook's front matter: `reviewers: rules, spec, security`. Without the line, a review has the three Heelr builds in.
+- **To write your own,** add `<name>.md` to `reviewers/` in Heelr's config folder, beside `playbooks/`, and name it in a playbook. The file holds only what to read for: Heelr still freezes the round, records the findings, and has a verifier vote on them.
+- **Each reviewer is an agent session** in every round of a review, and `heelr up` says how many your playbook starts.
+
+[docs/playbooks.md: Reviewers](docs/playbooks.md#reviewers) lists them all, and [Writing a reviewer](docs/playbooks.md#writing-a-reviewer) has the form.
+
 ### The inbox
 
 `heelr inbox` lists what waits on you, the most urgent first: each blocked agent, each run that failed, ended its turn, or is ready, and each review that holds a comment you haven't submitted. A run under review isn't listed until its review ends, and a run you gave a verdict on leaves the list.
@@ -81,7 +90,7 @@ Each check is a program and its arguments, and no shell reads it. A worker ends 
 
 ### Reviews
 
-![A run's review: a worker delivers, the watcher opens a round, three readers and a verifier judge it, and the findings go back to the worker until a round is clean or three have run](assets/reviews.svg)
+![A run's review: a worker delivers, the watcher opens a round, its reviewers and a verifier judge it, and the findings go back to the worker until a round is clean or three have run](assets/reviews.svg)
 
 When a worker delivers a run, the watcher starts its review, with no command from you:
 
@@ -160,6 +169,7 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 | `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.                     |
 | `PLAN.md`                  | The design, its phases, and the decisions.                                                           |
 | `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder.              |
+| `reviewers/`               | The reviewers a playbook can name, which `just install-playbooks` copies too.                        |
 | `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier.                 |
 | `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment.                 |
 

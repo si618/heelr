@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" width="1200" height="860" role="img" aria-labelledby="title desc">
 <title id="title">A run's review in Heelr</title>
-<desc id="desc">A worker delivers its run. The watcher opens a round and starts three readers: the reviewer, the security reviewer, and the adversary. When all three are done, a verifier votes on each finding. Confirmed findings of should or must go back to the worker, which fixes or declines them and delivers again. A round with nothing to fix makes the run ready for the engineer. A third round in a row with findings stops the review, and the engineer can grant one more round. The engineer's approval, or their request for changes, is news of the run.</desc>
+<desc id="desc">A worker delivers its run. The watcher opens a round and starts its reviewers: the reviewer, the security reviewer, and the adversary, unless the space's playbook names others. When all are done, a verifier votes on each finding. Confirmed findings of should or must go back to the worker, which fixes or declines them and delivers again. A round with nothing to fix makes the run ready for the engineer. A third round in a row with findings stops the review, and the engineer can grant one more round. The engineer's approval, or their request for changes, is news of the run.</desc>
 <style>
   svg { --bg: #f4efe6; --fg: #051737; --muted: #4a5670; --box: #ffffff; --inner: #eef1f6; --line: #6079a4; --accent: #3f5687; --chip: #e3e8f1; }
   @media (prefers-color-scheme: dark) {
@@ -42,7 +42,7 @@
 <text x="276" y="186" class="mono" text-anchor="start">heelr review start</text>
 <text x="276" y="208" class="small muted" text-anchor="start">freezes the worktree</text>
 <rect x="520" y="112" width="300" height="264" rx="10" class="box"/>
-<text x="536" y="140" class="h3" text-anchor="start">Three readers at once</text>
+<text x="536" y="140" class="h3" text-anchor="start">Reviewers, all at once</text>
 <rect x="532" y="152" width="276" height="58" rx="10" class="inner"/>
 <text x="546" y="176" class="h3" text-anchor="start">Reviewer</text>
 <text x="546" y="197" class="small muted" text-anchor="start">the repository&#x27;s rules</text>
@@ -110,5 +110,5 @@
 <text x="237" y="658" class="small muted" text-anchor="start">grants one more round</text>
 <text x="40" y="786" class="small muted" text-anchor="start">With review.clean_rounds above 1, a round with none to fix is read again by fresh readers, until that many in a row found none.</text>
 <text x="40" y="808" class="small muted" text-anchor="start">A worker that has stopped is started again with the session it had.</text>
-<text x="40" y="830" class="small muted" text-anchor="start">The base commit&#x27;s heelr.json can turn off reviews, the security reviewer, or the adversary.</text>
+<text x="40" y="830" class="small muted" text-anchor="start">A playbook can name reviewers in place of the last two. The base&#x27;s heelr.json can turn off reviews, or any reviewer but the first.</text>
 </svg>

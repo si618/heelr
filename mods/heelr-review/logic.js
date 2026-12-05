@@ -3299,7 +3299,8 @@ export function detail(diff, id) {
   return saying(parts);
 }
 
-// What a line for a person calls each reader. The CLI says the same.
+// What a line for a person calls each reader Heelr builds in. One a playbook named is
+// called by its name. The CLI says the same.
 /** @type {Record<string, string>} */
 const READERS = {
   reviewer: "reviewer",
@@ -3314,7 +3315,7 @@ const READERS = {
  */
 function stillReading(diff) {
   const names = (diff.reading ?? []).map(
-    (reader) => `the ${READERS[reader] ?? reader}`,
+    (reader) => `the ${READERS[reader] ?? `\`${reader}\` reviewer`}`,
   );
   if (names.length === 0) return "";
   const last = names.pop();

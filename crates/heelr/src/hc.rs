@@ -23,10 +23,10 @@ pub use launch::{
 };
 pub use names::{
     DEMO_LABEL, DEMO_SPACE, DROVER_TEMPLATE, FAKE_DROVER_TEMPLATE, FAKE_REVIEWER_TEMPLATE,
-    FAKE_VERIFIER_TEMPLATE, FAKE_WORKER_TEMPLATE, PROGRESS_LABEL, REVIEW_LABEL, REVIEWER_TEMPLATE,
-    ROLE_LABEL, ROUND_LABEL, RUN_LABEL, SESSION_LABEL, SPACE_LABEL, VERIFIER_TEMPLATE,
-    WATCHED_LABEL, WORKER_TEMPLATE, drover_template, reviewer_template, verifier_template,
-    worker_template,
+    FAKE_VERIFIER_TEMPLATE, FAKE_WORKER_TEMPLATE, PROGRESS_LABEL, REVIEW_LABEL, REVIEWER_LABEL,
+    REVIEWER_TEMPLATE, ROLE_LABEL, ROUND_LABEL, RUN_LABEL, SESSION_LABEL, SPACE_LABEL,
+    VERIFIER_TEMPLATE, WATCHED_LABEL, WORKER_TEMPLATE, drover_template, reviewer_template,
+    verifier_template, worker_template,
 };
 pub use terminal::{AgentState, Detail, Listed, Reported, Role, parse_detail, parse_listing};
 

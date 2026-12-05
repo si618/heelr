@@ -124,7 +124,7 @@ pub(crate) fn judge(
     let fake = reviewer::is_fake(space);
     let template = verifier_template(fake);
     require_template(hc, template)?;
-    if let Some(address) = reviewer::reading(hc, space_id, &Role::Verifier, &worktree)? {
+    if let Some(address) = reviewer::verifying(hc, space_id, &worktree)? {
         return Err(Error::VerifierRunning { worktree, address });
     }
     let verifiers = verifiers.max(1);

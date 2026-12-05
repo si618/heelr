@@ -15,6 +15,7 @@ use crate::follow_ups::{self, Listed};
 use crate::git::{self, Change};
 use crate::marks::{self, LatestMark};
 use crate::review;
+use crate::reviewers;
 use crate::reviewing;
 use crate::state::Space;
 use crate::submit::{self, Submission};
@@ -265,7 +266,7 @@ fn read(
         .collect();
     expand_files(&root, found, &mut files, expand)?;
     let (threads, done) = findings::threads(space, &worktree, found.n)?;
-    let reading = reviewing::READERS
+    let reading = reviewers::of_round(space, &worktree, found.n)?
         .into_iter()
         .filter(|reader| space.reader_brief(&worktree, found.n, *reader).exists())
         .filter(|reader| !done.iter().any(|done| done.reader == *reader))

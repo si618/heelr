@@ -19,6 +19,7 @@ expiries
 extrahead
 followable
 formatters
+Gebert
 Geist
 gpgsign
 gpui

@@ -6,12 +6,15 @@ use std::collections::BTreeMap;
 use crate::findings::Reader;
 use crate::hc::{AgentState, Detail, Event, Hc, REVIEW_LABEL, ROUND_LABEL, Role};
 
-/// What a review's agent is there to do: one of the three readers, or the verifier.
+/// What a review's agent is there to do: one of the readers Heelr builds in, a reader a
+/// playbook named, or the verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ReviewRole {
     Reviewer,
     Security,
     Adversary,
+    /// A reader a playbook named, by its name.
+    Named(&'static str),
     Verifier,
 }
 
@@ -22,6 +25,7 @@ impl ReviewRole {
             Self::Reviewer => Some(Reader::Reviewer),
             Self::Security => Some(Reader::Security),
             Self::Adversary => Some(Reader::Adversary),
+            Self::Named(name) => Some(Reader::Named(name)),
             Self::Verifier => None,
         }
     }
@@ -59,13 +63,14 @@ struct Followed {
 /// The role, the review, and the round that a terminal's labels name. It needs the first
 /// two.
 pub(super) fn named(labels: &BTreeMap<String, String>) -> Option<(ReviewRole, &str, Option<u32>)> {
-    let role = match Role::of(labels)? {
-        Role::Reviewer => ReviewRole::Reviewer,
-        Role::Security => ReviewRole::Security,
-        Role::Adversary => ReviewRole::Adversary,
-        Role::Verifier => ReviewRole::Verifier,
+    let role = match (Role::of(labels)?, Reader::of(labels)) {
+        (_, Some(Reader::Reviewer)) => ReviewRole::Reviewer,
+        (_, Some(Reader::Security)) => ReviewRole::Security,
+        (_, Some(Reader::Adversary)) => ReviewRole::Adversary,
+        (_, Some(Reader::Named(name))) => ReviewRole::Named(name),
+        (Role::Verifier, None) => ReviewRole::Verifier,
         // The drover, a worker, and the watcher read no review.
-        Role::Drover | Role::Worker | Role::Watch | Role::Other(_) => return None,
+        (_, None) => return None,
     };
     let round = labels.get(ROUND_LABEL).and_then(|n| n.parse().ok());
     Some((role, labels.get(REVIEW_LABEL)?, round))
@@ -244,6 +249,22 @@ mod tests {
         let ended = readers.apply(&status("t7", "done"), &hc);
 
         assert_eq!(ended, [told(ReviewRole::Security, "t7")]);
+    }
+
+    #[test]
+    fn apply_tells_a_reviewer_a_playbook_named_whose_turn_ends() {
+        let mut readers = Readers::default();
+        let hc = FakeHc::default();
+        let mut spec = agent("t9", "reviewer", None, 0);
+        spec.labels
+            .insert("heelr.reviewer".to_string(), "spec".to_string());
+        readers.apply(&Event::Created(spec), &hc);
+        readers.apply(&status("t9", "working"), &hc);
+
+        let ended = readers.apply(&status("t9", "done"), &hc);
+
+        assert_eq!(ended, [told(ReviewRole::Named("spec"), "t9")]);
+        assert_eq!(ended[0].role.reader(), Some(Reader::Named("spec")));
     }
 
     #[test]

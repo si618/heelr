@@ -77,11 +77,11 @@ fn read_briefs_the_adversary_on_the_case_that_breaks_the_change() {
     assert!(!brief.contains("## Rules"), "{brief}");
     assert!(!brief.contains("security reviewer. Another"), "{brief}");
     assert!(
-        brief.contains("`heelr review finding --reader adversary --file <path>"),
+        brief.contains("`heelr review finding --reviewer adversary --file <path>"),
         "{brief}"
     );
     assert!(
-        brief.contains("`heelr review done --reader adversary`"),
+        brief.contains("`heelr review done --reviewer adversary`"),
         "{brief}"
     );
 }
@@ -189,15 +189,15 @@ fn read_briefs_the_security_reviewer_on_security_alone_and_names_it_in_each_comm
     assert!(!brief.contains("## Rules"), "{brief}");
     assert!(!brief.contains("repository's own rules"), "{brief}");
     assert!(
-        brief.contains("`heelr review finding --reader security --file <path>"),
+        brief.contains("`heelr review finding --reviewer security --file <path>"),
         "{brief}"
     );
     assert!(
-        brief.contains("`heelr review done --reader security`"),
+        brief.contains("`heelr review done --reviewer security`"),
         "{brief}"
     );
     assert!(
-        brief.contains("`heelr review done --reader security --not-reviewed"),
+        brief.contains("`heelr review done --reviewer security --not-reviewed"),
         "{brief}"
     );
 }
@@ -211,7 +211,7 @@ fn start_names_no_reader_in_the_reviewers_commands() {
     let brief = fs::read_to_string(reading.brief).unwrap();
     assert!(brief.starts_with("# Review of "), "{brief}");
     assert!(brief.contains("`heelr review done`"), "{brief}");
-    assert!(!brief.contains("--reader"), "{brief}");
+    assert!(!brief.contains("--reviewer"), "{brief}");
     assert!(!brief.contains("What to read for"), "{brief}");
 }
 
@@ -301,4 +301,137 @@ fn read_names_each_readers_terminal_after_its_role_and_the_worktree() {
         )
     });
     assert_eq!(names, expected);
+}
+
+/// A space copy of a reviewer named `lean`, which is given the run's brief when `brief`.
+fn lean(space: &Space, brief: bool) -> Reader {
+    let front = if brief {
+        "---\nbrief: true\n---\n\n"
+    } else {
+        ""
+    };
+    write_whole(
+        &space.reviewer_file("lean"),
+        &format!("{front}Find what can go, and say why.\n"),
+    )
+    .unwrap();
+    Reader::named("lean").unwrap()
+}
+
+#[test]
+fn read_starts_a_reviewer_a_playbook_named_as_a_reviewer_with_a_label_that_names_it() {
+    let (_state, repo, space) = reviewed();
+    let hc = shell();
+
+    let reading = read_as(&hc, &space, &repo, lean(&space, false)).unwrap();
+
+    let expected = space
+        .reviews()
+        .join(format!("{}.round-1.lean.md", name_of(&repo)));
+    assert_eq!(reading.brief, expected);
+    let launched = hc.launched.borrow();
+    let label = |key: &str| {
+        launched[0]
+            .labels
+            .iter()
+            .find(|(known, _)| known == key)
+            .map(|(_, value)| value.as_str())
+    };
+    assert_eq!(label("heelr.role"), Some("reviewer"));
+    assert_eq!(label("heelr.reviewer"), Some("lean"));
+    assert_eq!(
+        launched[0].name.as_deref(),
+        Some(crate::hc::terminal_name("lean", &name_of(&repo)).as_str())
+    );
+    assert_eq!(
+        launched[0].task,
+        format!(
+            "You read round 1 of the review of `{}` as its `lean` reviewer. Read your brief at {} before you start.",
+            name_of(&repo),
+            expected.display()
+        )
+    );
+}
+
+#[test]
+fn read_briefs_a_named_reviewer_on_what_its_file_says_and_names_it_in_each_command() {
+    let (_state, repo, space) = reviewed();
+    fs::write(repo.path().join(RULES_FILE), "No tabs.\n").unwrap();
+    delivered_with_a_brief(&space, &repo);
+
+    let reading = read_as(&shell(), &space, &repo, lean(&space, false)).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(brief.starts_with("# Review as `lean` of "), "{brief}");
+    assert!(
+        brief.contains("\n## What to read for\n\nFind what can go, and say why.\n\n## Recording"),
+        "{brief}"
+    );
+    assert!(!brief.contains("## Rules"), "{brief}");
+    assert!(!brief.contains("What the change must do"), "{brief}");
+    assert!(
+        brief.contains("`heelr review finding --reviewer lean --file <path>"),
+        "{brief}"
+    );
+    assert!(
+        brief.contains("`heelr review done --reviewer lean`"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn read_gives_the_runs_brief_to_a_named_reviewer_whose_file_asks_for_it() {
+    let (_state, repo, space) = reviewed();
+    let asked = delivered_with_a_brief(&space, &repo);
+
+    let reading = read_as(&shell(), &space, &repo, lean(&space, true)).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(
+        brief.contains(&format!(
+            "Find what can go, and say why.\n\n- **What the change must do:** the run `fix-anchors` made it, from the brief at `{}`.",
+            asked.display()
+        )),
+        "{brief}"
+    );
+}
+
+#[test]
+fn read_refuses_a_named_reviewer_the_space_has_no_copy_of() {
+    let (_state, repo, space) = reviewed();
+    let hc = shell();
+
+    let result = read_as(&hc, &space, &repo, Reader::named("gone").unwrap());
+
+    assert!(
+        matches!(&result, Err(Error::NoReviewer { name, .. }) if name == "gone"),
+        "{result:?}"
+    );
+    assert_eq!(hc.launched.borrow().len(), 0);
+}
+
+#[test]
+fn read_takes_a_named_reviewer_and_the_reviewer_as_two_readers_of_one_round() {
+    let (_state, repo, space) = reviewed();
+    let named = lean(&space, false);
+    let mut hc = shell();
+    let name = name_of(&repo);
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            ("herdr.space", "sp1"),
+            ("heelr.role", "reviewer"),
+            ("heelr.reviewer", "lean"),
+            ("heelr.review", &name),
+        ],
+    ));
+
+    let again = read_as(&hc, &space, &repo, named);
+    let reviewer = read_as(&hc, &space, &repo, Reader::Reviewer);
+
+    assert!(
+        matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5"),
+        "{again:?}"
+    );
+    assert!(reviewer.is_ok(), "{reviewer:?}");
 }

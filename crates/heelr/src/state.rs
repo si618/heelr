@@ -196,6 +196,13 @@ impl Space {
         self.dir.join("playbook.md")
     }
 
+    /// The space's copy of what the reviewer `name` reads for, which `heelr up --playbook`
+    /// makes for each reviewer the playbook names. A round reads the copy, so an edit to
+    /// the file in the config folder doesn't change a review that's under way.
+    pub fn reviewer_file(&self, name: &str) -> PathBuf {
+        self.dir.join("reviewers").join(format!("{name}.md"))
+    }
+
     /// Everything in the space that is waiting on the engineer.
     pub fn inbox(&self) -> Log {
         Log::new(self.dir.join("inbox.jsonl"))
@@ -268,6 +275,13 @@ impl Space {
     pub fn reader_brief(&self, worktree: &str, n: u32, reader: Reader) -> PathBuf {
         self.reviews()
             .join(format!("{worktree}.round-{n}.{}.md", reader.name()))
+    }
+
+    /// The readers that round `n` of the review of `worktree` started with, one name to a
+    /// line. Heelr writes it before it starts the first, so a playbook that changes while
+    /// the round is read changes only the rounds after it.
+    pub fn readers(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews().join(format!("{worktree}.round-{n}.readers"))
     }
 
     /// The brief the verifier of round `n` of the review of `worktree` reads.
