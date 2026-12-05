@@ -197,7 +197,7 @@ jobs:
           restore-keys: lychee-
 
       # lychee isn't in the action's own list, so it installs the pinned release with
-      # cargo-binstall. The justfile's links recipe names the same version.
+      # cargo-binstall. The justfile's install-lychee recipe names the same version.
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: just@1.58.0,lychee@0.24.2

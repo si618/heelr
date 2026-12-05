@@ -126,8 +126,7 @@ app-types app_home="":
 spell:
     cspell lint --no-progress --dot "**/*.{md,txt,yml,yaml,json,jsonc,toml,css,js,mjs,html,rs}" justfile
 
-# CI installs the same lychee as `cargo install lychee@0.24.2 --locked`, and Renovate bumps both.
-# Check links with lychee, a Rust binary that neither npm nor uv installs
+# Check links with lychee, which `just install-lychee` installs
 links:
     lychee --config lychee.toml --no-progress --cache --max-cache-age 1d .
 
@@ -179,6 +178,10 @@ app-types-released:
 # Install `hc` into ~/.local/bin at the version the integration tests are run against, for a machine without it, such as a CI runner
 install-hc:
     curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION={{ hc_version }} sh
+
+# Install lychee into ~/.cargo/bin at the version CI's links job uses, since neither npm nor uv installs it. Renovate bumps both.
+install-lychee:
+    cargo install lychee@0.24.2 --locked
 
 # Write mods/types/heelr.d.ts again from the CLI's Rust types, after a change to what the CLI prints
 types:
