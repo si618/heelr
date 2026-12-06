@@ -106,7 +106,7 @@ mod tests {
             format!(
                 "run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
                  review of {name}, round 1: started the adversary in terminal t99\n\
-                 review of {name}, round 1: started the `rules` reviewer in terminal t99",
+                 review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
         );
@@ -155,7 +155,7 @@ mod tests {
             line,
             format!(
                 "run `fix-anchors`: review of {name}, round 1: started the `spec` reviewer in terminal t99\n\
-                 review of {name}, round 1: started the `rules` reviewer in terminal t99",
+                 review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
         );
@@ -205,7 +205,7 @@ mod tests {
             format!(
                 "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `heelr.json` turns it off\n\
                  review of {name}, round 1: started the adversary in terminal t99\n\
-                 review of {name}, round 1: started the `rules` reviewer in terminal t99",
+                 review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
         );
@@ -243,7 +243,7 @@ mod tests {
             format!(
                 "run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
                  review of {name}, round 1: no adversary, because the base's `heelr.json` turns it off\n\
-                 review of {name}, round 1: started the `rules` reviewer in terminal t99",
+                 review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
         );
@@ -300,7 +300,7 @@ mod tests {
 
         assert_eq!(rounds_of(&space, &repo).len(), 2);
         assert!(
-            line.ends_with(", round 2: started the `rules` reviewer in terminal t99"),
+            line.ends_with(", round 2: started the standards reviewer in terminal t99"),
             "{line}"
         );
     }
@@ -320,7 +320,7 @@ mod tests {
 
         assert!(
             line.ends_with(
-                "started the `rules` reviewer in terminal t99\n\
+                "started the standards reviewer in terminal t99\n\
                  the task wasn't sent: a trust dialogue is open\n\
                  check its screen with `hc read t99`"
             ),
@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(
             said.line,
             format!(
-                "run `fix-anchors`: review of {name}: the `rules` reviewer in terminal t5 still reads round 1, so the delivery is read once it finishes"
+                "run `fix-anchors`: review of {name}: the standards reviewer in terminal t5 still reads round 1, so the delivery is read once it finishes"
             )
         );
         assert_eq!(
@@ -536,7 +536,7 @@ mod tests {
         deliver(&space, Some(repo.path()));
         findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
         findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
         findings::vote(&space, repo.path(), "F2", true, "traced it", false, 4).unwrap();
@@ -563,7 +563,7 @@ mod tests {
     fn of_run_stops_a_review_whose_round_was_started_by_hand_and_has_findings_to_fix() {
         let (_state, repo, space) = reviewed();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
         let later = Progress {

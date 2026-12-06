@@ -176,11 +176,11 @@ pub(super) fn advance(
         }
 
         let mut started = false;
-        // A round's reviewers start together, `rules` last: its brief says every
+        // A round's reviewers start together, `standards` last: its brief says every
         // reviewer of the round was started, so a round with one gets no more.
         if let Some(latest) = rounds.last()
-            && !space.rules_brief(worktree, latest.n).exists()
-            && !reviewer_said_done(space, worktree, latest.n, Reviewer::Rules)?
+            && !space.standards_brief(worktree, latest.n).exists()
+            && !reviewer_said_done(space, worktree, latest.n, Reviewer::Standards)?
         {
             let heading = heading(worktree, latest.n);
             for reviewer in reviewers::starting(space, worktree, latest.n)? {
@@ -189,7 +189,7 @@ pub(super) fn advance(
                 {
                     continue;
                 }
-                if reviewer != Reviewer::Rules && !reviewer_on(space, latest, reviewer)? {
+                if reviewer != Reviewer::Standards && !reviewer_on(space, latest, reviewer)? {
                     lines.push(format!(
                         "{heading}: no {}, because the base's `{}` turns it off",
                         reviewer.title(),

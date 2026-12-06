@@ -3303,7 +3303,7 @@ export function detail(diff, id) {
 // called by its name. The CLI says the same.
 /** @type {Record<string, string>} */
 const REVIEWERS = {
-  rules: "`rules` reviewer",
+  standards: "standards reviewer",
   security: "security reviewer",
   adversary: "adversary",
 };

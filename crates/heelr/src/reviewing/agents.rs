@@ -10,7 +10,7 @@ use crate::hc::{AgentState, Detail, Event, Hc, REVIEW_LABEL, ROUND_LABEL, Role};
 /// playbook named, or the verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ReviewRole {
-    Rules,
+    Standards,
     Security,
     Adversary,
     /// A reviewer a playbook named, by its name.
@@ -22,7 +22,7 @@ impl ReviewRole {
     /// The reviewer it is. A verifier reads no round: it judges what the reviewers found.
     pub(crate) const fn reviewer(self) -> Option<Reviewer> {
         match self {
-            Self::Rules => Some(Reviewer::Rules),
+            Self::Standards => Some(Reviewer::Standards),
             Self::Security => Some(Reviewer::Security),
             Self::Adversary => Some(Reviewer::Adversary),
             Self::Named(name) => Some(Reviewer::Named(name)),
@@ -64,7 +64,7 @@ struct Followed {
 /// two.
 pub(super) fn named(labels: &BTreeMap<String, String>) -> Option<(ReviewRole, &str, Option<u32>)> {
     let role = match (Role::of(labels)?, Reviewer::of(labels)) {
-        (_, Some(Reviewer::Rules)) => ReviewRole::Rules,
+        (_, Some(Reviewer::Standards)) => ReviewRole::Standards,
         (_, Some(Reviewer::Security)) => ReviewRole::Security,
         (_, Some(Reviewer::Adversary)) => ReviewRole::Adversary,
         (_, Some(Reviewer::Named(name))) => ReviewRole::Named(name),
@@ -225,7 +225,7 @@ mod tests {
 
         let ended = agents.apply(&status("t5", "done"), &FakeHc::default());
 
-        assert_eq!(ended, [told(ReviewRole::Rules, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
@@ -298,7 +298,7 @@ mod tests {
 
         let ended = agents.apply(&status("t5", "done"), &FakeHc::default());
 
-        assert_eq!(ended, [told(ReviewRole::Rules, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
@@ -329,7 +329,7 @@ mod tests {
 
         let ended = agents.apply(&status("t5", "idle"), &hc);
 
-        assert_eq!(ended, [told(ReviewRole::Rules, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
@@ -341,7 +341,7 @@ mod tests {
             &FakeHc::default(),
         );
 
-        assert_eq!(ended, [told(ReviewRole::Rules, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
@@ -390,7 +390,7 @@ mod tests {
         let first = agents.apply(&snapshot, &FakeHc::default());
         let second = agents.apply(&snapshot, &FakeHc::default());
 
-        assert_eq!(first, [told(ReviewRole::Rules, "t5")]);
+        assert_eq!(first, [told(ReviewRole::Standards, "t5")]);
         assert_eq!(second, []);
     }
 
@@ -406,7 +406,7 @@ mod tests {
             &FakeHc::default(),
         );
 
-        assert_eq!(ended, [told(ReviewRole::Rules, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
@@ -478,7 +478,7 @@ mod tests {
 
         let ended = agents.apply(&status("t5", "idle"), &FakeHc::default());
 
-        assert_eq!(ended, [told(ReviewRole::Rules, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]

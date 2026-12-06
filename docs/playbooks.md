@@ -28,7 +28,7 @@ A playbook names the skill each stage comes from. It tells the drover to use tha
 - **The space keeps its playbook.** A later `heelr up` with no flag names the same copy, so a drover that takes over moves the work by the playbook the last one read. A change to the file in the config folder doesn't reach a space until `heelr up --playbook` names it again.
 - **A live drover isn't given a new playbook.** A drover reads its playbook once, when it starts. So `heelr up --playbook` in a space with a live drover is refused, starts nothing, and names `heelr down --drover`.
 - **A wrong name starts nothing.** The command reads the playbook before it starts the watcher, and its error lists the playbooks the folder holds.
-- **A plain `heelr up` gives a space the `default` playbook,** when the space has none and its drover starts. `default` names the reviewers of a review and has no stages: `reviewers: rules, security, adversary`. A playbook with nothing after its front matter gives a drover nothing to read, so the drover isn't pointed at it and plans as its template says.
+- **A plain `heelr up` gives a space the `default` playbook,** when the space has none and its drover starts. `default` names the reviewers of a review and has no stages: `reviewers: standards, security, adversary`. A playbook with nothing after its front matter gives a drover nothing to read, so the drover isn't pointed at it and plans as its template says.
 - **`default` is yours to change.** Edit `default.md` in the playbooks folder, for example to add a reviewer of your own to every space you start without a playbook. `just install-playbooks` installs it once and keeps yours after that. With no `default.md` there, Heelr uses the one it builds in, which `heelr playbook show default` prints.
 
 ## Writing your own
@@ -64,27 +64,27 @@ description: One line that `heelr playbook list` shows.
 
 A reviewer reads a round for one thing, and a Markdown file says what that is. A playbook names the reviewers its review starts, and Heelr still runs the round: it freezes the work, starts each reviewer with a fresh context, records the findings, and has a verifier vote on them.
 
-| Reviewer     | Reads for                                                                       | Written from                                                          |
-| ------------ | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `rules`      | The repository's own rules, in `REVIEW.md`. It's built in and reads every round | Heelr                                                                 |
-| `security`   | Secrets, permissions, input that reaches a query or a command, personal data    | Heelr                                                                 |
-| `adversary`  | The case that shows the change is wrong, traced through the code                | Heelr                                                                 |
-| `ponytail`   | In order: correct, safe, fit for its load, tested, fast, and lean               | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
-| `spec`       | What the run's brief asked for: missing, not asked for, or done wrong           | [mattpocock/skills](https://github.com/mattpocock/skills)             |
-| `five-axes`  | Correctness, readability, architecture, security, and performance               | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) |
-| `sceptic`    | Inputs that break the change, errors nobody handles, claims nobody proved       | [poteto/noodle](https://github.com/poteto/noodle)                     |
-| `architect`  | The goal the structure serves, where it couples, and what it assumes            | [poteto/noodle](https://github.com/poteto/noodle)                     |
-| `minimalist` | What can be deleted, and what solves a problem nobody has yet                   | [poteto/noodle](https://github.com/poteto/noodle)                     |
+| Reviewer     | Reads for                                                                     | Written from                                                          |
+| ------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `standards`  | The repository's own standards, in `REVIEW.md` at its root. Reads every round | Heelr                                                                 |
+| `security`   | Secrets, permissions, input that reaches a query or a command, personal data  | Heelr                                                                 |
+| `adversary`  | The case that shows the change is wrong, traced through the code              | Heelr                                                                 |
+| `ponytail`   | In order: correct, safe, fit for its load, tested, fast, and lean             | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
+| `spec`       | What the run's brief asked for: missing, not asked for, or done wrong         | [mattpocock/skills](https://github.com/mattpocock/skills)             |
+| `five-axes`  | Correctness, readability, architecture, security, and performance             | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) |
+| `sceptic`    | Inputs that break the change, errors nobody handles, claims nobody proved     | [poteto/noodle](https://github.com/poteto/noodle)                     |
+| `architect`  | The goal the structure serves, where it couples, and what it assumes          | [poteto/noodle](https://github.com/poteto/noodle)                     |
+| `minimalist` | What can be deleted, and what solves a problem nobody has yet                 | [poteto/noodle](https://github.com/poteto/noodle)                     |
 
-- **A playbook names them in its front matter,** split by commas: `reviewers: rules, spec`. `rules` reads every round whether the line names it or not, and Heelr starts it last.
-- **Without the line, a review has the reviewers of the `default` playbook Heelr builds in:** `security`, `adversary`, and `rules`. That's a playbook of your own that names none, and a space that has no copy of a playbook, such as a demo's.
+- **A playbook names them in its front matter,** split by commas: `reviewers: standards, spec`. `standards` reads every round whether the line names it or not, and Heelr starts it last.
+- **Without the line, a review has the reviewers of the `default` playbook Heelr builds in:** `security`, `adversary`, and `standards`. That's a playbook of your own that names none, and a space that has no copy of a playbook, such as a demo's.
 - **The shipped playbooks add theirs to Heelr's three.** `addy-osmani` adds `five-axes`, which makes four reviewers a round. `matt-pocock` adds `spec`, which makes four. `lauren-tan` adds `sceptic`, `architect`, and `minimalist`, which makes six. To start fewer, copy the playbook to a new name and shorten its `reviewers` line.
 - **Nothing limits how many a playbook names, and `heelr up` says what the list costs.** Each reviewer is an agent session, in every round of every run's review. A review of three rounds with four reviewers is twelve reviewer sessions for one run, before its verifiers. When a space has a playbook, `heelr up` prints the reviewers each round starts and says so, and `--json` gives them as `reviewers`.
 - **`heelr reviewer list`** lists each reviewer a playbook can name with what it reads for, and `heelr reviewer show <name>` prints one. Both take `--json`.
 - **`just install-playbooks` installs the shipped reviewers too,** into `reviewers/` beside `playbooks/`, by the same rule: a file of yours with another name is left as it is.
 - **`heelr up --playbook` copies each named reviewer into the space,** as `reviewers/<name>.md` in its state folder, before anything starts. A name that's no reviewer starts nothing, and the error lists the ones there are. A round reads the copies, so an edit in the config folder doesn't change a review that's under way, and the work under review can't change its own reviewers.
 - **A round keeps the reviewers it started with,** in `reviews/<worktree>.round-<n>.reviewers` in the space's state folder, written before the first one starts. If `heelr up --playbook` changes the playbook while a round is being read, that round still waits for its own reviewers and takes their findings, and the new list starts with the next round. A reviewer of the old list that hadn't started yet can't start, because its copy went with the old playbook, and Heelr says which one.
-- **A repository can turn one off.** `"review": {"spec": false}` in the `heelr.json` of a round's base leaves `spec` out, as `security` and `adversary` already could be. Nothing turns `rules` off but turning reviews off.
+- **A repository can turn one off.** `"review": {"spec": false}` in the `heelr.json` of a round's base leaves `spec` out, as `security` and `adversary` already could be. Nothing turns `standards` off but turning reviews off.
 - **A reviewer records under its name.** Its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, and its brief gives `heelr review finding --reviewer <name>` and `heelr review done --reviewer <name>`. `--reviewer` takes only a reviewer the round has. `--reader` still works as another spelling of the flag.
 
 ### Writing a reviewer
@@ -105,8 +105,9 @@ Read the change for one thing, and say what that is.
 - **The file is only what to read for.** Heelr puts it in the reviewer's brief under `What to read for`, between the files of the round and how to record a finding. The file can't change how a finding is recorded, so leave out a report format of your own.
 - **`brief: true` gives the reviewer the brief of the run that made the work,** as what the change must do. Leave it out for a reviewer that judges the code alone.
 - **`skill:` names the published skill the file was written from,** beside `source:`, as each shipped one does. It's a record of where the text came from, and `heelr reviewer show --json` gives it as `skill`. A reviewer reads its file and never the skill, so a review reads the same on every machine, and the work under review can't change it by changing a skill in the repository.
-- **`rules` has no file.** A file named `rules.md` is ignored, and so is one named `reviewer.md`, because `reviewer` is another name for `rules`.
-- **A file can replace `security` or `adversary`,** when the space's playbook names that reviewer in its `reviewers:` line, as `default` does. A space with no copy of a playbook, or with one that has no such line, reads the two Heelr builds in, whatever the config folder holds.
+- **`standards` judges by the repository's `REVIEW.md`, and its file says so.** `reviewers/standards.md` tells the reviewer where the standards are and what to report when the repository has none. The standards themselves stay in the repository under review, in `REVIEW.md` at its root, so each repository sets its own. Heelr adds one line to the reviewer's brief: how to read the `REVIEW.md` the round froze, or that there isn't one.
+  - A file named `rules.md` or `reviewer.md` is ignored, because each is a name `standards` had.
+- **A file of yours can replace `standards`, `security`, or `adversary`,** when the space's playbook has a `reviewers:` line, as `default` does. `standards` needn't be in the line. A space with no copy of a playbook, or with one that has no such line, reads the three Heelr builds in, whatever the config folder holds.
 - **`verifier` and `fixes` can't name a reviewer.** A round keeps a file of its own under each name, beside its reviewers' briefs, so Heelr refuses a playbook that names either and leaves the file out of the list.
 - **Keep it short.** Every reviewer of every round reads its file. The shipped ones are under 2.5 KB each.
 

@@ -129,7 +129,7 @@ fn read_names_the_runs_brief_to_no_other_reviewer() {
     let (_state, repo, space) = reviewed();
     delivered_with_a_brief(&space, &repo);
 
-    let briefs = [Reviewer::Rules, Reviewer::Security].map(|reviewer| {
+    let briefs = [Reviewer::Standards, Reviewer::Security].map(|reviewer| {
         let reading = read_as(&shell(), &space, &repo, reviewer).unwrap();
         fs::read_to_string(reading.brief).unwrap()
     });
@@ -151,7 +151,7 @@ fn read_starts_the_security_reviewer_with_a_role_and_a_brief_of_its_own() {
         .reviews()
         .join(format!("{}.round-1.security.md", name_of(&repo)));
     assert_eq!(reading.brief, expected);
-    assert!(!space.rules_brief(&name_of(&repo), 1).exists());
+    assert!(!space.standards_brief(&name_of(&repo), 1).exists());
     let launched = hc.launched.borrow();
     assert_eq!(launched[0].template, "heelr-reviewer");
     assert_eq!(
@@ -217,7 +217,10 @@ fn start_names_no_reviewer_in_the_reviewers_commands() {
     assert!(brief.starts_with("# Review of "), "{brief}");
     assert!(brief.contains("`heelr review done`"), "{brief}");
     assert!(!brief.contains("--reviewer"), "{brief}");
-    assert!(!brief.contains("What to read for"), "{brief}");
+    assert!(
+        brief.contains("## What to read for\n\nYou're this round's standards reviewer."),
+        "{brief}"
+    );
 }
 
 #[test]
@@ -251,14 +254,14 @@ fn read_starts_the_security_reviewer_while_the_reviewer_reads() {
 #[test]
 fn read_compares_with_the_round_its_own_reviewer_last_read_in_full() {
     let (_state, repo, space) = reviewed();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 1).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 2).unwrap();
     let second = round_of(&space, &repo, 2);
 
     let reading = read_as_security(&shell(), &space, &repo).unwrap();
 
-    // Only `rules` read round 1, so the security reviewer reads from the base.
+    // Only `standards` read round 1, so the security reviewer reads from the base.
     let brief = fs::read_to_string(reading.brief).unwrap();
     let diff = format!("`git diff {} {}`", second.base, second.snapshot);
     assert!(brief.contains(&diff), "{brief}");
@@ -268,7 +271,7 @@ fn read_compares_with_the_round_its_own_reviewer_last_read_in_full() {
 #[test]
 fn read_refuses_a_round_its_own_reviewer_finished_and_not_one_another_did() {
     let (_state, repo, space) = reviewed();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 1).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
 
     let after_the_reviewer = read_as_security(&shell(), &space, &repo).is_ok();
     findings::done(&space, repo.path(), None, Reviewer::Security, None, 2).unwrap();
@@ -286,7 +289,7 @@ fn read_names_each_reviewers_terminal_after_its_role_and_the_worktree() {
     let (_state, repo, space) = reviewed();
     let hc = shell();
 
-    for reviewer in [Reviewer::Rules, Reviewer::Security, Reviewer::Adversary] {
+    for reviewer in [Reviewer::Standards, Reviewer::Security, Reviewer::Adversary] {
         read_as(&hc, &space, &repo, reviewer).unwrap();
     }
 
@@ -297,7 +300,7 @@ fn read_names_each_reviewers_terminal_after_its_role_and_the_worktree() {
         .iter()
         .map(|launch| launch.name.clone())
         .collect();
-    let expected = ["rules", "security", "adversary"].map(|role| {
+    let expected = ["standards", "security", "adversary"].map(|role| {
         Some(
             format!("{role}-{worktree}")
                 .chars()
@@ -432,7 +435,7 @@ fn read_takes_a_named_reviewer_and_the_reviewer_as_two_reviewers_of_one_round() 
     ));
 
     let again = read_as(&hc, &space, &repo, named);
-    let reviewer = read_as(&hc, &space, &repo, Reviewer::Rules);
+    let reviewer = read_as(&hc, &space, &repo, Reviewer::Standards);
 
     assert!(
         matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5"),

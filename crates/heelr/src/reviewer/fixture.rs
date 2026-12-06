@@ -76,7 +76,7 @@ pub(crate) fn name_of(repo: &TempDir) -> String {
 
 pub(crate) fn a_finding() -> Report {
     Report {
-        reviewer: Reviewer::Rules,
+        reviewer: Reviewer::Standards,
         file: "work.txt".to_string(),
         line: 2,
         end_line: None,

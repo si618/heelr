@@ -91,7 +91,7 @@ mod tests {
                 "review of {name}, round 1: nothing changed since it opened\n\
                  review of {name}, round 1: started the security reviewer in terminal t99\n\
                  review of {name}, round 1: started the adversary in terminal t99\n\
-                 review of {name}, round 1: started the `rules` reviewer in terminal t99",
+                 review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
         );
@@ -101,7 +101,7 @@ mod tests {
     fn retry_starts_no_second_verifier_for_a_round_one_was_started_for() {
         let (_state, repo, space) = reviewed();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
         let hc = watcher();
         let owed = Owed {
@@ -177,7 +177,7 @@ mod tests {
         };
         findings::record(&space, repo.path(), None, on_line_one, 3).unwrap();
         findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 5).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 5).unwrap();
         let hc = with_worker();
         let owed = Owed {
             worktree: name_of(&repo),
@@ -312,7 +312,7 @@ mod tests {
     fn retry_keeps_a_review_open_while_a_verifier_judges() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let mut hc = watcher();
         let mut verifier = agent("t6", "verifier", Some("working"), 0);
         verifier
@@ -341,7 +341,7 @@ mod tests {
     fn retry_stops_a_review_whose_reviewer_is_gone_and_never_said_it_finished() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
-        write_whole(&space.rules_brief(&name_of(&repo), 1), "brief").unwrap();
+        write_whole(&space.standards_brief(&name_of(&repo), 1), "brief").unwrap();
 
         let said = retry(&watcher(), &space, "sp1", &owed_of(&repo), 10);
 
@@ -349,7 +349,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the `rules` reviewer of round 1 of its review ended before it finished"
+                "the standards reviewer of round 1 of its review ended before it finished"
             )
         );
     }
@@ -364,10 +364,10 @@ mod tests {
         )
         .unwrap();
         of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
-        write_whole(&space.playbook(), &naming("rules")).unwrap();
+        write_whole(&space.playbook(), &naming("standards")).unwrap();
         let spec = Reviewer::named("spec").unwrap();
         let name = name_of(&repo);
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
 
         let still = crate::reviewers::named_in(&space, Some((&name, 1)), "spec");
         let said = retry(&watcher(), &space, "sp1", &owed_of(&repo), 7);
@@ -387,9 +387,9 @@ mod tests {
         deliver(&space, Some(repo.path()));
         let name = name_of(&repo);
         write_whole(&space.reviewer_brief(&name, 1, Reviewer::Security), "brief").unwrap();
-        write_whole(&space.rules_brief(&name, 1), "brief").unwrap();
-        write_whole(&space.playbook(), "---\nreviewers: rules\n---\n").unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 6).unwrap();
+        write_whole(&space.standards_brief(&name, 1), "brief").unwrap();
+        write_whole(&space.playbook(), "---\nreviewers: standards\n---\n").unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
 
         let said = retry(&watcher(), &space, "sp1", &owed_of(&repo), 7);
 

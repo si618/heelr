@@ -73,8 +73,8 @@ impl FromStr for Severity {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(type = "string"))]
 pub enum Reviewer {
-    /// The one that judges by the repository's rules. It reads every round.
-    Rules,
+    /// The one that judges by the repository's own standards. It reads every round.
+    Standards,
     Security,
     Adversary,
     Named(&'static str),
@@ -82,10 +82,10 @@ pub enum Reviewer {
 
 impl Reviewer {
     /// The reviewers Heelr builds in, by the names they record under.
-    pub const NAMES: [&str; 3] = ["rules", "security", "adversary"];
+    pub const NAMES: [&str; 3] = ["standards", "security", "adversary"];
 
-    /// What a playbook calls the reviewer that judges by the repository's rules.
-    pub const RULES: &str = "rules";
+    /// What a playbook calls the reviewer that judges by the repository's own standards.
+    pub const STANDARDS: &str = "standards";
 
     /// The names no file's reviewer can have, because a round keeps a file of its own
     /// under each, beside the reviewers' briefs.
@@ -98,7 +98,7 @@ impl Reviewer {
                 "`{kept}` can't name a reviewer: a round keeps a file of its own under that name"
             )),
             // `reviewer` is the name it had while it was the only one.
-            "reviewer" | Self::RULES => Ok(Self::Rules),
+            "reviewer" | "rules" | Self::STANDARDS => Ok(Self::Standards),
             "security" => Ok(Self::Security),
             "adversary" => Ok(Self::Adversary),
             other => {
@@ -112,7 +112,7 @@ impl Reviewer {
     /// The word a reviewer gives for itself, which also names its brief's file.
     pub(crate) const fn name(self) -> &'static str {
         match self {
-            Self::Rules => Self::RULES,
+            Self::Standards => Self::STANDARDS,
             Self::Security => "security",
             Self::Adversary => "adversary",
             Self::Named(name) => name,
@@ -122,7 +122,7 @@ impl Reviewer {
     /// What a line for a person calls it.
     pub(crate) fn title(self) -> String {
         match self {
-            Self::Rules => "`rules` reviewer".to_string(),
+            Self::Standards => "standards reviewer".to_string(),
             Self::Security => "security reviewer".to_string(),
             Self::Adversary => "adversary".to_string(),
             Self::Named(name) => format!("`{name}` reviewer"),
@@ -133,7 +133,7 @@ impl Reviewer {
     /// reviewer, and its `heelr.reviewer` label says which.
     pub(crate) const fn role(self) -> Role {
         match self {
-            Self::Rules | Self::Named(_) => Role::Reviewer,
+            Self::Standards | Self::Named(_) => Role::Reviewer,
             Self::Security => Role::Security,
             Self::Adversary => Role::Adversary,
         }
@@ -146,7 +146,7 @@ impl Reviewer {
                 labels
                     .get(REVIEWER_LABEL)
                     .and_then(|name| Self::named(name).ok())
-                    .unwrap_or(Self::Rules),
+                    .unwrap_or(Self::Standards),
             ),
             Role::Security => Some(Self::Security),
             Role::Adversary => Some(Self::Adversary),
@@ -449,7 +449,7 @@ pub struct Assigned {
     pub review: String,
     pub round: u32,
     /// Which reviewer the terminal's role makes it. A terminal that's no reviewer counts as
-    /// `rules`, as a command run by hand does.
+    /// `standards`, as a command run by hand does.
     pub reviewer: Reviewer,
 }
 
@@ -462,7 +462,7 @@ impl Assigned {
         Some(Self {
             review: labels.get(REVIEW_LABEL)?.clone(),
             round: labels.get(ROUND_LABEL)?.parse().ok()?,
-            reviewer: Reviewer::of(&labels).unwrap_or(Reviewer::Rules),
+            reviewer: Reviewer::of(&labels).unwrap_or(Reviewer::Standards),
         })
     }
 }

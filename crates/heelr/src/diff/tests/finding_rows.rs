@@ -239,7 +239,7 @@ fn started(space: &Space, repo: &TempDir, reviewer: Reviewer) {
 #[test]
 fn of_round_lists_each_reviewer_that_was_started_and_has_not_finished() {
     let (_state, repo, space) = reviewed();
-    started(&space, &repo, Reviewer::Rules);
+    started(&space, &repo, Reviewer::Standards);
     started(&space, &repo, Reviewer::Adversary);
     let reading = || {
         let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
@@ -249,11 +249,11 @@ fn of_round_lists_each_reviewer_that_was_started_and_has_not_finished() {
     let both = reading();
     findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 3).unwrap();
     let one = reading();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 4).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 4).unwrap();
     let none = reading();
 
-    assert_eq!(both, [Reviewer::Adversary, Reviewer::Rules]);
-    assert_eq!(one, [Reviewer::Rules]);
+    assert_eq!(both, [Reviewer::Adversary, Reviewer::Standards]);
+    assert_eq!(one, [Reviewer::Standards]);
     assert_eq!(none, []);
 }
 
@@ -269,19 +269,19 @@ fn of_round_lists_no_reviewer_for_a_round_that_was_started_by_hand() {
 #[test]
 fn of_round_takes_a_reviewers_word_for_the_round_it_finished_alone() {
     let (_state, repo, space) = two_rounds();
-    let brief = space.reviewer_brief(&name_of(&repo), 2, Reviewer::Rules);
+    let brief = space.reviewer_brief(&name_of(&repo), 2, Reviewer::Standards);
     crate::state::write_whole(&brief, "brief").unwrap();
-    started(&space, &repo, Reviewer::Rules);
+    started(&space, &repo, Reviewer::Standards);
     let earlier = findings::Assigned {
         review: name_of(&repo),
         round: 1,
-        reviewer: Reviewer::Rules,
+        reviewer: Reviewer::Standards,
     };
     findings::done(
         &space,
         repo.path(),
         Some(&earlier),
-        Reviewer::Rules,
+        Reviewer::Standards,
         None,
         4,
     )
@@ -291,7 +291,7 @@ fn of_round_takes_a_reviewers_word_for_the_round_it_finished_alone() {
     let second = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
 
     assert_eq!(first.reading, []);
-    assert_eq!(second.reading, [Reviewer::Rules]);
+    assert_eq!(second.reading, [Reviewer::Standards]);
 }
 
 #[test]

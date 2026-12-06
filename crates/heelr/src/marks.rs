@@ -551,7 +551,7 @@ mod tests {
     fn found() -> (TempDir, TempDir, Space) {
         let (state, repo, space) = commented();
         let report = findings::Report {
-            reviewer: findings::Reviewer::Rules,
+            reviewer: findings::Reviewer::Standards,
             file: "work.txt".to_string(),
             line: 1,
             end_line: None,

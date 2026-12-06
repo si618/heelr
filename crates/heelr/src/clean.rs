@@ -655,7 +655,7 @@ mod tests {
             "",
         )
         .unwrap();
-        fs::write(space.rules_brief(worktree, 1), "read it").unwrap();
+        fs::write(space.standards_brief(worktree, 1), "read it").unwrap();
         fs::write(space.submission(worktree, "S1"), "sent").unwrap();
         fs::write(space.question(worktree, "C1"), "asked").unwrap();
         round
@@ -843,7 +843,7 @@ mod tests {
             [
                 "here.ask-C1.md",
                 "here.jsonl",
-                "here.round-1.rules.md",
+                "here.round-1.standards.md",
                 "here.submission-S1.md",
                 "here.threads.jsonl",
             ]

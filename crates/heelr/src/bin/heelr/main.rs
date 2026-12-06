@@ -696,7 +696,7 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
 
 /// Which reviewer a command records as: the one `--reviewer` names, which must be one of
 /// the round's it records against, or the one its terminal was started as, or
-/// `rules`. A worktree with no review has no round, and the command says so itself.
+/// `standards`. A worktree with no review has no round, and the command says so itself.
 fn reviewer_of(
     space: &state::Space,
     folder: &std::path::Path,
@@ -710,7 +710,7 @@ fn reviewer_of(
             reviewers::named_in(space, round, name)
         }
         (None, Some(assigned)) => Ok(assigned.reviewer),
-        (None, None) => Ok(findings::Reviewer::Rules),
+        (None, None) => Ok(findings::Reviewer::Standards),
     }
 }
 
@@ -813,7 +813,7 @@ mod tests {
 
         let reviewers = [
             reviewer_of(&space, root.path(), Some("adversary"), Some(&assigned)).unwrap(),
-            reviewer_of(&space, root.path(), Some("rules"), Some(&assigned)).unwrap(),
+            reviewer_of(&space, root.path(), Some("standards"), Some(&assigned)).unwrap(),
             reviewer_of(&space, root.path(), None, Some(&assigned)).unwrap(),
             reviewer_of(&space, root.path(), None, None).unwrap(),
         ];
@@ -822,9 +822,9 @@ mod tests {
             reviewers,
             [
                 findings::Reviewer::Adversary,
-                findings::Reviewer::Rules,
+                findings::Reviewer::Standards,
                 findings::Reviewer::Security,
-                findings::Reviewer::Rules
+                findings::Reviewer::Standards
             ]
         );
     }
@@ -838,7 +838,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "`performance` isn't a reviewer of this space's reviews: they have `security`, `adversary`, `rules`"
+            "`performance` isn't a reviewer of this space's reviews: they have `security`, `adversary`, `standards`"
         );
     }
 

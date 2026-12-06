@@ -413,7 +413,11 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
         .filter_map(|done| done["reviewer"].as_str())
         .collect();
     reviewers.sort_unstable();
-    assert_eq!(reviewers, ["adversary", "rules", "security"], "{review:#}");
+    assert_eq!(
+        reviewers,
+        ["adversary", "security", "standards"],
+        "{review:#}"
+    );
     let read = ["review", "read", "--round", "1", "--space", SPACE];
     let read = herd.in_folder(&work, HEELR, &read);
     let fixes = String::from_utf8_lossy(&read.stdout);

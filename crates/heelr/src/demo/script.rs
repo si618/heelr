@@ -279,7 +279,7 @@ pub(crate) fn fake_reading(reviewer: Reviewer, files: &[git::Change], first_roun
     let added = files
         .iter()
         .find(|change| change.added.is_some_and(|lines| lines > 0))
-        .filter(|_| reviewer == Reviewer::Rules && first_round);
+        .filter(|_| reviewer == Reviewer::Standards && first_round);
     if let Some(change) = added {
         steps.push(json!({ "run": [
             "heelr", "review", "finding",
@@ -498,7 +498,7 @@ mod tests {
     fn fake_reading_records_one_finding_for_the_reviewer_of_a_first_round() {
         let files = [changed("image.png", None), changed("work.txt", Some(2))];
 
-        let scenario = fake_reading(Reviewer::Rules, &files, true);
+        let scenario = fake_reading(Reviewer::Standards, &files, true);
 
         let finding = [
             "heelr", "review", "finding",
@@ -517,7 +517,7 @@ mod tests {
     fn fake_reading_finds_nothing_in_a_later_round() {
         let files = [changed("work.txt", Some(2))];
 
-        let scenario = fake_reading(Reviewer::Rules, &files, false);
+        let scenario = fake_reading(Reviewer::Standards, &files, false);
 
         assert_eq!(runs(&scenario), [["heelr", "review", "done"]]);
     }
@@ -537,7 +537,7 @@ mod tests {
     fn fake_reading_finds_nothing_when_no_file_gained_a_line() {
         let files = [changed("gone.txt", Some(0)), changed("image.png", None)];
 
-        let scenario = fake_reading(Reviewer::Rules, &files, true);
+        let scenario = fake_reading(Reviewer::Standards, &files, true);
 
         assert_eq!(runs(&scenario), [["heelr", "review", "done"]]);
     }

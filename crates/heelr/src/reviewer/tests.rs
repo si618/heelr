@@ -43,7 +43,7 @@ fn to_text_names_the_reviewers_terminal_after_the_round() {
     assert_eq!(
         text,
         format!(
-            "{}\nstarted the `rules` reviewer in terminal t99",
+            "{}\nstarted the standards reviewer in terminal t99",
             read.review.to_text()
         )
     );
@@ -55,7 +55,7 @@ fn to_text_says_when_the_task_was_not_sent() {
 
     assert!(
         text.ends_with(
-            "started the `rules` reviewer in terminal t99\n\
+            "started the standards reviewer in terminal t99\n\
              the task wasn't sent: a trust dialogue is open\n\
              check its screen with `hc read t99`"
         ),

@@ -664,7 +664,7 @@ mod tests {
     fn add_numbers_comments_apart_from_findings() {
         let (_state, repo, space) = reviewed();
         let finding = findings::Report {
-            reviewer: findings::Reviewer::Rules,
+            reviewer: findings::Reviewer::Standards,
             file: "work.txt".to_string(),
             line: 1,
             end_line: None,

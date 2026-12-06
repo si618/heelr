@@ -428,7 +428,7 @@ fn show_lists_your_mark_and_your_follow_up_under_a_finding() {
     start(&space, "sp1", repo.path(), None, 7).unwrap();
     for line in [1, 2] {
         let report = findings::Report {
-            reviewer: findings::Reviewer::Rules,
+            reviewer: findings::Reviewer::Standards,
             file: "new.txt".to_string(),
             line,
             end_line: None,

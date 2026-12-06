@@ -265,9 +265,9 @@ impl Space {
         Log::new(self.reviews().join(format!("{worktree}.threads.jsonl")))
     }
 
-    /// The brief the `rules` reviewer of round `n` of the review of `worktree` reads.
-    pub fn rules_brief(&self, worktree: &str, n: u32) -> PathBuf {
-        self.reviewer_brief(worktree, n, Reviewer::Rules)
+    /// The brief the standards reviewer of round `n` of the review of `worktree` reads.
+    pub fn standards_brief(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviewer_brief(worktree, n, Reviewer::Standards)
     }
 
     /// The brief that `reviewer` reads for round `n` of the review of `worktree`. Heelr

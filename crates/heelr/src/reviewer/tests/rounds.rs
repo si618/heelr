@@ -88,7 +88,7 @@ fn start_ignores_a_reviewer_whose_terminal_finished() {
 #[test]
 fn start_refuses_a_round_the_reviewer_finished() {
     let (_state, repo, space) = reviewed();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 2).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 2).unwrap();
     let hc = shell();
 
     let result = start(&hc, &space, "sp1", repo.path());
@@ -107,7 +107,7 @@ fn start_reads_a_round_again_when_the_reviewer_could_not_read_it() {
         &space,
         repo.path(),
         None,
-        Reviewer::Rules,
+        Reviewer::Standards,
         Some("no git"),
         2,
     )
@@ -133,7 +133,7 @@ fn start_reads_a_round_that_only_another_reviewer_finished() {
 #[test]
 fn start_reads_a_new_round_after_the_reviewer_finished_the_last() {
     let (_state, repo, space) = reviewed();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 2).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 2).unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 3).unwrap();
 

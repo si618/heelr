@@ -195,7 +195,7 @@ pub(crate) enum ReviewCommand {
         /// Another place with the same defect, as `file:line`. Repeat it for each
         #[arg(long = "instance")]
         instances: Vec<String>,
-        /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `rules`
+        /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
         reviewer: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in
@@ -243,7 +243,7 @@ pub(crate) enum ReviewCommand {
     },
     /// Say you have finished reading the latest round. Only a round's reviewer runs this
     Done {
-        /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `rules`
+        /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
         reviewer: Option<String>,
         /// Why you couldn't read what you were given. The round then isn't clean

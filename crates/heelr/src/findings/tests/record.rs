@@ -235,7 +235,7 @@ fn record_and_done_use_the_round_the_reviewer_was_started_for() {
     let worktree = review_of(&space, repo.path()).unwrap().0;
     second_round(&space, &repo);
     let assigned = Assigned {
-        reviewer: Reviewer::Rules,
+        reviewer: Reviewer::Standards,
         review: worktree.clone(),
         round: 1,
     };
@@ -245,7 +245,7 @@ fn record_and_done_use_the_round_the_reviewer_was_started_for() {
         &space,
         repo.path(),
         Some(&assigned),
-        Reviewer::Rules,
+        Reviewer::Standards,
         None,
         5,
     )
@@ -260,7 +260,7 @@ fn record_and_done_use_the_latest_round_for_a_reviewer_of_another_review() {
     let (_state, repo, space) = reviewed();
     second_round(&space, &repo);
     let elsewhere = Assigned {
-        reviewer: Reviewer::Rules,
+        reviewer: Reviewer::Standards,
         review: "another".to_string(),
         round: 1,
     };
@@ -270,7 +270,7 @@ fn record_and_done_use_the_latest_round_for_a_reviewer_of_another_review() {
         &space,
         repo.path(),
         Some(&elsewhere),
-        Reviewer::Rules,
+        Reviewer::Standards,
         None,
         5,
     )

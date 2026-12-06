@@ -499,7 +499,7 @@ fn submit_tells_the_worker_not_to_fix_a_finding_the_engineer_disputes() {
     );
     let file = fs::read_to_string(space.submission(&name_of(&repo), "S2")).unwrap();
     let section = "\n## Findings the engineer marked or followed up on\n\n\
-        ### F1: `work.txt:2`\n\nThe `rules` reviewer found, as `must`:\n\nbeta is never read\n\n\
+        ### F1: `work.txt:2`\n\nThe standards reviewer found, as `must`:\n\nbeta is never read\n\n\
         Failure scenario: a caller that passes beta gets alpha\n\n```\nbeta\n```\n\n\
         The engineer marked the finding 👎: the engineer disputes the finding, so don't \
         change the code for it, and reply `--wontfix`.\n\n## What to do\n\n";

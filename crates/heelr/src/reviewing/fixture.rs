@@ -95,14 +95,14 @@ pub(super) fn security_of(repo: &TempDir) -> Ended {
 }
 
 /// A delivered run whose round 1 has every reviewer started, and F1 from its reviewer.
-/// `rules` and the adversary said they're done, so the security reviewer is the
+/// `standards` and the adversary said they're done, so the security reviewer is the
 /// one still reading.
 pub(super) fn reviewer_done_first() -> (TempDir, TempDir, Space) {
     let (state, repo, space) = delivered();
     of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
     findings::record(&space, repo.path(), None, a_finding(), 6).unwrap();
     findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 6).unwrap();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 7).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 7).unwrap();
     (state, repo, space)
 }
 
@@ -125,7 +125,7 @@ pub(super) fn reading_in(repo: &TempDir) -> FakeHc {
 
 pub(super) fn reviewer_of(repo: &TempDir) -> Ended {
     Ended {
-        role: ReviewRole::Rules,
+        role: ReviewRole::Standards,
         address: "t5".to_string(),
         worktree: name_of(repo),
         round: None,
@@ -146,7 +146,7 @@ pub(super) fn confirmed() -> (TempDir, TempDir, Space) {
     let (state, repo, space) = reviewed();
     deliver(&space, Some(repo.path()));
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
     write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
     findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
     (state, repo, space)
@@ -220,7 +220,7 @@ pub(super) fn third_round_confirmed() -> (TempDir, TempDir, Space) {
     write_whole(&space.fixes(&name, 2), "fixes").unwrap();
     next_round(&space, &repo, 6);
     findings::record(&space, repo.path(), None, on_line(1), 7).unwrap();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 7).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 7).unwrap();
     write_whole(&space.verifier_brief(&name, 3), "brief").unwrap();
     findings::vote(&space, repo.path(), "F2", true, "traced it", false, 8).unwrap();
     (state, repo, space)

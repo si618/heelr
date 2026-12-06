@@ -198,7 +198,7 @@ mod tests {
         let (_state, repo, space) = delivered();
         of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
         findings::record(&space, repo.path(), None, a_finding(), 6).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 7).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 7).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Security, None, 7).unwrap();
         let mut hc = watcher();
         let mut adversary = agent("t8", "adversary", Some("working"), 0);
@@ -239,7 +239,7 @@ mod tests {
     fn turn_ended_says_the_run_is_ready_when_no_reviewer_found_anything() {
         let (_state, repo, space) = delivered();
         of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 6).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Security, None, 7).unwrap();
 
@@ -277,7 +277,7 @@ mod tests {
     fn turn_ended_stops_a_review_whose_security_reviewer_could_not_read_the_round() {
         let (_state, repo, space) = delivered();
         of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
         let why = Some("the diff is empty");
         findings::done(&space, repo.path(), None, Reviewer::Security, why, 7).unwrap();
 
@@ -297,7 +297,7 @@ mod tests {
         let (_state, repo, space) = delivered();
         of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
         findings::record(&space, repo.path(), None, a_finding(), 6).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 7).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 7).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Security, None, 7).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 7).unwrap();
         fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();
@@ -334,7 +334,7 @@ mod tests {
     fn turn_ended_judges_the_round_the_reviewer_was_started_for() {
         let (_state, repo, space) = reviewed();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
         review::start(&space, "sp1", repo.path(), None, 4).unwrap();
         let hc = watcher();
@@ -360,7 +360,7 @@ mod tests {
     fn turn_ended_ends_the_reviewer_and_owes_the_verifier_that_did_not_start() {
         let (_state, repo, space) = reviewed();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let hc = FakeHc {
             templates: vec![REVIEWER_TEMPLATE.to_string()],
             ..shell()
@@ -391,7 +391,7 @@ mod tests {
     fn turn_ended_starts_the_verifier_and_ends_a_reviewer_that_said_it_is_done() {
         let (_state, repo, space) = reviewed();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let hc = watcher();
 
         let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
@@ -414,7 +414,7 @@ mod tests {
     fn turn_ended_says_when_the_verifiers_task_was_not_sent() {
         let (_state, repo, space) = reviewed();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let hc = FakeHc {
             first_message: Some(crate::hc::FirstMessage {
                 sent: false,
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "review of {}, round 1: the `rules` reviewer ended its turn in terminal t5 without `heelr review done`",
+                "review of {}, round 1: the standards reviewer ended its turn in terminal t5 without `heelr review done`",
                 name_of(&repo)
             )
         );
@@ -466,7 +466,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the `rules` reviewer of round 1 of its review ended its turn in terminal t5 without `heelr review done`"
+                "the standards reviewer of round 1 of its review ended its turn in terminal t5 without `heelr review done`"
             )
         );
     }
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn turn_ended_says_a_reviewer_that_is_done_found_nothing() {
         let (_state, repo, space) = reviewed();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let hc = watcher();
 
         let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
@@ -493,7 +493,7 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "review of {}, round 1: the `rules` reviewer found nothing",
+                "review of {}, round 1: the standards reviewer found nothing",
                 name_of(&repo)
             )
         );
@@ -507,7 +507,7 @@ mod tests {
             &space,
             repo.path(),
             None,
-            Reviewer::Rules,
+            Reviewer::Standards,
             Some("no git"),
             3,
         )
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "review of {}, round 1: the `rules` reviewer couldn't read it: no git",
+                "review of {}, round 1: the standards reviewer couldn't read it: no git",
                 name_of(&repo)
             )
         );
@@ -532,7 +532,7 @@ mod tests {
         let (_state, repo, space) = reviewed();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
         findings::vote(&space, repo.path(), "F1", true, "traced it", false, 3).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 4).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 4).unwrap();
         let hc = watcher();
 
         let line = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 9).line;
@@ -578,7 +578,7 @@ mod tests {
                 "review of {name}, round 2: 1 rejected, 1 not verified\n\
                  review of {name}, round 2: started the security reviewer in terminal t99\n\
                  review of {name}, round 2: started the adversary in terminal t99\n\
-                 review of {name}, round 2: started the `rules` reviewer in terminal t99",
+                 review of {name}, round 2: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
         );
@@ -753,7 +753,7 @@ mod tests {
     fn turn_ended_says_the_run_is_ready_when_its_reviewer_found_nothing() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
 
         let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
 
@@ -768,7 +768,7 @@ mod tests {
     fn clean_once_of_two() -> (TempDir, TempDir, Space) {
         let (state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let file = state.path().join("settings.json");
         fs::write(&file, r#"{"review": {"clean_rounds": 2}}"#).unwrap();
         (state, repo, space.with_settings(Some(file)))
@@ -776,7 +776,7 @@ mod tests {
 
     /// Has every reviewer of the latest round say it's done, at `at`.
     fn all_done(space: &Space, repo: &TempDir, at: u64) {
-        for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Rules] {
+        for reviewer in [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards] {
             findings::done(space, repo.path(), None, reviewer, None, at).unwrap();
         }
     }
@@ -830,7 +830,7 @@ mod tests {
     fn turn_ended_counts_a_clean_round_only_with_the_rounds_that_froze_the_same_work() {
         let (_state, repo, space) = clean_once_of_two();
         next_round(&space, &repo, 4);
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 5).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 5).unwrap();
 
         let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6);
 
@@ -881,7 +881,7 @@ mod tests {
     #[test]
     fn turn_ended_reads_no_round_again_that_no_run_was_delivered_for() {
         let (state, repo, space) = reviewed();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let file = state.path().join("settings.json");
         fs::write(&file, r#"{"review": {"clean_rounds": 2}}"#).unwrap();
         let space = space.with_settings(Some(file));
@@ -901,7 +901,7 @@ mod tests {
         };
         findings::record(&space, repo.path(), None, minor, 2).unwrap();
         findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
 
@@ -922,7 +922,7 @@ mod tests {
         deliver(&space, Some(repo.path()));
         findings::record(&space, repo.path(), None, on_line(1), 2).unwrap();
         findings::record(&space, repo.path(), None, on_line(2), 2).unwrap();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
         findings::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
 
@@ -951,7 +951,7 @@ mod tests {
     fn turn_ended_names_a_finding_declined_in_an_earlier_round_when_the_run_is_ready() {
         let (_state, repo, space, hc) = answered(Proposal::Wontfix);
         next_round(&space, &repo, 11);
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 12).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 12).unwrap();
 
         let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 13);
 
@@ -1007,7 +1007,7 @@ mod tests {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
         let why = Some("git refused the diff");
-        findings::done(&space, repo.path(), None, Reviewer::Rules, why, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, why, 3).unwrap();
 
         let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
 
@@ -1015,7 +1015,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "the `rules` reviewer couldn't read round 1 of its review: git refused the diff"
+                "the standards reviewer couldn't read round 1 of its review: git refused the diff"
             )
         );
     }
@@ -1023,7 +1023,7 @@ mod tests {
     #[test]
     fn turn_ended_closes_nothing_for_a_review_no_run_was_delivered_in() {
         let (_state, repo, space) = reviewed();
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
 
         let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
 
@@ -1034,7 +1034,7 @@ mod tests {
     fn turn_ended_keeps_a_review_open_when_an_earlier_rounds_findings_go_back_in_the_step() {
         let (_state, repo, space) = confirmed();
         next_round(&space, &repo, 5);
-        findings::done(&space, repo.path(), None, Reviewer::Rules, None, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
         let hc = with_worker();
         let round_one = Ended {
             round: Some(1),

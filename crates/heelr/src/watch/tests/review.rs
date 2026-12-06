@@ -90,7 +90,7 @@ fn watch_starts_the_review_of_a_run_that_is_delivered() {
              run `fix-anchors` was delivered in terminal t2, and its review starts\n\
              run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
              review of {name}, round 1: started the adversary in terminal t99\n\
-             review of {name}, round 1: started the `rules` reviewer in terminal t99\n"
+             review of {name}, round 1: started the standards reviewer in terminal t99\n"
         )
     );
 }
@@ -187,7 +187,7 @@ fn watch_starts_the_verifier_when_a_reviewer_that_is_done_ends_its_turn() {
     use crate::reviewer::fixture::{a_finding, name_of, reviewed};
     let (state, repo, space) = reviewed();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
     let name = name_of(&repo);
     let labels = [
         (SPACE_LABEL, "sp1"),
@@ -273,7 +273,7 @@ fn a_delivery_with_a_drover() -> Vec<Event> {
 fn reviewed_clean() -> (tempfile::TempDir, tempfile::TempDir, String) {
     use crate::findings::{self, Reviewer};
     let (state, repo, space) = crate::reviewer::fixture::reviewed();
-    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
     say_delivered(state.path(), repo.path());
     let name = crate::reviewer::fixture::name_of(&repo);
     (state, repo, name)
@@ -370,7 +370,7 @@ fn watch_records_that_a_review_stopped_when_its_reviewer_could_not_read_the_roun
     use crate::findings::{self, Reviewer};
     let (state, repo, space) = crate::reviewer::fixture::reviewed();
     let why = Some("git refused the diff");
-    findings::done(&space, repo.path(), None, Reviewer::Rules, why, 3).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, why, 3).unwrap();
     say_delivered(state.path(), repo.path());
     let hc = reviewing(a_delivery_with_a_drover());
 

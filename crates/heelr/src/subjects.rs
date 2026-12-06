@@ -196,7 +196,7 @@ mod tests {
 
         assert_eq!(
             same_round,
-            "### F1: `work.txt:2`\n\nThe `rules` reviewer found, as `must`:\n\nbeta is never read\n\n\
+            "### F1: `work.txt:2`\n\nThe standards reviewer found, as `must`:\n\nbeta is never read\n\n\
              Failure scenario: a caller that passes beta gets alpha\n\n```\nbeta\n```\n"
         );
         assert!(

@@ -2,7 +2,7 @@
 //!
 //! A reviewer is a Markdown file in `reviewers/` in Heelr's config folder, named after the
 //! reviewer. A playbook's front matter names the ones its review starts, and `heelr up
-//! --playbook` copies each into the space. Heelr builds three in: `rules`, which judges by
+//! --playbook` copies each into the space. Heelr builds three in: `standards`, which judges by
 //! the repository's own rules and reads every round, and `security` and `adversary`, which
 //! a review has when no playbook names its reviewers: the default playbook names them.
 
@@ -34,8 +34,8 @@ const SECURITY: &str = include_str!("../../../reviewers/security.md");
 /// What the adversary reads for, when the config folder holds no file for it.
 const ADVERSARY: &str = include_str!("../../../reviewers/adversary.md");
 
-/// What `heelr reviewer list` says of the reviewer that has no file.
-const RULES: &str = "Judges the change by the repository's own rules, in `REVIEW.md`. Heelr builds it in, and it reads every round.";
+/// What the standards reviewer reads for, when the config folder holds no file for it.
+const STANDARDS: &str = include_str!("../../../reviewers/standards.md");
 
 /// One reviewer a playbook can name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -53,13 +53,13 @@ pub struct ReviewerFile {
     pub skill: String,
     /// Whether it's given the brief of the run that made the work, to judge the work by.
     pub brief: bool,
-    /// The whole file. Empty for `rules`, which reads the repository's rules.
+    /// The whole file. Empty for `standards`, which reads the repository's rules.
     pub text: String,
 }
 
 impl ReviewerFile {
-    /// The reviewer as `heelr reviewer show` prints it: the file as it is, or what Heelr
-    /// says of the one with no file.
+    /// The reviewer as `heelr reviewer show` prints it: the file as it is, or why it can't
+    /// be read.
     pub fn to_text(&self) -> String {
         if self.text.is_empty() {
             return self.description.clone();
@@ -131,14 +131,7 @@ pub fn folder(settings: Option<&Path>) -> Result<PathBuf, Error> {
 /// The reviewer Heelr builds in under `name`, when it builds one.
 fn built_in(name: &str) -> Option<ReviewerFile> {
     match name {
-        Reviewer::RULES => Some(ReviewerFile {
-            name: name.to_string(),
-            description: RULES.to_string(),
-            path: None,
-            skill: String::new(),
-            brief: false,
-            text: String::new(),
-        }),
+        Reviewer::STANDARDS => Some(ReviewerFile::of(name, None, STANDARDS.to_string())),
         "security" => Some(ReviewerFile::of(name, None, SECURITY.to_string())),
         "adversary" => Some(ReviewerFile::of(name, None, ADVERSARY.to_string())),
         _ => None,
@@ -155,16 +148,15 @@ fn read(name: &str, path: PathBuf) -> Result<ReviewerFile, Error> {
 }
 
 /// Every reviewer a playbook can name: the files in `folder`, and the ones Heelr builds in
-/// that no file replaces. A file named `rules` replaces nothing, because that reviewer
-/// reads the repository's rules. Neither does one named `reviewer`, the name `rules` had.
-/// One named `verifier` or `fixes` is no reviewer,
-/// because a round keeps a file of its own under each of those names. A file that can't be read is listed with that as its
+/// that no file replaces. A file named `rules` or `reviewer` is no reviewer, because each is
+/// a name `standards` had. Neither is one named `verifier` or `fixes`, because a round keeps
+/// a file of its own under each. A file that can't be read is listed with that as its
 /// description, so one bad file doesn't hide the rest.
 pub fn list(folder: &Path) -> Result<Listed, Error> {
     let mut reviewers: Vec<ReviewerFile> = playbook::files(folder)?
         .into_iter()
-        // Neither a name that can be no reviewer's, nor one that means `rules`.
-        .filter(|(name, _)| Reviewer::named(name).is_ok_and(|reviewer| reviewer != Reviewer::Rules))
+        // Neither a name that can be no reviewer's, nor one that `standards` had.
+        .filter(|(name, _)| Reviewer::named(name).is_ok_and(|reviewer| reviewer.name() == name))
         .map(|(name, path)| {
             read(&name, path.clone()).unwrap_or_else(|error| ReviewerFile {
                 description: playbook::unreadable(&error),
@@ -176,7 +168,7 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
             })
         })
         .collect();
-    for name in [Reviewer::RULES, "security", "adversary"] {
+    for name in [Reviewer::STANDARDS, "security", "adversary"] {
         if !reviewers.iter().any(|reviewer| reviewer.name == name) {
             reviewers.extend(built_in(name));
         }
@@ -194,10 +186,8 @@ pub fn find(folder: &Path, name: &str) -> Result<ReviewerFile, Error> {
     let reviewer = Reviewer::named(name).map_err(|_| Error::ReviewerName {
         name: name.to_string(),
     })?;
-    // `reviewer` is the name `rules` had, and neither has a file.
-    if reviewer == Reviewer::Rules {
-        return Ok(built_in(Reviewer::RULES).expect("Heelr builds `rules` in"));
-    }
+    // `rules` and `reviewer` are names `standards` had, and its file is the one it reads.
+    let name = reviewer.name();
     let path = folder.join(format!("{name}.md"));
     if path.is_file() {
         return read(name, path);
@@ -212,24 +202,37 @@ pub fn find(folder: &Path, name: &str) -> Result<ReviewerFile, Error> {
     })
 }
 
-/// The reviewers that `playbook` names and a space keeps a copy of, read from `folder`:
-/// each one once, in the playbook's order, without `rules`, which has no file. None when
-/// the playbook names none. Refuses a name that's no reviewer.
+/// The reviewers a space with `playbook` keeps a copy of, read from `folder`: each one the
+/// playbook names, once, in its order, and then `standards`, which reads every round
+/// whether the playbook names it or not. None when the playbook names none, so its review
+/// reads the ones Heelr builds in. Refuses a name that's no reviewer.
 pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<ReviewerFile>, Error> {
     let mut found: Vec<ReviewerFile> = Vec::new();
-    for name in playbook.reviewers().unwrap_or_default() {
-        let reviewer = find(folder, &name)?;
-        if reviewer.name == Reviewer::RULES || found.iter().any(|known| known.name == name) {
+    let Some(named) = playbook.reviewers() else {
+        return Ok(found);
+    };
+    for name in named
+        .iter()
+        .map(String::as_str)
+        .chain([Reviewer::STANDARDS])
+    {
+        let reviewer = find(folder, name)?;
+        if found.iter().any(|known| known.name == reviewer.name) {
             continue;
         }
         found.push(reviewer);
+    }
+    // It's started last, so it's kept last.
+    if let Some(at) = found.iter().position(|it| it.name == Reviewer::STANDARDS) {
+        let standards = found.remove(at);
+        found.push(standards);
     }
     Ok(found)
 }
 
 /// The reviewers a round of a review in `space` starts, in the order it starts them: the
 /// ones the space's playbook names, or the security reviewer and the adversary when it
-/// names none, and then `rules`, which reads every round and is started last.
+/// names none, and then `standards`, which reads every round and is started last.
 pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
     let path = space.playbook();
     let named = match fs::read_to_string(&path) {
@@ -242,11 +245,11 @@ pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
     for name in named.unwrap_or_else(playbook::default_reviewers) {
         let reviewer =
             Reviewer::named(&name).map_err(|_| Error::ReviewerName { name: name.clone() })?;
-        if reviewer != Reviewer::Rules && !reviewers.contains(&reviewer) {
+        if reviewer != Reviewer::Standards && !reviewers.contains(&reviewer) {
             reviewers.push(reviewer);
         }
     }
-    reviewers.push(Reviewer::Rules);
+    reviewers.push(Reviewer::Standards);
     Ok(reviewers)
 }
 
@@ -319,21 +322,18 @@ pub fn named_in(space: &Space, round: Option<(&str, u32)>, name: &str) -> Result
 }
 
 /// What `reviewer` reads for in a review in `space`: the space's copy of its file, else the
-/// one Heelr builds in. `None` for `rules`, which reads the repository's rules.
-pub fn of_reviewer(space: &Space, reviewer: Reviewer) -> Result<Option<ReviewerFile>, Error> {
-    if reviewer == Reviewer::Rules {
-        return Ok(None);
-    }
+/// one Heelr builds in.
+pub fn of_reviewer(space: &Space, reviewer: Reviewer) -> Result<ReviewerFile, Error> {
     let name = reviewer.name();
     let path = space.reviewer_file(name);
     if path.is_file() {
-        return read(name, path).map(Some);
+        return read(name, path);
     }
-    built_in(name).map(Some).ok_or_else(|| Error::NoReviewer {
+    built_in(name).ok_or_else(|| Error::NoReviewer {
         name: name.to_string(),
         folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
         names: vec![
-            Reviewer::RULES.to_string(),
+            Reviewer::STANDARDS.to_string(),
             "security".to_string(),
             "adversary".to_string(),
         ],

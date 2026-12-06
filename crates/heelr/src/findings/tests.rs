@@ -29,7 +29,7 @@ fn reviewed() -> (TempDir, TempDir, Space) {
 
 fn report(line: u32) -> Report {
     Report {
-        reviewer: Reviewer::Rules,
+        reviewer: Reviewer::Standards,
         file: "work.txt".to_string(),
         line,
         end_line: None,
@@ -77,8 +77,8 @@ fn own_reads_which_reviewer_a_terminal_is_from_its_role() {
         [
             Reviewer::Security,
             Reviewer::Adversary,
-            Reviewer::Rules,
-            Reviewer::Rules
+            Reviewer::Standards,
+            Reviewer::Standards
         ]
     );
 }
@@ -88,7 +88,7 @@ fn reviewer_names_its_role_its_brief_and_itself() {
     let security = Reviewer::Security;
 
     assert_eq!(security.role().as_str(), "security");
-    assert_eq!(Reviewer::Rules.role().as_str(), "reviewer");
+    assert_eq!(Reviewer::Standards.role().as_str(), "reviewer");
     assert_eq!(Reviewer::Adversary.role().as_str(), "adversary");
     let labelled = |role: &str| BTreeMap::from([(ROLE_LABEL.to_string(), role.to_string())]);
     assert_eq!(
@@ -96,7 +96,10 @@ fn reviewer_names_its_role_its_brief_and_itself() {
         Some(Reviewer::Adversary)
     );
     assert_eq!(Reviewer::of(&labelled("security")), Some(security));
-    assert_eq!(Reviewer::of(&labelled("reviewer")), Some(Reviewer::Rules));
+    assert_eq!(
+        Reviewer::of(&labelled("reviewer")),
+        Some(Reviewer::Standards)
+    );
     assert_eq!(Reviewer::of(&labelled("verifier")), None);
     assert_eq!(Reviewer::of(&BTreeMap::new()), None);
     assert_eq!(
@@ -104,8 +107,11 @@ fn reviewer_names_its_role_its_brief_and_itself() {
         ("security", "security reviewer")
     );
     assert_eq!(
-        (Reviewer::Rules.name(), Reviewer::Rules.title().as_str()),
-        ("rules", "`rules` reviewer")
+        (
+            Reviewer::Standards.name(),
+            Reviewer::Standards.title().as_str()
+        ),
+        ("standards", "standards reviewer")
     );
 }
 
@@ -123,20 +129,20 @@ fn reviewer_a_playbook_named_is_a_reviewer_with_a_label_that_names_it() {
     );
     assert_eq!(Reviewer::of(&labels), Some(ponytail));
     assert!(ponytail.is(&labels));
-    assert!(!Reviewer::Rules.is(&labels));
+    assert!(!Reviewer::Standards.is(&labels));
 }
 
 #[test]
 fn reviewer_named_reads_rules_as_the_reviewer_and_refuses_what_is_no_name() {
-    let known = ["rules", "reviewer", "security", "adversary"].map(Reviewer::named);
+    let known = ["standards", "reviewer", "security", "adversary"].map(Reviewer::named);
     let refused = ["Bad Name", "../x", ""].map(|name| Reviewer::named(name).is_err());
     let kept = ["verifier", "fixes"].map(|name| Reviewer::named(name).unwrap_err());
 
     assert_eq!(
         known,
         [
-            Ok(Reviewer::Rules),
-            Ok(Reviewer::Rules),
+            Ok(Reviewer::Standards),
+            Ok(Reviewer::Standards),
             Ok(Reviewer::Security),
             Ok(Reviewer::Adversary)
         ]
@@ -151,16 +157,25 @@ fn reviewer_named_reads_rules_as_the_reviewer_and_refuses_what_is_no_name() {
 
 #[test]
 fn reviewer_is_written_and_read_as_its_name() {
-    let reviewers = [Reviewer::Rules, Reviewer::Security, Reviewer::Named("spec")];
+    let reviewers = [
+        Reviewer::Standards,
+        Reviewer::Security,
+        Reviewer::Named("spec"),
+    ];
 
     let json = serde_json::to_string(&reviewers).unwrap();
     let read: Vec<Reviewer> = serde_json::from_str(&json).unwrap();
     // The name it was written under while it was the only reviewer.
     let rules: Reviewer = serde_json::from_str(r#""reviewer""#).unwrap();
 
-    assert_eq!(json, r#"["rules","security","spec"]"#);
+    assert_eq!(json, r#"["standards","security","spec"]"#);
     assert_eq!(read, reviewers);
-    assert_eq!(rules, Reviewer::Rules);
+    assert_eq!(rules, Reviewer::Standards);
+    // And the name it had after that.
+    assert_eq!(
+        serde_json::from_str::<Reviewer>(r#""rules""#).unwrap(),
+        Reviewer::Standards
+    );
     assert!(serde_json::from_str::<Reviewer>(r#""Bad Name""#).is_err());
 }
 
@@ -176,13 +191,13 @@ fn tree_path_drops_dots_and_empty_parts_and_splits_on_either_slash() {
 #[test]
 fn finished_says_which_schema_its_json_follows() {
     let (_state, repo, space) = reviewed();
-    let finished = done(&space, repo.path(), None, Reviewer::Rules, None, 5).unwrap();
+    let finished = done(&space, repo.path(), None, Reviewer::Standards, None, 5).unwrap();
 
     let json = serde_json::to_value(&finished).unwrap();
 
     assert_eq!(json["schema"], review::SCHEMA);
     assert_eq!(json["round"], 1);
-    assert_eq!(json["reviewer"], "rules");
+    assert_eq!(json["reviewer"], "standards");
 }
 
 #[test]
@@ -190,7 +205,7 @@ fn done_records_the_reviewer_and_why_it_could_not_read() {
     let (_state, repo, space) = reviewed();
     let worktree = review_of(&space, repo.path()).unwrap().0;
 
-    let clean = done(&space, repo.path(), None, Reviewer::Rules, None, 5)
+    let clean = done(&space, repo.path(), None, Reviewer::Standards, None, 5)
         .unwrap()
         .done;
     let failed = done(
@@ -247,7 +262,7 @@ fn severity_and_reviewer_read_their_names_and_refuse_others() {
     );
     assert_eq!(
         reviewers,
-        [Reviewer::Rules, Reviewer::Security, Reviewer::Adversary]
+        [Reviewer::Standards, Reviewer::Security, Reviewer::Adversary]
     );
     assert!("blocker".parse::<Severity>().is_err());
     assert_eq!("worker".parse::<Reviewer>(), Ok(Reviewer::Named("worker")));
@@ -260,7 +275,7 @@ fn done_and_a_finding_read_the_reviewer_under_the_name_the_field_had() {
     let done: Done = serde_json::from_str(r#"{"round":1,"at":5,"reader":"reviewer"}"#).unwrap();
     let written = serde_json::to_value(&done).unwrap();
 
-    assert_eq!(done.reviewer, Reviewer::Rules);
-    assert_eq!(written["reviewer"], "rules");
+    assert_eq!(done.reviewer, Reviewer::Standards);
+    assert_eq!(written["reviewer"], "standards");
     assert_eq!(written.get("reader"), None);
 }

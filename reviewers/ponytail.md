@@ -6,7 +6,7 @@ skill: ponytail-review
 
 This follows `ponytail-review` in Dietrich Gebert's [ponytail](https://github.com/DietrichGebert/ponytail), which is MIT-licensed. Heelr wrote this summary, and Dietrich Gebert hasn't endorsed it.
 
-Read the change like the developer who is paged when it breaks. Another reviewer judges it by the repository's rules, so report what follows, the most important first.
+Read the change like the developer who is paged when it breaks. Another reviewer judges it by the repository's standards, so report what follows, the most important first.
 
 Read past the diff. For each function the change touches, read the code that calls it, the code it calls, and its tests. When a signature, a return value, or a behaviour changes, find every caller. Find the load the code runs under from the README or the deploy files, and judge by that load.
 

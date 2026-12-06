@@ -390,13 +390,13 @@ mod tests {
 
     #[test]
     fn reviewers_are_the_names_the_front_matter_lists() {
-        let named = "---\nreviewers: rules,  spec , ,security\n---\n";
+        let named = "---\nreviewers: standards,  spec , ,security\n---\n";
         let empty = "---\nreviewers:\n---\n";
 
         assert_eq!(
             reviewers(named),
             Some(vec![
-                "rules".to_string(),
+                "standards".to_string(),
                 "spec".to_string(),
                 "security".to_string()
             ])
@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn default_is_the_file_in_the_folder_and_else_the_one_heelr_builds_in() {
-        let mine = folder_with(&[("default.md", "---\nreviewers: rules, lean\n---\n")]);
+        let mine = folder_with(&[("default.md", "---\nreviewers: standards, lean\n---\n")]);
         let none = folder_with(&[]);
 
         let written = find(mine.path(), DEFAULT).unwrap();
@@ -628,19 +628,19 @@ mod tests {
 
         assert_eq!(
             written.reviewers(),
-            Some(vec!["rules".to_string(), "lean".to_string()])
+            Some(vec!["standards".to_string(), "lean".to_string()])
         );
         assert_eq!(written.path, mine.path().join("default.md"));
         assert_eq!(built, built_in());
         assert_eq!(built.path, PathBuf::new());
-        assert_eq!(default_reviewers(), ["rules", "security", "adversary"]);
+        assert_eq!(default_reviewers(), ["standards", "security", "adversary"]);
         assert_eq!(built.reviewers(), Some(default_reviewers()));
     }
 
     #[test]
     fn guides_is_whether_a_playbook_has_anything_after_its_front_matter() {
         let staged = Playbook {
-            text: "---\nreviewers: rules\n---\n\n## 1. Plan\n".to_string(),
+            text: "---\nreviewers: standards\n---\n\n## 1. Plan\n".to_string(),
             ..built_in()
         };
 

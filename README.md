@@ -65,8 +65,8 @@ To write your own, add `<name>.md` to `playbooks/` in Heelr's config folder. A p
 
 A playbook also names the reviewers of its review. A reviewer reads a round for one thing, and a Markdown file says what that is.
 
-- **`heelr reviewer list`** lists the reviewers you have, and `heelr reviewer show <name>` prints one. Heelr builds in `rules`, `security`, and `adversary`, and ships six more, such as `spec` and `ponytail`.
-- **To use one,** name it in a playbook's front matter: `reviewers: rules, spec, security`. Without the line, a review has the three Heelr builds in. To change the reviewers of every space you start without a playbook, edit the `default` playbook.
+- **`heelr reviewer list`** lists the reviewers you have, and `heelr reviewer show <name>` prints one. Heelr builds in `standards`, `security`, and `adversary`, and ships six more, such as `spec` and `ponytail`. `standards` judges a change by the `REVIEW.md` at the root of the repository under review.
+- **To use one,** name it in a playbook's front matter: `reviewers: standards, spec, security`. Without the line, a review has the three Heelr builds in. To change the reviewers of every space you start without a playbook, edit the `default` playbook.
 - **To write your own,** add `<name>.md` to `reviewers/` in Heelr's config folder, beside `playbooks/`, and name it in a playbook. The file holds only what to read for: Heelr still freezes the round, records the findings, and has a verifier vote on them.
 - **Each reviewer is an agent session** in every round of a review, and `heelr up` says how many your playbook starts.
 
