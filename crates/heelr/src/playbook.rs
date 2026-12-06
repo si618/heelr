@@ -26,7 +26,7 @@ const BUILT_IN: &str = include_str!("../../../playbooks/default.md");
 /// The line of a playbook's front matter that says what it's for.
 pub(crate) const DESCRIPTION: &str = "description:";
 
-/// The line of a playbook's front matter that names its review's reviewers, split by
+/// The line of a playbook's front matter that names its reviewers, split by
 /// commas.
 const REVIEWERS: &str = "reviewers:";
 
