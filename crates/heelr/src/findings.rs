@@ -84,6 +84,10 @@ impl Reviewer {
     /// The reviewers Heelr builds in, by the names they record under.
     pub const NAMES: [&str; 3] = ["standards", "security", "adversary"];
 
+    /// The names the standards reviewer had: `reviewer` while it was the only one, and then
+    /// `rules`. State and playbooks written under either still read.
+    pub const WAS: [&str; 2] = ["reviewer", "rules"];
+
     /// What a playbook calls the reviewer that judges by the repository's own standards.
     pub const STANDARDS: &str = "standards";
 
@@ -97,8 +101,8 @@ impl Reviewer {
             kept if Self::KEPT.contains(&kept) => Err(format!(
                 "`{kept}` can't name a reviewer: a round keeps a file of its own under that name"
             )),
-            // `reviewer` is the name it had while it was the only one.
-            "reviewer" | "rules" | Self::STANDARDS => Ok(Self::Standards),
+            was if Self::WAS.contains(&was) => Ok(Self::Standards),
+            Self::STANDARDS => Ok(Self::Standards),
             "security" => Ok(Self::Security),
             "adversary" => Ok(Self::Adversary),
             other => {

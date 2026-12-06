@@ -108,14 +108,12 @@ fn main() -> ExitCode {
                 };
                 // A space with no playbook gets the default, from the config folder when
                 // it holds one. With no config folder, a review reads the one built in.
-                let default = match (&playbook, playbooks(), reviewer_files()) {
-                    (None, Ok(playbooks), Ok(files)) => {
-                        let default = playbook::find(&playbooks, playbook::DEFAULT)?;
-                        let reviewers = reviewers::of_playbook(&files, &default)?;
-                        Some((default, reviewers))
-                    }
-                    _ => None,
+                let default = || {
+                    let default = playbook::find(&playbooks()?, playbook::DEFAULT)?;
+                    let reviewers = reviewers::of_playbook(&reviewer_files()?, &default)?;
+                    Ok((default, reviewers))
                 };
+                let has_config = playbooks().is_ok() && reviewer_files().is_ok();
                 // herdr-core doesn't search this terminal's `PATH`, so the watcher starts
                 // from the full path of this program.
                 let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
@@ -128,9 +126,7 @@ fn main() -> ExitCode {
                     playbook
                         .as_ref()
                         .map(|playbook| (playbook, named.as_slice())),
-                    default
-                        .as_ref()
-                        .map(|(playbook, reviewers)| (playbook, reviewers.as_slice())),
+                    has_config.then_some(&default as up::ReadDefault<'_>),
                 )
             })
             .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),

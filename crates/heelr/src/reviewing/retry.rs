@@ -402,4 +402,32 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn retry_counts_a_brief_under_a_name_standards_had_as_the_reviewer_started() {
+        for was in Reviewer::WAS {
+            let (_state, repo, space) = reviewed();
+            deliver(&space, Some(repo.path()));
+            let name = name_of(&repo);
+            let brief = space.standards_brief(&name, 1);
+            let old = brief.with_file_name(format!("{name}.round-1.{was}.md"));
+            write_whole(&old, "brief").unwrap();
+            write_whole(&space.playbook(), "---\nreviewers: standards\n---\n").unwrap();
+
+            let said = retry(&watcher(), &space, "sp1", &owed_of(&repo), 7);
+
+            assert!(space.started(&name, 1, Reviewer::Standards), "{was}");
+            assert!(!space.started(&name, 1, Reviewer::Security), "{was}");
+            // It isn't started again under its new name.
+            assert!(!brief.exists(), "{was}");
+            assert_eq!(
+                said.closed,
+                closed(
+                    Close::Stopped,
+                    "the standards reviewer of round 1 of its review ended before it finished"
+                ),
+                "{was}"
+            );
+        }
+    }
 }

@@ -179,12 +179,12 @@ pub(super) fn advance(
         // A round's reviewers start together, `standards` last: its brief says every
         // reviewer of the round was started, so a round with one gets no more.
         if let Some(latest) = rounds.last()
-            && !space.standards_brief(worktree, latest.n).exists()
+            && !space.started(worktree, latest.n, Reviewer::Standards)
             && !reviewer_said_done(space, worktree, latest.n, Reviewer::Standards)?
         {
             let heading = heading(worktree, latest.n);
             for reviewer in reviewers::starting(space, worktree, latest.n)? {
-                if space.reviewer_brief(worktree, latest.n, reviewer).exists()
+                if space.started(worktree, latest.n, reviewer)
                     || reviewer_said_done(space, worktree, latest.n, reviewer)?
                 {
                     continue;
@@ -241,7 +241,7 @@ fn is_clean(space: &Space, worktree: &str, n: u32) -> Result<bool, Error> {
             .filter(|done| done.reviewer == reviewer)
             .collect();
         if said.is_empty() {
-            if space.reviewer_brief(worktree, n, reviewer).exists() {
+            if space.started(worktree, n, reviewer) {
                 return Ok(false);
             }
             continue;
@@ -417,7 +417,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
             .collect();
         let why = match said.last() {
             // A reviewer that was started and is gone, with no word that it finished.
-            None if space.reviewer_brief(worktree, n, reviewer).exists() => Some(format!(
+            None if space.started(worktree, n, reviewer) => Some(format!(
                 "the {} of round {n} of its review ended before it finished",
                 reviewer.title()
             )),
@@ -542,7 +542,7 @@ fn to_verify<'a>(
         let reading = reviewers::of_round(space, worktree, round.n)?
             .into_iter()
             .any(|reviewer| {
-                space.reviewer_brief(worktree, round.n, reviewer).exists()
+                space.started(worktree, round.n, reviewer)
                     && !reviewers.iter().any(|done| done.reviewer == reviewer)
             });
         if reading {

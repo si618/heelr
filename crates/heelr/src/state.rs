@@ -277,6 +277,23 @@ impl Space {
             .join(format!("{worktree}.round-{n}.{}.md", reviewer.name()))
     }
 
+    /// Whether Heelr started `reviewer` for round `n` of the review of `worktree`: whether
+    /// its brief is there. The standards reviewer's brief was named `reviewer` and then
+    /// `rules` before 2026-12-06, so a round opened before then counts under either name.
+    pub fn started(&self, worktree: &str, n: u32, reviewer: Reviewer) -> bool {
+        let was: &[&str] = if reviewer == Reviewer::Standards {
+            &Reviewer::WAS
+        } else {
+            &[]
+        };
+        self.reviewer_brief(worktree, n, reviewer).exists()
+            || was.iter().any(|name| {
+                self.reviews()
+                    .join(format!("{worktree}.round-{n}.{name}.md"))
+                    .exists()
+            })
+    }
+
     /// The reviewers that round `n` of the review of `worktree` started with, one name to a
     /// line. Heelr writes it before it starts the first, so a playbook that changes while
     /// the round is read changes only the rounds after it.

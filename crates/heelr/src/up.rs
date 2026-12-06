@@ -101,6 +101,10 @@ pub fn up(
 /// A playbook and the reviewers it names, which [`reviewers::of_playbook`] reads.
 pub type Named<'a> = (&'a Playbook, &'a [ReviewerFile]);
 
+/// Reads the default playbook and the reviewers it names. `up` calls it only for a space
+/// that gets the default, so a default that can't be read stops no other space.
+pub type ReadDefault<'a> = &'a dyn Fn() -> Result<(Playbook, Vec<ReviewerFile>), Error>;
+
 /// [`up`], with `named` as the space's playbook from now on, or `default` when the
 /// engineer named none and the space has none: the default playbook, which a space gets
 /// when its drover starts. A space with a live drover refuses a named playbook.
@@ -111,7 +115,7 @@ pub fn up_with_playbooks(
     heelr: &Path,
     debug: bool,
     named: Option<Named<'_>>,
-    default: Option<Named<'_>>,
+    default: Option<ReadDefault<'_>>,
 ) -> Result<Up, Error> {
     let space_id = space_of(hc, space)?;
     if let Some(demo) = Space::new(root, &space_id)?.demo() {
@@ -146,13 +150,13 @@ pub fn up_with_playbook(
 }
 
 /// What a demo changes about the terminals `up` starts.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Extras<'a> {
     /// The playbook to copy into the space before its drover starts. A demo has none.
     pub playbook: Option<&'a Playbook>,
-    /// The default playbook and the reviewers it names, which a space with no playbook of
-    /// its own gets when its drover starts. A demo has none.
-    pub default: Option<(&'a Playbook, &'a [ReviewerFile])>,
+    /// Reads the default playbook, which a space with no playbook of its own gets when its
+    /// drover starts. A demo has none.
+    pub default: Option<ReadDefault<'a>>,
     /// The reviewers the playbook names, to copy into the space with it.
     pub reviewers: &'a [ReviewerFile],
     /// Labels for the drover's terminal and the watcher's, on top of their own.
@@ -256,13 +260,22 @@ pub(crate) fn up_with(
     // their copies are written first, and the last playbook's are gone before then.
     // A space that has none gets the default when its drover starts, so every space's
     // reviewers come from a playbook the engineer can read and change.
-    let default = extras
-        .default
-        .filter(|_| drover.is_none() && !folder.playbook().is_file());
+    // The default is read only here, so one that names a reviewer that's gone stops no
+    // space that keeps a playbook of its own.
+    let default = match extras.default {
+        Some(read)
+            if extras.playbook.is_none() && drover.is_none() && !folder.playbook().is_file() =>
+        {
+            Some(read()?)
+        }
+        _ => None,
+    };
     let chosen = extras
         .playbook
         .map(|playbook| (playbook, extras.reviewers))
-        .or(default);
+        .or(default
+            .as_ref()
+            .map(|(playbook, reviewers)| (playbook, reviewers.as_slice())));
     if let Some((playbook, named)) = chosen {
         let copies = folder.reviewer_file("any");
         if let Some(copies) = copies.parent() {
@@ -736,7 +749,6 @@ mod tests {
         let hc = shell();
         let root = tempfile::tempdir().unwrap();
         let heelr = Path::new("/bin/heelr");
-        let lean = [reviewer("lean")];
 
         let result = up_with_playbooks(
             &hc,
@@ -745,7 +757,7 @@ mod tests {
             heelr,
             false,
             None,
-            Some((&default(), &lean)),
+            Some(&|| Ok((default(), vec![reviewer("lean")]))),
         )
         .unwrap();
 
@@ -770,6 +782,27 @@ mod tests {
     }
 
     #[test]
+    fn up_starts_nothing_in_a_space_that_needs_a_default_that_cannot_be_read() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+
+        let error = up_with_playbooks(
+            &hc,
+            root.path(),
+            None,
+            heelr,
+            false,
+            None,
+            Some(&|| Err(Error::NoConfigFolder)),
+        )
+        .unwrap_err();
+
+        assert!(matches!(error, Error::NoConfigFolder), "{error:?}");
+        assert!(hc.launched.borrow().is_empty());
+    }
+
+    #[test]
     fn up_keeps_the_playbook_a_space_holds_over_the_default() {
         let hc = shell();
         let root = tempfile::tempdir().unwrap();
@@ -784,7 +817,6 @@ mod tests {
             &[reviewer("spec")],
         )
         .unwrap();
-        let lean = [reviewer("lean")];
 
         up_with_playbooks(
             &shell(),
@@ -793,7 +825,8 @@ mod tests {
             heelr,
             false,
             None,
-            Some((&default(), &lean)),
+            // One that can't be read, which this space never reads.
+            Some(&|| Err(Error::NoConfigFolder)),
         )
         .unwrap();
 
@@ -823,7 +856,8 @@ mod tests {
             heelr,
             false,
             None,
-            Some((&default(), &[])),
+            // One that can't be read, which this space never reads.
+            Some(&|| Err(Error::NoConfigFolder)),
         )
         .unwrap();
 

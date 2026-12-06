@@ -268,7 +268,7 @@ fn read(
     let (threads, done) = findings::threads(space, &worktree, found.n)?;
     let reading = reviewers::of_round(space, &worktree, found.n)?
         .into_iter()
-        .filter(|reviewer| space.reviewer_brief(&worktree, found.n, *reviewer).exists())
+        .filter(|reviewer| space.started(&worktree, found.n, *reviewer))
         .filter(|reviewer| !done.iter().any(|done| done.reviewer == *reviewer))
         .collect();
     let unplaced = place(&mut files, &threads);
