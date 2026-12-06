@@ -17,6 +17,9 @@ pub trait Install {
     fn core(&self) -> Result<Core, Error>;
     /// The other machines `hc` knows, as `hc machine ls --json` lists them.
     fn machines(&self) -> Result<Vec<Machine>, Error>;
+    /// What `hc --version` prints when the core on this machine starts `hc` by name. A
+    /// `heelr` that a mod starts finds `hc` the same way when none is beside it.
+    fn hc_from_core(&self) -> Result<String, Error>;
     /// What `heelr --version` prints on `machine`, started through `hc` as a mod starts it.
     fn heelr_on(&self, machine: &str) -> Result<String, Error>;
     /// The text of the mod `name`'s `logic.js` in the Herdr app home on `machine`, or on
@@ -63,6 +66,13 @@ pub fn parse_machines(json: &str) -> Result<Vec<Machine>, serde_json::Error> {
 pub struct Location {
     pub program: String,
     pub found: Found,
+    /// Whether this `heelr` is the one at `.local/bin/heelr` under the home folder, which a
+    /// mod tries when the core's `PATH` doesn't hold `heelr`.
+    pub heelr_in_local_bin: bool,
+    /// The folder this `heelr` runs from, as `std::env::current_exe` gives it. Linux resolves
+    /// a link to it, and macOS might not. `heelr` looks for `hc` there first. `None` when
+    /// the system doesn't say.
+    pub heelr_folder: Option<String>,
 }
 
 /// How Heelr chose the `hc` program it runs.

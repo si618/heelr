@@ -14,6 +14,10 @@
 | A demo's terminals are still there while its space points at it | A demo left behind after a restart                       | Phase 1    |
 | The provider's tool is signed in                                | A review that fails when the engineer publishes it       | Phase 3    |
 
+How the first check places `heelr`: a mod starts `heelr` with the core's `PATH`, and then tries `.local/bin/heelr` under the home folder. The check passes when `hc` is beside `heelr`, which is where `just install-cli` puts it. In any other folder but one it warns, because a mod finds `heelr` there only while the core's `PATH` holds that folder.
+
+The other folder is `~/.local/bin`. When this `heelr` is the file at `~/.local/bin/heelr`, or a link there points to it, doctor runs `hc exec hc --version`, which has the core start `hc` by name. A `heelr` that a mod starts finds `hc` the same way, so the check passes when that works and warns when it doesn't. Before 2026-12-05 it warned for `~/.local/bin` too.
+
 How the checks that reach past the CLI's own machine work:
 
 - **Other machines:** `hc machine ls` names each machine with its state and its `hc` version. A machine `hc` doesn't reach is a warning, and is asked nothing more. Every machine that needs something is named, each with its fix. When `hc machine ls` itself fails, the next two checks warn that the machines weren't listed: they never pass on machines nobody asked.

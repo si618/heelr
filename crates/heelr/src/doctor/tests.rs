@@ -11,6 +11,11 @@ mod space;
 /// An `hc` install that answers with fixed values. `None` stands for a failure.
 struct FakeInstall {
     found: Found,
+    heelr_in_local_bin: bool,
+    /// The folder `heelr` runs from, when the system says.
+    heelr_folder: Option<&'static str>,
+    /// Whether the core on this machine starts `hc` by name.
+    core_starts_hc: bool,
     version: Option<&'static str>,
     core_version: Option<&'static str>,
     uptime_ms: Option<u64>,
@@ -31,6 +36,8 @@ impl Install for FakeInstall {
         Location {
             program: "/opt/hc".to_string(),
             found: self.found,
+            heelr_in_local_bin: self.heelr_in_local_bin,
+            heelr_folder: self.heelr_folder.map(str::to_string),
         }
     }
 
@@ -72,6 +79,16 @@ impl Install for FakeInstall {
                 version: version.map(str::to_string),
             })
             .collect())
+    }
+
+    fn hc_from_core(&self) -> Result<String, Error> {
+        if self.core_starts_hc {
+            return Ok("hc 0.1.21\n".to_string());
+        }
+        Err(Error::HcFailed {
+            args: vec!["exec".to_string()],
+            stderr: "cannot start hc".to_string(),
+        })
     }
 
     fn heelr_on(&self, machine: &str) -> Result<String, Error> {
@@ -123,6 +140,9 @@ fn reads_own(places: &str) -> String {
 fn healthy() -> FakeInstall {
     FakeInstall {
         found: Found::Beside,
+        heelr_in_local_bin: false,
+        heelr_folder: Some("/home/me/.cargo/bin"),
+        core_starts_hc: true,
         version: Some(TESTED_VERSIONS[0]),
         core_version: Some(TESTED_VERSIONS[0]),
         uptime_ms: Some(JUST_STARTED_MS),
@@ -191,7 +211,10 @@ fn report_serialises_the_schema_version_first_and_outcomes_in_lowercase() {
         ),
         "{json}"
     );
-    assert!(json.contains(r#""fix":"just install-cli"}"#), "{json}");
+    assert!(
+        json.contains(r#""fix":"run `just install-cli`, or `just install-cli ~/.local/bin` when you can't write to the folder hc is in"}"#),
+        "{json}"
+    );
 }
 
 #[test]

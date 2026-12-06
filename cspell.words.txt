@@ -23,6 +23,7 @@ Gebert
 Geist
 gpgsign
 gpui
+Greptile
 gstack
 Heelers
 heelr
