@@ -169,7 +169,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Record a defect in the latest round. Only a round's reader runs this
+    /// Record a defect in the latest round. Only a round's reviewer runs this
     Finding {
         /// The file, as a path from the top of the worktree
         #[arg(long)]
@@ -241,7 +241,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Say you have finished reading the latest round. Only a round's reader runs this
+    /// Say you have finished reading the latest round. Only a round's reviewer runs this
     Done {
         /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `rules`
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
@@ -715,6 +715,15 @@ mod tests {
     }
 
     #[test]
+    fn review_done_takes_its_reviewer_by_the_flag_or_the_spelling_it_had() {
+        let taken = ["--reviewer", "--reader"].map(|flag| parses(&["done", flag, "spec"]));
+        let refused = parses(&["done", "--reviewer", "Not A Name"]);
+
+        assert_eq!(taken, [true, true]);
+        assert!(!refused);
+    }
+
+    #[test]
     fn review_submit_needs_a_verdict_it_knows() {
         let named = submit::Verdict::NAMES.map(|name| parses(&["submit", "--verdict", name]));
         let refused = [
@@ -798,7 +807,7 @@ pub(crate) enum ReviewerCommand {
 
 /// A name `--reviewer` takes: one Heelr builds in, or one that can be a file's name.
 fn reviewer_name(name: &str) -> Result<String, String> {
-    findings::Reader::named(name).map(|_| name.to_string())
+    findings::Reviewer::named(name).map(|_| name.to_string())
 }
 
 #[derive(Subcommand)]

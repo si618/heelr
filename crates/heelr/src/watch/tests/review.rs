@@ -1,4 +1,4 @@
-//! The watcher's part in a review: the readers, the verifier, and the news of how it ends.
+//! The watcher's part in a review: the reviewers, the verifier, and the news of how it ends.
 
 use super::*;
 
@@ -90,7 +90,7 @@ fn watch_starts_the_review_of_a_run_that_is_delivered() {
              run `fix-anchors` was delivered in terminal t2, and its review starts\n\
              run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
              review of {name}, round 1: started the adversary in terminal t99\n\
-             review of {name}, round 1: started the reviewer in terminal t99\n"
+             review of {name}, round 1: started the `rules` reviewer in terminal t99\n"
         )
     );
 }
@@ -113,7 +113,7 @@ fn watch_starts_no_review_of_a_turn_that_ends_without_run_deliver() {
 }
 
 #[test]
-fn a_fake_demos_watcher_starts_the_readers_of_a_run_that_is_delivered() {
+fn a_fake_demos_watcher_starts_the_reviewers_of_a_run_that_is_delivered() {
     let folder = tempfile::tempdir().unwrap();
     in_a_demo_with(folder.path(), true);
     let repo = work();
@@ -147,7 +147,7 @@ fn a_fake_demos_watcher_starts_the_readers_of_a_run_that_is_delivered() {
 }
 
 #[test]
-fn a_demos_watcher_starts_the_readers_of_a_run_that_is_delivered() {
+fn a_demos_watcher_starts_the_reviewers_of_a_run_that_is_delivered() {
     let folder = tempfile::tempdir().unwrap();
     in_a_demo(folder.path());
     let repo = work();
@@ -183,11 +183,11 @@ fn a_demos_watcher_starts_the_readers_of_a_run_that_is_delivered() {
 
 #[test]
 fn watch_starts_the_verifier_when_a_reviewer_that_is_done_ends_its_turn() {
-    use crate::findings::{self, Reader};
+    use crate::findings::{self, Reviewer};
     use crate::reviewer::fixture::{a_finding, name_of, reviewed};
     let (state, repo, space) = reviewed();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
     let name = name_of(&repo);
     let labels = [
         (SPACE_LABEL, "sp1"),
@@ -271,9 +271,9 @@ fn a_delivery_with_a_drover() -> Vec<Event> {
 /// A space whose review of `fix-anchors` has a round 1 that its reviewer finished
 /// with no findings, and the run's delivery of the same work.
 fn reviewed_clean() -> (tempfile::TempDir, tempfile::TempDir, String) {
-    use crate::findings::{self, Reader};
+    use crate::findings::{self, Reviewer};
     let (state, repo, space) = crate::reviewer::fixture::reviewed();
-    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 3).unwrap();
     say_delivered(state.path(), repo.path());
     let name = crate::reviewer::fixture::name_of(&repo);
     (state, repo, name)
@@ -367,10 +367,10 @@ fn a_demos_watcher_records_a_delivered_run_as_under_review() {
 
 #[test]
 fn watch_records_that_a_review_stopped_when_its_reviewer_could_not_read_the_round() {
-    use crate::findings::{self, Reader};
+    use crate::findings::{self, Reviewer};
     let (state, repo, space) = crate::reviewer::fixture::reviewed();
     let why = Some("git refused the diff");
-    findings::done(&space, repo.path(), None, Reader::Reviewer, why, 3).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Rules, why, 3).unwrap();
     say_delivered(state.path(), repo.path());
     let hc = reviewing(a_delivery_with_a_drover());
 

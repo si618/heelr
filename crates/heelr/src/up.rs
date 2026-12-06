@@ -7,13 +7,12 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::Error;
-use crate::findings::Reader;
 use crate::hc::{
     Detail, Hc, Launch, Parent, Program, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, WATCHED_LABEL,
     drover_template, live_terminals, require_template, space_of, task_not_sent,
 };
 use crate::playbook::Playbook;
-use crate::reviewers::{self, Reviewer};
+use crate::reviewers::{self, ReviewerFile};
 use crate::run;
 use crate::state::{Space, write_whole};
 
@@ -109,7 +108,7 @@ pub fn up_with_playbook(
     heelr: &Path,
     debug: bool,
     playbook: Option<&Playbook>,
-    reviewers: &[Reviewer],
+    reviewers: &[ReviewerFile],
 ) -> Result<Up, Error> {
     let space_id = space_of(hc, space)?;
     if let Some(demo) = Space::new(root, &space_id)?.demo() {
@@ -132,7 +131,7 @@ pub(crate) struct Extras<'a> {
     /// The playbook to copy into the space before its drover starts. A demo has none.
     pub playbook: Option<&'a Playbook>,
     /// The reviewers the playbook names, to copy into the space with it.
-    pub reviewers: &'a [Reviewer],
+    pub reviewers: &'a [ReviewerFile],
     /// Labels for the drover's terminal and the watcher's, on top of their own.
     pub labels: Vec<(String, String)>,
     /// The folder the drover and the watcher start in. `None` is the folder this program
@@ -255,10 +254,7 @@ pub(crate) fn up_with(
     let reviewers: Vec<String> = if folder.playbook().is_file() {
         reviewers::of_space(&folder)?
             .into_iter()
-            .map(|reader| match reader {
-                Reader::Reviewer => Reader::RULES.to_string(),
-                other => other.name().to_string(),
-            })
+            .map(|reviewer| reviewer.name().to_string())
             .collect()
     } else {
         Vec::new()
@@ -544,8 +540,8 @@ mod tests {
     }
 
     /// A reviewer named `name`, as `reviewers::of_playbook` reads one.
-    fn reviewer(name: &str) -> Reviewer {
-        Reviewer {
+    fn reviewer(name: &str) -> ReviewerFile {
+        ReviewerFile {
             name: name.to_string(),
             description: String::new(),
             path: None,

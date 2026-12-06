@@ -67,7 +67,7 @@ impl Playbook {
     }
 
     /// The reviewers its front matter names for a review, in its order. `None` when it
-    /// names none, so a review has the readers it has without a playbook.
+    /// names none, so a review has the reviewers it has without a playbook.
     pub fn reviewers(&self) -> Option<Vec<String>> {
         reviewers(&self.text)
     }

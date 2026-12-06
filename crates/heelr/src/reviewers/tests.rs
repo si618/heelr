@@ -197,7 +197,7 @@ fn of_space_is_the_three_heelr_builds_in_without_a_playbook_that_names_any() {
     let (_none, without) = space_with(None);
     let (_plain, plain) = space_with(Some("# A playbook\n"));
 
-    let expected = [Reader::Security, Reader::Adversary, Reader::Reviewer];
+    let expected = [Reviewer::Security, Reviewer::Adversary, Reviewer::Rules];
     assert_eq!(of_space(&without).unwrap(), expected);
     assert_eq!(of_space(&plain).unwrap(), expected);
 }
@@ -207,13 +207,13 @@ fn of_space_is_what_the_playbook_names_and_then_the_reviewer() {
     let (_root, space) = space_with(Some("---\nreviewers: rules, spec, security, spec\n---\n"));
     let (_only, only_rules) = space_with(Some("---\nreviewers: rules\n---\n"));
 
-    let readers = of_space(&space).unwrap();
+    let reviewers = of_space(&space).unwrap();
 
     assert_eq!(
-        readers,
-        [Reader::Named("spec"), Reader::Security, Reader::Reviewer]
+        reviewers,
+        [Reviewer::Named("spec"), Reviewer::Security, Reviewer::Rules]
     );
-    assert_eq!(of_space(&only_rules).unwrap(), [Reader::Reviewer]);
+    assert_eq!(of_space(&only_rules).unwrap(), [Reviewer::Rules]);
 }
 
 #[test]
@@ -229,20 +229,22 @@ fn of_space_refuses_a_playbook_that_names_what_can_be_no_reviewer() {
 }
 
 #[test]
-fn of_reader_reads_the_spaces_copy_then_the_one_heelr_builds_in() {
+fn of_reviewer_reads_the_spaces_copy_then_the_one_heelr_builds_in() {
     let (_root, space) = space_with(None);
     crate::state::write_whole(&space.reviewer_file("spec"), LEAN).unwrap();
     crate::state::write_whole(&space.reviewer_file("security"), "Mine.\n").unwrap();
 
-    let spec = of_reader(&space, Reader::Named("spec")).unwrap().unwrap();
-    let security = of_reader(&space, Reader::Security).unwrap().unwrap();
-    let adversary = of_reader(&space, Reader::Adversary).unwrap().unwrap();
-    let missing = of_reader(&space, Reader::Named("gone")).unwrap_err();
+    let spec = of_reviewer(&space, Reviewer::Named("spec"))
+        .unwrap()
+        .unwrap();
+    let security = of_reviewer(&space, Reviewer::Security).unwrap().unwrap();
+    let adversary = of_reviewer(&space, Reviewer::Adversary).unwrap().unwrap();
+    let missing = of_reviewer(&space, Reviewer::Named("gone")).unwrap_err();
 
     assert_eq!((spec.reads_for(), spec.brief), ("Find what can go.", true));
     assert_eq!(security.reads_for(), "Mine.");
     assert!(adversary.reads_for().contains("Trace it, or leave it out."));
-    assert_eq!(of_reader(&space, Reader::Reviewer).unwrap(), None);
+    assert_eq!(of_reviewer(&space, Reviewer::Rules).unwrap(), None);
     assert!(
         matches!(&missing, Error::NoReviewer { name, .. } if name == "gone"),
         "{missing:?}"
@@ -257,7 +259,7 @@ fn named_in_takes_only_a_reviewer_the_spaces_reviews_have() {
     let rules = named_in(&space, None, "rules").unwrap();
     let error = named_in(&space, None, "security").unwrap_err();
 
-    assert_eq!((spec, rules), (Reader::Named("spec"), Reader::Reviewer));
+    assert_eq!((spec, rules), (Reviewer::Named("spec"), Reviewer::Rules));
     assert_eq!(
         error.to_string(),
         "`security` isn't a reviewer of this space's reviews: they have `spec`, `rules`"
@@ -337,9 +339,9 @@ fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
 }
 
 #[test]
-fn starting_keeps_the_readers_a_round_starts_and_of_round_reads_them_back() {
+fn starting_keeps_the_reviewers_a_round_starts_and_of_round_reads_them_back() {
     let (_root, space) = space_with(Some("---\nreviewers: spec, security\n---\n"));
-    let started = [Reader::Named("spec"), Reader::Security, Reader::Reviewer];
+    let started = [Reviewer::Named("spec"), Reviewer::Security, Reviewer::Rules];
 
     let before = of_round(&space, "work", 1).unwrap();
     let first = starting(&space, "work", 1).unwrap();
@@ -350,10 +352,10 @@ fn starting_keeps_the_readers_a_round_starts_and_of_round_reads_them_back() {
     assert_eq!(
         before,
         [
-            Reader::Adversary,
-            Reader::Named("spec"),
-            Reader::Security,
-            Reader::Reviewer
+            Reviewer::Adversary,
+            Reviewer::Named("spec"),
+            Reviewer::Security,
+            Reviewer::Rules
         ]
     );
     assert_eq!(first, started);
@@ -361,10 +363,10 @@ fn starting_keeps_the_readers_a_round_starts_and_of_round_reads_them_back() {
     assert_eq!(of_round(&space, "work", 1).unwrap(), started);
     assert_eq!(
         of_round(&space, "work", 2).unwrap(),
-        [Reader::Security, Reader::Adversary, Reader::Reviewer]
+        [Reviewer::Security, Reviewer::Adversary, Reviewer::Rules]
     );
     assert_eq!(
-        fs::read_to_string(space.readers("work", 1)).unwrap(),
+        fs::read_to_string(space.reviewers("work", 1)).unwrap(),
         "spec\nsecurity\nrules\n"
     );
 }
@@ -378,14 +380,14 @@ fn named_in_takes_a_reviewer_the_round_started_with_and_not_the_playbooks() {
     let spec = named_in(&space, Some(("work", 1)), "spec").unwrap();
     let error = named_in(&space, Some(("work", 1)), "lean").unwrap_err();
 
-    assert_eq!(spec, Reader::Named("spec"));
+    assert_eq!(spec, Reviewer::Named("spec"));
     assert_eq!(
         error.to_string(),
         "`lean` isn't a reviewer of this space's reviews: they have `spec`, `rules`"
     );
     assert_eq!(
         named_in(&space, Some(("work", 2)), "lean").unwrap(),
-        Reader::Named("lean")
+        Reviewer::Named("lean")
     );
 }
 

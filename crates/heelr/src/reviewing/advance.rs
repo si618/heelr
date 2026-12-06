@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::readers::named;
-use super::settings::{clean_rounds, reader_on, rounds as rounds_allowed, verifiers};
+use super::agents::named;
+use super::settings::{clean_rounds, reviewer_on, rounds as rounds_allowed, verifiers};
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
 use crate::error::Error;
-use crate::findings::{self, Reader, Thread, Verdict};
+use crate::findings::{self, Reviewer, Thread, Verdict};
 use crate::fixes;
 use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
@@ -50,10 +50,10 @@ pub(super) fn said(
 /// How far [`advance`] got.
 #[derive(Debug)]
 pub(super) enum Advanced {
-    /// The review owes nothing more until a reader finishes or the run is delivered again.
-    /// `closed` says how the review ended, when no reader runs and no worker has findings.
+    /// The review owes nothing more until a reviewer finishes or the run is delivered again.
+    /// `closed` says how the review ended, when no reviewer runs and no worker has findings.
     Done { closed: Option<Closed> },
-    /// What the review owes waits: for a reader that still runs, or for a worker to take
+    /// What the review owes waits: for a reviewer that still runs, or for a worker to take
     /// its findings.
     Waiting { delivered: Option<PathBuf> },
 }
@@ -65,8 +65,8 @@ pub(super) enum Advanced {
 /// work when the latest found nothing to fix and `review.clean_rounds` asks for more clean
 /// rounds in a row than the review has, and starts a reviewer for the latest round that no
 /// reviewer was started for. A brief in the space's
-/// state folder says a reader was started for a round. An error gives back `delivered`,
-/// so the round is opened when the watcher tries again. With no reader running or started,
+/// state folder says a reviewer was started for a round. An error gives back `delivered`,
+/// so the round is opened when the watcher tries again. With no reviewer running or started,
 /// and no findings on their way to a worker, it says how the review ended.
 pub(super) fn advance(
     hc: &impl Hc,
@@ -79,7 +79,7 @@ pub(super) fn advance(
 ) -> Result<Advanced, (Error, Option<PathBuf>)> {
     let owed = || delivered.map(Path::to_path_buf);
     let mut step = || -> Result<Advanced, Error> {
-        let running = readers_of(hc, space_id, worktree)?;
+        let running = reviewers_of(hc, space_id, worktree)?;
         let mut rounds: Vec<Round> = space.review(worktree).read()?.records;
 
         let mut judging = running.contains_key(&ReviewRole::Verifier);
@@ -106,7 +106,7 @@ pub(super) fn advance(
             hand_back(hc, space, space_id, worktree, &rounds, lines)?
         };
         let handing_back = !judging && !handed.all_went;
-        // A reader that runs, or findings a worker hasn't got yet, mean the review goes on.
+        // A reviewer that runs, or findings a worker hasn't got yet, mean the review goes on.
         let finished = |closed: &dyn Fn() -> Result<Option<Closed>, Error>| {
             if handing_back {
                 return Ok(Advanced::Waiting { delivered: None });
@@ -121,15 +121,15 @@ pub(super) fn advance(
 
         let reads = running
             .iter()
-            .find_map(|(role, address)| Some((role.reader()?, address)));
-        if let Some((reader, address)) = reads {
+            .find_map(|(role, address)| Some((role.reviewer()?, address)));
+        if let Some((reviewer, address)) = reads {
             if delivered.is_some() {
                 let reading = rounds
                     .last()
                     .map_or(String::new(), |last| format!(" round {}", last.n));
                 lines.push(format!(
                     "review of {worktree}: the {} in terminal {address} still reads{reading}, so the delivery is read once it finishes",
-                    reader.title()
+                    reviewer.title()
                 ));
             }
             return Ok(Advanced::Waiting { delivered: owed() });
@@ -159,7 +159,7 @@ pub(super) fn advance(
             rounds = space.review(worktree).read()?.records;
         }
 
-        // A reader that runs, a verifier that judges, or findings on their way to a worker
+        // A reviewer that runs, a verifier that judges, or findings on their way to a worker
         // mean the latest round isn't over, so it isn't a clean one yet.
         if !judging
             && !handing_back
@@ -176,28 +176,28 @@ pub(super) fn advance(
         }
 
         let mut started = false;
-        // A round's readers start together, the reviewer last: its brief says every
-        // reader of the round was started, so a round with one gets no more.
+        // A round's reviewers start together, `rules` last: its brief says every
+        // reviewer of the round was started, so a round with one gets no more.
         if let Some(latest) = rounds.last()
-            && !space.reviewer_brief(worktree, latest.n).exists()
-            && !reader_said_done(space, worktree, latest.n, Reader::Reviewer)?
+            && !space.rules_brief(worktree, latest.n).exists()
+            && !reviewer_said_done(space, worktree, latest.n, Reviewer::Rules)?
         {
             let heading = heading(worktree, latest.n);
-            for reader in reviewers::starting(space, worktree, latest.n)? {
-                if space.reader_brief(worktree, latest.n, reader).exists()
-                    || reader_said_done(space, worktree, latest.n, reader)?
+            for reviewer in reviewers::starting(space, worktree, latest.n)? {
+                if space.reviewer_brief(worktree, latest.n, reviewer).exists()
+                    || reviewer_said_done(space, worktree, latest.n, reviewer)?
                 {
                     continue;
                 }
-                if reader != Reader::Reviewer && !reader_on(space, latest, reader)? {
+                if reviewer != Reviewer::Rules && !reviewer_on(space, latest, reviewer)? {
                     lines.push(format!(
                         "{heading}: no {}, because the base's `{}` turns it off",
-                        reader.title(),
+                        reviewer.title(),
                         checks::FILE
                     ));
                     continue;
                 }
-                let reading = reviewer::read(hc, space, space_id, worktree, &rounds, reader)
+                let reading = reviewer::read(hc, space, space_id, worktree, &rounds, reviewer)
                     .inspect_err(|_| {
                         if opened.is_some() && !started {
                             lines.push(format!("{heading}: opened"));
@@ -205,7 +205,7 @@ pub(super) fn advance(
                     })?;
                 let mut line = format!(
                     "{heading}: started the {} in terminal {}",
-                    reader.title(),
+                    reviewer.title(),
                     reading.address
                 );
                 if !reading.task_sent {
@@ -230,18 +230,18 @@ pub(super) fn advance(
     step().map_err(|error| (error, owed()))
 }
 
-/// Whether round `n` of the review of `worktree` is clean: a reader read it, every reader
+/// Whether round `n` of the review of `worktree` is clean: a reviewer read it, every reviewer
 /// that was started read it, and it has nothing for a worker to fix.
 fn is_clean(space: &Space, worktree: &str, n: u32) -> Result<bool, Error> {
-    let (threads, readers) = findings::threads(space, worktree, n)?;
+    let (threads, reviewers) = findings::threads(space, worktree, n)?;
     let mut any_read = false;
-    for reader in reviewers::of_round(space, worktree, n)? {
-        let said: Vec<_> = readers
+    for reviewer in reviewers::of_round(space, worktree, n)? {
+        let said: Vec<_> = reviewers
             .iter()
-            .filter(|done| done.reader == reader)
+            .filter(|done| done.reviewer == reviewer)
             .collect();
         if said.is_empty() {
-            if space.reader_brief(worktree, n, reader).exists() {
+            if space.reviewer_brief(worktree, n, reviewer).exists() {
                 return Ok(false);
             }
             continue;
@@ -255,7 +255,7 @@ fn is_clean(space: &Space, worktree: &str, n: u32) -> Result<bool, Error> {
 }
 
 /// The latest of `rounds`, with how many clean rounds in a row its review ends after,
-/// when the round is clean and the review has fewer than that. Fresh readers then read
+/// when the round is clean and the review has fewer than that. Fresh reviewers then read
 /// the same work again. A clean round counts with the latest only when it froze the same
 /// work. `None` when `review.clean_rounds` is 1, and for a review no run was delivered
 /// for, which is nobody's to end.
@@ -398,35 +398,35 @@ fn ids(threads: &[&Thread]) -> String {
 
 /// How the review of `worktree` ended, from its latest round. `None` while it goes on: no
 /// reviewer finished the round, or its worker has the round's findings to fix. Its caller
-/// has checked that no reader runs. `None` too when no run was delivered in the worktree,
+/// has checked that no reviewer runs. `None` too when no run was delivered in the worktree,
 /// so the review is nobody's news.
 fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Closed>, Error> {
     let Some(round) = rounds.last() else {
         return Ok(None);
     };
     let n = round.n;
-    let (threads, readers) = findings::threads(space, worktree, n)?;
-    // The first reader that didn't finish stops the review. A reader that was never
-    // started, and said nothing, isn't one of the round's readers.
+    let (threads, reviewers) = findings::threads(space, worktree, n)?;
+    // The first reviewer that didn't finish stops the review. A reviewer that was never
+    // started, and said nothing, isn't one of the round's reviewers.
     let mut stopped = None;
     let mut any_said = false;
-    for reader in reviewers::of_round(space, worktree, n)? {
-        let said: Vec<_> = readers
+    for reviewer in reviewers::of_round(space, worktree, n)? {
+        let said: Vec<_> = reviewers
             .iter()
-            .filter(|done| done.reader == reader)
+            .filter(|done| done.reviewer == reviewer)
             .collect();
         let why = match said.last() {
-            // A reader that was started and is gone, with no word that it finished.
-            None if space.reader_brief(worktree, n, reader).exists() => Some(format!(
+            // A reviewer that was started and is gone, with no word that it finished.
+            None if space.reviewer_brief(worktree, n, reviewer).exists() => Some(format!(
                 "the {} of round {n} of its review ended before it finished",
-                reader.title()
+                reviewer.title()
             )),
             None => None,
             Some(last) if said.iter().all(|done| done.not_reviewed.is_some()) => {
                 any_said = true;
                 Some(format!(
                     "the {} couldn't read round {n} of its review: {}",
-                    reader.title(),
+                    reviewer.title(),
                     last.not_reviewed.as_deref().unwrap_or_default()
                 ))
             }
@@ -497,8 +497,8 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
     Ok(fixes::last_delivered(space, &round.root)?.map(|run| Closed { run, close, detail }))
 }
 
-/// The review's live readers, by role, each with its terminal's address.
-fn readers_of(
+/// The review's live reviewers, by role, each with its terminal's address.
+fn reviewers_of(
     hc: &impl Hc,
     space_id: &str,
     worktree: &str,
@@ -514,10 +514,15 @@ fn readers_of(
     Ok(running)
 }
 
-/// Whether `reader` said it finished round `n`, whether or not it could read it.
-fn reader_said_done(space: &Space, worktree: &str, n: u32, reader: Reader) -> Result<bool, Error> {
-    let (_, readers) = findings::threads(space, worktree, n)?;
-    Ok(readers.iter().any(|done| done.reader == reader))
+/// Whether `reviewer` said it finished round `n`, whether or not it could read it.
+fn reviewer_said_done(
+    space: &Space,
+    worktree: &str,
+    n: u32,
+    reviewer: Reviewer,
+) -> Result<bool, Error> {
+    let (_, reviewers) = findings::threads(space, worktree, n)?;
+    Ok(reviewers.iter().any(|done| done.reviewer == reviewer))
 }
 
 /// The latest round whose reviewer said it read the round, that has a finding no verifier
@@ -528,17 +533,17 @@ fn to_verify<'a>(
     rounds: &'a [Round],
 ) -> Result<Option<&'a Round>, Error> {
     for round in rounds.iter().rev() {
-        let (threads, readers) = findings::threads(space, worktree, round.n)?;
-        let read = readers.iter().any(|done| done.not_reviewed.is_none());
+        let (threads, reviewers) = findings::threads(space, worktree, round.n)?;
+        let read = reviewers.iter().any(|done| done.not_reviewed.is_none());
         if !read {
             continue;
         }
-        // A reader that was started and hasn't said it's done might record more.
+        // A reviewer that was started and hasn't said it's done might record more.
         let reading = reviewers::of_round(space, worktree, round.n)?
             .into_iter()
-            .any(|reader| {
-                space.reader_brief(worktree, round.n, reader).exists()
-                    && !readers.iter().any(|done| done.reader == reader)
+            .any(|reviewer| {
+                space.reviewer_brief(worktree, round.n, reviewer).exists()
+                    && !reviewers.iter().any(|done| done.reviewer == reviewer)
             });
         if reading {
             return Ok(None);

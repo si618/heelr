@@ -11,7 +11,7 @@ set windows-shell := ["bash.exe", "-euo", "pipefail", "-c"]
 # caller's input into the script as code.
 set positional-arguments
 
-# A comment inside a recipe is a note for the reader, so don't echo it or pass it to the shell.
+# A comment inside a recipe is a note for the reviewer, so don't echo it or pass it to the shell.
 set ignore-comments
 
 # The Node tools that package-lock.json pins, so a recipe never reaches for npx.

@@ -3263,7 +3263,7 @@ export function detail(diff, id) {
   /** @type {{ label: string, text: string | null, colour?: string }[]} */
   const parts = [
     {
-      label: [`${finding.id} ${finding.severity}`, verdict, finding.reader]
+      label: [`${finding.id} ${finding.severity}`, verdict, finding.reviewer]
         .filter(Boolean)
         .join(" · "),
       text: finding.summary,
@@ -3299,25 +3299,25 @@ export function detail(diff, id) {
   return saying(parts);
 }
 
-// What a line for a person calls each reader Heelr builds in. One a playbook named is
+// What a line for a person calls each reviewer Heelr builds in. One a playbook named is
 // called by its name. The CLI says the same.
 /** @type {Record<string, string>} */
-const READERS = {
-  reviewer: "reviewer",
+const REVIEWERS = {
+  rules: "`rules` reviewer",
   security: "security reviewer",
   adversary: "adversary",
 };
 
 /**
- * The readers of a round that haven't finished it, as a clause: "the adversary and the
- * reviewer haven't finished". Empty when every reader that was started has finished.
+ * The reviewers of a round that haven't finished it, as a clause: "the adversary and the
+ * reviewer haven't finished". Empty when every reviewer that was started has finished.
  * @param {ReviewDiff} diff
  */
 function stillReading(diff) {
   const names = (diff.reading ?? []).map(
     // A reviewer can be named `constructor`, which every object has without owning it.
-    (reader) =>
-      `the ${Object.hasOwn(READERS, reader) ? READERS[reader] : `\`${reader}\` reviewer`}`,
+    (reviewer) =>
+      `the ${Object.hasOwn(REVIEWERS, reviewer) ? REVIEWERS[reviewer] : `\`${reviewer}\` reviewer`}`,
   );
   if (names.length === 0) return "";
   const last = names.pop();
@@ -3329,8 +3329,8 @@ function stillReading(diff) {
 }
 
 /**
- * What the header counts in a diff: "3 files · 4 findings". While a reader of the round
- * hasn't finished, the findings are the ones "so far", and it names the reader, so no
+ * What the header counts in a diff: "3 files · 4 findings". While a reviewer of the round
+ * hasn't finished, the findings are the ones "so far", and it names the reviewer, so no
  * finding yet doesn't read as a round that found nothing. It counts the comments when
  * the round has some, and how many of them are still pending.
  * @param {ReviewDiff} diff

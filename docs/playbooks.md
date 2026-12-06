@@ -60,7 +60,7 @@ description: One line that `heelr playbook list` shows.
 
 ## Reviewers
 
-A reviewer is a Markdown file that says what one reader of a round reads for. A playbook names the reviewers its review starts, and Heelr still runs the round: it freezes the work, starts each reviewer with a fresh context, records the findings, and has a verifier vote on them.
+A reviewer reads a round for one thing, and a Markdown file says what that is. A playbook names the reviewers its review starts, and Heelr still runs the round: it freezes the work, starts each reviewer with a fresh context, records the findings, and has a verifier vote on them.
 
 | Reviewer     | Reads for                                                                       | Written from                                                          |
 | ------------ | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -81,7 +81,7 @@ A reviewer is a Markdown file that says what one reader of a round reads for. A 
 - **`heelr reviewer list`** lists each reviewer a playbook can name with what it reads for, and `heelr reviewer show <name>` prints one. Both take `--json`.
 - **`just install-playbooks` installs the shipped reviewers too,** into `reviewers/` beside `playbooks/`, by the same rule: a file of yours with another name is left as it is.
 - **`heelr up --playbook` copies each named reviewer into the space,** as `reviewers/<name>.md` in its state folder, before anything starts. A name that's no reviewer starts nothing, and the error lists the ones there are. A round reads the copies, so an edit in the config folder doesn't change a review that's under way, and the work under review can't change its own reviewers.
-- **A round keeps the reviewers it started with,** in `reviews/<worktree>.round-<n>.readers` in the space's state folder, written before the first one starts. If `heelr up --playbook` changes the playbook while a round is being read, that round still waits for its own reviewers and takes their findings, and the new list starts with the next round. A reviewer of the old list that hadn't started yet can't start, because its copy went with the old playbook, and Heelr says which one.
+- **A round keeps the reviewers it started with,** in `reviews/<worktree>.round-<n>.reviewers` in the space's state folder, written before the first one starts. If `heelr up --playbook` changes the playbook while a round is being read, that round still waits for its own reviewers and takes their findings, and the new list starts with the next round. A reviewer of the old list that hadn't started yet can't start, because its copy went with the old playbook, and Heelr says which one.
 - **A repository can turn one off.** `"review": {"spec": false}` in the `heelr.json` of a round's base leaves `spec` out, as `security` and `adversary` already could be. Nothing turns `rules` off but turning reviews off.
 - **A reviewer records under its name.** Its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, and its brief gives `heelr review finding --reviewer <name>` and `heelr review done --reviewer <name>`. `--reviewer` takes only a reviewer the round has. `--reader` still works as another spelling of the flag.
 
@@ -141,7 +141,6 @@ The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an ag
   - `heelr up` says how many reviewers a round starts, and nothing says what they cost in tokens or money until the token report does.
   - A reviewer of your own needs a playbook that names it. No setting adds one to the reviews of a space with no playbook.
   - Every reviewer starts from the one template, so none runs on another model, and every one reads every round whatever the size of the change. Item 19 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) has both.
-  - The plan and the other docs still say reader for a reviewer, and the state files still record `rules` as `reviewer`.
   - No reviewer a playbook names has read real work yet, so each one's wording is untested.
   - `heelr demo` uses no playbook.
   - No command compares playbooks. A skill does it by hand: [Comparing playbooks](#comparing-playbooks).

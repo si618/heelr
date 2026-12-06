@@ -1,4 +1,4 @@
-//! `heelr review finding`: what a reader's finding holds, and when it's refused or left out.
+//! `heelr review finding`: what a reviewer's finding holds, and when it's refused or left out.
 
 use super::*;
 
@@ -188,12 +188,12 @@ fn record_gives_findings_recorded_at_once_an_id_each() {
     let worktree = review_of(&space, repo.path()).unwrap().0;
     let log = space.threads(&worktree);
     fs::write(log.path(), "").unwrap();
-    // Holding the log's lock lines the readers up at it, so they all reach the log
+    // Holding the log's lock lines the reviewers up at it, so they all reach the log
     // together when it's let go. A record that reads the count and appends under two
     // locks then hands out one id more than once.
     let holder = fs::File::open(log.path()).unwrap();
     holder.lock().unwrap();
-    let readers: Vec<_> = (1..=3)
+    let reviewers: Vec<_> = (1..=3)
         .flat_map(|line| [line; 4])
         .map(|line| {
             let (space, folder) = (space.clone(), repo.path().to_path_buf());
@@ -205,8 +205,8 @@ fn record_gives_findings_recorded_at_once_an_id_each() {
     std::thread::sleep(std::time::Duration::from_millis(500));
     holder.unlock().unwrap();
 
-    for reader in readers {
-        reader.join().unwrap();
+    for reviewer in reviewers {
+        reviewer.join().unwrap();
     }
 
     let entries = entries(&space, &worktree).unwrap();
@@ -230,12 +230,12 @@ fn second_round(space: &Space, repo: &TempDir) {
 }
 
 #[test]
-fn record_and_done_use_the_round_the_reader_was_started_for() {
+fn record_and_done_use_the_round_the_reviewer_was_started_for() {
     let (_state, repo, space) = reviewed();
     let worktree = review_of(&space, repo.path()).unwrap().0;
     second_round(&space, &repo);
     let assigned = Assigned {
-        reader: Reader::Reviewer,
+        reviewer: Reviewer::Rules,
         review: worktree.clone(),
         round: 1,
     };
@@ -245,7 +245,7 @@ fn record_and_done_use_the_round_the_reader_was_started_for() {
         &space,
         repo.path(),
         Some(&assigned),
-        Reader::Reviewer,
+        Reviewer::Rules,
         None,
         5,
     )
@@ -256,11 +256,11 @@ fn record_and_done_use_the_round_the_reader_was_started_for() {
 }
 
 #[test]
-fn record_and_done_use_the_latest_round_for_a_reader_of_another_review() {
+fn record_and_done_use_the_latest_round_for_a_reviewer_of_another_review() {
     let (_state, repo, space) = reviewed();
     second_round(&space, &repo);
     let elsewhere = Assigned {
-        reader: Reader::Reviewer,
+        reviewer: Reviewer::Rules,
         review: "another".to_string(),
         round: 1,
     };
@@ -270,7 +270,7 @@ fn record_and_done_use_the_latest_round_for_a_reader_of_another_review() {
         &space,
         repo.path(),
         Some(&elsewhere),
-        Reader::Reviewer,
+        Reviewer::Rules,
         None,
         5,
     )

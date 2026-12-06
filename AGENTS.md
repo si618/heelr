@@ -29,7 +29,7 @@ When a change adds, removes, or renames a component, a `heelr` command, a label,
 
 The SVG is hand-written: keep its light and dark colours and its own background, mark planned parts dashed with their phase, and look at it in both colour schemes before you commit. List the commands in the `heelr CLI` box in the order `heelr --help` does, which is the order of `Command` in `crates/heelr/src/bin/heelr/args.rs`. Put a new command where it reads best in the help, then give its chip the same place. Two tests in `crates/heelr/src/bin/heelr/main.rs` fail when a top-level `heelr` command is missing from the diagram, or when the two orders differ.
 
-[assets/reviews.svg](assets/reviews.svg) draws a run's review, from `heelr run deliver` to ready or stopped, and the README shows it too. Update it the same way when a change adds a reader, a step of a review, or a way a review ends. Two tests beside the first fail when it names no box for a reader, or leaves out a `heelr review` command.
+[assets/reviews.svg](assets/reviews.svg) draws a run's review, from `heelr run deliver` to ready or stopped, and the README shows it too. Update it the same way when a change adds a reviewer, a step of a review, or a way a review ends. Two tests beside the first fail when it names no box for a reviewer, or leaves out a `heelr review` command.
 
 [assets/playbooks.svg](assets/playbooks.svg) draws the stages of each playbook Heelr ships. Update it when a change adds a playbook to `playbooks/`, or adds, removes, or renames a stage of one. A test beside the others fails when it leaves out a shipped playbook or one of its stages.
 

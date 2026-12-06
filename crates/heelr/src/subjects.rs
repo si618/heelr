@@ -1,5 +1,5 @@
 //! What a thread of a review starts with: one of the engineer's comments, or a finding of
-//! a reader's. A mark and a follow-up name their thread by its id, `C1` or `F1`, and they
+//! a reviewer's. A mark and a follow-up name their thread by its id, `C1` or `F1`, and they
 //! work the same way on both. The one difference is when a thread opens: a finding says
 //! something the engineer can answer at once, and a comment waits for the worker's answer.
 //!
@@ -112,7 +112,7 @@ impl<'a> Subject<'a> {
                     "{level} {}: {place}\n\nThe {} found, as `{}`:\n\n{}\n\n\
                      Failure scenario: {}\n\n{fence}\n{}\n{fence}\n",
                     finding.id,
-                    finding.reader.title(),
+                    finding.reviewer.title(),
                     finding.severity.name(),
                     one_line(&finding.summary),
                     one_line(&finding.failure_scenario),
@@ -196,7 +196,7 @@ mod tests {
 
         assert_eq!(
             same_round,
-            "### F1: `work.txt:2`\n\nThe reviewer found, as `must`:\n\nbeta is never read\n\n\
+            "### F1: `work.txt:2`\n\nThe `rules` reviewer found, as `must`:\n\nbeta is never read\n\n\
              Failure scenario: a caller that passes beta gets alpha\n\n```\nbeta\n```\n"
         );
         assert!(

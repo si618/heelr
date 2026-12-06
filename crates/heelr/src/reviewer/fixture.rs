@@ -60,7 +60,7 @@ pub(crate) fn reviewed_in_a_fake_demo() -> (TempDir, TempDir, Space) {
     (state, repo, space)
 }
 
-/// The shell of [`shell`], with the fake reader's template installed and no other.
+/// The shell of [`shell`], with the fake reviewer's template installed and no other.
 pub(crate) fn fake_shell(template: &str) -> FakeHc {
     FakeHc {
         templates: vec![template.to_string()],
@@ -76,7 +76,7 @@ pub(crate) fn name_of(repo: &TempDir) -> String {
 
 pub(crate) fn a_finding() -> Report {
     Report {
-        reader: Reader::Reviewer,
+        reviewer: Reviewer::Rules,
         file: "work.txt".to_string(),
         line: 2,
         end_line: None,

@@ -76,10 +76,10 @@ pub fn reviews_on(text: &str, path: &Path) -> Result<bool, Error> {
     parse(text, path, path).map(|declared| declared.review)
 }
 
-/// Whether the `heelr.json` text read from `path` leaves on the reader of a review that
+/// Whether the `heelr.json` text read from `path` leaves on the reviewer of a review that
 /// `key` names, such as `security`, `adversary`, or a reviewer a playbook named. Only
-/// `false` at that key under `review` turns the reader off.
-pub fn reader_on(text: &str, path: &Path, key: &str) -> Result<bool, Error> {
+/// `false` at that key under `review` turns the reviewer off.
+pub fn reviewer_on(text: &str, path: &Path, key: &str) -> Result<bool, Error> {
     let declared: Declared = serde_json::from_str(text).map_err(|source| Error::Checks {
         path: path.to_path_buf(),
         reason: source.to_string(),
@@ -343,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn reader_on_is_off_only_when_review_says_the_reader_is_false() {
+    fn reviewer_on_is_off_only_when_review_says_the_reviewer_is_false() {
         let path = Path::new("heelr.json");
         let texts = [
             r#"{}"#,
@@ -356,26 +356,26 @@ mod tests {
 
         let on: Vec<bool> = texts
             .iter()
-            .map(|text| reader_on(text, path, "security").unwrap())
+            .map(|text| reviewer_on(text, path, "security").unwrap())
             .collect();
 
         assert_eq!(on, [true, true, true, true, false, true]);
     }
 
     #[test]
-    fn reader_on_reads_only_the_key_it_is_given() {
+    fn reviewer_on_reads_only_the_key_it_is_given() {
         let path = Path::new("heelr.json");
         let text = r#"{"review": {"security": false, "adversary": true}}"#;
 
-        let on = ["security", "adversary"].map(|key| reader_on(text, path, key).unwrap());
-        let off = reader_on(r#"{"review": {"adversary": false}}"#, path, "adversary").unwrap();
+        let on = ["security", "adversary"].map(|key| reviewer_on(text, path, key).unwrap());
+        let off = reviewer_on(r#"{"review": {"adversary": false}}"#, path, "adversary").unwrap();
 
         assert_eq!((on, off), ([false, true], false));
     }
 
     #[test]
-    fn reader_on_refuses_a_file_that_is_not_json() {
-        let result = reader_on("{", Path::new("base:heelr.json"), "security");
+    fn reviewer_on_refuses_a_file_that_is_not_json() {
+        let result = reviewer_on("{", Path::new("base:heelr.json"), "security");
 
         assert!(
             matches!(&result, Err(Error::Checks { path, .. }) if path == Path::new("base:heelr.json")),

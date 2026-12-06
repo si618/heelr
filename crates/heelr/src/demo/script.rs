@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use crate::findings::Reader;
+use crate::findings::Reviewer;
 use crate::git;
 use crate::hc::DEMO_SPACE;
 
@@ -92,14 +92,14 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
    - The engineer reviews it after that. When their review arrives, make each change it asks for, even one that goes past your task, answer each comment as your instructions say, and deliver again if you changed anything.
    - Don't commit, push, or start other agents.
    - Done: your task's three files are changed, and `heelr run deliver` passed.
-4. Wait for the news. Don't start anything else. Three readers review each run once it's delivered, so the news that a run is ready comes when its review ends.
+4. Wait for the news. Don't start anything else. Three reviewers review each run once it's delivered, so the news that a run is ready comes when its review ends.
 5. When the news says both runs are ready, check that each run changed its task's file: `git -C {worktree} status --short` lists {files}. Then tell the engineer what each review found, and that both runs now wait for a review of their own. Give them both ways to do it:
    - In the Herdr app, with space `{space}` shown: `review` on a run in the `heelr` panel's inbox opens its diff. A click on a line adds a pending comment, and `submit` sends the round with `request changes` or `approve`.
    - In any terminal: `heelr review comment --body \"<text>\" --file <file> --line <n> --folder {worktree} --space {space}` adds a pending comment, and `heelr review submit --verdict <request-changes or approve> --folder {worktree} --space {space}` sends the round.
    Write each command out in full for each run, with nothing left for them to fill in: a real comment such as `say in the error what was refused`, the run's task file, and a line the run added, which `git -C {worktree} diff` shows. A command they paste as it is then asks for a change the worker can make.
    Suggest they ask one run for a change and approve the other, so they see both. Never run `heelr review comment` or `heelr review submit` yourself: the verdict is the engineer's.
 6. Wait for the news of each verdict. Don't start anything else.
-   - News that a run has changes to make means its worker has them. Tell the engineer so in one line. Its readers review the change, so wait for the news that the run is ready again, then tell the engineer it waits for their review once more.
+   - News that a run has changes to make means its worker has them. Tell the engineer so in one line. Its reviewers review the change, so wait for the news that the run is ready again, then tell the engineer it waits for their review once more.
    - News that a run was approved means the engineer accepted it. Tell them so in one line.
 7. When the news has said that both runs were approved, tell the engineer the demo is finished, and that `heelr demo end` removes it.
 ",
@@ -113,7 +113,7 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
 /// How long a fake worker waits after each step, so the herd can be watched.
 const FAKE_STEP_MS: u64 = 4000;
 
-/// How long a fake reader or verifier waits before it records anything. The watcher ends
+/// How long a fake reviewer or verifier waits before it records anything. The watcher ends
 /// its terminal once it's done, so without the wait nobody would see it.
 const FAKE_READ_MS: u64 = 2000;
 
@@ -265,12 +265,12 @@ fn fake_brief(run: &str) -> String {
     scenario(&steps)
 }
 
-/// The brief of a fake reader of a round: the scenario it plays. The reviewer of a
+/// The brief of a fake reviewer of a round: the scenario it plays. The reviewer of a
 /// review's first round records one finding, on the first line of the first file in
 /// `files` that the round added lines to, so a demo shows a round that hands a finding
-/// back. Every other reader finds nothing.
-pub(crate) fn fake_reading(reader: Reader, files: &[git::Change], first_round: bool) -> String {
-    let title = reader.title();
+/// back. Every other reviewer finds nothing.
+pub(crate) fn fake_reading(reviewer: Reviewer, files: &[git::Change], first_round: bool) -> String {
+    let title = reviewer.title();
     let mut steps = vec![
         json!({ "title": title }),
         json!({ "say": format!("Reading the round as its {title}.") }),
@@ -279,7 +279,7 @@ pub(crate) fn fake_reading(reader: Reader, files: &[git::Change], first_round: b
     let added = files
         .iter()
         .find(|change| change.added.is_some_and(|lines| lines > 0))
-        .filter(|_| reader == Reader::Reviewer && first_round);
+        .filter(|_| reviewer == Reviewer::Rules && first_round);
     if let Some(change) = added {
         steps.push(json!({ "run": [
             "heelr", "review", "finding",
@@ -498,7 +498,7 @@ mod tests {
     fn fake_reading_records_one_finding_for_the_reviewer_of_a_first_round() {
         let files = [changed("image.png", None), changed("work.txt", Some(2))];
 
-        let scenario = fake_reading(Reader::Reviewer, &files, true);
+        let scenario = fake_reading(Reviewer::Rules, &files, true);
 
         let finding = [
             "heelr", "review", "finding",
@@ -517,17 +517,17 @@ mod tests {
     fn fake_reading_finds_nothing_in_a_later_round() {
         let files = [changed("work.txt", Some(2))];
 
-        let scenario = fake_reading(Reader::Reviewer, &files, false);
+        let scenario = fake_reading(Reviewer::Rules, &files, false);
 
         assert_eq!(runs(&scenario), [["heelr", "review", "done"]]);
     }
 
     #[test]
-    fn fake_reading_finds_nothing_for_a_reader_that_is_not_the_reviewer() {
+    fn fake_reading_finds_nothing_for_a_reviewer_that_is_not_the_reviewer() {
         let files = [changed("work.txt", Some(2))];
 
-        let security = fake_reading(Reader::Security, &files, true);
-        let adversary = fake_reading(Reader::Adversary, &files, true);
+        let security = fake_reading(Reviewer::Security, &files, true);
+        let adversary = fake_reading(Reviewer::Adversary, &files, true);
 
         assert_eq!(runs(&security), [["heelr", "review", "done"]]);
         assert_eq!(runs(&adversary), [["heelr", "review", "done"]]);
@@ -537,7 +537,7 @@ mod tests {
     fn fake_reading_finds_nothing_when_no_file_gained_a_line() {
         let files = [changed("gone.txt", Some(0)), changed("image.png", None)];
 
-        let scenario = fake_reading(Reader::Reviewer, &files, true);
+        let scenario = fake_reading(Reviewer::Rules, &files, true);
 
         assert_eq!(runs(&scenario), [["heelr", "review", "done"]]);
     }
@@ -650,7 +650,7 @@ mod tests {
         let scenarios = [
             fake_route(Path::new("/repo"), Path::new("/briefs")),
             fake_brief("alpha"),
-            fake_reading(Reader::Security, &[change], true),
+            fake_reading(Reviewer::Security, &[change], true),
             fake_verifying(&["F1".to_string()]),
         ];
 
@@ -667,7 +667,7 @@ mod tests {
             [
                 Step::Title("drover".to_string()),
                 Step::Title("worker-alpha".to_string()),
-                Step::Title(Reader::Security.title().to_string()),
+                Step::Title(Reviewer::Security.title().to_string()),
                 Step::Title("verifier".to_string()),
             ]
         );

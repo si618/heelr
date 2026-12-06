@@ -2,14 +2,19 @@
 
 use super::*;
 
-fn read_as(hc: &FakeHc, space: &Space, repo: &TempDir, reader: Reader) -> Result<Reading, Error> {
+fn read_as(
+    hc: &FakeHc,
+    space: &Space,
+    repo: &TempDir,
+    reviewer: Reviewer,
+) -> Result<Reading, Error> {
     let root = git::root(repo.path()).unwrap();
     let rounds = review::rounds(space, &name_of(repo), &root).unwrap();
-    crate::reviewer::read(hc, space, "sp1", &name_of(repo), &rounds, reader)
+    crate::reviewer::read(hc, space, "sp1", &name_of(repo), &rounds, reviewer)
 }
 
 fn read_as_security(hc: &FakeHc, space: &Space, repo: &TempDir) -> Result<Reading, Error> {
-    read_as(hc, space, repo, Reader::Security)
+    read_as(hc, space, repo, Reviewer::Security)
 }
 
 /// Records that `fix-anchors` was delivered in `repo`, and gives the run its brief.
@@ -33,7 +38,7 @@ fn read_starts_the_adversary_with_a_role_and_a_brief_of_its_own() {
     let (_state, repo, space) = reviewed();
     let hc = shell();
 
-    let reading = read_as(&hc, &space, &repo, Reader::Adversary).unwrap();
+    let reading = read_as(&hc, &space, &repo, Reviewer::Adversary).unwrap();
 
     let expected = space
         .reviews()
@@ -62,7 +67,7 @@ fn read_briefs_the_adversary_on_the_case_that_breaks_the_change() {
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 2).unwrap();
 
-    let reading = read_as(&shell(), &space, &repo, Reader::Adversary).unwrap();
+    let reading = read_as(&shell(), &space, &repo, Reviewer::Adversary).unwrap();
 
     let brief = fs::read_to_string(reading.brief).unwrap();
     assert!(brief.starts_with("# Adversarial review of "), "{brief}");
@@ -91,7 +96,7 @@ fn read_names_the_brief_of_the_run_that_made_the_work_to_the_adversary() {
     let (_state, repo, space) = reviewed();
     let asked = delivered_with_a_brief(&space, &repo);
 
-    let reading = read_as(&shell(), &space, &repo, Reader::Adversary).unwrap();
+    let reading = read_as(&shell(), &space, &repo, Reviewer::Adversary).unwrap();
 
     let brief = fs::read_to_string(reading.brief).unwrap();
     let named = format!(
@@ -109,7 +114,7 @@ fn read_tells_the_adversary_when_no_run_has_a_brief_to_judge_by() {
     let asked = delivered_with_a_brief(&space, &repo);
     fs::remove_file(&asked).unwrap();
 
-    let reading = read_as(&shell(), &space, &repo, Reader::Adversary).unwrap();
+    let reading = read_as(&shell(), &space, &repo, Reviewer::Adversary).unwrap();
 
     let brief = fs::read_to_string(reading.brief).unwrap();
     assert!(
@@ -120,12 +125,12 @@ fn read_tells_the_adversary_when_no_run_has_a_brief_to_judge_by() {
 }
 
 #[test]
-fn read_names_the_runs_brief_to_no_other_reader() {
+fn read_names_the_runs_brief_to_no_other_reviewer() {
     let (_state, repo, space) = reviewed();
     delivered_with_a_brief(&space, &repo);
 
-    let briefs = [Reader::Reviewer, Reader::Security].map(|reader| {
-        let reading = read_as(&shell(), &space, &repo, reader).unwrap();
+    let briefs = [Reviewer::Rules, Reviewer::Security].map(|reviewer| {
+        let reading = read_as(&shell(), &space, &repo, reviewer).unwrap();
         fs::read_to_string(reading.brief).unwrap()
     });
 
@@ -146,7 +151,7 @@ fn read_starts_the_security_reviewer_with_a_role_and_a_brief_of_its_own() {
         .reviews()
         .join(format!("{}.round-1.security.md", name_of(&repo)));
     assert_eq!(reading.brief, expected);
-    assert!(!space.reviewer_brief(&name_of(&repo), 1).exists());
+    assert!(!space.rules_brief(&name_of(&repo), 1).exists());
     let launched = hc.launched.borrow();
     assert_eq!(launched[0].template, "heelr-reviewer");
     assert_eq!(
@@ -203,7 +208,7 @@ fn read_briefs_the_security_reviewer_on_security_alone_and_names_it_in_each_comm
 }
 
 #[test]
-fn start_names_no_reader_in_the_reviewers_commands() {
+fn start_names_no_reviewer_in_the_reviewers_commands() {
     let (_state, repo, space) = reviewed();
 
     let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
@@ -220,7 +225,7 @@ fn read_starts_the_security_reviewer_while_the_reviewer_reads() {
     let (_state, repo, space) = reviewed();
     let mut hc = shell();
     let name = name_of(&repo);
-    let reader = |address: &str, role: &str| {
+    let reviewer = |address: &str, role: &str| {
         terminal(
             address,
             &[
@@ -230,10 +235,10 @@ fn read_starts_the_security_reviewer_while_the_reviewer_reads() {
             ],
         )
     };
-    hc.terminals.push(reader("t5", "reviewer"));
+    hc.terminals.push(reviewer("t5", "reviewer"));
 
     let alone = read_as_security(&hc, &space, &repo).map(|reading| reading.round);
-    hc.terminals.push(reader("t7", "security"));
+    hc.terminals.push(reviewer("t7", "security"));
     let second = read_as_security(&hc, &space, &repo);
 
     assert_eq!(alone.ok(), Some(1));
@@ -244,16 +249,16 @@ fn read_starts_the_security_reviewer_while_the_reviewer_reads() {
 }
 
 #[test]
-fn read_compares_with_the_round_its_own_reader_last_read_in_full() {
+fn read_compares_with_the_round_its_own_reviewer_last_read_in_full() {
     let (_state, repo, space) = reviewed();
-    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 1).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 1).unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 2).unwrap();
     let second = round_of(&space, &repo, 2);
 
     let reading = read_as_security(&shell(), &space, &repo).unwrap();
 
-    // Only the reviewer read round 1, so the security reviewer reads from the base.
+    // Only `rules` read round 1, so the security reviewer reads from the base.
     let brief = fs::read_to_string(reading.brief).unwrap();
     let diff = format!("`git diff {} {}`", second.base, second.snapshot);
     assert!(brief.contains(&diff), "{brief}");
@@ -261,12 +266,12 @@ fn read_compares_with_the_round_its_own_reader_last_read_in_full() {
 }
 
 #[test]
-fn read_refuses_a_round_its_own_reader_finished_and_not_one_another_did() {
+fn read_refuses_a_round_its_own_reviewer_finished_and_not_one_another_did() {
     let (_state, repo, space) = reviewed();
-    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 1).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Rules, None, 1).unwrap();
 
     let after_the_reviewer = read_as_security(&shell(), &space, &repo).is_ok();
-    findings::done(&space, repo.path(), None, Reader::Security, None, 2).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Security, None, 2).unwrap();
     let after_its_own = read_as_security(&shell(), &space, &repo);
 
     assert!(after_the_reviewer);
@@ -277,12 +282,12 @@ fn read_refuses_a_round_its_own_reader_finished_and_not_one_another_did() {
 }
 
 #[test]
-fn read_names_each_readers_terminal_after_its_role_and_the_worktree() {
+fn read_names_each_reviewers_terminal_after_its_role_and_the_worktree() {
     let (_state, repo, space) = reviewed();
     let hc = shell();
 
-    for reader in [Reader::Reviewer, Reader::Security, Reader::Adversary] {
-        read_as(&hc, &space, &repo, reader).unwrap();
+    for reviewer in [Reviewer::Rules, Reviewer::Security, Reviewer::Adversary] {
+        read_as(&hc, &space, &repo, reviewer).unwrap();
     }
 
     let worktree = name_of(&repo).to_lowercase();
@@ -292,7 +297,7 @@ fn read_names_each_readers_terminal_after_its_role_and_the_worktree() {
         .iter()
         .map(|launch| launch.name.clone())
         .collect();
-    let expected = ["reviewer", "security", "adversary"].map(|role| {
+    let expected = ["rules", "security", "adversary"].map(|role| {
         Some(
             format!("{role}-{worktree}")
                 .chars()
@@ -304,7 +309,7 @@ fn read_names_each_readers_terminal_after_its_role_and_the_worktree() {
 }
 
 /// A space copy of a reviewer named `lean`, which is given the run's brief when `brief`.
-fn lean(space: &Space, brief: bool) -> Reader {
+fn lean(space: &Space, brief: bool) -> Reviewer {
     let front = if brief {
         "---\nbrief: true\n---\n\n"
     } else {
@@ -315,7 +320,7 @@ fn lean(space: &Space, brief: bool) -> Reader {
         &format!("{front}Find what can go, and say why.\n"),
     )
     .unwrap();
-    Reader::named("lean").unwrap()
+    Reviewer::named("lean").unwrap()
 }
 
 #[test]
@@ -401,7 +406,7 @@ fn read_refuses_a_named_reviewer_the_space_has_no_copy_of() {
     let (_state, repo, space) = reviewed();
     let hc = shell();
 
-    let result = read_as(&hc, &space, &repo, Reader::named("gone").unwrap());
+    let result = read_as(&hc, &space, &repo, Reviewer::named("gone").unwrap());
 
     assert!(
         matches!(&result, Err(Error::NoReviewer { name, .. }) if name == "gone"),
@@ -411,7 +416,7 @@ fn read_refuses_a_named_reviewer_the_space_has_no_copy_of() {
 }
 
 #[test]
-fn read_takes_a_named_reviewer_and_the_reviewer_as_two_readers_of_one_round() {
+fn read_takes_a_named_reviewer_and_the_reviewer_as_two_reviewers_of_one_round() {
     let (_state, repo, space) = reviewed();
     let named = lean(&space, false);
     let mut hc = shell();
@@ -427,7 +432,7 @@ fn read_takes_a_named_reviewer_and_the_reviewer_as_two_readers_of_one_round() {
     ));
 
     let again = read_as(&hc, &space, &repo, named);
-    let reviewer = read_as(&hc, &space, &repo, Reader::Reviewer);
+    let reviewer = read_as(&hc, &space, &repo, Reviewer::Rules);
 
     assert!(
         matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5"),

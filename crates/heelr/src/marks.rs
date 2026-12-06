@@ -551,7 +551,7 @@ mod tests {
     fn found() -> (TempDir, TempDir, Space) {
         let (state, repo, space) = commented();
         let report = findings::Report {
-            reader: findings::Reader::Reviewer,
+            reviewer: findings::Reviewer::Rules,
             file: "work.txt".to_string(),
             line: 1,
             end_line: None,
@@ -657,7 +657,7 @@ mod tests {
     /// shows, by its severity.
     fn joined(space: &Space, repo: &TempDir, severity: findings::Severity) {
         let report = findings::Report {
-            reader: findings::Reader::Adversary,
+            reviewer: findings::Reviewer::Adversary,
             file: "work.txt".to_string(),
             line: 1,
             end_line: None,

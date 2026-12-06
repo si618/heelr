@@ -139,7 +139,7 @@ const thread = (id, extra = {}, finding = {}) => ({
     id,
     round: 1,
     at: 1,
-    reader: "reviewer",
+    reviewer: "rules",
     file: "src/a.rs",
     line: 2,
     end_line: 2,
@@ -614,7 +614,7 @@ test("detail gives a finding with its votes and replies in order", () => {
     {
       evidence: "line 9 drops it",
       instances: ["src/b.rs:4"],
-      reader: "adversary",
+      reviewer: "adversary",
     },
   );
 
@@ -643,7 +643,7 @@ test("detail has only the finding's own parts when nobody answered it", () => {
 
   assert.deepEqual(
     parts.map((part) => part.label),
-    ["F1 must · confirmed · reviewer", "Where", "Fails when"],
+    ["F1 must · confirmed · rules", "Where", "Fails when"],
   );
 });
 
@@ -1646,7 +1646,7 @@ test("detail puts your mark under the worker's latest answer to the finding, the
       colour: "idle",
     },
   ]);
-  assert.equal(parts[0].label, "F1 must · confirmed · reviewer");
+  assert.equal(parts[0].label, "F1 must · confirmed · rules");
 });
 
 test("opensFollowUp opens the composer for a thumb down or a question mark, and keeps a draft", () => {
@@ -2762,21 +2762,21 @@ test("headline counts the files and the findings, with a singular for one", () =
   assert.equal(headline(many), "2 files · 0 findings");
 });
 
-test("headline says which readers haven't finished the round, and counts the findings so far", () => {
+test("headline says which reviewers haven't finished the round, and counts the findings so far", () => {
   const read = (/** @type {string[]} */ reading) =>
     headline({ ...diff([changed], []), reading });
 
   assert.equal(
-    read(["reviewer"]),
-    "1 file · 0 findings so far · the reviewer hasn't finished",
+    read(["rules"]),
+    "1 file · 0 findings so far · the `rules` reviewer hasn't finished",
   );
   assert.equal(
-    read(["adversary", "reviewer"]),
-    "1 file · 0 findings so far · the adversary and the reviewer haven't finished",
+    read(["adversary", "rules"]),
+    "1 file · 0 findings so far · the adversary and the `rules` reviewer haven't finished",
   );
   assert.equal(
-    read(["security", "adversary", "reviewer"]),
-    "1 file · 0 findings so far · the security reviewer, the adversary, and the reviewer haven't finished",
+    read(["security", "adversary", "rules"]),
+    "1 file · 0 findings so far · the security reviewer, the adversary, and the `rules` reviewer haven't finished",
   );
   assert.equal(
     read(["spec"]).split(" · ")[2],
@@ -2788,8 +2788,8 @@ test("headline says which readers haven't finished the round, and counts the fin
   );
   assert.equal(read([]), "1 file · 0 findings");
   assert.equal(
-    headline({ ...diff(), reading: ["reviewer"] }),
-    "1 file · 1 finding so far · the reviewer hasn't finished",
+    headline({ ...diff(), reading: ["rules"] }),
+    "1 file · 1 finding so far · the `rules` reviewer hasn't finished",
   );
 });
 
