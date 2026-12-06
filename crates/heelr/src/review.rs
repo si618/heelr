@@ -83,10 +83,10 @@ pub struct Review {
     pub files: Vec<Change>,
     /// The files that differ between the round before and this one. `None` in round 1.
     pub since_last: Option<Vec<Change>>,
-    /// What the round's readers found, each with its verifiers' verdict.
+    /// What the round's reviewers found, each with its verifiers' verdict.
     pub findings: Vec<Thread>,
-    /// The readers that said they finished the round.
-    pub readers: Vec<Done>,
+    /// The reviewers that said they finished the round.
+    pub reviewers: Vec<Done>,
     /// The findings of earlier rounds that the worker declined to fix, which stay open for the
     /// engineer.
     pub declined: Vec<Thread>,
@@ -252,9 +252,9 @@ impl Review {
                 list(&mut text, comment);
             }
         }
-        for done in &self.readers {
+        for done in &self.reviewers {
             if let Some(reason) = &done.not_reviewed {
-                let _ = write!(text, "\nnot reviewed by one reader: {reason}");
+                let _ = write!(text, "\nnot reviewed by one reviewer: {reason}");
             }
         }
         text
@@ -493,7 +493,7 @@ pub fn start(
         files,
         since_last,
         findings: Vec::new(),
-        readers: Vec::new(),
+        reviewers: Vec::new(),
         declined: Vec::new(),
         comments: Vec::new(),
         replies: Vec::new(),
@@ -512,7 +512,8 @@ pub fn start(
                 .map(|before| git::changes(&root, &before.snapshot, &last.snapshot))
                 .transpose()?;
             let mut unchanged = report(Outcome::Unchanged, Some(last.clone()), files, since_before);
-            (unchanged.findings, unchanged.readers) = findings::threads(space, &worktree, last.n)?;
+            (unchanged.findings, unchanged.reviewers) =
+                findings::threads(space, &worktree, last.n)?;
             unchanged.declined = declined_before(space, &worktree, last.n)?;
             unchanged.comments = comments::of_round(space, &worktree, last.n)?;
             unchanged.replies = comments::replies(space, &worktree, &unchanged.comments)?;
@@ -562,7 +563,7 @@ pub fn start(
 }
 
 /// Opens the next round of the review of the worktree at `root` over the work as it is
-/// now, even when nothing changed since the last round, so fresh readers read it again.
+/// now, even when nothing changed since the last round, so fresh reviewers read it again.
 /// `None` for a worktree with no round yet.
 pub(crate) fn again(
     space: &Space,
@@ -672,7 +673,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
         return Err(Error::NoReview { worktree });
     };
     let before = rounds.iter().rev().nth(1);
-    let (findings, readers) = findings::threads(space, &worktree, last.n)?;
+    let (findings, reviewers) = findings::threads(space, &worktree, last.n)?;
     let comments = comments::of_round(space, &worktree, last.n)?;
     let ids = thread_ids(&comments, &findings);
     let handed = reviewing::handed_back(space, &worktree, &rounds)?;
@@ -682,7 +683,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
     );
     Ok(Review {
         findings,
-        readers,
+        reviewers,
         declined: declined_before(space, &worktree, last.n)?,
         replies: comments::replies(space, &worktree, &comments)?,
         marks,

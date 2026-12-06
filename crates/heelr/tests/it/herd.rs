@@ -90,7 +90,7 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
         alpha,
         "step 1\nstep 2\nstep 3\nstep 4\nstep 5\nstep 6\nstep 7\n"
     );
-    // The watcher ends each reader and verifier once it's done.
+    // The watcher ends each reviewer and verifier once it's done.
     for role in ["reviewer", "security", "adversary", "verifier"] {
         assert_eq!(with_role(&status, role).len(), 0, "{status:#}");
     }

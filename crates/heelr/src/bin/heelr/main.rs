@@ -14,16 +14,16 @@ use heelr::hc::HcCli;
 use heelr::publish_artifact::{self, Change};
 use heelr::{
     ask, checks, clean, comments, demo, diff, doctor, down, findings, fixes, follow_ups, inbox,
-    marks, playbook, publish_file, report, review, reviewer, reviewing, run, settings, state,
-    status, submit, up, verifier, watch,
+    marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, run, settings,
+    state, status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
 mod args;
 
 use args::{
-    Cli, Command, DemoCommand, PlaybookCommand, ReportCommand, ReviewCommand, RunCommand,
-    SettingsCommand,
+    Cli, Command, DemoCommand, PlaybookCommand, ReportCommand, ReviewCommand, ReviewerCommand,
+    RunCommand, SettingsCommand,
 };
 
 /// The environment variable a shell sets to ask for completions, as `just
@@ -98,19 +98,35 @@ fn main() -> ExitCode {
         } => state::root_from_env()
             .and_then(|root| {
                 // The playbook is read before anything starts, so a wrong name starts nothing.
+                // So are the reviewers it names for a review.
                 let playbook = playbook
                     .map(|name| playbook::find(&playbooks()?, &name))
                     .transpose()?;
+                let named = match &playbook {
+                    Some(playbook) => reviewers::of_playbook(&reviewer_files()?, playbook)?,
+                    None => Vec::new(),
+                };
+                // A space with no playbook gets the default, from the config folder when
+                // it holds one. With no config folder, a review reads the one built in.
+                let default = || {
+                    let default = playbook::find(&playbooks()?, playbook::DEFAULT)?;
+                    let reviewers = reviewers::of_playbook(&reviewer_files()?, &default)?;
+                    Ok((default, reviewers))
+                };
+                let has_config = playbooks().is_ok() && reviewer_files().is_ok();
                 // herdr-core doesn't search this terminal's `PATH`, so the watcher starts
                 // from the full path of this program.
                 let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
-                up::up_with_playbook(
+                up::up_with_playbooks(
                     &hc,
                     &root,
                     space.as_deref(),
                     &heelr,
                     debug,
-                    playbook.as_ref(),
+                    playbook
+                        .as_ref()
+                        .map(|playbook| (playbook, named.as_slice())),
+                    has_config.then_some(&default as up::ReadDefault<'_>),
                 )
             })
             .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),
@@ -141,6 +157,24 @@ fn main() -> ExitCode {
                 .map(|found| {
                     (
                         render(&found, json, playbook::Playbook::to_text),
+                        ExitCode::SUCCESS,
+                    )
+                }),
+        },
+        Command::Reviewer { command } => match command {
+            ReviewerCommand::List { json } => reviewer_files()
+                .and_then(|folder| reviewers::list(&folder))
+                .map(|listed| {
+                    (
+                        render(&listed, json, reviewers::Listed::to_text),
+                        ExitCode::SUCCESS,
+                    )
+                }),
+            ReviewerCommand::Show { name, json } => reviewer_files()
+                .and_then(|folder| reviewers::find(&folder, &name))
+                .map(|found| {
+                    (
+                        render(&found, json, reviewers::ReviewerFile::to_text),
                         ExitCode::SUCCESS,
                     )
                 }),
@@ -373,12 +407,12 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
             scenario,
             evidence,
             instances,
-            reader,
+            reviewer,
             ..
         } => {
             let assigned = findings::Assigned::own(hc);
             let report = findings::Report {
-                reader: reader_of(reader.as_deref(), assigned.as_ref()),
+                reviewer: reviewer_of(&space, &folder, reviewer.as_deref(), assigned.as_ref())?,
                 file,
                 line,
                 end_line,
@@ -632,17 +666,17 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
             return Ok((output, ExitCode::SUCCESS));
         }
         ReviewCommand::Done {
-            reader,
+            reviewer,
             not_reviewed,
             ..
         } => {
             let assigned = findings::Assigned::own(hc);
-            let reader = reader_of(reader.as_deref(), assigned.as_ref());
+            let reviewer = reviewer_of(&space, &folder, reviewer.as_deref(), assigned.as_ref())?;
             let done = findings::done(
                 &space,
                 &folder,
                 assigned.as_ref(),
-                reader,
+                reviewer,
                 not_reviewed.as_deref(),
                 run::now(),
             )?;
@@ -656,15 +690,23 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
     ))
 }
 
-/// Which reader a command records as: the one `--reader` names, or the one its terminal
-/// was started as, or the reviewer.
-fn reader_of(named: Option<&str>, assigned: Option<&findings::Assigned>) -> findings::Reader {
+/// Which reviewer a command records as: the one `--reviewer` names, which must be one of
+/// the round's it records against, or the one its terminal was started as, or
+/// `standards`. A worktree with no review has no round, and the command says so itself.
+fn reviewer_of(
+    space: &state::Space,
+    folder: &std::path::Path,
+    named: Option<&str>,
+    assigned: Option<&findings::Assigned>,
+) -> Result<findings::Reviewer, Error> {
     match (named, assigned) {
-        (Some(name), _) => name
-            .parse()
-            .expect("clap offers only the names the library reads"),
-        (None, Some(assigned)) => assigned.reader,
-        (None, None) => findings::Reader::Reviewer,
+        (Some(name), _) => {
+            let round = findings::round_of(space, folder, assigned).ok();
+            let round = round.as_ref().map(|(worktree, n)| (worktree.as_str(), *n));
+            reviewers::named_in(space, round, name)
+        }
+        (None, Some(assigned)) => Ok(assigned.reviewer),
+        (None, None) => Ok(findings::Reviewer::Standards),
     }
 }
 
@@ -727,6 +769,11 @@ fn report_command(hc: &HcCli, command: ReportCommand) -> Result<(String, ExitCod
     Ok((with_notice(hc, &root, space.as_deref(), json, output), exit))
 }
 
+/// The reviewers folder in Heelr's config folder.
+fn reviewer_files() -> Result<PathBuf, Error> {
+    reviewers::folder(settings::file_from_env().as_deref())
+}
+
 /// The playbooks folder in Heelr's config folder.
 fn playbooks() -> Result<PathBuf, Error> {
     playbook::folder(settings::file_from_env().as_deref())
@@ -751,26 +798,43 @@ mod tests {
     const REVIEWS: &str = include_str!("../../../../../assets/reviews.svg");
 
     #[test]
-    fn reader_of_takes_the_flag_then_the_terminal_then_the_reviewer() {
+    fn reviewer_of_takes_the_flag_then_the_terminal_then_the_reviewer() {
+        let root = tempfile::tempdir().unwrap();
+        let space = state::Space::new(root.path(), "sp1").unwrap();
         let assigned = findings::Assigned {
             review: "work".to_string(),
             round: 1,
-            reader: findings::Reader::Security,
+            reviewer: findings::Reviewer::Security,
         };
 
-        let readers = [
-            reader_of(Some("adversary"), Some(&assigned)),
-            reader_of(None, Some(&assigned)),
-            reader_of(None, None),
+        let reviewers = [
+            reviewer_of(&space, root.path(), Some("adversary"), Some(&assigned)).unwrap(),
+            reviewer_of(&space, root.path(), Some("standards"), Some(&assigned)).unwrap(),
+            reviewer_of(&space, root.path(), None, Some(&assigned)).unwrap(),
+            reviewer_of(&space, root.path(), None, None).unwrap(),
         ];
 
         assert_eq!(
-            readers,
+            reviewers,
             [
-                findings::Reader::Adversary,
-                findings::Reader::Security,
-                findings::Reader::Reviewer
+                findings::Reviewer::Adversary,
+                findings::Reviewer::Standards,
+                findings::Reviewer::Security,
+                findings::Reviewer::Standards
             ]
+        );
+    }
+
+    #[test]
+    fn reviewer_of_refuses_a_name_the_spaces_reviews_do_not_have() {
+        let root = tempfile::tempdir().unwrap();
+        let space = state::Space::new(root.path(), "sp1").unwrap();
+
+        let error = reviewer_of(&space, root.path(), Some("performance"), None).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "`performance` isn't a reviewer of this space's reviews: they have `security`, `adversary`, `standards`"
         );
     }
 
@@ -782,10 +846,11 @@ mod tests {
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
         let listed = playbook::list(&shipped).unwrap();
 
-        // A stage is a heading such as `## 2. Plan`.
+        // A stage is a heading such as `## 2. Plan`. The default has none, so it has no row.
         let missing: Vec<String> = listed
             .playbooks
             .iter()
+            .filter(|playbook| playbook.guides())
             .flat_map(|playbook| {
                 let stages = playbook
                     .text
@@ -808,7 +873,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(listed.playbooks.len(), 3);
+        assert_eq!(listed.playbooks.len(), 4);
         assert_eq!(
             missing,
             Vec::<String>::new(),
@@ -876,10 +941,10 @@ mod tests {
     }
 
     #[test]
-    fn reviews_diagram_names_every_reader() {
+    fn reviews_diagram_names_every_reviewer() {
         let drawn = REVIEWS.to_lowercase();
 
-        let missing: Vec<&str> = findings::Reader::NAMES
+        let missing: Vec<&str> = findings::Reviewer::NAMES
             .into_iter()
             .filter(|name| !drawn.contains(&format!(">{name}")))
             .collect();
@@ -887,7 +952,7 @@ mod tests {
         assert_eq!(
             missing,
             Vec::<&str>::new(),
-            "assets/reviews.svg has no box for these readers"
+            "assets/reviews.svg has no box for these reviewers"
         );
     }
 }

@@ -51,6 +51,18 @@ pub enum Error {
         folder: PathBuf,
         names: Vec<String>,
     },
+    /// The reviewers folder holds no reviewer of this name, and Heelr builds none in.
+    /// `names` are the ones a playbook can name.
+    NoReviewer {
+        name: String,
+        folder: PathBuf,
+        names: Vec<String>,
+    },
+    /// `--reviewer` named one that the space's reviews don't have. `names` are the ones
+    /// they have.
+    NotAReviewer { name: String, names: Vec<String> },
+    /// A playbook names a reviewer by a word that can't be a file's name.
+    ReviewerName { name: String },
     /// `heelr up --playbook` ran in a space whose drover is live in `address`, and a drover
     /// reads its playbook once, when it starts.
     PlaybookDrover { address: String },
@@ -285,6 +297,25 @@ impl fmt::Display for Error {
                     write!(f, "it has `{}`", names.join("`, `"))
                 }
             }
+            Self::NoReviewer {
+                name,
+                folder,
+                names,
+            } => write!(
+                f,
+                "no reviewer `{name}` in {}: a playbook can name `{}`. Run `just install-playbooks` in a clone of Heelr for the ones it ships",
+                folder.display(),
+                names.join("`, `")
+            ),
+            Self::NotAReviewer { name, names } => write!(
+                f,
+                "`{name}` isn't a reviewer of this space's reviews: they have `{}`",
+                names.join("`, `")
+            ),
+            Self::ReviewerName { name } => write!(
+                f,
+                "`{name}` can't name a reviewer: use 1 to 64 lowercase letters, digits, `-`, and `_`, and not `verifier` or `fixes`, which name a round's own files"
+            ),
             Self::PlaybookDrover { address } => write!(
                 f,
                 "the space's drover is live in terminal {address}, and a drover reads its playbook when it starts: end it with `heelr down --drover`, then run `heelr up --playbook` again"
@@ -574,6 +605,9 @@ impl std::error::Error for Error {
             | Self::PlaybookName { .. }
             | Self::NoPlaybook { .. }
             | Self::PlaybookDrover { .. }
+            | Self::NoReviewer { .. }
+            | Self::ReviewerName { .. }
+            | Self::NotAReviewer { .. }
             | Self::NoRun
             | Self::Git { .. }
             | Self::NotARepository { .. }

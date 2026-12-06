@@ -12,7 +12,7 @@ use crate::hc::{DEMO_LABEL, Detail, Event, Hc, Line, Role, SPACE_LABEL, space_of
 use crate::publish_artifact::Asker;
 use crate::publish_file;
 use crate::report;
-use crate::reviewing::{self, Close, Closed, Owed, Readers, Said};
+use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
 use crate::run::latest_progress;
 use crate::settings;
 use crate::state::{Demo, Space};
@@ -486,9 +486,9 @@ pub fn watch(
     let mut tracker = Tracker::new(&log.read::<News>()?.records);
     let mut pending = VecDeque::new();
     let mut shown = Shown::default();
-    let mut readers = Readers::default();
+    let mut agents = Agents::default();
     // What each review still owes, by worktree, with the last trouble it reported. Each is
-    // tried again when one of its readers ends a turn, and at each heartbeat.
+    // tried again when one of its reviewers ends a turn, and at each heartbeat.
     let mut owed: BTreeMap<String, (Owed, Complaint)> = BTreeMap::new();
     // Whether the page is out of date. It stays so until a render works.
     let mut stale = false;
@@ -585,7 +585,7 @@ pub fn watch(
             expiries.retain(|expiry| *expiry > at);
             stale |= expiries.len() < due;
 
-            let turns_ended = readers.apply(&event, hc);
+            let turns_ended = agents.apply(&event, hc);
             let heartbeat = matches!(&event, Event::Heartbeat);
             // The watcher carries no `herdr.space`, so the app doesn't end it with its
             // space. It ends itself once the space has no terminal left.
@@ -645,7 +645,7 @@ pub fn watch(
                     pending.push_back(item.to_message());
                 }
             }
-            // The drover hears its news first, because starting a reader can take a while.
+            // The drover hears its news first, because starting a reviewer can take a while.
             if !news.is_empty() || about_drover {
                 deliver(hc, tracker.drover(), &mut pending, &mut journal);
                 ask_refused = false;

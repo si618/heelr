@@ -46,7 +46,7 @@ fn heelr_offers_the_subcommands_that_match_what_was_typed() {
 
     let offered = offered(&typed);
 
-    assert_eq!(offered, ["report", "review", "run"]);
+    assert_eq!(offered, ["report", "review", "reviewer", "run"]);
 }
 
 #[test]

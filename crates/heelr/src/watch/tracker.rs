@@ -243,7 +243,7 @@ impl Tracker {
             Kind::ReviewStopped => {
                 kind != Kind::ReviewStopped || last.detail.as_deref() != Some(detail.as_str())
             }
-            // The engineer has decided, which the end of the readers' review doesn't undo.
+            // The engineer has decided, which the end of the reviewers' review doesn't undo.
             Kind::Ready
             | Kind::TurnEnded
             | Kind::NeedsYou

@@ -10,11 +10,12 @@ use serde::Serialize;
 
 use crate::comments::{self, Comment, Side};
 use crate::error::Error;
-use crate::findings::{self, Entry, Reader, Reply, Thread};
+use crate::findings::{self, Entry, Reply, Reviewer, Thread};
 use crate::follow_ups::{self, Listed};
 use crate::git::{self, Change};
 use crate::marks::{self, LatestMark};
 use crate::review;
+use crate::reviewers;
 use crate::reviewing;
 use crate::state::Space;
 use crate::submit::{self, Submission};
@@ -121,12 +122,12 @@ pub struct Diff {
     /// The commit that holds the worktree as the round froze it.
     pub snapshot: String,
     pub files: Vec<File>,
-    /// What the round's readers found, each with its verifiers' verdict.
+    /// What the round's reviewers found, each with its verifiers' verdict.
     pub threads: Vec<Thread>,
-    /// The readers Heelr started for the round that haven't said they're done, so the
-    /// round's findings aren't all in yet. A reader that ended before it finished stays
+    /// The reviewers Heelr started for the round that haven't said they're done, so the
+    /// round's findings aren't all in yet. A reviewer that ended before it finished stays
     /// here, because it never read the whole round.
-    pub reading: Vec<Reader>,
+    pub reading: Vec<Reviewer>,
     /// The findings on a line the diff doesn't show, by id: a line too far from a change,
     /// or a file that didn't change.
     pub unplaced: Vec<String>,
@@ -265,10 +266,10 @@ fn read(
         .collect();
     expand_files(&root, found, &mut files, expand)?;
     let (threads, done) = findings::threads(space, &worktree, found.n)?;
-    let reading = reviewing::READERS
+    let reading = reviewers::of_round(space, &worktree, found.n)?
         .into_iter()
-        .filter(|reader| space.reader_brief(&worktree, found.n, *reader).exists())
-        .filter(|reader| !done.iter().any(|done| done.reader == *reader))
+        .filter(|reviewer| space.started(&worktree, found.n, *reviewer))
+        .filter(|reviewer| !done.iter().any(|done| done.reviewer == *reviewer))
         .collect();
     let unplaced = place(&mut files, &threads);
     let comments = comments::of_round(space, &worktree, found.n)?;

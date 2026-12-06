@@ -1,7 +1,7 @@
 //! What the watcher does for a review, with no model turn: it opens a round and starts its
-//! reviewer when a run is delivered, starts its verifiers when the readers finish, hands
+//! reviewer when a run is delivered, starts its verifiers when the reviewers finish, hands
 //! the confirmed findings back to the run's worker when the verifiers finish, and ends
-//! each reader's terminal once the reader's record says it's done. It also says when the
+//! each reviewer's terminal once the reviewer's record says it's done. It also says when the
 //! review has ended: a round has nothing for the worker to fix, the rounds ran out, or a
 //! reviewer stopped before it said it was done.
 //!
@@ -10,32 +10,25 @@
 
 use std::path::PathBuf;
 
-use crate::findings::Reader;
-
 mod advance;
+mod agents;
 mod delivery;
 #[cfg(test)]
 mod fixture;
 mod more;
-mod readers;
 mod retry;
 mod settings;
 mod turn;
 
+pub use agents::{Agents, Ended, ReviewRole};
 pub use delivery::{expected, of_run};
 pub(crate) use more::handed_back;
 pub use more::{More, more};
-pub use readers::{Ended, Readers, ReviewRole};
 pub use retry::retry;
 pub use settings::verifiers_in;
 pub use turn::turn_ended;
 
-/// The readers Heelr starts for a round, in the order it starts them. The security
-/// reviewer and the adversary are each left out when the base's `heelr.json` turns one
-/// off.
-pub(crate) const READERS: [Reader; 3] = [Reader::Security, Reader::Adversary, Reader::Reviewer];
-
-/// What the watcher still has to do for a review. It tries again when a reader's turn
+/// What the watcher still has to do for a review. It tries again when a reviewer's turn
 /// ends, and at each heartbeat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owed {

@@ -25,6 +25,7 @@ pub mod publish_file;
 pub mod report;
 pub mod review;
 pub mod reviewer;
+pub mod reviewers;
 pub mod reviewing;
 pub mod run;
 pub mod settings;

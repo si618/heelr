@@ -1,4 +1,4 @@
-//! Runs the built `heelr` against a real `hc` core: a review's rounds, its readers, and the watcher's part in it.
+//! Runs the built `heelr` against a real `hc` core: a review's rounds, its reviewers, and the watcher's part in it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ fn start_run_in(herd: &Herd, folder: &Path, run: &str, steps: &Value) {
 }
 
 /// Waits for the watcher to start an agent with the role `role` in a terminal other than
-/// `after`, then has that agent play `steps`. It gives the agent's terminal. A reader is
+/// `after`, then has that agent play `steps`. It gives the agent's terminal. A reviewer is
 /// a fake agent here, and its brief is no scenario, so it waits until it's sent one.
 fn play_as(herd: &Herd, role: &str, after: Option<&str>, steps: &Value) -> String {
     let status = herd.wait_for(&format!("the watcher starting a {role}"), |status| {
@@ -376,7 +376,7 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
     );
 
     let reviewer = play_as(&herd, "reviewer", None, &finds_one());
-    // Neither names a reader: each one's terminal's role says which it is.
+    // Neither names a reviewer: each one's terminal's role says which it is.
     let security = play_as(&herd, "security", None, &finds_nothing());
     let adversary = play_as(&herd, "adversary", None, &finds_nothing());
     play_as(&herd, "verifier", None, &confirms_f1());
@@ -406,14 +406,18 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
     let shown = herd.in_folder(&work, HEELR, &show);
     let review: Value = serde_json::from_slice(&shown.stdout).unwrap();
     // The three read at once, so any can finish first.
-    let mut readers: Vec<&str> = review["readers"]
+    let mut reviewers: Vec<&str> = review["reviewers"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|done| done["reader"].as_str())
+        .filter_map(|done| done["reviewer"].as_str())
         .collect();
-    readers.sort_unstable();
-    assert_eq!(readers, ["adversary", "reviewer", "security"], "{review:#}");
+    reviewers.sort_unstable();
+    assert_eq!(
+        reviewers,
+        ["adversary", "security", "standards"],
+        "{review:#}"
+    );
     let read = ["review", "read", "--round", "1", "--space", SPACE];
     let read = herd.in_folder(&work, HEELR, &read);
     let fixes = String::from_utf8_lossy(&read.stdout);
@@ -449,7 +453,7 @@ fn review_starts_a_stopped_worker_again_to_take_its_findings() {
     herd.hc(&["kill", &first]);
 
     let reviewer = play_as(&herd, "reviewer", None, &finds_one());
-    // Neither names a reader: each one's terminal's role says which it is.
+    // Neither names a reviewer: each one's terminal's role says which it is.
     let security = play_as(&herd, "security", None, &finds_nothing());
     let adversary = play_as(&herd, "adversary", None, &finds_nothing());
     play_as(&herd, "verifier", None, &confirms_f1());

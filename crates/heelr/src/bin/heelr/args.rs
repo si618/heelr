@@ -108,6 +108,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: PlaybookCommand,
     },
+    /// List the reviewers a playbook can name for a review, and print one
+    Reviewer {
+        #[command(subcommand)]
+        command: ReviewerCommand,
+    },
     /// Show the features working together in a space of the demo's own, on work that doesn't matter
     #[command(args_conflicts_with_subcommands = true)]
     Demo {
@@ -164,7 +169,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Record a defect in the latest round. Only a round's reader runs this
+    /// Record a defect in the latest round. Only a round's reviewer runs this
     Finding {
         /// The file, as a path from the top of the worktree
         #[arg(long)]
@@ -190,9 +195,9 @@ pub(crate) enum ReviewCommand {
         /// Another place with the same defect, as `file:line`. Repeat it for each
         #[arg(long = "instance")]
         instances: Vec<String>,
-        /// Which reader you are. Defaults to the one this terminal was started as, or the reviewer
-        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(findings::Reader::NAMES))]
-        reader: Option<String>,
+        /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
+        #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
+        reviewer: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
@@ -236,11 +241,11 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Say you have finished reading the latest round. Only a round's reader runs this
+    /// Say you have finished reading the latest round. Only a round's reviewer runs this
     Done {
-        /// Which reader you are. Defaults to the one this terminal was started as, or the reviewer
-        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(findings::Reader::NAMES))]
-        reader: Option<String>,
+        /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
+        #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
+        reviewer: Option<String>,
         /// Why you couldn't read what you were given. The round then isn't clean
         #[arg(long)]
         not_reviewed: Option<String>,
@@ -710,6 +715,15 @@ mod tests {
     }
 
     #[test]
+    fn review_done_takes_its_reviewer_by_the_flag_or_the_spelling_it_had() {
+        let taken = ["--reviewer", "--reader"].map(|flag| parses(&["done", flag, "spec"]));
+        let refused = parses(&["done", "--reviewer", "Not A Name"]);
+
+        assert_eq!(taken, [true, true]);
+        assert!(!refused);
+    }
+
+    #[test]
     fn review_submit_needs_a_verdict_it_knows() {
         let named = submit::Verdict::NAMES.map(|name| parses(&["submit", "--verdict", name]));
         let refused = [
@@ -771,6 +785,29 @@ pub(crate) enum PlaybookCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ReviewerCommand {
+    /// List each reviewer a playbook can name with what it reads for
+    List {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print what a reviewer reads for, as its file gives it
+    Show {
+        /// The reviewer's name, as `heelr reviewer list` gives it
+        name: String,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// A name `--reviewer` takes: one Heelr builds in, or one that can be a file's name.
+fn reviewer_name(name: &str) -> Result<String, String> {
+    findings::Reviewer::named(name).map(|_| name.to_string())
 }
 
 #[derive(Subcommand)]

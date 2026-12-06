@@ -1,12 +1,12 @@
 //! What the `heelr.json` in a round's base says of its review: whether there is one,
-//! which readers it has, and how many rounds it runs. The work under review can't change
+//! which reviewers it has, and how many rounds it runs. The work under review can't change
 //! its own review, so the file in the folder is never read.
 
 use std::path::{Path, PathBuf};
 
 use crate::checks;
 use crate::error::Error;
-use crate::findings::{self, Reader};
+use crate::findings::{self, Reviewer};
 use crate::fixes;
 use crate::git;
 use crate::review::Round;
@@ -41,20 +41,20 @@ fn nearest(root: &Path, prefix: &str, base: &str) -> Result<Option<(String, Path
     Ok(None)
 }
 
-/// Whether `reader`, the security reviewer or the adversary, reads `round`, by the
+/// Whether `reviewer`, which is any but `standards`, reads `round`, by the
 /// `heelr.json` in the round's base that's nearest the folder the worktree's run was last
 /// delivered in. A round no run was delivered for reads the file at the worktree's top.
-/// The work under review can't turn one of its own readers off, so the file in the folder
+/// The work under review can't turn one of its own reviewers off, so the file in the folder
 /// isn't read.
-pub(super) fn reader_on(space: &Space, round: &Round, reader: Reader) -> Result<bool, Error> {
+pub(super) fn reviewer_on(space: &Space, round: &Round, reviewer: Reviewer) -> Result<bool, Error> {
     match of_round(space, round)? {
-        Some((text, shown)) => checks::reader_on(&text, &shown, reader.name()),
+        Some((text, shown)) => checks::reviewer_on(&text, &shown, reviewer.name()),
         None => Ok(true),
     }
 }
 
 /// How many rounds in a row hand findings back to a worker before the review that `round`
-/// is in stops: the `review.rounds` of the `heelr.json` that [`reader_on`] reads, else the
+/// is in stops: the `review.rounds` of the `heelr.json` that [`reviewer_on`] reads, else the
 /// engineer's, else 3.
 pub(super) fn rounds(space: &Space, round: &Round) -> Result<u32, Error> {
     Ok(settings::review_rounds(
@@ -64,7 +64,7 @@ pub(super) fn rounds(space: &Space, round: &Round) -> Result<u32, Error> {
 }
 
 /// How many rounds in a row with nothing to fix end the review that `round` is in as
-/// ready: the `review.clean_rounds` of the `heelr.json` that [`reader_on`] reads, else the
+/// ready: the `review.clean_rounds` of the `heelr.json` that [`reviewer_on`] reads, else the
 /// engineer's, else 1.
 pub(super) fn clean_rounds(space: &Space, round: &Round) -> Result<u32, Error> {
     Ok(settings::review_clean_rounds(
@@ -74,7 +74,7 @@ pub(super) fn clean_rounds(space: &Space, round: &Round) -> Result<u32, Error> {
 }
 
 /// How many verifiers vote on each finding of `round`: the `review.verifiers` of the
-/// `heelr.json` that [`reader_on`] reads, else the engineer's, else 1.
+/// `heelr.json` that [`reviewer_on`] reads, else the engineer's, else 1.
 pub(super) fn verifiers(space: &Space, round: &Round) -> Result<u32, Error> {
     Ok(settings::review_verifiers(
         &project(space, round)?,
@@ -93,7 +93,7 @@ pub fn verifiers_in(space: &Space, folder: &Path) -> Result<u32, Error> {
     verifiers(space, latest)
 }
 
-/// What the `heelr.json` that [`reader_on`] reads for `round` sets.
+/// What the `heelr.json` that [`reviewer_on`] reads for `round` sets.
 fn project(space: &Space, round: &Round) -> Result<Set, Error> {
     match of_round(space, round)? {
         Some((text, shown)) => settings::parse(&text, &shown),
