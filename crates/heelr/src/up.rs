@@ -277,23 +277,21 @@ pub(crate) fn up_with(
             .as_ref()
             .map(|(playbook, reviewers)| (playbook, reviewers.as_slice())));
     if let Some((playbook, named)) = chosen {
-        let copies = folder.reviewer_file("any");
-        if let Some(copies) = copies.parent() {
-            match std::fs::remove_dir_all(copies) {
-                Ok(()) => {}
-                Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
-                Err(source) => {
-                    return Err(Error::State {
-                        path: copies.to_path_buf(),
-                        source,
-                    });
-                }
-            }
-        }
+        // The new copies and the playbook are written before the last playbook's copies
+        // go, so a write that fails leaves the space with the reviewers its playbook names.
         for reviewer in named {
             write_whole(&folder.reviewer_file(&reviewer.name), &reviewer.text)?;
         }
         write_whole(&folder.playbook(), &playbook.text)?;
+        let copies = folder.reviewer_file("any");
+        if let Some(copies) = copies.parent() {
+            for (name, path) in playbook::files(copies)? {
+                if named.iter().any(|reviewer| reviewer.name == name) {
+                    continue;
+                }
+                std::fs::remove_file(&path).map_err(|source| Error::State { path, source })?;
+            }
+        }
     }
     // Read before anything starts, so a copy that names what's no reviewer starts nothing.
     let reviewers: Vec<String> = if folder.playbook().is_file() {
@@ -863,6 +861,50 @@ mod tests {
 
         assert!(!result.started);
         assert!(!Space::new(root.path(), "sp1").unwrap().playbook().exists());
+    }
+
+    #[test]
+    fn up_with_a_playbook_keeps_the_last_ones_reviewers_when_a_copy_fails() {
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+        let first = [reviewer("spec")];
+        up_with_playbook(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&mine()),
+            &first,
+        )
+        .unwrap();
+        let space = Space::new(root.path(), "sp1").unwrap();
+        // A folder where the copy of `lean` goes, so writing that copy fails.
+        std::fs::create_dir(space.reviewer_file("lean")).unwrap();
+        let next = Playbook {
+            text: "---\nreviewers: lean\n---\n".to_string(),
+            ..mine()
+        };
+
+        let result = up_with_playbook(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&next),
+            &[reviewer("lean")],
+        );
+
+        assert!(matches!(result, Err(Error::State { .. })), "{result:?}");
+        assert_eq!(
+            std::fs::read_to_string(space.playbook()).unwrap(),
+            mine().text
+        );
+        assert_eq!(
+            std::fs::read_to_string(space.reviewer_file("spec")).unwrap(),
+            "Read as spec.\n"
+        );
     }
 
     #[test]
