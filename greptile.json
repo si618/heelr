@@ -1,0 +1,61 @@
+{
+  "strictness": 2,
+  "commentTypes": ["logic", "syntax", "style"],
+  "autoReview": ["open"],
+  "triggerOnDrafts": false,
+  "excludeAuthors": ["renovate[bot]", "dependabot[bot]"],
+  "shouldUpdateDescription": false,
+  "ignorePatterns": "Cargo.lock\npackage-lock.json\nwebsite/uv.lock\nmods/types/heelr.d.ts\nmods/heelr-review/prism.js\ntarget/**\nwebsite/build/**",
+  "instructions": "Write every comment in Australian English. Reviews are advisory: the engineer reviews and merges, so never request changes or block a merge. Don't add poems or jokes.",
+  "customContext": {
+    "files": [
+      {
+        "path": "AGENTS.md",
+        "description": "This repository's rules for every task, including its conventions, tests, pull request descriptions, and writing style."
+      },
+      {
+        "path": "REVIEW.md",
+        "description": "What this repository wants flagged in a review, and at what severity."
+      },
+      {
+        "path": "PLAN.md",
+        "description": "The design: principles, architecture, vocabulary, platforms, and decisions. A change that contradicts it changes it in the same pull request."
+      },
+      {
+        "path": "DESIGN.md",
+        "description": "How the mods, the report's page, the diagrams, and the site look and are worded."
+      }
+    ],
+    "other": [
+      {
+        "content": "The Rust code follows the Awesome Humans of Rust conventions, which https://awesome-humans.net/rust/llms.txt links. Where AGENTS.md says something different, AGENTS.md wins."
+      },
+      {
+        "content": "docs/ holds one file for each area as built, with its dated history. A change that alters what a heelr command or a mod does updates that area's file in the same pull request."
+      }
+    ],
+    "rules": [
+      {
+        "rule": "Apply the Writing style section of AGENTS.md, including its Stock phrases table and its Australian spelling. Flag prose the change adds or rewrites that breaks it, quote the words, and give the plain rewrite.",
+        "scope": [
+          "**/*.md",
+          "templates/**",
+          "playbooks/**",
+          ".agents/skills/**"
+        ]
+      },
+      {
+        "rule": "Check the Code and Tests sections of AGENTS.md: one topic per module, no shell called from Rust, no path built by joining strings, unit tests in the file they test, test names without a test_ prefix, and assert_eq! instead of assert!(a == b).",
+        "scope": ["crates/**"]
+      },
+      {
+        "rule": "A mod calls the heelr CLI and never writes state itself. Its decisions belong in logic.js, where a test reaches them, and its JavaScript gives each function's parameters their types in a JSDoc comment.",
+        "scope": ["mods/**"]
+      },
+      {
+        "rule": "Every action is pinned by commit digest, each job's permissions are the narrowest it needs, no secret reaches a pull request from a fork, untrusted input isn't pasted into a script, and a step runs a just recipe instead of npm, uv, or cargo directly.",
+        "scope": [".github/workflows/**"]
+      }
+    ]
+  }
+}
