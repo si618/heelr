@@ -3315,7 +3315,9 @@ const READERS = {
  */
 function stillReading(diff) {
   const names = (diff.reading ?? []).map(
-    (reader) => `the ${READERS[reader] ?? `\`${reader}\` reviewer`}`,
+    // A reviewer can be named `constructor`, which every object has without owning it.
+    (reader) =>
+      `the ${Object.hasOwn(READERS, reader) ? READERS[reader] : `\`${reader}\` reviewer`}`,
   );
   if (names.length === 0) return "";
   const last = names.pop();

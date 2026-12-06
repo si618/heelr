@@ -2782,6 +2782,10 @@ test("headline says which readers haven't finished the round, and counts the fin
     read(["spec"]).split(" · ")[2],
     "the `spec` reviewer hasn't finished",
   );
+  assert.equal(
+    read(["constructor", "__proto__"]).split(" · ")[2],
+    "the `constructor` reviewer and the `__proto__` reviewer haven't finished",
+  );
   assert.equal(read([]), "1 file · 0 findings");
   assert.equal(
     headline({ ...diff(), reading: ["reviewer"] }),

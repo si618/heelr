@@ -346,13 +346,23 @@ fn starting_keeps_the_readers_a_round_starts_and_of_round_reads_them_back() {
     crate::state::write_whole(&space.playbook(), "---\nreviewers: rules\n---\n").unwrap();
     let again = starting(&space, "work", 1).unwrap();
 
+    // A round that kept none has the two every round had before, beside the playbook's.
     assert_eq!(
-        (before.as_slice(), first.as_slice()),
-        (&started[..], &started[..])
+        before,
+        [
+            Reader::Adversary,
+            Reader::Named("spec"),
+            Reader::Security,
+            Reader::Reviewer
+        ]
     );
+    assert_eq!(first, started);
     assert_eq!(again, started);
     assert_eq!(of_round(&space, "work", 1).unwrap(), started);
-    assert_eq!(of_round(&space, "work", 2).unwrap(), [Reader::Reviewer]);
+    assert_eq!(
+        of_round(&space, "work", 2).unwrap(),
+        [Reader::Security, Reader::Adversary, Reader::Reviewer]
+    );
     assert_eq!(
         fs::read_to_string(space.readers("work", 1)).unwrap(),
         "spec\nsecurity\nrules\n"

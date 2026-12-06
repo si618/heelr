@@ -381,4 +381,25 @@ mod tests {
             )
         );
     }
+    #[test]
+    fn retry_waits_for_the_security_reviewer_of_a_round_from_before_rounds_kept_their_readers() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let name = name_of(&repo);
+        write_whole(&space.reader_brief(&name, 1, Reader::Security), "brief").unwrap();
+        write_whole(&space.reviewer_brief(&name, 1), "brief").unwrap();
+        write_whole(&space.playbook(), "---\nreviewers: rules\n---\n").unwrap();
+        findings::done(&space, repo.path(), None, Reader::Reviewer, None, 6).unwrap();
+
+        let said = retry(&watcher(), &space, "sp1", &owed_of(&repo), 7);
+
+        assert!(!space.readers(&name, 1).exists());
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the security reviewer of round 1 of its review ended before it finished"
+            )
+        );
+    }
 }

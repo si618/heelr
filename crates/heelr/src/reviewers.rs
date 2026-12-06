@@ -263,13 +263,16 @@ fn name_of(reader: Reader) -> &'static str {
 }
 
 /// The readers of round `n` of the review of `worktree`: the ones the round started
-/// with, or the ones the space's reviews have now when it started none yet. So a playbook
+/// with. A round that kept none, because it started none yet or is from before a round
+/// kept them, has the ones the space's reviews have now and the two every round had. So a playbook
 /// that changes while a round is read doesn't change who the round waits for.
 pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reader>, Error> {
     let path = space.readers(worktree, n);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => return of_space(space),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
+            return unkept(space);
+        }
         Err(source) => return Err(Error::State { path, source }),
     };
     text.lines()
@@ -280,6 +283,20 @@ pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reader>, Er
             })
         })
         .collect()
+}
+
+/// The readers of a round that kept none: the ones the space's reviews have now, and the
+/// security reviewer and the adversary, which every round had before a round kept its
+/// own. A round counts a reader only once it's started, so the two cost a round that never
+/// started them nothing, and a round from before can't close without one that it did.
+fn unkept(space: &Space) -> Result<Vec<Reader>, Error> {
+    let mut readers = of_space(space)?;
+    for reader in [Reader::Adversary, Reader::Security] {
+        if !readers.contains(&reader) {
+            readers.insert(0, reader);
+        }
+    }
+    Ok(readers)
 }
 
 /// The readers that round `n` of the review of `worktree` starts, which this keeps for
