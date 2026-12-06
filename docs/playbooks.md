@@ -62,7 +62,7 @@ description: One line that `heelr playbook list` shows.
 
 ## Reviewers
 
-A reviewer reads a round for one thing, and a Markdown file says what that is. A playbook names the reviewers its review starts, and Heelr still runs the round: it freezes the work, starts each reviewer with a fresh context, records the findings, and has a verifier vote on them.
+A reviewer reads a round for one thing, and a Markdown file says what that is. A playbook names its reviewers, and Heelr still runs the round: it freezes the work, starts each reviewer with a fresh context, records the findings, and has a verifier vote on them.
 
 | Reviewer     | Reads for                                                                     | Written from                                                          |
 | ------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
