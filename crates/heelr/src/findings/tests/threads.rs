@@ -240,7 +240,7 @@ fn threads_makes_one_thread_of_the_findings_on_a_line_and_shows_the_most_serious
     let worktree = review_of(&space, repo.path()).unwrap().0;
     record(&space, repo.path(), None, report(2), 5).unwrap();
     let graver = Report {
-        reader: Reader::Security,
+        reviewer: Reviewer::Security,
         severity: Severity::Must,
         ..report(2)
     };
@@ -278,7 +278,7 @@ fn threads_waits_for_a_verdict_on_a_more_serious_finding_that_joins_a_judged_lin
     record(&space, repo.path(), None, note, 2).unwrap();
     vote(&space, repo.path(), "F1", false, "it's read", false, 3).unwrap();
     let must = Report {
-        reader: Reader::Security,
+        reviewer: Reviewer::Security,
         severity: Severity::Must,
         ..report(2)
     };

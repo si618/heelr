@@ -11,7 +11,7 @@ set windows-shell := ["bash.exe", "-euo", "pipefail", "-c"]
 # caller's input into the script as code.
 set positional-arguments
 
-# A comment inside a recipe is a note for the reader, so don't echo it or pass it to the shell.
+# A comment inside a recipe is a note for the reviewer, so don't echo it or pass it to the shell.
 set ignore-comments
 
 # The Node tools that package-lock.json pins, so a recipe never reaches for npx.
@@ -260,9 +260,17 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
     #!/usr/bin/env bash
     set -euo pipefail
     # herdr-core runs a template's command with the PATH the core started with, which can
-    # leave out the folder the agent is in, and the folder `just install-cli` put heelr in.
+    # leave out the folder the agent is in, and the folder heelr is in.
     hc="$(command -v hc)" || { echo "install-templates: hc isn't on PATH" >&2; exit 1; }
     bin="$(dirname "$hc")"
+    path="'$bin'"
+    # heelr isn't always beside hc: `just install-cli ~/.local/bin` puts it elsewhere. Only
+    # then does its folder go first, so an older heelr earlier on PATH never replaces the
+    # one beside hc. The folder hc is in stays, because heelr runs hc.
+    if [ ! -x "$bin/heelr{{ exe }}" ]; then
+        heelr="$(command -v heelr)" || { echo "install-templates: heelr isn't on PATH, run just install-cli first" >&2; exit 1; }
+        path="'$(dirname "$heelr")':$path"
+    fi
     dir="$1"
     mkdir -p "$dir"
     for template in templates/*.md; do
@@ -272,7 +280,7 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
         resolved="$(command -v "$program")" || { echo "skipped $(basename "$template" .md): $program isn't on PATH" >&2; skipped=1; continue; }
         # The PATH is exported first, because a command such as `claude $(heelr run session)`
         # runs heelr before the agent starts.
-        line="command: export PATH='$bin':\"\$PATH\"; exec $resolved${command#"$program"}"
+        line="command: export PATH=$path:\"\$PATH\"; exec $resolved${command#"$program"}"
         awk -v line="$line" '!done && /^command:/ { print line; done = 1; next } { print }' "$template" > "$dir/$(basename "$template")"
         echo "installed $(basename "$template" .md): $line"
     done
@@ -298,7 +306,12 @@ install-playbooks dir="":
     mkdir -p "$dir"
     # A playbook of yours with another name is left as it is. One with a shipped name is
     # replaced, so an edit to it is kept under another name.
+    # The default is yours to change under its own name, so one that's there is kept.
     for playbook in playbooks/*.md; do
+        if [ "$(basename "$playbook")" = default.md ] && [ -e "$dir/default.md" ]; then
+            echo "kept default"
+            continue
+        fi
         cp "$playbook" "$dir/"
         echo "installed $(basename "$playbook" .md)"
     done

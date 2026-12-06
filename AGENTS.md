@@ -29,7 +29,7 @@ When a change adds, removes, or renames a component, a `heelr` command, a label,
 
 The SVG is hand-written: keep its light and dark colours and its own background, mark planned parts dashed with their phase, and look at it in both colour schemes before you commit. List the commands in the `heelr CLI` box in the order `heelr --help` does, which is the order of `Command` in `crates/heelr/src/bin/heelr/args.rs`. Put a new command where it reads best in the help, then give its chip the same place. Two tests in `crates/heelr/src/bin/heelr/main.rs` fail when a top-level `heelr` command is missing from the diagram, or when the two orders differ.
 
-[assets/reviews.svg](assets/reviews.svg) draws a run's review, from `heelr run deliver` to ready or stopped, and the README shows it too. Update it the same way when a change adds a reader, a step of a review, or a way a review ends. Two tests beside the first fail when it names no box for a reader, or leaves out a `heelr review` command.
+[assets/reviews.svg](assets/reviews.svg) draws a run's review, from `heelr run deliver` to ready or stopped, and the README shows it too. Update it the same way when a change adds a reviewer, a step of a review, or a way a review ends. Two tests beside the first fail when it names no box for a reviewer, or leaves out a `heelr review` command.
 
 [assets/playbooks.svg](assets/playbooks.svg) draws the stages of each playbook Heelr ships. Update it when a change adds a playbook to `playbooks/`, or adds, removes, or renames a stage of one. A test beside the others fails when it leaves out a shipped playbook or one of its stages.
 
@@ -138,6 +138,13 @@ A pull request squash-merges with its description as the commit body. GitHub ren
 - **Use only Markdown that reads as plain text:** paragraphs, `##` headings, `-` lists, `**Label:**` leads, and inline code.
 - **End with trailers,** one per line in the last paragraph. Use `Closes: #12` for an issue the change finishes, and `Refs: #12` for one it only relates to.
 
+### Agent reviews
+
+The agent reviewer (currently Greptile, on trial until 2026-12-20) reviews every pull request here except Renovate's and Dependabot's, guided by [REVIEW.md](REVIEW.md), which sets what each finding's severity means. Greptile reads [greptile.json](greptile.json) at the root of this repository. The automatic Claude review in `.github/workflows/claude-code-review.yml` is turned off in GitHub until the trial ends.
+
+- **Check that the review started.** The agent reviewer reviews a new pull request when it opens, and not each push after that, because each review costs a credit. For a review of later commits, comment `@greptileai review`. For a review from Claude, comment `@claude review`.
+- **Its findings are advisory.** The agent reviewer never blocks a merge: the engineer decides what merges. Still, answer every finding: fix it, or reply with the reason you didn't. End the reply with the agent attribution line, and don't resolve a thread without doing one or the other.
+
 ### Herdr's sources
 
 herdr-app and herdr-core are still in development, and a change in either can break Heelr. Keep a local clone of each, [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) and [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core). When the plan or the code depends on how Herdr behaves, read from the clone.
@@ -214,4 +221,4 @@ An agent reads a template or a skill in every session, so each sentence costs to
 
 ### Scope
 
-Spelling is the only rule a check enforces. The others are review guidance: no count can tell whether a contrast or an aside is justified. The Claude review on each pull request reads the prose the change adds against them. They apply to prose written here, never to a third party's title, quotation, or identifier.
+Spelling is the only rule a check enforces. The others are review guidance: no count can tell whether a contrast or an aside is justified. The agent reviewer reads the prose a pull request adds against them, as [REVIEW.md](REVIEW.md) directs. They apply to prose written here, never to a third party's title, quotation, or identifier.

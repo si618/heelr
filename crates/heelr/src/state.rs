@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::findings::Reader;
+use crate::findings::Reviewer;
 use crate::settings::{self, Set};
 
 /// The variable that names the state folder, in place of the platform's own.
@@ -259,29 +259,47 @@ impl Space {
         Log::new(self.reviews().join(format!("{worktree}.jsonl")))
     }
 
-    /// What the readers of the review of `worktree` recorded: findings, votes, and each
-    /// reader's word that it's done.
+    /// What the reviewers of the review of `worktree` recorded: findings, votes, and each
+    /// reviewer's word that it's done.
     pub fn threads(&self, worktree: &str) -> Log {
         Log::new(self.reviews().join(format!("{worktree}.threads.jsonl")))
     }
 
-    /// The brief the reviewer of round `n` of the review of `worktree` reads.
-    pub fn reviewer_brief(&self, worktree: &str, n: u32) -> PathBuf {
-        self.reader_brief(worktree, n, Reader::Reviewer)
+    /// The brief the standards reviewer of round `n` of the review of `worktree` reads.
+    pub fn standards_brief(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviewer_brief(worktree, n, Reviewer::Standards)
     }
 
-    /// The brief that `reader` reads for round `n` of the review of `worktree`. Heelr
-    /// writes it when it starts the reader, so it also says the reader was started.
-    pub fn reader_brief(&self, worktree: &str, n: u32, reader: Reader) -> PathBuf {
+    /// The brief that `reviewer` reads for round `n` of the review of `worktree`. Heelr
+    /// writes it when it starts the reviewer, so it also says the reviewer was started.
+    pub fn reviewer_brief(&self, worktree: &str, n: u32, reviewer: Reviewer) -> PathBuf {
         self.reviews()
-            .join(format!("{worktree}.round-{n}.{}.md", reader.name()))
+            .join(format!("{worktree}.round-{n}.{}.md", reviewer.name()))
     }
 
-    /// The readers that round `n` of the review of `worktree` started with, one name to a
+    /// Whether Heelr started `reviewer` for round `n` of the review of `worktree`: whether
+    /// its brief is there. The standards reviewer's brief was named `reviewer` and then
+    /// `rules` before 2026-12-06, so a round opened before then counts under either name.
+    pub fn started(&self, worktree: &str, n: u32, reviewer: Reviewer) -> bool {
+        let was: &[&str] = if reviewer == Reviewer::Standards {
+            &Reviewer::WAS
+        } else {
+            &[]
+        };
+        self.reviewer_brief(worktree, n, reviewer).exists()
+            || was.iter().any(|name| {
+                self.reviews()
+                    .join(format!("{worktree}.round-{n}.{name}.md"))
+                    .exists()
+            })
+    }
+
+    /// The reviewers that round `n` of the review of `worktree` started with, one name to a
     /// line. Heelr writes it before it starts the first, so a playbook that changes while
     /// the round is read changes only the rounds after it.
-    pub fn readers(&self, worktree: &str, n: u32) -> PathBuf {
-        self.reviews().join(format!("{worktree}.round-{n}.readers"))
+    pub fn reviewers(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews()
+            .join(format!("{worktree}.round-{n}.reviewers"))
     }
 
     /// The brief the verifier of round `n` of the review of `worktree` reads.

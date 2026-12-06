@@ -246,15 +246,15 @@ base: string,
  */
 snapshot: string, files: Array<DiffFile>, 
 /**
- * What the round's readers found, each with its verifiers' verdict.
+ * What the round's reviewers found, each with its verifiers' verdict.
  */
 threads: Array<Thread>, 
 /**
- * The readers Heelr started for the round that haven't said they're done, so the
- * round's findings aren't all in yet. A reader that ended before it finished stays
+ * The reviewers Heelr started for the round that haven't said they're done, so the
+ * round's findings aren't all in yet. A reviewer that ended before it finished stays
  * here, because it never read the whole round.
  */
-reading: Array<Reader>, 
+reading: Array<Reviewer>, 
 /**
  * The findings on a line the diff doesn't show, by id: a line too far from a change,
  * or a file that didn't change.
@@ -406,7 +406,11 @@ id: string,
 /**
  * The round whose snapshot it was read in.
  */
-round: number, at: number, reader: Reader, file: string, 
+round: number, at: number, 
+/**
+ * Written as `reader` before a reviewer had a name of its own.
+ */
+reviewer: Reviewer, file: string, 
 /**
  * The first line it's about, counted from 1 in the round's snapshot.
  */
@@ -420,7 +424,7 @@ end_line: number, severity: Severity, summary: string,
  */
 failure_scenario: string, 
 /**
- * What the reader read to try to disprove it.
+ * What the reviewer read to try to disprove it.
  */
 evidence: string | null, 
 /**
@@ -428,7 +432,7 @@ evidence: string | null,
  */
 instances: Array<string>, 
 /**
- * The lines it's about, as the snapshot holds them. Heelr reads them, so a reader
+ * The lines it's about, as the snapshot holds them. Heelr reads them, so a reviewer
  * can't quote code that isn't there.
  */
 code: string, 
@@ -438,7 +442,7 @@ code: string,
  */
 key: string, };
 
-export type Reader = string;
+export type Reviewer = string;
 
 export type Severity = "note" | "consider" | "should" | "must";
 

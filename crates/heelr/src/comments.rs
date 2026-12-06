@@ -1,6 +1,6 @@
 //! What the engineer says about a round: a comment on a line, a range of lines, a file,
 //! or the round as a whole. `heelr review comment` adds it to the review's threads log
-//! beside the readers' findings, where it's pending until a submission sends it, and `heelr review diff` puts it on its row.
+//! beside the reviewers' findings, where it's pending until a submission sends it, and `heelr review diff` puts it on its row.
 //! `heelr review submit` sends it to the run's worker. A question asked with
 //! `heelr review ask` is a comment that went to the worker at once.
 
@@ -664,7 +664,7 @@ mod tests {
     fn add_numbers_comments_apart_from_findings() {
         let (_state, repo, space) = reviewed();
         let finding = findings::Report {
-            reader: findings::Reader::Reviewer,
+            reviewer: findings::Reviewer::Standards,
             file: "work.txt".to_string(),
             line: 1,
             end_line: None,

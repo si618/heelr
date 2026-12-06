@@ -721,7 +721,7 @@ mod tests {
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
     }
 
-    fn reader(address: &str, role: &str, worktree: &str) -> Detail {
+    fn reviewer(address: &str, role: &str, worktree: &str) -> Detail {
         terminal(
             address,
             &[
@@ -737,7 +737,7 @@ mod tests {
         let (_state, repo, space) = found();
         let mut hc = shell();
         let name = name_of(&repo);
-        hc.terminals.push(reader("t5", "verifier", &name));
+        hc.terminals.push(reviewer("t5", "verifier", &name));
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
@@ -753,7 +753,7 @@ mod tests {
     fn start_ignores_a_verifier_of_another_worktree() {
         let (_state, repo, space) = found();
         let mut hc = shell();
-        hc.terminals.push(reader("t5", "verifier", "another"));
+        hc.terminals.push(reviewer("t5", "verifier", "another"));
 
         start(&hc, &space, "sp1", repo.path(), 1).unwrap();
 
@@ -764,7 +764,8 @@ mod tests {
     fn start_ignores_the_reviewer_that_reads_the_worktree() {
         let (_state, repo, space) = found();
         let mut hc = shell();
-        hc.terminals.push(reader("t5", "reviewer", &name_of(&repo)));
+        hc.terminals
+            .push(reviewer("t5", "reviewer", &name_of(&repo)));
 
         start(&hc, &space, "sp1", repo.path(), 1).unwrap();
 
@@ -777,7 +778,7 @@ mod tests {
         let mut hc = shell();
         hc.terminals.push(Detail {
             state: Some("finished".to_string()),
-            ..reader("t5", "verifier", &name_of(&repo))
+            ..reviewer("t5", "verifier", &name_of(&repo))
         });
 
         start(&hc, &space, "sp1", repo.path(), 1).unwrap();

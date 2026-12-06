@@ -69,7 +69,7 @@ fn rendered() -> String {
         diff::Kind,
         findings::Thread,
         findings::Finding,
-        findings::Reader,
+        findings::Reviewer,
         findings::Severity,
         findings::Verdict,
         findings::Vote,

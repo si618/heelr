@@ -265,7 +265,7 @@ pub fn start(
     }
     require_template(hc, drover_template(options.fake))?;
     require_template(hc, worker_template(options.fake))?;
-    // The watcher reviews each run, and a reader that can't start would hold the demo.
+    // The watcher reviews each run, and a reviewer that can't start would hold the demo.
     require_template(hc, reviewer_template(options.fake))?;
     require_template(hc, verifier_template(options.fake))?;
 
@@ -386,6 +386,7 @@ fn make(
     let extras = Extras {
         playbook: None,
         reviewers: &[],
+        default: None,
         labels: vec![(DEMO_LABEL.to_string(), demo.label())],
         cwd: Some(repo.clone()),
         opening: OPENING,
