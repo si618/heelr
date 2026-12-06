@@ -12,6 +12,7 @@ A playbook names the skill each stage comes from. It tells the drover to use tha
 | ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `addy-osmani` | Define, plan, build, verify, review, ship           | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills)                                               |
 | `matt-pocock` | Grill, research, spec, tickets, implement, review   | [mattpocock/skills](https://github.com/mattpocock/skills)                                                           |
+| `default`     | None: it names the reviewers of a review alone      | Heelr                                                                                                               |
 | `lauren-tan`  | Plan, execute, quality, adversarial review, reflect | [poteto/noodle](https://github.com/poteto/noodle) and [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) |
 
 - **Which skills went in:** the ones that fit work in any language and any repository, from the first question to the review. Each repository was read on 2026-12-04.
@@ -27,7 +28,8 @@ A playbook names the skill each stage comes from. It tells the drover to use tha
 - **The space keeps its playbook.** A later `heelr up` with no flag names the same copy, so a drover that takes over moves the work by the playbook the last one read. A change to the file in the config folder doesn't reach a space until `heelr up --playbook` names it again.
 - **A live drover isn't given a new playbook.** A drover reads its playbook once, when it starts. So `heelr up --playbook` in a space with a live drover is refused, starts nothing, and names `heelr down --drover`.
 - **A wrong name starts nothing.** The command reads the playbook before it starts the watcher, and its error lists the playbooks the folder holds.
-- **No playbook is the default.** A space started with a plain `heelr up`, and no copy from before, has a drover that plans as its template says.
+- **A plain `heelr up` gives a space the `default` playbook,** when the space has none and its drover starts. `default` names the reviewers of a review and has no stages: `reviewers: rules, security, adversary`. A playbook with nothing after its front matter gives a drover nothing to read, so the drover isn't pointed at it and plans as its template says.
+- **`default` is yours to change.** Edit `default.md` in the playbooks folder, for example to add a reviewer of your own to every space you start without a playbook. `just install-playbooks` installs it once and keeps yours after that. With no `default.md` there, Heelr uses the one it builds in, which `heelr playbook show default` prints.
 
 ## Writing your own
 
@@ -75,7 +77,7 @@ A reviewer reads a round for one thing, and a Markdown file says what that is. A
 | `minimalist` | What can be deleted, and what solves a problem nobody has yet                   | [poteto/noodle](https://github.com/poteto/noodle)                     |
 
 - **A playbook names them in its front matter,** split by commas: `reviewers: rules, spec`. `rules` reads every round whether the line names it or not, and Heelr starts it last.
-- **Without the line, a review has `security`, `adversary`, and `rules`.** That's every space with no playbook, and a playbook of your own that names none.
+- **Without the line, a review has the reviewers of the `default` playbook Heelr builds in:** `security`, `adversary`, and `rules`. That's a playbook of your own that names none, and a space that has no copy of a playbook, such as a demo's.
 - **The shipped playbooks add theirs to Heelr's three.** `addy-osmani` adds `five-axes`, which makes four reviewers a round. `matt-pocock` adds `spec`, which makes four. `lauren-tan` adds `sceptic`, `architect`, and `minimalist`, which makes six. To start fewer, copy the playbook to a new name and shorten its `reviewers` line.
 - **Nothing limits how many a playbook names, and `heelr up` says what the list costs.** Each reviewer is an agent session, in every round of every run's review. A review of three rounds with four reviewers is twelve reviewer sessions for one run, before its verifiers. When a space has a playbook, `heelr up` prints the reviewers each round starts and says so, and `--json` gives them as `reviewers`.
 - **`heelr reviewer list`** lists each reviewer a playbook can name with what it reads for, and `heelr reviewer show <name>` prints one. Both take `--json`.
@@ -104,7 +106,7 @@ Read the change for one thing, and say what that is.
 - **`brief: true` gives the reviewer the brief of the run that made the work,** as what the change must do. Leave it out for a reviewer that judges the code alone.
 - **`skill:` names the published skill the file was written from,** beside `source:`, as each shipped one does. It's a record of where the text came from, and `heelr reviewer show --json` gives it as `skill`. A reviewer reads its file and never the skill, so a review reads the same on every machine, and the work under review can't change it by changing a skill in the repository.
 - **`rules` has no file.** A file named `rules.md` is ignored, and so is one named `reviewer.md`, because `reviewer` is another name for `rules`.
-- **A file can replace `security` or `adversary`,** when a playbook names that reviewer in its `reviewers:` line. A space with no playbook, or with one that has no such line, reads the two Heelr builds in, whatever the config folder holds.
+- **A file can replace `security` or `adversary`,** when the space's playbook names that reviewer in its `reviewers:` line, as `default` does. A space with no copy of a playbook, or with one that has no such line, reads the two Heelr builds in, whatever the config folder holds.
 - **`verifier` and `fixes` can't name a reviewer.** A round keeps a file of its own under each name, beside its reviewers' briefs, so Heelr refuses a playbook that names either and leaves the file out of the list.
 - **Keep it short.** Every reviewer of every round reads its file. The shipped ones are under 2.5 KB each.
 
@@ -134,12 +136,12 @@ The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an ag
 - **`crates/heelr/src/playbook.rs`** lists, finds, and reads playbooks. A name is checked before any file is read, so `--playbook ../settings` names no file outside the folder.
 - **The drover's template has one line for it:** when the task names a playbook, read it before planning, tell the engineer which stage the work is at, and let them skip or change a stage.
 - **Not built yet:**
-  - No setting names a default playbook, in `settings.json` or in a repository's `heelr.json`. [Heelr's settings](settings.md#heelrs-settings) holds counts and switches alone, and a playbook's name is text.
+  - No setting names another playbook as the default, in `settings.json` or in a repository's `heelr.json`. The default is the playbook named `default`. [Heelr's settings](settings.md#heelrs-settings) holds counts and switches alone, and a playbook's name is text.
   - Nothing removes a space's playbook. Until a command does, `heelr up --playbook` with another playbook replaces it.
   - `heelr doctor` doesn't check that the playbooks folder holds any.
   - The panel doesn't show a space's playbook or its stage. Heelr doesn't record the stage: the drover says it in its terminal.
   - `heelr up` says how many reviewers a round starts, and nothing says what they cost in tokens or money until the token report does.
-  - A reviewer of your own needs a playbook that names it. No setting adds one to the reviews of a space with no playbook.
+  - A reviewer of your own needs a playbook that names it, which can be `default`.
   - Every reviewer starts from the one template, so none runs on another model, and every one reads every round whatever the size of the change. Item 19 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) has both.
   - No reviewer a playbook names has read real work yet, so each one's wording is untested.
   - `heelr demo` uses no playbook.

@@ -16,6 +16,13 @@ use crate::error::Error;
 /// The folder that holds the playbooks, beside the engineer's settings file.
 pub const FOLDER: &str = "playbooks";
 
+/// The playbook a space gets when the engineer names none. It names the reviewers of a
+/// review and has no stages, so a drover isn't pointed at it.
+pub const DEFAULT: &str = "default";
+
+/// The default playbook as Heelr ships it, for a config folder that holds none.
+const BUILT_IN: &str = include_str!("../../../playbooks/default.md");
+
 /// The line of a playbook's front matter that says what it's for.
 pub(crate) const DESCRIPTION: &str = "description:";
 
@@ -43,6 +50,23 @@ pub(crate) fn reviewers(text: &str) -> Option<Vec<String>> {
     Some(names(text, REVIEWERS)).filter(|names| !names.is_empty())
 }
 
+/// The reviewers a review has when its space's playbook names none, or the space has no
+/// playbook: the ones the default playbook names, as Heelr ships it.
+pub(crate) fn default_reviewers() -> Vec<String> {
+    names(BUILT_IN, REVIEWERS)
+}
+
+/// The default playbook as Heelr ships it. It has no file, so its path is empty.
+pub fn built_in() -> Playbook {
+    Playbook {
+        name: DEFAULT.to_string(),
+        description: description(BUILT_IN),
+        path: PathBuf::new(),
+        skills: names(BUILT_IN, SKILLS),
+        text: BUILT_IN.to_string(),
+    }
+}
+
 /// One playbook the engineer can start a drover with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Playbook {
@@ -66,6 +90,12 @@ impl Playbook {
         self.text.trim_end().to_string()
     }
 
+    /// Whether it has anything for a drover to read: stages, or any text after its front
+    /// matter. The default playbook has none, so no drover is pointed at it.
+    pub fn guides(&self) -> bool {
+        !body(&self.text).is_empty()
+    }
+
     /// The reviewers its front matter names for a review, in its order. `None` when it
     /// names none, so a review has the reviewers it has without a playbook.
     pub fn reviewers(&self) -> Option<Vec<String>> {
@@ -83,12 +113,6 @@ pub struct Listed {
 impl Listed {
     /// The list as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
-        if self.playbooks.is_empty() {
-            return format!(
-                "no playbooks in {}: run `just install-playbooks` in a clone of Heelr, or add a Markdown file there",
-                self.folder.display()
-            );
-        }
         let width = self
             .playbooks
             .iter()
@@ -104,6 +128,19 @@ impl Listed {
                 playbook.description,
                 width = width
             );
+        }
+        // The default has no file until one is installed or written.
+        if self
+            .playbooks
+            .iter()
+            .all(|playbook| playbook.path.as_os_str().is_empty())
+        {
+            let _ = write!(
+                text,
+                "\nno playbooks in {} but the default Heelr builds in: run `just install-playbooks` in a clone of Heelr, or add a Markdown file there",
+                self.folder.display()
+            );
+            return text;
         }
         let _ = write!(
             text,
@@ -238,7 +275,7 @@ pub(crate) fn files(folder: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
 /// A file that can't be read, such as one that isn't UTF-8, is listed with that as its
 /// description and no text, so one bad file doesn't hide the rest.
 pub fn list(folder: &Path) -> Result<Listed, Error> {
-    let playbooks = files(folder)?
+    let mut playbooks: Vec<Playbook> = files(folder)?
         .into_iter()
         .map(|(name, path)| {
             read(&name, path.clone()).unwrap_or_else(|error| Playbook {
@@ -250,6 +287,10 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
             })
         })
         .collect();
+    if !playbooks.iter().any(|playbook| playbook.name == DEFAULT) {
+        playbooks.push(built_in());
+        playbooks.sort_by(|a, b| a.name.cmp(&b.name));
+    }
     Ok(Listed {
         folder: folder.to_path_buf(),
         playbooks,
@@ -261,6 +302,9 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
 pub fn find(folder: &Path, name: &str) -> Result<Playbook, Error> {
     check_name(name)?;
     let path = folder.join(format!("{name}.md"));
+    if !path.is_file() && name == DEFAULT {
+        return Ok(built_in());
+    }
     if !path.is_file() {
         return Err(Error::NoPlaybook {
             name: name.to_string(),
@@ -388,7 +432,15 @@ mod tests {
             .iter()
             .map(|playbook| (playbook.name.as_str(), playbook.description.as_str()))
             .collect();
-        assert_eq!(found, [("alpha", "First"), ("zeta", "")]);
+        // The default is the one Heelr builds in, because the folder holds none.
+        assert_eq!(
+            found,
+            [
+                ("alpha", "First"),
+                (DEFAULT, built_in().description.as_str()),
+                ("zeta", "")
+            ]
+        );
         assert_eq!(listed.playbooks[0].path, folder.path().join("alpha.md"));
     }
 
@@ -404,9 +456,9 @@ mod tests {
             .iter()
             .map(|playbook| (playbook.name.as_str(), playbook.description.as_str()))
             .collect();
-        assert_eq!(found[0], ("good", "Good"));
-        assert_eq!(found[1].0, "latin");
-        assert!(found[1].1.starts_with("can't be read: "), "{}", found[1].1);
+        assert_eq!(found[1], ("good", "Good"));
+        assert_eq!(found[2].0, "latin");
+        assert!(found[2].1.starts_with("can't be read: "), "{}", found[2].1);
     }
 
     #[test]
@@ -420,17 +472,18 @@ mod tests {
         let Error::NoPlaybook { names, .. } = &missing else {
             panic!("{missing:?}");
         };
-        assert_eq!(names, &["latin".to_string(), "mine".to_string()]);
+        assert_eq!(names, &["default", "latin", "mine"]);
         assert!(matches!(unread, Error::State { .. }), "{unread:?}");
     }
 
     #[test]
-    fn list_of_a_missing_folder_is_empty_and_says_how_to_fill_it() {
+    fn list_of_a_missing_folder_has_the_default_and_says_how_to_add_more() {
         let parent = tempfile::tempdir().unwrap();
 
         let listed = list(&parent.path().join("playbooks")).unwrap();
 
-        assert_eq!(listed.playbooks, []);
+        assert_eq!(listed.playbooks, [built_in()]);
+        assert!(listed.to_text().starts_with("default  Heelr's own review"));
         assert!(listed.to_text().contains("just install-playbooks"));
     }
 
@@ -484,8 +537,11 @@ mod tests {
             panic!("{error:?}");
         };
         assert_eq!(name, "theirs");
-        assert_eq!(names, &["mine".to_string()]);
-        assert!(error.to_string().contains("it has `mine`"), "{error}");
+        assert_eq!(names, &["default", "mine"]);
+        assert!(
+            error.to_string().contains("it has `default`, `mine`"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -495,8 +551,12 @@ mod tests {
         let listed = list(&shipped).unwrap();
 
         let names: Vec<&str> = listed.playbooks.iter().map(|it| it.name.as_str()).collect();
-        assert_eq!(names, ["addy-osmani", "lauren-tan", "matt-pocock"]);
-        for playbook in &listed.playbooks {
+        assert_eq!(
+            names,
+            ["addy-osmani", "default", "lauren-tan", "matt-pocock"]
+        );
+        // The default is Heelr's own, so it has no source.
+        for playbook in listed.playbooks.iter().filter(|it| it.name != DEFAULT) {
             assert_ne!(playbook.description, "", "{}", playbook.name);
             assert!(
                 playbook.text.contains("\nsource: https://github.com/"),
@@ -556,5 +616,35 @@ mod tests {
             assert!(!listed.is_empty());
             assert_eq!(listed, said);
         }
+    }
+
+    #[test]
+    fn default_is_the_file_in_the_folder_and_else_the_one_heelr_builds_in() {
+        let mine = folder_with(&[("default.md", "---\nreviewers: rules, lean\n---\n")]);
+        let none = folder_with(&[]);
+
+        let written = find(mine.path(), DEFAULT).unwrap();
+        let built = find(none.path(), DEFAULT).unwrap();
+
+        assert_eq!(
+            written.reviewers(),
+            Some(vec!["rules".to_string(), "lean".to_string()])
+        );
+        assert_eq!(written.path, mine.path().join("default.md"));
+        assert_eq!(built, built_in());
+        assert_eq!(built.path, PathBuf::new());
+        assert_eq!(default_reviewers(), ["rules", "security", "adversary"]);
+        assert_eq!(built.reviewers(), Some(default_reviewers()));
+    }
+
+    #[test]
+    fn guides_is_whether_a_playbook_has_anything_after_its_front_matter() {
+        let staged = Playbook {
+            text: "---\nreviewers: rules\n---\n\n## 1. Plan\n".to_string(),
+            ..built_in()
+        };
+
+        assert!(staged.guides());
+        assert!(!built_in().guides());
     }
 }

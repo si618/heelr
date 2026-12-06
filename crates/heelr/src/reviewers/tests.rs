@@ -314,6 +314,7 @@ fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
         .collect();
     let expected = [
         ("addy-osmani", vec!["five-axes", "security", "adversary"]),
+        ("default", vec!["security", "adversary"]),
         (
             "lauren-tan",
             vec![

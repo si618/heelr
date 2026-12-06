@@ -298,7 +298,12 @@ install-playbooks dir="":
     mkdir -p "$dir"
     # A playbook of yours with another name is left as it is. One with a shipped name is
     # replaced, so an edit to it is kept under another name.
+    # The default is yours to change under its own name, so one that's there is kept.
     for playbook in playbooks/*.md; do
+        if [ "$(basename "$playbook")" = default.md ] && [ -e "$dir/default.md" ]; then
+            echo "kept default"
+            continue
+        fi
         cp "$playbook" "$dir/"
         echo "installed $(basename "$playbook" .md)"
     done

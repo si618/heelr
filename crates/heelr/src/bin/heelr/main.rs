@@ -106,17 +106,31 @@ fn main() -> ExitCode {
                     Some(playbook) => reviewers::of_playbook(&reviewer_files()?, playbook)?,
                     None => Vec::new(),
                 };
+                // A space with no playbook gets the default, from the config folder when
+                // it holds one. With no config folder, a review reads the one built in.
+                let default = match (&playbook, playbooks(), reviewer_files()) {
+                    (None, Ok(playbooks), Ok(files)) => {
+                        let default = playbook::find(&playbooks, playbook::DEFAULT)?;
+                        let reviewers = reviewers::of_playbook(&files, &default)?;
+                        Some((default, reviewers))
+                    }
+                    _ => None,
+                };
                 // herdr-core doesn't search this terminal's `PATH`, so the watcher starts
                 // from the full path of this program.
                 let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
-                up::up_with_playbook(
+                up::up_with_playbooks(
                     &hc,
                     &root,
                     space.as_deref(),
                     &heelr,
                     debug,
-                    playbook.as_ref(),
-                    &named,
+                    playbook
+                        .as_ref()
+                        .map(|playbook| (playbook, named.as_slice())),
+                    default
+                        .as_ref()
+                        .map(|(playbook, reviewers)| (playbook, reviewers.as_slice())),
                 )
             })
             .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),
@@ -836,10 +850,11 @@ mod tests {
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
         let listed = playbook::list(&shipped).unwrap();
 
-        // A stage is a heading such as `## 2. Plan`.
+        // A stage is a heading such as `## 2. Plan`. The default has none, so it has no row.
         let missing: Vec<String> = listed
             .playbooks
             .iter()
+            .filter(|playbook| playbook.guides())
             .flat_map(|playbook| {
                 let stages = playbook
                     .text
@@ -862,7 +877,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(listed.playbooks.len(), 3);
+        assert_eq!(listed.playbooks.len(), 4);
         assert_eq!(
             missing,
             Vec::<String>::new(),

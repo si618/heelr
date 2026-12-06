@@ -11,7 +11,7 @@ use crate::hc::{
     Detail, Hc, Launch, Parent, Program, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, WATCHED_LABEL,
     drover_template, live_terminals, require_template, space_of, task_not_sent,
 };
-use crate::playbook::Playbook;
+use crate::playbook::{self, Playbook};
 use crate::reviewers::{self, ReviewerFile};
 use crate::run;
 use crate::state::{Space, write_whole};
@@ -98,6 +98,37 @@ pub fn up(
     up_with_playbook(hc, root, space, heelr, debug, None, &[])
 }
 
+/// A playbook and the reviewers it names, which [`reviewers::of_playbook`] reads.
+pub type Named<'a> = (&'a Playbook, &'a [ReviewerFile]);
+
+/// [`up`], with `named` as the space's playbook from now on, or `default` when the
+/// engineer named none and the space has none: the default playbook, which a space gets
+/// when its drover starts. A space with a live drover refuses a named playbook.
+pub fn up_with_playbooks(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    heelr: &Path,
+    debug: bool,
+    named: Option<Named<'_>>,
+    default: Option<Named<'_>>,
+) -> Result<Up, Error> {
+    let space_id = space_of(hc, space)?;
+    if let Some(demo) = Space::new(root, &space_id)?.demo() {
+        return Err(Error::DemoRunning {
+            what: "start a drover",
+            line: demo::line(hc, demo)?,
+        });
+    }
+    let extras = Extras {
+        playbook: named.map(|(playbook, _)| playbook),
+        reviewers: named.map_or(&[], |(_, reviewers)| reviewers),
+        default,
+        ..Extras::default()
+    };
+    up_with(hc, root, &space_id, heelr, debug, &extras)
+}
+
 /// [`up`], with `playbook` as the space's playbook from now on, and `reviewers` as the
 /// reviewers it names, which [`reviewers::of_playbook`] reads. A space with a live drover
 /// refuses a playbook.
@@ -110,19 +141,8 @@ pub fn up_with_playbook(
     playbook: Option<&Playbook>,
     reviewers: &[ReviewerFile],
 ) -> Result<Up, Error> {
-    let space_id = space_of(hc, space)?;
-    if let Some(demo) = Space::new(root, &space_id)?.demo() {
-        return Err(Error::DemoRunning {
-            what: "start a drover",
-            line: demo::line(hc, demo)?,
-        });
-    }
-    let extras = Extras {
-        playbook,
-        reviewers,
-        ..Extras::default()
-    };
-    up_with(hc, root, &space_id, heelr, debug, &extras)
+    let named = playbook.map(|playbook| (playbook, reviewers));
+    up_with_playbooks(hc, root, space, heelr, debug, named, None)
 }
 
 /// What a demo changes about the terminals `up` starts.
@@ -130,6 +150,9 @@ pub fn up_with_playbook(
 pub(crate) struct Extras<'a> {
     /// The playbook to copy into the space before its drover starts. A demo has none.
     pub playbook: Option<&'a Playbook>,
+    /// The default playbook and the reviewers it names, which a space with no playbook of
+    /// its own gets when its drover starts. A demo has none.
+    pub default: Option<(&'a Playbook, &'a [ReviewerFile])>,
     /// The reviewers the playbook names, to copy into the space with it.
     pub reviewers: &'a [ReviewerFile],
     /// Labels for the drover's terminal and the watcher's, on top of their own.
@@ -231,7 +254,16 @@ pub(crate) fn up_with(
     // a later edit to the playbook doesn't change work that's under way.
     // The reviewers a round starts are the ones the space's copy of the playbook names, so
     // their copies are written first, and the last playbook's are gone before then.
-    if let Some(playbook) = extras.playbook {
+    // A space that has none gets the default when its drover starts, so every space's
+    // reviewers come from a playbook the engineer can read and change.
+    let default = extras
+        .default
+        .filter(|_| drover.is_none() && !folder.playbook().is_file());
+    let chosen = extras
+        .playbook
+        .map(|playbook| (playbook, extras.reviewers))
+        .or(default);
+    if let Some((playbook, named)) = chosen {
         let copies = folder.reviewer_file("any");
         if let Some(copies) = copies.parent() {
             match std::fs::remove_dir_all(copies) {
@@ -245,7 +277,7 @@ pub(crate) fn up_with(
                 }
             }
         }
-        for reviewer in extras.reviewers {
+        for reviewer in named {
             write_whole(&folder.reviewer_file(&reviewer.name), &reviewer.text)?;
         }
         write_whole(&folder.playbook(), &playbook.text)?;
@@ -280,7 +312,11 @@ pub(crate) fn up_with(
         });
     }
 
-    let playbook = Some(folder.playbook()).filter(|path| path.is_file());
+    // A playbook with nothing after its front matter, as the default, has nothing for a
+    // drover to read.
+    let playbook = Some(folder.playbook()).filter(|path| {
+        std::fs::read_to_string(path).is_ok_and(|text| !playbook::body(&text).is_empty())
+    });
     let task = drover_task(
         extras.opening,
         &space_id,
@@ -685,6 +721,114 @@ mod tests {
         assert!(!result.to_text().contains("reviewer"));
         assert!(!hc.launched.borrow()[0].task.contains("playbook"));
         assert!(!result.to_text().contains("playbook"));
+    }
+
+    /// The default playbook as a config folder that names `lean` in it gives it.
+    fn default() -> Playbook {
+        Playbook {
+            text: "---\nreviewers: rules, lean\n---\n".to_string(),
+            ..playbook::built_in()
+        }
+    }
+
+    #[test]
+    fn up_gives_a_space_with_no_playbook_the_default_and_points_no_drover_at_it() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+        let lean = [reviewer("lean")];
+
+        let result = up_with_playbooks(
+            &hc,
+            root.path(),
+            None,
+            heelr,
+            false,
+            None,
+            Some((&default(), &lean)),
+        )
+        .unwrap();
+
+        let space = Space::new(root.path(), "sp1").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(space.playbook()).unwrap(),
+            default().text
+        );
+        assert_eq!(
+            std::fs::read_to_string(space.reviewer_file("lean")).unwrap(),
+            "Read as lean.\n"
+        );
+        assert_eq!(result.reviewers, ["lean", "rules"]);
+        // It has no stages, so there's nothing for a drover to read.
+        assert_eq!(result.playbook, None);
+        assert!(!hc.launched.borrow()[0].task.contains("playbook"));
+        assert!(
+            result
+                .to_text()
+                .contains("starts 2 reviewers, `lean`, `rules`")
+        );
+    }
+
+    #[test]
+    fn up_keeps_the_playbook_a_space_holds_over_the_default() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+        up_with_playbook(
+            &hc,
+            root.path(),
+            None,
+            heelr,
+            false,
+            Some(&mine()),
+            &[reviewer("spec")],
+        )
+        .unwrap();
+        let lean = [reviewer("lean")];
+
+        up_with_playbooks(
+            &shell(),
+            root.path(),
+            None,
+            heelr,
+            false,
+            None,
+            Some((&default(), &lean)),
+        )
+        .unwrap();
+
+        let space = Space::new(root.path(), "sp1").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(space.playbook()).unwrap(),
+            mine().text
+        );
+        assert!(space.reviewer_file("spec").is_file());
+        assert!(!space.reviewer_file("lean").exists());
+    }
+
+    #[test]
+    fn up_gives_no_default_to_a_space_whose_drover_is_live() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t5",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+        let root = tempfile::tempdir().unwrap();
+        let heelr = Path::new("/bin/heelr");
+
+        let result = up_with_playbooks(
+            &hc,
+            root.path(),
+            None,
+            heelr,
+            false,
+            None,
+            Some((&default(), &[])),
+        )
+        .unwrap();
+
+        assert!(!result.started);
+        assert!(!Space::new(root.path(), "sp1").unwrap().playbook().exists());
     }
 
     #[test]

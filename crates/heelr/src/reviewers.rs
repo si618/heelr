@@ -4,7 +4,7 @@
 //! reviewer. A playbook's front matter names the ones its review starts, and `heelr up
 //! --playbook` copies each into the space. Heelr builds three in: `rules`, which judges by
 //! the repository's own rules and reads every round, and `security` and `adversary`, which
-//! a review has when no playbook names its reviewers.
+//! a review has when no playbook names its reviewers: the default playbook names them.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -238,16 +238,12 @@ pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
         Err(source) => return Err(Error::State { path, source }),
     };
     let mut reviewers = Vec::new();
-    match named {
-        None => reviewers.extend([Reviewer::Security, Reviewer::Adversary]),
-        Some(names) => {
-            for name in names {
-                let reviewer = Reviewer::named(&name)
-                    .map_err(|_| Error::ReviewerName { name: name.clone() })?;
-                if reviewer != Reviewer::Rules && !reviewers.contains(&reviewer) {
-                    reviewers.push(reviewer);
-                }
-            }
+    // A space with no playbook, or with one that names none, has the default playbook's.
+    for name in named.unwrap_or_else(playbook::default_reviewers) {
+        let reviewer =
+            Reviewer::named(&name).map_err(|_| Error::ReviewerName { name: name.clone() })?;
+        if reviewer != Reviewer::Rules && !reviewers.contains(&reviewer) {
+            reviewers.push(reviewer);
         }
     }
     reviewers.push(Reviewer::Rules);

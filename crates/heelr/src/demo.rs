@@ -386,6 +386,7 @@ fn make(
     let extras = Extras {
         playbook: None,
         reviewers: &[],
+        default: None,
         labels: vec![(DEMO_LABEL.to_string(), demo.label())],
         cwd: Some(repo.clone()),
         opening: OPENING,

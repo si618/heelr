@@ -48,7 +48,7 @@ To dock the panel, run `herdr-app do layout.switch --name heelr`. In any other l
 
 ![Three playbooks, each a row of stages the drover moves a space's work through, with Heelr's checks and review under every one](assets/playbooks.svg)
 
-A playbook is a Markdown file that tells the drover which stages to move the work through, and what each stage asks of a worker. Without one, the drover plans as its own instructions say.
+A playbook is a Markdown file that tells the drover which stages to move the work through, and what each stage asks of a worker. Without one, a space gets the `default` playbook, which has no stages: the drover plans as its own instructions say, and a review has Heelr's three reviewers.
 
 - **`heelr playbook list`** lists the playbooks you have, and `heelr playbook show <name>` prints one.
 - **`heelr up --playbook <name>`** starts the space's drover with one. The space keeps a copy, so a drover you start later reads the same playbook.
@@ -66,7 +66,7 @@ To write your own, add `<name>.md` to `playbooks/` in Heelr's config folder. A p
 A playbook also names the reviewers of its review. A reviewer reads a round for one thing, and a Markdown file says what that is.
 
 - **`heelr reviewer list`** lists the reviewers you have, and `heelr reviewer show <name>` prints one. Heelr builds in `rules`, `security`, and `adversary`, and ships six more, such as `spec` and `ponytail`.
-- **To use one,** name it in a playbook's front matter: `reviewers: rules, spec, security`. Without the line, a review has the three Heelr builds in.
+- **To use one,** name it in a playbook's front matter: `reviewers: rules, spec, security`. Without the line, a review has the three Heelr builds in. To change the reviewers of every space you start without a playbook, edit the `default` playbook.
 - **To write your own,** add `<name>.md` to `reviewers/` in Heelr's config folder, beside `playbooks/`, and name it in a playbook. The file holds only what to read for: Heelr still freezes the round, records the findings, and has a verifier vote on them.
 - **Each reviewer is an agent session** in every round of a review, and `heelr up` says how many your playbook starts.
 
