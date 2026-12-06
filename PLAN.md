@@ -325,7 +325,7 @@ You can follow a space's progress from outside Herdr on a page that updates as t
 
 ## Tokens and cost
 
-Not built. Heelr will say how many tokens each agent session in a space used, and what they cost at list price, from `heelr up` to the last `heelr down`. Designed on 2026-12-04 from [Token use and cost findings](docs/findings.md#token-use-and-cost-findings). It's four steps, each a pull request of its own, because it changes how every agent starts and waits on five decisions.
+Not built. Heelr will say how many tokens each agent session in a space used, how long it took, and what the tokens cost at list price, from `heelr up` to the last `heelr down`. Designed on 2026-12-04 from [Token use and cost findings](docs/findings.md#token-use-and-cost-findings). It's four steps, each a pull request of its own, because it changes how every agent starts and waits on five decisions.
 
 - **Usage is read, never estimated.** Each agent's harness already records the tokens of every request, in a file on the machine the space lives on. Heelr reads that file. It counts no tokens itself and reads no screen, as Principle 5 asks of status.
 - **Heelr sends nothing anywhere.** "Not doing" rules out usage telemetry, and [Compared with OpenRig](docs/comparisons.md#openrig) kept cost out until Phase 2 ran. Phase 2 now starts four or more agents for each round, and nothing says what a round costs. `heelr usage` reads local files and prints to the engineer who runs it, so nothing leaves the machine.
@@ -338,7 +338,12 @@ Not built. Heelr will say how many tokens each agent session in a space used, an
   | Claude Code | `projects/<folder>/<session>.jsonl` in its config folder, and `<session>/subagents/` beside it        | `message.usage` and `message.model` of each `assistant` line, once for each `message.id`, because a message has a line for each block of its reply |
   | Codex       | `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl` in its home, which is `~/.codex` by default | The last `token_count` event's `total_token_usage`, and the model from `turn_context`                                                              |
 
-- **Heelr keeps the totals.** Claude Code removes a session's file after 30 days by default, and `heelr clean` removes a run's lines from `sessions.jsonl`. So each read writes one line for a session to the space's `usage.jsonl`, with the session's totals for each model it used.
+- **A session's times come from the same record.** Added on 2026-12-06 from [the timing rows of the findings](docs/findings.md#token-use-and-cost-findings). Every line of a record carries a `timestamp`, so each reader returns two times with the tokens, and Heelr runs no clock of its own.
+  - **Elapsed:** from the session's first line to its last. It includes the time the session waited for the engineer or for news. A worker that's started again with its session writes to the same record from a new terminal, so its elapsed time also includes the time it was stopped.
+  - **Working:** the sum of the session's turns. Claude Code writes a `system` line of subtype `turn_duration` with `durationMs` as a turn ends. Codex writes a `task_started` and a `task_complete` event for each turn, and the turn is the time between them.
+  - **A subagent adds no time.** It runs inside its parent's turn, and its file has no `turn_duration` line.
+  - **A session without turns has no working time.** `claude -p` writes no `turn_duration` line, so `heelr usage` shows that session's elapsed time alone. Every template starts an interactive session, which writes them.
+- **Heelr keeps the totals.** Claude Code removes a session's file after 30 days by default, and `heelr clean` removes a run's lines from `sessions.jsonl`. So each read writes one line for a session to the space's `usage.jsonl`, with the session's totals for each model it used, its two times, and when it started and ended.
   - **The last line for a session is its whole total,** subagents on another model included. The watcher writes one when a terminal ends, and `heelr down` writes one for each session.
   - **`heelr clean` keeps `usage.jsonl` while the space is open.** It holds counts and model names, and no text of a conversation.
 - **Cost comes from a price list in a file, never from a model's memory.** `prices.json` holds, for each model id, the price of a million tokens of input, output, each kind of cache write, and cache read, with the page it came from and the date it was read. Heelr ships one, which a `just` recipe writes from the published page, and a copy in Heelr's config folder replaces it. A model with no entry is shown with its tokens and `not priced`. Heelr never uses another model's price for it.
@@ -350,7 +355,7 @@ Not built. Heelr will say how many tokens each agent session in a space used, an
   5. A cloud platform's own prices
   6. A contract's prices
 - **It's the list price, and the report says so.** An engineer on a subscription pays nothing for each token, and one with a contract pays other rates. Claude Code labels its own figure an estimate at list price for the same reason. In the test of 2026-12-04, the list prices applied to the tokens Heelr would read gave the figure Claude Code printed, to the last digit.
-- **The report:** `heelr usage` prints a space's total, then a line for each run with its worker, its readers, and its verifiers, then the drover. `--json` carries the same with `schema` 1, as each other view does. The progress page gets a part with the totals for each run, and the panel a line with the space's total.
+- **The report:** `heelr usage` prints a space's total, then a line for each run with its worker, its readers, and its verifiers, then the drover. Each line has the session's tokens, its working time, and its elapsed time. A run's working time is the sum of its sessions', which can be longer than the run took, because a round's readers work at once. `--json` carries the same with `schema` 1, as each other view does. The progress page gets a part with the totals for each run, and the panel a line with the space's total.
 - **What it doesn't count,** until item 8 of [Decisions wanted](#decisions-wanted) is settled:
   - A session an engineer starts by hand in the space
   - A fake agent
@@ -358,12 +363,12 @@ Not built. Heelr will say how many tokens each agent session in a space used, an
 
 The steps:
 
-| Step | Delivers                                                                                                                          | Done when                                                                                           |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| 1    | `heelr session`, the four templates' commands, and the new fields of a session's record                                           | After a demo with real agents, `sessions.jsonl` has a line for every terminal `heelr status` showed |
-| 2    | Claude Code's reader, `usage.jsonl`, `heelr usage` with tokens alone, what `heelr clean` keeps, and the total `heelr down` writes | A demo's tokens for each session equal what Claude Code's `/usage` shows in that session            |
-| 3    | `prices.json`, the recipe that writes it, cost in `heelr usage`, and a `heelr doctor` check that warns of a model with no price   | A demo's cost for each session equals Claude Code's own figure for it                               |
-| 4    | The progress page's part, the panel's line, and Codex's reader with its templates                                                 | The page shows a run's cost as its review ends, and a Codex worker's tokens are counted             |
+| Step | Delivers                                                                                                                              | Done when                                                                                                                                                                                                                            |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | `heelr session`, the four templates' commands, and the new fields of a session's record                                               | After a demo with real agents, `sessions.jsonl` has a line for every terminal `heelr status` showed                                                                                                                                  |
+| 2    | Claude Code's reader, `usage.jsonl`, `heelr usage` with tokens and times, what `heelr clean` keeps, and the total `heelr down` writes | A demo's tokens for each session equal what Claude Code's `/usage` shows in that session, and each session's elapsed time is no longer than the time from when its first terminal started to when its last ended, as `hc` gives them |
+| 3    | `prices.json`, the recipe that writes it, cost in `heelr usage`, and a `heelr doctor` check that warns of a model with no price       | A demo's cost for each session equals Claude Code's own figure for it                                                                                                                                                                |
+| 4    | The progress page's part, the panel's line, and Codex's reader with its templates                                                     | The page shows a run's cost as its review ends, and a Codex worker's tokens are counted                                                                                                                                              |
 
 Decisions it waits on:
 
