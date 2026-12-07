@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1040" width="1200" height="1040" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 926" width="1200" height="926" role="img" aria-labelledby="title desc">
 <title id="title">Heelr architecture</title>
 <desc id="desc">The engineer works in the Herdr app. Its mods, and the agents in herdr-core terminals, call the heelr CLI, which is the only writer of state on disk and publishes the progress report. Dashed parts are planned.</desc>
 <style>
@@ -25,7 +25,7 @@
   .accent { fill: var(--accent); }
 </style>
 <defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="head"/></marker></defs>
-<rect width="1200" height="1040" class="bg"/>
+<rect width="1200" height="926" class="bg"/>
 <text x="419" y="52" class="h1" text-anchor="start">Heelr architecture</text>
 <text x="419" y="78" class="muted" text-anchor="start">One drover per Herdr space moves a herd of coding agents to a merged pull request</text>
 <rect x="840" y="96" width="28" height="14" rx="3" class="inner"/>
@@ -99,79 +99,50 @@
 <text x="518" y="580" class="small muted" text-anchor="start">hc run · send · label · events</text>
 <line x1="860" y1="598" x2="860" y2="552" class="arrow" marker-end="url(#head)"/>
 <text x="868" y="580" class="small muted" text-anchor="start">JSONL under a lock</text>
-<rect x="30" y="600" width="1140" height="208" rx="10" class="cli"/>
+<rect x="30" y="600" width="1140" height="94" rx="10" class="cli"/>
 <text x="46" y="630" class="h2 accent" text-anchor="start">heelr CLI</text>
 <text x="165" y="630" class="muted" text-anchor="start">Rust, one binary, deterministic. The single writer of state; agents and mods only call it</text>
 <rect x="46" y="648" width="74" height="30" rx="15" class="chip"/>
 <text x="58" y="668" class="mono" text-anchor="start">status</text>
 <rect x="128" y="648" width="66" height="30" rx="15" class="chip"/>
 <text x="140" y="668" class="mono" text-anchor="start">inbox</text>
-<rect x="202" y="648" width="66" height="30" rx="15" class="chip"/>
-<text x="214" y="668" class="mono" text-anchor="start">clean</text>
-<rect x="276" y="648" width="74" height="30" rx="15" class="chip"/>
-<text x="288" y="668" class="mono" text-anchor="start">doctor</text>
-<rect x="358" y="648" width="58" height="30" rx="15" class="chip"/>
-<text x="370" y="668" class="mono" text-anchor="start">dock</text>
-<rect x="424" y="648" width="74" height="30" rx="15" class="chip"/>
-<text x="436" y="668" class="mono" text-anchor="start">undock</text>
-<rect x="506" y="648" width="41" height="30" rx="15" class="chip"/>
-<text x="518" y="668" class="mono" text-anchor="start">up</text>
-<rect x="555" y="648" width="58" height="30" rx="15" class="chip"/>
-<text x="567" y="668" class="mono" text-anchor="start">down</text>
-<rect x="621" y="648" width="100" height="30" rx="15" class="chip"/>
-<text x="633" y="668" class="mono" text-anchor="start">run start</text>
-<rect x="729" y="648" width="108" height="30" rx="15" class="chip"/>
-<text x="741" y="668" class="mono" text-anchor="start">run status</text>
-<rect x="845" y="648" width="116" height="30" rx="15" class="chip"/>
-<text x="857" y="668" class="mono" text-anchor="start">run session</text>
-<rect x="969" y="648" width="116" height="30" rx="15" class="chip"/>
-<text x="981" y="668" class="mono" text-anchor="start">run deliver</text>
-<rect x="46" y="686" width="226" height="30" rx="15" class="chip"/>
-<text x="58" y="706" class="mono" text-anchor="start">report render · on · off</text>
-<rect x="280" y="686" width="116" height="30" rx="15" class="chip"/>
-<text x="292" y="706" class="mono" text-anchor="start">report file</text>
-<rect x="404" y="686" width="150" height="30" rx="15" class="chip"/>
-<text x="416" y="706" class="mono" text-anchor="start">report artifact</text>
-<rect x="562" y="686" width="318" height="30" rx="15" class="chip"/>
-<text x="574" y="706" class="mono" text-anchor="start">review start · verify · show · diff</text>
-<rect x="46" y="724" width="259" height="30" rx="15" class="chip"/>
-<text x="58" y="744" class="mono" text-anchor="start">review finding · vote · done</text>
-<rect x="313" y="724" width="452" height="30" rx="15" class="chip"/>
-<text x="325" y="744" class="mono" text-anchor="start">review read · reply · more · comment · ask · submit</text>
-<rect x="46" y="762" width="251" height="30" rx="15" class="chip"/>
-<text x="58" y="782" class="mono" text-anchor="start">settings show · set · unset</text>
-<rect x="305" y="762" width="192" height="30" rx="15" class="chip"/>
-<text x="317" y="782" class="mono" text-anchor="start">playbook list · show</text>
-<rect x="505" y="762" width="192" height="30" rx="15" class="chip"/>
-<text x="517" y="782" class="mono" text-anchor="start">reviewer list · show</text>
-<rect x="705" y="762" width="150" height="30" rx="15" class="chip"/>
-<text x="717" y="782" class="mono" text-anchor="start">demo · demo end</text>
-<rect x="863" y="762" width="66" height="30" rx="15" class="chip"/>
-<text x="875" y="782" class="mono" text-anchor="start">watch</text>
-<rect x="793" y="724" width="125" height="30" rx="15" class="chip planned"/>
-<text x="805" y="744" class="mono muted" text-anchor="start">pr · Phase 3</text>
-<rect x="926" y="724" width="150" height="30" rx="15" class="chip planned"/>
-<text x="938" y="744" class="mono muted" text-anchor="start">route · Phase 4</text>
-<line x1="310" y1="810" x2="310" y2="864" class="arrow" marker-end="url(#head)"/>
-<text x="318" y="842" class="small muted" text-anchor="start">render, then publish</text>
-<line x1="890" y1="810" x2="890" y2="864" class="arrow planned" marker-end="url(#head)"/>
-<text x="898" y="842" class="small muted" text-anchor="start">pull requests · threads · votes</text>
-<rect x="30" y="866" width="552" height="144" rx="10" class="box"/>
-<text x="46" y="896" class="h2" text-anchor="start">Progress report publishers</text>
-<rect x="46" y="910" width="261" height="60" rx="10" class="inner"/>
-<text x="58" y="935" class="h3" text-anchor="start">artifact</text>
-<text x="58" y="956" class="mono small muted" text-anchor="start">the drover&#x27;s agent publishes</text>
-<rect x="315" y="910" width="251" height="60" rx="10" class="inner"/>
-<text x="327" y="935" class="h3" text-anchor="start">file</text>
-<text x="327" y="956" class="mono small muted" text-anchor="start">a copy at a path you choose</text>
-<text x="46" y="994" class="small muted" text-anchor="start">provider: a status block in the PR description, planned</text>
-<rect x="618" y="866" width="552" height="144" rx="10" class="box planned"/>
-<text x="634" y="896" class="h2 muted" text-anchor="start">Review providers</text>
-<rect x="634" y="910" width="256" height="60" rx="10" class="inner planned"/>
-<text x="646" y="935" class="h3 muted" text-anchor="start">Azure DevOps</text>
-<text x="646" y="956" class="mono small muted" text-anchor="start">Phase 3</text>
-<rect x="898" y="910" width="256" height="60" rx="10" class="inner planned"/>
-<text x="910" y="935" class="h3 muted" text-anchor="start">GitHub</text>
-<text x="910" y="956" class="mono small muted" text-anchor="start">Phase 4</text>
-<text x="634" y="994" class="small muted" text-anchor="start">One review engine for local diffs and pull requests</text>
+<rect x="202" y="648" width="58" height="30" rx="15" class="chip"/>
+<text x="214" y="668" class="mono" text-anchor="start">dock</text>
+<rect x="268" y="648" width="41" height="30" rx="15" class="chip"/>
+<text x="280" y="668" class="mono" text-anchor="start">up</text>
+<rect x="317" y="648" width="58" height="30" rx="15" class="chip"/>
+<text x="329" y="668" class="mono" text-anchor="start">down</text>
+<rect x="383" y="648" width="66" height="30" rx="15" class="chip"/>
+<text x="395" y="668" class="mono" text-anchor="start">run …</text>
+<rect x="457" y="648" width="91" height="30" rx="15" class="chip"/>
+<text x="469" y="668" class="mono" text-anchor="start">report …</text>
+<rect x="556" y="648" width="91" height="30" rx="15" class="chip"/>
+<text x="568" y="668" class="mono" text-anchor="start">review …</text>
+<rect x="655" y="648" width="125" height="30" rx="15" class="chip planned"/>
+<text x="667" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
+<rect x="788" y="648" width="150" height="30" rx="15" class="chip planned"/>
+<text x="800" y="668" class="mono muted" text-anchor="start">route · Phase 4</text>
+<text x="954" y="668" class="small muted" text-anchor="start">heelr --help lists the rest</text>
+<line x1="310" y1="696" x2="310" y2="750" class="arrow" marker-end="url(#head)"/>
+<text x="318" y="728" class="small muted" text-anchor="start">render, then publish</text>
+<line x1="890" y1="696" x2="890" y2="750" class="arrow planned" marker-end="url(#head)"/>
+<text x="898" y="728" class="small muted" text-anchor="start">pull requests · threads · votes</text>
+<rect x="30" y="752" width="552" height="144" rx="10" class="box"/>
+<text x="46" y="782" class="h2" text-anchor="start">Progress report publishers</text>
+<rect x="46" y="796" width="261" height="60" rx="10" class="inner"/>
+<text x="58" y="821" class="h3" text-anchor="start">artifact</text>
+<text x="58" y="842" class="mono small muted" text-anchor="start">the drover&#x27;s agent publishes</text>
+<rect x="315" y="796" width="251" height="60" rx="10" class="inner"/>
+<text x="327" y="821" class="h3" text-anchor="start">file</text>
+<text x="327" y="842" class="mono small muted" text-anchor="start">a copy at a path you choose</text>
+<text x="46" y="880" class="small muted" text-anchor="start">provider: a status block in the PR description, planned</text>
+<rect x="618" y="752" width="552" height="144" rx="10" class="box planned"/>
+<text x="634" y="782" class="h2 muted" text-anchor="start">Review providers</text>
+<rect x="634" y="796" width="256" height="60" rx="10" class="inner planned"/>
+<text x="646" y="821" class="h3 muted" text-anchor="start">Azure DevOps</text>
+<text x="646" y="842" class="mono small muted" text-anchor="start">Phase 3</text>
+<rect x="898" y="796" width="256" height="60" rx="10" class="inner planned"/>
+<text x="910" y="821" class="h3 muted" text-anchor="start">GitHub</text>
+<text x="910" y="842" class="mono small muted" text-anchor="start">Phase 4</text>
+<text x="634" y="880" class="small muted" text-anchor="start">One review engine for local diffs and pull requests</text>
 </svg>

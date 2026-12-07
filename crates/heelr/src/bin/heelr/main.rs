@@ -926,28 +926,49 @@ mod tests {
         );
     }
 
-    #[test]
-    fn architecture_diagram_names_every_command() {
-        let command = Cli::command();
+    /// The commands the diagram leaves out, because they don't explain the architecture.
+    /// `heelr --help` lists them. A new command gets a chip in the diagram or a place here.
+    const NOT_DRAWN: [&str; 8] = [
+        "clean", "doctor", "undock", "settings", "playbook", "reviewer", "demo", "watch",
+    ];
 
-        let missing: Vec<&str> = command
+    /// The diagram from the heading of its `heelr CLI` box on, where the chips are. A word
+    /// in an earlier label, such as `watch.jsonl`, isn't a chip.
+    fn chips() -> &'static str {
+        ARCHITECTURE.split(">heelr CLI<").nth(1).unwrap()
+    }
+
+    #[test]
+    fn architecture_diagram_draws_every_command_or_leaves_it_out_on_purpose() {
+        let command = Cli::command();
+        let drawn = |name: &str| chips().contains(&format!(">{name}"));
+
+        let undecided: Vec<&str> = command
             .get_subcommands()
             .map(|subcommand| subcommand.get_name())
-            .filter(|name| !ARCHITECTURE.contains(&format!(">{name}")))
+            .filter(|name| drawn(name) == NOT_DRAWN.contains(name))
+            .collect();
+        let unknown: Vec<&str> = NOT_DRAWN
+            .into_iter()
+            .filter(|name| command.find_subcommand(name).is_none())
             .collect();
 
         assert_eq!(
-            missing,
+            undecided,
             Vec::<&str>::new(),
-            "assets/architecture.svg has no chip for these commands"
+            "each needs a chip in assets/architecture.svg or a place in NOT_DRAWN, and not both"
+        );
+        assert_eq!(
+            unknown,
+            Vec::<&str>::new(),
+            "NOT_DRAWN names commands `heelr` doesn't have"
         );
     }
 
     #[test]
     fn architecture_diagram_lists_the_commands_in_the_order_help_does() {
         let command = Cli::command();
-        // The chips follow the box's heading, so a word in an earlier label isn't one.
-        let chips = ARCHITECTURE.split(">heelr CLI<").nth(1).unwrap();
+        let chips = chips();
 
         let places: Vec<(usize, &str)> = command
             .get_subcommands()
