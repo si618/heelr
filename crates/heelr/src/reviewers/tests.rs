@@ -75,7 +75,7 @@ fn find_gives_the_ones_heelr_builds_in_when_no_file_replaces_them() {
     assert!(
         rules
             .description
-            .starts_with("Judges the change by the repository's own standards"),
+            .starts_with("Judges the change by the standards of the repository under review"),
         "{}",
         rules.description
     );
@@ -150,14 +150,18 @@ fn list_of_a_missing_folder_still_has_the_ones_heelr_builds_in() {
 }
 
 #[test]
-fn of_playbook_reads_each_named_reviewer_once_and_standards_last() {
+fn of_playbook_reads_each_named_reviewer_once_in_its_order_and_no_other() {
     let folder = folder_with(&[("lean.md", LEAN)]);
     let named = playbook("---\nreviewers: standards, lean, security, lean\n---\n");
 
     let found = of_playbook(folder.path(), &named).unwrap();
 
     let names: Vec<&str> = found.iter().map(|it| it.name.as_str()).collect();
-    assert_eq!(names, ["lean", "security", "standards"]);
+    let alone = of_playbook(folder.path(), &playbook("---\nreviewers: lean\n---\n")).unwrap();
+
+    assert_eq!(names, ["standards", "lean", "security"]);
+    assert_eq!(alone.len(), 1);
+    assert_eq!(alone[0].name, "lean");
     assert_eq!(
         of_playbook(folder.path(), &playbook("# Mine\n")).unwrap(),
         []
@@ -203,7 +207,7 @@ reviewers: a, b, c, security, adversary
     let found = of_playbook(folder.path(), &named).unwrap();
 
     let names: Vec<&str> = found.iter().map(|it| it.name.as_str()).collect();
-    assert_eq!(names, ["a", "b", "c", "security", "adversary", "standards"]);
+    assert_eq!(names, ["a", "b", "c", "security", "adversary"]);
 }
 
 #[test]
@@ -217,23 +221,23 @@ fn of_space_is_the_three_heelr_builds_in_without_a_playbook_that_names_any() {
 }
 
 #[test]
-fn of_space_is_what_the_playbook_names_and_then_the_reviewer() {
+fn of_space_is_what_the_playbook_names_once_in_its_order_and_no_other() {
     let (_root, space) = space_with(Some(
         "---\nreviewers: standards, spec, security, spec\n---\n",
     ));
-    let (_only, only_rules) = space_with(Some("---\nreviewers: standards\n---\n"));
+    let (_only, only_spec) = space_with(Some("---\nreviewers: spec\n---\n"));
 
     let reviewers = of_space(&space).unwrap();
 
     assert_eq!(
         reviewers,
         [
+            Reviewer::Standards,
             Reviewer::Named("spec"),
-            Reviewer::Security,
-            Reviewer::Standards
+            Reviewer::Security
         ]
     );
-    assert_eq!(of_space(&only_rules).unwrap(), [Reviewer::Standards]);
+    assert_eq!(of_space(&only_spec).unwrap(), [Reviewer::Named("spec")]);
 }
 
 #[test]
@@ -267,11 +271,7 @@ fn of_reviewer_reads_the_spaces_copy_then_the_one_heelr_builds_in() {
         (standards.name.as_str(), &standards.path),
         ("standards", &None)
     );
-    assert!(
-        standards
-            .reads_for()
-            .contains("`REVIEW.md` at the repository's root")
-    );
+    assert!(standards.reads_for().contains("in `REVIEW.md` at its root"));
     assert!(
         matches!(&missing, Error::NoReviewer { name, .. } if name == "gone"),
         "{missing:?}"
@@ -280,11 +280,13 @@ fn of_reviewer_reads_the_spaces_copy_then_the_one_heelr_builds_in() {
 
 #[test]
 fn named_in_takes_only_a_reviewer_the_spaces_reviews_have() {
-    let (_root, space) = space_with(Some("---\nreviewers: spec\n---\n"));
+    let (_root, space) = space_with(Some("---\nreviewers: spec, standards\n---\n"));
+    let (_other, without) = space_with(Some("---\nreviewers: spec\n---\n"));
 
     let spec = named_in(&space, None, "spec").unwrap();
     let rules = named_in(&space, None, "standards").unwrap();
     let error = named_in(&space, None, "security").unwrap_err();
+    let not_named = named_in(&without, None, "standards").unwrap_err();
 
     assert_eq!(
         (spec, rules),
@@ -293,6 +295,10 @@ fn named_in_takes_only_a_reviewer_the_spaces_reviews_have() {
     assert_eq!(
         error.to_string(),
         "`security` isn't a reviewer of this space's reviews: they have `spec`, `standards`"
+    );
+    assert_eq!(
+        not_named.to_string(),
+        "`standards` isn't a reviewer of this space's reviews: they have `spec`"
     );
 }
 
@@ -343,26 +349,10 @@ fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
         })
         .collect();
     let expected = [
-        (
-            "addy-osmani",
-            vec!["five-axes", "security", "adversary", "standards"],
-        ),
+        ("addy-osmani", vec!["five-axes"]),
         ("default", vec!["security", "adversary", "standards"]),
-        (
-            "lauren-tan",
-            vec![
-                "sceptic",
-                "architect",
-                "minimalist",
-                "security",
-                "adversary",
-                "standards",
-            ],
-        ),
-        (
-            "matt-pocock",
-            vec!["spec", "security", "adversary", "standards"],
-        ),
+        ("lauren-tan", vec!["sceptic", "architect", "minimalist"]),
+        ("matt-pocock", vec!["standards", "spec"]),
     ];
     assert_eq!(named.len(), expected.len());
     for ((name, found), (wanted_name, wanted)) in named.iter().zip(expected) {
@@ -379,18 +369,14 @@ fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
 #[test]
 fn starting_keeps_the_reviewers_a_round_starts_and_of_round_reads_them_back() {
     let (_root, space) = space_with(Some("---\nreviewers: spec, security\n---\n"));
-    let started = [
-        Reviewer::Named("spec"),
-        Reviewer::Security,
-        Reviewer::Standards,
-    ];
+    let started = [Reviewer::Named("spec"), Reviewer::Security];
 
     let before = of_round(&space, "work", 1).unwrap();
     let first = starting(&space, "work", 1).unwrap();
     crate::state::write_whole(&space.playbook(), "---\nreviewers: standards\n---\n").unwrap();
     let again = starting(&space, "work", 1).unwrap();
 
-    // A round that kept none has the two every round had before, beside the playbook's.
+    // A round that kept none has the three every round had before, beside the playbook's.
     assert_eq!(
         before,
         [
@@ -409,7 +395,7 @@ fn starting_keeps_the_reviewers_a_round_starts_and_of_round_reads_them_back() {
     );
     assert_eq!(
         fs::read_to_string(space.reviewers("work", 1)).unwrap(),
-        "spec\nsecurity\nstandards\n"
+        "spec\nsecurity\n"
     );
 }
 
@@ -425,7 +411,7 @@ fn named_in_takes_a_reviewer_the_round_started_with_and_not_the_playbooks() {
     assert_eq!(spec, Reviewer::Named("spec"));
     assert_eq!(
         error.to_string(),
-        "`lean` isn't a reviewer of this space's reviews: they have `spec`, `standards`"
+        "`lean` isn't a reviewer of this space's reviews: they have `spec`"
     );
     assert_eq!(
         named_in(&space, Some(("work", 2)), "lean").unwrap(),
@@ -514,5 +500,5 @@ fn a_file_named_reviewer_is_no_reviewer_because_the_name_means_standards() {
     assert_eq!(names, ["adversary", "lean", "security", "standards"]);
     assert_eq!((shown.name.as_str(), shown.path), ("standards", None));
     let named: Vec<&str> = named.iter().map(|it| it.name.as_str()).collect();
-    assert_eq!(named, ["lean", "standards"]);
+    assert_eq!(named, ["standards", "lean"]);
 }

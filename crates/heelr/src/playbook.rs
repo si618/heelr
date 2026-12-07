@@ -633,7 +633,7 @@ mod tests {
         assert_eq!(written.path, mine.path().join("default.md"));
         assert_eq!(built, built_in());
         assert_eq!(built.path, PathBuf::new());
-        assert_eq!(default_reviewers(), ["standards", "security", "adversary"]);
+        assert_eq!(default_reviewers(), ["security", "adversary", "standards"]);
         assert_eq!(built.reviewers(), Some(default_reviewers()));
     }
 

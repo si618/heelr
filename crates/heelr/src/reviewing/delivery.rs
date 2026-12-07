@@ -141,9 +141,9 @@ mod tests {
     }
 
     #[test]
-    fn of_run_starts_the_reviewers_the_spaces_playbook_names_and_then_the_reviewer() {
+    fn of_run_starts_the_reviewers_the_spaces_playbook_names_in_its_order() {
         let (_state, repo, space) = delivered();
-        playbook_naming(&space, "rules, spec");
+        playbook_naming(&space, "spec, rules");
         let hc = watcher();
 
         let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
@@ -170,13 +170,51 @@ mod tests {
 
         let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
 
-        assert_eq!(roles_of(&hc.launched.borrow()), ["security", "reviewer"]);
+        assert_eq!(roles_of(&hc.launched.borrow()), ["security"]);
         assert!(
             line.contains(
                 "round 1: no `spec` reviewer, because the base's `heelr.json` turns it off"
             ),
             "{line}"
         );
+    }
+
+    #[test]
+    fn of_run_starts_only_the_reviewers_the_playbook_names() {
+        let (_state, _repo, space) = delivered();
+        playbook_naming(&space, "spec");
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+        let again = of_run(&hc, &space, "sp1", "fix-anchors", 6).line;
+
+        let launched = hc.launched.borrow();
+        assert_eq!(roles_of(&launched), ["reviewer"]);
+        assert_eq!(names_of(&launched), [Some("spec".to_string())]);
+        assert!(!again.contains("started"), "{again}");
+    }
+
+    #[test]
+    fn of_run_starts_the_first_reviewer_of_a_round_whose_every_reviewer_the_base_turns_off() {
+        let (_state, repo, space) = delivered();
+        playbook_naming(&space, "spec, security");
+        commit_settings(&repo, r#"{"review": {"spec": false, "security": false}}"#);
+        let hc = watcher();
+
+        let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
+        let again = of_run(&hc, &space, "sp1", "fix-anchors", 6).line;
+
+        assert_eq!(names_of(&hc.launched.borrow()), [Some("spec".to_string())]);
+        assert_eq!(
+            line,
+            format!(
+                "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `heelr.json` turns it off\n\
+                 review of {name}, round 1: the base's `heelr.json` turns off every reviewer of the round, so the `spec` reviewer reads it: `\"review\": false` turns reviews off\n\
+                 review of {name}, round 1: started the `spec` reviewer in terminal t99",
+                name = name_of(&repo)
+            )
+        );
+        assert!(!again.contains("turns"), "{again}");
     }
 
     #[test]
@@ -241,8 +279,8 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
-                 review of {name}, round 1: no adversary, because the base's `heelr.json` turns it off\n\
+                "run `fix-anchors`: review of {name}, round 1: no adversary, because the base's `heelr.json` turns it off\n\
+                 review of {name}, round 1: started the security reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
