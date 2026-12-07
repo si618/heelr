@@ -228,6 +228,12 @@ install-cli dir="":
     cargo build --release --locked
     install -m 755 "target/release/heelr{{ exe }}" "$1/heelr{{ exe }}"
     install -m 755 "target/release/heelr-fake-agent{{ exe }}" "$1/heelr-fake-agent{{ exe }}"
+    # A mod and an agent find heelr without it, and your own shell doesn't.
+    folder="$(cd "$1" && pwd)"
+    case ":$PATH:" in
+        *":$folder:"* | *":$folder/:"*) ;;
+        *) echo "install-cli: $folder isn't on your PATH, so add it to run heelr from your shell" ;;
+    esac
 
 # Teach your shells to complete `heelr` subcommands and options, by asking the installed CLI
 install-completions:

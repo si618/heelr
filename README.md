@@ -29,7 +29,7 @@ just install-layouts <your app home>      # optional: the heelr layout, with the
 just install-completions                  # optional: Tab completes heelr's commands in your shell
 ```
 
-`just install-cli` copies the CLI to `~/.local/bin` when you can't write to the folder `hc` is in, as when a package installed `hc`.
+`just install-cli` copies the CLI to `~/.local/bin` when you can't write to the folder `hc` is in, as when a package installed `hc`. It says so when the folder it copied to isn't on your `PATH`.
 
 Run `heelr doctor` to check the install. It names the command that fixes each fault it finds. After you update Heelr, run the first three again.
 
