@@ -13,9 +13,9 @@ use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::publish_artifact::{self, Change};
 use heelr::{
-    ask, checks, clean, comments, demo, diff, doctor, down, findings, fixes, follow_ups, inbox,
-    marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, run, settings,
-    state, status, submit, up, verifier, watch,
+    ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
+    inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, run,
+    settings, state, status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
@@ -89,6 +89,32 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             };
             Ok((render(&report, json, doctor::Report::to_text), code))
+        }
+        Command::Dock {
+            layout,
+            app_home,
+            json,
+        } => {
+            let home = app_home.or_else(dock::app_home_from_env);
+            dock::dock(home.as_deref(), layout.as_deref()).map(|docked| {
+                (
+                    render(&docked, json, dock::Docked::to_text),
+                    ExitCode::SUCCESS,
+                )
+            })
+        }
+        Command::Undock {
+            layout,
+            app_home,
+            json,
+        } => {
+            let home = app_home.or_else(dock::app_home_from_env);
+            dock::undock(home.as_deref(), layout.as_deref()).map(|undocked| {
+                (
+                    render(&undocked, json, dock::Undocked::to_text),
+                    ExitCode::SUCCESS,
+                )
+            })
         }
         Command::Up {
             space,

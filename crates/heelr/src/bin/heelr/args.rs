@@ -55,6 +55,33 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Put Heelr's panel and its sidebar line into a layout of the Herdr app
+    Dock {
+        /// The layout to dock into. Defaults to the one the app shows. A layout the app
+        /// ships is copied to `heelr` first, because the app replaces its own on every start
+        #[arg(long, value_name = "NAME")]
+        layout: Option<String>,
+        /// The Herdr app home. Defaults to `HERDR_APP_HOME`, else `.config/herdr-app` in
+        /// your home folder
+        #[arg(long, value_name = "FOLDER")]
+        app_home: Option<PathBuf>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Take Heelr's panel and its sidebar line out of a layout of the Herdr app
+    Undock {
+        /// The layout to take them out of. Defaults to the one the app shows
+        #[arg(long, value_name = "NAME")]
+        layout: Option<String>,
+        /// The Herdr app home. Defaults to `HERDR_APP_HOME`, else `.config/herdr-app` in
+        /// your home folder
+        #[arg(long, value_name = "FOLDER")]
+        app_home: Option<PathBuf>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
     /// Start the space's drover and its watcher, unless it already has them
     Up {
         /// The space to start it in. Defaults to the space of the terminal this runs in

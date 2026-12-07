@@ -34,7 +34,8 @@ import {
   logsStored,
   newCalls,
   newsRows,
-  nodeHidden,
+  nodeOf,
+  onRail,
   parseCleaned,
   parseReport,
   rowIcon,
@@ -133,13 +134,14 @@ export default class Heelr extends View {
       this.report = parsed.ok === true ? parsed.report : null;
       this.error = parsed.ok === false ? parsed.error : null;
       this.elapsed = Date.now() - started;
-      // The sidebar's copy leaves its line out of a space heelr has nothing in. A hidden
-      // copy still asks, so it comes back when heelr starts there.
+      // The sidebar's copy leaves its line out of a space heelr has nothing in, by giving
+      // its node no height. The copy still asks, so the line comes back when heelr starts
+      // there.
       if (props()?.line === true) {
         const command = lineCommand(
           this.report,
           this.error,
-          nodeHidden(layout(), LINE_NODE),
+          nodeOf(layout(), LINE_NODE),
         );
         if (command) run(command.name, command.args);
       }
@@ -207,25 +209,32 @@ export default class Heelr extends View {
     // Herdr renders again when the shown space changes. Ask for the new space at once.
     if (space && space.id !== this.asked) this.refresh(cx);
 
-    // The `heelr` layout shows a second copy in the sidebar, as one line.
+    // A layout Heelr is docked into shows a second copy in the sidebar, as one line.
     if (props()?.line === true) {
       const line = waitingLine(this.report, this.error);
-      // The sidebar's own background shows through. A click hides or shows the panel, as
-      // the tab bar's `Heelr` button does.
+      // The rail has room for the icon alone, in the line's colour. A hover says the rest.
+      const rail = onRail(layout());
+      // The sidebar's own background shows through. A click hides or shows the panel.
       return h_flex()
         .id("heelr-line")
         .size_full()
-        .px(13)
+        .px(rail ? 0 : 13)
         .items_center()
+        .when(rail, (el) => el.justify_center())
+        .overflow_hidden()
         .border_t(1)
         .border_color(t.border)
         .text_size(12)
         .text_color(t[line.colour])
         .cursor_pointer()
         .hover((el) => el.bg(t.hover))
-        .tooltip(line.hint)
+        .tooltip(rail ? `${line.text}. ${line.hint}` : line.hint)
         .on_click(() => run("layout.toggle", { id: "heelr" }))
-        .child(div().truncate().child(line.text));
+        .child(
+          rail
+            ? svg("mods/heelr/heelr.svg").size(14)
+            : div().truncate().child(line.text),
+        );
     }
 
     const where = space

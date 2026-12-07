@@ -206,8 +206,6 @@ test:
     node --test --experimental-test-coverage --test-coverage-include="mods/*/logic.js" \
         --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 \
         "mods/*/*.test.js"
-    # What makes the `heelr` layout from the app's own files.
-    node --test "layouts/*.test.mjs"
 
 # Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them
 install-cli dir=`hc="$(command -v hc)" && dirname "$hc"`:
@@ -336,10 +334,6 @@ install-mods app_home:
         # Tests stay out of the app home: the app reloads a mod when any file in it changes.
         find "$mod" -maxdepth 1 -type f ! -name '*.test.js' -exec cp {} "$app_home/mods/$name/" \;
     done
-
-# Make the `heelr` layout in a Herdr app home from the layout and tab bar the app ships there. Show it with `herdr-app do layout.switch --name heelr`
-install-layouts app_home:
-    node layouts/install.mjs "$1"
 
 # Load each mod in the Herdr app and check its first frame, which needs the app on this machine
 check-mods app="":

@@ -110,18 +110,22 @@
 <text x="214" y="668" class="mono" text-anchor="start">clean</text>
 <rect x="276" y="648" width="74" height="30" rx="15" class="chip"/>
 <text x="288" y="668" class="mono" text-anchor="start">doctor</text>
-<rect x="358" y="648" width="41" height="30" rx="15" class="chip"/>
-<text x="370" y="668" class="mono" text-anchor="start">up</text>
-<rect x="407" y="648" width="58" height="30" rx="15" class="chip"/>
-<text x="419" y="668" class="mono" text-anchor="start">down</text>
-<rect x="473" y="648" width="100" height="30" rx="15" class="chip"/>
-<text x="485" y="668" class="mono" text-anchor="start">run start</text>
-<rect x="581" y="648" width="108" height="30" rx="15" class="chip"/>
-<text x="593" y="668" class="mono" text-anchor="start">run status</text>
-<rect x="697" y="648" width="116" height="30" rx="15" class="chip"/>
-<text x="709" y="668" class="mono" text-anchor="start">run session</text>
-<rect x="821" y="648" width="116" height="30" rx="15" class="chip"/>
-<text x="833" y="668" class="mono" text-anchor="start">run deliver</text>
+<rect x="358" y="648" width="58" height="30" rx="15" class="chip"/>
+<text x="370" y="668" class="mono" text-anchor="start">dock</text>
+<rect x="424" y="648" width="74" height="30" rx="15" class="chip"/>
+<text x="436" y="668" class="mono" text-anchor="start">undock</text>
+<rect x="506" y="648" width="41" height="30" rx="15" class="chip"/>
+<text x="518" y="668" class="mono" text-anchor="start">up</text>
+<rect x="555" y="648" width="58" height="30" rx="15" class="chip"/>
+<text x="567" y="668" class="mono" text-anchor="start">down</text>
+<rect x="621" y="648" width="100" height="30" rx="15" class="chip"/>
+<text x="633" y="668" class="mono" text-anchor="start">run start</text>
+<rect x="729" y="648" width="108" height="30" rx="15" class="chip"/>
+<text x="741" y="668" class="mono" text-anchor="start">run status</text>
+<rect x="845" y="648" width="116" height="30" rx="15" class="chip"/>
+<text x="857" y="668" class="mono" text-anchor="start">run session</text>
+<rect x="969" y="648" width="116" height="30" rx="15" class="chip"/>
+<text x="981" y="668" class="mono" text-anchor="start">run deliver</text>
 <rect x="46" y="686" width="226" height="30" rx="15" class="chip"/>
 <text x="58" y="706" class="mono" text-anchor="start">report render · on · off</text>
 <rect x="280" y="686" width="116" height="30" rx="15" class="chip"/>

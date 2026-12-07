@@ -331,43 +331,59 @@ export function hasHeelr(report) {
 }
 
 /**
- * Whether the layout's node `id` is hidden. `null` when the layout has no such node, as
- * in a layout that isn't Heelr's.
- * @param {any} layout The shown layout, as the app gives it.
+ * The layout's node `id`, wherever it is in the tree. `null` when the layout has no such
+ * node, as in a layout Heelr isn't docked into.
+ * @param {any} layout The shown layout, as the app gives it, with what the engineer
+ *   resized and hid.
  * @param {string} id
- * @returns {boolean | null}
+ * @returns {any}
  */
-export function nodeHidden(layout, id) {
+export function nodeOf(layout, id) {
   if (!layout || typeof layout !== "object") return null;
-  if (layout.id === id) return layout.hidden === true;
+  if (layout.id === id) return layout;
   for (const child of layout.children ?? []) {
-    const hidden = nodeHidden(child, id);
-    if (hidden !== null) return hidden;
+    const node = nodeOf(child, id);
+    if (node !== null) return node;
   }
   return null;
 }
 
-/** The layout node that holds the sidebar's line. */
+/** The layout node that holds the sidebar's line, as `heelr dock` names it. */
 export const LINE_NODE = "heelr-line";
 
+/** How tall the line is while it shows, in px. `heelr dock` gives its node this size. */
+export const LINE_HEIGHT = 30;
+
 /**
- * The app command that hides the sidebar's line in a space heelr has nothing in, or shows
- * it again in one it has. `null` when the line is already as it should be, when the
+ * The app command that takes the sidebar's line out of a space heelr has nothing in, or
+ * puts it back in one it has. `null` when the line is already as it should be, when the
  * layout has no line, and before heelr's first answer. A status that failed shows the
  * line, because the line is what says so.
+ *
+ * The line goes by getting no height. A node the app hides is one whose mod the app
+ * doesn't start again after a restart, so a hidden line would never come back. A line
+ * with no height still runs. One that something else hid is shown again for that reason.
  * @param {StatusReport | null} report
  * @param {string | null} error
- * @param {boolean | null} hidden Whether the line's node is hidden now.
+ * @param {any} node The line's node in the shown layout, from `nodeOf`.
  */
-export function lineCommand(report, error, hidden) {
-  if (!report && !error) return null;
+export function lineCommand(report, error, node) {
+  if (!node || (!report && !error)) return null;
+  if (node.hidden === true)
+    return { name: "layout.show", args: { id: LINE_NODE } };
   const wanted = Boolean(error) || (report !== null && hasHeelr(report));
-  // A layout with no line has `null` here, which is neither.
-  if (wanted !== hidden) return null;
-  return {
-    name: wanted ? "layout.show" : "layout.hide",
-    args: { id: LINE_NODE },
-  };
+  const px = wanted ? LINE_HEIGHT : 0;
+  if (node.size?.px === px) return null;
+  return { name: "layout.resize", args: { id: LINE_NODE, px } };
+}
+
+/**
+ * Whether the sidebar is the narrow rail, which has room for an icon and no text. The
+ * app's own sidebar mods draw their rail under the same width.
+ * @param {any} layout The shown layout, as the app gives it.
+ */
+export function onRail(layout) {
+  return (nodeOf(layout, "sidebar")?.size?.px ?? Infinity) < 160;
 }
 
 /**

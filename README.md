@@ -25,7 +25,7 @@ just install-cli                          # build the CLI and the fake agent, an
 just install-mods <your Herdr app home>   # for example /mnt/c/Users/<you>/.config/herdr-app
 just install-templates                    # the agent templates, where herdr-core reads them
 just install-playbooks                    # optional: the playbooks and reviewers Heelr ships
-just install-layouts <your app home>      # optional: the heelr layout, with the panel docked
+heelr dock                                # optional: the panel and its line, in the layout the app shows
 just install-completions                  # optional: Tab completes heelr's commands in your shell
 ```
 
@@ -44,7 +44,7 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 
 The `heelr` panel shows what waits on you, then the herd, then the news of the last 7 days. A click on a row goes to its terminal. `Logs` at its foot shows what the watcher did.
 
-To dock the panel, run `herdr-app do layout.switch --name heelr`. In any other layout, `herdr-app do mod.open --name heelr` opens it as a dialog.
+To dock the panel, run `heelr dock`. It adds the panel and one line under the list of spaces to the layout the app shows, and leaves the rest of that layout as it is. `heelr undock` takes them out again. A click on the line hides and shows the panel, and so does `Heelr: show or hide the panel` in the command palette. In a layout without them, `herdr-app do mod.open --name heelr` opens the panel as a dialog. For the details, see [docs/dock.md](docs/dock.md).
 
 ### Playbooks
 
@@ -167,7 +167,6 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 | `DESIGN.md`                | Where things go in a view, the colours, and the wording.                                             |
 | `docs/`                    | What each part does as built, with its history.                                                      |
 | `justfile`                 | Every local and CI entry point. Run `just` to list the recipes.                                      |
-| `layouts/`                 | What makes the `heelr` layout from the layout the Herdr app ships.                                   |
 | `mods/`                    | The Herdr app mods: the `heelr` panel, the review pane, and the settings dialog.                     |
 | `PLAN.md`                  | The design, its phases, and the decisions.                                                           |
 | `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder.              |
