@@ -33,6 +33,7 @@ import {
   changedNote,
   defaultVerdict,
   submitHint,
+  agreedWarning,
   MARK_WIDTH,
   markAt,
   buttonAt,
@@ -2604,6 +2605,14 @@ export default class HeelrReview extends View {
                       .text_size(12)
                       .text_color(t.foreground),
                   ),
+              )
+              .when(agreedWarning(diff, this.verdict) !== null, (el) =>
+                el.child(
+                  div()
+                    .whitespace_normal()
+                    .text_color(t.blocked)
+                    .child(agreedWarning(diff, this.verdict) ?? ""),
+                ),
               )
               .when(this.sendError !== null, (el) =>
                 el.child(

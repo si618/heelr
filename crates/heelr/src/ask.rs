@@ -141,7 +141,9 @@ fn text(worktree: &str, round: &Round, comment: &Comment) -> String {
         "\n## What to do\n\n\
          Answer it now: `heelr review reply {id} --answered --note \"<the answer>\"`. \
          Don't change the code, and don't deliver again. The engineer is still reading the \
-         round, and says what to change when they submit it.\n"
+         round, and says what to change when they submit it. If it asks for a change you \
+         agree to, reply `--will-change --note \"<what you'll change>\"` in place of \
+         `--answered`, and make the change when the submission tells you to.\n"
     );
     text
 }
@@ -316,7 +318,10 @@ fn follow_up_text(worktree: &str, round: &Round, entries: &[Entry], subject: Sub
             "\n## What to do\n\n\
              Answer the follow-up now, on the same id: `heelr review reply {id} --answered --note \
              \"<the answer>\"`. Don't change the code, and don't deliver again. The engineer is \
-             still reading the round, and says what to change when they submit it.\n"
+             still reading the round, and says what to change when they submit it. If it asks \
+             for a change you agree to, reply `--will-change --note \"<what you'll change>\"` \
+             in place of `--answered`, and make the change when the submission tells you \
+             to.\n"
         );
     }
     text
@@ -631,7 +636,7 @@ mod tests {
         assert!(
             question
                 .to_text()
-                .ends_with("says what to change when they submit it.")
+                .ends_with("and make the change when the submission tells you to.")
         );
         assert!(
             matches!(&held, Err(Error::NoQuestion { id, .. }) if id == "C2"),
@@ -904,7 +909,7 @@ mod tests {
         assert!(
             thread
                 .to_text()
-                .ends_with("says what to change when they submit it."),
+                .ends_with("and make the change when the submission tells you to."),
             "{}",
             thread.to_text()
         );

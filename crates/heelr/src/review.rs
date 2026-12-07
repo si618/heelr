@@ -90,6 +90,9 @@ pub struct Review {
     pub reviewers: Vec<Done>,
     /// The reviewers that read the round, in the order it started them.
     pub read_by: Vec<Reviewer>,
+    /// The comments and the findings with a change the worker agreed to make and holds
+    /// until the engineer submits and asks for changes, by id.
+    pub agreed: Vec<String>,
     /// The findings of earlier rounds that the worker declined to fix, which stay open for the
     /// engineer.
     pub declined: Vec<Thread>,
@@ -257,6 +260,18 @@ impl Review {
             for comment in with {
                 list(&mut text, comment);
             }
+        }
+        if !self.agreed.is_empty() {
+            let _ = write!(
+                text,
+                "\nthe worker agreed to change the code for {}, and holds it: `heelr review submit --verdict request-changes` has it make {}",
+                self.agreed.join(", "),
+                if self.agreed.len() == 1 {
+                    "the change"
+                } else {
+                    "the changes"
+                }
+            );
         }
         for done in &self.reviewers {
             if let Some(reason) = &done.not_reviewed {
@@ -501,6 +516,7 @@ pub fn start(
         findings: Vec::new(),
         reviewers: Vec::new(),
         read_by: Vec::new(),
+        agreed: Vec::new(),
         declined: Vec::new(),
         comments: Vec::new(),
         replies: Vec::new(),
@@ -521,6 +537,7 @@ pub fn start(
             let mut unchanged = report(Outcome::Unchanged, Some(last.clone()), files, since_before);
             (unchanged.findings, unchanged.reviewers) =
                 findings::threads(space, &worktree, last.n)?;
+            unchanged.agreed = findings::agreed(&space.threads(&worktree).read()?.records);
             unchanged.read_by = findings::read_by(
                 &unchanged.reviewers,
                 &reviewers::of_round(space, &worktree, last.n)?,
@@ -695,6 +712,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
     Ok(Review {
         findings,
         read_by: findings::read_by(&reviewers, &reviewers::of_round(space, &worktree, last.n)?),
+        agreed: findings::agreed(&space.threads(&worktree).read()?.records),
         reviewers,
         declined: declined_before(space, &worktree, last.n)?,
         replies: comments::replies(space, &worktree, &comments)?,

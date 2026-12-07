@@ -256,9 +256,15 @@ threads: Array<Thread>,
  */
 reading: Array<Reviewer>, 
 /**
- * The reviewers that read the round and said they're done, in the order they finished.
+ * The reviewers that read the round and said they're done, in the order the round
+ * started them.
  */
 read_by: Array<Reviewer>, 
+/**
+ * The comments and the findings with a change the worker agreed to make and holds
+ * until the engineer submits and asks for changes, by id.
+ */
+agreed: Array<string>, 
 /**
  * The findings on a line the diff doesn't show, by id: a line too far from a change,
  * or a file that didn't change.
@@ -473,7 +479,7 @@ on: string, at: number, proposes: Proposal,
  */
 note: string, };
 
-export type Proposal = "fixed" | "wontfix" | "answered";
+export type Proposal = "fixed" | "wontfix" | "answered" | "will-change";
 
 export type LatestMark = { 
 /**
@@ -585,7 +591,13 @@ marks: Array<string>,
  * one with a pending follow-up, which went to the worker with it. A log written before
  * a thread could have a follow-up has none.
  */
-follow_ups: Array<string>, };
+follow_ups: Array<string>, 
+/**
+ * The comments and the findings with a change the worker had agreed to make and held
+ * for this submission, by id. A verdict that asks for changes has the worker make
+ * them, and any other lets them go.
+ */
+agreed: Array<string>, };
 
 export type SubmitVerdict = "request-changes" | "comment" | "approve";
 
@@ -709,7 +721,13 @@ marks: Array<string>,
  * one with a pending follow-up, which went to the worker with it. A log written before
  * a thread could have a follow-up has none.
  */
-follow_ups: Array<string>, };
+follow_ups: Array<string>, 
+/**
+ * The comments and the findings with a change the worker had agreed to make and held
+ * for this submission, by id. A verdict that asks for changes has the worker make
+ * them, and any other lets them go.
+ */
+agreed: Array<string>, };
 
 export type Sent = { run: string, 
 /**

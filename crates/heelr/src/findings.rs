@@ -254,6 +254,9 @@ pub enum Proposal {
     Wontfix,
     /// The finding asked something, and the note answers it.
     Answered,
+    /// The worker agrees to change the code, and holds the change until the engineer
+    /// submits the round and asks for changes.
+    WillChange,
 }
 
 impl Proposal {
@@ -262,6 +265,7 @@ impl Proposal {
             Self::Fixed => "fixed",
             Self::Wontfix => "wontfix",
             Self::Answered => "answered",
+            Self::WillChange => "will-change",
         }
     }
 }
@@ -290,6 +294,27 @@ pub struct Done {
     pub reviewer: Reviewer,
     /// Why it couldn't read what it was given. A round with one of these isn't clean.
     pub not_reviewed: Option<String>,
+}
+
+/// The comments and the findings with a change the worker agreed to make and holds, by id,
+/// in the order it agreed: each one whose latest reply proposes `will-change`, with no
+/// submission since. The next submission that asks for changes has the worker make them,
+/// and any other verdict lets them go.
+pub fn agreed(entries: &[Entry]) -> Vec<String> {
+    let mut agreed: Vec<String> = Vec::new();
+    for entry in entries {
+        match entry {
+            Entry::Reply(reply) => {
+                agreed.retain(|id| *id != reply.on);
+                if reply.proposes == Proposal::WillChange {
+                    agreed.push(reply.on.clone());
+                }
+            }
+            Entry::Submission(_) => agreed.clear(),
+            _ => {}
+        }
+    }
+    agreed
 }
 
 /// The reviewers that read a round, from each one's word that it's done: each once. They

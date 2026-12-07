@@ -1056,6 +1056,61 @@ export function pendingCount(diff) {
 }
 
 /**
+ * How many threads hold a change the worker agreed to make, which it makes when the
+ * round is submitted with `request changes`. None from a CLI from before it said.
+ * @param {ReviewDiff} diff
+ */
+export function agreedCount(diff) {
+  return (diff.agreed ?? []).length;
+}
+
+/**
+ * What the submit bar warns of under a verdict that lets go of a change the worker agreed
+ * to make: every verdict but `request changes`. Null when there's nothing to warn of.
+ * @param {ReviewDiff} diff
+ * @param {string | null} verdict
+ */
+export function agreedWarning(diff, verdict) {
+  const ids = diff.agreed ?? [];
+  if (ids.length === 0 || !verdict || verdict === "request-changes")
+    return null;
+  const change = ids.length === 1 ? "a change" : "changes";
+  const it = ids.length === 1 ? "it" : "them";
+  return `The worker agreed to ${change} on ${ids.join(", ")}, and makes ${it} only when you request changes. This verdict lets ${it} go.`;
+}
+
+/**
+ * The line under a worker's answer that holds a change: when the change is made. Heelr
+ * says it, so it reads the same whatever the worker wrote.
+ */
+export const HELD = {
+  label: "Held",
+  text: "Applied when you submit with request changes",
+};
+
+/**
+ * A worker's reply as a part of a thread, and under it the line that says when a change
+ * it holds is made. The line is only under the thread's latest reply, while it's held.
+ * @param {ReviewDiff} diff
+ * @param {{ on: string, proposes: string, note: string }} reply
+ * @param {boolean} latest
+ */
+function replyParts(diff, reply, latest) {
+  const part = {
+    label:
+      reply.proposes === "will-change"
+        ? "Worker will change this"
+        : `Worker proposes ${reply.proposes}`,
+    text: reply.note,
+  };
+  const held =
+    latest &&
+    reply.proposes === "will-change" &&
+    (diff.agreed ?? []).includes(reply.on);
+  return held ? [part, HELD] : [part];
+}
+
+/**
  * The verdict the submit bar opens on, from what the submission sends. A pending
  * comment that suggests a change asks for changes. Any other pending comment, a mark on one of the
  * worker's answers, or a follow-up, comments. With nothing to send it opens on none, so
@@ -1064,6 +1119,8 @@ export function pendingCount(diff) {
  * @returns {string | null}
  */
 export function defaultVerdict(diff) {
+  // A change the worker agreed to make is made only when the submission asks for changes.
+  if (agreedCount(diff) > 0) return "request-changes";
   const pending = [
     ...(diff.comments ?? []),
     ...(diff.pending_before ?? []),
@@ -1178,11 +1235,16 @@ export function submitLabel(diff) {
     follows === 0
       ? ""
       : ` · ${follows} follow-up${follows === 1 ? "" : "s"} to send`;
+  const agreed = agreedCount(diff);
+  const waiting =
+    agreed === 0
+      ? ""
+      : ` · ${agreed} change${agreed === 1 ? "" : "s"} the worker agreed to`;
   const held = standing(diff);
   const decided = held
     ? ` · you ${held.verdict === "approve" ? "approved it" : "asked for changes on it"} in ${held.id}`
     : "";
-  return `Submit round ${diff.round} · ${comments}${earlier}${marked}${followed}${decided}`;
+  return `Submit round ${diff.round} · ${comments}${earlier}${marked}${followed}${waiting}${decided}`;
 }
 
 /**
@@ -1359,10 +1421,7 @@ export function commentDetail(diff, id) {
     // The thread in the order it was said: each answer, and after it what you said
     // next. The mark is on the latest answer, so it comes straight after that one.
     ...replies.flatMap((reply, at) => [
-      {
-        label: `Worker proposes ${reply.proposes}`,
-        text: reply.note,
-      },
+      ...replyParts(diff, reply, at + 1 === replies.length),
       ...(at + 1 === replies.length ? [marked] : []),
       ...followed(at + 1),
     ]),
@@ -3289,10 +3348,7 @@ export function detail(diff, id) {
   if (replies.length === 0) parts.push(marked);
   parts.push(...followUpParts(diff, finding.id, 0));
   replies.forEach((reply, at) => {
-    parts.push({
-      label: `Worker proposes ${reply.proposes}`,
-      text: reply.note,
-    });
+    parts.push(...replyParts(diff, reply, at + 1 === replies.length));
     if (at + 1 === replies.length) parts.push(marked);
     parts.push(...followUpParts(diff, finding.id, at + 1));
   });
@@ -3361,6 +3417,9 @@ export function headline(diff) {
     `${count(diff.threads.length, "finding")}${reading ? " so far" : ""}`,
     ...(read ? [read] : []),
     ...(reading ? [reading] : []),
+    ...(agreedCount(diff) > 0
+      ? [`${count(agreedCount(diff), "change")} waiting on your submission`]
+      : []),
     ...(diff.comments?.length
       ? [
           `${count(diff.comments.length, "comment")}, ${pendingCount(diff)} pending`,
