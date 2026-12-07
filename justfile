@@ -209,8 +209,22 @@ test:
     # What makes the `heelr` layout from the app's own files.
     node --test "layouts/*.test.mjs"
 
-# Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them
-install-cli dir=`hc="$(command -v hc)" && dirname "$hc"`:
+# Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them, or into ~/.local/bin when you can't write there
+install-cli dir="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "$1" ]; then
+        hc="$(command -v hc)" || { echo "install-cli: hc isn't on PATH, so name the folder: just install-cli <folder>" >&2; exit 1; }
+        dir="$(dirname "$hc")"
+        # A package puts hc in a folder such as /usr/bin, which only root writes to. A mod
+        # tries ~/.local/bin second, and install-templates puts it on each agent's PATH.
+        if [ ! -w "$dir" ]; then
+            echo "install-cli: you can't write to $dir, where hc is, so heelr goes in $HOME/.local/bin"
+            dir="$HOME/.local/bin"
+            mkdir -p "$dir"
+        fi
+        set -- "$dir"
+    fi
     cargo build --release --locked
     install -m 755 "target/release/heelr{{ exe }}" "$1/heelr{{ exe }}"
     install -m 755 "target/release/heelr-fake-agent{{ exe }}" "$1/heelr-fake-agent{{ exe }}"
