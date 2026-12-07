@@ -8,10 +8,20 @@ use clap::{Parser, Subcommand};
 use heelr::{findings, settings, submit};
 
 #[derive(Parser)]
-#[command(version, about)]
+#[command(
+    version,
+    about,
+    arg_required_else_help = true,
+    args_conflicts_with_subcommands = true,
+    after_help = "Agent? Run: heelr --skill"
+)]
 pub(crate) struct Cli {
+    /// The command to run. `--skill` is the one way to run without one
     #[command(subcommand)]
-    pub(crate) command: Command,
+    pub(crate) command: Option<Command>,
+    /// Print the manual an agent reads to use `heelr`
+    #[arg(long, required = true)]
+    pub(crate) skill: bool,
 }
 
 #[derive(Subcommand)]
@@ -606,6 +616,47 @@ pub(crate) enum RunCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_takes_skill_with_no_command() {
+        let args = ["heelr", "--skill"];
+
+        let cli = Cli::try_parse_from(args).unwrap();
+
+        assert!(cli.skill);
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn cli_takes_a_command_without_skill() {
+        let args = ["heelr", "doctor"];
+
+        let cli = Cli::try_parse_from(args).unwrap();
+
+        assert!(!cli.skill);
+        assert!(matches!(cli.command, Some(Command::Doctor { json: false })));
+    }
+
+    #[test]
+    fn cli_refuses_skill_beside_a_command() {
+        let args = ["heelr", "--skill", "doctor"];
+
+        let error = Cli::try_parse_from(args).err().map(|error| error.kind());
+
+        assert_eq!(error, Some(clap::error::ErrorKind::ArgumentConflict));
+    }
+
+    #[test]
+    fn cli_prints_help_when_it_gets_neither_a_command_nor_skill() {
+        let args = ["heelr"];
+
+        let error = Cli::try_parse_from(args).err().map(|error| error.kind());
+
+        assert_eq!(
+            error,
+            Some(clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand)
+        );
+    }
 
     fn reply_with(flags: &[&str]) -> bool {
         let start = ["heelr", "review", "reply", "F1", "--note", "main reads it"];

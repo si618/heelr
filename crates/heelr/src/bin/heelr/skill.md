@@ -1,0 +1,83 @@
+# heelr manual
+
+The manual for Heelr's CLI, `heelr`. Heelr gives a Herdr space one lead agent, the drover, that moves worker agents through runs. Each run's work passes the repository's checks and a review before the engineer reads it. Heelr runs its agents in `hc` terminals: to read, message, or wait on a terminal, read `hc --skill`.
+
+- **Space:** a Herdr space. `heelr` finds it from the terminal `$HC_TERMINAL_ID` names, and `--space <id>` names another.
+- **Run:** one unit of work that one worker finishes and checks alone.
+- **Round:** a worktree's work as one review froze it. Reviewers record findings on it, and verifiers vote on each finding.
+- **Engineer:** the person you work for. Only they approve a run.
+
+For a command's exact arguments, run `heelr <command> --help`. `heelr --help` lists the commands. Most take `--json`.
+
+## Rules for every agent
+
+- Never push, merge, or remove a worktree unless the engineer asks.
+- Change Heelr's state only with `heelr`. Never edit a file in its state folder.
+- Read an agent's status from `heelr status` or `hc get <address>`. Don't read its screen to guess it.
+- A line that starts `heelr news` or `heelr report` comes from the space's watcher. Don't reply to it.
+- `heelr review comment`, `ask`, `submit`, `mark`, and `follow-up` speak for the engineer. Run one only when they tell you to, with their words.
+- If Heelr started you as a drover, a worker, a reviewer, or a verifier, your own instructions name your commands. Follow them, and run no other role's commands.
+
+## See what a space is doing
+
+```sh
+heelr status     # each terminal: address, agent, status, role, run, last progress
+heelr inbox      # what waits on the engineer, the most urgent first
+heelr doctor     # check the install, with the fix for each fault
+```
+
+The line `heelr status` marks `(this terminal)` is you. A status is the one `hc` reports: `working`, `blocked`, `idle`, or `done`.
+
+## Start and stop a space's drover
+
+```sh
+heelr up                      # start the drover and its watcher, unless they're live
+heelr up --playbook <name>    # give the drover a playbook: heelr playbook list
+heelr down                    # end the watcher, and keep the drover
+```
+
+`heelr down --drover` ends the drover too and loses its conversation, so run it only when the engineer asks. The engineer talks to the drover in its terminal. Don't start a second drover in a space.
+
+## Delegate a run
+
+The drover does this, or an agent the engineer asks to start a worker by hand.
+
+1. Write a brief to a file outside the repository: the unit of work, its done-criterion, the conventions to follow, and what to report back.
+2. Run `heelr run start <name> --brief <file>`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`.
+3. Wait for news. Don't poll.
+
+Run one worker that writes to a worktree at a time. A run is ready when its worker ran `heelr run deliver`, the checks in the repository's `heelr.json` passed, and its review left the worker nothing to fix. A worker that ended its turn without delivering has a question: `hc get <address>` shows it.
+
+## Do a run
+
+Only a worker that `heelr run start` started runs these.
+
+```sh
+heelr run status "<one short line>" --done <0 to 100>    # after each step
+heelr run deliver "<one line on what changed>"           # when the brief's done-criterion is met
+heelr review read                                        # the findings a round handed back
+heelr review reply <id> --fixed --note "<what you did>"  # answer each: heelr review reply --help
+```
+
+`heelr run deliver` runs the checks and refuses at the first that fails. Fix what it reports and run it again. After a review's findings, fix each, reply to each, and deliver again.
+
+## Read a review
+
+Run these in the worktree the review is of.
+
+```sh
+heelr review show    # the latest round, as it was frozen
+heelr review diff    # its diff, with each finding and comment on its line
+heelr review more    # grant one more round to a review that stopped, when the engineer says so
+```
+
+`heelr review start --read` opens a round by hand and starts its standards reviewer. The watcher already opens a round when a run is delivered, so use it only for work no run delivered.
+
+## Other commands
+
+- **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can move work by, and the reviewers a playbook can name. `show <name>` prints one.
+- **`heelr settings show`:** the engineer's settings. Change one only when they ask.
+- **`heelr report`:** the page that shows a space's progress outside Herdr.
+- **`heelr clean`:** lists what a space still holds about runs that are over. It removes nothing without `--yes`, which is the engineer's to ask for.
+- **`heelr demo --fake`:** shows the features in a space of the demo's own, with no model. `heelr demo end` removes it.
+- **`heelr watch`:** the watcher itself. `heelr up` starts it, so don't run it.
