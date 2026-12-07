@@ -84,7 +84,7 @@ fn report_reads_each_mod_from_its_own_folder() {
     assert_eq!(
         check(&report, "review-mod").summary,
         format!(
-            "the heelr-review mod on the machine windows reads review schema {}, which this heelr prints",
+            "this heelr and the heelr-review mod on the machine windows both use review schema {}",
             review::SCHEMA
         )
     );

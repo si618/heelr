@@ -436,6 +436,7 @@ mod tests {
             progress: None,
             own: false,
             turns: 0,
+            space_name: None,
         }
     }
 

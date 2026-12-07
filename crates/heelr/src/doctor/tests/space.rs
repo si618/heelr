@@ -15,12 +15,25 @@ fn entry(address: &str, role: Option<&str>) -> Entry {
         progress: None,
         own: false,
         turns: 0,
+        space_name: None,
+    }
+}
+
+/// The entry as the Herdr app shows it, in a tab of the space it calls `name`.
+fn shown(address: &str, role: Option<&str>, name: &str) -> Entry {
+    Entry {
+        space_name: Some(name.to_string()),
+        ..entry(address, role)
     }
 }
 
 #[test]
 fn with_space_passes_a_space_with_a_drover_and_a_watcher() {
-    let live = [entry("t1", Some("drover")), entry("t2", Some("watch"))];
+    // The app shows the drover in a tab, and the watcher in none.
+    let live = [
+        entry("t2", Some("watch")),
+        shown("t1", Some("drover"), "Heelr"),
+    ];
 
     let report = with_space(report(&healthy()), "sp1", Ok(&live));
 
@@ -28,7 +41,7 @@ fn with_space_passes_a_space_with_a_drover_and_a_watcher() {
     assert_eq!(space.outcome, Outcome::Ok);
     assert_eq!(
         space.summary,
-        "space sp1 has a drover in terminal t1 and a watcher in t2"
+        "space Heelr has a drover in terminal t1 and a watcher in t2"
     );
 }
 
@@ -56,15 +69,26 @@ fn with_space_warns_of_a_watcher_without_a_drover() {
 
 #[test]
 fn with_space_passes_a_space_that_has_neither() {
-    let report = with_space(report(&healthy()), "sp1", Ok(&[entry("t3", None)]));
+    let report = with_space(report(&healthy()), "sp1", Ok(&[shown("t3", None, "Heelr")]));
 
     let space = check(&report, "space");
     assert_eq!(space.outcome, Outcome::Ok);
     assert_eq!(
         space.summary,
-        "space sp1 has no drover: `heelr up` starts one"
+        "space Heelr has no drover: `heelr up` starts one"
     );
     assert_eq!(space.fix, None);
+}
+
+#[test]
+fn with_space_gives_the_id_and_says_why_when_no_terminal_has_the_spaces_name() {
+    let report = with_space(report(&healthy()), "sp1", Ok(&[entry("t3", None)]));
+
+    let space = check(&report, "space");
+    assert_eq!(
+        space.summary,
+        "space sp1 (its id: no live terminal has the Herdr app's name for it) has no drover: `heelr up` starts one"
+    );
 }
 
 #[test]
