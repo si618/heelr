@@ -79,5 +79,6 @@ heelr review more    # grant one more round to a review that stopped, when the e
 - **`heelr settings show`:** the engineer's settings. Change one only when they ask.
 - **`heelr report`:** the page that shows a space's progress outside Herdr.
 - **`heelr clean`:** lists what a space still holds about runs that are over. It removes nothing without `--yes`, which is the engineer's to ask for.
+- **`heelr dock` and `heelr undock`:** put Heelr's panel and its sidebar line into a layout of the Herdr app, and take them out. They change what the engineer sees, so run one only when they ask.
 - **`heelr demo --fake`:** shows the features in a space of the demo's own, with no model. `heelr demo end` removes it.
 - **`heelr watch`:** the watcher itself. `heelr up` starts it, so don't run it.

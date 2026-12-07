@@ -7,6 +7,7 @@ pub mod clean;
 pub mod comments;
 pub mod demo;
 pub mod diff;
+pub mod dock;
 pub mod doctor;
 pub mod down;
 pub mod error;

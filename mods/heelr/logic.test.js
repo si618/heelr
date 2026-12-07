@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   age,
+  LINE_HEIGHT,
   LINE_NODE,
   OPEN_SETTINGS,
   banner,
@@ -25,13 +26,15 @@ import {
   logsStored,
   newCalls,
   newsRows,
-  nodeHidden,
+  nodeOf,
+  onRail,
   parseCleaned,
   parseReport,
   rowIcon,
   reviewTab,
   rows,
   shown,
+  showCommand,
   showTerminal,
   statusColour,
   waitingLine,
@@ -672,56 +675,123 @@ test("hasHeelr is true for a role, something that waits, or news, and false with
   assert.deepEqual(results, [true, true, true, false, false]);
 });
 
-test("nodeHidden finds a node anywhere in the layout, and says when it has none", () => {
+test("nodeOf finds a node anywhere in the layout, and says when it has none", () => {
+  const line = { id: "heelr-line", size: { px: 0 } };
   const layout = {
     id: "root",
     children: [
-      { id: "sidebar", children: [{ id: "heelr-line", hidden: true }] },
-      { id: "work", hidden: true, children: [{ id: "heelr" }] },
+      { id: "sidebar", children: [line] },
+      { id: "work", children: [{ id: "heelr" }] },
     ],
   };
 
-  assert.equal(nodeHidden(layout, "heelr-line"), true);
-  assert.equal(nodeHidden(layout, "heelr"), false);
-  assert.equal(nodeHidden(layout, "root"), false);
-  assert.equal(nodeHidden(layout, "other"), null);
-  assert.equal(nodeHidden(null, "heelr"), null);
+  assert.equal(nodeOf(layout, "heelr-line"), line);
+  assert.deepEqual(nodeOf(layout, "heelr"), { id: "heelr" });
+  assert.equal(nodeOf(layout, "root"), layout);
+  assert.equal(nodeOf(layout, "other"), null);
+  assert.equal(nodeOf(null, "heelr"), null);
 });
 
-test("lineCommand hides the line in a space heelr has nothing in, and shows it in one it has", () => {
+test("lineCommand gives the line no height in a space heelr has nothing in, and its height in one it has", () => {
   const none = report(terminal("t1", "working"));
   const some = report(terminal("t1", "idle", { role: "drover" }));
 
-  const hide = lineCommand(none, null, false);
-  const show = lineCommand(some, null, true);
+  const shrink = lineCommand(none, null, { size: { px: 30 } });
+  const grow = lineCommand(some, null, { size: { px: 0 } });
 
   assert.equal(LINE_NODE, "heelr-line");
-  assert.deepEqual(hide, { name: "layout.hide", args: { id: "heelr-line" } });
-  assert.deepEqual(show, { name: "layout.show", args: { id: "heelr-line" } });
+  assert.equal(LINE_HEIGHT, 30);
+  assert.deepEqual(shrink, {
+    name: "layout.resize",
+    args: { id: "heelr-line", px: 0 },
+  });
+  assert.deepEqual(grow, {
+    name: "layout.resize",
+    args: { id: "heelr-line", px: 30 },
+  });
 });
 
 test("lineCommand leaves a line that is already as it should be", () => {
   const none = report(terminal("t1", "working"));
   const some = report(terminal("t1", "idle", { role: "drover" }));
 
-  assert.equal(lineCommand(none, null, true), null);
-  assert.equal(lineCommand(some, null, false), null);
+  assert.equal(lineCommand(none, null, { size: { px: 0 } }), null);
+  assert.equal(lineCommand(some, null, { size: { px: 30 } }), null);
+});
+
+test("lineCommand gives a line the engineer resized its own height back", () => {
+  const some = report(terminal("t1", "idle", { role: "drover" }));
+
+  const dragged = lineCommand(some, null, { size: { px: 52 } });
+  const unsized = lineCommand(some, null, {});
+
+  const grow = { name: "layout.resize", args: { id: "heelr-line", px: 30 } };
+  assert.deepEqual(dragged, grow);
+  assert.deepEqual(unsized, grow);
+});
+
+test("lineCommand shows a hidden line, whose mod the app would not start again", () => {
+  const none = report(terminal("t1", "working"));
+  const some = report(terminal("t1", "idle", { role: "drover" }));
+  const hidden = { size: { px: 30 }, hidden: true };
+
+  const commands = [
+    lineCommand(none, null, hidden),
+    lineCommand(some, null, hidden),
+    lineCommand(some, null, { size: { px: 30 }, hidden: false }),
+  ];
+
+  const show = { name: "layout.show", args: { id: "heelr-line" } };
+  assert.deepEqual(commands, [show, show, null]);
+});
+
+test("showCommand shows a hidden line, and leaves any other alone", () => {
+  const commands = [
+    showCommand({ size: { px: 30 }, hidden: true }),
+    showCommand({ size: { px: 0 }, hidden: false }),
+    showCommand({ size: { px: 30 } }),
+    showCommand(null),
+  ];
+
+  const show = { name: "layout.show", args: { id: "heelr-line" } };
+  assert.deepEqual(commands, [show, null, null, null]);
 });
 
 test("lineCommand shows the line for a status that failed, which the line says", () => {
-  const show = lineCommand(null, "couldn't run heelr", true);
-  const shown = lineCommand(null, "couldn't run heelr", false);
+  const grow = lineCommand(null, "couldn't run heelr", { size: { px: 0 } });
+  const grown = lineCommand(null, "couldn't run heelr", { size: { px: 30 } });
 
-  assert.deepEqual(show, { name: "layout.show", args: { id: "heelr-line" } });
-  assert.equal(shown, null);
+  assert.deepEqual(grow, {
+    name: "layout.resize",
+    args: { id: "heelr-line", px: 30 },
+  });
+  assert.equal(grown, null);
 });
 
 test("lineCommand does nothing before heelr answers, or in a layout with no line", () => {
   const none = report(terminal("t1", "working"));
 
-  assert.equal(lineCommand(null, null, false), null);
-  assert.equal(lineCommand(null, null, true), null);
+  assert.equal(lineCommand(null, null, { size: { px: 30 } }), null);
+  assert.equal(lineCommand(null, null, { hidden: true }), null);
   assert.equal(lineCommand(none, null, null), null);
+});
+
+test("onRail is true only for a sidebar narrower than the app's own rail width", () => {
+  const sidebar = (size) => ({
+    id: "root",
+    children: [{ id: "sidebar", size }],
+  });
+
+  const results = [
+    onRail(sidebar({ px: 44 })),
+    onRail(sidebar({ px: 159 })),
+    onRail(sidebar({ px: 160 })),
+    onRail(sidebar({ weight: 1 })),
+    onRail({ id: "root" }),
+    onRail(null),
+  ];
+
+  assert.deepEqual(results, [true, true, false, false, false, false]);
 });
 
 test("canClean offers a clean-up unless heelr counts nothing to remove", () => {

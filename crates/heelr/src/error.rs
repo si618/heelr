@@ -27,6 +27,12 @@ pub enum Error {
     NoStateFolder,
     /// No environment variable says where the engineer's settings are.
     NoConfigFolder,
+    /// No environment variable says where the Herdr app home is.
+    NoAppHome,
+    /// A layout's name can't be a file name in the app home.
+    LayoutName { name: String },
+    /// A layout in the Herdr app home couldn't be read, changed, or written.
+    Layout { path: PathBuf, reason: String },
     /// A file in the state folder couldn't be read or written.
     State {
         path: PathBuf,
@@ -258,6 +264,17 @@ impl fmt::Display for Error {
                 f,
                 "no state folder: set HEELR_STATE, or HOME (LOCALAPPDATA on Windows)"
             ),
+            Self::NoAppHome => write!(
+                f,
+                "no Herdr app home: pass --app-home, or set HERDR_APP_HOME, or HOME (USERPROFILE on Windows)"
+            ),
+            Self::LayoutName { name } => write!(
+                f,
+                "{name:?} can't name a layout: a layout is a file in the app home's layouts folder, named without its .json"
+            ),
+            Self::Layout { path, reason } => {
+                write!(f, "nothing changed in {}: {reason}", path.display())
+            }
             Self::State { path, source } => {
                 write!(
                     f,
@@ -599,6 +616,9 @@ impl std::error::Error for Error {
             | Self::SpaceName { .. }
             | Self::NoStateFolder
             | Self::NoConfigFolder
+            | Self::NoAppHome
+            | Self::LayoutName { .. }
+            | Self::Layout { .. }
             | Self::RunName { .. }
             | Self::RunExists { .. }
             | Self::NoTemplate { .. }
