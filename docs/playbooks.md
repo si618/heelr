@@ -115,39 +115,38 @@ Read the change for one thing, and say what that is.
 
 The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an agent run one task under several playbooks and compare the results. It's the trial that item 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) proposes, done by hand with the commands Heelr has. Written on 2026-12-05.
 
-- **An arm for each playbook, and one with none.** Each arm is a worktree from the same commit, a space that `herdr-app do space.new` makes, and a drover that `heelr up --space <id> --playbook <name>` starts in the worktree's folder. An arm is named by a letter, so no branch, folder, or space names its playbook.
+- **An attempt for each playbook, and one with none.** Each attempt is a worktree from the same commit, a space that `herdr-app do space.new` makes, and a drover that `heelr up --space <id> --playbook <name>` starts in the worktree's folder. An attempt is named by a letter, so no branch, folder, or space names its playbook.
 - **The answers are written first.** The agent lists what a drover is likely to ask, and the engineer answers each question once, in `answers.md`. The engineer then answers every drover in the sheet's words.
-- **What it collects:** from `heelr status --json`, the arm's runs, whether each one's checks passed, and when its newest news came. The status shows only the five newest items of news, so the skill counts runs from the terminals and the inbox. From `heelr review diff --json`, each worktree's rounds and its findings by severity. From git, the diff and its size.
+- **What it collects:** from `heelr status --json`, the attempt's runs, whether each one's checks passed, and when its newest news came. The status shows only the five newest items of news, so the skill counts runs from the terminals and the inbox. From `heelr review diff --json`, each worktree's rounds and its findings by severity. From git, the diff and its size.
 - **A fresh agent grades each diff.** It reads the task, a rubric, and one diff, and isn't told the playbook. The engineer's own grade has a column beside it, and the playbooks' names are added once the engineer has graded.
 - **One file comes of it,** `comparison.md` in a trial folder outside the repository, with the diffs and the key beside it.
 - **Claude Code reads a skill from `.claude/skills/` alone,** so `.claude/skills/compare-playbooks/SKILL.md` is a few lines that say to read the skill in `.agents/skills/`. A file was chosen over a symbolic link because git on Windows checks a link out as a text file unless symbolic links are turned on. Read from [Claude Code's skills page](https://code.claude.com/docs/en/skills) on 2026-12-05, and checked on Claude Code 2.1.337, which listed the skill with that file and didn't without it.
 - **The skill follows the [Agent Skills specification](https://agentskills.io/specification),** read on 2026-12-05: a folder named as the skill's `name`, and a `SKILL.md` with `name` and `description` in its front matter.
 - **What it doesn't do:**
   - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
-  - It runs each arm once, and an agent's results vary, so a small difference between two arms says nothing.
-  - Its judge might favour work its own model wrote. The comparison names the judge's model and each arm's.
-  - It doesn't compare reviewers. Each arm gets the reviewers its playbook names, so two arms' findings differ by who read the work as well as by the work. Comparing reviewers on one change is a skill of its own: [Comparing reviewers](#comparing-reviewers).
-  - It doesn't seal an arm off. Each arm's worktree is outside the trial folder, which holds the key and the answers, but git lists every arm's worktree and branch.
+  - It runs each attempt once, and an agent's results vary, so a small difference between two attempts says nothing.
+  - Its judge might favour work its own model wrote. The comparison names the judge's model and each attempt's.
+  - It doesn't compare reviewers. Each attempt's review has the reviewers its playbook names, so the findings of two attempts differ by who read the work as well as by the work. The comparison names each attempt's reviewers beside its findings. Comparing reviewers on one change is a skill of its own: [Comparing reviewers](#comparing-reviewers).
+  - It doesn't seal an attempt off. Each attempt's worktree is outside the trial folder, which holds the key and the answers, but git lists every attempt's worktree and branch.
   - It leaves every space, worktree, and branch for the engineer to remove.
-- **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own, with two arms from one commit. `heelr up --space` started a drover and a watcher for each arm, and copied the playbook into the one that named it. A fake worker delivered in each, and the status, the rounds, a confirmed `should` finding, and each diff's size were read as the skill says. `herdr-app do space.new` was run once in the app, and printed the space's id. Not tried: an arm with a real drover, the answers, the judge, and the comparison file.
+- **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own, with two attempts from one commit. `heelr up --space` started a drover and a watcher for each attempt, and copied the playbook into the one that named it. A fake worker delivered in each, and the status, the rounds, a confirmed `should` finding, and each diff's size were read as the skill says. `herdr-app do space.new` was run once in the app, and printed the space's id. Not tried: an attempt with a real drover, the answers, the judge, and the comparison file.
 
 ## Comparing reviewers
 
 The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an agent give one change to several reviewers and compare what each found. It uses the commands Heelr has. Written on 2026-12-05.
 
-- **An arm for each reviewer.** Each arm is a space, a worktree with the change squashed onto the base as one commit, and a playbook of one line, `reviewers: <name>`, under a name the trial numbers. A worker with nothing to do delivers, and the watcher opens the round. `standards` reads every arm, because nothing turns it off.
-- **Why not one round with every reviewer:** Heelr merges the findings on one line into one thread, and `heelr review diff --json` names only the most serious one's reviewer. Two reviewers that find the same defect would show as one. In an arm of its own, a reviewer shares a line only with `standards`.
-- **What it compares:** each reviewer's findings by severity, the verifiers' verdicts, which of the engineer's known defects each reviewer found and missed, and what no other reviewer found. A finding matches a defect, or another arm's finding, by its file, its lines, and its failure.
+- **A read for each reviewer.** Each read is a space, a worktree with the change squashed onto the base as one commit, and a playbook of one line, `reviewers: <name>`, under a name the trial numbers. A worker with nothing to do delivers, and the watcher opens the round, which starts that reviewer alone. `standards` is compared like any other.
+- **Why not one round with every reviewer:** Heelr merges the findings on one line into one thread, and `heelr review diff --json` names only the most serious one's reviewer. Two reviewers that find the same defect would show as one. In a read of its own, every finding is the reviewer's.
+- **What it compares:** each reviewer's findings by severity, the verifiers' verdicts, which of the engineer's known defects each reviewer found and missed, and what no other reviewer found. A finding matches a defect, or another read's finding, by its file, its lines, and its failure.
 - **The engineer grades the findings without the reviewers' names,** from one shuffled list, before the comparison names them.
-- **Two files come of it,** `findings.md` and `comparison.md`, in a trial folder outside the repository. The arms' worktrees are in a folder beside it, so no reviewer is near the list of known defects.
+- **Two files come of it,** `findings.md` and `comparison.md`, in a trial folder outside the repository. The reads' worktrees are in a folder beside it, so no reviewer is near the list of known defects.
 - **What it doesn't do:**
   - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
   - It reads the change once with each reviewer, and a reviewer's findings vary from run to run.
   - It proves no finding. A verdict is a verifier's, on the same model as the reviewers.
-  - It doesn't show a reviewer's own finding on a line `standards` also found: its severity, its text, and its verdict are hidden. The skill counts such a thread as shared, and as nothing else.
-  - It starts a drover and a worker in each arm that do nothing, because only a delivery starts a playbook's reviewers. `heelr review start --read` starts `standards` alone.
+  - It starts a drover and a worker in each read that do nothing, because only a delivery starts a playbook's reviewers. `heelr review start --read` starts `standards` alone.
   - It leaves every space, worktree, branch, and playbook file for the engineer to remove.
-- **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own. With `ponytail` and `minimalist` in one round, two findings on one line came back as one thread under `ponytail`. With an arm for each, `heelr up` gave each arm its reviewer and `standards`, each round's base was the trial's base, and a line that `standards` shared came back under `reviewer` with the other finding in `merged`. Not tried: a real reviewer, the known defects, the engineer's grades, and the two files.
+- **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own. With `ponytail` and `minimalist` in one round, two findings on one line came back as one thread under `ponytail`. With a read for each, each round's base was the trial's base. `standards` then read every round beside the read's reviewer. Since 2026-12-07 a round starts only the reviewers its playbook names, and the skill hasn't been tried since. Not tried: a real reviewer, the known defects, the engineer's grades, and the two files.
 
 ## As built
 
