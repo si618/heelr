@@ -487,3 +487,22 @@ fn start_refuses_when_the_template_is_not_installed() {
     );
     assert!(!space.standards_brief(&name_of(&repo), 1).exists());
 }
+
+#[test]
+fn start_adds_standards_to_a_round_whose_kept_reviewers_leave_it_out() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    write_whole(&space.playbook(), "---\nreviewers: spec\n---\n").unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+    let worktree = review::worktree_name(&git::root(repo.path()).unwrap());
+    let kept = crate::reviewers::starting(&space, &worktree, 1).unwrap();
+
+    start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(kept, [Reviewer::Named("spec")]);
+    assert_eq!(
+        crate::reviewers::of_round(&space, &worktree, 1).unwrap(),
+        [Reviewer::Named("spec"), Reviewer::Standards]
+    );
+}

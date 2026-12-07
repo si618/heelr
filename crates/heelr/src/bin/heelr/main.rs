@@ -690,23 +690,25 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
     ))
 }
 
-/// Which reviewer a command records as: the one `--reviewer` names, which must be one of
-/// the round's it records against, or the one its terminal was started as, or
-/// `standards`. A worktree with no review has no round, and the command says so itself.
+/// Which reviewer a command records as: the one `--reviewer` names, or the one its
+/// terminal was started as, or `standards`. A name, and `standards` in a terminal that was
+/// started as no reviewer, must be one of the round's it records against. A worktree with
+/// no review has no round, and the command says so itself.
 fn reviewer_of(
     space: &state::Space,
     folder: &std::path::Path,
     named: Option<&str>,
     assigned: Option<&findings::Assigned>,
 ) -> Result<findings::Reviewer, Error> {
+    let in_round = |name: &str| {
+        let round = findings::round_of(space, folder, assigned).ok();
+        let round = round.as_ref().map(|(worktree, n)| (worktree.as_str(), *n));
+        reviewers::named_in(space, round, name)
+    };
     match (named, assigned) {
-        (Some(name), _) => {
-            let round = findings::round_of(space, folder, assigned).ok();
-            let round = round.as_ref().map(|(worktree, n)| (worktree.as_str(), *n));
-            reviewers::named_in(space, round, name)
-        }
+        (Some(name), _) => in_round(name),
         (None, Some(assigned)) => Ok(assigned.reviewer),
-        (None, None) => Ok(findings::Reviewer::Standards),
+        (None, None) => in_round(findings::Reviewer::STANDARDS),
     }
 }
 
@@ -822,6 +824,20 @@ mod tests {
                 findings::Reviewer::Security,
                 findings::Reviewer::Standards
             ]
+        );
+    }
+
+    #[test]
+    fn reviewer_of_refuses_standards_in_a_plain_terminal_when_the_reviews_have_none() {
+        let root = tempfile::tempdir().unwrap();
+        let space = state::Space::new(root.path(), "sp1").unwrap();
+        state::write_whole(&space.playbook(), "---\nreviewers: spec\n---\n").unwrap();
+
+        let error = reviewer_of(&space, root.path(), None, None).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "`standards` isn't a reviewer of this space's reviews: they have `spec`"
         );
     }
 

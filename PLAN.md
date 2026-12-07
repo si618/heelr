@@ -182,7 +182,7 @@ A reviewer reads a round for one thing, a Markdown file says what that is, and a
   - `spec` from Matt Pocock's spec axis
   - `sceptic`, `architect`, and `minimalist` from Lauren Tan's lenses
   - `five-axes` from Addy Osmani's
-  - **The shipped playbooks' reviewers:** each adds its own to `security`, `adversary`, and `standards`: `spec` for `matt-pocock`, `five-axes` for `addy-osmani`, and `sceptic`, `architect`, and `minimalist` for `lauren-tan`. So no shipped playbook reviews with less than a space without one.
+  - **The shipped playbooks' reviewers:** each names the ones its own review skill asks for, and none of the default's: `standards` and `spec` for `matt-pocock`, `five-axes` for `addy-osmani`, and `sceptic`, `architect`, and `minimalist` for `lauren-tan`. Until 2026-12-07 each added its own to `security`, `adversary`, and `standards`.
 - **Commands:** `heelr reviewer list` and `heelr reviewer show <name>`, as for playbooks. `heelr up --playbook` refuses a playbook that names a reviewer that isn't there, before anything starts. `--reviewer` on `heelr review finding` and `heelr review done` replaces `--reader`, which still works.
 - **How a named reviewer is told apart:** its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, so whatever follows a reviewer follows it. Its findings record under its name. `standards` records as `standards`. State written before 2026-12-06 named the field `reader` and the built-in one `reviewer` or `rules`, and Heelr reads each.
 - **Not the same as a slice:** [The reviewer](#the-reviewer) plans reviewers that `heelr.json` names for the paths of a large diff. That isn't built, and it divides one reviewer's reading. A playbook's reviewers each read the whole change for one thing.

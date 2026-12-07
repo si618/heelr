@@ -400,6 +400,26 @@ fn starting_keeps_the_reviewers_a_round_starts_and_of_round_reads_them_back() {
 }
 
 #[test]
+fn add_puts_a_reviewer_in_a_kept_list_that_leaves_it_out_and_keeps_none_for_a_round_without() {
+    let (_root, space) = space_with(Some("---\nreviewers: spec\n---\n"));
+    starting(&space, "work", 1).unwrap();
+
+    add(&space, "work", 1, Reviewer::Standards).unwrap();
+    add(&space, "work", 1, Reviewer::Standards).unwrap();
+    add(&space, "work", 2, Reviewer::Standards).unwrap();
+
+    assert_eq!(
+        of_round(&space, "work", 1).unwrap(),
+        [Reviewer::Named("spec"), Reviewer::Standards]
+    );
+    assert_eq!(
+        fs::read_to_string(space.reviewers("work", 1)).unwrap(),
+        "spec\nstandards\n"
+    );
+    assert!(!space.reviewers("work", 2).exists());
+}
+
+#[test]
 fn named_in_takes_a_reviewer_the_round_started_with_and_not_the_playbooks() {
     let (_root, space) = space_with(Some("---\nreviewers: spec\n---\n"));
     starting(&space, "work", 1).unwrap();

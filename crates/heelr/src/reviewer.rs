@@ -75,6 +75,11 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
+    // The round's playbook might not name `standards`, and a round waits only for the
+    // reviewers it kept.
+    if let Some(latest) = rounds.last() {
+        reviewers::add(space, &worktree, latest.n, Reviewer::Standards)?;
+    }
     read(hc, space, space_id, &worktree, &rounds, Reviewer::Standards)
 }
 
