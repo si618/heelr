@@ -92,5 +92,5 @@
 <text x="290" y="448" class="muted" text-anchor="start">a Markdown file in playbooks/ in Heelr's config folder, with the stages you work by</text>
 <rect x="30" y="488" width="1140" height="76" rx="10" class="cli"/>
 <text x="46" y="518" class="h2 accent" text-anchor="start">Under every playbook</text>
-<text x="46" y="544" class="small" text-anchor="start">heelr run deliver runs the repository's checks · three readers and a verifier review each run · you hold the gate</text>
+<text x="46" y="544" class="small" text-anchor="start">heelr run deliver runs the repository's checks · the playbook's reviewers and a verifier review each run · you hold the gate</text>
 </svg>

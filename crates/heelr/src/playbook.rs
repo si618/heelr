@@ -16,8 +16,56 @@ use crate::error::Error;
 /// The folder that holds the playbooks, beside the engineer's settings file.
 pub const FOLDER: &str = "playbooks";
 
+/// The playbook a space gets when the engineer names none. It names the reviewers of a
+/// review and has no stages, so a drover isn't pointed at it.
+pub const DEFAULT: &str = "default";
+
+/// The default playbook as Heelr ships it, for a config folder that holds none.
+const BUILT_IN: &str = include_str!("../../../playbooks/default.md");
+
 /// The line of a playbook's front matter that says what it's for.
-const DESCRIPTION: &str = "description:";
+pub(crate) const DESCRIPTION: &str = "description:";
+
+/// The line of a playbook's front matter that names its reviewers, split by
+/// commas.
+const REVIEWERS: &str = "reviewers:";
+
+/// The line of a playbook's front matter that names the skills its stages come from, split
+/// by commas.
+const SKILLS: &str = "skills:";
+
+/// The names that the front matter of `text` lists at `key`, split by commas, in its order.
+fn names(text: &str, key: &str) -> Vec<String> {
+    front(text, key)
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The reviewers that the front matter of a playbook's `text` names, in its order. `None`
+/// when the line is missing or empty.
+pub(crate) fn reviewers(text: &str) -> Option<Vec<String>> {
+    Some(names(text, REVIEWERS)).filter(|names| !names.is_empty())
+}
+
+/// The reviewers a review has when its space's playbook names none, or the space has no
+/// playbook: the ones the default playbook names, as Heelr ships it.
+pub(crate) fn default_reviewers() -> Vec<String> {
+    names(BUILT_IN, REVIEWERS)
+}
+
+/// The default playbook as Heelr ships it. It has no file, so its path is empty.
+pub fn built_in() -> Playbook {
+    Playbook {
+        name: DEFAULT.to_string(),
+        description: description(BUILT_IN),
+        path: PathBuf::new(),
+        skills: names(BUILT_IN, SKILLS),
+        text: BUILT_IN.to_string(),
+    }
+}
 
 /// One playbook the engineer can start a drover with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -28,6 +76,10 @@ pub struct Playbook {
     /// list, a file that can't be read says so here.
     pub description: String,
     pub path: PathBuf,
+    /// The skills its front matter says its stages come from, in its order. Heelr doesn't
+    /// look for them: the drover uses each one it has, and the playbook's own words for
+    /// the rest.
+    pub skills: Vec<String>,
     /// The whole file, as the drover reads it.
     pub text: String,
 }
@@ -36,6 +88,18 @@ impl Playbook {
     /// The playbook as `heelr playbook show` prints it: the file as it is.
     pub fn to_text(&self) -> String {
         self.text.trim_end().to_string()
+    }
+
+    /// Whether it has anything for a drover to read: stages, or any text after its front
+    /// matter. The default playbook has none, so no drover is pointed at it.
+    pub fn guides(&self) -> bool {
+        !body(&self.text).is_empty()
+    }
+
+    /// The reviewers its front matter names for a review, in its order. `None` when it
+    /// names none, so a review has the reviewers it has without a playbook.
+    pub fn reviewers(&self) -> Option<Vec<String>> {
+        reviewers(&self.text)
     }
 }
 
@@ -49,12 +113,6 @@ pub struct Listed {
 impl Listed {
     /// The list as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
-        if self.playbooks.is_empty() {
-            return format!(
-                "no playbooks in {}: run `just install-playbooks` in a clone of Heelr, or add a Markdown file there",
-                self.folder.display()
-            );
-        }
         let width = self
             .playbooks
             .iter()
@@ -70,6 +128,19 @@ impl Listed {
                 playbook.description,
                 width = width
             );
+        }
+        // The default has no file until one is installed or written.
+        if self
+            .playbooks
+            .iter()
+            .all(|playbook| playbook.path.as_os_str().is_empty())
+        {
+            let _ = write!(
+                text,
+                "\nno playbooks in {} but the default Heelr builds in: run `just install-playbooks` in a clone of Heelr, or add a Markdown file there",
+                self.folder.display()
+            );
+            return text;
         }
         let _ = write!(
             text,
@@ -101,10 +172,10 @@ pub fn check_name(name: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// What a playbook's front matter gives as its description: the `description:` line between
-/// the `---` lines the file opens with. Empty without front matter that a second `---`
-/// closes, or without the line.
-fn description(text: &str) -> String {
+/// What the front matter of `text` gives for `key`, such as `description:`: the rest of
+/// the first line that starts with it, between the `---` lines the file opens with. Empty
+/// without front matter that a second `---` closes, or without the line.
+pub(crate) fn front(text: &str, key: &str) -> String {
     let mut lines = text.lines();
     if lines.next().map(str::trim_end) != Some("---") {
         return String::new();
@@ -114,12 +185,36 @@ fn description(text: &str) -> String {
         if line.trim_end() == "---" {
             return found;
         }
-        if let (true, Some(rest)) = (found.is_empty(), line.strip_prefix(DESCRIPTION)) {
+        if let (true, Some(rest)) = (found.is_empty(), line.strip_prefix(key)) {
             found = rest.trim().to_string();
         }
     }
     // A first `---` that nothing closes is a rule, and the file has no front matter.
     String::new()
+}
+
+/// `text` without the front matter it opens with, and without the blank lines around
+/// what's left.
+pub(crate) fn body(text: &str) -> &str {
+    let rest = text
+        .strip_prefix("---")
+        .filter(|rest| rest.starts_with(['\n', '\r']))
+        .and_then(|rest| {
+            let mut at = 0;
+            for line in rest.split_inclusive('\n') {
+                at += line.len();
+                if line.trim_end() == "---" && at > line.len() {
+                    return Some(&rest[at..]);
+                }
+            }
+            None
+        });
+    rest.unwrap_or(text).trim()
+}
+
+/// What a playbook's front matter gives as its description.
+fn description(text: &str) -> String {
+    front(text, DESCRIPTION)
 }
 
 /// Reads the playbook in the file `path`, named `name`.
@@ -132,39 +227,33 @@ fn read(name: &str, path: PathBuf) -> Result<Playbook, Error> {
         name: name.to_string(),
         description: description(&text),
         path,
+        skills: names(&text, SKILLS),
         text,
     })
 }
 
 /// What a list says in place of the description of a playbook that `error` kept it from
 /// reading.
-fn unreadable(error: &Error) -> String {
+pub(crate) fn unreadable(error: &Error) -> String {
     match error {
         Error::State { source, .. } => format!("can't be read: {source}"),
         other => format!("can't be read: {other}"),
     }
 }
 
-/// Every playbook in `folder`, by name. A folder that isn't there holds none. A file whose
-/// name `--playbook` couldn't take isn't a playbook, and neither is one that isn't Markdown.
-/// A file that can't be read, such as one that isn't UTF-8, is listed with that as its
-/// description and no text, so one bad file doesn't hide the rest.
-pub fn list(folder: &Path) -> Result<Listed, Error> {
+/// The Markdown files in `folder` that `check_name` allows, as each one's name and path, by
+/// name. A folder that isn't there holds none.
+pub(crate) fn files(folder: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
     let state = |source| Error::State {
         path: folder.to_path_buf(),
         source,
     };
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            return Ok(Listed {
-                folder: folder.to_path_buf(),
-                playbooks: Vec::new(),
-            });
-        }
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(source) => return Err(state(source)),
     };
-    let mut playbooks = Vec::new();
+    let mut files = Vec::new();
     for entry in entries {
         let path = entry.map_err(state)?.path();
         if path.extension().and_then(|it| it.to_str()) != Some("md") || !path.is_file() {
@@ -174,15 +263,34 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
             continue;
         };
         if check_name(name).is_ok() {
-            playbooks.push(read(name, path.clone()).unwrap_or_else(|error| Playbook {
-                name: name.to_string(),
-                description: unreadable(&error),
-                path: path.clone(),
-                text: String::new(),
-            }));
+            files.push((name.to_string(), path.clone()));
         }
     }
-    playbooks.sort_by(|a, b| a.name.cmp(&b.name));
+    files.sort();
+    Ok(files)
+}
+
+/// Every playbook in `folder`, by name. A folder that isn't there holds none. A file whose
+/// name `--playbook` couldn't take isn't a playbook, and neither is one that isn't Markdown.
+/// A file that can't be read, such as one that isn't UTF-8, is listed with that as its
+/// description and no text, so one bad file doesn't hide the rest.
+pub fn list(folder: &Path) -> Result<Listed, Error> {
+    let mut playbooks: Vec<Playbook> = files(folder)?
+        .into_iter()
+        .map(|(name, path)| {
+            read(&name, path.clone()).unwrap_or_else(|error| Playbook {
+                description: unreadable(&error),
+                name,
+                path,
+                skills: Vec::new(),
+                text: String::new(),
+            })
+        })
+        .collect();
+    if !playbooks.iter().any(|playbook| playbook.name == DEFAULT) {
+        playbooks.push(built_in());
+        playbooks.sort_by(|a, b| a.name.cmp(&b.name));
+    }
     Ok(Listed {
         folder: folder.to_path_buf(),
         playbooks,
@@ -194,6 +302,9 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
 pub fn find(folder: &Path, name: &str) -> Result<Playbook, Error> {
     check_name(name)?;
     let path = folder.join(format!("{name}.md"));
+    if !path.is_file() && name == DEFAULT {
+        return Ok(built_in());
+    }
     if !path.is_file() {
         return Err(Error::NoPlaybook {
             name: name.to_string(),
@@ -256,6 +367,45 @@ mod tests {
     }
 
     #[test]
+    fn front_reads_the_first_line_with_the_key_and_only_in_front_matter() {
+        let text = "---\nbrief: true\nbrief: false\n---\nbrief: body\n";
+
+        assert_eq!(front(text, "brief:"), "true");
+        assert_eq!(front(text, "source:"), "");
+        assert_eq!(front("brief: true\n", "brief:"), "");
+    }
+
+    #[test]
+    fn body_is_the_text_without_closed_front_matter() {
+        let with = "---\ndescription: One\n---\n\nRead this.\n\n- A list\n";
+        let without = "\nRead this.\n";
+        let never_closed = "---\n\nUnder a rule.\n";
+        let empty_front = "---\n---\nRead this.\n";
+
+        assert_eq!(body(with), "Read this.\n\n- A list");
+        assert_eq!(body(without), "Read this.");
+        assert_eq!(body(never_closed), "---\n\nUnder a rule.");
+        assert_eq!(body(empty_front), "Read this.");
+    }
+
+    #[test]
+    fn reviewers_are_the_names_the_front_matter_lists() {
+        let named = "---\nreviewers: standards,  spec , ,security\n---\n";
+        let empty = "---\nreviewers:\n---\n";
+
+        assert_eq!(
+            reviewers(named),
+            Some(vec![
+                "standards".to_string(),
+                "spec".to_string(),
+                "security".to_string()
+            ])
+        );
+        assert_eq!(reviewers(empty), None);
+        assert_eq!(reviewers("# No front matter\nreviewers: spec\n"), None);
+    }
+
+    #[test]
     fn description_is_empty_outside_front_matter() {
         let without = "# A playbook\n\ndescription: not front matter\n";
         let after = "---\nsource: x\n---\ndescription: in the body\n";
@@ -282,7 +432,15 @@ mod tests {
             .iter()
             .map(|playbook| (playbook.name.as_str(), playbook.description.as_str()))
             .collect();
-        assert_eq!(found, [("alpha", "First"), ("zeta", "")]);
+        // The default is the one Heelr builds in, because the folder holds none.
+        assert_eq!(
+            found,
+            [
+                ("alpha", "First"),
+                (DEFAULT, built_in().description.as_str()),
+                ("zeta", "")
+            ]
+        );
         assert_eq!(listed.playbooks[0].path, folder.path().join("alpha.md"));
     }
 
@@ -298,9 +456,9 @@ mod tests {
             .iter()
             .map(|playbook| (playbook.name.as_str(), playbook.description.as_str()))
             .collect();
-        assert_eq!(found[0], ("good", "Good"));
-        assert_eq!(found[1].0, "latin");
-        assert!(found[1].1.starts_with("can't be read: "), "{}", found[1].1);
+        assert_eq!(found[1], ("good", "Good"));
+        assert_eq!(found[2].0, "latin");
+        assert!(found[2].1.starts_with("can't be read: "), "{}", found[2].1);
     }
 
     #[test]
@@ -314,17 +472,18 @@ mod tests {
         let Error::NoPlaybook { names, .. } = &missing else {
             panic!("{missing:?}");
         };
-        assert_eq!(names, &["latin".to_string(), "mine".to_string()]);
+        assert_eq!(names, &["default", "latin", "mine"]);
         assert!(matches!(unread, Error::State { .. }), "{unread:?}");
     }
 
     #[test]
-    fn list_of_a_missing_folder_is_empty_and_says_how_to_fill_it() {
+    fn list_of_a_missing_folder_has_the_default_and_says_how_to_add_more() {
         let parent = tempfile::tempdir().unwrap();
 
         let listed = list(&parent.path().join("playbooks")).unwrap();
 
-        assert_eq!(listed.playbooks, []);
+        assert_eq!(listed.playbooks, [built_in()]);
+        assert!(listed.to_text().starts_with("default  Heelr's own review"));
         assert!(listed.to_text().contains("just install-playbooks"));
     }
 
@@ -337,12 +496,14 @@ mod tests {
                     name: "a".to_string(),
                     description: "One".to_string(),
                     path: PathBuf::from("/config/playbooks/a.md"),
+                    skills: Vec::new(),
                     text: String::new(),
                 },
                 Playbook {
                     name: "long".to_string(),
                     description: "Two".to_string(),
                     path: PathBuf::from("/config/playbooks/long.md"),
+                    skills: Vec::new(),
                     text: String::new(),
                 },
             ],
@@ -376,8 +537,11 @@ mod tests {
             panic!("{error:?}");
         };
         assert_eq!(name, "theirs");
-        assert_eq!(names, &["mine".to_string()]);
-        assert!(error.to_string().contains("it has `mine`"), "{error}");
+        assert_eq!(names, &["default", "mine"]);
+        assert!(
+            error.to_string().contains("it has `default`, `mine`"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -387,8 +551,12 @@ mod tests {
         let listed = list(&shipped).unwrap();
 
         let names: Vec<&str> = listed.playbooks.iter().map(|it| it.name.as_str()).collect();
-        assert_eq!(names, ["addy-osmani", "lauren-tan", "matt-pocock"]);
-        for playbook in &listed.playbooks {
+        assert_eq!(
+            names,
+            ["addy-osmani", "default", "lauren-tan", "matt-pocock"]
+        );
+        // The default is Heelr's own, so it has no source.
+        for playbook in listed.playbooks.iter().filter(|it| it.name != DEFAULT) {
             assert_ne!(playbook.description, "", "{}", playbook.name);
             assert!(
                 playbook.text.contains("\nsource: https://github.com/"),
@@ -403,5 +571,80 @@ mod tests {
         let error = find(Path::new("/nowhere"), "../settings").unwrap_err();
 
         assert!(matches!(error, Error::PlaybookName { .. }));
+    }
+
+    #[test]
+    fn find_gives_the_skills_the_front_matter_names_in_its_order() {
+        let folder = folder_with(&[
+            (
+                "mine.md",
+                "---\nskills: to-spec , tdd,, grill-me\n---\n\n# Mine\n",
+            ),
+            ("plain.md", "# Plain\n\nskills: body\n"),
+        ]);
+
+        let mine = find(folder.path(), "mine").unwrap();
+        let plain = find(folder.path(), "plain").unwrap();
+
+        assert_eq!(mine.skills, ["to-spec", "tdd", "grill-me"]);
+        assert_eq!(plain.skills, Vec::<String>::new());
+        let json = serde_json::to_value(&mine).unwrap();
+        assert_eq!(
+            json["skills"],
+            serde_json::json!(["to-spec", "tdd", "grill-me"])
+        );
+    }
+
+    #[test]
+    fn shipped_playbooks_list_every_skill_a_stage_says_it_comes_from() {
+        for shipped in [
+            include_str!("../../../playbooks/addy-osmani.md"),
+            include_str!("../../../playbooks/lauren-tan.md"),
+            include_str!("../../../playbooks/matt-pocock.md"),
+        ] {
+            let listed = names(shipped, SKILLS);
+            let mut said: Vec<String> = Vec::new();
+            for line in shipped.lines().filter(|line| line.starts_with("From `")) {
+                let sentence = line.split_once('.').map_or(line, |(first, _)| first);
+                for name in sentence.split('`').skip(1).step_by(2) {
+                    if !said.iter().any(|known| known == name) {
+                        said.push(name.to_string());
+                    }
+                }
+            }
+
+            assert!(!listed.is_empty());
+            assert_eq!(listed, said);
+        }
+    }
+
+    #[test]
+    fn default_is_the_file_in_the_folder_and_else_the_one_heelr_builds_in() {
+        let mine = folder_with(&[("default.md", "---\nreviewers: standards, lean\n---\n")]);
+        let none = folder_with(&[]);
+
+        let written = find(mine.path(), DEFAULT).unwrap();
+        let built = find(none.path(), DEFAULT).unwrap();
+
+        assert_eq!(
+            written.reviewers(),
+            Some(vec!["standards".to_string(), "lean".to_string()])
+        );
+        assert_eq!(written.path, mine.path().join("default.md"));
+        assert_eq!(built, built_in());
+        assert_eq!(built.path, PathBuf::new());
+        assert_eq!(default_reviewers(), ["security", "adversary", "standards"]);
+        assert_eq!(built.reviewers(), Some(default_reviewers()));
+    }
+
+    #[test]
+    fn guides_is_whether_a_playbook_has_anything_after_its_front_matter() {
+        let staged = Playbook {
+            text: "---\nreviewers: standards\n---\n\n## 1. Plan\n".to_string(),
+            ..built_in()
+        };
+
+        assert!(staged.guides());
+        assert!(!built_in().guides());
     }
 }

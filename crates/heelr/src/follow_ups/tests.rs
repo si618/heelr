@@ -52,6 +52,7 @@ fn sending(id: &str, follow_ups: &[&str]) -> Entry {
         comments: Vec::new(),
         marks: Vec::new(),
         follow_ups: follow_ups.iter().map(ToString::to_string).collect(),
+        agreed: Vec::new(),
     })
 }
 
@@ -347,7 +348,7 @@ fn exchange_puts_a_mark_on_an_unanswered_finding_straight_after_the_finding() {
 
     assert_eq!(
         thread,
-        "### F1: `work.txt:2`\n\nThe reviewer found, as `must`:\n\nbeta is never read\n\n\
+        "### F1: `work.txt:2`\n\nThe standards reviewer found, as `must`:\n\nbeta is never read\n\n\
          Failure scenario: a caller that passes beta gets alpha\n\n```\nbeta\n```\n\n\
          The engineer marked the finding 👎: the engineer disputes the finding, so don't \
          change the code for it, and reply `--wontfix`.\n\n\

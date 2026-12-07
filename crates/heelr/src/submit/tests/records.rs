@@ -33,7 +33,7 @@ fn submission_round_trips_through_the_log_with_its_record_name() {
 
     assert_eq!(
         line,
-        r#"{"record":"submission","id":"S1","round":1,"at":9,"verdict":"request-changes","body":null,"comments":["C1"],"marks":[],"follow_ups":[]}"#
+        r#"{"record":"submission","id":"S1","round":1,"at":9,"verdict":"request-changes","body":null,"comments":["C1"],"marks":[],"follow_ups":[],"agreed":[]}"#
     );
 }
 
@@ -63,12 +63,14 @@ fn submission_line_names_the_verdict_the_comments_and_the_body() {
         comments: vec!["C1".to_string(), "C4".to_string()],
         marks: vec!["C2".to_string()],
         follow_ups: Vec::new(),
+        agreed: Vec::new(),
     };
 
     let followed = |comments: &[&str], marks: &[&str]| Submission {
         comments: comments.iter().map(ToString::to_string).collect(),
         marks: marks.iter().map(ToString::to_string).collect(),
         follow_ups: vec!["C3".to_string()],
+        agreed: Vec::new(),
         body: None,
         ..submission.clone()
     };

@@ -129,7 +129,7 @@ fn start_in_a_demo_with_fake_agents_writes_the_brief_as_a_scenario_with_one_find
 fn start_in_a_demo_with_fake_agents_records_no_finding_once_a_round_found_one() {
     let (_state, repo, space) = reviewed_in_a_fake_demo();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
-    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 3).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
     fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 4).unwrap();
 
@@ -166,7 +166,7 @@ fn start_leaves_no_brief_when_the_reviewer_does_not_start() {
     let result = start(&hc, &space, "sp1", repo.path());
 
     assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
-    assert!(!space.reviewer_brief(&name_of(&repo), 1).exists());
+    assert!(!space.standards_brief(&name_of(&repo), 1).exists());
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn start_gives_the_reviewer_a_task_that_names_its_brief() {
 
     let expected = space
         .reviews()
-        .join(format!("{}.round-1.reviewer.md", name_of(&repo)));
+        .join(format!("{}.round-1.standards.md", name_of(&repo)));
     assert_eq!(reading.brief, expected);
     assert!(expected.is_file());
     assert_eq!(
@@ -210,7 +210,7 @@ fn start_briefs_the_first_round_on_the_change_since_the_base() {
 #[test]
 fn start_briefs_a_later_round_on_the_change_since_the_round_before() {
     let (_state, repo, space) = reviewed();
-    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 1).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 2).unwrap();
     let (first, second) = (round_of(&space, &repo, 1), round_of(&space, &repo, 2));
@@ -251,14 +251,14 @@ fn start_briefs_a_later_round_on_everything_since_the_base_when_no_round_was_rea
 #[test]
 fn start_briefs_a_later_round_on_the_change_since_the_last_round_read_in_full() {
     let (_state, repo, space) = reviewed();
-    findings::done(&space, repo.path(), None, Reader::Reviewer, None, 1).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 2).unwrap();
     findings::done(
         &space,
         repo.path(),
         None,
-        Reader::Reviewer,
+        Reviewer::Standards,
         Some("no git"),
         3,
     )
@@ -418,7 +418,13 @@ fn start_gives_its_own_rule_when_the_round_holds_no_rules_file() {
 
     let brief = fs::read_to_string(reading.brief).unwrap();
     assert!(
-        brief.contains("The repository has no `REVIEW.md`. Report a bug"),
+        brief.contains(
+            "- **Without one:** read the `AGENTS.md` or `CLAUDE.md` at the repository's root"
+        ) && brief.contains("- **With none of them:** report a bug, a security fault"),
+        "{brief}"
+    );
+    assert!(
+        brief.contains("- **This round's standards:** the repository has no `REVIEW.md`.\n"),
         "{brief}"
     );
     assert!(!brief.contains(":REVIEW.md"), "{brief}");
@@ -479,5 +485,24 @@ fn start_refuses_when_the_template_is_not_installed() {
         matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-reviewer"),
         "{result:?}"
     );
-    assert!(!space.reviewer_brief(&name_of(&repo), 1).exists());
+    assert!(!space.standards_brief(&name_of(&repo), 1).exists());
+}
+
+#[test]
+fn start_adds_standards_to_a_round_whose_kept_reviewers_leave_it_out() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    write_whole(&space.playbook(), "---\nreviewers: spec\n---\n").unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+    let worktree = review::worktree_name(&git::root(repo.path()).unwrap());
+    let kept = crate::reviewers::starting(&space, &worktree, 1).unwrap();
+
+    start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(kept, [Reviewer::Named("spec")]);
+    assert_eq!(
+        crate::reviewers::of_round(&space, &worktree, 1).unwrap(),
+        [Reviewer::Named("spec"), Reviewer::Standards]
+    );
 }

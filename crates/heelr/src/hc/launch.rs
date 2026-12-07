@@ -57,7 +57,7 @@ pub enum Parent {
     /// sends the drover the news. A drover starts workers so.
     Outliving,
     /// A child of the terminal at this address, which it outlives in the same way. The
-    /// watcher starts a review's readers so, under the drover, because the Herdr app lists
+    /// watcher starts a review's reviewers so, under the drover, because the Herdr app lists
     /// an agent under its parent, and the watcher has no row there.
     Under(String),
     /// No parent, so nothing it was started from can end it. The drover starts so.

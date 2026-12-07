@@ -1,5 +1,5 @@
 //! The tests of a review's findings, sorted by the command they cover. What's here covers
-//! the readers, `heelr review done`, and how a finding is printed.
+//! the reviewers, `heelr review done`, and how a finding is printed.
 
 use std::fs;
 
@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::git::fixture::repository;
+use crate::hc::ROLE_LABEL;
 
 mod record;
 mod threads;
@@ -28,7 +29,7 @@ fn reviewed() -> (TempDir, TempDir, Space) {
 
 fn report(line: u32) -> Report {
     Report {
-        reader: Reader::Reviewer,
+        reviewer: Reviewer::Standards,
         file: "work.txt".to_string(),
         line,
         end_line: None,
@@ -67,36 +68,115 @@ fn in_terminal_of(role: &str) -> crate::hc::fake::FakeHc {
 }
 
 #[test]
-fn own_reads_which_reader_a_terminal_is_from_its_role() {
-    let readers = ["security", "adversary", "reviewer", "worker"]
-        .map(|role| Assigned::own(&in_terminal_of(role)).unwrap().reader);
+fn own_reads_which_reviewer_a_terminal_is_from_its_role() {
+    let reviewers = ["security", "adversary", "reviewer", "worker"]
+        .map(|role| Assigned::own(&in_terminal_of(role)).unwrap().reviewer);
 
     assert_eq!(
-        readers,
+        reviewers,
         [
-            Reader::Security,
-            Reader::Adversary,
-            Reader::Reviewer,
-            Reader::Reviewer
+            Reviewer::Security,
+            Reviewer::Adversary,
+            Reviewer::Standards,
+            Reviewer::Standards
         ]
     );
 }
 
 #[test]
-fn reader_names_its_role_its_brief_and_itself() {
-    let security = Reader::Security;
+fn reviewer_names_its_role_its_brief_and_itself() {
+    let security = Reviewer::Security;
 
     assert_eq!(security.role().as_str(), "security");
-    assert_eq!(Reader::Reviewer.role().as_str(), "reviewer");
-    assert_eq!(Reader::Adversary.role().as_str(), "adversary");
-    assert_eq!(Reader::of(&Role::Adversary), Some(Reader::Adversary));
-    assert_eq!(Reader::of(&security.role()), Some(security));
-    assert_eq!(Reader::of(&Role::Verifier), None);
+    assert_eq!(Reviewer::Standards.role().as_str(), "reviewer");
+    assert_eq!(Reviewer::Adversary.role().as_str(), "adversary");
+    let labelled = |role: &str| BTreeMap::from([(ROLE_LABEL.to_string(), role.to_string())]);
     assert_eq!(
-        (security.name(), security.title()),
+        Reviewer::of(&labelled("adversary")),
+        Some(Reviewer::Adversary)
+    );
+    assert_eq!(Reviewer::of(&labelled("security")), Some(security));
+    assert_eq!(
+        Reviewer::of(&labelled("reviewer")),
+        Some(Reviewer::Standards)
+    );
+    assert_eq!(Reviewer::of(&labelled("verifier")), None);
+    assert_eq!(Reviewer::of(&BTreeMap::new()), None);
+    assert_eq!(
+        (security.name(), security.title().as_str()),
         ("security", "security reviewer")
     );
-    assert_eq!(Reader::Reviewer.title(), "reviewer");
+    assert_eq!(
+        (
+            Reviewer::Standards.name(),
+            Reviewer::Standards.title().as_str()
+        ),
+        ("standards", "standards reviewer")
+    );
+}
+
+#[test]
+fn reviewer_a_playbook_named_is_a_reviewer_with_a_label_that_names_it() {
+    let ponytail = Reviewer::named("ponytail").unwrap();
+    let mut labels = BTreeMap::from([(ROLE_LABEL.to_string(), "reviewer".to_string())]);
+    labels.insert(REVIEWER_LABEL.to_string(), "ponytail".to_string());
+
+    assert_eq!(ponytail, Reviewer::Named("ponytail"));
+    assert_eq!(ponytail.role().as_str(), "reviewer");
+    assert_eq!(
+        (ponytail.name(), ponytail.title().as_str()),
+        ("ponytail", "`ponytail` reviewer")
+    );
+    assert_eq!(Reviewer::of(&labels), Some(ponytail));
+    assert!(ponytail.is(&labels));
+    assert!(!Reviewer::Standards.is(&labels));
+}
+
+#[test]
+fn reviewer_named_reads_rules_as_the_reviewer_and_refuses_what_is_no_name() {
+    let known = ["standards", "reviewer", "security", "adversary"].map(Reviewer::named);
+    let refused = ["Bad Name", "../x", ""].map(|name| Reviewer::named(name).is_err());
+    let kept = ["verifier", "fixes"].map(|name| Reviewer::named(name).unwrap_err());
+
+    assert_eq!(
+        known,
+        [
+            Ok(Reviewer::Standards),
+            Ok(Reviewer::Standards),
+            Ok(Reviewer::Security),
+            Ok(Reviewer::Adversary)
+        ]
+    );
+    assert_eq!(refused, [true; 3]);
+    assert_eq!(
+        kept[1],
+        "`fixes` can't name a reviewer: a round keeps a file of its own under that name"
+    );
+    assert!(kept[0].starts_with("`verifier` can't name a reviewer"));
+}
+
+#[test]
+fn reviewer_is_written_and_read_as_its_name() {
+    let reviewers = [
+        Reviewer::Standards,
+        Reviewer::Security,
+        Reviewer::Named("spec"),
+    ];
+
+    let json = serde_json::to_string(&reviewers).unwrap();
+    let read: Vec<Reviewer> = serde_json::from_str(&json).unwrap();
+    // The name it was written under while it was the only reviewer.
+    let rules: Reviewer = serde_json::from_str(r#""reviewer""#).unwrap();
+
+    assert_eq!(json, r#"["standards","security","spec"]"#);
+    assert_eq!(read, reviewers);
+    assert_eq!(rules, Reviewer::Standards);
+    // And the name it had after that.
+    assert_eq!(
+        serde_json::from_str::<Reviewer>(r#""rules""#).unwrap(),
+        Reviewer::Standards
+    );
+    assert!(serde_json::from_str::<Reviewer>(r#""Bad Name""#).is_err());
 }
 
 #[test]
@@ -111,28 +191,28 @@ fn tree_path_drops_dots_and_empty_parts_and_splits_on_either_slash() {
 #[test]
 fn finished_says_which_schema_its_json_follows() {
     let (_state, repo, space) = reviewed();
-    let finished = done(&space, repo.path(), None, Reader::Reviewer, None, 5).unwrap();
+    let finished = done(&space, repo.path(), None, Reviewer::Standards, None, 5).unwrap();
 
     let json = serde_json::to_value(&finished).unwrap();
 
     assert_eq!(json["schema"], review::SCHEMA);
     assert_eq!(json["round"], 1);
-    assert_eq!(json["reader"], "reviewer");
+    assert_eq!(json["reviewer"], "standards");
 }
 
 #[test]
-fn done_records_the_reader_and_why_it_could_not_read() {
+fn done_records_the_reviewer_and_why_it_could_not_read() {
     let (_state, repo, space) = reviewed();
     let worktree = review_of(&space, repo.path()).unwrap().0;
 
-    let clean = done(&space, repo.path(), None, Reader::Reviewer, None, 5)
+    let clean = done(&space, repo.path(), None, Reviewer::Standards, None, 5)
         .unwrap()
         .done;
     let failed = done(
         &space,
         repo.path(),
         None,
-        Reader::Security,
+        Reviewer::Security,
         Some("no diff"),
         6,
     )
@@ -161,12 +241,12 @@ fn to_line_says_the_id_the_severity_the_verdict_the_place_and_the_summary() {
 }
 
 #[test]
-fn severity_and_reader_read_their_names_and_refuse_others() {
+fn severity_and_reviewer_read_their_names_and_refuse_others() {
     let severities: Vec<Severity> = Severity::NAMES
         .iter()
         .map(|name| name.parse().unwrap())
         .collect();
-    let readers: Vec<Reader> = Reader::NAMES
+    let reviewers: Vec<Reviewer> = Reviewer::NAMES
         .iter()
         .map(|name| name.parse().unwrap())
         .collect();
@@ -181,10 +261,52 @@ fn severity_and_reader_read_their_names_and_refuse_others() {
         ]
     );
     assert_eq!(
-        readers,
-        [Reader::Reviewer, Reader::Security, Reader::Adversary]
+        reviewers,
+        [Reviewer::Standards, Reviewer::Security, Reviewer::Adversary]
     );
     assert!("blocker".parse::<Severity>().is_err());
-    assert!("worker".parse::<Reader>().is_err());
+    assert_eq!("worker".parse::<Reviewer>(), Ok(Reviewer::Named("worker")));
+    assert!("Not a name".parse::<Reviewer>().is_err());
     assert!(Severity::Must > Severity::Should && Severity::Consider > Severity::Note);
+}
+
+#[test]
+fn done_and_a_finding_read_the_reviewer_under_the_name_the_field_had() {
+    let done: Done = serde_json::from_str(r#"{"round":1,"at":5,"reader":"reviewer"}"#).unwrap();
+    let written = serde_json::to_value(&done).unwrap();
+
+    assert_eq!(done.reviewer, Reviewer::Standards);
+    assert_eq!(written["reviewer"], "standards");
+    assert_eq!(written.get("reader"), None);
+}
+
+#[test]
+fn read_by_gives_each_reviewer_that_finished_once_in_the_order_the_round_started_them() {
+    let done = |reviewer, not_reviewed: Option<&str>| Done {
+        round: 1,
+        at: 1,
+        reviewer,
+        not_reviewed: not_reviewed.map(str::to_string),
+    };
+    let said = [
+        done(Reviewer::Standards, None),
+        done(Reviewer::Named("spec"), Some("no diff")),
+        done(Reviewer::Adversary, None),
+        done(Reviewer::Standards, None),
+        done(Reviewer::Security, None),
+    ];
+    let started = [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards];
+
+    let read = read_by(&said, &started);
+
+    assert_eq!(read, started);
+    assert_eq!(named(&read), "`security`, `adversary`, and `standards`");
+    assert_eq!(named(&read[..2]), "`security` and `adversary`");
+    assert_eq!(named(&read[..1]), "`security`");
+    assert_eq!(named(&[]), "");
+    // One the round's list leaves out comes after the ones it names.
+    assert_eq!(
+        read_by(&said, &[Reviewer::Adversary]),
+        [Reviewer::Adversary, Reviewer::Standards, Reviewer::Security]
+    );
 }

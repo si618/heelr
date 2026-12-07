@@ -1,4 +1,4 @@
-//! The tests of starting a round's readers, sorted by what they cover. What's here is how
+//! The tests of starting a round's reviewers, sorted by what they cover. What's here is how
 //! the result is printed.
 
 use std::fs;
@@ -11,7 +11,7 @@ use crate::git::fixture::repository;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{Detail, FAKE_REVIEWER_TEMPLATE, FirstMessage};
 
-mod readers;
+mod kinds;
 mod rounds;
 mod start;
 
@@ -43,7 +43,7 @@ fn to_text_names_the_reviewers_terminal_after_the_round() {
     assert_eq!(
         text,
         format!(
-            "{}\nstarted the reviewer in terminal t99",
+            "{}\nstarted the standards reviewer in terminal t99",
             read.review.to_text()
         )
     );
@@ -55,7 +55,7 @@ fn to_text_says_when_the_task_was_not_sent() {
 
     assert!(
         text.ends_with(
-            "started the reviewer in terminal t99\n\
+            "started the standards reviewer in terminal t99\n\
              the task wasn't sent: a trust dialogue is open\n\
              check its screen with `hc read t99`"
         ),

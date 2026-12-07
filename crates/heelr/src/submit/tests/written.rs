@@ -19,6 +19,7 @@ fn submit_records_the_verdict_with_the_round_s_pending_comments() {
         comments: vec!["C1".to_string(), "C2".to_string()],
         marks: Vec::new(),
         follow_ups: Vec::new(),
+        agreed: Vec::new(),
     };
     assert_eq!(submitted.submission, expected);
     assert_eq!(logged(&space, &repo), [expected]);
@@ -499,7 +500,7 @@ fn submit_tells_the_worker_not_to_fix_a_finding_the_engineer_disputes() {
     );
     let file = fs::read_to_string(space.submission(&name_of(&repo), "S2")).unwrap();
     let section = "\n## Findings the engineer marked or followed up on\n\n\
-        ### F1: `work.txt:2`\n\nThe reviewer found, as `must`:\n\nbeta is never read\n\n\
+        ### F1: `work.txt:2`\n\nThe standards reviewer found, as `must`:\n\nbeta is never read\n\n\
         Failure scenario: a caller that passes beta gets alpha\n\n```\nbeta\n```\n\n\
         The engineer marked the finding 👎: the engineer disputes the finding, so don't \
         change the code for it, and reply `--wontfix`.\n\n## What to do\n\n";
@@ -632,4 +633,151 @@ fn of_round_gives_a_later_rounds_submission_that_sent_a_mark_on_its_finding() {
         file.contains("### F1: `work.txt:2`, as round 1 froze it\n"),
         "{file}"
     );
+}
+
+/// A review whose round 1 holds C1, a question the engineer asked while reading, which
+/// its worker answered with a change it will make.
+fn agreed() -> (TempDir, TempDir, Space, FakeHc) {
+    let (state, repo, space) = reviewed();
+    deliver(&space, "fix-anchors", repo.path(), 0);
+    let hc = with_worker();
+    let said = comments::Said {
+        file: Some("work.txt".to_string()),
+        line: Some(2),
+        body: "use the helper here".to_string(),
+        ..comments::Said::default()
+    };
+    crate::ask::ask(&hc, &space, "sp1", repo.path(), said, 5).unwrap();
+    let will_change = findings::Proposal::WillChange;
+    findings::reply(
+        &space,
+        repo.path(),
+        "C1",
+        will_change,
+        "I'll call the helper",
+        6,
+    )
+    .unwrap();
+    (state, repo, space, hc)
+}
+
+#[test]
+fn submit_that_asks_for_changes_has_the_worker_make_the_change_it_agreed_to() {
+    let (_state, repo, space, hc) = agreed();
+    let waiting = review::show(&space, "sp1", repo.path()).unwrap();
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+
+    assert_eq!(waiting.agreed, ["C1"]);
+    assert!(
+        waiting.to_text().contains(
+            "the worker agreed to change the code for C1, and holds it: `heelr review submit \
+             --verdict request-changes` has it make the change"
+        ),
+        "{}",
+        waiting.to_text()
+    );
+    assert_eq!(submitted.submission.agreed, ["C1"]);
+    assert_eq!(submitted.submission.comments, Vec::<String>::new());
+    assert_eq!(
+        submitted.submission.to_line(),
+        "S1 asked for changes on round 1, with the change its worker agreed to on C1"
+    );
+    let text = fs::read_to_string(submitted.path.unwrap()).unwrap();
+    assert!(
+        text.contains("\n## Changes you said you'd make\n\n### C1: "),
+        "{text}"
+    );
+    assert!(text.contains("I'll call the helper"), "{text}");
+    assert!(
+        text.contains(
+            "You said you'd change the code for C1 once the engineer submitted the round, and \
+             now they have: make each of those changes, and reply on its id with `--fixed"
+        ),
+        "{text}"
+    );
+    // The submission settles it, so nothing waits after.
+    assert_eq!(
+        review::show(&space, "sp1", repo.path()).unwrap().agreed,
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn submit_that_approves_lets_go_of_the_change_the_worker_agreed_to() {
+    let (_state, repo, space, hc) = agreed();
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
+
+    assert_eq!(
+        submitted.submission.to_line(),
+        "S1 approved round 1, without the change its worker agreed to on C1"
+    );
+    let text = fs::read_to_string(submitted.path.unwrap()).unwrap();
+    assert!(
+        text.contains(
+            "You said you'd change the code for C1, and the engineer didn't ask for changes: \
+             don't make them."
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("make each of those changes"), "{text}");
+}
+
+#[test]
+fn agreed_is_each_thread_whose_latest_reply_holds_a_change_since_the_last_submission() {
+    let (_state, repo, space, hc) = agreed();
+    let read = || findings::agreed(&space.threads(&name_of(&repo)).read().unwrap().records);
+    let reply = |proposes, at| {
+        findings::reply(&space, repo.path(), "C1", proposes, "note", at).unwrap();
+    };
+
+    let first = read();
+    reply(findings::Proposal::Answered, 7);
+    let answered = read();
+    reply(findings::Proposal::WillChange, 8);
+    let again = read();
+    submit_as(&hc, &space, &repo, Verdict::Comment).unwrap();
+    let submitted = read();
+
+    assert_eq!(first, ["C1"]);
+    assert_eq!(answered, Vec::<String>::new());
+    assert_eq!(again, ["C1"]);
+    assert_eq!(submitted, Vec::<String>::new());
+}
+
+#[test]
+fn submit_sends_a_change_agreed_on_a_finding_that_a_more_serious_one_stands_for() {
+    let (_state, repo, space) = reviewed();
+    deliver(&space, "fix-anchors", repo.path(), 0);
+    let hc = with_worker();
+    let consider = findings::Report {
+        severity: findings::Severity::Consider,
+        summary: "beta wants a name".to_string(),
+        failure_scenario: "a reader can't tell what beta holds".to_string(),
+        ..crate::reviewer::fixture::a_finding()
+    };
+    findings::record(&space, repo.path(), None, consider, 4).unwrap();
+    let will_change = findings::Proposal::WillChange;
+    findings::reply(&space, repo.path(), "F1", will_change, "I'll name it", 5).unwrap();
+    // A more serious finding on the same line, from another reviewer, now shows the thread.
+    let must = findings::Report {
+        reviewer: findings::Reviewer::Security,
+        ..crate::reviewer::fixture::a_finding()
+    };
+    findings::record(&space, repo.path(), None, must, 6).unwrap();
+    let entries = space.threads(&name_of(&repo)).read().unwrap().records;
+    let shown = findings::thread_of(&entries, "F1").unwrap().finding.id;
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+
+    assert_eq!(shown, "F2");
+    assert_eq!(findings::agreed(&entries), ["F2"]);
+    assert_eq!(submitted.submission.agreed, ["F2"]);
+    let text = fs::read_to_string(submitted.path.unwrap()).unwrap();
+    assert!(
+        text.contains("\n## Changes you said you'd make\n\n### F2: "),
+        "{text}"
+    );
+    assert!(text.contains("I'll name it"), "{text}");
 }

@@ -434,6 +434,7 @@ mod tests {
                 comments: Vec::new(),
                 marks: marks.iter().map(ToString::to_string).collect(),
                 follow_ups: Vec::new(),
+                agreed: Vec::new(),
             })
         };
 
@@ -473,6 +474,7 @@ mod tests {
             comments: Vec::new(),
             marks: vec!["C1".to_string()],
             follow_ups: Vec::new(),
+            agreed: Vec::new(),
         });
         space.threads(&worktree).append(&sent).unwrap();
 
@@ -551,7 +553,7 @@ mod tests {
     fn found() -> (TempDir, TempDir, Space) {
         let (state, repo, space) = commented();
         let report = findings::Report {
-            reader: findings::Reader::Reviewer,
+            reviewer: findings::Reviewer::Standards,
             file: "work.txt".to_string(),
             line: 1,
             end_line: None,
@@ -657,7 +659,7 @@ mod tests {
     /// shows, by its severity.
     fn joined(space: &Space, repo: &TempDir, severity: findings::Severity) {
         let report = findings::Report {
-            reader: findings::Reader::Adversary,
+            reviewer: findings::Reviewer::Adversary,
             file: "work.txt".to_string(),
             line: 1,
             end_line: None,

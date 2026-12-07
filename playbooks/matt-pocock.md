@@ -1,6 +1,8 @@
 ---
 description: Matt Pocock's flow. Grill the idea, research, write a spec, cut tracer-bullet tickets, implement test-first, review against standards and spec.
 source: https://github.com/mattpocock/skills
+skills: grill-me, grill-with-docs, research, to-spec, to-tickets, implement, tdd, code-review
+reviewers: standards, spec
 ---
 
 # Matt Pocock's playbook
@@ -55,6 +57,6 @@ From `implement` and `tdd`.
 
 From `code-review`.
 
-- **Who:** Heelr's review reads each run when it's delivered. Also start a run that only reads.
-- **Brief:** review the change since the branch's base on two axes, and report them apart. Standards: does the code follow the repository's written standards? Spec: does it do what the ticket asked, and nothing more?
+- **Who:** Heelr's review reads each run when it's delivered, with the skill's two axes as reviewers that report apart. `standards` asks whether the code follows the repository's written standards. `spec` asks whether it does what the ticket asked, and nothing more.
+- **Brief:** none to write. Give each run's brief the ticket, because `spec` judges the change against it.
 - **Gate:** the run is ready, and the engineer has reviewed it.

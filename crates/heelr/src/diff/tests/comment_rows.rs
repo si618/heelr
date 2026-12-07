@@ -280,7 +280,7 @@ fn of_round_names_each_submission_that_sent_one_of_the_rounds_comments() {
         json["submissions"],
         serde_json::json!([{
             "id": "S1", "round": 2, "at": 6, "verdict": "comment",
-            "body": null, "comments": ["C1"], "marks": [], "follow_ups": []
+            "body": null, "comments": ["C1"], "marks": [], "follow_ups": [], "agreed": []
         }])
     );
 }

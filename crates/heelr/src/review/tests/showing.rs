@@ -5,7 +5,7 @@ use super::*;
 
 fn a_finding() -> findings::Report {
     findings::Report {
-        reader: findings::Reader::Adversary,
+        reviewer: findings::Reviewer::Adversary,
         file: "new.txt".to_string(),
         line: 1,
         end_line: None,
@@ -33,32 +33,39 @@ fn show_reads_the_last_round_as_it_was_frozen() {
 }
 
 #[test]
-fn show_and_an_unchanged_round_list_the_findings_and_a_reader_that_could_not_read() {
+fn show_and_an_unchanged_round_list_the_findings_and_a_reviewer_that_could_not_read() {
     let (state, repo) = (TempDir::new().unwrap(), repository());
     let space = space(&state);
     fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
     start(&space, "sp1", repo.path(), None, 7).unwrap();
     findings::record(&space, repo.path(), None, a_finding(), 8).unwrap();
-    let reader = findings::Reader::Security;
-    findings::done(&space, repo.path(), None, reader, Some("no diff"), 9).unwrap();
+    let reviewer = findings::Reviewer::Security;
+    findings::done(&space, repo.path(), None, reviewer, Some("no diff"), 9).unwrap();
+    let (standards, adversary) = (findings::Reviewer::Standards, findings::Reviewer::Adversary);
+    findings::done(&space, repo.path(), None, standards, None, 9).unwrap();
+    findings::done(&space, repo.path(), None, adversary, None, 9).unwrap();
 
     let shown = show(&space, "sp1", repo.path()).unwrap();
     let unchanged = start(&space, "sp1", repo.path(), None, 10).unwrap();
 
     assert_eq!(shown.findings.len(), 1);
     assert_eq!(shown.findings[0].finding.id, "F1");
-    assert_eq!(shown.readers.len(), 1);
+    assert_eq!(shown.reviewers.len(), 3);
+    // In the order a round starts them, and without the one that couldn't read it.
+    assert_eq!(shown.read_by, [adversary, standards]);
+    assert_eq!(unchanged.read_by, shown.read_by);
     assert_eq!(unchanged.outcome, Outcome::Unchanged);
     assert_eq!(unchanged.findings, shown.findings);
-    assert_eq!(unchanged.readers, shown.readers);
+    assert_eq!(unchanged.reviewers, shown.reviewers);
     let text = shown.to_text();
     let tail: Vec<&str> = text.lines().skip(3).collect();
     assert_eq!(
         tail,
         [
+            "read by `adversary` and `standards`",
             "1 finding",
             "  F1 must (not verified) new.txt:1 fresh is never stale",
-            "not reviewed by one reader: no diff"
+            "not reviewed by one reviewer: no diff"
         ]
     );
 }
@@ -428,7 +435,7 @@ fn show_lists_your_mark_and_your_follow_up_under_a_finding() {
     start(&space, "sp1", repo.path(), None, 7).unwrap();
     for line in [1, 2] {
         let report = findings::Report {
-            reader: findings::Reader::Reviewer,
+            reviewer: findings::Reviewer::Standards,
             file: "new.txt".to_string(),
             line,
             end_line: None,

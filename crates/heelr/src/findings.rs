@@ -1,11 +1,13 @@
-//! What a review's readers record against a round: findings, a verifier's votes on them,
-//! and each reader's word that it's done. A reader calls `heelr review finding`, so
+//! What a review's reviewers record against a round: findings, a verifier's votes on them,
+//! and each reviewer's word that it's done. A reviewer calls `heelr review finding`, so
 //! nothing reads its screen, and the verdict on a finding is worked out from the votes
 //! each time it's read. The worker that's given a finding to fix records its reply here
 //! too.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -13,8 +15,9 @@ use crate::comments::Comment;
 use crate::error::Error;
 use crate::follow_ups::FollowUp;
 use crate::git;
-use crate::hc::{Hc, REVIEW_LABEL, ROUND_LABEL, Role};
+use crate::hc::{Hc, REVIEW_LABEL, REVIEWER_LABEL, ROUND_LABEL, Role};
 use crate::marks::Marking;
+use crate::playbook;
 use crate::review::{self, Round};
 use crate::state::Space;
 use crate::submit::Submission;
@@ -34,7 +37,7 @@ pub enum Severity {
 }
 
 impl Severity {
-    /// The words a reader gives for each, the most serious first.
+    /// The words a reviewer gives for each, the most serious first.
     pub const NAMES: [&str; 4] = ["must", "should", "consider", "note"];
 
     pub(crate) const fn name(self) -> &'static str {
@@ -61,71 +64,140 @@ impl FromStr for Severity {
     }
 }
 
-/// Which of a round's readers recorded something.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// Which of a round's reviewers recorded something. Heelr builds three in. Any other is one
+/// a playbook names, by the name of its file in `reviewers/`.
+///
+/// A name is kept for the life of the process, so a reviewer stays as cheap to copy as when
+/// there were only three. The names a process meets are the few its playbooks use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub enum Reader {
-    Reviewer,
+#[cfg_attr(test, ts(type = "string"))]
+pub enum Reviewer {
+    /// The one that judges by the standards of the repository under review.
+    Standards,
     Security,
     Adversary,
+    Named(&'static str),
 }
 
-impl Reader {
-    pub const NAMES: [&str; 3] = ["reviewer", "security", "adversary"];
+impl Reviewer {
+    /// The reviewers Heelr builds in, by the names they record under.
+    pub const NAMES: [&str; 3] = ["standards", "security", "adversary"];
 
-    /// The word a reader gives for itself, which also names its brief's file.
+    /// The names the standards reviewer had: `reviewer` while it was the only one, and then
+    /// `rules`. State and playbooks written under either still read.
+    pub const WAS: [&str; 2] = ["reviewer", "rules"];
+
+    /// What a playbook calls the reviewer that judges by the repository's own standards.
+    pub const STANDARDS: &str = "standards";
+
+    /// The names no file's reviewer can have, because a round keeps a file of its own
+    /// under each, beside the reviewers' briefs.
+    pub const KEPT: [&'static str; 2] = ["verifier", "fixes"];
+
+    /// The reviewer a playbook calls `name`, which is one of the three or a file's name.
+    pub fn named(name: &str) -> Result<Self, String> {
+        match name {
+            kept if Self::KEPT.contains(&kept) => Err(format!(
+                "`{kept}` can't name a reviewer: a round keeps a file of its own under that name"
+            )),
+            was if Self::WAS.contains(&was) => Ok(Self::Standards),
+            Self::STANDARDS => Ok(Self::Standards),
+            "security" => Ok(Self::Security),
+            "adversary" => Ok(Self::Adversary),
+            other => {
+                playbook::check_name(other)
+                    .map_err(|_| format!("`{other}` can't name a reviewer"))?;
+                Ok(Self::Named(kept(other)))
+            }
+        }
+    }
+
+    /// The word a reviewer gives for itself, which also names its brief's file.
     pub(crate) const fn name(self) -> &'static str {
         match self {
-            Self::Reviewer => "reviewer",
+            Self::Standards => Self::STANDARDS,
             Self::Security => "security",
             Self::Adversary => "adversary",
+            Self::Named(name) => name,
         }
     }
 
     /// What a line for a person calls it.
-    pub(crate) const fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            Self::Reviewer => "reviewer",
-            Self::Security => "security reviewer",
-            Self::Adversary => "adversary",
+            Self::Standards => "standards reviewer".to_string(),
+            Self::Security => "security reviewer".to_string(),
+            Self::Adversary => "adversary".to_string(),
+            Self::Named(name) => format!("`{name}` reviewer"),
         }
     }
 
-    /// The `heelr.role` of the terminal Heelr starts it in.
-    pub(crate) fn role(self) -> Role {
+    /// The `heelr.role` of the terminal Heelr starts it in. A reviewer a playbook named is a
+    /// reviewer, and its `heelr.reviewer` label says which.
+    pub(crate) const fn role(self) -> Role {
         match self {
-            Self::Reviewer => Role::Reviewer,
+            Self::Standards | Self::Named(_) => Role::Reviewer,
             Self::Security => Role::Security,
             Self::Adversary => Role::Adversary,
         }
     }
 
-    /// The reader a terminal with the role `role` is, when it's one.
-    pub(crate) fn of(role: &Role) -> Option<Self> {
-        match role {
-            Role::Reviewer => Some(Self::Reviewer),
+    /// The reviewer that a terminal with `labels` is, when it's one.
+    pub(crate) fn of(labels: &BTreeMap<String, String>) -> Option<Self> {
+        match Role::of(labels)? {
+            Role::Reviewer => Some(
+                labels
+                    .get(REVIEWER_LABEL)
+                    .and_then(|name| Self::named(name).ok())
+                    .unwrap_or(Self::Standards),
+            ),
             Role::Security => Some(Self::Security),
             Role::Adversary => Some(Self::Adversary),
             _ => None,
         }
     }
-}
 
-impl FromStr for Reader {
-    type Err = String;
-
-    fn from_str(name: &str) -> Result<Self, Self::Err> {
-        match name {
-            "reviewer" => Ok(Self::Reviewer),
-            "security" => Ok(Self::Security),
-            "adversary" => Ok(Self::Adversary),
-            other => Err(format!("`{other}` isn't one of {}", Self::NAMES.join(", "))),
-        }
+    /// Whether the live terminal with `labels` is this reviewer.
+    pub(crate) fn is(self, labels: &BTreeMap<String, String>) -> bool {
+        Self::of(labels) == Some(self)
     }
 }
 
-/// A defect a reader says the author must act on.
+/// `name` as text that lasts as long as the process. Each name is kept once.
+fn kept(name: &str) -> &'static str {
+    static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = names.get(name) {
+        return known;
+    }
+    let new: &'static str = Box::leak(name.to_string().into_boxed_str());
+    names.insert(new);
+    new
+}
+
+impl FromStr for Reviewer {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::named(name)
+    }
+}
+
+impl Serialize for Reviewer {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
+impl<'de> Deserialize<'de> for Reviewer {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Self::named(&name).map_err(serde::de::Error::custom)
+    }
+}
+
+/// A defect a reviewer says the author must act on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Finding {
@@ -134,7 +206,9 @@ pub struct Finding {
     /// The round whose snapshot it was read in.
     pub round: u32,
     pub at: u64,
-    pub reader: Reader,
+    /// Written as `reader` before a reviewer had a name of its own.
+    #[serde(alias = "reader")]
+    pub reviewer: Reviewer,
     pub file: String,
     /// The first line it's about, counted from 1 in the round's snapshot.
     pub line: u32,
@@ -144,11 +218,11 @@ pub struct Finding {
     pub summary: String,
     /// What goes wrong, for whom, from the code as written.
     pub failure_scenario: String,
-    /// What the reader read to try to disprove it.
+    /// What the reviewer read to try to disprove it.
     pub evidence: Option<String>,
     /// Other places with the same defect, as `file:line`.
     pub instances: Vec<String>,
-    /// The lines it's about, as the snapshot holds them. Heelr reads them, so a reader
+    /// The lines it's about, as the snapshot holds them. Heelr reads them, so a reviewer
     /// can't quote code that isn't there.
     pub code: String,
     /// What makes it the same finding in a later round: the file, and the code with its
@@ -180,6 +254,9 @@ pub enum Proposal {
     Wontfix,
     /// The finding asked something, and the note answers it.
     Answered,
+    /// The worker agrees to change the code, and holds the change until the engineer
+    /// submits the round and asks for changes.
+    WillChange,
 }
 
 impl Proposal {
@@ -188,6 +265,7 @@ impl Proposal {
             Self::Fixed => "fixed",
             Self::Wontfix => "wontfix",
             Self::Answered => "answered",
+            Self::WillChange => "will-change",
         }
     }
 }
@@ -206,14 +284,76 @@ pub struct Reply {
     pub note: String,
 }
 
-/// A reader's word that it has finished a round.
+/// A reviewer's word that it has finished a round.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Done {
     pub round: u32,
     pub at: u64,
-    pub reader: Reader,
+    /// Written as `reader` before a reviewer had a name of its own.
+    #[serde(alias = "reader")]
+    pub reviewer: Reviewer,
     /// Why it couldn't read what it was given. A round with one of these isn't clean.
     pub not_reviewed: Option<String>,
+}
+
+/// The comments and the findings with a change the worker agreed to make and holds, by id,
+/// in the order it agreed: each one whose latest reply proposes `will-change`, with no
+/// submission since. The next submission that asks for changes has the worker make them,
+/// and any other verdict lets them go. A finding is named by the finding its thread shows,
+/// so a reply on one that another on the same line stands for still counts.
+pub fn agreed(entries: &[Entry]) -> Vec<String> {
+    let mut agreed: Vec<String> = Vec::new();
+    for entry in entries {
+        match entry {
+            Entry::Reply(reply) => {
+                let on = thread_of(entries, &reply.on)
+                    .map_or_else(|| reply.on.clone(), |thread| thread.finding.id);
+                agreed.retain(|id| *id != on);
+                if reply.proposes == Proposal::WillChange {
+                    agreed.push(on);
+                }
+            }
+            Entry::Submission(_) => agreed.clear(),
+            _ => {}
+        }
+    }
+    agreed
+}
+
+/// The reviewers that read a round, from each one's word that it's done: each once. They
+/// come in the order of `started`, the order the round started them in, so the same round
+/// reads the same whichever finished first. One that only ever said it couldn't read the
+/// round isn't one.
+pub fn read_by(done: &[Done], started: &[Reviewer]) -> Vec<Reviewer> {
+    let mut read: Vec<Reviewer> = Vec::new();
+    for done in done {
+        if done.not_reviewed.is_none() && !read.contains(&done.reviewer) {
+            read.push(done.reviewer);
+        }
+    }
+    let place = |reviewer: &Reviewer| {
+        started
+            .iter()
+            .position(|it| it == reviewer)
+            .unwrap_or(started.len())
+    };
+    read.sort_by_key(place);
+    read
+}
+
+/// `reviewers` as a person reads them in a sentence, such as "`security`, `adversary`, and
+/// `standards`".
+pub fn named(reviewers: &[Reviewer]) -> String {
+    let names: Vec<String> = reviewers
+        .iter()
+        .map(|reviewer| format!("`{}`", reviewer.name()))
+        .collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
 }
 
 /// How many verifiers Heelr asked to judge a round's findings, recorded when it starts
@@ -327,10 +467,10 @@ impl Thread {
     }
 }
 
-/// What a reader says about one place in the round's snapshot.
+/// What a reviewer says about one place in the round's snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
-    pub reader: Reader,
+    pub reviewer: Reviewer,
     pub file: String,
     pub line: u32,
     /// The last line, when the finding covers more than one.
@@ -353,7 +493,7 @@ pub struct Recorded {
 }
 
 impl Recorded {
-    /// The result as a reader sees it in its terminal.
+    /// The result as a reviewer sees it in its terminal.
     pub fn to_text(&self) -> String {
         match (&self.finding, &self.known) {
             (Some(finding), _) => format!(
@@ -369,16 +509,16 @@ impl Recorded {
     }
 }
 
-/// The review and round a reader's terminal was started for, read from its labels. A
-/// reader records against that round, even when a later one has opened since.
+/// The review and round a reviewer's terminal was started for, read from its labels. A
+/// reviewer records against that round, even when a later one has opened since.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assigned {
     /// The review, by its worktree's name.
     pub review: String,
     pub round: u32,
-    /// Which reader the terminal's role makes it. A terminal that's no reader counts as
-    /// the reviewer, as a command run by hand does.
-    pub reader: Reader,
+    /// Which reviewer the terminal's role makes it. A terminal that's no reviewer counts as
+    /// `standards`, as a command run by hand does.
+    pub reviewer: Reviewer,
 }
 
 impl Assigned {
@@ -390,9 +530,7 @@ impl Assigned {
         Some(Self {
             review: labels.get(REVIEW_LABEL)?.clone(),
             round: labels.get(ROUND_LABEL)?.parse().ok()?,
-            reader: Role::of(&labels)
-                .and_then(|role| Reader::of(&role))
-                .unwrap_or(Reader::Reviewer),
+            reviewer: Reviewer::of(&labels).unwrap_or(Reviewer::Standards),
         })
     }
 }
@@ -406,7 +544,7 @@ pub struct Finished {
 }
 
 impl Finished {
-    /// The result as a reader sees it in its terminal.
+    /// The result as a reviewer sees it in its terminal.
     pub fn to_text(&self) -> String {
         format!("recorded that you finished round {}", self.done.round)
     }
@@ -560,7 +698,7 @@ pub(crate) fn review_of(space: &Space, folder: &Path) -> Result<(String, Vec<Rou
     Ok((worktree, rounds))
 }
 
-/// The round a reader records against: the one its terminal was started for, when its
+/// The round a reviewer records against: the one its terminal was started for, when its
 /// labels name this review and that round, and the latest otherwise.
 fn round_for<'a>(rounds: &'a [Round], worktree: &str, assigned: Option<&Assigned>) -> &'a Round {
     let named = assigned
@@ -569,6 +707,18 @@ fn round_for<'a>(rounds: &'a [Round], worktree: &str, assigned: Option<&Assigned
     named
         .or_else(|| rounds.last())
         .expect("`review_of` refuses a review with no round")
+}
+
+/// The review of the worktree `folder` is in, and the round of it that a reviewer records
+/// against: the one `assigned` names, or the latest.
+pub fn round_of(
+    space: &Space,
+    folder: &Path,
+    assigned: Option<&Assigned>,
+) -> Result<(String, u32), Error> {
+    let (worktree, rounds) = review_of(space, folder)?;
+    let n = round_for(&rounds, &worktree, assigned).n;
+    Ok((worktree, n))
 }
 
 /// A path in a commit as git names it: folders split by `/`, with no `.` and no empty
@@ -625,7 +775,7 @@ pub fn record(
     let key = key(&report.file, &code);
 
     // The id counts the findings already in the log, so the count and the new line are
-    // read and written under one lock, or two readers at once could take one id.
+    // read and written under one lock, or two reviewers at once could take one id.
     space
         .threads(&worktree)
         .append_after(|entries: Vec<Entry>| {
@@ -654,7 +804,7 @@ pub fn record(
                 id: format!("F{}", findings_of(&entries).len() + 1),
                 round: round.n,
                 at,
-                reader: report.reader,
+                reviewer: report.reviewer,
                 file: report.file,
                 line: report.line,
                 end_line,
@@ -766,13 +916,13 @@ pub fn reply(
     })
 }
 
-/// Records that `reader` has finished a round: the one `assigned` names, or the latest.
+/// Records that `reviewer` has finished a round: the one `assigned` names, or the latest.
 /// `not_reviewed` says why it couldn't read what it was given.
 pub fn done(
     space: &Space,
     folder: &Path,
     assigned: Option<&Assigned>,
-    reader: Reader,
+    reviewer: Reviewer,
     not_reviewed: Option<&str>,
     at: u64,
 ) -> Result<Finished, Error> {
@@ -781,7 +931,7 @@ pub fn done(
     let done = Done {
         round: round.n,
         at,
-        reader,
+        reviewer,
         not_reviewed: not_reviewed
             .map(str::trim)
             .filter(|reason| !reason.is_empty())
@@ -796,7 +946,7 @@ pub fn done(
     })
 }
 
-/// The threads of round `n` of the review of `worktree`, and the readers that finished
+/// The threads of round `n` of the review of `worktree`, and the reviewers that finished
 /// it. Findings on one line of one file are one thread: it shows the most serious, and
 /// among equals the one that says the most, and it holds the votes on all of them. Its
 /// verdict comes from the votes on the finding it shows, so a serious finding that joins

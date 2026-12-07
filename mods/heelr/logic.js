@@ -318,7 +318,7 @@ export function waitingLine(report, error) {
 }
 
 /**
- * Whether heelr has anything in the space: a drover, a watcher, a worker, or a reader, or
+ * Whether heelr has anything in the space: a drover, a watcher, a worker, or a reviewer, or
  * something in the inbox or the news. The sidebar's line is left out of a space with none.
  * @param {StatusReport} report
  */

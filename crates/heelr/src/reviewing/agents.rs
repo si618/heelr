@@ -1,27 +1,31 @@
-//! Following a review's agents: which reader or verifier each terminal is, and when its
+//! Following a review's agents: which reviewer or verifier each terminal is, and when its
 //! turn ends.
 
 use std::collections::BTreeMap;
 
-use crate::findings::Reader;
+use crate::findings::Reviewer;
 use crate::hc::{AgentState, Detail, Event, Hc, REVIEW_LABEL, ROUND_LABEL, Role};
 
-/// What a review's agent is there to do: one of the three readers, or the verifier.
+/// What a review's agent is there to do: one of the reviewers Heelr builds in, a reviewer a
+/// playbook named, or the verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ReviewRole {
-    Reviewer,
+    Standards,
     Security,
     Adversary,
+    /// A reviewer a playbook named, by its name.
+    Named(&'static str),
     Verifier,
 }
 
 impl ReviewRole {
-    /// The reader it is. A verifier reads no round: it judges what the readers found.
-    pub(crate) const fn reader(self) -> Option<Reader> {
+    /// The reviewer it is. A verifier reads no round: it judges what the reviewers found.
+    pub(crate) const fn reviewer(self) -> Option<Reviewer> {
         match self {
-            Self::Reviewer => Some(Reader::Reviewer),
-            Self::Security => Some(Reader::Security),
-            Self::Adversary => Some(Reader::Adversary),
+            Self::Standards => Some(Reviewer::Standards),
+            Self::Security => Some(Reviewer::Security),
+            Self::Adversary => Some(Reviewer::Adversary),
+            Self::Named(name) => Some(Reviewer::Named(name)),
             Self::Verifier => None,
         }
     }
@@ -59,13 +63,14 @@ struct Followed {
 /// The role, the review, and the round that a terminal's labels name. It needs the first
 /// two.
 pub(super) fn named(labels: &BTreeMap<String, String>) -> Option<(ReviewRole, &str, Option<u32>)> {
-    let role = match Role::of(labels)? {
-        Role::Reviewer => ReviewRole::Reviewer,
-        Role::Security => ReviewRole::Security,
-        Role::Adversary => ReviewRole::Adversary,
-        Role::Verifier => ReviewRole::Verifier,
+    let role = match (Role::of(labels)?, Reviewer::of(labels)) {
+        (_, Some(Reviewer::Standards)) => ReviewRole::Standards,
+        (_, Some(Reviewer::Security)) => ReviewRole::Security,
+        (_, Some(Reviewer::Adversary)) => ReviewRole::Adversary,
+        (_, Some(Reviewer::Named(name))) => ReviewRole::Named(name),
+        (Role::Verifier, None) => ReviewRole::Verifier,
         // The drover, a worker, and the watcher read no review.
-        Role::Drover | Role::Worker | Role::Watch | Role::Other(_) => return None,
+        (_, None) => return None,
     };
     let round = labels.get(ROUND_LABEL).and_then(|n| n.parse().ok());
     Some((role, labels.get(REVIEW_LABEL)?, round))
@@ -74,12 +79,12 @@ pub(super) fn named(labels: &BTreeMap<String, String>) -> Option<(ReviewRole, &s
 /// The space's reviewers and verifiers, kept from the events the watcher follows. It says
 /// when one's turn ends, once for each turn.
 #[derive(Debug, Default)]
-pub struct Readers {
+pub struct Agents {
     /// By terminal address.
     followed: BTreeMap<String, Followed>,
 }
 
-impl Readers {
+impl Agents {
     /// Takes one event, and returns the agents whose turn it ended. `hc` says how many
     /// turns an agent has ended when a status event doesn't.
     pub fn apply(&mut self, event: &Event, hc: &impl Hc) -> Vec<Ended> {
@@ -202,93 +207,109 @@ mod tests {
     use crate::hc::fake::{FakeHc, status, terminal};
     use crate::hc::{ROLE_LABEL, SPACE_LABEL};
 
-    /// Readers that saw the reviewer `t5` start, wait for its task, and begin to work.
-    fn reading() -> Readers {
-        let mut readers = Readers::default();
-        readers.apply(
+    /// Agents that saw the reviewer `t5` start, wait for its task, and begin to work.
+    fn reading() -> Agents {
+        let mut agents = Agents::default();
+        agents.apply(
             &Event::Created(agent("t5", "reviewer", None, 0)),
             &FakeHc::default(),
         );
-        readers.apply(&status("t5", "idle"), &FakeHc::default());
-        readers.apply(&status("t5", "working"), &FakeHc::default());
-        readers
+        agents.apply(&status("t5", "idle"), &FakeHc::default());
+        agents.apply(&status("t5", "working"), &FakeHc::default());
+        agents
     }
 
     #[test]
     fn apply_tells_a_reviewer_whose_turn_ends() {
-        let mut readers = reading();
+        let mut agents = reading();
 
-        let ended = readers.apply(&status("t5", "done"), &FakeHc::default());
+        let ended = agents.apply(&status("t5", "done"), &FakeHc::default());
 
-        assert_eq!(ended, [told(ReviewRole::Reviewer, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
     fn apply_tells_an_adversary_whose_turn_ends() {
-        let (mut readers, hc) = (Readers::default(), watcher());
-        readers.apply(&Event::Created(agent("t8", "adversary", None, 0)), &hc);
-        readers.apply(&status("t8", "working"), &hc);
+        let (mut agents, hc) = (Agents::default(), watcher());
+        agents.apply(&Event::Created(agent("t8", "adversary", None, 0)), &hc);
+        agents.apply(&status("t8", "working"), &hc);
 
-        let ended = readers.apply(&status("t8", "done"), &hc);
+        let ended = agents.apply(&status("t8", "done"), &hc);
 
         assert_eq!(ended, [told(ReviewRole::Adversary, "t8")]);
     }
 
     #[test]
     fn apply_tells_a_security_reviewer_whose_turn_ends() {
-        let mut readers = Readers::default();
+        let mut agents = Agents::default();
         let hc = FakeHc::default();
-        readers.apply(&Event::Created(agent("t7", "security", None, 0)), &hc);
-        readers.apply(&status("t7", "working"), &hc);
+        agents.apply(&Event::Created(agent("t7", "security", None, 0)), &hc);
+        agents.apply(&status("t7", "working"), &hc);
 
-        let ended = readers.apply(&status("t7", "done"), &hc);
+        let ended = agents.apply(&status("t7", "done"), &hc);
 
         assert_eq!(ended, [told(ReviewRole::Security, "t7")]);
     }
 
     #[test]
+    fn apply_tells_a_reviewer_a_playbook_named_whose_turn_ends() {
+        let mut agents = Agents::default();
+        let hc = FakeHc::default();
+        let mut spec = agent("t9", "reviewer", None, 0);
+        spec.labels
+            .insert("heelr.reviewer".to_string(), "spec".to_string());
+        agents.apply(&Event::Created(spec), &hc);
+        agents.apply(&status("t9", "working"), &hc);
+
+        let ended = agents.apply(&status("t9", "done"), &hc);
+
+        assert_eq!(ended, [told(ReviewRole::Named("spec"), "t9")]);
+        assert_eq!(ended[0].role.reviewer(), Some(Reviewer::Named("spec")));
+    }
+
+    #[test]
     fn apply_tells_a_verifier_whose_turn_ends() {
-        let mut readers = Readers::default();
-        readers.apply(
+        let mut agents = Agents::default();
+        agents.apply(
             &Event::Created(agent("t6", "verifier", Some("working"), 0)),
             &FakeHc::default(),
         );
 
-        let ended = readers.apply(&status("t6", "idle"), &FakeHc::default());
+        let ended = agents.apply(&status("t6", "idle"), &FakeHc::default());
 
         assert_eq!(ended, [told(ReviewRole::Verifier, "t6")]);
     }
 
     #[test]
     fn apply_tells_a_turn_that_ended_once_however_often_the_agent_says_so() {
-        let mut readers = reading();
-        readers.apply(&status("t5", "done"), &FakeHc::default());
+        let mut agents = reading();
+        agents.apply(&status("t5", "done"), &FakeHc::default());
 
-        let again = readers.apply(&status("t5", "idle"), &FakeHc::default());
+        let again = agents.apply(&status("t5", "idle"), &FakeHc::default());
 
         assert_eq!(again, []);
     }
 
     #[test]
     fn apply_tells_each_turn_of_an_agent_that_went_back_to_work() {
-        let mut readers = reading();
-        readers.apply(&status("t5", "done"), &FakeHc::default());
-        readers.apply(&status("t5", "working"), &FakeHc::default());
+        let mut agents = reading();
+        agents.apply(&status("t5", "done"), &FakeHc::default());
+        agents.apply(&status("t5", "working"), &FakeHc::default());
 
-        let ended = readers.apply(&status("t5", "done"), &FakeHc::default());
+        let ended = agents.apply(&status("t5", "done"), &FakeHc::default());
 
-        assert_eq!(ended, [told(ReviewRole::Reviewer, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
     fn apply_takes_an_agent_that_waits_for_its_task_as_not_ended() {
-        let mut readers = Readers::default();
-        let created = readers.apply(
+        let mut agents = Agents::default();
+        let created = agents.apply(
             &Event::Created(agent("t5", "reviewer", Some("idle"), 0)),
             &FakeHc::default(),
         );
 
-        let idle = readers.apply(&status("t5", "idle"), &FakeHc::default());
+        let idle = agents.apply(&status("t5", "idle"), &FakeHc::default());
 
         assert_eq!(created, []);
         assert_eq!(idle, []);
@@ -296,8 +317,8 @@ mod tests {
 
     #[test]
     fn apply_asks_hc_whether_an_agent_that_goes_from_waiting_to_idle_ended_a_turn() {
-        let mut readers = Readers::default();
-        readers.apply(
+        let mut agents = Agents::default();
+        agents.apply(
             &Event::Created(agent("t5", "reviewer", None, 0)),
             &FakeHc::default(),
         );
@@ -306,33 +327,33 @@ mod tests {
             ..FakeHc::default()
         };
 
-        let ended = readers.apply(&status("t5", "idle"), &hc);
+        let ended = agents.apply(&status("t5", "idle"), &hc);
 
-        assert_eq!(ended, [told(ReviewRole::Reviewer, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
     fn apply_keeps_what_it_knows_of_an_agent_that_is_created_again() {
-        let mut readers = reading();
+        let mut agents = reading();
 
-        let ended = readers.apply(
+        let ended = agents.apply(
             &Event::Created(agent("t5", "reviewer", Some("idle"), 0)),
             &FakeHc::default(),
         );
 
-        assert_eq!(ended, [told(ReviewRole::Reviewer, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
-    fn apply_tells_the_round_a_reader_was_started_for() {
-        let mut readers = Readers::default();
+    fn apply_tells_the_round_a_reviewer_was_started_for() {
+        let mut agents = Agents::default();
         let mut verifier = agent("t6", "verifier", Some("working"), 0);
         verifier
             .labels
             .insert(ROUND_LABEL.to_string(), "3".to_string());
-        readers.apply(&Event::Created(verifier), &FakeHc::default());
+        agents.apply(&Event::Created(verifier), &FakeHc::default());
 
-        let ended = readers.apply(&status("t6", "idle"), &FakeHc::default());
+        let ended = agents.apply(&status("t6", "idle"), &FakeHc::default());
 
         let expected = Ended {
             round: Some(3),
@@ -343,16 +364,16 @@ mod tests {
 
     #[test]
     fn apply_ignores_a_terminal_that_is_no_reviews_agent() {
-        let mut readers = Readers::default();
+        let mut agents = Agents::default();
         let worker = terminal("t2", &[(ROLE_LABEL, "worker"), (REVIEW_LABEL, "work")]);
         let unnamed = terminal("t3", &[(ROLE_LABEL, "reviewer")]);
-        readers.apply(&Event::Snapshot(vec![worker, unnamed]), &FakeHc::default());
-        readers.apply(&status("t2", "working"), &FakeHc::default());
-        readers.apply(&status("t3", "working"), &FakeHc::default());
+        agents.apply(&Event::Snapshot(vec![worker, unnamed]), &FakeHc::default());
+        agents.apply(&status("t2", "working"), &FakeHc::default());
+        agents.apply(&status("t3", "working"), &FakeHc::default());
 
         let ended = [
-            readers.apply(&status("t2", "done"), &FakeHc::default()),
-            readers.apply(&status("t3", "done"), &FakeHc::default()),
+            agents.apply(&status("t2", "done"), &FakeHc::default()),
+            agents.apply(&status("t3", "done"), &FakeHc::default()),
         ];
 
         assert_eq!(ended, [vec![], vec![]]);
@@ -360,24 +381,24 @@ mod tests {
 
     #[test]
     fn apply_tells_once_an_agent_whose_turn_ended_before_it_was_followed() {
-        let mut readers = Readers::default();
+        let mut agents = Agents::default();
         let snapshot = Event::Snapshot(vec![
             agent("t5", "reviewer", Some("done"), 1),
             agent("t6", "verifier", Some("working"), 0),
         ]);
 
-        let first = readers.apply(&snapshot, &FakeHc::default());
-        let second = readers.apply(&snapshot, &FakeHc::default());
+        let first = agents.apply(&snapshot, &FakeHc::default());
+        let second = agents.apply(&snapshot, &FakeHc::default());
 
-        assert_eq!(first, [told(ReviewRole::Reviewer, "t5")]);
+        assert_eq!(first, [told(ReviewRole::Standards, "t5")]);
         assert_eq!(second, []);
     }
 
     #[test]
     fn apply_takes_an_idle_agent_that_has_ended_a_turn_as_ended_and_one_that_has_not_as_waiting() {
-        let mut readers = Readers::default();
+        let mut agents = Agents::default();
 
-        let ended = readers.apply(
+        let ended = agents.apply(
             &Event::Snapshot(vec![
                 agent("t5", "reviewer", Some("idle"), 1),
                 agent("t6", "verifier", Some("idle"), 0),
@@ -385,20 +406,20 @@ mod tests {
             &FakeHc::default(),
         );
 
-        assert_eq!(ended, [told(ReviewRole::Reviewer, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
     fn apply_leaves_out_an_agent_whose_terminal_finished_before_it_was_followed() {
-        let mut readers = Readers::default();
+        let mut agents = Agents::default();
         let finished = Detail {
             state: Some("finished".to_string()),
             ..agent("t5", "reviewer", Some("done"), 1)
         };
 
         let from_snapshot =
-            readers.apply(&Event::Snapshot(vec![finished.clone()]), &FakeHc::default());
-        let from_created = readers.apply(&Event::Created(finished), &FakeHc::default());
+            agents.apply(&Event::Snapshot(vec![finished.clone()]), &FakeHc::default());
+        let from_created = agents.apply(&Event::Created(finished), &FakeHc::default());
 
         assert_eq!(from_snapshot, []);
         assert_eq!(from_created, []);
@@ -406,8 +427,8 @@ mod tests {
 
     #[test]
     fn apply_forgets_an_agent_whose_terminal_ends() {
-        let mut readers = reading();
-        readers.apply(
+        let mut agents = reading();
+        agents.apply(
             &Event::Finished {
                 address: "t5".to_string(),
                 exit_code: Some(0),
@@ -416,38 +437,38 @@ mod tests {
             &FakeHc::default(),
         );
 
-        let ended = readers.apply(&status("t5", "done"), &FakeHc::default());
+        let ended = agents.apply(&status("t5", "done"), &FakeHc::default());
 
         assert_eq!(ended, []);
     }
 
     #[test]
     fn apply_follows_a_terminal_that_new_labels_make_a_reviews_agent() {
-        let mut readers = Readers::default();
-        readers.apply(
+        let mut agents = Agents::default();
+        agents.apply(
             &Event::Created(terminal("t5", &[(SPACE_LABEL, "sp1")])),
             &FakeHc::default(),
         );
-        readers.apply(
+        agents.apply(
             &Event::Labels {
                 address: "t5".to_string(),
                 labels: agent("t5", "verifier", None, 0).labels,
             },
             &FakeHc::default(),
         );
-        readers.apply(&status("t5", "working"), &FakeHc::default());
+        agents.apply(&status("t5", "working"), &FakeHc::default());
 
-        let ended = readers.apply(&status("t5", "done"), &FakeHc::default());
+        let ended = agents.apply(&status("t5", "done"), &FakeHc::default());
 
         assert_eq!(ended, [told(ReviewRole::Verifier, "t5")]);
     }
 
     #[test]
     fn apply_keeps_what_it_knows_of_an_agent_when_other_labels_change() {
-        let mut readers = reading();
+        let mut agents = reading();
         let mut labels = agent("t5", "reviewer", None, 0).labels;
         labels.insert("herdr.seen".to_string(), "1".to_string());
-        readers.apply(
+        agents.apply(
             &Event::Labels {
                 address: "t5".to_string(),
                 labels,
@@ -455,15 +476,15 @@ mod tests {
             &FakeHc::default(),
         );
 
-        let ended = readers.apply(&status("t5", "idle"), &FakeHc::default());
+        let ended = agents.apply(&status("t5", "idle"), &FakeHc::default());
 
-        assert_eq!(ended, [told(ReviewRole::Reviewer, "t5")]);
+        assert_eq!(ended, [told(ReviewRole::Standards, "t5")]);
     }
 
     #[test]
     fn apply_stops_following_a_terminal_whose_labels_no_longer_name_a_review() {
-        let mut readers = reading();
-        readers.apply(
+        let mut agents = reading();
+        agents.apply(
             &Event::Labels {
                 address: "t5".to_string(),
                 labels: terminal("t5", &[(SPACE_LABEL, "sp1")]).labels,
@@ -471,7 +492,7 @@ mod tests {
             &FakeHc::default(),
         );
 
-        let ended = readers.apply(&status("t5", "done"), &FakeHc::default());
+        let ended = agents.apply(&status("t5", "done"), &FakeHc::default());
 
         assert_eq!(ended, []);
     }

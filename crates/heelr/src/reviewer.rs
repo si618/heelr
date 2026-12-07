@@ -1,8 +1,9 @@
-//! Starting a round's readers: fresh agents that read what the round froze, and record
-//! each defect they find with `heelr review finding`. The reviewer judges the change by the
+//! Starting a round's reviewers: fresh agents that read what the round froze, and record
+//! each defect they find with `heelr review finding`. The standards reviewer judges the change by the
 //! repository's rules, the security reviewer reads it for security alone, and the adversary
-//! is told it's wrong and looks for the case that shows it. Each has the brief Heelr writes
-//! for it and the code, and none of the conversation that made the change.
+//! is told it's wrong and looks for the case that shows it. A playbook can name others,
+//! each with a file that says what it reads for. Each has the brief Heelr writes for it and
+//! the code, and none of the conversation that made the change.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -11,14 +12,15 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::Error;
-use crate::findings::{self, Reader, Thread};
+use crate::findings::{self, Reviewer, Thread};
 use crate::fixes;
 use crate::git::{self, Change};
 use crate::hc::{
-    DEMO_LABEL, Hc, Launch, Parent, REVIEW_LABEL, ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL,
-    live_terminals, require_template, reviewer_template, task_not_sent, terminal_name,
+    DEMO_LABEL, Hc, Launch, Parent, REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, ROUND_LABEL, Role,
+    SPACE_LABEL, live_terminals, require_template, reviewer_template, task_not_sent, terminal_name,
 };
 use crate::review::{self, Review, Round};
+use crate::reviewers;
 use crate::state::{Space, write_whole};
 
 /// The file at a repository's root that holds the rules its reviewer judges by.
@@ -51,7 +53,7 @@ impl Read {
     pub fn to_text(&self) -> String {
         let reviewer = &self.reviewer;
         let mut text = format!(
-            "{}\nstarted the reviewer in terminal {}",
+            "{}\nstarted the standards reviewer in terminal {}",
             self.review.to_text(),
             reviewer.address
         );
@@ -73,14 +75,19 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
-    read(hc, space, space_id, &worktree, &rounds, Reader::Reviewer)
+    // The round's playbook might not name `standards`, and a round waits only for the
+    // reviewers it kept.
+    if let Some(latest) = rounds.last() {
+        reviewers::add(space, &worktree, latest.n, Reviewer::Standards)?;
+    }
+    read(hc, space, space_id, &worktree, &rounds, Reviewer::Standards)
 }
 
-/// Starts `reader` for the last of `rounds`, the rounds of the review of `worktree`, which
-/// the caller has already read. Each kind of reader has a terminal role and a brief of its
-/// own, so a round's readers read at the same time.
+/// Starts `reviewer` for the last of `rounds`, the rounds of the review of `worktree`, which
+/// the caller has already read. Each kind of reviewer has a terminal role and a brief of its
+/// own, so a round's reviewers read at the same time.
 ///
-/// In a demo with fake agents the reader is a fake agent, and its brief is the scenario
+/// In a demo with fake agents the reviewer is a fake agent, and its brief is the scenario
 /// it plays.
 pub(crate) fn read(
     hc: &impl Hc,
@@ -88,7 +95,7 @@ pub(crate) fn read(
     space_id: &str,
     worktree: &str,
     rounds: &[Round],
-    reader: Reader,
+    reviewer: Reviewer,
 ) -> Result<Reading, Error> {
     let worktree = worktree.to_string();
     let Some(round) = rounds.last() else {
@@ -97,24 +104,24 @@ pub(crate) fn read(
     let root = &round.root;
     let template = template_of(space);
     require_template(hc, template)?;
-    if let Some(address) = reading(hc, space_id, &reader.role(), &worktree)? {
+    if let Some(address) = reading(hc, space_id, reviewer, &worktree)? {
         return Err(Error::ReviewerRunning { worktree, address });
     }
-    let (_, readers) = findings::threads(space, &worktree, round.n)?;
-    let finished = |done: &findings::Done| done.reader == reader && done.not_reviewed.is_none();
-    if readers.iter().any(finished) {
+    let (_, reviewers) = findings::threads(space, &worktree, round.n)?;
+    let finished = |done: &findings::Done| done.reviewer == reviewer && done.not_reviewed.is_none();
+    if reviewers.iter().any(finished) {
         return Err(Error::RoundRead {
             worktree,
             round: round.n,
         });
     }
 
-    // A round compares with the latest earlier one this reader read in full, so work in a
+    // A round compares with the latest earlier one this reviewer read in full, so work in a
     // round it didn't read, or couldn't, is still read.
     let mut since = None;
     for earlier in rounds[..rounds.len() - 1].iter().rev() {
-        let (_, readers) = findings::threads(space, &worktree, earlier.n)?;
-        if readers.iter().any(finished) {
+        let (_, reviewers) = findings::threads(space, &worktree, earlier.n)?;
+        if reviewers.iter().any(finished) {
             since = Some(earlier);
             break;
         }
@@ -124,19 +131,24 @@ pub(crate) fn read(
     for earlier in &rounds[..rounds.len() - 1] {
         known.extend(findings::threads(space, &worktree, earlier.n)?.0);
     }
-    // Only the adversary judges the change against what its run was asked for.
-    let asked = match reader {
-        Reader::Adversary => fixes::last_delivered(space, root)?
+    let file = reviewers::of_reviewer(space, reviewer)?;
+    // Only a reviewer whose file asks for it judges the change against what its run was
+    // asked for. Of the ones Heelr builds in, that's the adversary.
+    let asked = if file.brief {
+        fixes::last_delivered(space, root)?
             .map(|run| (space.brief(&run), run))
-            .filter(|(path, _)| path.is_file()),
-        Reader::Reviewer | Reader::Security => None,
+            .filter(|(path, _)| path.is_file())
+    } else {
+        None
     };
     let files = git::changes(root, from, &round.snapshot)?;
     let text = if is_fake(space) {
-        demo::fake_reading(reader, &files, known.is_empty())
+        demo::fake_reading(reviewer, &files, known.is_empty())
     } else {
         brief(&Slice {
-            reader,
+            reviewer,
+            reads_for: file.reads_for(),
+            gets_brief: file.brief,
             asked: asked
                 .as_ref()
                 .map(|(path, run)| (run.as_str(), path.as_path())),
@@ -149,11 +161,11 @@ pub(crate) fn read(
             known: &known,
         })
     };
-    let path = space.reader_brief(&worktree, round.n, reader);
+    let path = space.reviewer_brief(&worktree, round.n, reviewer);
     write_whole(&path, &text)?;
 
-    let as_what = match reader {
-        Reader::Reviewer => String::new(),
+    let as_what = match reviewer {
+        Reviewer::Standards => String::new(),
         other => format!(" as its {}", other.title()),
     };
     let name = worktree.clone();
@@ -166,15 +178,19 @@ pub(crate) fn read(
         ),
         labels: vec![
             (SPACE_LABEL.to_string(), space_id.to_string()),
-            (ROLE_LABEL.to_string(), reader.role().into()),
+            (ROLE_LABEL.to_string(), reviewer.role().into()),
             (REVIEW_LABEL.to_string(), worktree),
             (ROUND_LABEL.to_string(), round.n.to_string()),
         ]
         .into_iter()
+        .chain(match reviewer {
+            Reviewer::Named(name) => Some((REVIEWER_LABEL.to_string(), name.to_string())),
+            Reviewer::Standards | Reviewer::Security | Reviewer::Adversary => None,
+        })
         .chain(demo_label(space))
         .collect(),
         parent: parent(hc, space_id),
-        name: Some(terminal_name(reader.role().as_str(), &name)),
+        name: Some(terminal_name(reviewer.name(), &name)),
         cwd: Some(root.clone()),
     };
     // A brief says a reviewer was started for the round, so one that didn't start leaves
@@ -198,7 +214,7 @@ pub(crate) fn is_fake(space: &Space) -> bool {
     space.demo().is_some_and(|demo| demo.fake)
 }
 
-/// The template the readers of `space` start from.
+/// The template the reviewers of `space` start from.
 fn template_of(space: &Space) -> &'static str {
     reviewer_template(is_fake(space))
 }
@@ -236,29 +252,46 @@ pub fn check_can_read(
 ) -> Result<(), Error> {
     require_template(hc, template_of(space))?;
     let worktree = review::worktree_name(&git::root(folder)?);
-    match reading(hc, space_id, &Role::Reviewer, &worktree)? {
+    match reading(hc, space_id, Reviewer::Standards, &worktree)? {
         Some(address) => Err(Error::ReviewerRunning { worktree, address }),
         None => Ok(()),
     }
 }
 
-/// The live terminal in the space that reads the review of `worktree` in the role `role`.
+/// The live terminal in the space that reads the review of `worktree` as `reviewer`.
 pub(crate) fn reading(
     hc: &impl Hc,
     space_id: &str,
-    role: &Role,
+    reviewer: Reviewer,
     worktree: &str,
 ) -> Result<Option<String>, Error> {
-    let reading = live_terminals(hc, space_id)?
-        .into_iter()
-        .find(|terminal| terminal.has_role(role) && terminal.has_label(REVIEW_LABEL, worktree));
+    let reading = live_terminals(hc, space_id)?.into_iter().find(|terminal| {
+        reviewer.is(&terminal.labels) && terminal.has_label(REVIEW_LABEL, worktree)
+    });
     Ok(reading.map(|terminal| terminal.address))
 }
 
-/// What one reader reads of a round.
+/// The live terminal in the space that judges the findings of the review of `worktree`.
+pub(crate) fn verifying(
+    hc: &impl Hc,
+    space_id: &str,
+    worktree: &str,
+) -> Result<Option<String>, Error> {
+    let verifying = live_terminals(hc, space_id)?.into_iter().find(|terminal| {
+        terminal.has_role(&Role::Verifier) && terminal.has_label(REVIEW_LABEL, worktree)
+    });
+    Ok(verifying.map(|terminal| terminal.address))
+}
+
+/// What one reviewer reads of a round.
 struct Slice<'a> {
-    reader: Reader,
-    /// The run that made the work and the brief it was given, for the adversary.
+    reviewer: Reviewer,
+    /// What the reviewer reads for, from its file.
+    reads_for: &'a str,
+    /// Whether the reviewer judges the change against what its run was asked for.
+    gets_brief: bool,
+    /// The run that made the work and the brief it was given, when the reviewer gets it and
+    /// a run has one.
     asked: Option<(&'a str, &'a Path)>,
     worktree: &'a str,
     round: &'a Round,
@@ -268,59 +301,27 @@ struct Slice<'a> {
     /// base.
     from: &'a str,
     files: &'a [Change],
-    /// Whether the snapshot holds the repository's own rules.
+    /// Whether the snapshot holds the repository's own standards, which the standards
+    /// reviewer judges by.
     has_rules: bool,
     /// The findings of earlier rounds.
     known: &'a [Thread],
 }
 
-/// What the security reviewer reads for. Heelr ships it, so every repository gets the same
-/// read whatever its own rules say.
-const SECURITY: &str = "\
-You're this round's security reviewer. Another reviewer judges the change by the \
-repository's rules, so report only what the change does to security:\n\n\
-- **Secrets:** a key, a token, or a password that the change puts in code, a log, an error \
-message, or a file that's committed.\n\
-- **Sign-in and permissions:** a path that skips a check, trusts what a caller says about \
-itself, or gives more access than its job needs.\n\
-- **Input that reaches a query or a command:** text from a user, a file, or the network \
-that becomes part of SQL, a command, a path, or markup without the escaping its target \
-needs.\n\
-- **Personal data:** data about a person that the change stores, logs, or sends somewhere \
-new.\n\
-- **Packages:** each package the change adds or moves to another version. You have no \
-tool that asks a registry, and what you remember of a version is out of date. So don't \
-judge one: record a `note` on the line that adds it, which says nobody checked it.\n";
-
-/// What the adversary reads for. A reviewer asks whether the code is right, and this reader
-/// starts from the claim that it isn't. Its template allows no command that runs the code,
-/// so it records only what it can trace.
-const ADVERSARY: &str = "\
-You're this round's adversary. Take it that the change is wrong, and find the case that \
-shows it: an input, an order of events, or a state that makes the code do something other \
-than what it must do.\n\n\
-- **Trace it, or leave it out.** Record a failure only when you can follow it through the \
-code, from where the case enters to the wrong result. Give each step of that path as the \
-evidence. You can't run the code, so don't record a failure you'd have to run to see.\n\
-- **Where to look:** a value that's empty, missing, or repeated. A limit, and one past it. \
-Two things that happen at once, or in the other order. A step that fails halfway. State \
-that an earlier call left behind.\n\
-- **Leave the rest to the others.** The round's other readers judge the change by the \
-repository's rules, and read it for security.\n";
-
-/// The brief a reader reads before it starts. The template holds what every reader is
-/// told, and this holds what differs from round to round and from reader to reader.
+/// The brief a reviewer reads before it starts. The template holds what every reviewer is
+/// told, and this holds what differs from round to round and from reviewer to reviewer.
 fn brief(slice: &Slice) -> String {
     let (round, from) = (slice.round, slice.from);
     let to = round.snapshot.as_str();
-    let heading = match slice.reader {
-        Reader::Reviewer => "Review",
-        Reader::Security => "Security review",
-        Reader::Adversary => "Adversarial review",
+    let heading = match slice.reviewer {
+        Reviewer::Standards => "Review".to_string(),
+        Reviewer::Security => "Security review".to_string(),
+        Reviewer::Adversary => "Adversarial review".to_string(),
+        Reviewer::Named(name) => format!("Review as `{name}`"),
     };
-    let named = match slice.reader {
-        Reader::Reviewer => String::new(),
-        other => format!(" --reader {}", other.name()),
+    let named = match slice.reviewer {
+        Reviewer::Standards => String::new(),
+        other => format!(" --reviewer {}", other.name()),
     };
     let mut text = format!(
         "# {heading} of {}, round {}\n\n\
@@ -353,12 +354,34 @@ fn brief(slice: &Slice) -> String {
         let _ = writeln!(text, "- {}", review::line(change));
     }
 
-    if slice.reader == Reader::Security {
-        text.push_str("\n## What to read for\n\n");
-        text.push_str(SECURITY);
-    } else if slice.reader == Reader::Adversary {
-        text.push_str("\n## What to read for\n\n");
-        text.push_str(ADVERSARY);
+    let reads_for = slice.reads_for;
+    text.push_str("\n## What to read for\n\n");
+    text.push_str(reads_for);
+    text.push('\n');
+    // A line that Heelr adds carries on a list the file ends with, and starts one otherwise.
+    let in_list = reads_for
+        .lines()
+        .last()
+        .is_some_and(|line| line.starts_with("- "));
+    if !in_list && (slice.gets_brief || slice.reviewer == Reviewer::Standards) {
+        text.push('\n');
+    }
+    // The file says what the standards are for. Only Heelr knows where this round froze
+    // them, so a file of the engineer's own can't point the reviewer at another copy.
+    if slice.reviewer == Reviewer::Standards {
+        if slice.has_rules {
+            let _ = writeln!(
+                text,
+                "- **This round's standards:** read them with `git show {to}:{RULES_FILE}`."
+            );
+        } else {
+            let _ = writeln!(
+                text,
+                "- **This round's standards:** the repository has no `{RULES_FILE}`."
+            );
+        }
+    }
+    if slice.gets_brief {
         match slice.asked {
             Some((run, path)) => {
                 let _ = writeln!(
@@ -375,20 +398,6 @@ fn brief(slice: &Slice) -> String {
                  tests, the comments, and the callers of the code the change touched.\n",
             ),
         }
-    } else if slice.has_rules {
-        text.push_str("\n## Rules\n\n");
-        let _ = writeln!(
-            text,
-            "Judge the change by the repository's own rules. Read them first: \
-             `git show {to}:{RULES_FILE}`"
-        );
-    } else {
-        text.push_str("\n## Rules\n\n");
-        let _ = writeln!(
-            text,
-            "The repository has no `{RULES_FILE}`. Report a bug, a security fault, a risk to \
-             data, or a break with the pattern of the code around the change."
-        );
     }
 
     let (settled, open): (Vec<&Thread>, Vec<&Thread>) = slice

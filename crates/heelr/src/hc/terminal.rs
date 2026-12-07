@@ -17,11 +17,11 @@ pub enum Role {
     Drover,
     /// The agent on a run, which `heelr run start` starts.
     Worker,
-    /// The reader of a review round.
+    /// The reviewer of a review round.
     Reviewer,
-    /// The reader of a review round that reads for security alone.
+    /// The reviewer of a review round that reads for security alone.
     Security,
-    /// The reader of a review round that's told the change is wrong.
+    /// The reviewer of a review round that's told the change is wrong.
     Adversary,
     /// The agent that judges a round's findings.
     Verifier,
