@@ -4774,9 +4774,11 @@ test("a finding's thread says when a held change is made too", () => {
     ...diff(
       [changed],
       [
+        // The reply is on F3, which F1 stands for.
         thread("F1", {
+          merged: ["F3"],
           replies: [
-            { on: "F1", at: 5, proposes: "will-change", note: "I'll guard it" },
+            { on: "F3", at: 5, proposes: "will-change", note: "I'll guard it" },
           ],
         }),
       ],

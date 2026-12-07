@@ -745,3 +745,39 @@ fn agreed_is_each_thread_whose_latest_reply_holds_a_change_since_the_last_submis
     assert_eq!(again, ["C1"]);
     assert_eq!(submitted, Vec::<String>::new());
 }
+
+#[test]
+fn submit_sends_a_change_agreed_on_a_finding_that_a_more_serious_one_stands_for() {
+    let (_state, repo, space) = reviewed();
+    deliver(&space, "fix-anchors", repo.path(), 0);
+    let hc = with_worker();
+    let consider = findings::Report {
+        severity: findings::Severity::Consider,
+        summary: "beta wants a name".to_string(),
+        failure_scenario: "a reader can't tell what beta holds".to_string(),
+        ..crate::reviewer::fixture::a_finding()
+    };
+    findings::record(&space, repo.path(), None, consider, 4).unwrap();
+    let will_change = findings::Proposal::WillChange;
+    findings::reply(&space, repo.path(), "F1", will_change, "I'll name it", 5).unwrap();
+    // A more serious finding on the same line, from another reviewer, now shows the thread.
+    let must = findings::Report {
+        reviewer: findings::Reviewer::Security,
+        ..crate::reviewer::fixture::a_finding()
+    };
+    findings::record(&space, repo.path(), None, must, 6).unwrap();
+    let entries = space.threads(&name_of(&repo)).read().unwrap().records;
+    let shown = findings::thread_of(&entries, "F1").unwrap().finding.id;
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+
+    assert_eq!(shown, "F2");
+    assert_eq!(findings::agreed(&entries), ["F2"]);
+    assert_eq!(submitted.submission.agreed, ["F2"]);
+    let text = fs::read_to_string(submitted.path.unwrap()).unwrap();
+    assert!(
+        text.contains("\n## Changes you said you'd make\n\n### F2: "),
+        "{text}"
+    );
+    assert!(text.contains("I'll name it"), "{text}");
+}

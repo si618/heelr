@@ -201,7 +201,7 @@ Item 19 of [Decisions wanted](#decisions-wanted) holds what's still open.
 | Verdict    | Request changes, Comment, Approve                                                                                               |
 | Questions  | Ask on any comment, answered while the review is open; the recipient is never a typed mention                                   |
 | Findings   | Agents post their own findings into the review before the engineer opens it                                                     |
-| Resolution | The agent proposes `fixed`, `wontfix` or `answered` with a note; only the engineer closes a thread                              |
+| Resolution | The agent proposes `fixed`, `wontfix`, `answered` or `will-change` with a note; only the engineer closes a thread               |
 | Routing    | An accepted finding becomes work, a declined one that constrains future work becomes a decision, an explanation stays in thread |
 
 Round refs carry the space id and the worktree's name because refs belong to the repository, not the worktree. A ref without the worktree's name would be one ref for every worktree of a clone, so two reviews in two worktrees would overwrite each other's rounds. Heelr keeps review state in the space's state folder, one review for each worktree.
