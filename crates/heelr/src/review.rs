@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::comments::{self, Comment};
 use crate::error::Error;
-use crate::findings::{self, Done, Reply, Thread};
+use crate::findings::{self, Done, Reply, Reviewer, Thread};
 use crate::follow_ups::{self, Listed};
 use crate::git::{self, Change};
 use crate::marks::{self, LatestMark, Mark};
+use crate::reviewers;
 use crate::reviewing;
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
@@ -87,6 +88,8 @@ pub struct Review {
     pub findings: Vec<Thread>,
     /// The reviewers that said they finished the round.
     pub reviewers: Vec<Done>,
+    /// The reviewers that read the round, in the order it started them.
+    pub read_by: Vec<Reviewer>,
     /// The findings of earlier rounds that the worker declined to fix, which stay open for the
     /// engineer.
     pub declined: Vec<Thread>,
@@ -144,6 +147,9 @@ impl Review {
         }
         for change in &self.files {
             let _ = write!(text, "\n  {}", line(change));
+        }
+        if !self.read_by.is_empty() {
+            let _ = write!(text, "\nread by {}", findings::named(&self.read_by));
         }
         if !self.findings.is_empty() {
             let _ = write!(text, "\n{}", found(self.findings.len()));
@@ -494,6 +500,7 @@ pub fn start(
         since_last,
         findings: Vec::new(),
         reviewers: Vec::new(),
+        read_by: Vec::new(),
         declined: Vec::new(),
         comments: Vec::new(),
         replies: Vec::new(),
@@ -514,6 +521,10 @@ pub fn start(
             let mut unchanged = report(Outcome::Unchanged, Some(last.clone()), files, since_before);
             (unchanged.findings, unchanged.reviewers) =
                 findings::threads(space, &worktree, last.n)?;
+            unchanged.read_by = findings::read_by(
+                &unchanged.reviewers,
+                &reviewers::of_round(space, &worktree, last.n)?,
+            );
             unchanged.declined = declined_before(space, &worktree, last.n)?;
             unchanged.comments = comments::of_round(space, &worktree, last.n)?;
             unchanged.replies = comments::replies(space, &worktree, &unchanged.comments)?;
@@ -683,6 +694,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
     );
     Ok(Review {
         findings,
+        read_by: findings::read_by(&reviewers, &reviewers::of_round(space, &worktree, last.n)?),
         reviewers,
         declined: declined_before(space, &worktree, last.n)?,
         replies: comments::replies(space, &worktree, &comments)?,

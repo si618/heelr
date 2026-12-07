@@ -128,6 +128,8 @@ pub struct Diff {
     /// round's findings aren't all in yet. A reviewer that ended before it finished stays
     /// here, because it never read the whole round.
     pub reading: Vec<Reviewer>,
+    /// The reviewers that read the round and said they're done, in the order they finished.
+    pub read_by: Vec<Reviewer>,
     /// The findings on a line the diff doesn't show, by id: a line too far from a change,
     /// or a file that didn't change.
     pub unplaced: Vec<String>,
@@ -266,7 +268,9 @@ fn read(
         .collect();
     expand_files(&root, found, &mut files, expand)?;
     let (threads, done) = findings::threads(space, &worktree, found.n)?;
-    let reading = reviewers::of_round(space, &worktree, found.n)?
+    let started = reviewers::of_round(space, &worktree, found.n)?;
+    let read_by = findings::read_by(&done, &started);
+    let reading = started
         .into_iter()
         .filter(|reviewer| space.started(&worktree, found.n, *reviewer))
         .filter(|reviewer| !done.iter().any(|done| done.reviewer == *reviewer))
@@ -316,6 +320,7 @@ fn read(
         files,
         threads,
         reading,
+        read_by,
         unplaced,
         comments,
         unplaced_comments,

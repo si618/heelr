@@ -256,6 +256,10 @@ threads: Array<Thread>,
  */
 reading: Array<Reviewer>, 
 /**
+ * The reviewers that read the round and said they're done, in the order they finished.
+ */
+read_by: Array<Reviewer>, 
+/**
  * The findings on a line the diff doesn't show, by id: a line too far from a change,
  * or a file that didn't change.
  */

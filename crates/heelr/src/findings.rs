@@ -292,6 +292,42 @@ pub struct Done {
     pub not_reviewed: Option<String>,
 }
 
+/// The reviewers that read a round, from each one's word that it's done: each once. They
+/// come in the order of `started`, the order the round started them in, so the same round
+/// reads the same whichever finished first. One that only ever said it couldn't read the
+/// round isn't one.
+pub fn read_by(done: &[Done], started: &[Reviewer]) -> Vec<Reviewer> {
+    let mut read: Vec<Reviewer> = Vec::new();
+    for done in done {
+        if done.not_reviewed.is_none() && !read.contains(&done.reviewer) {
+            read.push(done.reviewer);
+        }
+    }
+    let place = |reviewer: &Reviewer| {
+        started
+            .iter()
+            .position(|it| it == reviewer)
+            .unwrap_or(started.len())
+    };
+    read.sort_by_key(place);
+    read
+}
+
+/// `reviewers` as a person reads them in a sentence, such as "`security`, `adversary`, and
+/// `standards`".
+pub fn named(reviewers: &[Reviewer]) -> String {
+    let names: Vec<String> = reviewers
+        .iter()
+        .map(|reviewer| format!("`{}`", reviewer.name()))
+        .collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
 /// How many verifiers Heelr asked to judge a round's findings, recorded when it starts
 /// them. A verdict counts its votes against this, so a setting that changes later doesn't
 /// judge the round again.

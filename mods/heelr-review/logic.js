@@ -3329,6 +3329,22 @@ function stillReading(diff) {
 }
 
 /**
+ * The reviewers that read a round, as a clause: "read by security, adversary, and
+ * standards". Empty when none has finished, or the CLI is one from before it said.
+ * @param {ReviewDiff} diff
+ */
+function readBy(diff) {
+  const names = [...(diff.read_by ?? [])];
+  if (names.length === 0) return "";
+  const last = names.pop();
+  const who =
+    names.length === 0
+      ? last
+      : `${names.join(", ")}${names.length > 1 ? "," : ""} and ${last}`;
+  return `read by ${who}`;
+}
+
+/**
  * What the header counts in a diff: "3 files · 4 findings". While a reviewer of the round
  * hasn't finished, the findings are the ones "so far", and it names the reviewer, so no
  * finding yet doesn't read as a round that found nothing. It counts the comments when
@@ -3339,9 +3355,11 @@ export function headline(diff) {
   const count = (/** @type {number} */ n, /** @type {string} */ noun) =>
     `${n} ${noun}${n === 1 ? "" : "s"}`;
   const reading = stillReading(diff);
+  const read = readBy(diff);
   return [
     count(diff.files.length, "file"),
     `${count(diff.threads.length, "finding")}${reading ? " so far" : ""}`,
+    ...(read ? [read] : []),
     ...(reading ? [reading] : []),
     ...(diff.comments?.length
       ? [

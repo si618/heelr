@@ -2793,6 +2793,31 @@ test("headline says which reviewers haven't finished the round, and counts the f
   );
 });
 
+test("headline names the reviewers that read the round, before any that hasn't finished", () => {
+  const read = (
+    /** @type {string[]} */ read_by,
+    /** @type {string[]} */ reading,
+  ) => headline({ ...diff([changed], []), read_by, reading });
+
+  assert.equal(
+    read(["standards"], []),
+    "1 file · 0 findings · read by standards",
+  );
+  assert.equal(
+    read(["security", "adversary"], []),
+    "1 file · 0 findings · read by security and adversary",
+  );
+  assert.equal(
+    read(["security", "adversary", "standards"], []),
+    "1 file · 0 findings · read by security, adversary, and standards",
+  );
+  assert.equal(
+    read(["security"], ["standards"]),
+    "1 file · 0 findings so far · read by security · the standards reviewer hasn't finished",
+  );
+  assert.equal(read([], []), "1 file · 0 findings");
+});
+
 test("headline counts the comments and the pending ones only when the round has some", () => {
   const one = { ...diff(), comments: [comment("C1")] };
 

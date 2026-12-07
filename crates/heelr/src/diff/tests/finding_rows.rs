@@ -245,16 +245,22 @@ fn of_round_lists_each_reviewer_that_was_started_and_has_not_finished() {
         let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
         diff.reading
     };
+    let read_by = || {
+        let diff = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+        diff.read_by
+    };
 
     let both = reading();
     findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 3).unwrap();
-    let one = reading();
+    let (one, first) = (reading(), read_by());
     findings::done(&space, repo.path(), None, Reviewer::Standards, None, 4).unwrap();
-    let none = reading();
+    let (none, all) = (reading(), read_by());
 
     assert_eq!(both, [Reviewer::Adversary, Reviewer::Standards]);
     assert_eq!(one, [Reviewer::Standards]);
     assert_eq!(none, []);
+    assert_eq!(first, [Reviewer::Adversary]);
+    assert_eq!(all, [Reviewer::Adversary, Reviewer::Standards]);
 }
 
 #[test]
