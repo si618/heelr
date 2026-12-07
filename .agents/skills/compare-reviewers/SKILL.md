@@ -32,7 +32,7 @@ Read status and results from the `--json` output of `heelr`, and from git. Never
 
 For each reviewer:
 
-1. In the repository: `git worktree add -b <name> <reads>/<name> <base>`, where `<reads>` is a folder beside the trial folder. No read is told the trial folder, which holds the known defects.
+1. In the repository: `git worktree add -b <name> <reads>/<name> <base>`, where `<reads>` is a folder beside the trial folder. Don't tell a read the trial folder's path, because that folder holds the known defects.
 2. In the worktree: `git merge --squash <change>`, then `git commit -m "The change under test"`. A round's base is where its branch started, so the branch needs this commit of its own.
 3. `herdr-app do space.new --name <name> --folder <worktree> --focus false`. It prints the space's id as `space`.
 4. In the worktree: `heelr up --space <id> --playbook <name> --json`. Its `reviewers` must be the reviewer alone. When `task_sent` is `false`, give the engineer the `reason` and the read to clear, and go on once they have.
