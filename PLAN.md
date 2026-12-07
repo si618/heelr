@@ -154,7 +154,7 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 
 - **Why:** dogfooding showed that one fixed way of working is too narrow. Engineers already publish how they work with agents as skills, and they differ: one starts from a spec, another from an interview, another from principles. A playbook lets the engineer choose, and change the choice for each space.
 - **It guides, and the CLI still enforces.** A playbook is prose the drover reads. The checks, the review, and the engineer's gate are code, and no playbook turns them off. Principle 2 holds: the rules that must hold are in the CLI.
-- **Heelr ships three as starting points:** `addy-osmani`, `matt-pocock`, and `lauren-tan`, each written from that engineer's public, MIT-licensed skills. Each takes the skills that fit any repository, and names its sources.
+- **Heelr ships three as starting points:** `addy-osmani`, `lauren-tan`, and `matt-pocock`, each written from that engineer's public, MIT-licensed skills. Each takes the skills that fit any repository, and names its sources.
 - **The engineer adds their own** as a Markdown file in `playbooks/` in Heelr's config folder. Nothing is committed to a repository, so Principle 6 holds.
 - **A space keeps a copy of its playbook,** so a drover that takes over reads what the last one read, and an edit to the file doesn't change work that's under way.
 - **A playbook and the route:** the playbook says how any work moves, and the route says where this work is. In Phase 4, a route's steps can come from the playbook's stages. That isn't designed.
@@ -182,7 +182,7 @@ A reviewer reads a round for one thing, a Markdown file says what that is, and a
   - `spec` from Matt Pocock's spec axis
   - `sceptic`, `architect`, and `minimalist` from Lauren Tan's lenses
   - `five-axes` from Addy Osmani's
-  - **The shipped playbooks' reviewers:** each names the ones its own review skill asks for, and none of the default's: `standards` and `spec` for `matt-pocock`, `five-axes` for `addy-osmani`, and `sceptic`, `architect`, and `minimalist` for `lauren-tan`. Until 2026-12-07 each added its own to `security`, `adversary`, and `standards`.
+  - **The shipped playbooks' reviewers:** each names the ones its own review skill asks for, and none of the default's: `five-axes` for `addy-osmani`, `sceptic`, `architect`, and `minimalist` for `lauren-tan`, and `standards` and `spec` for `matt-pocock`. Until 2026-12-07 each added its own to `security`, `adversary`, and `standards`.
 - **Commands:** `heelr reviewer list` and `heelr reviewer show <name>`, as for playbooks. `heelr up --playbook` refuses a playbook that names a reviewer that isn't there, before anything starts. `--reviewer` on `heelr review finding` and `heelr review done` replaces `--reader`, which still works.
 - **How a named reviewer is told apart:** its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, so whatever follows a reviewer follows it. Its findings record under its name. `standards` records as `standards`. State written before 2026-12-06 named the field `reader` and the built-in one `reviewer` or `rules`, and Heelr reads each.
 - **Not the same as a slice:** [The reviewer](#the-reviewer) plans reviewers that `heelr.json` names for the paths of a large diff. That isn't built, and it divides one reviewer's reading. A playbook's reviewers each read the whole change for one thing.
