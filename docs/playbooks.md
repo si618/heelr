@@ -144,6 +144,7 @@ The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an ag
   - It gives no tokens or cost. The comparison keeps both columns for when Heelr reports them.
   - It reads the change once with each reviewer, and a reviewer's findings vary from run to run.
   - It proves no finding. A verdict is a verifier's, on the same model as the reviewers.
+  - It doesn't show a reviewer's second finding that starts on the same line as a more serious one. Heelr gives that finding's id and votes and hides its text and severity, so the skill counts it with a severity of `unknown`, and writes `unknown` for a known defect on that line.
   - It starts a drover and a worker in each read that do nothing, because only a delivery starts a playbook's reviewers. `heelr review start --read` starts `standards` alone.
   - It leaves every space, worktree, branch, and playbook file for the engineer to remove.
 - **Tried on 2026-12-05 with fake agents,** on an `hc` core of its own. With `ponytail` and `minimalist` in one round, two findings on one line came back as one thread under `ponytail`. With a read for each, each round's base was the trial's base. `standards` then read every round beside the read's reviewer. Since 2026-12-07 a round starts only the reviewers its playbook names, and the skill hasn't been tried since. Not tried: a real reviewer, the known defects, the engineer's grades, and the two files.

@@ -42,27 +42,33 @@ A read whose checks fail gets no review. Tell the engineer, and stop: the change
 
 ## 3. Collect
 
-Collect each read with `heelr review diff --round 1 --folder <worktree> --space <id> --json`. Only round 1 counts. It has finished when `reading` is empty, and either no thread's `verdict` is `unverified` or `heelr status --space <id> --json` has no terminal with `role` `verifier` and `status` `working`. A thread still `unverified` then stays so.
+Collect each read with `heelr review diff --round 1 --folder <worktree> --space <id> --json`, and its terminals with `heelr status --space <id> --json`. Only round 1 counts. Wait for the reviewer, then for the verifiers:
+
+1. **The reviewer has finished** when `reading` is empty. A reviewer that ended early stays in `reading`. When `reading` names the reviewer and the status has no terminal with a `role` of `reviewer`, `security`, or `adversary`, or that terminal's `status` is `done`, record the read as unfinished, tell the engineer, and leave it out of the comparison.
+2. **The verifiers have finished** when every finding has its votes. A finding is a thread's `finding.id` or one of its `merged` ids, and its votes are the thread's `votes` whose `finding` is that id. It needs as many as the round asked: `review.verifiers` in the base's `heelr.json`, else in the engineer's `settings.json`, else 1.
+3. **A finding short of its votes** is `unverified` only once a verifier was started and has stopped: the status has a terminal with `role` `verifier`, and none has a `status` of `working` on two reads a minute apart. With no such terminal, wait, because the watcher starts the verifiers on its next tick after the reviewer finishes. When none appears in five minutes, tell the engineer, and count the finding as `unverified` if they say to go on.
 
 Stop at a read whose `base` isn't the base the engineer gave: its reviewer read another diff. Heelr works out a round's base from the other branches, so the base has to be on one.
 
-Each of `threads` is one finding, with its `finding.severity` and its `verdict`, and every one is the read's reviewer's. Stop at a thread whose `finding.reviewer` is another's: the read started a reviewer its playbook didn't name. Heelr merges a reviewer's findings on one line into one thread, so a thread whose `merged` isn't empty counts once.
+Each of `threads` shows one finding, with its `finding.severity` and its `verdict`, and every one is the read's reviewer's. Stop at a thread whose `finding.reviewer` is another's: the read started a reviewer its playbook didn't name.
+
+Heelr merges the findings that start on one line of a file into one thread, whether or not they're the same defect, and shows only the most serious. So each id in a thread's `merged` is a finding of its own, with no text and no severity in the JSON. Count it with a severity of `unknown`. Work out its verdict from its own votes, with `n` the number the round asked: `confirmed` when more than half of `n` have `real` `true`, or `pre-existing` when most of those have `pre_existing` `true`. `rejected` when more than half of `n` have `real` `false`. Else `unverified`.
 
 For each reviewer, work out:
 
-- **Findings:** by severity, and by verdict: `confirmed`, `rejected`, `pre-existing`, and `unverified`.
-- **Known defects found:** a finding counts when it's on the defect's file, its lines overlap the defect's, and its `failure_scenario` is the same failure. Quote the finding beside each defect. List the defects it missed.
+- **Findings:** by severity, with the merged ones as `unknown`, and by verdict: `confirmed`, `rejected`, `pre-existing`, and `unverified`.
+- **Known defects found:** a finding counts when it's on the defect's file, its lines overlap the defect's, and its `failure_scenario` is the same failure. Quote the finding beside each defect. List the defects it missed. Where a merged finding's thread is on a defect's file and lines and the shown finding isn't that failure, write `unknown` for that defect: the merged finding might be it.
 - **Only this reviewer:** its confirmed findings that no other read matches, by the same three tests.
 - **Tokens and cost:** write `not reported`. When `heelr usage --space <id> --json` exists, fill both from it.
 
 ## 4. Write the comparison
 
-Write `<trial>/findings.md` first: every finding of every read in one shuffled list, with its file and lines, severity, summary, failure scenario, and verdict, and no reviewer's name. Give each a `Useful?` column, and ask the engineer to fill it in. One finding that several reads made is one row.
+Write `<trial>/findings.md` first: every finding of every read in one shuffled list, with its file and lines, severity, summary, failure scenario, and verdict, and no reviewer's name. A merged finding has its thread's file and line, its verdict, and `text hidden` for the rest. Give each a `Useful?` column, and ask the engineer to fill it in. One finding that several reads made is one row.
 
 Then write `<trial>/comparison.md`: the change, the base, the date, each limit below, then one row for each reviewer.
 
-| Reviewer | Findings: must, should, consider, note | Confirmed | Rejected | Pre-existing | Unverified | Known defects found | Only this reviewer | Useful | Tokens | Cost |
-| -------- | -------------------------------------- | --------- | -------- | ------------ | ---------- | ------------------- | ------------------ | ------ | ------ | ---- |
+| Reviewer | Findings: must, should, consider, note, unknown | Confirmed | Rejected | Pre-existing | Unverified | Known defects found | Only this reviewer | Useful | Tokens | Cost |
+| -------- | ----------------------------------------------- | --------- | -------- | ------------ | ---------- | ------------------- | ------------------ | ------ | ------ | ---- |
 
 Fill `Useful` from `findings.md` once the engineer has graded, or leave it empty when they decline. Under the table, give each known defect with the reviewers that found it.
 
@@ -75,5 +81,6 @@ State these in the comparison:
 - **No cost.** Heelr doesn't report token use yet, so a reviewer that finds more might have cost several times more.
 - **One read says little.** A reviewer's findings vary from run to run. Repeat the trial before you drop a reviewer for what it missed once.
 - **A verdict is another agent's opinion.** The verifier runs on the same model as the reviewers, so `confirmed` isn't proof, and it might favour how its own model writes.
+- **A second finding on one line is hidden.** Heelr shows the most serious finding that starts on a line, and gives only the id and the votes of another. The trial counts the hidden one with a severity of `unknown`, and can't say whether it was a known defect.
 - **Known defects flatter a reviewer.** A defect put there on purpose is easier to find than one nobody knows of.
 - **Each read also starts a drover and a worker** that do nothing, so a trial costs two sessions for each reviewer beyond the review.
