@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::demo::Notice;
+use crate::dock::{self, Held};
 use crate::error::Error;
 use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS};
 use crate::review;
@@ -23,7 +24,7 @@ pub struct Report {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
-    /// `hc-machines`, `cli-reach`, `mods`, `space`, or `demo`.
+    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `space`, or `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
     /// One line on what the check found.
@@ -99,6 +100,7 @@ pub fn report(install: &impl Install) -> Report {
     ];
     match &version {
         Ok(version) => {
+            let mut layout = None;
             let machines = install.machines();
             // `None` when the machines weren't listed, which isn't the same as none to ask.
             let connected: Option<Vec<&Machine>> = machines.as_ref().ok().map(|machines| {
@@ -129,7 +131,16 @@ pub fn report(install: &impl Install) -> Report {
                     .filter_map(|machine| Some((machine, install.mod_logic(kept.name, machine)?)))
                     .collect();
                 checks.push(check_mod(kept, &homes, names.as_deref()));
+                if kept.name == PANEL_MOD {
+                    // A home without the mod has nothing to dock, so only these are read.
+                    let shown: Vec<(Option<&str>, Shown)> = homes
+                        .iter()
+                        .map(|(machine, _)| (*machine, shown(install, *machine)))
+                        .collect();
+                    layout = Some(check_layout(&shown));
+                }
             }
+            checks.extend(layout);
             checks.insert(3, check_machines(version, machines));
         }
         Err(_) => {
@@ -141,6 +152,7 @@ pub fn report(install: &impl Install) -> Report {
             for kept in &MODS {
                 checks.push(skipped(kept.id, "the mods weren't read"));
             }
+            checks.push(skipped("layout", "the layouts weren't read"));
         }
     }
 
@@ -503,6 +515,91 @@ fn place(machine: Option<&str>) -> String {
         |machine| format!("the machine {machine}"),
     )
 }
+
+/// The layout an app home shows, and what it holds of Heelr.
+struct Shown {
+    name: String,
+    /// `None` when the layout's file wasn't read, or isn't JSON.
+    held: Option<Held>,
+}
+
+/// Reads the layout the app home on `machine` shows, or on this machine for `None`.
+fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
+    let name = dock::shown_name(install.app_file("shared.json", machine).as_deref());
+    let held = dock::layout_path(&name)
+        .and_then(|path| install.app_file(&path, machine))
+        .and_then(|text| dock::held(&text));
+    Shown { name, held }
+}
+
+/// The layout each Herdr app home shows has Heelr's panel and its sidebar line, which
+/// `heelr dock` puts there. Without them the mods are installed and nothing shows them.
+///
+/// `homes` holds the layout of each app home with the `heelr` mod, and the machine it's
+/// on, `None` for this one. A fault is a warning, because the CLI works without the panel.
+fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
+    if homes.is_empty() {
+        return Check {
+            id: "layout",
+            outcome: Outcome::Skipped,
+            summary: "no Herdr app home has the heelr mod, so no layout was read".to_string(),
+            fix: None,
+        };
+    }
+    let dock_on = |machine: Option<&str>| match machine {
+        None => "heelr dock".to_string(),
+        Some(machine) => format!("run `heelr dock` on the machine {machine}"),
+    };
+    let mut faults: Vec<(String, String)> = Vec::new();
+    let mut whole = Vec::new();
+    for (machine, Shown { name, held }) in homes {
+        let layout = format!("the layout {name} on {}", place(*machine));
+        match held {
+            None => faults.push((format!("{layout} wasn't read"), dock_on(*machine))),
+            Some(held) if held.old_tabs => faults.push((
+                format!("{layout} is the one `just install-layouts` made, with the tab bar heelr-tabs"),
+                format!(
+                    "switch to another layout, delete layouts/{name}.json and mods/heelr-tabs in the Herdr app home, then {}",
+                    dock_on(*machine)
+                ),
+            )),
+            Some(Held { panel: true, line: true, .. }) => whole.push(layout),
+            Some(held) => {
+                let missing = match (held.panel, held.line) {
+                    (false, false) => "panel or line",
+                    (false, true) => "panel",
+                    _ => "line",
+                };
+                faults.push((format!("{layout} has no Heelr {missing}"), dock_on(*machine)));
+            }
+        }
+    }
+    let Some((_, fix)) = faults.first() else {
+        return Check {
+            id: "layout",
+            outcome: Outcome::Ok,
+            summary: whole
+                .iter()
+                .map(|layout| format!("{layout} has Heelr's panel and line"))
+                .collect::<Vec<_>>()
+                .join("; "),
+            fix: None,
+        };
+    };
+    Check {
+        id: "layout",
+        outcome: Outcome::Warn,
+        fix: Some(fix.clone()),
+        summary: faults
+            .iter()
+            .map(|(summary, _)| summary.as_str())
+            .collect::<Vec<_>>()
+            .join("; "),
+    }
+}
+
+/// The mod that draws Heelr's panel and line, whose homes the `layout` check reads.
+const PANEL_MOD: &str = "heelr";
 
 /// A mod Heelr installs, and the schema it reads.
 struct Mod {
