@@ -11,9 +11,9 @@ A playbook names the skill each stage comes from. It tells the drover to use tha
 | Playbook      | Stages                                              | Written from                                                                                                        |
 | ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `addy-osmani` | Define, plan, build, verify, review, ship           | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills)                                               |
-| `matt-pocock` | Grill, research, spec, tickets, implement, review   | [mattpocock/skills](https://github.com/mattpocock/skills)                                                           |
 | `default`     | None: it names the reviewers of a review alone      | Heelr                                                                                                               |
 | `lauren-tan`  | Plan, execute, quality, adversarial review, reflect | [poteto/noodle](https://github.com/poteto/noodle) and [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) |
+| `matt-pocock` | Grill, research, spec, tickets, implement, review   | [mattpocock/skills](https://github.com/mattpocock/skills)                                                           |
 
 - **Which skills went in:** the ones that fit work in any language and any repository, from the first question to the review. Each repository was read on 2026-12-04.
 - **Which stayed out:** skills for one stack, such as `frontend-ui-engineering` and `react-best-practices`. Skills for one tool, such as Noodle's `schedule`. Skills that keep a memory between sessions, such as `brain` and `ruminate`, because a route and a brief already carry a space's context.
@@ -70,15 +70,15 @@ A reviewer reads a round for one thing, and a Markdown file says what that is. A
 | `security`   | Secrets, permissions, input that reaches a query or a command, personal data | Heelr                                                                 |
 | `adversary`  | The case that shows the change is wrong, traced through the code             | Heelr                                                                 |
 | `ponytail`   | In order: correct, safe, fit for its load, tested, fast, and lean            | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
-| `spec`       | What the run's brief asked for: missing, not asked for, or done wrong        | [mattpocock/skills](https://github.com/mattpocock/skills)             |
 | `five-axes`  | Correctness, readability, architecture, security, and performance            | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) |
 | `sceptic`    | Inputs that break the change, errors nobody handles, claims nobody proved    | [poteto/noodle](https://github.com/poteto/noodle)                     |
 | `architect`  | The goal the structure serves, where it couples, and what it assumes         | [poteto/noodle](https://github.com/poteto/noodle)                     |
 | `minimalist` | What can be deleted, and what solves a problem nobody has yet                | [poteto/noodle](https://github.com/poteto/noodle)                     |
+| `spec`       | What the run's brief asked for: missing, not asked for, or done wrong        | [mattpocock/skills](https://github.com/mattpocock/skills)             |
 
 - **A playbook names them in its front matter,** split by commas: `reviewers: standards, spec`. The line is the whole list. A round starts each reviewer it names, once, in its order, and no other: Heelr adds none of its own.
 - **Without the line, a review has the reviewers of the `default` playbook Heelr builds in:** `security`, `adversary`, and `standards`. That's a playbook of your own that has no line, and a space that has no copy of a playbook, such as a demo's.
-- **Each shipped playbook names the reviewers its own review skill asks for,** and none of the default's. `addy-osmani` names `five-axes`. `matt-pocock` names `standards` and `spec`, the skill's two axes. `lauren-tan` names `sceptic`, `architect`, and `minimalist`. To add `security` or `adversary` to one, copy the playbook to a new name and add it to its `reviewers` line.
+- **Each shipped playbook names the reviewers its own review skill asks for,** and none of the default's. `addy-osmani` names `five-axes`. `lauren-tan` names `sceptic`, `architect`, and `minimalist`. `matt-pocock` names `standards` and `spec`, the skill's two axes. To add `security` or `adversary` to one, copy the playbook to a new name and add it to its `reviewers` line.
 - **Nothing limits how many a playbook names, and `heelr up` says what the list costs.** Each reviewer is an agent session, in every round of every run's review. A review of three rounds with three reviewers is nine reviewer sessions for one run, before its verifiers. When a space has a playbook, `heelr up` prints the reviewers each round starts and says so, and `--json` gives them as `reviewers`.
 - **`heelr reviewer list`** lists each reviewer a playbook can name with what it reads for, and `heelr reviewer show <name>` prints one. Both take `--json`.
 - **`just install-playbooks` installs the shipped reviewers too,** into `reviewers/` beside `playbooks/`, by the same rule: a file of yours with another name is left as it is.
