@@ -70,11 +70,11 @@ A reviewer reads a round for one thing, and a Markdown file says what that is. A
 | `security`   | Secrets, permissions, input that reaches a query or a command, personal data | Heelr                                                                 |
 | `adversary`  | The case that shows the change is wrong, traced through the code             | Heelr                                                                 |
 | `ponytail`   | In order: correct, safe, fit for its load, tested, fast, and lean            | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
-| `spec`       | What the run's brief asked for: missing, not asked for, or done wrong        | [mattpocock/skills](https://github.com/mattpocock/skills)             |
 | `five-axes`  | Correctness, readability, architecture, security, and performance            | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) |
 | `sceptic`    | Inputs that break the change, errors nobody handles, claims nobody proved    | [poteto/noodle](https://github.com/poteto/noodle)                     |
 | `architect`  | The goal the structure serves, where it couples, and what it assumes         | [poteto/noodle](https://github.com/poteto/noodle)                     |
 | `minimalist` | What can be deleted, and what solves a problem nobody has yet                | [poteto/noodle](https://github.com/poteto/noodle)                     |
+| `spec`       | What the run's brief asked for: missing, not asked for, or done wrong        | [mattpocock/skills](https://github.com/mattpocock/skills)             |
 
 - **A playbook names them in its front matter,** split by commas: `reviewers: standards, spec`. The line is the whole list. A round starts each reviewer it names, once, in its order, and no other: Heelr adds none of its own.
 - **Without the line, a review has the reviewers of the `default` playbook Heelr builds in:** `security`, `adversary`, and `standards`. That's a playbook of your own that has no line, and a space that has no copy of a playbook, such as a demo's.
