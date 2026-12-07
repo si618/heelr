@@ -303,6 +303,24 @@ pub fn starting(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, 
     of_round(space, worktree, n)
 }
 
+/// Adds `reviewer` to the reviewers round `n` of the review of `worktree` kept, when it
+/// kept a list that leaves it out. `heelr review start --read` starts `standards` in a
+/// round whose playbook might not name it, and a round waits only for the reviewers it
+/// kept. A round that kept none already counts `standards`.
+pub fn add(space: &Space, worktree: &str, n: u32, reviewer: Reviewer) -> Result<(), Error> {
+    let path = space.reviewers(worktree, n);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let mut kept = of_round(space, worktree, n)?;
+    if kept.contains(&reviewer) {
+        return Ok(());
+    }
+    kept.push(reviewer);
+    let names: Vec<&str> = kept.into_iter().map(Reviewer::name).collect();
+    crate::state::write_whole(&path, &format!("{}\n", names.join("\n")))
+}
+
 /// The reviewer that `name` is in round `n` of the review of `worktree`, or in the space's
 /// reviews when `round` is `None`. Refuses one the round doesn't have, so a name that's
 /// typed wrong records nothing.
