@@ -26,6 +26,8 @@ pub const LINE: &str = "heelr-line";
 /// The layout Heelr makes from one the app ships, because the app replaces its own on
 /// every start.
 pub const COPY: &str = "heelr";
+/// The copy of the app's tab bar that `just install-layouts` made, before `heelr dock`.
+const OLD_TABS: &str = "heelr-tabs";
 /// The layouts the app ships, for an app home whose `installed.json` can't be read.
 const SHIPPED: [&str; 3] = ["main", "terminals", "win98"];
 /// The layout the app shows when nothing says which.
@@ -157,6 +159,12 @@ fn is_tab_row(node: &Value) -> bool {
             .any(|child| child.pointer("/content/tab").and_then(Value::as_str) == Some("active"))
 }
 
+/// Whether a block in the tree under `node` shows the mod `name`.
+fn names_mod(node: &Value, name: &str) -> bool {
+    node.pointer("/content/mod").and_then(Value::as_str) == Some(name)
+        || children(node).iter().any(|child| names_mod(child, name))
+}
+
 /// The node with this id, in the tree under `node`.
 fn find<'a>(node: &'a Value, wanted: &str) -> Option<&'a Value> {
     if id(node) == Some(wanted) {
@@ -254,12 +262,22 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> Result<Docked, Error> {
     let file = layout_file(home, layout);
     // A copy that's already there holds what the engineer did to it, so it's docked into
     // as it is, and the app's layout isn't read again.
-    let copied_from = from.filter(|_| !file.exists());
+    let copied_from = from.clone().filter(|_| !file.exists());
     let source = match &copied_from {
         Some(from) => layout_file(home, from),
         None => file.clone(),
     };
     let (text, mut tree) = read(&source)?;
+    // The layout `just install-layouts` made has the same name and both blocks, so it would
+    // pass for a docked copy, and the engineer would stay on the layout this replaces.
+    if from.is_some() && names_mod(&tree, OLD_TABS) {
+        return Err(Error::Layout {
+            path: file,
+            reason: format!(
+                "it's the layout `just install-layouts` made, with the tab bar {OLD_TABS}: delete it and the folder mods/{OLD_TABS} beside it, then run `heelr dock` again"
+            ),
+        });
+    }
 
     let added = add(&mut tree).map_err(|missing| Error::Layout {
         path: source.clone(),
@@ -280,13 +298,21 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> Result<Docked, Error> {
 }
 
 /// Takes Heelr out of the layout `name` of the app home, or out of the one the app shows.
-/// The app's own layouts never hold it, so there the layout is [`COPY`].
+/// The app's own layouts never hold it, so there the layout is [`COPY`], when there is one.
 pub fn undock(home: Option<&Path>, name: Option<&str>) -> Result<Undocked, Error> {
     let home = home.ok_or(Error::NoAppHome)?;
     let shown = shown_layout(home);
     let named = checked(name.unwrap_or(&shown))?;
     let layout = if is_shipped(home, named) { COPY } else { named };
     let file = layout_file(home, layout);
+    // The app's own layout never holds Heelr, so with no copy there's nothing to take out.
+    if layout != named && !file.exists() {
+        return Ok(Undocked {
+            layout: named.to_string(),
+            file: layout_file(home, named),
+            changed: false,
+        });
+    }
     let (text, mut tree) = read(&file)?;
 
     let changed = remove(&mut tree);
@@ -360,7 +386,9 @@ fn read(file: &Path) -> Result<(String, Value), Error> {
 }
 
 /// Writes the tree as the app writes a layout: two spaces a level. It ends with a line
-/// break when `before`, the text it was read from, did.
+/// break when `before`, the text it was read from, did. So a layout the app wrote changes
+/// only where a block goes in or comes out, and one formatted by hand takes the app's
+/// format, as it does when the app writes it.
 fn write(file: &Path, tree: &Value, before: &str) -> Result<(), Error> {
     let refused = |reason: String| Error::Layout {
         path: file.to_path_buf(),
@@ -587,6 +615,21 @@ mod tests {
     }
 
     #[test]
+    fn dock_writes_a_layout_formatted_by_hand_the_way_the_app_writes_one() {
+        let home = home_with("mine", &main_layout());
+        let file = layout_file(home.path(), "mine");
+        let compact = serde_json::to_string(&main_layout()).unwrap();
+        fs::write(&file, &compact).unwrap();
+
+        dock(Some(home.path()), Some("mine")).unwrap();
+        undock(Some(home.path()), Some("mine")).unwrap();
+
+        let text = fs::read_to_string(file).unwrap();
+        assert_eq!(text, serde_json::to_string_pretty(&main_layout()).unwrap());
+        assert_ne!(text, compact);
+    }
+
+    #[test]
     fn dock_writes_nothing_the_second_time() {
         let home = home_with("mine", &main_layout());
         dock(Some(home.path()), Some("mine")).unwrap();
@@ -632,6 +675,40 @@ mod tests {
         assert_eq!(docked.copied_from, None);
         assert_eq!(layout_in(home.path(), "heelr")["background"], "canvas");
         assert!(find(&layout_in(home.path(), "heelr"), PANEL).is_some());
+    }
+
+    #[test]
+    fn dock_refuses_the_copy_that_install_layouts_made_and_leaves_it() {
+        let home = home_with("main", &main_layout());
+        let mut old = main_layout();
+        add(&mut old).unwrap();
+        old["children"][1]["children"][0]["content"]["mod"] = json!("heelr-tabs");
+        let copy = layout_file(home.path(), "heelr");
+        let text = serde_json::to_string_pretty(&old).unwrap();
+        fs::write(&copy, &text).unwrap();
+
+        let result = dock(Some(home.path()), None);
+
+        let Err(Error::Layout { path, reason }) = &result else {
+            panic!("{result:?}");
+        };
+        assert_eq!(path, &copy);
+        assert_eq!(
+            reason,
+            "it's the layout `just install-layouts` made, with the tab bar heelr-tabs: delete it and the folder mods/heelr-tabs beside it, then run `heelr dock` again"
+        );
+        assert_eq!(fs::read_to_string(copy).unwrap(), text);
+    }
+
+    #[test]
+    fn dock_takes_a_layout_of_the_engineers_own_that_names_the_old_tab_bar() {
+        let mut mine = main_layout();
+        mine["children"][1]["children"][0]["content"]["mod"] = json!("heelr-tabs");
+        let home = home_with("mine", &mine);
+
+        let docked = dock(Some(home.path()), Some("mine")).unwrap();
+
+        assert!(docked.changed);
     }
 
     #[test]
@@ -711,6 +788,22 @@ mod tests {
         assert_eq!(undocked.layout, "heelr");
         assert!(undocked.changed);
         assert_eq!(layout_in(home.path(), "heelr"), main_layout());
+    }
+
+    #[test]
+    fn undock_has_nothing_to_take_out_of_a_shipped_layout_with_no_copy() {
+        let home = home_with("main", &main_layout());
+
+        let undocked = undock(Some(home.path()), None).unwrap();
+
+        assert_eq!(
+            undocked,
+            Undocked {
+                layout: "main".to_string(),
+                file: layout_file(home.path(), "main"),
+                changed: false,
+            }
+        );
     }
 
     #[test]

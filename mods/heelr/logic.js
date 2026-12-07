@@ -355,6 +355,18 @@ export const LINE_NODE = "heelr-line";
 export const LINE_HEIGHT = 30;
 
 /**
+ * The app command that shows the sidebar's line when something hid its node, else `null`.
+ * The panel's copy runs it too: after a restart the app doesn't start a hidden line, so
+ * the line can't show itself, and the panel is the copy the engineer can still open.
+ * @param {any} node The line's node in the shown layout, from `nodeOf`.
+ */
+export function showCommand(node) {
+  return node?.hidden === true
+    ? { name: "layout.show", args: { id: LINE_NODE } }
+    : null;
+}
+
+/**
  * The app command that takes the sidebar's line out of a space heelr has nothing in, or
  * puts it back in one it has. `null` when the line is already as it should be, when the
  * layout has no line, and before heelr's first answer. A status that failed shows the
@@ -362,15 +374,16 @@ export const LINE_HEIGHT = 30;
  *
  * The line goes by getting no height. A node the app hides is one whose mod the app
  * doesn't start again after a restart, so a hidden line would never come back. A line
- * with no height still runs. One that something else hid is shown again for that reason.
+ * with no height still runs. One that something else hid is shown again for that reason,
+ * by `showCommand`.
  * @param {StatusReport | null} report
  * @param {string | null} error
  * @param {any} node The line's node in the shown layout, from `nodeOf`.
  */
 export function lineCommand(report, error, node) {
   if (!node || (!report && !error)) return null;
-  if (node.hidden === true)
-    return { name: "layout.show", args: { id: LINE_NODE } };
+  const show = showCommand(node);
+  if (show) return show;
   const wanted = Boolean(error) || (report !== null && hasHeelr(report));
   const px = wanted ? LINE_HEIGHT : 0;
   if (node.size?.px === px) return null;

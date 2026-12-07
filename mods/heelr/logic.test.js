@@ -34,6 +34,7 @@ import {
   reviewTab,
   rows,
   shown,
+  showCommand,
   showTerminal,
   statusColour,
   waitingLine,
@@ -742,6 +743,18 @@ test("lineCommand shows a hidden line, whose mod the app would not start again",
 
   const show = { name: "layout.show", args: { id: "heelr-line" } };
   assert.deepEqual(commands, [show, show, null]);
+});
+
+test("showCommand shows a hidden line, and leaves any other alone", () => {
+  const commands = [
+    showCommand({ size: { px: 30 }, hidden: true }),
+    showCommand({ size: { px: 0 }, hidden: false }),
+    showCommand({ size: { px: 30 } }),
+    showCommand(null),
+  ];
+
+  const show = { name: "layout.show", args: { id: "heelr-line" } };
+  assert.deepEqual(commands, [show, null, null, null]);
 });
 
 test("lineCommand shows the line for a status that failed, which the line says", () => {

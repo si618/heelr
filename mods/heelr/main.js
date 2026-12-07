@@ -41,6 +41,7 @@ import {
   rowIcon,
   rows,
   shown,
+  showCommand,
   showTerminal,
   statusColour,
   waitingLine,
@@ -136,15 +137,13 @@ export default class Heelr extends View {
       this.elapsed = Date.now() - started;
       // The sidebar's copy leaves its line out of a space heelr has nothing in, by giving
       // its node no height. The copy still asks, so the line comes back when heelr starts
-      // there.
-      if (props()?.line === true) {
-        const command = lineCommand(
-          this.report,
-          this.error,
-          nodeOf(layout(), LINE_NODE),
-        );
-        if (command) run(command.name, command.args);
-      }
+      // there. The panel's copy shows a line that something hid, which can't show itself.
+      const node = nodeOf(layout(), LINE_NODE);
+      const command =
+        props()?.line === true
+          ? lineCommand(this.report, this.error, node)
+          : showCommand(node);
+      if (command) run(command.name, command.args);
       cx.notify();
     });
   }
