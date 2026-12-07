@@ -41,13 +41,19 @@ fn show_and_an_unchanged_round_list_the_findings_and_a_reviewer_that_could_not_r
     findings::record(&space, repo.path(), None, a_finding(), 8).unwrap();
     let reviewer = findings::Reviewer::Security;
     findings::done(&space, repo.path(), None, reviewer, Some("no diff"), 9).unwrap();
+    let (standards, adversary) = (findings::Reviewer::Standards, findings::Reviewer::Adversary);
+    findings::done(&space, repo.path(), None, standards, None, 9).unwrap();
+    findings::done(&space, repo.path(), None, adversary, None, 9).unwrap();
 
     let shown = show(&space, "sp1", repo.path()).unwrap();
     let unchanged = start(&space, "sp1", repo.path(), None, 10).unwrap();
 
     assert_eq!(shown.findings.len(), 1);
     assert_eq!(shown.findings[0].finding.id, "F1");
-    assert_eq!(shown.reviewers.len(), 1);
+    assert_eq!(shown.reviewers.len(), 3);
+    // In the order a round starts them, and without the one that couldn't read it.
+    assert_eq!(shown.read_by, [adversary, standards]);
+    assert_eq!(unchanged.read_by, shown.read_by);
     assert_eq!(unchanged.outcome, Outcome::Unchanged);
     assert_eq!(unchanged.findings, shown.findings);
     assert_eq!(unchanged.reviewers, shown.reviewers);
@@ -56,6 +62,7 @@ fn show_and_an_unchanged_round_list_the_findings_and_a_reviewer_that_could_not_r
     assert_eq!(
         tail,
         [
+            "read by `adversary` and `standards`",
             "1 finding",
             "  F1 must (not verified) new.txt:1 fresh is never stale",
             "not reviewed by one reviewer: no diff"

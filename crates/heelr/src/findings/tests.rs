@@ -279,3 +279,34 @@ fn done_and_a_finding_read_the_reviewer_under_the_name_the_field_had() {
     assert_eq!(written["reviewer"], "standards");
     assert_eq!(written.get("reader"), None);
 }
+
+#[test]
+fn read_by_gives_each_reviewer_that_finished_once_in_the_order_the_round_started_them() {
+    let done = |reviewer, not_reviewed: Option<&str>| Done {
+        round: 1,
+        at: 1,
+        reviewer,
+        not_reviewed: not_reviewed.map(str::to_string),
+    };
+    let said = [
+        done(Reviewer::Standards, None),
+        done(Reviewer::Named("spec"), Some("no diff")),
+        done(Reviewer::Adversary, None),
+        done(Reviewer::Standards, None),
+        done(Reviewer::Security, None),
+    ];
+    let started = [Reviewer::Security, Reviewer::Adversary, Reviewer::Standards];
+
+    let read = read_by(&said, &started);
+
+    assert_eq!(read, started);
+    assert_eq!(named(&read), "`security`, `adversary`, and `standards`");
+    assert_eq!(named(&read[..2]), "`security` and `adversary`");
+    assert_eq!(named(&read[..1]), "`security`");
+    assert_eq!(named(&[]), "");
+    // One the round's list leaves out comes after the ones it names.
+    assert_eq!(
+        read_by(&said, &[Reviewer::Adversary]),
+        [Reviewer::Adversary, Reviewer::Standards, Reviewer::Security]
+    );
+}

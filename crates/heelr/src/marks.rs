@@ -434,6 +434,7 @@ mod tests {
                 comments: Vec::new(),
                 marks: marks.iter().map(ToString::to_string).collect(),
                 follow_ups: Vec::new(),
+                agreed: Vec::new(),
             })
         };
 
@@ -473,6 +474,7 @@ mod tests {
             comments: Vec::new(),
             marks: vec!["C1".to_string()],
             follow_ups: Vec::new(),
+            agreed: Vec::new(),
         });
         space.threads(&worktree).append(&sent).unwrap();
 

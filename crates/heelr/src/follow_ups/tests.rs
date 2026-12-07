@@ -52,6 +52,7 @@ fn sending(id: &str, follow_ups: &[&str]) -> Entry {
         comments: Vec::new(),
         marks: Vec::new(),
         follow_ups: follow_ups.iter().map(ToString::to_string).collect(),
+        agreed: Vec::new(),
     })
 }
 

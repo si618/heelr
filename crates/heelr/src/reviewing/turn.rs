@@ -254,7 +254,10 @@ mod tests {
         );
         assert_eq!(
             said.closed,
-            closed(Close::Ready, "round 1 of its review found nothing to fix")
+            closed(
+                Close::Ready,
+                "round 1 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix"
+            )
         );
     }
 
@@ -759,7 +762,10 @@ mod tests {
 
         assert_eq!(
             said.closed,
-            closed(Close::Ready, "round 1 of its review found nothing to fix")
+            closed(
+                Close::Ready,
+                "round 1 of its review, read by `standards`, found nothing to fix"
+            )
         );
     }
 
@@ -822,7 +828,10 @@ mod tests {
         assert_eq!(roles_of(&hc.launched.borrow()), Vec::<String>::new());
         assert_eq!(
             said.closed,
-            closed(Close::Ready, "round 2 of its review found nothing to fix")
+            closed(
+                Close::Ready,
+                "round 2 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix"
+            )
         );
     }
 
@@ -911,7 +920,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 1 of its review found nothing to fix, and 2 findings are still open: `heelr review show` lists them"
+                "round 1 of its review, read by `standards`, found nothing to fix, and 2 findings are still open: `heelr review show` lists them"
             )
         );
     }
@@ -932,7 +941,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 1 of its review found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+                "round 1 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
             )
         );
     }
@@ -959,7 +968,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review found nothing to fix. Its worker declined F1: `heelr review show` gives why"
+                "round 2 of its review, read by `standards`, found nothing to fix. Its worker declined F1: `heelr review show` gives why"
             )
         );
     }

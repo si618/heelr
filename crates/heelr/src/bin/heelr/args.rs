@@ -271,6 +271,10 @@ pub(crate) enum ReviewCommand {
         /// It asked something, and the note answers it
         #[arg(long, group = "proposes")]
         answered: bool,
+        /// The engineer asked for a change while still reading the round, and you'll make
+        /// it once they submit the round and ask for changes
+        #[arg(long, group = "proposes")]
+        will_change: bool,
         /// What you changed, or why you changed nothing
         #[arg(long)]
         note: String,
@@ -611,10 +615,11 @@ mod tests {
     #[test]
     fn review_reply_takes_exactly_one_proposal() {
         let none = reply_with(&[]);
-        let each = ["--fixed", "--wontfix", "--answered"].map(|flag| reply_with(&[flag]));
+        let each =
+            ["--fixed", "--wontfix", "--answered", "--will-change"].map(|flag| reply_with(&[flag]));
         let two = reply_with(&["--fixed", "--wontfix"]);
 
-        assert_eq!((none, each, two), (false, [true, true, true], false));
+        assert_eq!((none, each, two), (false, [true, true, true, true], false));
     }
 
     #[test]

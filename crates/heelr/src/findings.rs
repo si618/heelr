@@ -254,6 +254,9 @@ pub enum Proposal {
     Wontfix,
     /// The finding asked something, and the note answers it.
     Answered,
+    /// The worker agrees to change the code, and holds the change until the engineer
+    /// submits the round and asks for changes.
+    WillChange,
 }
 
 impl Proposal {
@@ -262,6 +265,7 @@ impl Proposal {
             Self::Fixed => "fixed",
             Self::Wontfix => "wontfix",
             Self::Answered => "answered",
+            Self::WillChange => "will-change",
         }
     }
 }
@@ -290,6 +294,63 @@ pub struct Done {
     pub reviewer: Reviewer,
     /// Why it couldn't read what it was given. A round with one of these isn't clean.
     pub not_reviewed: Option<String>,
+}
+
+/// The comments and the findings with a change the worker agreed to make and holds, by id,
+/// in the order it agreed: each one whose latest reply proposes `will-change`, with no
+/// submission since. The next submission that asks for changes has the worker make them,
+/// and any other verdict lets them go.
+pub fn agreed(entries: &[Entry]) -> Vec<String> {
+    let mut agreed: Vec<String> = Vec::new();
+    for entry in entries {
+        match entry {
+            Entry::Reply(reply) => {
+                agreed.retain(|id| *id != reply.on);
+                if reply.proposes == Proposal::WillChange {
+                    agreed.push(reply.on.clone());
+                }
+            }
+            Entry::Submission(_) => agreed.clear(),
+            _ => {}
+        }
+    }
+    agreed
+}
+
+/// The reviewers that read a round, from each one's word that it's done: each once. They
+/// come in the order of `started`, the order the round started them in, so the same round
+/// reads the same whichever finished first. One that only ever said it couldn't read the
+/// round isn't one.
+pub fn read_by(done: &[Done], started: &[Reviewer]) -> Vec<Reviewer> {
+    let mut read: Vec<Reviewer> = Vec::new();
+    for done in done {
+        if done.not_reviewed.is_none() && !read.contains(&done.reviewer) {
+            read.push(done.reviewer);
+        }
+    }
+    let place = |reviewer: &Reviewer| {
+        started
+            .iter()
+            .position(|it| it == reviewer)
+            .unwrap_or(started.len())
+    };
+    read.sort_by_key(place);
+    read
+}
+
+/// `reviewers` as a person reads them in a sentence, such as "`security`, `adversary`, and
+/// `standards`".
+pub fn named(reviewers: &[Reviewer]) -> String {
+    let names: Vec<String> = reviewers
+        .iter()
+        .map(|reviewer| format!("`{}`", reviewer.name()))
+        .collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
 }
 
 /// How many verifiers Heelr asked to judge a round's findings, recorded when it starts

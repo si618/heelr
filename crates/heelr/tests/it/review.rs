@@ -395,7 +395,7 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
     );
     assert_eq!(
         last_detail(&status, "fix"),
-        "round 2 of its review found nothing to fix"
+        "round 2 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix"
     );
     assert_eq!(inbox_of(&status, "fix"), ["ready"]);
     assert_eq!(with_role(&status, "reviewer").len(), 0, "{status:#}");
@@ -533,7 +533,7 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
     play_as(&herd, "security", Some(&security), &finds_nothing());
     play_as(&herd, "adversary", Some(&adversary), &finds_nothing());
     herd.wait_for("the news that the run is ready again", |status| {
-        last_detail(status, "fix") == "round 2 of its review found nothing to fix"
+        last_detail(status, "fix") == "round 2 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix"
     });
 
     assert!(submitted.status.success(), "{submitted:?}");

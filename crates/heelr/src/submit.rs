@@ -93,6 +93,11 @@ pub struct Submission {
     /// a thread could have a follow-up has none.
     #[serde(default)]
     pub follow_ups: Vec<String>,
+    /// The comments and the findings with a change the worker had agreed to make and held
+    /// for this submission, by id. A verdict that asks for changes has the worker make
+    /// them, and any other lets them go.
+    #[serde(default)]
+    pub agreed: Vec<String>,
 }
 
 impl Submission {
@@ -121,6 +126,25 @@ impl Submission {
                 line,
                 ", {joins} your follow-ups on {}",
                 self.follow_ups.join(", ")
+            );
+        }
+        if !self.agreed.is_empty() {
+            let (joins, count) = (
+                if self.verdict == Verdict::RequestChanges {
+                    "with"
+                } else {
+                    "without"
+                },
+                if self.agreed.len() == 1 {
+                    "change"
+                } else {
+                    "changes"
+                },
+            );
+            let _ = write!(
+                line,
+                ", {joins} the {count} its worker agreed to on {}",
+                self.agreed.join(", ")
             );
         }
         if let Some(body) = &self.body {
@@ -349,9 +373,13 @@ pub fn submit(
             let marks_to_send = marks::to_send(entries, &handed);
             let marks = marked(entries, &marks_to_send);
             let follow_ups = follow_ups::to_send(entries);
+            // A change the worker agreed to and holds is something to send: asking for
+            // changes has the worker make it, and any other verdict lets it go.
+            let agreed = findings::agreed(entries);
             let says_nothing = comments.is_empty()
                 && marks_to_send.is_empty()
                 && follow_ups.is_empty()
+                && agreed.is_empty()
                 && body.is_none();
             if says_nothing && said.verdict != Verdict::Approve {
                 return Err(Error::SubmitEmpty);
@@ -377,6 +405,7 @@ pub fn submit(
                 comments: comments.iter().map(|comment| comment.id.clone()).collect(),
                 marks: marks_to_send.into_iter().map(|mark| mark.on).collect(),
                 follow_ups,
+                agreed,
             };
             // A pending follow-up goes after every answer the worker gave before it was sent,
             // so each one moves to the end of the log, before the submission.
@@ -434,11 +463,21 @@ pub fn submit(
                 .into_iter()
                 .filter(|comment| !submission.follow_ups.contains(&comment.id))
                 .collect();
+            // A thread the engineer also followed up on is already written above.
+            let agreed: Vec<String> = Subject::all(&entries)
+                .into_iter()
+                .filter(|subject| {
+                    let id = subject.id().to_string();
+                    submission.agreed.contains(&id) && !submission.follow_ups.contains(&id)
+                })
+                .map(|subject| follow_ups::exchange(&entries, subject, round.n, "###", true))
+                .collect();
             let said = Contents {
                 comments,
                 marks,
                 threads,
                 findings,
+                agreed,
             };
             Ok((Moves { remove, append }, (submission, said, repeats)))
         },
@@ -552,6 +591,9 @@ struct Contents {
     threads: Vec<String>,
     /// The thread of each finding the engineer marked or followed up on.
     findings: Vec<String>,
+    /// The thread of each change the worker agreed to make and held, which no other part
+    /// holds.
+    agreed: Vec<String>,
 }
 
 impl Contents {
@@ -560,6 +602,7 @@ impl Contents {
             && self.marks.is_empty()
             && self.threads.is_empty()
             && self.findings.is_empty()
+            && self.agreed.is_empty()
     }
 }
 
@@ -572,6 +615,7 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sent: &Contents)
         marks,
         threads,
         findings,
+        agreed,
     } = sent;
     let n = round.n;
     let verdict = match submission.verdict {
@@ -638,6 +682,12 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sent: &Contents)
     for thread in findings {
         let _ = write!(text, "\n{thread}");
     }
+    if !agreed.is_empty() {
+        text.push_str("\n## Changes you said you'd make\n");
+    }
+    for thread in agreed {
+        let _ = write!(text, "\n{thread}");
+    }
     text.push_str("\n## What to do\n\n");
     // A comment has an id to answer. What the engineer says about the whole round has
     // none, so the worker answers that when it ends its turn.
@@ -687,6 +737,21 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sent: &Contents)
              what it missed, and answer again on the finding's id. Answer a follow-up on \
              its finding's id too. ",
         );
+    }
+    // The worker held each change until this submission, which says whether to make it.
+    if !submission.agreed.is_empty() {
+        let ids = submission.agreed.join(", ");
+        if submission.verdict == Verdict::RequestChanges {
+            let _ = write!(
+                answer,
+                "You said you'd change the code for {ids} once the engineer submitted the round, and now they have: make each of those changes, and reply on its id with `--fixed --note \"<what you changed>\"`. "
+            );
+        } else {
+            let _ = write!(
+                answer,
+                "You said you'd change the code for {ids}, and the engineer didn't ask for changes: don't make them. "
+            );
+        }
     }
     let comments_empty = sent.is_empty();
     match submission.verdict {

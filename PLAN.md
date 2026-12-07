@@ -106,7 +106,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `reviews/`: from Phase 2, each worktree's review
     - `<worktree>.jsonl`: its rounds
     - `<worktree>.threads.jsonl`: what its reviewers recorded
-    - `<worktree>.round-<n>.<name>.md`: the brief each of a round's reviewers read, such as `round-1.rules.md`
+    - `<worktree>.round-<n>.<name>.md`: the brief each of a round's reviewers read, such as `round-1.standards.md`
     - `<worktree>.round-<n>.reviewers`: the reviewers the round started with
     - `<worktree>.round-<n>.verifier.md`: the brief its verifier read
     - `<worktree>.round-<n>.fixes.md`: the findings a round handed back

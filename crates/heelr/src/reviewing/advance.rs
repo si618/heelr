@@ -487,7 +487,14 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
                 .iter()
                 .filter(|thread| matches!(thread.verdict, Verdict::Confirmed | Verdict::Unverified))
                 .count();
-            let mut detail = format!("round {n} of its review found nothing to fix");
+            // Which reviewers read it says what kind of review found nothing.
+            let mut detail = format!(
+                "round {n} of its review, read by {}, found nothing to fix",
+                findings::named(&findings::read_by(
+                    &reviewers,
+                    &reviewers::of_round(space, worktree, n)?
+                ))
+            );
             match stand {
                 0 => {}
                 1 => detail.push_str(", and 1 finding is still open: `heelr review show` lists it"),

@@ -87,6 +87,9 @@ import {
   submitArgs,
   submitLabel,
   defaultVerdict,
+  agreedCount,
+  agreedWarning,
+  HELD,
   submitHint,
   submitted,
   suggestion,
@@ -2793,6 +2796,31 @@ test("headline says which reviewers haven't finished the round, and counts the f
   );
 });
 
+test("headline names the reviewers that read the round, before any that hasn't finished", () => {
+  const read = (
+    /** @type {string[]} */ read_by,
+    /** @type {string[]} */ reading,
+  ) => headline({ ...diff([changed], []), read_by, reading });
+
+  assert.equal(
+    read(["standards"], []),
+    "1 file · 0 findings · read by standards",
+  );
+  assert.equal(
+    read(["security", "adversary"], []),
+    "1 file · 0 findings · read by security and adversary",
+  );
+  assert.equal(
+    read(["security", "adversary", "standards"], []),
+    "1 file · 0 findings · read by security, adversary, and standards",
+  );
+  assert.equal(
+    read(["security"], ["standards"]),
+    "1 file · 0 findings so far · read by security · the standards reviewer hasn't finished",
+  );
+  assert.equal(read([], []), "1 file · 0 findings");
+});
+
 test("headline counts the comments and the pending ones only when the round has some", () => {
   const one = { ...diff(), comments: [comment("C1")] };
 
@@ -4664,4 +4692,102 @@ test("editLabel names the comment the composer changes", () => {
     editLabel("C4", placeLabel(placeOfFile(null), 1, 2)),
     "Edit C4 on round 1 · of round 1, and the pane shows 2",
   );
+});
+
+// A round whose comment C1 the worker answered with a change it holds until you submit.
+const agreeing = (/** @type {object} */ over = {}) => ({
+  ...diff(),
+  comments: [{ ...comment("C1"), asked: true }],
+  replies: [
+    { on: "C1", at: 4, proposes: "answered", note: "which target?" },
+    { on: "C1", at: 6, proposes: "will-change", note: "I'll call the helper" },
+  ],
+  agreed: ["C1"],
+  ...over,
+});
+
+test("a change the worker agreed to is counted in the header and the submit bar, and opens the bar on request changes", () => {
+  const two = agreeing({ agreed: ["C1", "F1"] });
+
+  assert.equal(agreedCount(diff()), 0);
+  assert.equal(agreedCount(two), 2);
+  assert.match(headline(agreeing()), / · 1 change waiting on your submission/);
+  assert.match(headline(two), / · 2 changes waiting on your submission/);
+  assert.doesNotMatch(headline(diff()), /waiting on your submission/);
+  assert.match(submitLabel(agreeing()), / · 1 change the worker agreed to/);
+  assert.match(submitLabel(two), / · 2 changes the worker agreed to/);
+  assert.doesNotMatch(submitLabel(diff()), /agreed/);
+  assert.equal(defaultVerdict(agreeing()), "request-changes");
+});
+
+test("agreedWarning says a verdict other than request changes lets the change go", () => {
+  const two = agreeing({ agreed: ["C1", "F1"] });
+
+  assert.equal(
+    agreedWarning(agreeing(), "approve"),
+    "The worker agreed to a change on C1, and makes it only when you request changes. This verdict lets it go.",
+  );
+  assert.equal(
+    agreedWarning(two, "comment"),
+    "The worker agreed to changes on C1, F1, and makes them only when you request changes. This verdict lets them go.",
+  );
+  assert.equal(agreedWarning(agreeing(), "request-changes"), null);
+  assert.equal(agreedWarning(agreeing(), null), null);
+  assert.equal(agreedWarning(diff(), "approve"), null);
+});
+
+test("a thread says when a held change is made, under the worker's latest answer alone", () => {
+  const labels = (/** @type {any} */ of) =>
+    commentDetail(of, "C1").map((/** @type {any} */ part) => part.label);
+  const held = commentDetail(agreeing(), "C1");
+  const at = held.findIndex(
+    (/** @type {any} */ part) => part.label === HELD.label,
+  );
+
+  assert.equal(held[at - 1].label, "Worker will change this");
+  assert.equal(held[at - 1].text, "I'll call the helper");
+  assert.equal(held[at - 2].label, "Worker proposes answered");
+  assert.equal(
+    labels(agreeing()).filter((label) => label === "Held").length,
+    1,
+  );
+  // Submitted, so nothing holds it: the answer stays, and the line goes.
+  assert.equal(labels(agreeing({ agreed: [] })).includes("Held"), false);
+  assert.equal(labels(agreeing({ agreed: undefined })).includes("Held"), false);
+  // An answer since replaces it.
+  const since = agreeing({
+    replies: [
+      {
+        on: "C1",
+        at: 6,
+        proposes: "will-change",
+        note: "I'll call the helper",
+      },
+      { on: "C1", at: 7, proposes: "fixed", note: "called it" },
+    ],
+  });
+  assert.equal(labels(since).includes("Held"), false);
+});
+
+test("a finding's thread says when a held change is made too", () => {
+  const held = {
+    ...diff(
+      [changed],
+      [
+        thread("F1", {
+          replies: [
+            { on: "F1", at: 5, proposes: "will-change", note: "I'll guard it" },
+          ],
+        }),
+      ],
+    ),
+    agreed: ["F1"],
+  };
+
+  const parts = detail(held, "F1");
+
+  const at = parts.findIndex(
+    (/** @type {any} */ part) => part.label === HELD.label,
+  );
+  assert.equal(parts[at - 1].label, "Worker will change this");
 });

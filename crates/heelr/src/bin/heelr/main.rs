@@ -450,14 +450,17 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
             id,
             wontfix,
             answered,
+            will_change,
             note,
             ..
         } => {
-            // clap takes exactly one of the three.
+            // clap takes exactly one of the four.
             let proposes = if wontfix {
                 findings::Proposal::Wontfix
             } else if answered {
                 findings::Proposal::Answered
+            } else if will_change {
+                findings::Proposal::WillChange
             } else {
                 findings::Proposal::Fixed
             };
