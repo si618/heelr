@@ -7,7 +7,7 @@ brief: true
 
 This follows the spec axis of `code-review` in Matt Pocock's [skills](https://github.com/mattpocock/skills), which is MIT-licensed. Heelr wrote this summary, and Matt Pocock hasn't endorsed it.
 
-Judge the change against what was asked for, and nothing else. Another reviewer judges it by the repository's standards, and code can follow every rule and still do the wrong thing.
+Judge the change against what was asked for, and nothing else. Code can follow every rule and still do the wrong thing.
 
 - **Missing:** something the brief asks for that the change doesn't do, or does in part.
 - **Not asked for:** behaviour in the change that the brief doesn't ask for. Record it even when it looks useful.

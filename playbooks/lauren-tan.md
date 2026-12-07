@@ -2,7 +2,7 @@
 description: Lauren Tan's loop. Plan in phases from principles, execute one commit at a time, gate on quality, review adversarially, reflect.
 source: https://github.com/poteto/noodle
 skills: plan, execute, testing, quality, adversarial-review, reflect
-reviewers: standards, sceptic, architect, minimalist, security, adversary
+reviewers: sceptic, architect, minimalist
 ---
 
 # Lauren Tan's playbook
@@ -51,9 +51,7 @@ From `adversarial-review`.
   - `sceptic` looks for what breaks.
   - `architect` looks at boundaries and coupling.
   - `minimalist` looks for what could be deleted.
-  - `standards` judges by the repository's standards.
-  - Heelr's own two read as well: `security` reads for security alone, and `adversary` looks for the case that shows the change is wrong.
-  - **Cost:** that's six sessions for each round, so take a lens off the `reviewers` line in a copy of this playbook when that's more than the work needs.
+  - **Cost:** that's three sessions for each round, so take a lens off the `reviewers` line in a copy of this playbook when that's more than the work needs.
 - **Brief:** none to write. State in each run's brief what the work is meant to do, because each lens asks whether the work does that well.
   - **Models:** the skill starts fewer reviewers for a small change, and asks for them on a different model from the author's. Heelr starts every one for each round, on the model its reviewer template names.
 - **Gate:** the run is ready, and the engineer has reviewed it.

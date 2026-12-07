@@ -73,7 +73,7 @@ impl FromStr for Severity {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(type = "string"))]
 pub enum Reviewer {
-    /// The one that judges by the repository's own standards. It reads every round.
+    /// The one that judges by the standards of the repository under review.
     Standards,
     Security,
     Adversary,

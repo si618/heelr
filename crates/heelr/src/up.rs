@@ -637,10 +637,10 @@ mod tests {
         .unwrap();
         let later = up(&shell(), root.path(), None, heelr, false).unwrap();
 
-        assert_eq!(first.reviewers, ["spec", "lean", "standards"]);
+        assert_eq!(first.reviewers, ["spec", "lean"]);
         assert!(
             first.to_text().contains(
-                "\neach round of a review starts 3 reviewers, `spec`, `lean`, `standards`: each is an agent session, in every round of every run's review"
+                "\neach round of a review starts 2 reviewers, `spec`, `lean`: each is an agent session, in every round of every run's review"
             ),
             "{}",
             first.to_text()
@@ -770,14 +770,14 @@ mod tests {
             std::fs::read_to_string(space.reviewer_file("lean")).unwrap(),
             "Read as lean.\n"
         );
-        assert_eq!(result.reviewers, ["lean", "standards"]);
+        assert_eq!(result.reviewers, ["standards", "lean"]);
         // It has no stages, so there's nothing for a drover to read.
         assert_eq!(result.playbook, None);
         assert!(!hc.launched.borrow()[0].task.contains("playbook"));
         assert!(
             result
                 .to_text()
-                .contains("starts 2 reviewers, `lean`, `standards`")
+                .contains("starts 2 reviewers, `standards`, `lean`")
         );
     }
 

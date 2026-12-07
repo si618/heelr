@@ -176,27 +176,58 @@ pub(super) fn advance(
         }
 
         let mut started = false;
-        // A round's reviewers start together, `standards` last: its brief says every
-        // reviewer of the round was started, so a round with one gets no more.
-        if let Some(latest) = rounds.last()
-            && !space.started(worktree, latest.n, Reviewer::Standards)
-            && !reviewer_said_done(space, worktree, latest.n, Reviewer::Standards)?
-        {
+        // A round's reviewers start together. One that's left is one that failed to start,
+        // or one the base turns off.
+        if let Some(latest) = rounds.last() {
             let heading = heading(worktree, latest.n);
-            for reviewer in reviewers::starting(space, worktree, latest.n)? {
-                if space.started(worktree, latest.n, reviewer)
-                    || reviewer_said_done(space, worktree, latest.n, reviewer)?
+            let all = reviewers::starting(space, worktree, latest.n)?;
+            let mut fresh = true;
+            let mut left = Vec::new();
+            for reviewer in &all {
+                if space.started(worktree, latest.n, *reviewer)
+                    || reviewer_said_done(space, worktree, latest.n, *reviewer)?
                 {
-                    continue;
+                    fresh = false;
+                } else {
+                    left.push(*reviewer);
                 }
-                if reviewer != Reviewer::Standards && !reviewer_on(space, latest, reviewer)? {
+            }
+            let mut off = Vec::new();
+            let mut on = Vec::new();
+            for reviewer in left {
+                if reviewer_on(space, latest, reviewer)? {
+                    on.push(reviewer);
+                } else {
+                    off.push(reviewer);
+                }
+            }
+            // A round with no reviewer never ends, so the first of its list reads a round
+            // whose every reviewer the base turns off.
+            let kept_on = match off.first() {
+                Some(first) if fresh && on.is_empty() => {
+                    on.push(*first);
+                    Some(off.remove(0))
+                }
+                _ => None,
+            };
+            // What's off is said once, when the round's first reviewer starts.
+            if fresh || !on.is_empty() {
+                for reviewer in &off {
                     lines.push(format!(
                         "{heading}: no {}, because the base's `{}` turns it off",
                         reviewer.title(),
                         checks::FILE
                     ));
-                    continue;
                 }
+            }
+            if let Some(reviewer) = kept_on {
+                lines.push(format!(
+                    "{heading}: the base's `{}` turns off every reviewer of the round, so the {} reads it: `\"review\": false` turns reviews off",
+                    checks::FILE,
+                    reviewer.title()
+                ));
+            }
+            for reviewer in on {
                 let reading = reviewer::read(hc, space, space_id, worktree, &rounds, reviewer)
                     .inspect_err(|_| {
                         if opened.is_some() && !started {

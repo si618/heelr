@@ -26,7 +26,7 @@ const BUILT_IN: &str = include_str!("../../../playbooks/default.md");
 /// The line of a playbook's front matter that says what it's for.
 pub(crate) const DESCRIPTION: &str = "description:";
 
-/// The line of a playbook's front matter that names its review's reviewers, split by
+/// The line of a playbook's front matter that names its reviewers, split by
 /// commas.
 const REVIEWERS: &str = "reviewers:";
 
@@ -633,7 +633,7 @@ mod tests {
         assert_eq!(written.path, mine.path().join("default.md"));
         assert_eq!(built, built_in());
         assert_eq!(built.path, PathBuf::new());
-        assert_eq!(default_reviewers(), ["standards", "security", "adversary"]);
+        assert_eq!(default_reviewers(), ["security", "adversary", "standards"]);
         assert_eq!(built.reviewers(), Some(default_reviewers()));
     }
 

@@ -2,9 +2,9 @@
 //!
 //! A reviewer is a Markdown file in `reviewers/` in Heelr's config folder, named after the
 //! reviewer. A playbook's front matter names the ones its review starts, and `heelr up
-//! --playbook` copies each into the space. Heelr builds three in: `standards`, which judges by
-//! the repository's own rules and reads every round, and `security` and `adversary`, which
-//! a review has when no playbook names its reviewers: the default playbook names them.
+//! --playbook` copies each into the space. A round starts the ones its space's playbook names
+//! and no other. Heelr builds three in, `standards`, `security`, and `adversary`, which the
+//! default playbook names, so a review has them when no playbook names its reviewers.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -203,36 +203,26 @@ pub fn find(folder: &Path, name: &str) -> Result<ReviewerFile, Error> {
 }
 
 /// The reviewers a space with `playbook` keeps a copy of, read from `folder`: each one the
-/// playbook names, once, in its order, and then `standards`, which reads every round
-/// whether the playbook names it or not. None when the playbook names none, so its review
-/// reads the ones Heelr builds in. Refuses a name that's no reviewer.
+/// playbook names, once, in its order, and no other. None when the playbook names none, so
+/// its review reads the ones Heelr builds in. Refuses a name that's no reviewer.
 pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<ReviewerFile>, Error> {
     let mut found: Vec<ReviewerFile> = Vec::new();
     let Some(named) = playbook.reviewers() else {
         return Ok(found);
     };
-    for name in named
-        .iter()
-        .map(String::as_str)
-        .chain([Reviewer::STANDARDS])
-    {
+    for name in &named {
         let reviewer = find(folder, name)?;
         if found.iter().any(|known| known.name == reviewer.name) {
             continue;
         }
         found.push(reviewer);
     }
-    // It's started last, so it's kept last.
-    if let Some(at) = found.iter().position(|it| it.name == Reviewer::STANDARDS) {
-        let standards = found.remove(at);
-        found.push(standards);
-    }
     Ok(found)
 }
 
 /// The reviewers a round of a review in `space` starts, in the order it starts them: the
-/// ones the space's playbook names, or the security reviewer and the adversary when it
-/// names none, and then `standards`, which reads every round and is started last.
+/// ones the space's playbook names, each once, and no other. A space with no playbook, or
+/// with one that names none, has the ones the default playbook names.
 pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
     let path = space.playbook();
     let named = match fs::read_to_string(&path) {
@@ -245,18 +235,17 @@ pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
     for name in named.unwrap_or_else(playbook::default_reviewers) {
         let reviewer =
             Reviewer::named(&name).map_err(|_| Error::ReviewerName { name: name.clone() })?;
-        if reviewer != Reviewer::Standards && !reviewers.contains(&reviewer) {
+        if !reviewers.contains(&reviewer) {
             reviewers.push(reviewer);
         }
     }
-    reviewers.push(Reviewer::Standards);
     Ok(reviewers)
 }
 
 /// The reviewers of round `n` of the review of `worktree`: the ones the round started
 /// with. A round that kept none, because it started none yet or is from before a round
-/// kept them, has the ones the space's reviews have now and the two every round had. So a playbook
-/// that changes while a round is read doesn't change who the round waits for.
+/// kept them, has the ones the space's reviews have now and the three every round had. So a
+/// playbook that changes while a round is read doesn't change who the round waits for.
 pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
     let path = space.reviewers(worktree, n);
     let text = match fs::read_to_string(&path) {
@@ -277,9 +266,10 @@ pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, 
 }
 
 /// The reviewers of a round that kept none: the ones the space's reviews have now, and the
-/// security reviewer and the adversary, which every round had before a round kept its
-/// own. A round counts a reviewer only once it's started, so the two cost a round that never
-/// started them nothing, and a round from before can't close without one that it did.
+/// security reviewer, the adversary, and `standards`, which every round had before a round
+/// kept its own. A round counts a reviewer only once it's started, so the three cost a round
+/// that never started them nothing, and a round from before can't close without one that it
+/// did.
 fn unkept(space: &Space) -> Result<Vec<Reviewer>, Error> {
     let mut reviewers = of_space(space)?;
     for reviewer in [Reviewer::Adversary, Reviewer::Security] {
@@ -287,14 +277,26 @@ fn unkept(space: &Space) -> Result<Vec<Reviewer>, Error> {
             reviewers.insert(0, reviewer);
         }
     }
+    if !reviewers.contains(&Reviewer::Standards) {
+        reviewers.push(Reviewer::Standards);
+    }
     Ok(reviewers)
 }
 
 /// The reviewers that round `n` of the review of `worktree` starts, which this keeps for
-/// the round the first time it's asked.
+/// the round the first time it's asked. None for a round that started a reviewer and kept
+/// no list: it's from before a round kept one, or `heelr review start --read` started its
+/// reviewer by hand, and either way it gets no more.
 pub fn starting(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
     let path = space.reviewers(worktree, n);
     if !path.is_file() {
+        let began = unkept(space)?
+            .into_iter()
+            .any(|reviewer| space.started(worktree, n, reviewer));
+        // A reviewer that said it's done was started, whether or not its brief is there.
+        if began || !crate::findings::threads(space, worktree, n)?.1.is_empty() {
+            return Ok(Vec::new());
+        }
         let names: Vec<&str> = of_space(space)?.into_iter().map(Reviewer::name).collect();
         crate::state::write_whole(&path, &format!("{}\n", names.join("\n")))?;
     }
