@@ -44,7 +44,7 @@ The drover does this, or an agent the engineer asks to start a worker by hand.
 
 1. Write a brief to a file outside the repository: the unit of work, its done-criterion, the conventions to follow, and what to report back.
 2. Run `heelr run start <name> --brief <file>`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`.
-3. Wait for news. Don't poll.
+3. If you're the drover, wait for news, and don't poll. The watcher sends news to the drover alone. Any other agent waits with `hc wait <address>`, on the address `heelr run start` prints, which returns when the worker's turn ends. Then read `heelr inbox`: it lists the run once its review ends, as ready or as needing the engineer.
 
 Run one worker that writes to a worktree at a time. A run is ready when its worker ran `heelr run deliver`, the checks in the repository's `heelr.json` passed, and its review left the worker nothing to fix. A worker that ended its turn without delivering has a question: `hc get <address>` shows it.
 
