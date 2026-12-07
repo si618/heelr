@@ -132,7 +132,7 @@ fn other_logic() -> (u32, String) {
 
 fn reads_own(places: &str) -> String {
     format!(
-        "the heelr mod on {places} reads status schema {}, which this heelr prints",
+        "this heelr and the heelr mod on {places} both use status schema {}",
         status::SCHEMA
     )
 }
@@ -236,7 +236,7 @@ fn to_text_puts_each_fix_under_its_check() {
              ok    hc {hc} is on every machine: windows\n\
              ok    {own} starts through hc on: windows\n\
              ok    {mods}\n\
-             ok    the heelr-review mod on the machine windows reads review schema {review}, which this heelr prints",
+             ok    this heelr and the heelr-review mod on the machine windows both use review schema {review}",
             hc = TESTED_VERSIONS[0],
             own = OWN.trim(),
             mods = reads_own("the machine windows"),

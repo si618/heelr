@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::clean;
 use crate::demo::{self, Notice};
 use crate::error::Error;
-use crate::hc::{AgentState, Hc, RUN_LABEL, Role, space_of};
+use crate::hc::{AgentState, Hc, RUN_LABEL, Role, WHERE_LABEL, space_of};
 use crate::inbox::{self, Item};
 use crate::report::kind_label;
 use crate::run::{Progress, latest_progress, work_folders};
@@ -96,6 +96,10 @@ pub struct Entry {
     /// idle without having ended anything.
     #[serde(skip)]
     pub turns: u64,
+    /// The name the Herdr app shows for the terminal's space. A terminal the app shows in no
+    /// tab, such as a watcher, has none.
+    #[serde(skip)]
+    pub space_name: Option<String>,
 }
 
 impl Report {
@@ -145,6 +149,7 @@ pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
                 progress: None,
                 own: false,
                 turns: detail.turn,
+                space_name: space_name(detail.labels.get(WHERE_LABEL)),
                 kind: detail
                     .status
                     .as_ref()
@@ -157,6 +162,14 @@ pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
             })
         })
         .collect()
+}
+
+/// The space's name from a terminal's `where` label, which reads `<space> / <tab>`. A tab's
+/// name is more often free text than a space's, so the first ` / ` is taken as the split.
+fn space_name(place: Option<&String>) -> Option<String> {
+    let (space, _tab) = place?.split_once(" / ")?;
+    let space = space.trim();
+    (!space.is_empty()).then(|| space.to_string())
 }
 
 /// What `heelr status` and `heelr inbox` both read about a space, so the two can't read it
@@ -592,6 +605,22 @@ mod tests {
         assert_eq!(report.terminals[0].run, None);
         assert_eq!(report.terminals[1].role, Some(Role::Worker));
         assert_eq!(report.terminals[1].run.as_deref(), Some("fix-anchors"));
+    }
+
+    #[test]
+    fn live_reads_the_spaces_name_from_the_apps_where_label() {
+        let mut hc = two_spaces();
+        hc.terminals[0]
+            .labels
+            .insert(WHERE_LABEL.to_string(), "Heelr / fix / anchors".to_string());
+        hc.terminals[1]
+            .labels
+            .insert(WHERE_LABEL.to_string(), "no tab".to_string());
+
+        let live = live(&hc, "sp1").unwrap();
+
+        assert_eq!(live[0].space_name.as_deref(), Some("Heelr"));
+        assert_eq!(live[1].space_name, None);
     }
 
     #[test]

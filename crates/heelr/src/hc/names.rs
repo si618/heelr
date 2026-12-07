@@ -8,6 +8,10 @@ pub const DEMO_SPACE: &str = "heelr-demo";
 
 /// The label Herdr puts on a terminal to say which space shows it.
 pub const SPACE_LABEL: &str = "herdr.space";
+/// The label the Herdr app puts on a terminal it shows, to say where: the space's name, then
+/// ` / `, then the tab's name, such as `Heelr / 1`. It's the one place the CLI can read a
+/// space's name.
+pub const WHERE_LABEL: &str = "where";
 /// The label Heelr puts on a space's watcher, to name the space it watches. A watcher
 /// carries no `herdr.space`, because the Herdr app gives a tab to every live terminal that
 /// has one and no pane.

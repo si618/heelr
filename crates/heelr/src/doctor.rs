@@ -177,6 +177,9 @@ pub fn with_demo(mut report: Report, notice: Option<&Notice>) -> Report {
 /// watcher, from its live terminals. A drover without a watcher hears no news, and nothing
 /// says so when a watcher stops.
 ///
+/// The check names the space as the Herdr app does, from its live terminals. With no name
+/// to read, it gives the id and says why, because an id alone tells the engineer nothing.
+///
 /// `live` is what `status::live` returned. `hc ls` leaves a finished terminal out of it,
 /// so a watcher whose program ended isn't there. A failure to read the terminals is a
 /// warning, because the check then knows nothing about the space.
@@ -193,6 +196,10 @@ pub fn with_space(mut report: Report, space: &str, live: Result<&[Entry], &Error
             });
             return report;
         }
+    };
+    let space = match live.iter().find_map(|entry| entry.space_name.as_deref()) {
+        Some(name) => name.to_string(),
+        None => format!("{space} (its id: no live terminal has the Herdr app's name for it)"),
     };
     let has = |role: Role| {
         live.iter()
@@ -596,7 +603,7 @@ fn check_mod(kept: &Mod, homes: &[(Option<&str>, String)], machines: Option<&[&s
     }
     let places: Vec<&str> = read.iter().map(|(place, _)| place.as_str()).collect();
     let summary = format!(
-        "the {name} mod on {} reads {reads} schema {own}, which this heelr prints",
+        "this heelr and the {name} mod on {} both use {reads} schema {own}",
         places.join(" and ")
     );
     if machines.is_none() {
