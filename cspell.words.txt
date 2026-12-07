@@ -77,6 +77,8 @@ textconv
 timezone
 titlebar
 tokenises
+undock
+undocked
 unreviewed
 unsandboxed
 uptime

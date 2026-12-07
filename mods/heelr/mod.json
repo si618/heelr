@@ -1,5 +1,19 @@
 {
   "place": "none",
   "title": "Heelr",
-  "overlay": { "kind": "dialog", "width": 620, "height": 560 }
+  "overlay": {
+    "kind": "dialog",
+    "width": 620,
+    "height": 560
+  },
+  "palette": [
+    {
+      "title": "Heelr: show or hide the panel",
+      "command": "layout.toggle",
+      "args": {
+        "id": "heelr"
+      },
+      "words": "herd drover inbox route dock"
+    }
+  ]
 }
