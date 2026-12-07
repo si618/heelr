@@ -62,9 +62,7 @@ fn report_warns_when_hc_is_found_on_path_and_heelr_is_nowhere_a_mod_looks() {
     );
     assert_eq!(
         report.checks[0].fix.as_deref(),
-        Some(
-            "run `just install-cli`, or `just install-cli ~/.local/bin` when you can't write to the folder hc is in"
-        )
+        Some("run `just install-cli`")
     );
     assert!(report.ok, "a warning doesn't fail the report");
 }

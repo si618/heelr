@@ -212,7 +212,7 @@ fn report_serialises_the_schema_version_first_and_outcomes_in_lowercase() {
         "{json}"
     );
     assert!(
-        json.contains(r#""fix":"run `just install-cli`, or `just install-cli ~/.local/bin` when you can't write to the folder hc is in"}"#),
+        json.contains(r#""fix":"run `just install-cli`"}"#),
         "{json}"
     );
 }

@@ -244,9 +244,9 @@ fn skipped(id: &'static str, what: &str) -> Check {
     }
 }
 
-/// The fix for a `heelr` that's nowhere a mod looks. A package can put `hc` in a folder
-/// such as `/usr/bin`, where `just install-cli` can't write.
-const INSTALL_CLI_FIX: &str = "run `just install-cli`, or `just install-cli ~/.local/bin` when you can't write to the folder hc is in";
+/// The fix for a `heelr` that's nowhere a mod looks. Where a package put `hc` in a folder
+/// such as `/usr/bin`, `just install-cli` can't write there, and installs to `~/.local/bin`.
+const INSTALL_CLI_FIX: &str = "run `just install-cli`";
 
 /// `hc` is found, and `heelr` is where a mod finds it. A mod starts `heelr` through
 /// herdr-core, with the `PATH` the core started with, and then tries `.local/bin/heelr`
