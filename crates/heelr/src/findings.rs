@@ -299,15 +299,18 @@ pub struct Done {
 /// The comments and the findings with a change the worker agreed to make and holds, by id,
 /// in the order it agreed: each one whose latest reply proposes `will-change`, with no
 /// submission since. The next submission that asks for changes has the worker make them,
-/// and any other verdict lets them go.
+/// and any other verdict lets them go. A finding is named by the finding its thread shows,
+/// so a reply on one that another on the same line stands for still counts.
 pub fn agreed(entries: &[Entry]) -> Vec<String> {
     let mut agreed: Vec<String> = Vec::new();
     for entry in entries {
         match entry {
             Entry::Reply(reply) => {
-                agreed.retain(|id| *id != reply.on);
+                let on = thread_of(entries, &reply.on)
+                    .map_or_else(|| reply.on.clone(), |thread| thread.finding.id);
+                agreed.retain(|id| *id != on);
                 if reply.proposes == Proposal::WillChange {
-                    agreed.push(reply.on.clone());
+                    agreed.push(on);
                 }
             }
             Entry::Submission(_) => agreed.clear(),

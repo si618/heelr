@@ -1091,11 +1091,13 @@ export const HELD = {
 /**
  * A worker's reply as a part of a thread, and under it the line that says when a change
  * it holds is made. The line is only under the thread's latest reply, while it's held.
+ * `id` is the thread's: a reply can be on a finding that the thread's finding stands for.
  * @param {ReviewDiff} diff
+ * @param {string} id
  * @param {{ on: string, proposes: string, note: string }} reply
  * @param {boolean} latest
  */
-function replyParts(diff, reply, latest) {
+function replyParts(diff, id, reply, latest) {
   const part = {
     label:
       reply.proposes === "will-change"
@@ -1106,7 +1108,7 @@ function replyParts(diff, reply, latest) {
   const held =
     latest &&
     reply.proposes === "will-change" &&
-    (diff.agreed ?? []).includes(reply.on);
+    (diff.agreed ?? []).includes(id);
   return held ? [part, HELD] : [part];
 }
 
@@ -1421,7 +1423,7 @@ export function commentDetail(diff, id) {
     // The thread in the order it was said: each answer, and after it what you said
     // next. The mark is on the latest answer, so it comes straight after that one.
     ...replies.flatMap((reply, at) => [
-      ...replyParts(diff, reply, at + 1 === replies.length),
+      ...replyParts(diff, comment.id, reply, at + 1 === replies.length),
       ...(at + 1 === replies.length ? [marked] : []),
       ...followed(at + 1),
     ]),
@@ -3348,7 +3350,9 @@ export function detail(diff, id) {
   if (replies.length === 0) parts.push(marked);
   parts.push(...followUpParts(diff, finding.id, 0));
   replies.forEach((reply, at) => {
-    parts.push(...replyParts(diff, reply, at + 1 === replies.length));
+    parts.push(
+      ...replyParts(diff, finding.id, reply, at + 1 === replies.length),
+    );
     if (at + 1 === replies.length) parts.push(marked);
     parts.push(...followUpParts(diff, finding.id, at + 1));
   });
