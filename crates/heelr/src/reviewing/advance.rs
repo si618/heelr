@@ -107,11 +107,14 @@ pub(super) fn advance(
         };
         let handing_back = !judging && !handed.all_went;
         // A reviewer that runs, or findings a worker hasn't got yet, mean the review goes on.
+        // Findings whose worker didn't take them wait for the engineer.
         let finished = |closed: &dyn Fn() -> Result<Option<Closed>, Error>| {
             if handing_back {
                 return Ok(Advanced::Waiting { delivered: None });
             }
-            let closed = if judging || handed.any_went {
+            let closed = if let Some(not_taken) = &handed.not_taken {
+                Some(not_taken.clone())
+            } else if judging || handed.any_went {
                 None
             } else {
                 closed()?
@@ -315,19 +318,23 @@ fn read_again(
 }
 
 /// What [`hand_back`] did with the findings that must go back to a worker.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct Handed {
     /// Whether none still waits for a worker that can't take it yet.
     all_went: bool,
     /// Whether a worker got findings in this step, so it has work in hand.
     any_went: bool,
+    /// Findings whose line reached no turn of the worker's, so nobody is fixing them: the
+    /// news that the review stopped for the engineer.
+    not_taken: Option<Closed>,
 }
 
 /// Hands the findings of each judged round of `rounds` back to the run's worker, unless
 /// they went back already, and writes a line to `lines` for each. A round is judged when
 /// none of its findings waits for a verifier to start. It says whether every round's
 /// findings that must go back went, so a worker that can't take them yet is tried again,
-/// and whether any went.
+/// and whether any went. Findings whose line the worker didn't take are written out, and
+/// aren't sent again: it says so, for the drover's news.
 fn hand_back(
     hc: &impl Hc,
     space: &Space,
@@ -338,7 +345,7 @@ fn hand_back(
 ) -> Result<Handed, Error> {
     let mut handed = Handed {
         all_went: true,
-        any_went: false,
+        ..Handed::default()
     };
     for round in rounds {
         let (threads, _) = findings::threads(space, worktree, round.n)?;
@@ -387,9 +394,19 @@ fn hand_back(
                         "\n{}",
                         task_not_sent(&back.address, back.reason.as_deref())
                     );
+                    handed.not_taken = Some(Closed {
+                        detail: format!(
+                            "its worker didn't take {} from round {} of its review: {}",
+                            back.findings.join(", "),
+                            round.n,
+                            back.reason.as_deref().unwrap_or("hc gave no reason")
+                        ),
+                        run: back.run,
+                        close: Close::Stopped,
+                    });
                 }
                 lines.push(line);
-                handed.any_went = true;
+                handed.any_went |= back.line_sent;
             }
             Ok(None) => {}
             Err(error) => {

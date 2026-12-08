@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 
 use super::{
     APP_HOME, Core, Detail, Events, Found, Hc, Install, Launch, Line, Listed, Location, Machine,
-    Program, SPACE_LABEL, Started, WATCHED_LABEL, mod_logic_path, parse_core, parse_detail,
-    parse_event, parse_listing, parse_machines, parse_started, parse_templates, parse_version,
+    Program, SPACE_LABEL, Started, Typed, WATCHED_LABEL, mod_logic_path, parse_core, parse_detail,
+    parse_event, parse_listing, parse_machines, parse_started, parse_templates, parse_typed,
+    parse_version,
 };
 use crate::error::Error;
 
@@ -371,8 +372,13 @@ impl Hc for HcCli {
         parse_started(&json).map_err(|source| Error::HcOutput { args, source })
     }
 
-    fn send(&self, address: &str, text: &str) -> Result<(), Error> {
-        self.run(&["send", "--json", address, text]).map(|_| ())
+    fn send(&self, address: &str, text: &str) -> Result<Typed, Error> {
+        let args = ["send", "--json", address, text];
+        let json = self.run(&args)?;
+        parse_typed(&json).map_err(|source| Error::HcOutput {
+            args: args.iter().map(ToString::to_string).collect(),
+            source,
+        })
     }
 
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {

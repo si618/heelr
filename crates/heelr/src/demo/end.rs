@@ -320,7 +320,7 @@ mod tests {
             self.hc.run_program(program)
         }
 
-        fn send(&self, address: &str, text: &str) -> Result<(), Error> {
+        fn send(&self, address: &str, text: &str) -> Result<crate::hc::Typed, Error> {
             self.hc.send(address, text)
         }
 

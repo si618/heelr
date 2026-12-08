@@ -166,6 +166,11 @@ pub(crate) struct Parcel<'a> {
     pub pointer: &'a str,
 }
 
+/// Why a parcel's line didn't reach a live worker that `hc` typed it into: its agent didn't
+/// start a turn on it.
+pub(crate) const NOT_STARTED: &str =
+    "its agent didn't start a turn on the line, which might wait in its prompt";
+
 /// A parcel that went to a run's worker.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -220,13 +225,16 @@ pub(crate) fn send(
         Some(worker) if worker.status.is_some() => {
             let _ = fs::remove_file(&left);
             write_whole(path, parcel.text)?;
-            hc.send(&worker.address, pointer).inspect_err(removing)?;
+            let typed = hc.send(&worker.address, pointer).inspect_err(removing)?;
+            // The line was typed, and might wait in the agent's prompt, so the file stays
+            // for it. Typing it again would put it there twice.
+            let not_started = typed.not_started();
             Ok(Sent {
                 run,
                 address: worker.address,
                 reached: Reached::Live,
-                line_sent: true,
-                reason: None,
+                line_sent: !not_started,
+                reason: not_started.then(|| NOT_STARTED.to_string()),
             })
         }
         stopped => {
