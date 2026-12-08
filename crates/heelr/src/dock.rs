@@ -350,11 +350,43 @@ fn checked(name: &str) -> Result<&str, Error> {
 /// The layout the app shows, which it keeps as `layout` in its shared state. The app's
 /// default when the file isn't there or doesn't say.
 fn shown_layout(home: &Path) -> String {
-    fs::read_to_string(home.join("shared.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    shown_name(fs::read_to_string(home.join("shared.json")).ok().as_deref())
+}
+
+/// The layout an app home shows, from the text of its `shared.json`. The app's default
+/// when there's no text or it doesn't say.
+pub fn shown_name(shared: Option<&str>) -> String {
+    shared
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
         .and_then(|shared| shared.get("layout")?.as_str().map(str::to_string))
         .unwrap_or_else(|| DEFAULT.to_string())
+}
+
+/// Where the layout `name` is, from an app home, with the forward slashes `hc file read`
+/// takes. `None` for a name that isn't one file in `layouts/`.
+pub fn layout_path(name: &str) -> Option<String> {
+    checked(name)
+        .ok()
+        .map(|name| format!("layouts/{name}.json"))
+}
+
+/// What a layout holds of Heelr, for `heelr doctor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    pub panel: bool,
+    pub line: bool,
+    /// It names the tab bar `just install-layouts` made, so it's that layout or a copy.
+    pub old_tabs: bool,
+}
+
+/// What the layout with this text holds of Heelr, or `None` when the text isn't JSON.
+pub fn held(text: &str) -> Option<Held> {
+    let tree: Value = serde_json::from_str(text).ok()?;
+    Some(Held {
+        panel: find(&tree, PANEL).is_some(),
+        line: find(&tree, LINE).is_some(),
+        old_tabs: names_mod(&tree, OLD_TABS),
+    })
 }
 
 /// Whether the app ships the layout `name`, and so replaces its file on every start. The
@@ -804,6 +836,65 @@ mod tests {
                 changed: false,
             }
         );
+    }
+
+    #[test]
+    fn shown_name_reads_the_layout_and_falls_back_to_the_apps_default() {
+        let names = [
+            shown_name(Some(r#"{"layout": "mine", "sidebar.width": 283}"#)),
+            shown_name(Some(r#"{"sidebar.width": 283}"#)),
+            shown_name(Some("not JSON")),
+            shown_name(None),
+        ];
+
+        assert_eq!(names, ["mine", "main", "main", "main"]);
+    }
+
+    #[test]
+    fn layout_path_is_one_file_in_layouts_or_nothing() {
+        let paths = [layout_path("mine"), layout_path("../mine"), layout_path("")];
+
+        assert_eq!(paths, [Some("layouts/mine.json".to_string()), None, None]);
+    }
+
+    #[test]
+    fn held_says_which_blocks_of_heelr_a_layout_has() {
+        let mut docked = main_layout();
+        add(&mut docked).unwrap();
+        let mut line_only = docked.clone();
+        find_mut(&mut line_only, &is_tab_row)
+            .and_then(children_mut)
+            .unwrap()
+            .retain(|child| id(child) != Some(PANEL));
+        let mut panel_only = docked.clone();
+        remove(&mut panel_only);
+        add(&mut panel_only).unwrap();
+        find_mut(&mut panel_only, &holds_spaces)
+            .and_then(children_mut)
+            .unwrap()
+            .retain(|child| id(child) != Some(LINE));
+        let mut old = docked.clone();
+        old["children"][1]["children"][0]["content"]["mod"] = json!("heelr-tabs");
+
+        let found = [&main_layout(), &docked, &line_only, &panel_only, &old]
+            .map(|layout| held(&layout.to_string()).unwrap());
+
+        let held = |panel, line, old_tabs| Held {
+            panel,
+            line,
+            old_tabs,
+        };
+        assert_eq!(
+            found,
+            [
+                held(false, false, false),
+                held(true, true, false),
+                held(false, true, false),
+                held(true, false, false),
+                held(true, true, true),
+            ]
+        );
+        assert_eq!(super::held("not JSON"), None);
     }
 
     #[test]

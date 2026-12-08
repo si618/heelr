@@ -4,6 +4,7 @@
 use super::*;
 
 mod hc_core;
+mod layout;
 mod machines;
 mod mods;
 mod space;
@@ -29,6 +30,8 @@ struct FakeInstall {
     mods: Vec<(Option<&'static str>, &'static str)>,
     /// The `heelr-review` mod's `logic.js` in each app home.
     review_mods: Vec<(Option<&'static str>, &'static str)>,
+    /// The files in each app home, by their path from it.
+    files: Vec<(Option<&'static str>, &'static str, String)>,
 }
 
 impl Install for FakeInstall {
@@ -112,6 +115,34 @@ impl Install for FakeInstall {
             .find(|(name, _)| *name == machine)
             .map(|(_, logic)| (*logic).to_string())
     }
+
+    fn app_file(&self, path: &str, machine: Option<&str>) -> Option<String> {
+        self.files
+            .iter()
+            .find(|(on, file, _)| *on == machine && *file == path)
+            .map(|(_, _, text)| text.clone())
+    }
+}
+
+/// A layout with the blocks that have these ids, each showing the mod `shows`.
+fn layout_with(ids: &[&str], shows: &str) -> String {
+    let children: Vec<serde_json::Value> = ids
+        .iter()
+        .map(|id| serde_json::json!({"type": "block", "id": id, "content": {"mod": shows}}))
+        .collect();
+    serde_json::json!({"type": "row", "children": [{"type": "column", "children": children}]})
+        .to_string()
+}
+
+/// An app home on `machine` that shows the layout `mine`, with this text.
+fn home_showing(
+    machine: Option<&'static str>,
+    layout: String,
+) -> Vec<(Option<&'static str>, &'static str, String)> {
+    vec![
+        (machine, "shared.json", r#"{"layout": "mine"}"#.to_string()),
+        (machine, "layouts/mine.json", layout),
+    ]
 }
 
 /// What `heelr --version` prints for this build.
@@ -151,6 +182,10 @@ fn healthy() -> FakeInstall {
         heelr: vec![("windows", OWN)],
         mods: vec![(Some("windows"), LOGIC)],
         review_mods: vec![(Some("windows"), REVIEW_LOGIC)],
+        files: home_showing(
+            Some("windows"),
+            layout_with(&["heelr", "heelr-line"], "heelr"),
+        ),
     }
 }
 
@@ -190,6 +225,7 @@ fn report_passes_every_check_on_a_whole_install() {
             ("cli-reach", Outcome::Ok),
             ("mods", Outcome::Ok),
             ("review-mod", Outcome::Ok),
+            ("layout", Outcome::Ok),
         ]
     );
     assert!(report.ok);
@@ -236,7 +272,8 @@ fn to_text_puts_each_fix_under_its_check() {
              ok    hc {hc} is on every machine: windows\n\
              ok    {own} starts through hc on: windows\n\
              ok    {mods}\n\
-             ok    this heelr and the heelr-review mod on the machine windows both use review schema {review}",
+             ok    this heelr and the heelr-review mod on the machine windows both use review schema {review}\n\
+             ok    the layout mine on the machine windows has Heelr's panel and line",
             hc = TESTED_VERSIONS[0],
             own = OWN.trim(),
             mods = reads_own("the machine windows"),

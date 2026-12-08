@@ -123,7 +123,7 @@ fn notice(left_behind: bool) -> Notice {
 fn with_demo_adds_nothing_for_a_space_that_runs_no_demo() {
     let report = with_demo(report(&healthy()), None);
 
-    assert_eq!(report.checks.len(), 7);
+    assert_eq!(report.checks.len(), 8);
     assert!(report.ok);
 }
 
@@ -132,7 +132,7 @@ fn with_demo_passes_a_demo_that_runs() {
     let report = with_demo(report(&healthy()), Some(&notice(false)));
 
     assert_eq!(
-        report.checks[7],
+        report.checks[8],
         Check {
             id: "demo",
             outcome: Outcome::Ok,
@@ -148,7 +148,7 @@ fn with_demo_fails_a_demo_that_was_left_behind_and_names_the_fix() {
     let report = with_demo(report(&healthy()), Some(&notice(true)));
 
     assert_eq!(
-        report.checks[7],
+        report.checks[8],
         Check {
             id: "demo",
             outcome: Outcome::Fail,
