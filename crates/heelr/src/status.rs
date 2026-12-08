@@ -275,8 +275,8 @@ pub fn report(
 mod tests {
     use super::*;
     use crate::hc::ROLE_LABEL;
-    use crate::hc::{SPACE_LABEL, WHERE_LABEL};
     use crate::hc::fake::{FakeHc, reporting};
+    use crate::hc::{SPACE_LABEL, WHERE_LABEL};
 
     /// A state folder with nothing in it. No test writes to it.
     fn root() -> std::path::PathBuf {
@@ -705,7 +705,9 @@ mod tests {
             serde_json::to_string(&report(&hc, &root(), Some("sp2"), 7, 9).unwrap()).unwrap();
 
         assert!(
-            json.starts_with(r#"{"schema":1,"space":"sp2","space_name":null,"terminals":[{"address":"t3""#),
+            json.starts_with(
+                r#"{"schema":1,"space":"sp2","space_name":null,"terminals":[{"address":"t3""#
+            ),
             "{json}"
         );
     }

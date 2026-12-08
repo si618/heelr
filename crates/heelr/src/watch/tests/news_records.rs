@@ -484,7 +484,11 @@ fn watch_names_the_space_by_its_name_and_its_id_in_its_first_line() {
     );
 
     let out = String::from_utf8(out).unwrap();
-    assert_eq!(out.lines().next(), Some("watching space Heelr (sp1)"), "{out}");
+    assert_eq!(
+        out.lines().next(),
+        Some("watching space Heelr (sp1)"),
+        "{out}"
+    );
 }
 
 #[test]
