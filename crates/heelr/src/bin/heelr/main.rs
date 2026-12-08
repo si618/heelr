@@ -384,6 +384,7 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
                 ExitCode::SUCCESS,
             ))
         }
+        RunCommand::Session => session_command(hc),
         RunCommand::Status { text, done } => {
             let progress = run::report_progress(hc, &root, &text, done, run::now())?;
             Ok((
