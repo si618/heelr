@@ -159,7 +159,13 @@ mod tests {
 
     #[test]
     fn parse_checked_out_lists_each_worktree_on_the_branch_and_only_those() {
-        let printed = "worktree /r/.bare\nbare\n\nworktree /r/main\nHEAD abc\nbranch refs/heads/main\n\nworktree /r/fix\nHEAD abc\nbranch refs/heads/fix\nprunable gitdir file points to non-existent location\n\nworktree /r/fix-2\nHEAD abc\nbranch refs/heads/fix-2\n\n";
+        let printed = concat!(
+            "worktree /r/.bare\nbare\n\n",
+            "worktree /r/main\nHEAD abc\nbranch refs/heads/main\n\n",
+            "worktree /r/fix\nHEAD abc\nbranch refs/heads/fix\n",
+            "prunable gitdir file points to non-existent location\n\n",
+            "worktree /r/fix-2\nHEAD abc\nbranch refs/heads/fix-2\n\n",
+        );
 
         let on = parse_checked_out(printed, "fix");
 
