@@ -1,6 +1,6 @@
 //! The git calls that make a worktree for a run: which repository a folder is in, whether
 //! a branch is taken, adding the worktree, whether it holds any work yet, moving it
-//! to a later start, and removing it.
+//! to a later start, adding it again on its branch, and removing it.
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +37,25 @@ fn parse_main(printed: &str) -> Option<Repository> {
     })
 }
 
+/// The worktrees in the repository `folder` is in that have `branch` checked out, as
+/// `git worktree list` names them. One whose folder is gone stays listed until git prunes
+/// it.
+pub fn checked_out(folder: &Path, branch: &str) -> Result<Vec<PathBuf>, Error> {
+    let printed = git(folder, &["worktree", "list", "--porcelain"], None)?;
+    Ok(parse_checked_out(&printed, branch))
+}
+
+/// Reads the worktrees on `branch` from what `git worktree list --porcelain` prints.
+fn parse_checked_out(printed: &str, branch: &str) -> Vec<PathBuf> {
+    let on = format!("branch refs/heads/{branch}");
+    printed
+        .split("\n\n")
+        .filter(|fields| fields.lines().any(|field| field == on))
+        .filter_map(|fields| fields.lines().next()?.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .collect()
+}
+
 /// Whether the repository `folder` is in has a branch called `branch`.
 pub fn has_branch(folder: &Path, branch: &str) -> Result<bool, Error> {
     Ok(commit(folder, &format!("refs/heads/{branch}"))?.is_some())
@@ -70,6 +89,17 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
     let path = path.to_string_lossy();
     git(folder, &["worktree", "remove", &path], None)?;
     git(folder, &["branch", "--quiet", "-D", branch], None).map(drop)
+}
+
+/// Adds a worktree at `path` on `branch`, which exists, to the repository `folder` is in.
+/// It's for a branch whose worktree was removed: git still lists a worktree whose folder
+/// was deleted and not pruned, and `--force` lets the new one take its place. `--force`
+/// would also let it take a branch another worktree has checked out, so ask
+/// [`checked_out`] first.
+pub fn add_worktree_on(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
+    let path = path.to_string_lossy();
+    let args = ["worktree", "add", "--quiet", "--force", &path, branch];
+    git(folder, &args, None).map(drop)
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -125,6 +155,25 @@ mod tests {
                 bare: false,
             })
         );
+    }
+
+    #[test]
+    fn parse_checked_out_lists_each_worktree_on_the_branch_and_only_those() {
+        let printed = "worktree /r/.bare\nbare\n\nworktree /r/main\nHEAD abc\nbranch refs/heads/main\n\nworktree /r/fix\nHEAD abc\nbranch refs/heads/fix\nprunable gitdir file points to non-existent location\n\nworktree /r/fix-2\nHEAD abc\nbranch refs/heads/fix-2\n\n";
+
+        let on = parse_checked_out(printed, "fix");
+
+        assert_eq!(on, [PathBuf::from("/r/fix")]);
+    }
+
+    #[test]
+    fn add_worktree_on_adds_a_branch_whose_worktree_folder_was_deleted() {
+        let (clone, path, start) = fresh_worktree();
+        fs::remove_dir_all(&path).unwrap();
+
+        add_worktree_on(clone.path(), &path, "fix-anchors").unwrap();
+
+        assert!(untouched(&path, "fix-anchors", &start).unwrap());
     }
 
     #[test]

@@ -79,15 +79,24 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
     })
 }
 
-/// Makes the worktree [`plan`] gives, and records it in `space`'s `worktrees.jsonl`. When
-/// the last worktree Heelr made for `run` is in the repository `folder` is in and holds no
-/// work yet, it moves that worktree's branch to the commit `HEAD` names in `folder`,
-/// records it again at `at`, and makes none. A start that failed after making it leaves
-/// such a worktree, and the repository's `HEAD` may have moved on before the start again.
+/// Makes the worktree [`plan`] gives, and records it in `space`'s `worktrees.jsonl`.
+///
+/// What a start that failed leaves is taken again, so the start can run again: the last
+/// worktree Heelr made for `run` while it holds no work, and its branch while that holds
+/// none once the worktree was removed. Either way it moves the branch to the commit
+/// `HEAD` names in `folder`, which may have moved on since, and records the worktree
+/// again at `at`.
 pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
-    if let Some(unused) = unused(space, folder, run)?
+    if let Some(left) = left(space, folder, run)?
         && let Some(head) = git::head(folder)?
     {
+        let unused = match left {
+            Left::Worktree(unused) => unused,
+            Left::Branch(unused) => {
+                git::add_worktree_on(folder, &unused.folder, &unused.branch)?;
+                unused
+            }
+        };
         if head != unused.commit {
             git::move_to(&unused.folder, &head)?;
         }
@@ -110,9 +119,19 @@ pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree
     Ok(worktree)
 }
 
-/// The last worktree Heelr made for `run` in `space`, when it and `folder` are both in the
-/// repository it records, and it's still on its branch at the commit it started at, with nothing changed in it.
-fn unused(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Error> {
+/// What's left of the last worktree Heelr made for a run, that holds no work.
+enum Left {
+    /// The worktree, on its branch at the commit it started at, with nothing changed.
+    Worktree(Worktree),
+    /// Its branch, still at the commit it started at, once the worktree's folder is gone
+    /// and no other worktree has the branch.
+    Branch(Worktree),
+}
+
+/// What's left of the last worktree Heelr made for `run` in `space` that holds no work,
+/// when `folder` is in the repository it records. A worktree's folder must be in that
+/// repository too: a clone put there since is someone else's, whatever branch it's on.
+fn left(space: &Space, folder: &Path, run: &str) -> Result<Option<Left>, Error> {
     let Some(last) = recorded(space)?
         .into_iter()
         .rev()
@@ -126,12 +145,19 @@ fn unused(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, E
             .is_some_and(|repository| same(&repository.main, &last.repository)))
     };
     // `untouched` comes first: it says no to a folder that's gone, where git can't start.
-    // The worktree's folder must still be in the recorded repository too: a clone put
-    // there since is someone else's, whatever branch it's on.
-    let unused = git::untouched(&last.folder, &last.branch, &last.commit)?
-        && ours(folder)?
-        && ours(&last.folder)?;
-    Ok(unused.then_some(last))
+    if git::untouched(&last.folder, &last.branch, &last.commit)? {
+        let unused = ours(folder)? && ours(&last.folder)?;
+        return Ok(unused.then_some(Left::Worktree(last)));
+    }
+    let gone = |path: &PathBuf| path.symlink_metadata().is_err();
+    if !gone(&last.folder) || !ours(folder)? {
+        return Ok(None);
+    }
+    let branch = git::commit(folder, &format!("refs/heads/{}", last.branch))?;
+    let at_start = branch.as_deref() == Some(last.commit.as_str());
+    // Git still lists a worktree whose folder was deleted and not pruned.
+    let free = git::checked_out(folder, &last.branch)?.iter().all(gone);
+    Ok((at_start && free).then_some(Left::Branch(last)))
 }
 
 /// Each worktree Heelr made in `space`, oldest first.
@@ -379,6 +405,90 @@ mod tests {
 
         let expected = Worktree { at: 4, ..first };
         assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
+    }
+
+    /// A space and a bare clone where `make` made the worktree for `fix-anchors`.
+    fn made_worktree() -> (tempfile::TempDir, Space, tempfile::TempDir, Worktree) {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+        (state, space, clone, first)
+    }
+
+    fn assert_made_again(clone: &Path, again: &Result<Worktree, Error>, first: Worktree) {
+        let expected = Worktree { at: 4, ..first };
+        assert!(matches!(again, Ok(made) if *made == expected), "{again:?}");
+        assert_eq!(
+            git_run(&expected.folder, &["branch", "--show-current"]).trim(),
+            "fix-anchors"
+        );
+        assert_eq!(
+            canonical(&git::repository_of(&expected.folder).unwrap().unwrap().main),
+            canonical(&clone.join(".bare"))
+        );
+    }
+
+    #[test]
+    fn make_takes_the_runs_branch_again_once_git_removed_its_worktree() {
+        let (_state, space, clone, first) = made_worktree();
+        let folder = first.folder.to_str().unwrap();
+        git_run(clone.path(), &["worktree", "remove", "--force", folder]);
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert_made_again(clone.path(), &again, first);
+    }
+
+    #[test]
+    fn make_takes_the_runs_branch_again_once_its_folder_was_deleted() {
+        let (_state, space, clone, first) = made_worktree();
+        fs::remove_dir_all(&first.folder).unwrap();
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert_made_again(clone.path(), &again, first);
+    }
+
+    #[test]
+    fn make_refuses_the_runs_branch_once_it_holds_work() {
+        let (_state, space, clone, first) = made_worktree();
+        let main = clone.path().join("main");
+        git_run(
+            &main,
+            &["commit", "--quiet", "--allow-empty", "--message", "work"],
+        );
+        fs::remove_dir_all(&first.folder).unwrap();
+        let work = git::head(&main).unwrap().unwrap();
+        let branch = ["update-ref", "refs/heads/fix-anchors", work.as_str()];
+        git_run(clone.path(), &branch);
+
+        let result = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeBranchTaken { .. })),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn make_refuses_the_runs_branch_while_another_worktree_has_it() {
+        let (_state, space, clone, first) = made_worktree();
+        let folder = first.folder.to_str().unwrap();
+        git_run(clone.path(), &["worktree", "remove", "--force", folder]);
+        let elsewhere = clone.path().join("elsewhere");
+        let elsewhere_path = elsewhere.to_str().unwrap();
+        git_run(
+            clone.path(),
+            &["worktree", "add", "--quiet", elsewhere_path, "fix-anchors"],
+        );
+
+        let result = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeBranchTaken { .. })),
+            "{result:?}"
+        );
     }
 
     #[test]
