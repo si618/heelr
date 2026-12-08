@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents through a piece of work. You choose a playbook, which defines the stages the work moves through. Heelr always checks and reviews each agent's work before it reaches you, and nothing is pushed or merged unless you ask.
+Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents through a piece of work. By default, the drover and its workers follow the conventions of the repository they work in. To explore another way of working, you choose a playbook, which defines the stages the work moves through. Heelr always checks and reviews each agent's work before it reaches you, and nothing is pushed or merged unless you ask.
 
 Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wikipedia.org/wiki/Australian_Cattle_Dog) that helps a drover move a herd along a stock route. It's built with the help of [awesome humans](https://awesome-humans.net).
 
@@ -53,12 +53,16 @@ To dock the panel, run `heelr dock`. It adds the panel and one line under the li
 
 ![Three playbooks, each a row of stages the drover moves a space's work through, with Heelr's checks and review under every one](assets/playbooks.svg)
 
+A repository's own conventions come first. A mature project keeps its way of working in its `AGENTS.md`, or a file for one agent such as `CLAUDE.md` or `GEMINI.md`, with files such as `REVIEW.md` and `DESIGN.md` beside them. Heelr works by them. The `default` playbook adds no stages, and its `standards` reviewer judges a change by the repository's `REVIEW.md`, then its instruction files. The drover reads them before it plans, and a worker before it changes anything. Where a playbook's stage conflicts with them, the drover follows the repository and tells you: [PLAN.md: The repository's conventions first](PLAN.md#the-repositorys-conventions-first).
+
+Playbooks are for exploring. Use one to try another engineer's skills, or to compare ways of working on one task, especially when a project is new and has no conventions of its own. When a way of working suits a project, write it into the project's `AGENTS.md`, so every agent and engineer follows it, with Heelr or without. A team with one playbook for all its repositories can point to it from each `AGENTS.md`, and the playbook is then one of the repository's conventions.
+
 A playbook is a Markdown file that tells the drover which stages to move the work through, and what each stage asks of a worker. Without one, a space gets the `default` playbook, which has no stages: the drover plans as its own instructions say, and a review has the three reviewers that `default` names.
 
 - **`heelr playbook list`** lists the playbooks you have, and `heelr playbook show <name>` prints one.
 - **`heelr up --playbook <name>`** starts the space's drover with one. The space keeps a copy, so a drover you start later reads the same playbook.
 
-Heelr ships three as starting points, each written from an engineer's public skills:
+Heelr ships three to explore, each written from an engineer's public skills:
 
 | Playbook      | Stages                                              | Written from                                                                                                        |
 | ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -70,7 +74,7 @@ To write your own, add `<name>.md` to `playbooks/` in Heelr's config folder. A p
 
 A playbook also names its reviewers. A reviewer reads a round for one thing, and a Markdown file says what that is.
 
-- **`heelr reviewer list`** lists the reviewers you have, and `heelr reviewer show <name>` prints one. Heelr builds in `standards`, `security`, and `adversary`, and ships six more, such as `spec` and `ponytail`. `standards` judges a change by the standards of the repository under review: its own `REVIEW.md` when it has one, and else its `AGENTS.md` or `CLAUDE.md`.
+- **`heelr reviewer list`** lists the reviewers you have, and `heelr reviewer show <name>` prints one. Heelr builds in `standards`, `security`, and `adversary`, and ships six more, such as `spec` and `ponytail`. `standards` judges a change by the standards of the repository under review: its own `REVIEW.md` when it has one, and else its `AGENTS.md` and any instruction file for one agent, such as `CLAUDE.md`.
 - **To use one,** name it in a playbook's front matter: `reviewers: standards, spec`. The line is the whole list: a round starts the reviewers it names and no other. Without the line, a review has the three that `default` names. To change the reviewers of every space you start without a playbook, edit the `default` playbook.
 - **To write your own,** add `<name>.md` to `reviewers/` in Heelr's config folder, beside `playbooks/`, and name it in a playbook. The file holds only what to read for: Heelr still freezes the round, records the findings, and has a verifier vote on them.
 - **Each reviewer is an agent session** in every round of a review, and `heelr up` says how many your playbook starts.
