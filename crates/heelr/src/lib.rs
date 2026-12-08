@@ -2,6 +2,8 @@
 //! the `heelr` command, so tests can call it without starting a process.
 
 pub mod ask;
+#[cfg(test)]
+mod checkout;
 pub mod checks;
 pub mod clean;
 pub mod comments;

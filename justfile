@@ -398,7 +398,9 @@ verify-windows machine="windows":
         --message-format=json-render-diagnostics |
         node -e 'for (const line of require("fs").readFileSync(0, "utf8").split("\n")) {
             const m = line && JSON.parse(line);
-            if (m && m.reason === "compiler-artifact" && m.profile.test && m.executable) console.log(m.executable);
+            if (m && m.reason === "compiler-artifact" && m.profile.test && m.executable) {
+                console.log(m.executable + "\t" + require("path").dirname(m.manifest_path));
+            }
         }')"
     if [ -z "$tests" ]; then echo "verify-windows: cargo built no test programs" >&2; exit 1; fi
     temp="$(hc exec --on "$machine" "echo %TEMP%" | tr -d '\r')"
@@ -407,10 +409,13 @@ verify-windows machine="windows":
     wsl_dir="$(wslpath -u "$win_dir")"
     rm -rf "$wsl_dir" && mkdir -p "$wsl_dir"
     trap 'rm -rf "$wsl_dir"' EXIT
-    for test in $tests; do
+    while IFS=$'\t' read -r test crate_dir; do
         cp "$test" "$wsl_dir/"
         echo "Running $(basename "$test") on $machine"
+        # Cargo tells a test program its crate's folder, where the tests find the folders
+        # Heelr ships. The folder here is in WSL, so give it as Windows sees it.
         # `hc exec` ends a program after 60 seconds unless it's told otherwise, and the
         # tests that make a git repository take longer than that on Windows.
-        hc exec --on "$machine" --timeout 600 "\"$win_dir\\$(basename "$test")\""
-    done
+        hc exec --on "$machine" --timeout 600 --env "CARGO_MANIFEST_DIR=$(wslpath -w "$crate_dir")" \
+            "\"$win_dir\\$(basename "$test")\"" < /dev/null
+    done <<< "$tests"
