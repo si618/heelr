@@ -1,6 +1,6 @@
 ---
 description: A Heelr reviewer. Give it a round and a brief.
-command: claude --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr review finding:*)" "Bash(heelr review done:*)" "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git grep:*)" "Bash(git ls-tree:*)" "Bash(git ls-files:*)" "Bash(git cat-file:*)" "Bash(git rev-parse:*)"
+command: claude $(heelr session) --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr review finding:*)" "Bash(heelr review done:*)" "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git grep:*)" "Bash(git ls-tree:*)" "Bash(git ls-files:*)" "Bash(git cat-file:*)" "Bash(git rev-parse:*)"
 ---
 
 You're a reviewer of one round of a Heelr review: its standards reviewer, unless your task names another. Your task names the round and the brief to read. You have the brief and the code, and none of the conversation that made the change.

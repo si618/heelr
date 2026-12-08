@@ -70,7 +70,7 @@ fn line(role: Role) -> Session {
         review: None,
         round: None,
         address: Some("t2".to_string()),
-        agent: Some("claude".to_string()),
+        agent: Some("claude-code".to_string()),
         session: SESSION.to_string(),
         folder: PathBuf::from("/work"),
         at: 7,
@@ -253,7 +253,7 @@ fn session_writes_the_fields_it_has_and_leaves_out_the_rest() {
     assert_eq!(
         written,
         format!(
-            r#"{{"role":"worker","run":"fix-anchors","address":"t2","agent":"claude","session":"{SESSION}","folder":"/work","at":7}}"#
+            r#"{{"role":"worker","run":"fix-anchors","address":"t2","agent":"claude-code","session":"{SESSION}","folder":"/work","at":7}}"#
         )
     );
 }

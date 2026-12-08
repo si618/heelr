@@ -11,8 +11,9 @@ use crate::hc::{
 };
 use crate::state::Space;
 
-/// The agent whose arguments [`start`] prints. Claude Code is the one agent with templates.
-pub const AGENT: &str = "claude";
+/// The agent whose arguments [`start`] prints, by the name `hc` and `heelr status` give it.
+/// Claude Code is the one agent with templates.
+pub const AGENT: &str = "claude-code";
 
 /// The agent session a terminal started with or took up again, and the folder it started
 /// in. An agent finds a session again only from that folder. A line written before
@@ -35,7 +36,7 @@ pub struct Session {
     /// The `hc` address of the terminal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// The agent the terminal runs, such as `claude`.
+    /// The agent the terminal runs, such as `claude-code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     pub session: String,

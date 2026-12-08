@@ -296,7 +296,7 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
         program="${command%% *}"
         # One missing program doesn't keep the other templates from being installed.
         resolved="$(command -v "$program")" || { echo "skipped $(basename "$template" .md): $program isn't on PATH" >&2; skipped=1; continue; }
-        # The PATH is exported first, because a command such as `claude $(heelr run session)`
+        # The PATH is exported first, because a command such as `claude $(heelr session)`
         # runs heelr before the agent starts.
         line="command: export PATH=$path:\"\$PATH\"; exec $resolved${command#"$program"}"
         awk -v line="$line" '!done && /^command:/ { print line; done = 1; next } { print }' "$template" > "$dir/$(basename "$template")"
