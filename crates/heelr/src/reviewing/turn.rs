@@ -125,8 +125,11 @@ pub fn turn_ended(
     if let Err(error) = hc.kill(&ended.address) {
         lines.push(format!("couldn't end terminal {}: {error}", ended.address));
     }
-    let advanced = advance(hc, space, space_id, worktree, delivered, at, &mut lines);
-    said(lines, advanced, worktree.clone())
+    let mut news = None;
+    let advanced = advance(
+        hc, space, space_id, worktree, delivered, at, &mut lines, &mut news,
+    );
+    said(lines, news, advanced, worktree.clone())
 }
 
 /// How many verifiers of the review of `worktree` are live, apart from the one at

@@ -28,6 +28,7 @@ fn hand_back_writes_the_findings_and_sends_the_worker_one_line_that_names_them()
         reached: Reached::Live,
         line_sent: true,
         reason: None,
+        turn: 1,
     };
     assert_eq!(back, Some(expected));
     let written = fs::read_to_string(space.fixes(&name_of(&repo), 1)).unwrap();

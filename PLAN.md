@@ -30,7 +30,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 2. **The CLI owns state; agents and mods only call it.** `heelr` is deterministic and is the single writer. The drover's prompt stays short because the rules live in code, not prose. Mods are views that run `heelr … --json`.
 3. **Engineer-paced.** The drover plans in question-and-response with the recommendation first. There is no autopilot loop. It never pushes, merges, or removes a worktree unless the engineer says so. An autopilot loop for some processes might come later, once this way of working has proven itself or models and harnesses have improved, and it would always be opt-in.
 4. **Herdr-native.** Built on `hc` (herdr-core) and Herdr app mods only. No tmux, no Windows Terminal tabs, and no terminal `herdr` CLI. `hc` runs every agent. A Claude Code mod and a web UI are later views over the CLI, and neither is a base.
-5. **Status is reported, never guessed.** Agent state comes only from `hc` status (OSC 7501). No screen scraping, no `pgrep`, no grace timers.
+5. **Status is reported, never guessed.** Agent state comes only from `hc` status (OSC 7501). No screen scraping, no `pgrep`, and no timer that stands in for a status. One wait has a limit: a review gives a live worker 30 seconds to report a turn on the line that hands it findings. Only the status it reports says it took the line, and the limit only decides when the engineer hears that it didn't: [Delivery](#delivery).
 6. **Invisible from the outside.** Heelr commits nothing of its own to a target repository and posts nothing to a pull request. Team-mates who don't use Heelr see ordinary branches, commits and review comments. The one deliberate exception is the progress report, which is opt-in per space.
 7. **One review engine, two sources.** Reviewing an agent's local diff and reviewing a pull request use the same thread model, the same anchoring, and the same mod.
 
@@ -241,6 +241,8 @@ Each finding is its own record, which a program can sort and follow between roun
 Submitting writes the round to a file and sends the target terminal a one-line pointer, `heelr review read <id>`, which avoids the paste truncation other mods hit above about 8 KB. [Submitting as built](docs/review.md#submitting-as-built) says what exists. If the target is blocked, the round waits in the inbox and the watcher delivers it once the agent isn't. Heelr starts a stopped target again at once, so its round doesn't wait.
 
 A stopped target is one whose terminal has ended, or whose agent has ended and left a shell. Heelr starts the agent again in a new terminal with the run's labels and the session it had, `claude --resume <session>` for Claude Code, and delivers the round once it reports `idle`. [Phase 0 findings](docs/findings.md#phase-0-findings) records the test. An agent that can't resume a session gets a new one, with the run's brief and the round.
+
+A target that's live has taken its line when it reports `working`, or a later turn. `hc send` watches for that for 5 seconds, and an agent can be slower to start, so a review gives a worker that hasn't reported a turn on its findings' line 30 seconds before it stops for the engineer. Heelr never types the line again, because it might wait in the agent's prompt. Decided on 2026-12-08, after a hand-back that started no turn went unreported: [issue 43](https://github.com/si618/heelr/issues/43).
 
 Ask delivers a question the same way, at once, and the agent answers with `heelr review reply`.
 

@@ -8,6 +8,7 @@ use crate::state::Space;
 /// Tries again what the review `owed` still owes, and says what came of it.
 pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, at: u64) -> Said {
     let mut lines = Vec::new();
+    let mut news = None;
     let advanced = advance(
         hc,
         space,
@@ -16,8 +17,9 @@ pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, at: u64) 
         owed.delivered.as_deref(),
         at,
         &mut lines,
+        &mut news,
     );
-    said(lines, advanced, owed.worktree.clone())
+    said(lines, news, advanced, owed.worktree.clone())
 }
 
 #[cfg(test)]
@@ -520,6 +522,18 @@ mod tests {
 
         assert_eq!(said.closed, None);
         assert_eq!(said.owed, None);
+        assert!(!space.unstarted(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_makes_news_when_the_grace_passes_while_a_reviewer_reads() {
+        let (_state, repo, space, mut hc) = handed_to_a_worker_that_started_no_turn();
+        hc.terminals.extend(reading_in(&repo).terminals);
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 9 + GRACE_MS);
+
+        let detail = format!("its worker didn't take F1 from round 1 of its review: {NOT_STARTED}");
+        assert_eq!(said.closed, closed(Close::Stopped, &detail));
         assert!(!space.unstarted(&name_of(&repo), 1).exists());
     }
 }

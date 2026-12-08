@@ -21,6 +21,7 @@ fn submit_sends_the_worker_a_line_that_names_the_file_it_wrote() {
         reached: Reached::Live,
         line_sent: true,
         reason: None,
+        turn: 1,
     };
     assert_eq!(submitted.sent, Some(sent));
     assert_eq!(submitted.path.as_deref(), Some(path.as_path()));

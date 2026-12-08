@@ -27,6 +27,7 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -
     match reviewed_in(space, run) {
         Ok(Ok((folder, worktree))) => {
             let mut lines = Vec::new();
+            let mut news = None;
             let advanced = advance(
                 hc,
                 space,
@@ -35,8 +36,9 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -
                 Some(&folder),
                 at,
                 &mut lines,
+                &mut news,
             );
-            let mut said = said(lines, advanced, worktree);
+            let mut said = said(lines, news, advanced, worktree);
             said.line = format!("run `{run}`: {}", said.line);
             said
         }

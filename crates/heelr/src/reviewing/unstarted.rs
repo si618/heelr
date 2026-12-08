@@ -44,25 +44,39 @@ pub(super) enum Look {
 }
 
 /// Records that the worker didn't start a turn on the line that handed `back` to it, at
-/// `at`, from round `n` of the review of `worktree`.
+/// `at`, from round `n` of the review of `worktree`. A line that still waits in the same
+/// terminal keeps its time and turn, and gets the findings of this one as well.
 pub(super) fn note(
-    hc: &impl Hc,
     space: &Space,
     worktree: &str,
     n: u32,
     back: &HandedBack,
     at: u64,
 ) -> Result<(), Error> {
-    let turn = hc.terminal(&back.address)?.turn;
-    let unstarted = Unstarted {
-        run: back.run.clone(),
-        address: back.address.clone(),
-        findings: back.findings.clone(),
-        turn,
-        at,
+    let path = space.unstarted(worktree, n);
+    let waiting = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Unstarted>(&text).ok())
+        .filter(|waiting| waiting.address == back.address);
+    let unstarted = match waiting {
+        Some(mut waiting) => {
+            for id in &back.findings {
+                if !waiting.findings.contains(id) {
+                    waiting.findings.push(id.clone());
+                }
+            }
+            waiting
+        }
+        None => Unstarted {
+            run: back.run.clone(),
+            address: back.address.clone(),
+            findings: back.findings.clone(),
+            turn: back.turn,
+            at,
+        },
     };
     let text = serde_json::to_string(&unstarted).expect("a record always serialises");
-    write_whole(&space.unstarted(worktree, n), &text)
+    write_whole(&path, &text)
 }
 
 /// Looks at the worker that round `n` of the review of `worktree` handed findings to, when
@@ -135,20 +149,81 @@ mod tests {
         assert!(!space.unstarted("work", 1).exists());
     }
 
-    #[test]
-    fn note_records_the_workers_turn_and_look_reads_it_back() {
-        let (_state, _repo, space) = reviewed();
-        let back = HandedBack {
+    /// Findings `ids` handed back to the worker in `t3`, whose turn was `turn` when the
+    /// line was typed.
+    fn handed(ids: &[&str], turn: u64) -> HandedBack {
+        HandedBack {
             run: "fix-anchors".to_string(),
             address: "t3".to_string(),
-            findings: vec!["F1".to_string()],
+            findings: ids.iter().map(ToString::to_string).collect(),
             reached: crate::fixes::Reached::Live,
             line_sent: false,
             reason: None,
+            turn,
+        }
+    }
+
+    #[test]
+    fn note_keeps_the_turn_the_worker_had_before_its_line() {
+        let (_state, _repo, space) = reviewed();
+        // The worker started and ended a turn between `hc send` and the note.
+        let mut hc = with_worker();
+        hc.terminals[1].turn = 2;
+
+        note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
+        let look = look(&hc, &space, "work", 1, 7 + GRACE_MS).unwrap();
+
+        assert!(matches!(look, Some(Look::Taken(_))), "{look:?}");
+    }
+
+    #[test]
+    fn note_adds_a_later_line_to_the_one_that_waits() {
+        let (_state, _repo, space) = reviewed();
+        let hc = with_worker();
+        note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
+
+        note(&space, "work", 1, &handed(&["F2"], 1), 20).unwrap();
+        let look = look(&hc, &space, "work", 1, 7 + GRACE_MS).unwrap();
+
+        let expected = Unstarted {
+            run: "fix-anchors".to_string(),
+            address: "t3".to_string(),
+            findings: vec!["F1".to_string(), "F2".to_string()],
+            turn: 1,
+            at: 7,
         };
+        assert_eq!(look, Some(Look::NotTaken(expected)));
+    }
+
+    #[test]
+    fn note_replaces_a_line_that_waits_in_another_terminal() {
+        let (_state, _repo, space) = reviewed();
+        let hc = with_worker();
+        let elsewhere = HandedBack {
+            address: "t2".to_string(),
+            ..handed(&["F1"], 4)
+        };
+        note(&space, "work", 1, &elsewhere, 7).unwrap();
+
+        note(&space, "work", 1, &handed(&["F2"], 1), 20).unwrap();
+        let look = look(&hc, &space, "work", 1, 20 + GRACE_MS).unwrap();
+
+        let expected = Unstarted {
+            run: "fix-anchors".to_string(),
+            address: "t3".to_string(),
+            findings: vec!["F2".to_string()],
+            turn: 1,
+            at: 20,
+        };
+        assert_eq!(look, Some(Look::NotTaken(expected)));
+    }
+
+    #[test]
+    fn note_records_the_workers_turn_and_look_reads_it_back() {
+        let (_state, _repo, space) = reviewed();
         let hc = with_worker();
 
-        note(&hc, &space, "work", 1, &back, 7).unwrap();
+        note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
         let look = look(&hc, &space, "work", 1, 7 + GRACE_MS).unwrap();
 
         let expected = Unstarted {

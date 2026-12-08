@@ -24,8 +24,11 @@ use crate::verifier;
 
 /// Turns the lines a review's step wrote, and whether the step finished, into what the
 /// watcher writes and keeps.
+/// `news` is how the review stopped when a step found that, whether the step finished or
+/// not.
 pub(super) fn said(
     lines: Vec<String>,
+    news: Option<Closed>,
     advanced: Result<Advanced, (Error, Option<PathBuf>)>,
     worktree: String,
 ) -> Said {
@@ -38,6 +41,7 @@ pub(super) fn said(
             (Some(delivered), None)
         }
     };
+    let closed = closed.or(news);
     Said {
         line: lines.join("\n"),
         owed: owed.map(|delivered| Owed {
@@ -68,7 +72,13 @@ pub(super) enum Advanced {
 /// reviewer was started for. A brief in the space's
 /// state folder says a reviewer was started for a round. An error gives back `delivered`,
 /// so the round is opened when the watcher tries again. With no reviewer running or started,
-/// and no findings on their way to a worker, it says how the review ended.
+/// and no findings on their way to a worker, it says how the review ended. Findings their
+/// worker didn't take stop the review, and that goes to `news` as soon as it's found, so
+/// it isn't lost when the step waits or fails after it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "`lines` and `news` carry what a step found past its errors"
+)]
 pub(super) fn advance(
     hc: &impl Hc,
     space: &Space,
@@ -77,6 +87,7 @@ pub(super) fn advance(
     delivered: Option<&Path>,
     at: u64,
     lines: &mut Vec<String>,
+    news: &mut Option<Closed>,
 ) -> Result<Advanced, (Error, Option<PathBuf>)> {
     let owed = || delivered.map(Path::to_path_buf);
     let mut step = || -> Result<Advanced, Error> {
@@ -104,18 +115,15 @@ pub(super) fn advance(
         let handed = if judging {
             Handed::default()
         } else {
-            hand_back(hc, space, space_id, worktree, &rounds, at, lines)?
+            hand_back(hc, space, space_id, worktree, &rounds, at, lines, news)?
         };
         let handing_back = !judging && !handed.all_went;
         // A reviewer that runs, or findings a worker hasn't got yet, mean the review goes on.
-        // Findings whose worker didn't take them wait for the engineer.
         let finished = |closed: &dyn Fn() -> Result<Option<Closed>, Error>| {
             if handing_back {
                 return Ok(Advanced::Waiting { delivered: None });
             }
-            let closed = if let Some(not_taken) = &handed.not_taken {
-                Some(not_taken.clone())
-            } else if judging || handed.any_went {
+            let closed = if judging || handed.any_went {
                 None
             } else {
                 closed()?
@@ -325,9 +333,6 @@ struct Handed {
     all_went: bool,
     /// Whether a worker got findings in this step, so it has work in hand.
     any_went: bool,
-    /// Findings whose line reached no turn of the worker's, so nobody is fixing them: the
-    /// news that the review stopped for the engineer.
-    not_taken: Option<Closed>,
 }
 
 /// The news that the worker of `run` didn't take `findings` from round `n`, for `reason`.
@@ -349,7 +354,12 @@ fn not_taken(run: String, findings: &[String], n: u32, reason: Option<&str>) -> 
 /// findings that must go back went, so a worker that can't take them yet is tried again,
 /// and whether any went. Findings whose line the worker didn't take are written out, and
 /// aren't sent again. A live worker gets [`unstarted::GRACE_MS`] to start a turn on its
-/// line, and the review waits meanwhile. Then it says so, for the drover's news.
+/// line, and the review waits meanwhile. Then it writes the news that the review stopped
+/// to `news`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "`lines` and `news` carry what a step found past its errors"
+)]
 fn hand_back(
     hc: &impl Hc,
     space: &Space,
@@ -358,6 +368,7 @@ fn hand_back(
     rounds: &[Round],
     at: u64,
     lines: &mut Vec<String>,
+    news: &mut Option<Closed>,
 ) -> Result<Handed, Error> {
     let mut handed = Handed {
         all_went: true,
@@ -383,7 +394,7 @@ fn hand_back(
                     line.findings.join(", "),
                     task_not_sent(&line.address, Some(fixes::NOT_STARTED))
                 ));
-                handed.not_taken = Some(not_taken(
+                *news = Some(not_taken(
                     line.run,
                     &line.findings,
                     round.n,
@@ -435,7 +446,7 @@ fn hand_back(
                 // that Heelr started again and that didn't take its task won't take it later.
                 let grace = !back.line_sent
                     && back.reached == Reached::Live
-                    && unstarted::note(hc, space, worktree, round.n, &back, at).is_ok();
+                    && unstarted::note(space, worktree, round.n, &back, at).is_ok();
                 if grace {
                     line.push_str(
                         "\nits agent hasn't started a turn on the line yet, so the watcher looks again at each heartbeat",
@@ -447,7 +458,7 @@ fn hand_back(
                         "\n{}",
                         task_not_sent(&back.address, back.reason.as_deref())
                     );
-                    handed.not_taken = Some(not_taken(
+                    *news = Some(not_taken(
                         back.run,
                         &back.findings,
                         round.n,

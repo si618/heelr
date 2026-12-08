@@ -48,6 +48,8 @@ pub(crate) struct HandedBack {
     /// worker Heelr started is still running, and its screen says what it's waiting for.
     pub line_sent: bool,
     pub reason: Option<String>,
+    /// The worker's turn before the line was typed: 0 for a worker Heelr started again.
+    pub turn: u64,
 }
 
 /// How the findings reached the worker.
@@ -155,6 +157,7 @@ pub(crate) fn hand_back(
         reached: sent.reached,
         line_sent: sent.line_sent,
         reason: sent.reason,
+        turn: sent.turn,
     }))
 }
 
@@ -183,6 +186,10 @@ pub struct Sent {
     /// started is still running, and its screen says what it's waiting for.
     pub line_sent: bool,
     pub reason: Option<String>,
+    /// The worker's turn before the line was typed: 0 for a worker Heelr started again.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub turn: u64,
 }
 
 /// Sends `parcel` to the worker of `run`, which was delivered in the worktree that `round`
@@ -235,6 +242,7 @@ pub(crate) fn send(
                 reached: Reached::Live,
                 line_sent: !not_started,
                 reason: not_started.then(|| NOT_STARTED.to_string()),
+                turn: worker.turn,
             })
         }
         stopped => {
@@ -267,6 +275,7 @@ pub(crate) fn send(
                 reached: again.reached,
                 line_sent: again.line_sent,
                 reason: again.reason,
+                turn: 0,
             })
         }
     }
