@@ -188,7 +188,7 @@ A reviewer reads a round for one thing, a Markdown file says what that is, and a
 - **How a named reviewer is told apart:** its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, so whatever follows a reviewer follows it. Its findings record under its name. `standards` records as `standards`. State written before 2026-12-06 named the field `reader` and the built-in one `reviewer` or `rules`, and Heelr reads each.
 - **Not the same as a slice:** [The reviewer](#the-reviewer) plans reviewers that `heelr.json` names for the paths of a large diff. That isn't built, and it divides one reviewer's reading. A playbook's reviewers each read the whole change for one thing.
 
-Item 19 of [Decisions wanted](#decisions-wanted) holds what's still open.
+[Models](#models) designs a reviewer on another model, and [Reviewers by the size of the change](#reviewers-by-the-size-of-the-change) is still open.
 
 ## Review
 
@@ -278,7 +278,7 @@ Addressing never depends on the text of a comment, for two reasons. A stray `@cl
 
 - **How Heelr tells them apart:** a pull request is the space's own when its head branch is the branch of a worktree the space recorded. `heelr pr open` records the pull request with that worktree, so the space knows it without asking the provider.
 - **Addressing in a space's own pull request:** the review's reviewers are still people, so a comment the engineer writes stays pending and no agent acts on it. A reviewer's comment that the engineer routes goes to the run that owns the worktree, as [Who a comment is for](#who-a-comment-is-for) says. An Ask goes to that run too, because it wrote the code.
-- **What isn't designed:** this case was added on 2026-11-19, and the plan's PR review was written for the first. [Decisions wanted](#decisions-wanted) lists what's open.
+- **What isn't designed:** this case was added on 2026-11-19, and the plan's PR review was written for the first. [A space's own pull request](#a-spaces-own-pull-request) lists what's open.
 
 The provider is chosen from the remote URL and sits behind one interface:
 
@@ -365,7 +365,7 @@ Not built. Heelr will say how many tokens each agent session in a space used, ho
   6. A contract's prices
 - **It's the list price, and the report says so.** An engineer on a subscription pays nothing for each token, and one with a contract pays other rates. Claude Code labels its own figure an estimate at list price for the same reason. In the test of 2026-12-04, the list prices applied to the tokens Heelr would read gave the figure Claude Code printed, to the last digit.
 - **The report:** `heelr usage` prints a space's total, then a line for each run with its worker, its reviewers, and its verifiers, then the drover. Each line has the session's tokens, its working time, and its elapsed time. A run's working time is the sum of its sessions', which can be longer than the run took, because a round's reviewers work at once. `--json` carries the same with `schema` 1, as each other view does. The progress page gets a part with the totals for each run, and the panel a line with the space's total.
-- **What it doesn't count,** until item 8 of [Decisions wanted](#decisions-wanted) is settled:
+- **What it doesn't count,** until [How Heelr learns a session](#how-heelr-learns-a-session) is settled:
   - A session an engineer starts by hand in the space
   - A fake agent
   - The tokens a worker uses after the engineer clears its conversation
@@ -386,7 +386,7 @@ Decisions it waits on:
    - **A price list fetched when the report runs:** the report would depend on the network and on a third party. The public list LiteLLM keeps matched the published page for the four current models on 2026-12-04, and a recipe can check against it.
 2. **Whether cost is shown to an engineer on a subscription.** Showing it, labelled as the list price, is proposed, with a `usage.cost` setting that turns it off and leaves the tokens.
 3. **Whether the progress page shows cost.** The page can be shared outside the team, and Principle 6 keeps Heelr's own facts out of sight. Tokens and cost on the page only when `heelr report usage` turns them on is proposed.
-4. **How a cleared conversation is followed.** `/clear` starts a new session with a new record, and nothing tells Heelr its id. A `SessionStart` hook receives the new id and the record's path. It could arrive with the Phase 5 plugin, or with `--settings` on each template's command, which isn't tested. This is item 8 of [Decisions wanted](#decisions-wanted), and a worker's resumed session depends on the same answer.
+4. **How a cleared conversation is followed.** `/clear` starts a new session with a new record, and nothing tells Heelr its id: [How Heelr learns a session](#how-heelr-learns-a-session).
 5. **When it's built.** Steps 1 to 3 before Phase 3 is proposed, because Phase 2's reviews are what cost most and their settings, such as `review.verifiers`, are chosen without the numbers. Step 4 fits Phase 5.
 
 ## Demo
@@ -403,7 +403,7 @@ A setting lives in the engineer's `settings.json` in Heelr's config folder, with
 
 ## Models
 
-Not built. A space's drover, its workers, each named reviewer, and the verifier can each run on a model the engineer chooses, with a default for each role and an override for a playbook, a repository, or one command. Designed on 2026-12-08. It answers item 13 of [Decisions wanted](#decisions-wanted) and the first part of item 19, and it replaces `review.template`, which was designed and never read.
+Not built. A space's drover, its workers, each named reviewer, and the verifier can each run on a model the engineer chooses, with a default for each role and an override for a playbook, a repository, or one command. Designed on 2026-12-08. It replaces `review.template`, which was designed and never read.
 
 - **Why:** every template starts `claude` with no model, so every agent in a space runs on whatever Claude Code defaults to. A drover that plans and a reviewer that hunts for defects want a stronger model than a worker that renames a field. Lauren Tan's review and compound-engineering's both run a reviewer on another vendor's model, so it shares fewer mistakes with the author. The [Tokens and cost](#tokens-and-cost) report will show what a role costs, and this is the setting that changes it.
 - **Two choices, kept apart:** the agent is the program a terminal runs, such as Claude Code or Codex, and the model is the one that agent asks for. Each agent has its own command line and its own way of limiting what a reviewer can run, so an agent needs templates of its own. A model is one argument, so it needs none.
@@ -454,7 +454,7 @@ The first place that sets a role's value wins:
 5. **The agent's own default.**
 
 - **A repository over a playbook:** a repository decides which vendors may read its code, and a playbook is the engineer's way of working for one space. A repository that allows one vendor sets each role to it, and no playbook sends its code elsewhere.
-- **A text setting:** settings hold counts and switches today. `models` is the first that holds text, and item 20 of [Decisions wanted](#decisions-wanted) waits on the same change for `playbook`.
+- **A text setting:** settings hold counts and switches today. `models` is the first that holds text, and [Another playbook as the default](#another-playbook-as-the-default) waits on the same change for `playbook`.
 
 ### How a terminal gets its model
 
@@ -517,13 +517,13 @@ On 2026-12-02 the engineer found that the review pane's `Submit review` is at th
 - **Actions are at the top:** a view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header, and not at the foot. The foot is for a few things that are read rarely or set once, such as `Heelr Settings` in the panel, and each one needs a reason in `DESIGN.md`. The engineer decided this on 2026-12-02. The first change it makes is to the review pane: `Submit review` opens its bar under the header, which is GitHub's place for finishing a review.
 - **Messages are at the foot:** what an action did, and an error that isn't about a field the engineer is filling in, show at the foot of the view, as Herdr shows its own. An error about a field shows beside that field. A view that's busy says so where the action was taken, with a spinner, and dims what can't be changed until it's done. The engineer noted Herdr's pattern on 2026-12-02.
 - **The line composer's buttons were an exception until 2026-12-02:** they were at the foot because a row of the page takes one click. They're now on the row under the composer's text, and the pane works out which was clicked from the pointer's place, as [The review surface as built](docs/review-surface.md#the-review-surface-as-built) says. The bar at the foot is left for a comment on a file, on the round, or on lines the page no longer shows.
-- **The panel's `Logs` was built before `DESIGN.md`:** item 17 of [Decisions wanted](#decisions-wanted) proposed writing the document before the next change to a mod. On 2026-12-02 the engineer chose to build `Logs` first, so the watcher's tab stops being the only place to read its lines. It's at the panel's foot, and [The watcher's log as built](docs/review.md#the-watchers-log-as-built) records the reason for `DESIGN.md` to take up.
+- **The panel's `Logs` was built before `DESIGN.md`:** the plan proposed writing the document before the next change to a mod. On 2026-12-02 the engineer chose to build `Logs` first, so the watcher's tab stops being the only place to read its lines. It's at the panel's foot, and [The watcher's log as built](docs/review.md#the-watchers-log-as-built) records the reason for `DESIGN.md` to take up.
 - **The design system:** names for colour, type, spacing, and radius, and the parts that every view draws. The parts include a button, a chip, a header bar, a list row, a banner, a thread's box, and a mark. Each part has one look and one behaviour wherever it is drawn. It also covers wording: Australian English, plain words, and the same name for an action in every view.
 - **The app takes its colours from Herdr's theme:** the mods read `theme()` today, so a Heelr view looks like the rest of the app in any theme. The design system names a role for each colour, such as `action` or `waiting`, and maps each role to a colour of the theme. heelr.dev has no app theme, so it gives the same roles colours of its own, in light and dark.
 - **One source for both:** the names and their values are kept in one file, and `just` writes them out as a JavaScript module for the mods and as CSS custom properties for the site. A mod can't import shared code, so the module is copied into each mod, as `vendor-prism.mjs` is.
 - **heelr.dev:** what Heelr is, how to install it with one line, and the documentation from `README.md`. The site is in `website/`, and has only its landing page so far. The rest belongs with Phase 5, which a colleague completes by installing Heelr from one line.
 
-The progress report's page and the two diagrams take the brand's colours from 2026-12-03, by the roles `DESIGN.md` names. Not built yet: the design system's parts, its names for type, spacing, and radius, the `just` recipe that writes the names out, and heelr.dev beyond its landing page. [Decisions wanted](#decisions-wanted) lists what's open.
+The progress report's page and the two diagrams take the brand's colours from 2026-12-03, by the roles `DESIGN.md` names. Not built yet: the design system's parts, its names for type, spacing, and radius, the `just` recipe that writes the names out, and heelr.dev beyond its landing page. [DESIGN.md: Not decided yet](DESIGN.md#not-decided-yet) lists what's open.
 
 ## Platforms
 
@@ -564,10 +564,10 @@ Phase 0 built a first version of each part, from the CLI to a mod, and answered 
 
 [docs/comparisons.md](docs/comparisons.md) compares Heelr with other tools and methods for running coding agents:
 
-- **[OpenRig](https://github.com/mvschwarz/openrig):** runs a team of Claude Code and Codex agents as one rig, over tmux. The comparison says what Heelr has that it doesn't, the gaps, and what Heelr leaves out on purpose. Items 12 to 15 of [Decisions wanted](#decisions-wanted) come from it.
+- **[OpenRig](https://github.com/mvschwarz/openrig):** runs a team of Claude Code and Codex agents as one rig, over tmux. The comparison says what Heelr has that it doesn't, the gaps, and what Heelr leaves out on purpose. [Rules an agent can't override](#rules-an-agent-cant-override), [Resuming after a reboot](#resuming-after-a-reboot), and [A step's owner](#a-steps-owner) come from it.
 - **[The Elephant-Goldfish Model](https://egm.dev/):** reviews a plan with fresh readers before anyone builds it. The comparison says how Heelr's reviewers fit it, and the read of a brief came from it.
 - **[Shepherdr](https://github.com/afogel/shepherdr):** puts a lead agent's subagents into the terminal `herdr`'s panes. The comparison says where Heelr's review, gate, and status differ, and what Shepherdr has that the plan doesn't cover.
-- **[firstmate](https://github.com/kunchenguid/firstmate):** gives one engineer a first mate that runs a crew of agents over tmux, the terminal `herdr`, `hc`, or seven other backends. The comparison says where Heelr's review, checks, and status differ, and what firstmate has that the plan doesn't cover. Items 24 and 25 of [Decisions wanted](#decisions-wanted) come from it, and it adds to item 13.
+- **[firstmate](https://github.com/kunchenguid/firstmate):** gives one engineer a first mate that runs a crew of agents over tmux, the terminal `herdr`, `hc`, or seven other backends. The comparison says where Heelr's review, checks, and status differ, and what firstmate has that the plan doesn't cover. [A run that delivers a report](#a-run-that-delivers-a-report), [A limit on the herd](#a-limit-on-the-herd), and [An effort for each role](#an-effort-for-each-role) come from it.
 
 ## Risks
 
@@ -595,57 +595,143 @@ On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: t
 
 ## Decisions made
 
-- **Vocabulary:** drover, herd and route stay. Muster was dropped on 2026-12-02 for review and round, the words the code uses. The third reviewer stays the adversary, and isn't renamed the adversarial reviewer: each reviewer is named for the part it plays, and the name is in the logs, the files, and the settings. Decided on 2026-12-02.
-- **Commits by workers:** workers commit to their branch freely, and nothing is pushed without the engineer. A Heelr setting may later let a space push without asking. That setting isn't designed or confirmed.
-- **Reviews:** one for each worktree. A setting may later merge child branches first.
-- **Repositories:** a space's worktrees may be in different repositories, such as the repositories of one organisation.
-- **Spaces:** a space is one route. Work that needs a plan of its own gets a space of its own, and Heelr adds no space above a space: [Spaces](#spaces). Decided on 2026-12-01.
-- **Where actions go:** a view's actions are at its top, and the foot holds a few exceptions that each have a reason, such as settings. The app and heelr.dev share one `DESIGN.md` and one design system: [Design](#design). Decided on 2026-12-02.
-- **Deliver and ready:** a worker hands in its run with `heelr run deliver`. `ready` is the state the run reaches once the checks and the review have passed, and it names the news and the inbox item. The command was `heelr run ready` until 2026-11-19, when the reviewer made the two meanings differ.
-- **The engineer's verdict:** an approval makes the run's news `approved`, and a request for changes makes it `changes-requested`. Either takes the run out of the inbox, and the drover is told. `ready` still means that the checks and the reviewers' review passed, so it's the state before the engineer's approval and never after it.
-- **The reviewer:** a reviewer, a security reviewer, and an adversary read every run, and all three are part of Heelr. The security reviewer and the adversary are on by default, and each has a setting. A worker fixes what it must before the engineer looks, and `review.fix` turns that off. The reviewer starts on the worker's model unless `models.reviewer` names another: [Models](#models). A fresh reviewer also reads each brief before its run starts, and `review.briefs` turns that off.
-- **Where a pull request is reviewed:** someone else's pull request, or one for other work, gets a space and a worktree of its own. The pull request a space's own work produced is reviewed in that space.
-- **Playbooks:** how a drover moves work is a playbook the engineer chooses, and Heelr fixes no one method. Heelr ships three as starting points, and the engineer adds their own. A playbook guides the drover, and the CLI still enforces the checks and the review. The name is a plain one: muster was tried first, and it reads as gathering the herd, not as the stages work moves through. Decided on 2026-12-04.
-- **Reviewers as files:** what a reviewer reads for is a Markdown file, and a playbook names its reviewers. Reviewer becomes the word for any of them, and the one built in is named `standards`. The round, the finding, the verifier, and the gate stay in the CLI. It replaces the fixed three as the only choice, and they stay the default: [Reviewers as files](#reviewers-as-files). Decided and built on 2026-12-05.
+Each links to the section that holds the detail.
+
+- **Vocabulary:** drover, herd, and route stay. Review and round replaced muster on 2026-12-02, because the code uses them. Each reviewer is named for the part it plays, such as `adversary`: [Vocabulary](#vocabulary).
 - **Open source:** Heelr is open source, under the Apache License 2.0.
+- **Spaces:** a space is one route, and Heelr adds no space above a space: [Spaces](#spaces). Decided on 2026-12-01.
+- **Repositories:** a space's worktrees may be in different repositories, such as the repositories of one organisation.
+- **Commits by workers:** workers commit to their branch freely, and nothing is pushed without the engineer. A setting that lets a space push without asking might come later, and isn't designed.
+- **Reviews:** one for each worktree. A setting might later merge child branches first.
+- **Local review before PR review:** Phase 2 reviews a worker's diff, and Phase 3 a pull request. PR review first would have served engineers who don't use a drover, and Phase 2 was built first.
+- **Deliver and ready:** a worker hands in its run with `heelr run deliver`. `ready` is the state the run reaches once its checks and its review pass, and it names the news and the inbox item. The command was `heelr run ready` until 2026-11-19, when the review made the two meanings differ.
+- **The engineer's verdict:** an approval makes the run's news `approved`, and a request for changes makes it `changes-requested`. Either takes the run out of the inbox, and the drover is told. `ready` is the state before the engineer's approval, and never after it.
+- **Reviewers:** every run is read by the reviewers its space's playbook names before the engineer looks, and the `default` playbook names `security`, `adversary`, and `standards`. A Markdown file says what each reads for: [Reviewers as files](#reviewers-as-files). A worker fixes what it must before the engineer looks, which `review.fix` turns off. A fresh reviewer reads each brief before its run starts, which `review.briefs` turns off. Decided on 2026-12-05.
+- **Where a pull request is reviewed:** someone else's pull request, or one for other work, gets a space and a worktree of its own. The pull request a space's own work produced is reviewed in that space: [PR review](#pr-review).
+- **Playbooks:** the engineer chooses how a drover moves work for each space, and Heelr ships three playbooks as starting points. A playbook guides the drover, and the CLI still enforces the checks and the review: [Playbooks](#playbooks). Decided on 2026-12-04.
+- **Where actions go:** a view's actions are at its top, and the foot holds a few exceptions that each have a reason, such as settings. The app and heelr.dev share one `DESIGN.md`: [Design](#design). Decided on 2026-12-02.
 
 ## Decisions wanted
 
-1. **Order of Phases 2 and 3:** the plan proposes local review first. PR review first would give value to people who don't use a drover at all.
-2. **Removing declined work:** Heelr refuses to remove a worktree with work that isn't pushed, and nothing is pushed without the engineer. So a branch the engineer declined in its review can't be removed through Heelr. A removal that the engineer confirms would discard the work is one answer.
-3. **A review's baseline in a child worktree:** the scope is a session baseline, and there's one review for each worktree. A new session in a child worktree records a new baseline, so the review leaves out the branch's earlier commits, where the commit the branch started from is the natural baseline. Rounds as built take the base from `--base` or the branch's starting commit, and no session baseline exists yet. So this is open only for a review that should start from a session and not from the branch.
-4. **Cleaning up rounds:** `heelr clean` removes a review's logs and its rounds' refs once the worktree's folder is gone: [Cleaning up](docs/cleaning-up.md#cleaning-up). It also cleans a space that has closed, by the rule that no terminal carries its label. Two things are still open:
-   - That rule can't tell a closed space from one whose terminals a reboot ended, so `clean.auto` waits `news.days` before it removes one. Reading the app's `herdr-app` document would be exact, and `hc` has no command for it.
-   - Heelr finds a ref only from a folder above the worktree's, so the refs of a worktree that was outside its repository's folder stay.
-5. **A space that isn't a repository:** a space under an organisation's folder has no worktree of its own. A worker started without `--worktree` then has no branch to commit to and no `heelr.json`, and the drover has no worktree to stay in. Requiring `--repo` there is one answer.
-   - **A related question:** a `heelr.json` in the organisation's folder that applies to every repository under it. Today the search stops at the repository's root, and a check runs in the folder its file is in, so such a file would need a rule for where its checks run.
-6. **A watcher that can't follow its space:** the watcher tries again for ever, by design, so a space that is gone looks the same as a core that restarted. From 2026-12-02 the watcher's line that says so is in `watch.jsonl` and the panel's `Logs`, and a watcher ends itself once its space has no terminal: [The watcher's log as built](docs/review.md#the-watchers-log-as-built). Still open: a watcher whose core never comes back, and a warning from `heelr doctor` for a watcher that can't follow, which it doesn't give today. The watcher could mark its own terminal while it can't follow, and the `space` check could warn on the mark.
-7. **A drover that reports an error:** the inbox lists a worker that reports `error`, and not a drover. A fake drover whose scenario failed showed `error` in `heelr status` on 2026-11-18 while the inbox said nothing waited.
-8. **How Heelr learns a worker's session:** built without the plugin. The worker template's command asks `heelr run session` for `--session-id <id>`, and Heelr records the id. It goes stale at the first clear. Whether the plugin's `SessionStart` hook should then record the new id is still open.
-9. **Where the engineer's settings live:** `settings.json` in Heelr's config folder is built, with the repository's `heelr.json` over it. Three choices made while building it want confirming: no `heelr.json` sets `news.days`, no flag sets `review.rounds`, and `clean.auto` keeps whatever is as new as `news.days`, which `heelr clean --yes` doesn't. [Heelr's settings](docs/settings.md#heelrs-settings) gives the reason for each, and lists what still waits. The agent a template starts was already waiting on a setting, under [Components](#components).
-10. **A space's own pull request:** it's reviewed in the space that produced it, and three things aren't designed. Whether a reviewer's comment reaches the worker when it arrives, or only when the engineer routes it. What happens when the worker has ended: [Delivery](#delivery) resumes a stopped worker for a local round, and the same rule could serve. And whether the local review and the pull request share one review surface in the space, or stay two panes with their own threads.
-11. **Reach from outside the machine:** "Not doing" rules out a background service and multi-machine reach, and the web and mobile views under "Later" need both.
-12. **Rules an agent can't override:** install the worker and drover templates with the agent's own deny rules for `git push`, `gh pr`, and `az repos pr`, and have `heelr doctor` check them. Today the rule is a line of prose in the worker's template. From [Compared with OpenRig](docs/comparisons.md#openrig).
-13. **The agent for each role:** each template fixes `command: claude`, so a different model can't review. Designed on 2026-12-08 under [Models](#models), which has the decisions it waits on. firstmate passes an effort beside the agent and the model to each worker it starts, and Models has no effort yet. From [Compared with OpenRig](docs/comparisons.md#openrig) and [Compared with firstmate](docs/comparisons.md#firstmate).
-14. **Resuming after a reboot:** a reboot ends every terminal, and nothing says which runs could resume. `heelr up` could list each run that has a brief and no terminal, and resume one only when the engineer says so, with the session id from item 8. From [Compared with OpenRig](docs/comparisons.md#openrig).
-15. **A step's owner:** `heelr run start` names no step, so the route can't say which run is doing one. `heelr run start --step <id>` is proposed for Phase 4, with the step's marker following its run. From [Compared with OpenRig](docs/comparisons.md#openrig).
-16. **When the work on spaces is built:** [Spaces](#spaces) lists four parts that aren't built, and none has a phase. The line that says what waits across spaces is proposed first, because a drover for each piece of work gives the engineer several inboxes. `heelr new` fits Phase 4, which takes a piece of work from its first prompt.
-17. **What `DESIGN.md` still lacks:** its first version is written, with where things go, the colours, and the wording. The design system's parts, and its names for type, spacing, and radius, are open: [DESIGN.md: Not decided yet](DESIGN.md#not-decided-yet).
-18. **heelr.dev's pages:** whether they're built from `README.md` and `DESIGN.md` or written apart. The site is in `website/`, built with Zensical and hosted on Cloudflare.
-19. **What reviewers as files leaves open:** [Reviewers as files](#reviewers-as-files) is built, and two parts aren't. A reviewer on another model: Lauren Tan's review and compound-engineering's both run one on another vendor's model. Designed on 2026-12-08 under [Models](#models), as `models.reviewers.<name>` and a playbook's `models` line. Reviewers by the size of the change: Lauren Tan's review starts one for a small change and three for a large one, and Heelr starts every reviewer in every round.
-20. **Another playbook as the default:** a space with no playbook gets the one named `default`, from 2026-12-06. No setting names another, so each `heelr up` that wants one passes `--playbook`. A `playbook` key in `settings.json`, and in a repository's `heelr.json` over it, needs a setting that holds text. The settings hold counts and switches today.
-21. **A project's own playbooks:** a playbook is in the engineer's config folder alone. A team that wants to share one would keep it in the repository, which Principle 6 rules out by default. `heelr.json` could name a path, as it does for a check.
-22. **Whether a playbook's summary is enough:** each shipped playbook sums up its author's skills, and tells the drover to use a skill when it's installed and to work from the summary when it isn't. Nothing has tested that.
-    - **The test:** before Heelr builds anything else on playbooks, run one task twice with each shipped playbook, once with the author's skills installed and once without. Compare what the drover and its workers did at each stage.
-    - **If the summary does worse,** the choices are a longer summary, a `heelr doctor` check that names the skills a playbook wants, or a playbook that requires its skills and a `heelr up` that refuses without them. Since 2026-12-05 a playbook lists its skills in a `skills` line of its front matter, which `heelr playbook show` gives, so each of these choices has the names to work from. Nothing checks for them yet. The last ties a playbook to one agent's way of installing skills.
-23. **Comparing playbooks on the same task:** the engineer wants to run several playbooks, their own among them, against one task, then grade the results and compare the costs. Proposed as a trial:
-    - **One attempt for each playbook.** Each attempt is a space with a worktree of its own from the same commit, the same task, and its own playbook. An attempt with no playbook is the baseline.
-    - **What Heelr already records for an attempt:** whether the checks passed, the rounds its review took, the findings by severity, and how long it ran. The diff's size comes from git. Tokens and cost wait on the report of token use, which is planned apart.
-    - **A judge grades each result,** as a fresh agent that reads the task, a rubric, and one attempt's diff, and isn't told which playbook made it. The engineer's own grade sits beside the judge's.
-    - **One page shows the attempts side by side,** rendered as the progress report is.
-    - **By hand, from 2026-12-05:** the `compare-playbooks` skill, in `.agents/skills/`, has an agent run the trial with the commands Heelr has. It writes the answers down before an attempt starts, and starts each attempt with `heelr up --playbook`. It collects from `--json` output and git, has a fresh agent grade each diff without the playbook's name, and writes one Markdown file. It doesn't repeat an attempt, report tokens or cost, render a page, or run a drover without the engineer. It has run only as far as fake agents go: [Comparing playbooks](docs/playbooks.md#comparing-playbooks).
-    - **Once a playbook names its reviewers:** [Reviewers as files](#reviewers-as-files) gives each attempt the reviewers its playbook names. Two attempts' findings then differ by who read the work as well as by the work, so the findings column compares two attempts only where both have the same reviewers. Since 2026-12-07 the skill names each attempt's reviewers beside its findings, and the judge's grade stays the one measure every attempt shares.
-    - **Comparing reviewers is a trial of its own.** By hand, from 2026-12-05: the `compare-reviewers` skill, in `.agents/skills/`, has an agent give one change to several reviewers and compare what each found. Each reviewer gets a read of its own, a space whose playbook names it alone, because findings on one line merge into one thread. It counts each reviewer's findings by severity, the verifiers' verdicts, and which known defects each found and missed. It shares only the comparison file with `compare-playbooks`. It has run only as far as fake agents go: [Comparing reviewers](docs/playbooks.md#comparing-reviewers).
-    - **Open:** a drover asks the engineer questions, so two attempts differ by the answers as well as by the playbook. A trial needs the answers written down first, or a drover that runs without asking, which Principle 3 leaves out today. One run of each attempt says little, because an agent's results vary, so a trial needs repeats, which multiplies the cost. The judge's model might favour work its own model wrote. Item 22 is the first trial to run, by hand, and it shows what a command would have to do.
-24. **A run that delivers a report:** a run's result is its diff, so a run that investigates and changes no file has nowhere to put what it found. `heelr run deliver --report <file>` could hand in a file as the run's result, with no round, and the inbox would open it. A report could recommend a change, and wouldn't start one. From [Compared with firstmate](docs/comparisons.md#firstmate).
-25. **A limit on the herd:** nothing caps the agents a space runs, and a review round starts four or more. A count in the settings is proposed, which `heelr run start` refuses to pass, naming the runs that hold the places. Whether reviewers and verifiers count is open. From [Compared with firstmate](docs/comparisons.md#firstmate).
+[Tokens and cost](#tokens-and-cost) and [Models](#models) each list the decisions they wait on, and [DESIGN.md: Not decided yet](DESIGN.md#not-decided-yet) lists the design's. The rest are here, by area. Link to a decision by its heading, which stays when another decision closes.
+
+### Reviews and pull requests
+
+#### A baseline in a child worktree
+
+Rounds start from `--base` or the commit the branch started from. The [One engine](#one-engine) table plans a session baseline recorded at `SessionStart`, which isn't built. In a child worktree, a new session would record a new baseline and leave out the branch's earlier commits. Open: whether a review should ever start from a session and not from the branch.
+
+#### A space's own pull request
+
+It's reviewed in the space that produced it: [PR review](#pr-review). Three things aren't designed:
+
+- Whether a reviewer's comment reaches the worker when it arrives, or only when the engineer routes it.
+- What happens when the worker has ended. [Delivery](#delivery) resumes a stopped worker for a local round, and the same rule could serve.
+- Whether the local review and the pull request share one review surface in the space, or stay two panes with their own threads.
+
+#### Reviewers by the size of the change
+
+Every round starts every reviewer its playbook names. Lauren Tan's review starts one reviewer for a small change and three for a large one.
+
+### Spaces and runs
+
+#### A space that isn't a repository
+
+A space under an organisation's folder has no worktree of its own. A worker started without `--worktree` then has no branch to commit to and no `heelr.json`, and the drover has no worktree to stay in. Requiring `--repo` there is one answer.
+
+A related question is a `heelr.json` in the organisation's folder that applies to every repository under it. The search for one stops at the repository's root today. A check runs in the folder its file is in, so such a file would need a rule for where its checks run.
+
+#### When the work on spaces is built
+
+[Spaces](#spaces) lists four parts that aren't built, and none has a phase. The proposal builds the line that says what waits across spaces first, because a drover for each piece of work gives the engineer several inboxes. `heelr new` fits Phase 4, which takes a piece of work from its first prompt.
+
+#### A drover that reports an error
+
+The inbox lists a worker that reports `error`, and not a drover. On 2026-11-18 a fake drover whose scenario failed showed `error` in `heelr status` while the inbox said nothing waited.
+
+#### A watcher that can't follow its space
+
+The watcher tries again for ever, so a space that's gone looks the same as a core that restarted. It logs that it can't follow, and ends once its space has no terminal: [The watcher's log as built](docs/review.md#the-watchers-log-as-built). Open: a watcher whose core never comes back, and a warning from `heelr doctor`. The watcher could mark its own terminal while it can't follow, and the `space` check could warn on the mark.
+
+#### Resuming after a reboot
+
+A reboot ends every terminal, and nothing says which runs could resume. The proposal: `heelr up` lists each run that has a brief and no terminal, and resumes one only when the engineer says so, with the session from [How Heelr learns a session](#how-heelr-learns-a-session). From [Compared with OpenRig](docs/comparisons.md#openrig).
+
+#### A step's owner
+
+`heelr run start` names no step, so the route can't say which run is doing one. Proposed for Phase 4: `heelr run start --step <id>`, with the step's marker following its run. From [Compared with OpenRig](docs/comparisons.md#openrig).
+
+#### A run that delivers a report
+
+A run's result is its diff, so a run that investigates and changes no file has nowhere to put what it found. `heelr run deliver --report <file>` could hand in a file as the run's result, with no round, and the inbox would open it. A report could recommend a change, and wouldn't start one. From [Compared with firstmate](docs/comparisons.md#firstmate).
+
+#### A limit on the herd
+
+Nothing caps the agents a space runs, and a review round starts four or more. The proposal is a count in the settings that `heelr run start` refuses to pass, naming the runs that hold the places. Whether reviewers and verifiers count is open. From [Compared with firstmate](docs/comparisons.md#firstmate).
+
+#### Removing declined work
+
+Heelr refuses to remove a worktree with work that isn't pushed, and nothing is pushed without the engineer. So Heelr can't remove a branch the engineer declined in its review. A removal that the engineer confirms discards the work is one answer.
+
+#### Cleaning up after a closed space
+
+`heelr clean` treats a space as closed when no terminal carries its label: [Cleaning up](docs/cleaning-up.md#cleaning-up). Two things are open:
+
+- The rule can't tell a closed space from one whose terminals a reboot ended, so `clean.auto` waits `news.days` before it removes one. Reading the app's `herdr-app` document would be exact, and `hc` has no command that reads it.
+- Heelr finds a round's refs only from a folder above the worktree's, so the refs of a worktree outside its repository's folder stay.
+
+### Agents and sessions
+
+#### How Heelr learns a session
+
+A worker's template asks `heelr run session` for `--session-id <id>`, and Heelr records the id. The id goes stale at the first `/clear`, which starts a new session that nothing reports. A `SessionStart` hook receives the new id and its record's path. It could come with the Phase 5 plugin, or with `--settings` on each template's command, which isn't tested. [Resuming after a reboot](#resuming-after-a-reboot) and [Tokens and cost](#tokens-and-cost) depend on the answer.
+
+#### Rules an agent can't override
+
+Install the worker and drover templates with the agent's own deny rules for `git push`, `gh pr`, and `az repos pr`, and have `heelr doctor` check them. Today the rule is a line of prose in the worker's template. From [Compared with OpenRig](docs/comparisons.md#openrig).
+
+#### An effort for each role
+
+[Models](#models) designs an agent and a model for each role, and no effort. firstmate passes an effort beside the agent and the model to each worker it starts. From [Compared with firstmate](docs/comparisons.md#firstmate).
+
+### Playbooks and settings
+
+#### Settings to confirm
+
+Three choices made while building the settings want confirming: no `heelr.json` sets `news.days`, no flag sets `review.rounds`, and `clean.auto` keeps whatever is as new as `news.days`, which `heelr clean --yes` doesn't. [Heelr's settings](docs/settings.md#heelrs-settings) gives the reason for each, and lists what still waits.
+
+#### Another playbook as the default
+
+A space with no playbook gets the one named `default`, and no setting names another, so each `heelr up` that wants one passes `--playbook`. The proposal is a `playbook` key in `settings.json`, with a repository's `heelr.json` over it. It needs a setting that holds text, which [Models](#models) step 1 builds.
+
+#### A project's own playbooks
+
+A playbook is in the engineer's config folder alone. A team that wants to share one would keep it in the repository, which Principle 6 rules out by default. `heelr.json` could name a path, as it does for a check.
+
+#### Whether a playbook's summary is enough
+
+Each shipped playbook sums up its author's skills, and tells the drover to use a skill when it's installed and the summary when it isn't. Nothing has tested that.
+
+- **The test:** before Heelr builds more on playbooks, run one task twice with each shipped playbook, once with the author's skills installed and once without. Compare what the drover and its workers did at each stage.
+- **If the summary does worse:** write a longer summary, add a `heelr doctor` check for the skills in a playbook's `skills` line, or have `heelr up` refuse a playbook whose skills aren't installed. The last ties a playbook to one agent's way of installing skills.
+
+#### Comparing playbooks on the same task
+
+The engineer wants to run several playbooks, their own among them, on one task, then grade the results and compare the costs. The `compare-playbooks` and `compare-reviewers` skills run the trial by hand: [Comparing playbooks](docs/playbooks.md#comparing-playbooks). Open:
+
+- **A command for it:** an attempt for each playbook in a space of its own, a judge that isn't told the playbook, and one page that shows the attempts side by side, rendered as the progress report is. Cost waits on [Tokens and cost](#tokens-and-cost).
+- **A drover's questions:** two attempts differ by the engineer's answers as well as by the playbook. A trial needs the answers written down first, or a drover that runs without asking, which Principle 3 leaves out today.
+- **Repeats:** an agent's results vary, so one attempt each says little, and repeats multiply the cost.
+- **The judge's model:** it might favour work its own model wrote.
+
+[Whether a playbook's summary is enough](#whether-a-playbooks-summary-is-enough) is the first trial to run, by hand, and it shows what a command would have to do.
+
+### Reach and the site
+
+#### Reach from outside the machine
+
+"Not doing" rules out a background service and multi-machine reach, and the web and mobile views under [Later](#later) need both.
+
+#### The pages of heelr.dev
+
+Whether they're built from `README.md` and `DESIGN.md` or written apart. The site is in `website/`, built with Zensical and hosted on Cloudflare.

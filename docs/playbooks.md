@@ -113,7 +113,7 @@ Read the change for one thing, and say what that is.
 
 ## Comparing playbooks
 
-The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an agent run one task under several playbooks and compare the results. It's the trial that item 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) proposes, done by hand with the commands Heelr has. Written on 2026-12-05.
+The `compare-playbooks` skill, in `.agents/skills/compare-playbooks/`, has an agent run one task under several playbooks and compare the results. It's the trial that [PLAN.md: Comparing playbooks on the same task](../PLAN.md#comparing-playbooks-on-the-same-task) proposes, done by hand with the commands Heelr has. Written on 2026-12-05.
 
 - **An attempt for each playbook, and one with none.** Each attempt is a worktree from the same commit, a space that `herdr-app do space.new` makes, and a drover that `heelr up --space <id> --playbook <name>` starts in the worktree's folder. An attempt is named by a letter, so no branch, folder, or space names its playbook.
 - **The answers are written first.** The agent lists what a drover is likely to ask, and the engineer answers each question once, in `answers.md`. The engineer then answers every drover in the sheet's words.
@@ -161,8 +161,8 @@ The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an ag
   - The panel doesn't show a space's playbook or its stage. Heelr doesn't record the stage: the drover says it in its terminal.
   - `heelr up` says how many reviewers a round starts, and nothing says what they cost in tokens or money until the token report does.
   - A reviewer of your own needs a playbook that names it, which can be `default`.
-  - Every reviewer starts from the one template, so none runs on another model, and every one reads every round whatever the size of the change. Item 19 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted) has both.
+  - Every reviewer starts from the one template, so none runs on another model, and every one reads every round whatever the size of the change. [PLAN.md: Models](../PLAN.md#models) designs a reviewer on another model, and [PLAN.md: Reviewers by the size of the change](../PLAN.md#reviewers-by-the-size-of-the-change) is open.
   - No reviewer a playbook names has read real work yet, so each one's wording is untested.
   - `heelr demo` uses no playbook.
   - No command compares playbooks. A skill does it by hand: [Comparing playbooks](#comparing-playbooks).
-  - No drover has moved real work by a playbook yet, so each one's wording is untested. Whether a stage goes as well from the summary as from the installed skill isn't tested either: items 22 and 23 of [PLAN.md: Decisions wanted](../PLAN.md#decisions-wanted).
+  - No drover has moved real work by a playbook yet, so each one's wording is untested. Whether a stage goes as well from the summary as from the installed skill isn't tested either: [PLAN.md: Whether a playbook's summary is enough](../PLAN.md#whether-a-playbooks-summary-is-enough).
