@@ -4,7 +4,7 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 
 ## The playbooks Heelr ships
 
-Each is a starting point, written from an engineer's public, MIT-licensed skills. Heelr wrote each summary, and its author hasn't endorsed it.
+Each is one to explore, written from an engineer's public, MIT-licensed skills. Heelr wrote each summary, and its author hasn't endorsed it.
 
 A playbook names the skill each stage comes from. It tells the drover to use that skill when it's installed, and to work from the summary when it isn't. `heelr up` doesn't check whether a skill is installed, so a playbook works with none of them.
 
