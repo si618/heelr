@@ -24,6 +24,7 @@ formatters
 Gebert
 Geist
 Gitea
+gitdir
 gpgsign
 gpui
 Greptile

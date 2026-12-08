@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_starts_a_bare_clones_worktree_at_the_repositorys_head() {
+    fn plan_starts_a_bare_clones_worktree_at_the_head_of_the_repository() {
         let clone = bare_clone();
         let main = git::commit(&clone.path().join("main"), "main")
             .unwrap()
