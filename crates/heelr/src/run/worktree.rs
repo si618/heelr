@@ -125,11 +125,13 @@ fn unused(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, E
         Ok(git::repository_of(at)?
             .is_some_and(|repository| same(&repository.main, &last.repository)))
     };
+    // `untouched` comes first: it says no to a folder that's gone, where git can't start.
     // The worktree's folder must still be in the recorded repository too: a clone put
     // there since is someone else's, whatever branch it's on.
-    let in_repository = ours(folder)? && ours(&last.folder)?;
-    let untouched = git::untouched(&last.folder, &last.branch, &last.commit)?;
-    Ok((in_repository && untouched).then_some(last))
+    let unused = git::untouched(&last.folder, &last.branch, &last.commit)?
+        && ours(folder)?
+        && ours(&last.folder)?;
+    Ok(unused.then_some(last))
 }
 
 /// Each worktree Heelr made in `space`, oldest first.
@@ -361,6 +363,22 @@ mod tests {
         );
         assert_eq!(git::head(&first.folder).unwrap(), Some(later));
         assert_eq!(recorded(&space).unwrap(), [first, again]);
+    }
+
+    #[test]
+    fn make_makes_the_runs_worktree_again_once_it_was_removed() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+        fs::remove_dir_all(&first.folder).unwrap();
+        git_run(clone.path(), &["worktree", "prune"]);
+        git_run(clone.path(), &["branch", "--quiet", "-D", "fix-anchors"]);
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        let expected = Worktree { at: 4, ..first };
+        assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
     }
 
     #[test]
