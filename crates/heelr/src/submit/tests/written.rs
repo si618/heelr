@@ -181,7 +181,8 @@ fn submit_sends_a_comment_once() {
     assert_eq!(second.submission.id, "S2");
     assert_eq!(second.submission.comments, ["C2"]);
     let written = fs::read_to_string(second.path.unwrap()).unwrap();
-    assert!(!written.contains("C1"), "{written}");
+    assert!(!written.contains("### C1"), "{written}");
+    assert!(!written.contains("name this"), "{written}");
 }
 
 #[test]

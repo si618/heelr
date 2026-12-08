@@ -15,7 +15,7 @@ mod terminal;
 pub use cli::HcCli;
 pub use event::{Event, Events, Line, parse_event};
 pub use install::{
-    Core, Found, Install, Location, Machine, TESTED_VERSIONS, mod_logic_path, parse_core,
+    APP_HOME, Core, Found, Install, Location, Machine, TESTED_VERSIONS, mod_logic_path, parse_core,
     parse_machines, parse_version,
 };
 pub use launch::{

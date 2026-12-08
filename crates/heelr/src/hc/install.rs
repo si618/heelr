@@ -25,12 +25,20 @@ pub trait Install {
     /// The text of the mod `name`'s `logic.js` in the Herdr app home on `machine`, or on
     /// this machine for `None`. `None` when the mod isn't installed there.
     fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String>;
+    /// The text of a file in the Herdr app home on `machine`, or on this machine for
+    /// `None`. `path` starts at the app home and uses forward slashes, as
+    /// `layouts/main.json` does. `None` when the file isn't there.
+    fn app_file(&self, path: &str, machine: Option<&str>) -> Option<String>;
 }
+
+/// The Herdr app home, from a machine's home folder. `hc file read` and a path on Windows
+/// both take the forward slashes.
+pub const APP_HOME: &str = ".config/herdr-app";
 
 /// Where the logic of the mod `name` is, from a machine's home folder. `hc file read` and
 /// a path on Windows both take the forward slashes.
 pub fn mod_logic_path(name: &str) -> String {
-    format!(".config/herdr-app/mods/{name}/logic.js")
+    format!("{APP_HOME}/mods/{name}/logic.js")
 }
 
 /// Another machine as `hc machine ls --json` describes it. It prints more fields than these.

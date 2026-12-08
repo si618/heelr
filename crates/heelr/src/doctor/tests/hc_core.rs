@@ -21,6 +21,7 @@ fn report_fails_and_skips_the_rest_when_hc_fails_to_start() {
             ("cli-reach", Outcome::Skipped),
             ("mods", Outcome::Skipped),
             ("review-mod", Outcome::Skipped),
+            ("layout", Outcome::Skipped),
         ]
     );
     assert!(!report.ok);

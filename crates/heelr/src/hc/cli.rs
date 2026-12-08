@@ -10,9 +10,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{
-    Core, Detail, Events, Found, Hc, Install, Launch, Line, Listed, Location, Machine, Program,
-    SPACE_LABEL, Started, WATCHED_LABEL, mod_logic_path, parse_core, parse_detail, parse_event,
-    parse_listing, parse_machines, parse_started, parse_templates, parse_version,
+    APP_HOME, Core, Detail, Events, Found, Hc, Install, Launch, Line, Listed, Location, Machine,
+    Program, SPACE_LABEL, Started, WATCHED_LABEL, mod_logic_path, parse_core, parse_detail,
+    parse_event, parse_listing, parse_machines, parse_started, parse_templates, parse_version,
 };
 use crate::error::Error;
 
@@ -268,10 +268,21 @@ impl Install for HcCli {
     }
 
     fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String> {
-        let path = mod_logic_path(name);
+        self.home_file(&mod_logic_path(name), machine)
+    }
+
+    fn app_file(&self, path: &str, machine: Option<&str>) -> Option<String> {
+        self.home_file(&format!("{APP_HOME}/{path}"), machine)
+    }
+}
+
+impl HcCli {
+    /// The text of the file at `path` from the home folder on `machine`, or on this
+    /// machine for `None`.
+    fn home_file(&self, path: &str, machine: Option<&str>) -> Option<String> {
         match machine {
             Some(machine) => self
-                .run_within(&["file", "read", "--on", machine, &path], REMOTE_LIMIT)
+                .run_within(&["file", "read", "--on", machine, path], REMOTE_LIMIT)
                 .ok(),
             None => {
                 let home = home()?;

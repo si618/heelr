@@ -79,5 +79,6 @@ When the sidebar is narrower than 160 px, the line draws Heelr's icon in the lin
 
 ## History
 
+- **2026-12-07:** `heelr doctor` checks the layout each app home shows, and warns when Heelr isn't docked into it. [Doctor](doctor.md) says what it reads.
 - **2026-12-07:** `heelr dock` and `heelr undock` replace `just install-layouts`, which made a whole layout named `heelr` and a copy of the app's tab bar, `heelr-tabs`, with a `Heelr` button. That layout replaced an engineer's own Files, Changes, and tab bar, and its installer stopped at herdr-app 0.1.20, whose `main` has no `tabs` mod. The line now leaves a space by getting no height. Before, it hid its node, and the tab bar's button showed it once after each start.
 - **An install from before 2026-12-07:** `layouts/heelr.json` and `mods/heelr-tabs/` in the app home still work, and nothing updates them. To move, switch to another layout, delete both, and then run `heelr dock`. With the old `heelr.json` still there, `heelr dock` on a layout the app ships refuses it and says so.
