@@ -158,7 +158,7 @@ fn watch_removes_a_closed_space_once_its_files_are_older_than_the_days_of_news()
     assert!(!old.dir().exists());
     assert!(new.dir().is_dir());
     assert!(
-        out.contains("everything 1 space that has closed left: sp2"),
+        out.contains("everything left by 1 space that has closed: sp2"),
         "{out}"
     );
 }

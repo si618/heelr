@@ -126,7 +126,7 @@ impl Cleaned {
         }
         if !self.closed.is_empty() {
             lines.push(format!(
-                "  everything {} left: {}",
+                "  everything left by {}: {}",
                 match self.closed.len() {
                     1 => "1 space that has closed".to_string(),
                     n => format!("{n} spaces that have closed"),
@@ -1205,11 +1205,11 @@ mod tests {
         assert_eq!(
             listed.to_text(),
             "space sp1: `heelr clean --yes` removes\n  \
-             everything 2 spaces that have closed left: sp2, sp3"
+             everything left by 2 spaces that have closed: sp2, sp3"
         );
         assert_eq!(
             cleaned.to_text(),
-            "space sp1: removed\n  everything 2 spaces that have closed left: sp2, sp3"
+            "space sp1: removed\n  everything left by 2 spaces that have closed: sp2, sp3"
         );
         assert_eq!(none.to_text(), "nothing to clean up in space sp1");
     }
