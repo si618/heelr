@@ -93,7 +93,7 @@ pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree
         let unused = match left {
             Left::Worktree(unused) => unused,
             Left::Branch(unused) => {
-                git::add_worktree_on(folder, &unused.folder, &unused.branch)?;
+                git::add_worktree_on(folder, &unused.folder, &unused.branch, &unused.commit)?;
                 unused
             }
         };
@@ -483,6 +483,22 @@ mod tests {
     #[test]
     fn make_takes_the_runs_branch_again_once_its_worktree_was_detached_and_deleted() {
         make_again_once_switched_off_and_deleted(&["switch", "--quiet", "--detach"]);
+    }
+
+    #[test]
+    fn make_keeps_a_deleted_detached_worktree_that_holds_commits_of_its_own() {
+        let (_state, space, clone, first) = made_worktree();
+        git_run(&first.folder, &["switch", "--quiet", "--detach"]);
+        let commit = ["commit", "--quiet", "--allow-empty", "--message", "work"];
+        git_run(&first.folder, &commit);
+        let work = git::head(&first.folder).unwrap().unwrap();
+        fs::remove_dir_all(&first.folder).unwrap();
+
+        let result = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert!(result.is_err(), "{result:?}");
+        let listed = git_run(clone.path(), &["worktree", "list", "--porcelain"]);
+        assert!(listed.contains(&format!("HEAD {work}")), "{listed}");
     }
 
     #[test]

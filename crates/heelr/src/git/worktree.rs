@@ -37,23 +37,69 @@ fn parse_main(printed: &str) -> Option<Repository> {
     })
 }
 
+/// A worktree as `git worktree list --porcelain` prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Listed {
+    path: PathBuf,
+    /// The commit its `HEAD` names, which a bare repository has none of.
+    head: Option<String>,
+    /// The branch it has checked out, or `None` when it's detached or bare. Git shows a
+    /// worktree that's rebasing or bisecting as detached.
+    branch: Option<String>,
+}
+
+/// Each worktree in the repository `folder` is in. One whose folder is gone stays listed
+/// until git prunes it.
+fn listed(folder: &Path) -> Result<Vec<Listed>, Error> {
+    let printed = git(folder, &["worktree", "list", "--porcelain"], None)?;
+    Ok(parse_listed(&printed))
+}
+
+/// Reads each worktree from what `git worktree list --porcelain` prints.
+fn parse_listed(printed: &str) -> Vec<Listed> {
+    printed
+        .split("\n\n")
+        .filter_map(|fields| {
+            let mut lines = fields.lines();
+            let path = lines.next()?.strip_prefix("worktree ")?;
+            let mut worktree = Listed {
+                path: PathBuf::from(path),
+                head: None,
+                branch: None,
+            };
+            for field in lines {
+                if let Some(head) = field.strip_prefix("HEAD ") {
+                    worktree.head = Some(head.to_string());
+                } else if let Some(branch) = field.strip_prefix("branch refs/heads/") {
+                    worktree.branch = Some(branch.to_string());
+                }
+            }
+            Some(worktree)
+        })
+        .collect()
+}
+
 /// The worktrees in the repository `folder` is in that have `branch` checked out, as
 /// `git worktree list` names them. One whose folder is gone stays listed until git prunes
 /// it.
 pub fn checked_out(folder: &Path, branch: &str) -> Result<Vec<PathBuf>, Error> {
-    let printed = git(folder, &["worktree", "list", "--porcelain"], None)?;
-    Ok(parse_checked_out(&printed, branch))
+    let on = |worktree: &Listed| worktree.branch.as_deref() == Some(branch);
+    let listed = listed(folder)?.into_iter().filter(on);
+    Ok(listed.map(|worktree| worktree.path).collect())
 }
 
-/// Reads the worktrees on `branch` from what `git worktree list --porcelain` prints.
-fn parse_checked_out(printed: &str, branch: &str) -> Vec<PathBuf> {
-    let on = format!("branch refs/heads/{branch}");
-    printed
-        .split("\n\n")
-        .filter(|fields| fields.lines().any(|field| field == on))
-        .filter_map(|fields| fields.lines().next()?.strip_prefix("worktree "))
-        .map(PathBuf::from)
-        .collect()
+/// Whether `ancestor` is `commit` or a commit before it, in the repository `folder` is
+/// in. A commit git doesn't have isn't.
+fn is_ancestor(folder: &Path, ancestor: &str, commit: &str) -> Result<bool, Error> {
+    let args = ["merge-base", "--is-ancestor", ancestor, commit];
+    Ok(try_git(folder, &args)?.is_some())
+}
+
+/// Whether `a` and `b` name the same place, though neither need be there. Git names a
+/// worktree with `/` on Windows, where a path Heelr joins has `\`.
+fn same_place(a: &Path, b: &Path) -> bool {
+    let parent = |path: &Path| path.parent().and_then(|parent| parent.canonicalize().ok());
+    a == b || (a.file_name() == b.file_name() && parent(a).is_some() && parent(a) == parent(b))
 }
 
 /// Whether the repository `folder` is in has a branch called `branch`.
@@ -91,22 +137,34 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
     git(folder, &["branch", "--quiet", "-D", branch], None).map(drop)
 }
 
-/// Adds a worktree at `path`, a folder that's gone, on `branch`, which exists, to the
-/// repository `folder` is in. It's for a branch whose worktree was removed. Git lists a
-/// worktree whose folder was deleted until it's pruned. It refuses a new worktree at a
-/// path it lists, whatever branch that path was on, and a branch it lists, wherever that
-/// worktree was moved to first. So the entry at `path`, and each one [`checked_out`]
-/// lists on `branch` whose folder is gone, goes first: removing it deletes nothing. A
-/// worktree whose folder is there stays, and without `--force`, git refuses a branch
+/// Adds a worktree at `path`, a folder that's gone, on `branch`, which exists and is at
+/// `start`, to the repository `folder` is in. It's for a branch whose worktree was
+/// removed.
+///
+/// Git lists a worktree whose folder was deleted until it's pruned. It refuses a new
+/// worktree at a path it lists, whatever branch that path was on, and a branch it lists,
+/// wherever that worktree was moved to first. So the entry at `path`, and each one on
+/// `branch`, goes first when its folder is gone. A worktree on a branch keeps its
+/// commits in that branch, so removing its entry loses nothing. A detached one's `HEAD`
+/// is the only ref to commits made on it, so its entry goes only while its `HEAD` is
+/// `start` or a commit before it. Otherwise it stays, and git refuses the path.
+///
+/// A worktree whose folder is there stays, and without `--force`, git refuses a branch
 /// that another worktree has checked out, or is rebasing or bisecting.
-pub fn add_worktree_on(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
-    let mut stale = vec![path.to_path_buf()];
-    stale.extend(checked_out(folder, branch)?);
-    for listed in stale {
-        if listed.symlink_metadata().is_err() {
-            // Git refuses a path it doesn't list, which is the case when git removed the
-            // worktree. A locked worktree stays: git then refuses the branch, as it should.
-            try_git(folder, &["worktree", "remove", &listed.to_string_lossy()])?;
+pub fn add_worktree_on(folder: &Path, path: &Path, branch: &str, start: &str) -> Result<(), Error> {
+    for worktree in listed(folder)? {
+        let ours = worktree.branch.as_deref() == Some(branch) || same_place(&worktree.path, path);
+        if !ours || worktree.path.symlink_metadata().is_ok() {
+            continue;
+        }
+        let holds_work = match (&worktree.branch, &worktree.head) {
+            (None, Some(head)) => !is_ancestor(folder, head, start)?,
+            _ => false,
+        };
+        if !holds_work {
+            // A locked worktree stays: git then refuses it, as it should.
+            let path = worktree.path.to_string_lossy();
+            try_git(folder, &["worktree", "remove", &path])?;
         }
     }
     let path = path.to_string_lossy();
@@ -169,18 +227,56 @@ mod tests {
     }
 
     #[test]
-    fn parse_checked_out_lists_each_worktree_on_the_branch_and_only_those() {
+    fn parse_listed_reads_each_worktrees_head_and_branch() {
         let printed = concat!(
             "worktree /r/.bare\nbare\n\n",
             "worktree /r/main\nHEAD abc\nbranch refs/heads/main\n\n",
-            "worktree /r/fix\nHEAD abc\nbranch refs/heads/fix\n",
+            "worktree /r/fix\nHEAD def\nbranch refs/heads/fix\n",
             "prunable gitdir file points to non-existent location\n\n",
-            "worktree /r/fix-2\nHEAD abc\nbranch refs/heads/fix-2\n\n",
+            "worktree /r/loose\nHEAD fed\ndetached\n\n",
         );
 
-        let on = parse_checked_out(printed, "fix");
+        let listed = parse_listed(printed);
 
-        assert_eq!(on, [PathBuf::from("/r/fix")]);
+        let worktree = |path: &str, head: Option<&str>, branch: Option<&str>| Listed {
+            path: PathBuf::from(path),
+            head: head.map(str::to_string),
+            branch: branch.map(str::to_string),
+        };
+        assert_eq!(
+            listed,
+            [
+                worktree("/r/.bare", None, None),
+                worktree("/r/main", Some("abc"), Some("main")),
+                worktree("/r/fix", Some("def"), Some("fix")),
+                worktree("/r/loose", Some("fed"), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn checked_out_lists_each_worktree_on_the_branch_and_only_those() {
+        let (clone, path, _start) = fresh_worktree();
+
+        let on = checked_out(clone.path(), "fix-anchors").unwrap();
+
+        assert_eq!(on.len(), 1, "{on:?}");
+        assert_eq!(canonical_or_same(&on[0]), canonical_or_same(&path));
+    }
+
+    fn canonical_or_same(path: &Path) -> PathBuf {
+        path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    #[test]
+    fn same_place_tells_a_gone_folder_by_its_parent_and_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let joined = folder.path().join("gone");
+        let other = folder.path().join("other");
+        let through = folder.path().join(".").join("gone");
+
+        assert!(same_place(&joined, &through));
+        assert!(!same_place(&joined, &other));
     }
 
     #[test]
@@ -188,7 +284,7 @@ mod tests {
         let (clone, path, start) = fresh_worktree();
         fs::remove_dir_all(&path).unwrap();
 
-        add_worktree_on(clone.path(), &path, "fix-anchors").unwrap();
+        add_worktree_on(clone.path(), &path, "fix-anchors", &start).unwrap();
 
         assert!(untouched(&path, "fix-anchors", &start).unwrap());
     }
@@ -201,7 +297,7 @@ mod tests {
         run(clone.path(), &["worktree", "move", paths[0], paths[1]]);
         fs::remove_dir_all(&moved).unwrap();
 
-        let result = add_worktree_on(clone.path(), &path, "fix-anchors");
+        let result = add_worktree_on(clone.path(), &path, "fix-anchors", &start);
 
         assert!(result.is_ok(), "{result:?}");
         assert!(untouched(&path, "fix-anchors", &start).unwrap());
@@ -210,11 +306,11 @@ mod tests {
 
     #[test]
     fn add_worktree_on_keeps_a_locked_worktree_and_refuses_its_branch() {
-        let (clone, path, _start) = fresh_worktree();
+        let (clone, path, start) = fresh_worktree();
         run(clone.path(), &["worktree", "lock", path.to_str().unwrap()]);
         fs::remove_dir_all(&path).unwrap();
 
-        let result = add_worktree_on(clone.path(), &path, "fix-anchors");
+        let result = add_worktree_on(clone.path(), &path, "fix-anchors", &start);
 
         assert!(matches!(&result, Err(Error::Git { .. })), "{result:?}");
         assert_eq!(checked_out(clone.path(), "fix-anchors").unwrap().len(), 1);
@@ -222,10 +318,10 @@ mod tests {
 
     #[test]
     fn add_worktree_on_refuses_a_branch_another_worktree_has() {
-        let (clone, path, _start) = fresh_worktree();
+        let (clone, path, start) = fresh_worktree();
         let elsewhere = clone.path().join("elsewhere");
 
-        let result = add_worktree_on(clone.path(), &elsewhere, "fix-anchors");
+        let result = add_worktree_on(clone.path(), &elsewhere, "fix-anchors", &start);
 
         assert!(matches!(&result, Err(Error::Git { .. })), "{result:?}");
         assert!(path.exists(), "{}", path.display());
