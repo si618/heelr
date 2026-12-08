@@ -69,10 +69,18 @@ struct Tracked {
     /// The worker's `heelr.progress` label, which changes with each report.
     progress: Option<String>,
     progressed: Progressed,
-    /// When the worker went back to work on a ready run, while no news says so yet. A
-    /// turn that leaves the work as it was delivered, such as one that answers the
-    /// engineer, keeps the run ready and makes no news.
-    quiet_since: Option<u64>,
+    /// A turn on a ready run, while no news says so yet. A turn that leaves the work as
+    /// it was delivered, such as one that answers the engineer, keeps the run ready and
+    /// makes no news.
+    held: Option<Held>,
+}
+
+/// A turn on a ready run whose news waits for the turn to end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Held {
+    /// When the turn started, for its `working-again` news. `None` for a worker's first
+    /// turn, which is its start and makes none.
+    working_again: Option<u64>,
 }
 
 /// What the tracker knows of a terminal before it takes it.
@@ -108,8 +116,9 @@ impl Recorded {
     }
 }
 
-/// What the tracker asks about a space's runs. It asks only when a turn ends, so the
-/// progress log and the work are read then and at no other time.
+/// What the tracker asks about a space's runs. It asks only when a turn ends, or when a
+/// worker on a ready run starts a turn, so the progress log and the work are read then
+/// and at no other time.
 pub trait Runs {
     /// The last progress `run` reported.
     fn latest(&mut self, run: &str) -> Option<Progress>;
@@ -528,7 +537,7 @@ impl Tracker {
                         phase: None,
                         progress: progress.cloned(),
                         progressed: Progressed::No,
-                        quiet_since: None,
+                        held: None,
                     },
                 );
             }
@@ -638,14 +647,14 @@ impl Tracker {
                 phase: None,
                 progress,
                 progressed: Progressed::No,
-                quiet_since: None,
+                held: None,
             },
             Known::Logged => Tracked {
                 run,
                 phase: last.map(|last| last.phase),
                 progress,
                 progressed: Progressed::Unknown,
-                quiet_since: None,
+                held: None,
             },
         };
         let last = last.map(|last| (last.kind, last.at));
@@ -670,6 +679,14 @@ fn report(
         return Vec::new();
     };
     let last_news = last.map(|(_, at)| at);
+    // Whether the run's last news says it's ready, so a turn that changes nothing keeps it.
+    let ready = matches!(
+        last,
+        Some((
+            Kind::Ready | Kind::Reviewing | Kind::ReviewStopped | Kind::Approved,
+            _
+        ))
+    );
     // Whether the work changed since the run was ready, when a quiet turn ends.
     let mut changed = false;
     let next = match reported.state {
@@ -677,13 +694,27 @@ fn report(
         // An agent is idle before its first task, which isn't the end of a run.
         AgentState::Idle if tracked.phase.is_none() && turns == 0 => return Vec::new(),
         AgentState::Done | AgentState::Idle => {
+            // A tracker that started again takes a ready run's phase from the log, and
+            // misses a turn that ended while no watcher ran. The work says whether one
+            // changed it, and it's compared once.
+            if tracked.phase == Some(Phase::Ready)
+                && tracked.progressed == Progressed::Unknown
+                && ready
+            {
+                tracked.progressed = Progressed::No;
+                changed = latest
+                    .latest(&tracked.run)
+                    .filter(|progress| progress.ready)
+                    .and_then(|delivered| latest.unchanged(&delivered))
+                    == Some(false);
+            }
             // The turn ended once, however often the agent says so.
-            if matches!(tracked.phase, Some(Phase::Ready | Phase::TurnEnded)) {
+            if !changed && matches!(tracked.phase, Some(Phase::Ready | Phase::TurnEnded)) {
                 return Vec::new();
             }
             // A turn on a ready run that reported nothing, and left the work as it was
             // delivered, leaves the run as it was.
-            if tracked.quiet_since.is_some()
+            if tracked.held.is_some()
                 && tracked.progressed != Progressed::Yes
                 && let Some(delivered) = latest
                     .latest(&tracked.run)
@@ -692,7 +723,7 @@ fn report(
                 match latest.unchanged(&delivered) {
                     Some(true) => {
                         tracked.phase = Some(Phase::Ready);
-                        tracked.quiet_since = None;
+                        tracked.held = None;
                         return Vec::new();
                     }
                     Some(false) => changed = true,
@@ -716,16 +747,20 @@ fn report(
         return Vec::new();
     }
     // A worker on a ready run that goes back to work might only answer a question, so
-    // the news waits for the end of its turn. Changes the engineer asked for are work.
-    let ready = matches!(
-        last,
-        Some((
-            Kind::Ready | Kind::Reviewing | Kind::ReviewStopped | Kind::Approved,
-            _
-        ))
-    );
-    if next == Phase::Working && previous == Some(Phase::Ready) && ready {
-        tracked.quiet_since = Some(at);
+    // the news waits for the end of its turn. Changes the engineer asked for are work. A
+    // question to a worker that stopped starts it again in a new terminal, with the
+    // run's delivery as its last record.
+    if next == Phase::Working
+        && ready
+        && (previous == Some(Phase::Ready)
+            || previous.is_none()
+                && latest
+                    .latest(&tracked.run)
+                    .is_some_and(|progress| progress.ready))
+    {
+        tracked.held = Some(Held {
+            working_again: previous.map(|_| at),
+        });
         return Vec::new();
     }
     let news = |kind, at, detail| News {
@@ -736,8 +771,9 @@ fn report(
         detail,
     };
     let mut made: Vec<News> = tracked
-        .quiet_since
+        .held
         .take()
+        .and_then(|held| held.working_again)
         .map(|since| news(Kind::WorkingAgain, since, None))
         .into_iter()
         .collect();
