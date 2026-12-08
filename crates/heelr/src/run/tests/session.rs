@@ -192,16 +192,18 @@ fn work_folders_gives_the_folder_the_last_worker_of_an_undelivered_run_started_i
 }
 
 #[test]
-fn work_folders_gives_the_folder_a_later_worker_started_in_over_an_earlier_delivery() {
+fn work_folders_keeps_the_delivery_when_a_worker_starts_again_with_a_new_session() {
     let folder = tempfile::tempdir().unwrap();
     let space = Space::new(folder.path(), "sp1").unwrap();
-    started_in(&space, "fix-anchors", "/work/old");
-    progressed(&space, "fix-anchors", Some("/work/old"));
+    started_in(&space, "fix-anchors", "/work/main");
+    progressed(&space, "fix-anchors", Some("/work/fix-anchors"));
+    // A worker that can't resume its session starts again in the folder the last one
+    // started in, and records a new session there.
     let again = Session {
         run: "fix-anchors".to_string(),
         at: 3,
-        session: SESSION.to_string(),
-        folder: PathBuf::from("/work/new"),
+        session: OTHER_SESSION.to_string(),
+        folder: PathBuf::from("/work/main"),
     };
     space.sessions().append(&again).unwrap();
 
@@ -209,7 +211,10 @@ fn work_folders_gives_the_folder_a_later_worker_started_in_over_an_earlier_deliv
 
     assert_eq!(
         folders,
-        BTreeMap::from([("fix-anchors".to_string(), PathBuf::from("/work/new"))])
+        BTreeMap::from([(
+            "fix-anchors".to_string(),
+            PathBuf::from("/work/fix-anchors")
+        )])
     );
 }
 
