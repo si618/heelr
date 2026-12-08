@@ -459,6 +459,35 @@ fn watch_settles_a_cleared_status_on_the_second_heartbeat() {
 }
 
 #[test]
+fn watch_names_the_space_by_its_name_and_its_id_in_its_first_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let hc = FakeHc {
+        terminals: vec![terminal(
+            "t9",
+            &[(SPACE_LABEL, "sp1"), (crate::hc::WHERE_LABEL, "Heelr / 1")],
+            None,
+            0,
+        )],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(out.lines().next(), Some("watching space Heelr (sp1)"), "{out}");
+}
+
+#[test]
 fn watch_refuses_to_start_beside_another_watcher() {
     let folder = tempfile::tempdir().unwrap();
     let mut hc = a_run_from_start_to_ready();

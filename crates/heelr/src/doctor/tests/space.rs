@@ -41,7 +41,7 @@ fn with_space_passes_a_space_with_a_drover_and_a_watcher() {
     assert_eq!(space.outcome, Outcome::Ok);
     assert_eq!(
         space.summary,
-        "space Heelr has a drover in terminal t1 and a watcher in t2"
+        "space Heelr (sp1) has a drover in terminal t1 and a watcher in t2"
     );
 }
 
@@ -75,7 +75,7 @@ fn with_space_passes_a_space_that_has_neither() {
     assert_eq!(space.outcome, Outcome::Ok);
     assert_eq!(
         space.summary,
-        "space Heelr has no drover: `heelr up` starts one"
+        "space Heelr (sp1) has no drover: `heelr up` starts one"
     );
     assert_eq!(space.fix, None);
 }

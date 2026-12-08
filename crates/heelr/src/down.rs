@@ -6,12 +6,15 @@
 use serde::Serialize;
 
 use crate::error::Error;
-use crate::hc::{Detail, Hc, Role, live_terminals, space_of};
+use crate::hc::{Detail, Hc, Role, live_terminals, space_name, space_of, space_shown};
 
 /// What `heelr down` ended.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Down {
     pub space: String,
+    /// The name the Herdr app shows for the space. `None` when no live terminal is in one of
+    /// the app's tabs.
+    pub space_name: Option<String>,
     /// The terminal of each watcher it ended. A space has one, and none when it had none.
     pub watchers: Vec<String>,
     /// The terminal of each drover it ended. None without `--drover`.
@@ -21,16 +24,16 @@ pub struct Down {
 impl Down {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
+        let space = space_shown(&self.space, self.space_name.as_deref());
         let ended = |what: &str, terminals: &[String]| {
             format!(
-                "ended the {what} of space {} in terminal {}",
-                self.space,
+                "ended the {what} of space {space} in terminal {}",
                 terminals.join(", ")
             )
         };
         let mut lines = Vec::new();
         if self.watchers.is_empty() {
-            lines.push(format!("space {} has no watcher", self.space));
+            lines.push(format!("space {space} has no watcher"));
         } else {
             lines.push(ended("watcher", &self.watchers));
         }
@@ -65,6 +68,7 @@ pub fn down(hc: &impl Hc, space: Option<&str>, drover: bool) -> Result<Down, Err
         Vec::new()
     };
     Ok(Down {
+        space_name: space_name(&terminals),
         space,
         watchers,
         drovers,
@@ -75,7 +79,7 @@ pub fn down(hc: &impl Hc, space: Option<&str>, drover: bool) -> Result<Down, Err
 mod tests {
     use super::*;
     use crate::hc::fake::{FakeHc, terminal};
-    use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL};
+    use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
 
     /// Space `sp1` with a drover, a watcher, and a worker, and a watcher in space `sp2`.
     fn hc() -> FakeHc {
@@ -101,6 +105,7 @@ mod tests {
             down,
             Down {
                 space: "sp1".to_string(),
+                space_name: None,
                 watchers: vec!["t2".to_string()],
                 drovers: vec![],
             }
@@ -108,6 +113,21 @@ mod tests {
         assert_eq!(
             down.to_text(),
             "ended the watcher of space sp1 in terminal t2"
+        );
+    }
+
+    #[test]
+    fn down_names_the_space_by_its_name_and_its_id() {
+        let mut hc = hc();
+        hc.terminals[0]
+            .labels
+            .insert(WHERE_LABEL.to_string(), "Heelr / 1".to_string());
+
+        let down = down(&hc, Some("sp1"), false).unwrap();
+
+        assert_eq!(
+            down.to_text(),
+            "ended the watcher of space Heelr (sp1) in terminal t2"
         );
     }
 

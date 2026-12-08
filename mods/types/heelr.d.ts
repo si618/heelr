@@ -172,6 +172,11 @@ text: string, };
 
 export type Cleaned = { schema: number, space: string, 
 /**
+ * The name the Herdr app shows for the space. `None` when no live terminal is in one of
+ * the app's tabs.
+ */
+space_name: string | null, 
+/**
  * Whether it was removed. `false` when the command only listed it.
  */
 removed: boolean, 
