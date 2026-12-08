@@ -1,7 +1,12 @@
 // The JSON the `heelr` CLI prints for the mods, as TypeScript.
 // Generated from the CLI's Rust types by `just types`. Don't edit it.
 
-export type StatusReport = { schema: number, space: string, terminals: Array<Terminal>, 
+export type StatusReport = { schema: number, space: string, 
+/**
+ * The name the Herdr app shows for the space. `None` when no live terminal is in one of
+ * the app's tabs.
+ */
+space_name: string | null, terminals: Array<Terminal>, 
 /**
  * Why the space looks the way it does, while it runs a demo. `None` otherwise.
  */

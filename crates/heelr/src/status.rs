@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::clean;
 use crate::demo::{self, Notice};
 use crate::error::Error;
-use crate::hc::{AgentState, Hc, RUN_LABEL, Role, WHERE_LABEL, space_of};
+use crate::hc::{AgentState, Hc, RUN_LABEL, Role, space_of, space_shown};
 use crate::inbox::{self, Item};
 use crate::report::kind_label;
 use crate::run::{Progress, latest_progress, work_folders};
@@ -36,6 +36,9 @@ const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 pub struct Report {
     pub schema: u32,
     pub space: String,
+    /// The name the Herdr app shows for the space. `None` when no live terminal is in one of
+    /// the app's tabs.
+    pub space_name: Option<String>,
     pub terminals: Vec<Entry>,
     /// Why the space looks the way it does, while it runs a demo. `None` otherwise.
     pub demo: Option<Notice>,
@@ -106,7 +109,10 @@ impl Report {
     /// The report as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
         let mut lines: Vec<String> = self.demo.iter().map(|demo| demo.line.clone()).collect();
-        lines.push(format!("space {}", self.space));
+        lines.push(format!(
+            "space {}",
+            space_shown(&self.space, self.space_name.as_deref())
+        ));
         if self.terminals.is_empty() {
             lines.push("no live terminals".to_string());
         }
@@ -149,7 +155,7 @@ pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
                 progress: None,
                 own: false,
                 turns: detail.turn,
-                space_name: space_name(detail.labels.get(WHERE_LABEL)),
+                space_name: detail.space_name(),
                 kind: detail
                     .status
                     .as_ref()
@@ -164,18 +170,12 @@ pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
         .collect()
 }
 
-/// The space's name from a terminal's `where` label, which reads `<space> / <tab>`. A tab's
-/// name is more often free text than a space's, so the first ` / ` is taken as the split.
-fn space_name(place: Option<&String>) -> Option<String> {
-    let (space, _tab) = place?.split_once(" / ")?;
-    let space = space.trim();
-    (!space.is_empty()).then(|| space.to_string())
-}
-
 /// What `heelr status` and `heelr inbox` both read about a space, so the two can't read it
 /// differently.
 pub(crate) struct Gathered {
     pub space: String,
+    /// The name the Herdr app shows for the space, when a live terminal is in one of its tabs.
+    pub space_name: Option<String>,
     /// The live terminals, each worker with its run's latest progress.
     pub terminals: Vec<Entry>,
     /// All the space's news, the oldest first.
@@ -208,6 +208,7 @@ pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<G
 
     Ok(Gathered {
         demo: demo::notice(hc, root, Some(&space))?,
+        space_name: terminals.iter().find_map(|entry| entry.space_name.clone()),
         space,
         terminals,
         news,
@@ -230,6 +231,7 @@ pub fn report(
 ) -> Result<Report, Error> {
     let Gathered {
         space,
+        space_name,
         mut terminals,
         news,
         waiting,
@@ -260,6 +262,7 @@ pub fn report(
         schema: SCHEMA,
         demo,
         space,
+        space_name,
         terminals,
         inbox,
         news,
@@ -272,7 +275,7 @@ pub fn report(
 mod tests {
     use super::*;
     use crate::hc::ROLE_LABEL;
-    use crate::hc::SPACE_LABEL;
+    use crate::hc::{SPACE_LABEL, WHERE_LABEL};
     use crate::hc::fake::{FakeHc, reporting};
 
     /// A state folder with nothing in it. No test writes to it.
@@ -624,6 +627,31 @@ mod tests {
     }
 
     #[test]
+    fn report_names_the_space_by_its_name_with_its_id_beside_it() {
+        let mut hc = two_spaces();
+        hc.terminals[1]
+            .labels
+            .insert(WHERE_LABEL.to_string(), "Heelr / fix".to_string());
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.space_name.as_deref(), Some("Heelr"));
+        assert_eq!(report.to_text().lines().next(), Some("space Heelr (sp1)"));
+        assert_eq!(
+            serde_json::to_value(&report).unwrap()["space_name"],
+            "Heelr"
+        );
+    }
+
+    #[test]
+    fn report_names_the_space_by_its_id_when_no_terminal_has_its_name() {
+        let report = report(&two_spaces(), &root(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.space_name, None);
+        assert_eq!(report.to_text().lines().next(), Some("space sp1"));
+    }
+
+    #[test]
     fn report_carries_the_status_word_and_the_agents_message() {
         let hc = two_spaces();
 
@@ -677,7 +705,7 @@ mod tests {
             serde_json::to_string(&report(&hc, &root(), Some("sp2"), 7, 9).unwrap()).unwrap();
 
         assert!(
-            json.starts_with(r#"{"schema":1,"space":"sp2","terminals":[{"address":"t3""#),
+            json.starts_with(r#"{"schema":1,"space":"sp2","space_name":null,"terminals":[{"address":"t3""#),
             "{json}"
         );
     }
