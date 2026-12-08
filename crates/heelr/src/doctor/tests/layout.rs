@@ -75,11 +75,14 @@ fn report_sends_the_engineer_to_the_other_machine_to_dock() {
 fn report_reads_the_apps_default_layout_when_the_app_home_names_none() {
     let install = FakeInstall {
         mods: vec![(None, LOGIC)],
-        files: vec![(
-            None,
-            "layouts/main.json",
-            layout_with(&["spaces"], "spaces"),
-        )],
+        files: vec![
+            (None, "shared.json", "{}".to_string()),
+            (
+                None,
+                "layouts/main.json",
+                layout_with(&["spaces"], "spaces"),
+            ),
+        ],
         ..healthy()
     };
 
@@ -148,6 +151,31 @@ fn report_warns_about_a_shown_layout_it_cant_read() {
 }
 
 #[test]
+fn report_warns_and_reads_no_layout_when_shared_json_is_unread() {
+    let install = FakeInstall {
+        files: vec![(
+            Some("windows"),
+            "layouts/main.json",
+            layout_with(&["heelr", "heelr-line"], "heelr"),
+        )],
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    let layout = check(&report, "layout");
+    assert_eq!(layout.outcome, Outcome::Warn);
+    assert_eq!(
+        layout.summary,
+        "shared.json in the app home on the machine windows wasn't read, so the layout it shows isn't known"
+    );
+    assert_eq!(
+        layout.fix.as_deref(),
+        Some("start the Herdr app on the machine windows and run `heelr doctor` again")
+    );
+}
+
+#[test]
 fn report_names_every_app_home_whose_layout_has_a_fault() {
     let mut files = home_showing(None, layout_with(&["heelr"], "heelr"));
     files.extend(home_showing(Some("windows"), layout_with(&[], "spaces")));
@@ -164,7 +192,10 @@ fn report_names_every_app_home_whose_layout_has_a_fault() {
         layout.summary,
         "the layout mine on this machine has no Heelr line; the layout mine on the machine windows has no Heelr panel or line"
     );
-    assert_eq!(layout.fix.as_deref(), Some("heelr dock"));
+    assert_eq!(
+        layout.fix.as_deref(),
+        Some("heelr dock, then run `heelr dock` on the machine windows")
+    );
 }
 
 #[test]

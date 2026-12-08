@@ -518,18 +518,29 @@ fn place(machine: Option<&str>) -> String {
 
 /// The layout an app home shows, and what it holds of Heelr.
 struct Shown {
-    name: String,
+    /// `None` when `shared.json` wasn't read, so which layout the app shows isn't known.
+    /// The app writes the file as it runs, so a home whose app has started has one.
+    name: Option<String>,
     /// `None` when the layout's file wasn't read, or isn't JSON.
     held: Option<Held>,
 }
 
 /// Reads the layout the app home on `machine` shows, or on this machine for `None`.
 fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
-    let name = dock::shown_name(install.app_file("shared.json", machine).as_deref());
+    let Some(shared) = install.app_file("shared.json", machine) else {
+        return Shown {
+            name: None,
+            held: None,
+        };
+    };
+    let name = dock::shown_name(Some(&shared));
     let held = dock::layout_path(&name)
         .and_then(|path| install.app_file(&path, machine))
         .and_then(|text| dock::held(&text));
-    Shown { name, held }
+    Shown {
+        name: Some(name),
+        held,
+    }
 }
 
 /// The layout each Herdr app home shows has Heelr's panel and its sidebar line, which
@@ -550,9 +561,25 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
         None => "heelr dock".to_string(),
         Some(machine) => format!("run `heelr dock` on the machine {machine}"),
     };
+    let start_on = |machine: Option<&str>| {
+        format!(
+            "start the Herdr app on {} and run `heelr doctor` again",
+            place(machine)
+        )
+    };
     let mut faults: Vec<(String, String)> = Vec::new();
     let mut whole = Vec::new();
     for (machine, Shown { name, held }) in homes {
+        let Some(name) = name else {
+            faults.push((
+                format!(
+                    "shared.json in the app home on {} wasn't read, so the layout it shows isn't known",
+                    place(*machine)
+                ),
+                start_on(*machine),
+            ));
+            continue;
+        };
         let layout = format!("the layout {name} on {}", place(*machine));
         match held {
             None => faults.push((format!("{layout} wasn't read"), dock_on(*machine))),
@@ -574,7 +601,7 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
             }
         }
     }
-    let Some((_, fix)) = faults.first() else {
+    if faults.is_empty() {
         return Check {
             id: "layout",
             outcome: Outcome::Ok,
@@ -585,16 +612,14 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
                 .join("; "),
             fix: None,
         };
-    };
+    }
+    // Every home's repair is given, so docking one machine doesn't leave the next undocked.
+    let (summaries, fixes): (Vec<String>, Vec<String>) = faults.into_iter().unzip();
     Check {
         id: "layout",
         outcome: Outcome::Warn,
-        fix: Some(fix.clone()),
-        summary: faults
-            .iter()
-            .map(|(summary, _)| summary.as_str())
-            .collect::<Vec<_>>()
-            .join("; "),
+        summary: summaries.join("; "),
+        fix: Some(fixes.join(", then ")),
     }
 }
 
