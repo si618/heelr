@@ -79,9 +79,10 @@ mod tests {
     }
 
     #[test]
-    fn parse_main_reads_a_checkout_that_is_not_bare() {
-        let printed =
-            "worktree /r\0HEAD abc\0branch refs/heads/main\0\0worktree /w\0HEAD abc\0bare-ish\0\0";
+    fn parse_main_reads_only_the_first_worktree_of_a_checkout_that_is_not_bare() {
+        // The second worktree's `bare` can't come from git: it tells the first worktree's
+        // fields from the next one's.
+        let printed = "worktree /r\0HEAD abc\0branch refs/heads/main\0\0worktree /w\0bare\0\0";
 
         let repository = parse_main(printed);
 
