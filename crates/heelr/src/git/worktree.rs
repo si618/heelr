@@ -273,7 +273,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let joined = folder.path().join("gone");
         let other = folder.path().join("other");
-        let through = folder.path().join(".").join("gone");
+        fs::create_dir(folder.path().join("sub")).unwrap();
+        let through = folder.path().join("sub").join("..").join("gone");
 
         assert!(same_place(&joined, &through));
         assert!(!same_place(&joined, &other));
