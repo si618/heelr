@@ -377,7 +377,14 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let space = Space::new(state.path(), "sp1").unwrap();
         let clone = bare_clone();
-        fs::create_dir_all(space.worktrees().path()).unwrap();
+        // A log that reads and can't be written: the read before the worktree is made
+        // passes, and the write after it fails.
+        let log = space.worktrees();
+        fs::create_dir_all(log.path().parent().unwrap()).unwrap();
+        fs::write(log.path(), "").unwrap();
+        let mut read_only = fs::metadata(log.path()).unwrap().permissions();
+        read_only.set_readonly(true);
+        fs::set_permissions(log.path(), read_only).unwrap();
 
         let result = make(&space, clone.path(), "fix-anchors", 3);
 
