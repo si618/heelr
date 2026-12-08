@@ -93,7 +93,7 @@ pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree
         let unused = match left {
             Left::Worktree(unused) => unused,
             Left::Branch(unused) => {
-                git::add_worktree_on(folder, &unused.folder, &unused.branch, &unused.commit)?;
+                git::add_worktree_on(folder, &unused.folder, &unused.branch)?;
                 unused
             }
         };
@@ -483,6 +483,26 @@ mod tests {
     #[test]
     fn make_takes_the_runs_branch_again_once_its_worktree_was_detached_and_deleted() {
         make_again_once_switched_off_and_deleted(&["switch", "--quiet", "--detach"]);
+    }
+
+    #[test]
+    fn make_takes_the_runs_branch_again_once_its_worktree_was_detached_at_a_later_main_and_deleted()
+    {
+        let (_state, space, clone, first) = made_worktree();
+        let main = clone.path().join("main");
+        let later = ["commit", "--quiet", "--allow-empty", "--message", "later"];
+        git_run(&main, &later);
+        let later = git::head(&main).unwrap().unwrap();
+        git_run(&first.folder, &["switch", "--quiet", "--detach", "main"]);
+        fs::remove_dir_all(&first.folder).unwrap();
+
+        let again = make(&space, &main, "fix-anchors", 4);
+
+        let expected = Worktree {
+            commit: later,
+            ..first.clone()
+        };
+        assert_made_again(clone.path(), &again, expected);
     }
 
     #[test]
