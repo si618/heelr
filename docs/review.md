@@ -101,12 +101,12 @@ A reviewer that works alone reports false findings. Each finding goes to a verif
 
 Every key under `review` can be set in three places, and the first that sets it wins. `review.rounds`, `review.clean_rounds` and `review.verifiers` are the exceptions so far, and take no flag: [Heelr's settings](settings.md#heelrs-settings).
 
-1. **A flag on the command,** such as `heelr review start --template heelr-reviewer-codex`.
+1. **A flag on the command,** such as `heelr up --model reviewer=opus`.
 2. **The repository's `heelr.json`,** for what the project decides: its rules, its reviewers, and how many rounds.
 3. **The engineer's `settings.json`** in Heelr's config folder, for what the engineer decides on their own machine.
 
 - **`fix`** is `worker` or `engineer`. It decides whether a worker fixes what it must before the engineer looks.
-- **`template`** names the template the three reviewers start from, and so which agent reviews. The verifier starts from `heelr-verifier`, because its agent is allowed different commands. The default is `heelr-reviewer`, which starts the same agent as the worker. A template for another agent, such as `heelr-reviewer-codex`, makes the reviewer a different model from the author, so the two share fewer mistakes.
+- **The reviewers' model** isn't a `review` key. `models.reviewer`, `models.reviewers.<name>`, and `models.verifier` set it, and a reviewer without one runs on the worker's model: [PLAN.md: Models](../PLAN.md#models). Until 2026-12-08 the plan had `template` here, which named the template the reviewers start from. It was never read.
 - **A project's `AGENTS.md` or `CLAUDE.md` isn't a settings file.** The CLI reads neither. Agents read them, so a rule there about how to review reaches the reviewer as part of the repository's rules. A line there that names the reviewing agent reaches the drover, which passes it as the flag.
 - **The panel shows a toggle** for `fix`, `security`, and `adversary`, which writes the engineer's `settings.json`. A value `heelr.json` sets is shown as the project's, and the toggle is off.
 
