@@ -209,6 +209,10 @@ reviews: Array<string>,
  */
 refs: number, 
 /**
+ * How many agent sessions those reviews' reviewers and verifiers recorded.
+ */
+review_sessions: number, 
+/**
  * The other spaces on the machine that have closed: each has state, and no terminal
  * carries its label. Everything such a space left goes.
  */
