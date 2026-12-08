@@ -13,7 +13,7 @@ Most behaviour is in the CLI, so most tests are Rust. Each layer below catches w
 | Mod load check          | Each mod loads and describes its first frame                                                               | `just check-mods`, which runs `herdr-app check`                                                                  | No: it needs the app |
 | UI flow tests           | A few end-to-end flows through the real app                                                                | Not built yet: planned as `just ui-test`, on a developer's machine                                               | No                   |
 
-A unit test that reads a folder Heelr ships, such as `playbooks/` or `reviewers/`, finds the checkout from the `CARGO_MANIFEST_DIR` that cargo sets when it runs the test. It doesn't use the folder the compiler fixed at build time, because `just verify-windows` builds the tests in WSL, where that folder is a Linux path a Windows process can't open. The recipe sets the variable to the crate's folder as Windows sees it. Until 2026-12-08 three tests read the build-time folder, and on Windows they found only the playbook and reviewers Heelr builds in.
+A unit test that reads a folder Heelr ships, such as `playbooks/` or `reviewers/`, finds the checkout from the `CARGO_MANIFEST_DIR` that cargo sets when it runs the test. It doesn't use the folder the compiler fixed at build time. `just verify-windows` builds the tests in WSL, where that folder is a Linux path a Windows process can't open. The recipe sets the variable to the crate's folder as Windows sees it. Until 2026-12-08 three tests read the build-time folder, and on Windows they found only the playbook and reviewers Heelr builds in.
 
 ## The fake agent
 

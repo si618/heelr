@@ -320,6 +320,9 @@ pub fn find(folder: &Path, name: &str) -> Result<Playbook, Error> {
 }
 
 #[cfg(test)]
+pub(crate) mod fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -546,7 +549,7 @@ mod tests {
 
     #[test]
     fn shipped_playbooks_each_say_what_they_are_for_and_where_they_come_from() {
-        let shipped = crate::checkout::root().join(FOLDER);
+        let shipped = fixture::checkout().join(FOLDER);
 
         let listed = list(&shipped).unwrap();
 

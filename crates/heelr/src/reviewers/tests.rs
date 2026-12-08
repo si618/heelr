@@ -304,7 +304,7 @@ fn named_in_takes_only_a_reviewer_the_spaces_reviews_have() {
 
 #[test]
 fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
-    let shipped = crate::checkout::root();
+    let shipped = playbook::fixture::checkout();
     let reviewers = list(&shipped.join(FOLDER)).unwrap();
     let playbooks = playbook::list(&shipped.join(playbook::FOLDER)).unwrap();
 
