@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents through a piece of work. You choose a playbook, which defines the stages the work moves through. Heelr always checks and reviews each agent's work before it reaches you, and nothing is pushed or merged unless you ask.
+Heelr gives a [Herdr](https://herdr.dev) space one lead agent, the drover, that moves a herd of coding agents through a piece of work. By default, the drover and its workers follow the conventions of the repository they work in. To explore another way of working, you choose a playbook, which defines the stages the work moves through. Heelr always checks and reviews each agent's work before it reaches you, and nothing is pushed or merged unless you ask.
 
 Heelr is named after the Blue Heeler, an [Australian Cattle Dog](https://en.wikipedia.org/wiki/Australian_Cattle_Dog) that helps a drover move a herd along a stock route. It's built with the help of [awesome humans](https://awesome-humans.net).
 
@@ -53,12 +53,16 @@ To dock the panel, run `heelr dock`. It adds the panel and one line under the li
 
 ![Three playbooks, each a row of stages the drover moves a space's work through, with Heelr's checks and review under every one](assets/playbooks.svg)
 
+A repository's own conventions come first. A mature project keeps its way of working in its `AGENTS.md` or `CLAUDE.md`, with files such as `REVIEW.md` and `DESIGN.md` beside them, and Heelr works by them. The `default` playbook adds no stages, and its `standards` reviewer judges a change by the repository's `REVIEW.md`, then its `AGENTS.md` or `CLAUDE.md`. [PLAN.md: The repository's conventions first](PLAN.md#the-repositorys-conventions-first) says what isn't built yet.
+
+Playbooks are for exploring. Use one to try another engineer's skills, or to compare ways of working on one task, especially when a project is new and has no conventions of its own. When a way of working suits a project, write it into the project's `AGENTS.md` or `CLAUDE.md`, so every agent and engineer follows it, with Heelr or without.
+
 A playbook is a Markdown file that tells the drover which stages to move the work through, and what each stage asks of a worker. Without one, a space gets the `default` playbook, which has no stages: the drover plans as its own instructions say, and a review has the three reviewers that `default` names.
 
 - **`heelr playbook list`** lists the playbooks you have, and `heelr playbook show <name>` prints one.
 - **`heelr up --playbook <name>`** starts the space's drover with one. The space keeps a copy, so a drover you start later reads the same playbook.
 
-Heelr ships three as starting points, each written from an engineer's public skills:
+Heelr ships three to explore, each written from an engineer's public skills:
 
 | Playbook      | Stages                                              | Written from                                                                                                        |
 | ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

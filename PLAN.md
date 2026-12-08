@@ -155,6 +155,7 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 
 - **Why:** dogfooding showed that one fixed way of working is too narrow. Engineers already publish how they work with agents as skills, and they differ: one starts from a spec, another from an interview, another from principles. A playbook lets the engineer choose, and change the choice for each space.
 - **It guides, and the CLI still enforces.** A playbook is prose the drover reads. The checks, the review, and the engineer's gate are code, and no playbook turns them off. Principle 2 holds: the rules that must hold are in the CLI.
+- **The repository's conventions come first:** [The repository's conventions first](#the-repositorys-conventions-first). A playbook is for exploring a way of working, and a mature project's own way is in its `AGENTS.md` or `CLAUDE.md`.
 - **Heelr ships three as starting points:** `addy-osmani`, `lauren-tan`, and `matt-pocock`, each written from that engineer's public, MIT-licensed skills. Each takes the skills that fit any repository, and names its sources.
 - **The engineer adds their own** as a Markdown file in `playbooks/` in Heelr's config folder. Nothing is committed to a repository, so Principle 6 holds.
 - **A space keeps a copy of its playbook,** so a drover that takes over reads what the last one read, and an edit to the file doesn't change work that's under way.
@@ -162,6 +163,15 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 - **A playbook and the review:** a playbook names the reviewers that a round of its review starts, and each shipped playbook's review stage says what they read for: [Reviewers as files](#reviewers-as-files).
 
 For the shipped playbooks, the commands, and how to write one, see [docs/playbooks.md](docs/playbooks.md).
+
+### The repository's conventions first
+
+Heelr's default is to work by the conventions of the repository under work. A playbook stays, for exploring. Decided on 2026-12-09.
+
+- **Why:** a mature project has settled how it works, and keeps that in its `AGENTS.md` or `CLAUDE.md`, with files such as `REVIEW.md` and `DESIGN.md` beside them. Those files are the project's own playbook: its team and every agent read them, with Heelr or without. A playbook from Heelr's config folder that differs from them would have the herd work one way and the team another.
+- **Playbooks are for exploring.** They let the engineer try another engineer's skills, and compare ways of working on one task, especially on a new project that has no conventions yet. What works belongs in the project's own files, where Principle 6 leaves it: the team writes it, and Heelr only reads it.
+- **What's built:** the `default` playbook has no stages, so a drover without a playbook plans as its template and its repository say. The `standards` reviewer judges by the repository's `REVIEW.md`, then its `AGENTS.md` or `CLAUDE.md`: [Reviewers as files](#reviewers-as-files). `heelr run deliver` runs the checks the repository's `heelr.json` names.
+- **What isn't:** the drover's and the worker's templates don't name the repository's files. An agent reads them only when its own harness does, and Claude Code reads `CLAUDE.md` and not `AGENTS.md`. A brief gives "the conventions to follow", and nothing says where they come from. [A repository's own way of working](#a-repositorys-own-way-of-working) has the proposal.
 
 ### Reviewers as files
 
@@ -609,6 +619,7 @@ Each links to the section that holds the detail.
 - **Reviewers:** every run is read by the reviewers its space's playbook names before the engineer looks, and the `default` playbook names `security`, `adversary`, and `standards`. A Markdown file says what each reads for: [Reviewers as files](#reviewers-as-files). A worker fixes what it must before the engineer looks, which `review.fix` turns off. A fresh reviewer reads each brief before its run starts, which `review.briefs` turns off. Decided on 2026-12-05.
 - **Where a pull request is reviewed:** someone else's pull request, or one for other work, gets a space and a worktree of its own. The pull request a space's own work produced is reviewed in that space: [PR review](#pr-review).
 - **Playbooks:** the engineer chooses how a drover moves work for each space, and Heelr ships three playbooks as starting points. A playbook guides the drover, and the CLI still enforces the checks and the review: [Playbooks](#playbooks). Decided on 2026-12-04.
+- **The repository's conventions first:** by default, the herd works by the repository's `AGENTS.md` or `CLAUDE.md`, and its `REVIEW.md` and `DESIGN.md`. A playbook is for exploring, and what works belongs in the repository's own files: [The repository's conventions first](#the-repositorys-conventions-first). Decided on 2026-12-09.
 - **Where actions go:** a view's actions are at its top, and the foot holds a few exceptions that each have a reason, such as settings. The app and heelr.dev share one `DESIGN.md`: [Design](#design). Decided on 2026-12-02.
 
 ## Decisions wanted
@@ -704,9 +715,15 @@ Three choices made while building the settings want confirming: no `heelr.json` 
 
 A space with no playbook gets the one named `default`, and no setting names another, so each `heelr up` that wants one passes `--playbook`. The proposal is a `playbook` key in `settings.json`, with a repository's `heelr.json` over it. It needs a setting that holds text, which [Models](#models) step 1 builds.
 
-#### A project's own playbooks
+#### A repository's own way of working
 
-A playbook is in the engineer's config folder alone. A team that wants to share one would keep it in the repository, which Principle 6 rules out by default. `heelr.json` could name a path, as it does for a check.
+[The repository's conventions first](#the-repositorys-conventions-first) is decided, and how the herd reads a repository's files isn't built. The proposal:
+
+- **The templates name the files.** The drover's and the worker's templates tell each to read the repository's `AGENTS.md` or `CLAUDE.md` before it plans or writes, and its `DESIGN.md` before it changes a view, whichever harness runs it. A brief then names the sections that apply, and doesn't copy them.
+- **The repository wins over a playbook.** A playbook sets the stages a space's work moves through. Where a stage asks for something the repository's files rule out, such as a commit trailer or a branch name, the drover follows the repository and tells the engineer. The drover's template already ranks its own rules over a playbook, and this adds the repository's between the two.
+- **No playbook file in a repository.** A team shares its way of working by writing it into its `AGENTS.md` or `CLAUDE.md`, which needs nothing from Heelr. A team that wants to share a playbook to explore with could still have `heelr.json` name a path, as it does for a check. That waits until someone asks for it.
+
+Open: whether `heelr up` names the files it found in its summary, so the engineer sees which conventions the herd follows, and whether a drover that finds none of them suggests a playbook.
 
 #### Whether a playbook's summary is enough
 
