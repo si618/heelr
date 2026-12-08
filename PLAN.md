@@ -416,14 +416,26 @@ A role's value is a model, such as `opus`, or an agent and a model, such as `cod
 
 ### The roles
 
-| Role             | Key                      | When it has no value               |
-| ---------------- | ------------------------ | ---------------------------------- |
-| Drover           | `models.drover`          | The agent's default                |
-| Worker           | `models.worker`          | The agent's default                |
-| Any reviewer     | `models.reviewer`        | `models.worker`                    |
-| A named reviewer | `models.reviewer.<name>` | `models.reviewer`                  |
-| Verifier         | `models.verifier`        | `models.reviewer`                  |
-| A brief's read   | `models.brief`           | `models.reviewer`, once it's built |
+| Role             | Key                       | When it has no value               |
+| ---------------- | ------------------------- | ---------------------------------- |
+| Drover           | `models.drover`           | The agent's default                |
+| Worker           | `models.worker`           | The agent's default                |
+| Any reviewer     | `models.reviewer`         | `models.worker`                    |
+| A named reviewer | `models.reviewers.<name>` | `models.reviewer`                  |
+| Verifier         | `models.verifier`         | `models.reviewer`                  |
+| A brief's read   | `models.brief`            | `models.reviewer`, once it's built |
+
+- **A named reviewer's value sits under `models.reviewers`,** beside `models.reviewer`. One JSON key can't hold both a model and a set of names, so the two are separate keys. This file runs every reviewer on Opus, and the reviewer named `sceptic` on a Codex model:
+
+  ```json
+  {
+    "models": {
+      "worker": "sonnet",
+      "reviewer": "opus",
+      "reviewers": { "sceptic": "codex/<model>" }
+    }
+  }
+  ```
 
 - **A reviewer falls back to the worker's model,** which is what `review.template` was to do: the reviewer starts the same agent as the worker unless something names another.
 - **The verifier is a role of its own** because it judges the reviewers' findings. A verifier on the same model as a reviewer shares that reviewer's blind spots, and one on a cheaper model costs less for each finding.
@@ -433,9 +445,9 @@ A role's value is a model, such as `opus`, or an agent and a model, such as `cod
 
 The first place that sets a role's value wins:
 
-1. **A flag:** `heelr up --model <role>=<value>`, which can be given more than once, and `heelr run start --model <value>` for one worker.
+1. **A flag:** `heelr up --model <role>=<value>`, which can be given more than once, and `heelr run start --model <value>` for one worker. A flag and a playbook's line name a role by its key without `models.`, so `reviewers.sceptic` is the reviewer named `sceptic`.
 2. **The repository's `heelr.json`,** in the base of the round for a reviewer and the verifier, as for the reviewers themselves, so the work under review can't choose its own reviewer.
-3. **The space's playbook,** in a `models` line of its front matter: `models: reviewer=opus, sceptic=codex/<model>`. A reviewer's own file holds only what to read for, so its model is the playbook's to name.
+3. **The space's playbook,** in a `models` line of its front matter: `models: reviewer=opus, reviewers.sceptic=codex/<model>`. A reviewer's own file holds only what to read for, so its model is the playbook's to name.
 4. **The engineer's `settings.json`** in Heelr's config folder.
 5. **The agent's own default.**
 
@@ -453,11 +465,11 @@ Heelr decides a terminal's model when it starts the terminal, and labels it `hee
 
 ### Steps
 
-| Step | Delivers                                                                                                                   | Done when                                                                                                                                                 |
-| ---- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Text settings, the `models` keys, the `heelr.model` label, `--model` from `heelr session`, and the model in `heelr status` | A demo with `models.worker` set to `sonnet` and nothing else set runs its workers on Sonnet and its drover on the default, as each session's record shows |
-| 2    | The flags, the playbook's `models` line, the model in `heelr up`'s summary, and the model in the session record            | A playbook that sets one reviewer's model starts that reviewer on it, and a repository's `heelr.json` overrides it                                        |
-| 3    | A second agent's templates, the `<agent>/<model>` form, and the `heelr doctor` check for them, with Codex in Phase 5       | A round with a Codex reviewer and a Claude Code worker completes, and the verifier votes on the Codex reviewer's findings                                 |
+| Step | Delivers                                                                                                                   | Done when                                                                                                                                          |
+| ---- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Text settings, the `models` keys, the `heelr.model` label, `--model` from `heelr session`, and the model in `heelr status` | A demo with `models.worker` set to `sonnet` and nothing else set runs its workers on Sonnet and its drover on the default, as `heelr status` shows |
+| 2    | The flags, the playbook's `models` line, the model in `heelr up`'s summary, and the model in the session record            | A playbook that sets one reviewer's model starts that reviewer on it, and a repository's `heelr.json` overrides it                                 |
+| 3    | A second agent's templates, the `<agent>/<model>` form, and the `heelr doctor` check for them, with Codex in Phase 5       | A round with a Codex reviewer and a Claude Code worker completes, and the verifier votes on the Codex reviewer's findings                          |
 
 Step 1 needs `heelr session` from Tokens and cost step 1, so it's built with it or straight after. Steps 1 and 2 need no agent but Claude Code.
 
@@ -617,7 +629,7 @@ On 2026-11-30 a sketch of Heelr over several hosts was compared with the code: t
 16. **When the work on spaces is built:** [Spaces](#spaces) lists four parts that aren't built, and none has a phase. The line that says what waits across spaces is proposed first, because a drover for each piece of work gives the engineer several inboxes. `heelr new` fits Phase 4, which takes a piece of work from its first prompt.
 17. **What `DESIGN.md` still lacks:** its first version is written, with where things go, the colours, and the wording. The design system's parts, and its names for type, spacing, and radius, are open: [DESIGN.md: Not decided yet](DESIGN.md#not-decided-yet).
 18. **heelr.dev's pages:** whether they're built from `README.md` and `DESIGN.md` or written apart. The site is in `website/`, built with Zensical and hosted on Cloudflare.
-19. **What reviewers as files leaves open:** [Reviewers as files](#reviewers-as-files) is built, and two parts aren't. A reviewer on another model: Lauren Tan's review and compound-engineering's both run one on another vendor's model. Designed on 2026-12-08 under [Models](#models), as `models.reviewer.<name>` and a playbook's `models` line. Reviewers by the size of the change: Lauren Tan's review starts one for a small change and three for a large one, and Heelr starts every reviewer in every round.
+19. **What reviewers as files leaves open:** [Reviewers as files](#reviewers-as-files) is built, and two parts aren't. A reviewer on another model: Lauren Tan's review and compound-engineering's both run one on another vendor's model. Designed on 2026-12-08 under [Models](#models), as `models.reviewers.<name>` and a playbook's `models` line. Reviewers by the size of the change: Lauren Tan's review starts one for a small change and three for a large one, and Heelr starts every reviewer in every round.
 20. **Another playbook as the default:** a space with no playbook gets the one named `default`, from 2026-12-06. No setting names another, so each `heelr up` that wants one passes `--playbook`. A `playbook` key in `settings.json`, and in a repository's `heelr.json` over it, needs a setting that holds text. The settings hold counts and switches today.
 21. **A project's own playbooks:** a playbook is in the engineer's config folder alone. A team that wants to share one would keep it in the repository, which Principle 6 rules out by default. `heelr.json` could name a path, as it does for a check.
 22. **Whether a playbook's summary is enough:** each shipped playbook sums up its author's skills, and tells the drover to use a skill when it's installed and to work from the summary when it isn't. Nothing has tested that.

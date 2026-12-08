@@ -106,7 +106,7 @@ Every key under `review` can be set in three places, and the first that sets it 
 3. **The engineer's `settings.json`** in Heelr's config folder, for what the engineer decides on their own machine.
 
 - **`fix`** is `worker` or `engineer`. It decides whether a worker fixes what it must before the engineer looks.
-- **The reviewers' model** isn't a `review` key. `models.reviewer`, `models.reviewer.<name>`, and `models.verifier` set it, and a reviewer without one runs on the worker's model: [PLAN.md: Models](../PLAN.md#models). Until 2026-12-08 the plan had `template` here, which named the template the reviewers start from. It was never read.
+- **The reviewers' model** isn't a `review` key. `models.reviewer`, `models.reviewers.<name>`, and `models.verifier` set it, and a reviewer without one runs on the worker's model: [PLAN.md: Models](../PLAN.md#models). Until 2026-12-08 the plan had `template` here, which named the template the reviewers start from. It was never read.
 - **A project's `AGENTS.md` or `CLAUDE.md` isn't a settings file.** The CLI reads neither. Agents read them, so a rule there about how to review reaches the reviewer as part of the repository's rules. A line there that names the reviewing agent reaches the drover, which passes it as the flag.
 - **The panel shows a toggle** for `fix`, `security`, and `adversary`, which writes the engineer's `settings.json`. A value `heelr.json` sets is shown as the project's, and the toggle is off.
 
