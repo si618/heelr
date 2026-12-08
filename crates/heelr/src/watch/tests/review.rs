@@ -12,6 +12,7 @@ fn say_delivered(root: &Path, folder: &Path) {
         done: Some(100),
         ready: true,
         folder: Some(folder.to_path_buf()),
+        tree: None,
     };
     Space::new(root, "sp1")
         .unwrap()
@@ -338,6 +339,7 @@ fn watch_records_a_run_as_ready_at_once_when_its_delivery_gets_no_review() {
         done: Some(100),
         ready: true,
         folder: None,
+        tree: None,
     };
     let space = Space::own(folder.path(), "sp1").unwrap();
     space.progress().append(&no_folder).unwrap();

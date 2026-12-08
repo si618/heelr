@@ -159,6 +159,7 @@ fn watch_renders_the_report_when_a_worker_reports_progress() {
         done: Some(40),
         ready: false,
         folder: None,
+        tree: None,
     };
     space.progress().append(&record("Reading")).unwrap();
     let calls = std::cell::Cell::new(0);

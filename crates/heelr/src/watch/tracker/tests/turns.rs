@@ -270,3 +270,190 @@ fn a_terminal_without_a_run_makes_no_news() {
 
     assert_eq!(made, []);
 }
+
+#[test]
+fn a_turn_on_a_ready_run_that_leaves_the_work_unchanged_makes_no_news() {
+    let mut tracker = ready();
+
+    let working = tracker.hear_after_delivery(status("t2", "working"), 5, 4, true);
+    let done = tracker.hear_after_delivery(status("t2", "done"), 6, 4, true);
+    let again = tracker.hear_after_delivery(status("t2", "working"), 7, 4, true);
+    let done_again = tracker.hear_after_delivery(status("t2", "done"), 8, 4, true);
+
+    assert_eq!(working, []);
+    assert_eq!(done, []);
+    assert_eq!(again, [], "the run is still ready");
+    assert_eq!(done_again, []);
+}
+
+#[test]
+fn a_turn_on_a_ready_run_that_changes_the_work_is_working_again_from_its_start() {
+    let mut tracker = ready();
+
+    tracker.hear_after_delivery(status("t2", "working"), 5, 4, false);
+    let made = tracker.hear_after_delivery(status("t2", "done"), 6, 4, false);
+
+    assert_eq!(
+        made,
+        [
+            News {
+                at: 5,
+                ..news(Kind::WorkingAgain, None)
+            },
+            News {
+                at: 6,
+                ..news(
+                    Kind::TurnEnded,
+                    Some("its work changed since it was delivered")
+                )
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_turn_on_a_ready_run_whose_work_nothing_can_compare_ended_its_turn() {
+    let mut tracker = ready();
+
+    let made = kinds(&mut tracker, &["working", "done"]);
+
+    assert_eq!(made, [Kind::WorkingAgain, Kind::TurnEnded]);
+}
+
+#[test]
+fn a_turn_on_a_ready_run_that_reports_progress_is_not_kept_ready() {
+    let mut tracker = ready();
+    tracker.hear_after_delivery(status("t2", "working"), 5, 4, true);
+    tracker.hear(relabelled("t2", "fix-anchors", &[(PROGRESS_LABEL, "6")]), 6);
+
+    let made = tracker.hear_after_delivery(status("t2", "done"), 7, 6, true);
+
+    assert_eq!(
+        made.iter().map(|news| news.kind).collect::<Vec<_>>(),
+        [Kind::WorkingAgain, Kind::Ready],
+        "`heelr run deliver` ran again"
+    );
+}
+
+#[test]
+fn a_ready_run_whose_worker_blocks_is_working_again_then_needs_you() {
+    let mut tracker = ready();
+
+    tracker.hear_after_delivery(status("t2", "working"), 5, 4, true);
+    let made = tracker.hear_after_delivery(status("t2", "blocked"), 6, 4, true);
+
+    assert_eq!(
+        made.iter()
+            .map(|news| (news.kind, news.at))
+            .collect::<Vec<_>>(),
+        [(Kind::WorkingAgain, 5), (Kind::NeedsYou, 6)]
+    );
+}
+
+#[test]
+fn a_tracker_that_starts_again_says_a_ready_run_whose_work_changed_meanwhile_ended_its_turn() {
+    let mut tracker = Tracker::new(&[news(Kind::Ready, None)]);
+
+    let made = tracker.hear_after_delivery(
+        Event::Snapshot(vec![worker("t2", "fix-anchors", Some("done"), 2)]),
+        6,
+        4,
+        false,
+    );
+
+    assert_eq!(
+        made,
+        [News {
+            at: 6,
+            ..news(
+                Kind::TurnEnded,
+                Some("its work changed since it was delivered")
+            )
+        }]
+    );
+}
+
+#[test]
+fn a_tracker_that_starts_again_keeps_a_ready_run_whose_work_is_unchanged() {
+    let mut tracker = Tracker::new(&[news(Kind::Ready, None)]);
+
+    let first = tracker.hear_after_delivery(
+        Event::Snapshot(vec![worker("t2", "fix-anchors", Some("done"), 2)]),
+        6,
+        4,
+        true,
+    );
+    let again = tracker.hear_after_delivery(status("t2", "idle"), 7, 4, false);
+
+    assert_eq!(first, []);
+    assert_eq!(
+        again,
+        [],
+        "the work was compared once, when the tracker started"
+    );
+}
+
+/// A tracker whose run `fix-anchors` was ready in `t2`, and whose worker Heelr then
+/// started again in `t3` to answer a question.
+fn resumed() -> Tracker {
+    let mut tracker = ready();
+    tracker.hear(
+        Event::Removed {
+            address: "t2".to_string(),
+        },
+        5,
+    );
+    tracker.hear(Event::Created(worker("t3", "fix-anchors", None, 0)), 6);
+    tracker
+}
+
+#[test]
+fn a_worker_started_again_on_a_ready_run_whose_answer_changes_nothing_makes_no_news() {
+    let mut tracker = resumed();
+
+    let working = tracker.hear_after_delivery(status("t3", "working"), 7, 4, true);
+    let done = tracker.hear_after_delivery(status("t3", "done"), 8, 4, true);
+
+    assert_eq!(working, []);
+    assert_eq!(done, []);
+}
+
+#[test]
+fn a_worker_started_again_on_a_ready_run_that_changes_the_work_ended_its_turn() {
+    let mut tracker = resumed();
+
+    tracker.hear_after_delivery(status("t3", "working"), 7, 4, false);
+    let made = tracker.hear_after_delivery(status("t3", "done"), 8, 4, false);
+
+    assert_eq!(
+        made.iter()
+            .map(|news| (
+                news.kind,
+                news.at,
+                news.address.as_str(),
+                news.detail.as_deref()
+            ))
+            .collect::<Vec<_>>(),
+        [(
+            Kind::TurnEnded,
+            8,
+            "t3",
+            Some("its work changed since it was delivered")
+        )],
+        "a worker's first turn is its start, so it makes no news that it's working again"
+    );
+}
+
+#[test]
+fn a_new_worker_on_a_run_whose_last_record_is_no_delivery_starts_as_any_other() {
+    let mut tracker = resumed();
+
+    let working = tracker.hear(status("t3", "working"), 7);
+    let done = tracker.hear(status("t3", "done"), 8);
+
+    assert_eq!(working, []);
+    assert_eq!(
+        done.iter().map(|news| news.kind).collect::<Vec<_>>(),
+        [Kind::TurnEnded]
+    );
+}

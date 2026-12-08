@@ -611,6 +611,7 @@ mod tests {
             done: Some(100),
             ready: true,
             folder: Some(repo.path().to_path_buf()),
+            tree: None,
         };
         space.progress().append(&later).unwrap();
         let hc = with_worker();

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::checks;
 use crate::demo;
 use crate::error::Error;
+use crate::git;
 use crate::hc::{
     DEMO_LABEL, Hc, Launch, PROGRESS_LABEL, Parent, ROLE_LABEL, RUN_LABEL, Role, SESSION_LABEL,
     SPACE_LABEL, find_labelled, require_template, space_of, task_not_sent, terminal_name,
@@ -48,6 +49,12 @@ pub struct Progress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub folder: Option<PathBuf>,
+    /// The git tree of the work in `folder` when `heelr run deliver` made this record,
+    /// which says whether a later turn changed the work. `None` when `folder` isn't in a
+    /// repository, or git failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub tree: Option<String>,
 }
 
 #[expect(
@@ -185,6 +192,7 @@ pub fn start(
         done: None,
         ready: false,
         folder: None,
+        tree: None,
     })?;
     let started = match hc.start(&launch) {
         Ok(started) => started,
@@ -198,6 +206,7 @@ pub fn start(
                 done: None,
                 ready: false,
                 folder: None,
+                tree: None,
             })?;
             return Err(error);
         }
@@ -398,6 +407,7 @@ impl<'a> Worker<'a> {
         at: u64,
     ) -> Result<Progress, Error> {
         let ready = delivered_in.is_some();
+        let space = Space::new(root, &self.space)?;
         let progress = Progress {
             run: self.run,
             at,
@@ -405,11 +415,10 @@ impl<'a> Worker<'a> {
             done,
             ready,
             folder: delivered_in.map(Path::to_path_buf),
+            tree: delivered_in.and_then(|folder| work_tree(&space, folder)),
         };
 
-        Space::new(root, &self.space)?
-            .progress()
-            .append(&progress)?;
+        space.progress().append(&progress)?;
         // The record is already kept, so a progress report loses nothing when the label
         // can't be set. A ready run does: the watcher calls a turn ready only when it
         // heard of the report, so the command fails and the worker runs it again.
@@ -420,6 +429,24 @@ impl<'a> Worker<'a> {
 
         Ok(progress)
     }
+}
+
+/// The git tree of the work in `folder`, as [`git::tree`] gives it. `None` when `folder`
+/// isn't in a repository, or git fails. Its index file goes in the space's folder.
+pub(crate) fn work_tree(space: &Space, folder: &Path) -> Option<String> {
+    let root = git::root(folder).ok()?;
+    fs::create_dir_all(space.dir()).ok()?;
+    let index = space
+        .dir()
+        .join(format!("work.index.{}", std::process::id()));
+    git::tree(&root, &index).ok()
+}
+
+/// Whether the work that `delivered` records is still as it was when `heelr run deliver`
+/// ran. `None` when the record has no tree to compare with, or git can't give one now.
+pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
+    let (folder, tree) = delivered.folder.as_ref().zip(delivered.tree.as_ref())?;
+    work_tree(space, folder).map(|now| now == *tree)
 }
 
 /// The last progress each run in the space reported, by run name.

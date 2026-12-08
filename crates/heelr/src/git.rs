@@ -167,16 +167,30 @@ fn try_freeze(
     index: &Path,
     message: &str,
 ) -> Result<String, Error> {
-    if let Some(head) = head {
-        git(root, &["read-tree", head], Some(index))?;
-    }
-    git(root, &["add", "--all", "."], Some(index))?;
-    let tree = git(root, &["write-tree"], Some(index))?;
-    let mut args = vec!["commit-tree", tree.trim(), "-m", message];
+    let tree = write_tree(root, head, index)?;
+    let mut args = vec!["commit-tree", &tree, "-m", message];
     if let Some(head) = head {
         args.extend(["-p", head]);
     }
     Ok(git(root, &args, Some(index))?.trim().to_string())
+}
+
+/// The tree of the working tree at `root`: every tracked and untracked file that
+/// `.gitignore` doesn't leave out, as [`freeze`] holds them. Two calls give the same id
+/// while no file changes. It's built in the index file at `index`, which is removed
+/// afterwards.
+pub fn tree(root: &Path, index: &Path) -> Result<String, Error> {
+    let tree = head(root).and_then(|head| write_tree(root, head.as_deref(), index));
+    let _ = std::fs::remove_file(index);
+    tree
+}
+
+fn write_tree(root: &Path, head: Option<&str>, index: &Path) -> Result<String, Error> {
+    if let Some(head) = head {
+        git(root, &["read-tree", head], Some(index))?;
+    }
+    git(root, &["add", "--all", "."], Some(index))?;
+    Ok(git(root, &["write-tree"], Some(index))?.trim().to_string())
 }
 
 /// The lines of the file at `path` in `commit`, without their line endings, or `None`
@@ -404,6 +418,33 @@ mod tests {
         let status = run(repo.path(), &["status", "--porcelain"]);
         assert_eq!(status, " M kept.txt\n?? new.txt\n");
         assert!(!index_in(&repo).exists());
+    }
+
+    #[test]
+    fn tree_is_the_same_while_no_file_changes_and_leaves_the_index_alone() {
+        let repo = repository();
+        fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+
+        let first = tree(repo.path(), &index_in(&repo)).unwrap();
+        let second = tree(repo.path(), &index_in(&repo)).unwrap();
+
+        assert_eq!(first, second);
+        let files = run(repo.path(), &["ls-tree", "-r", "--name-only", &first]);
+        assert_eq!(files, "kept.txt\nnew.txt\n");
+        let status = run(repo.path(), &["status", "--porcelain"]);
+        assert_eq!(status, "?? new.txt\n");
+        assert!(!index_in(&repo).exists());
+    }
+
+    #[test]
+    fn tree_changes_when_a_file_does() {
+        let repo = repository();
+        let before = tree(repo.path(), &index_in(&repo)).unwrap();
+        fs::write(repo.path().join("kept.txt"), "one\ntwo\nthree\n").unwrap();
+
+        let after = tree(repo.path(), &index_in(&repo)).unwrap();
+
+        assert_ne!(after, before);
     }
 
     #[test]

@@ -615,6 +615,7 @@ mod tests {
             done: Some(100),
             ready: true,
             folder: None,
+            tree: None,
         });
 
         let items = items(&[ready], &[], &nowhere(), 9);
@@ -821,6 +822,7 @@ mod tests {
             done: Some(100),
             ready: true,
             folder: None,
+            tree: None,
         })
         .unwrap();
 
@@ -917,6 +919,7 @@ mod tests {
             done: Some(100),
             ready: true,
             folder: None,
+            tree: None,
         });
         entry
     }
@@ -1033,6 +1036,7 @@ mod tests {
             done: None,
             ready: false,
             folder: None,
+            tree: None,
         });
 
         let items = items(&[started], &log, &nowhere(), 9);
@@ -1277,6 +1281,7 @@ mod tests {
                     done: Some(100),
                     ready: true,
                     folder: Some(folder),
+                    tree: None,
                 })
                 .unwrap();
             space

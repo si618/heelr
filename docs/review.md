@@ -405,7 +405,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 - **A submission that was taken out again is no news.** The verdict is recorded before the worker is sent its line, so a record that can't be written sends nothing. The watcher makes news only of a submission the review's log still holds.
 - **Not built yet:**
   - Only the watcher makes a verdict news, so in a space with none an approved run stays `ready` in the inbox until `heelr up` starts one.
-  - An approval that carries a comment sends the worker a line, and the turn the worker then ends makes `turn-ended` the run's last news, which the drover is sent. The inbox still leaves the run out.
+  - An approval that carries a comment sends the worker a line. A turn the worker then ends that changes the work makes `turn-ended` the run's last news, which the drover is sent, and the inbox still leaves the run out. A turn that leaves the work as delivered makes no news. [The drover](drover.md#the-drover) has the rule, under Ready is said, never guessed.
   - Nothing checks that the worktree is still as the approved round froze it, and nothing warns that the worktree changed since the round.
   - The watcher records that it told a verdict before it writes the news, so one that stops between the two loses that news.
   - A verdict is no news of a run the watcher has no news of and no live terminal for, and the watcher's line says so.

@@ -598,6 +598,7 @@ mod tests {
                     done: None,
                     ready: false,
                     folder: None,
+                    tree: None,
                 })
                 .unwrap();
         }
