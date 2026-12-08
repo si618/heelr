@@ -8,7 +8,10 @@ use std::path::Path;
 
 use crate::clean;
 use crate::error::Error;
-use crate::hc::{DEMO_LABEL, Detail, Event, Hc, Line, Role, SPACE_LABEL, space_of};
+use crate::hc::{
+    DEMO_LABEL, Detail, Event, Hc, Line, Role, SPACE_LABEL, live_terminals, space_name, space_of,
+    space_shown,
+};
 use crate::publish_artifact::Asker;
 use crate::publish_file;
 use crate::report;
@@ -407,20 +410,13 @@ fn has_closed(hc: &impl Hc, space: &str) -> bool {
         .is_ok_and(|terminals| !terminals.into_iter().any(live))
 }
 
-/// The address of a live watcher in the space, other than the terminal this runs in.
-fn other_watcher(hc: &impl Hc, space: &str) -> Result<Option<String>, Error> {
+/// The address of a live watcher among `terminals`, other than the terminal this runs in.
+fn other_watcher(hc: &impl Hc, terminals: &[Detail]) -> Option<String> {
     let own = hc.own_address();
-    for listed in hc.terminals_in_space(space)? {
-        if own == Some(listed.address.as_str()) {
-            continue;
-        }
-        let detail = hc.terminal(&listed.address)?;
-        // `hc ls` leaves a finished terminal out, and one can end before this call.
-        if !detail.is_finished() && Role::of(&detail.labels) == Some(Role::Watch) {
-            return Ok(Some(listed.address));
-        }
-    }
-    Ok(None)
+    terminals
+        .iter()
+        .find(|detail| own != Some(detail.address.as_str()) && detail.has_role(&Role::Watch))
+        .map(|detail| detail.address.clone())
 }
 
 /// Sends the drover the request to publish the progress report, when one is due and the
@@ -497,7 +493,8 @@ pub fn watch(
     let space_id = space_of(hc, space)?;
     let folder = Space::new(root, &space_id)?.with_settings(settings.map(Path::to_path_buf));
     let log = folder.news();
-    if let Some(address) = other_watcher(hc, &space_id)? {
+    let terminals = live_terminals(hc, &space_id)?;
+    if let Some(address) = other_watcher(hc, &terminals) {
         return Err(Error::WatcherExists {
             space: space_id,
             address,
@@ -539,14 +536,16 @@ pub fn watch(
     let mut empty = 0;
 
     let mut journal = Journal::new(out, debug).keeping(folder.watch_log(), &now);
-    journal.line(&format!("watching space {space_id}"));
+    // The name is read once: the log names the space as it was called when the watcher started.
+    let space_label = space_shown(&space_id, space_name(&terminals).as_deref());
+    journal.line(&format!("watching space {space_label}"));
     let mut attempt = 0;
     loop {
         let stream = match hc.events(&space_id) {
             Ok(stream) => stream,
             Err(error) => {
                 attempt += 1;
-                journal.line(&format!("couldn't follow space {space_id}: {error}"));
+                journal.line(&format!("couldn't follow space {space_label}: {error}"));
                 if !again(attempt) {
                     unwritten.write(&log, None, &mut journal);
                     return Err(error);
@@ -791,7 +790,7 @@ pub fn watch(
             break;
         }
         journal.line(&format!(
-            "`hc events` stopped for space {space_id}: following it again"
+            "`hc events` stopped for space {space_label}: following it again"
         ));
     }
     Err(Error::EventsEnded { space: space_id })

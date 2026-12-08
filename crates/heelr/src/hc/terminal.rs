@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::ROLE_LABEL;
+use super::{ROLE_LABEL, WHERE_LABEL};
 
 /// What Heelr started a terminal for, which its `heelr.role` label says. A terminal can
 /// carry any value there, and one Heelr doesn't set is kept as it came.
@@ -189,6 +189,16 @@ impl Detail {
     /// Whether the terminal carries the label `key=value`.
     pub fn has_label(&self, key: &str, value: &str) -> bool {
         self.labels.get(key).is_some_and(|label| label == value)
+    }
+
+    /// The name the Herdr app shows for the terminal's space, from its `where` label, which
+    /// reads `<space> / <tab>`. A tab's name is more often free text than a space's, so the
+    /// first ` / ` is taken as the split. A terminal the app shows in no tab, such as a
+    /// watcher, has none.
+    pub fn space_name(&self) -> Option<String> {
+        let (space, _tab) = self.labels.get(WHERE_LABEL)?.split_once(" / ")?;
+        let space = space.trim();
+        (!space.is_empty()).then(|| space.to_string())
     }
 }
 

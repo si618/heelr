@@ -9,7 +9,8 @@ use crate::demo;
 use crate::error::Error;
 use crate::hc::{
     Detail, Hc, Launch, Parent, Program, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, WATCHED_LABEL,
-    drover_template, live_terminals, require_template, space_of, task_not_sent,
+    drover_template, live_terminals, require_template, space_name, space_of, space_shown,
+    task_not_sent,
 };
 use crate::playbook::{self, Playbook};
 use crate::reviewers::{self, ReviewerFile};
@@ -20,6 +21,9 @@ use crate::state::{Space, write_whole};
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Up {
     pub space: String,
+    /// The name the Herdr app shows for the space. `None` when no live terminal is in one of
+    /// the app's tabs.
+    pub space_name: Option<String>,
     /// The drover's terminal.
     pub address: String,
     /// False when the space already had a live drover, which is left as it was.
@@ -47,15 +51,16 @@ pub struct Up {
 impl Up {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
+        let space = space_shown(&self.space, self.space_name.as_deref());
         let mut text = if self.started {
             format!(
-                "started the drover for space {} in terminal {}",
-                self.space, self.address
+                "started the drover for space {space} in terminal {}",
+                self.address
             )
         } else {
             format!(
-                "space {} already has a drover, in terminal {}",
-                self.space, self.address
+                "space {space} already has a drover, in terminal {}",
+                self.address
             )
         };
         if let Some(playbook) = &self.playbook {
@@ -170,19 +175,26 @@ pub(crate) struct Extras<'a> {
     pub fake: bool,
 }
 
-/// The task a drover starts with. `playbook` is the space's copy of its playbook. `runs` are the
-/// space's live runs, each with its worker's terminal. A space that has some had a drover
-/// before, so the task says where the new one finds what the last one planned.
+/// The task a drover starts with. `space_name` is the name the Herdr app shows for the space.
+/// Two spaces can share a name, so the task tells the drover to pass the id to `--space` and
+/// to give the id with the name when it names the space to the engineer. `playbook` is the space's copy of its playbook. `runs` are the space's live
+/// runs, each with its worker's terminal. A space that has some had a drover before, so the
+/// task says where the new one finds what the last one planned.
 fn drover_task(
     opening: &str,
     space_id: &str,
+    space_name: Option<&str>,
     route: &Path,
     playbook: Option<&Path>,
     runs: &[(String, String)],
     briefs: &Path,
 ) -> String {
+    let space = match space_name {
+        Some(name) => format!("{name} (`{space_id}`)"),
+        None => format!("`{space_id}`"),
+    };
     let mut task = format!(
-        "{opening}Your space is `{space_id}`. Its route is in {}.",
+        "{opening}Your space is {space}. Its route is in {}.",
         route.display()
     );
     if let Some(playbook) = playbook {
@@ -190,6 +202,12 @@ fn drover_task(
             task,
             " Its playbook is in {}. Read it before you plan.",
             playbook.display()
+        );
+    }
+    if space_name.is_some() {
+        let _ = write!(
+            task,
+            " Pass `{space_id}` to `--space`, never the name, and give the id with the name when you name the space to the engineer."
         );
     }
     if !runs.is_empty() {
@@ -241,6 +259,9 @@ pub(crate) fn up_with(
     let route = folder.route();
     // Everything is read before anything starts, so a failure leaves the space as it was.
     let terminals = live_terminals(hc, &space_id)?;
+    // The engineer's own terminal is in one of the app's tabs, so the space's name is known
+    // before the drover's terminal exists.
+    let space_name = space_name(&terminals);
     let drover = with_role(&terminals, &Role::Drover);
     let template = drover_template(extras.fake);
     match (&drover, extras.playbook) {
@@ -310,6 +331,7 @@ pub(crate) fn up_with(
     if let Some(address) = drover {
         return Ok(Up {
             space: space_id,
+            space_name,
             address,
             started: false,
             route,
@@ -331,6 +353,7 @@ pub(crate) fn up_with(
     let task = drover_task(
         extras.opening,
         &space_id,
+        space_name.as_deref(),
         &route,
         playbook.as_deref(),
         &live_runs(&terminals, &folder),
@@ -354,6 +377,7 @@ pub(crate) fn up_with(
     let (address, task_sent, reason) = started.into_parts();
     Ok(Up {
         space: space_id,
+        space_name,
         task: Some(task),
         task_sent,
         reason,
@@ -403,7 +427,9 @@ fn start_watcher(
 mod tests {
     use super::*;
     use crate::hc::fake::{FakeHc, terminal};
-    use crate::hc::{DROVER_TEMPLATE, Detail, FirstMessage, RUN_LABEL, WORKER_TEMPLATE};
+    use crate::hc::{
+        DROVER_TEMPLATE, Detail, FirstMessage, RUN_LABEL, WHERE_LABEL, WORKER_TEMPLATE,
+    };
 
     /// The engineer's shell in space `sp1`, in terminal `t1`, with both templates installed.
     fn shell() -> FakeHc {
@@ -457,6 +483,30 @@ mod tests {
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!("Your space is `sp1`. Its route is in {}.", route.display())
+        );
+    }
+
+    #[test]
+    fn up_names_a_named_space_by_its_name_and_its_id_in_the_drovers_task() {
+        let mut hc = shell();
+        hc.terminals[0]
+            .labels
+            .insert(WHERE_LABEL.to_string(), "Heelr / 1".to_string());
+        let root = Path::new("/state");
+
+        let result = up(&hc, root, None, Path::new("/bin/heelr"), false).unwrap();
+
+        let route = Space::new(root, "sp1").unwrap().route();
+        assert_eq!(
+            hc.launched.borrow()[0].task,
+            format!(
+                "Your space is Heelr (`sp1`). Its route is in {}. Pass `sp1` to `--space`, never the name, and give the id with the name when you name the space to the engineer.",
+                route.display()
+            )
+        );
+        assert_eq!(
+            result.to_text().lines().next(),
+            Some("started the drover for space Heelr (sp1) in terminal t99")
         );
     }
 

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::git;
-use crate::hc::{Hc, live_terminals};
+use crate::hc::{Hc, live_terminals, space_shown};
 use crate::inbox;
 use crate::review::{self, Round};
 use crate::state::{Space, names};
@@ -45,6 +45,9 @@ const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 pub struct Cleaned {
     pub schema: u32,
     pub space: String,
+    /// The name the Herdr app shows for the space. `None` when no live terminal is in one of
+    /// the app's tabs.
+    pub space_name: Option<String>,
     /// Whether it was removed. `false` when the command only listed it.
     pub removed: bool,
     /// The runs that are over: none has a live terminal, and none waits on the engineer.
@@ -82,16 +85,16 @@ impl Cleaned {
 
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
+        let space = space_shown(&self.space, self.space_name.as_deref());
         if self.is_empty() {
-            return format!("nothing to clean up in space {}", self.space);
+            return format!("nothing to clean up in space {space}");
         }
         let count = |n: usize, one: &str, many: &str| match n {
             1 => format!("1 {one}"),
             n => format!("{n} {many}"),
         };
         let mut lines = vec![format!(
-            "space {}: {}",
-            self.space,
+            "space {space}: {}",
             if self.removed {
                 "removed"
             } else {
@@ -431,6 +434,7 @@ fn sweep(
 ) -> Result<Cleaned, Error> {
     let Gathered {
         space: space_id,
+        space_name,
         terminals,
         news,
         waiting,
@@ -462,6 +466,7 @@ fn sweep(
     let cleaned = Cleaned {
         schema: SCHEMA,
         space: space_id,
+        space_name,
         removed: remove,
         news: found.told,
         progress: found.reported,
@@ -541,7 +546,7 @@ mod tests {
     use super::*;
     use crate::git::fixture::{repository, run as git_run};
     use crate::hc::fake::{FakeHc, reporting};
-    use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL};
+    use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
     use crate::review::{BaseFrom, reference};
     use crate::run::{Progress, Session};
     use crate::waiting;
@@ -677,6 +682,7 @@ mod tests {
             Cleaned {
                 schema: 1,
                 space: "sp1".to_string(),
+                space_name: None,
                 removed: false,
                 runs: vec!["old".to_string(), "older".to_string()],
                 news: 2,
@@ -1190,6 +1196,20 @@ mod tests {
             cleaned.to_text(),
             "space sp1: removed\n  2 lines of the watcher's log, which keeps its newest 500"
         );
+    }
+
+    #[test]
+    fn to_text_names_the_space_by_its_name_and_its_id() {
+        let state = tempfile::tempdir().unwrap();
+        Space::new(state.path(), "sp1").unwrap();
+        let mut hc = hc();
+        hc.terminals[0]
+            .labels
+            .insert(WHERE_LABEL.to_string(), "Heelr / live".to_string());
+
+        let none = clean(&hc, state.path(), Some("sp1"), false, NOW).unwrap();
+
+        assert_eq!(none.to_text(), "nothing to clean up in space Heelr (sp1)");
     }
 
     #[test]

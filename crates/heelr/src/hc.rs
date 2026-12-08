@@ -109,6 +109,21 @@ pub fn find_labelled(
     Ok(None)
 }
 
+/// The name the Herdr app shows for the space that `terminals` are in, from the first that
+/// the app shows in a tab. Every terminal of a space carries the same name, so one is enough.
+pub fn space_name(terminals: &[Detail]) -> Option<String> {
+    terminals.iter().find_map(Detail::space_name)
+}
+
+/// The space with the id `id` as a person reads it: its name with the id beside it, which a
+/// command's `--space` takes, or the id alone when the space's name isn't known.
+pub fn space_shown(id: &str, name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("{name} ({id})"),
+        None => id.to_string(),
+    }
+}
+
 /// The space to act on: the one named, else the space of the terminal this runs in.
 /// The Herdr app names a space on another machine `<machine>/<id>`, and the label on
 /// that machine holds the id alone, so the machine is dropped.
@@ -141,6 +156,30 @@ mod tests {
 
         let addresses: Vec<&str> = live.iter().map(|detail| detail.address.as_str()).collect();
         assert_eq!(addresses, ["t2"]);
+    }
+
+    #[test]
+    fn space_name_reads_the_first_terminal_the_app_shows_in_a_tab() {
+        let terminals = [
+            fake::terminal("t1", &[(SPACE_LABEL, "sp1")]),
+            fake::terminal("t2", &[(WHERE_LABEL, "Heelr / fix / anchors")]),
+            fake::terminal("t3", &[(WHERE_LABEL, "Other / 1")]),
+        ];
+
+        assert_eq!(space_name(&terminals).as_deref(), Some("Heelr"));
+    }
+
+    #[test]
+    fn space_name_is_none_when_no_terminal_is_in_a_tab() {
+        let terminals = [fake::terminal("t1", &[(WHERE_LABEL, "no tab")])];
+
+        assert_eq!(space_name(&terminals), None);
+    }
+
+    #[test]
+    fn space_shown_puts_the_id_beside_the_name() {
+        assert_eq!(space_shown("sp1", Some("Heelr")), "Heelr (sp1)");
+        assert_eq!(space_shown("sp1", None), "sp1");
     }
 
     #[test]
