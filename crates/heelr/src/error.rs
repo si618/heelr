@@ -47,6 +47,12 @@ pub enum Error {
     RunName { run: String },
     /// A live terminal in the space is already doing a run with this name.
     RunExists { run: String, address: String },
+    /// `heelr run start --worktree` ran in a folder that no repository holds.
+    WorktreeNoRepository { folder: PathBuf },
+    /// The folder a run's worktree would go in is already there.
+    WorktreeFolderTaken { run: String, folder: PathBuf },
+    /// The branch a run's worktree would be on is already there.
+    WorktreeBranchTaken { run: String, branch: String },
     /// The template a run starts from isn't installed where the core reads templates.
     NoTemplate { template: String },
     /// A playbook's name can't be a file name.
@@ -296,6 +302,20 @@ impl fmt::Display for Error {
             Self::RunExists { run, address } => {
                 write!(f, "the run `{run}` is already live in terminal {address}")
             }
+            Self::WorktreeNoRepository { folder } => write!(
+                f,
+                "{} isn't in a git repository, so `--worktree` has no repository to make a worktree in",
+                folder.display()
+            ),
+            Self::WorktreeFolderTaken { run, folder } => write!(
+                f,
+                "can't make a worktree for the run `{run}`: {} is already there. Give the run another name",
+                folder.display()
+            ),
+            Self::WorktreeBranchTaken { run, branch } => write!(
+                f,
+                "can't make a worktree for the run `{run}`: the branch `{branch}` is already there. Give the run another name"
+            ),
             Self::PlaybookName { name } => write!(
                 f,
                 "`{name}` can't name a playbook: use 1 to 64 lowercase letters, digits, `-`, and `_`"
@@ -621,6 +641,9 @@ impl std::error::Error for Error {
             | Self::Layout { .. }
             | Self::RunName { .. }
             | Self::RunExists { .. }
+            | Self::WorktreeNoRepository { .. }
+            | Self::WorktreeFolderTaken { .. }
+            | Self::WorktreeBranchTaken { .. }
             | Self::NoTemplate { .. }
             | Self::PlaybookName { .. }
             | Self::NoPlaybook { .. }

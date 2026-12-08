@@ -1,6 +1,6 @@
-//! Every call to `git` that a review makes. A review freezes the working tree as a commit
+//! Every call to `git` that Heelr makes. A review freezes the working tree as a commit
 //! without touching the index, the branch, or `HEAD`, so a worker can keep committing
-//! while its work is read.
+//! while its work is read. [`worktree`] makes a run's worktree.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -324,6 +324,9 @@ pub fn parse_changes(printed: &str) -> Vec<Change> {
 
 #[cfg(test)]
 pub(crate) mod fixture;
+pub mod worktree;
+
+pub use worktree::{Repository, add_worktree, has_branch, repository_of};
 
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,257 @@
+//! The worktree `heelr run start --worktree` makes for a run, and its record in the space's
+//! `worktrees.jsonl`.
+//!
+//! The defaults, from the folder the drover runs in:
+//!
+//! - **Where:** beside the repository's other worktrees. In a bare repository, such as a
+//!   clone with `.bare/` and its worktrees beside it, that's `<run>` in the folder that
+//!   holds the git folder. In a checkout, it's `<checkout>-<run>` beside the main
+//!   checkout, so the worktree isn't a folder inside another work tree.
+//! - **The branch:** the run's name, so the folder and the branch share it, as a bare
+//!   clone's worktrees do.
+//! - **The start:** the commit `HEAD` names in the drover's folder. In a bare clone's top
+//!   folder that's the repository's `HEAD`, which a clone sets to the remote's default
+//!   branch. In a checkout it's the space's own branch, which child branches merge into.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::Error;
+use crate::git;
+use crate::state::Space;
+
+/// A worktree Heelr made for a run, as `worktrees.jsonl` records it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Worktree {
+    /// The run that asked for it.
+    pub run: String,
+    /// When it was made, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// The repository: its main worktree, or its git folder when it's bare.
+    pub repository: PathBuf,
+    pub folder: PathBuf,
+    pub branch: String,
+    /// The commit the branch started at.
+    pub commit: String,
+}
+
+/// The worktree a run named `run` would get from the drover's `folder`, made at `at`.
+/// Refuses a folder outside a repository, and a run whose folder or branch is taken.
+pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
+    let no_repository = || Error::WorktreeNoRepository {
+        folder: folder.to_path_buf(),
+    };
+    let repository = git::repository_of(folder)?.ok_or_else(no_repository)?;
+    let main = &repository.main;
+    let beside = main.parent().ok_or_else(no_repository)?;
+    let place = if repository.bare {
+        beside.join(run)
+    } else {
+        let mut name = main.file_name().ok_or_else(no_repository)?.to_os_string();
+        name.push("-");
+        name.push(run);
+        beside.join(name)
+    };
+    if place.symlink_metadata().is_ok() {
+        return Err(Error::WorktreeFolderTaken {
+            run: run.to_string(),
+            folder: place,
+        });
+    }
+    if git::has_branch(folder, run)? {
+        return Err(Error::WorktreeBranchTaken {
+            run: run.to_string(),
+            branch: run.to_string(),
+        });
+    }
+    let commit = git::head(folder)?.ok_or_else(|| Error::NoCommit {
+        revision: "HEAD".to_string(),
+        folder: folder.to_path_buf(),
+    })?;
+    Ok(Worktree {
+        run: run.to_string(),
+        at,
+        repository: repository.main,
+        folder: place,
+        branch: run.to_string(),
+        commit,
+    })
+}
+
+/// Makes the worktree [`plan`] gives, and records it in `space`'s `worktrees.jsonl`.
+pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
+    let worktree = plan(folder, run, at)?;
+    git::add_worktree(folder, &worktree.folder, &worktree.branch, &worktree.commit)?;
+    space.worktrees().append(&worktree)?;
+    Ok(worktree)
+}
+
+/// Each worktree Heelr made in `space`, oldest first.
+pub fn recorded(space: &Space) -> Result<Vec<Worktree>, Error> {
+    Ok(space.worktrees().read::<Worktree>()?.records)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::git::fixture::{bare_clone, repository, run as git_run};
+
+    fn canonical(path: &Path) -> PathBuf {
+        fs::canonicalize(path).unwrap()
+    }
+
+    #[test]
+    fn plan_puts_a_bare_clones_worktree_beside_the_others() {
+        let clone = bare_clone();
+
+        let planned = plan(clone.path(), "fix-anchors", 1).unwrap();
+
+        assert_eq!(
+            canonical(planned.folder.parent().unwrap()),
+            canonical(clone.path())
+        );
+        assert_eq!(planned.folder.file_name().unwrap(), "fix-anchors");
+        assert_eq!(
+            canonical(&planned.repository),
+            canonical(&clone.path().join(".bare"))
+        );
+    }
+
+    #[test]
+    fn plan_puts_the_worktree_beside_the_others_from_a_worktree_of_a_bare_clone() {
+        let clone = bare_clone();
+
+        let planned = plan(&clone.path().join("main"), "fix-anchors", 1).unwrap();
+
+        assert_eq!(
+            canonical(planned.folder.parent().unwrap()),
+            canonical(clone.path())
+        );
+        assert_eq!(planned.folder.file_name().unwrap(), "fix-anchors");
+    }
+
+    #[test]
+    fn plan_puts_a_checkouts_worktree_beside_it_under_its_name_and_the_runs() {
+        let repo = repository();
+        let name = repo.path().file_name().unwrap().to_str().unwrap();
+
+        let planned = plan(repo.path(), "fix-anchors", 1).unwrap();
+
+        assert_eq!(
+            canonical(planned.folder.parent().unwrap()),
+            canonical(repo.path().parent().unwrap())
+        );
+        assert_eq!(
+            planned.folder.file_name().unwrap().to_str().unwrap(),
+            format!("{name}-fix-anchors")
+        );
+        assert_eq!(canonical(&planned.repository), canonical(repo.path()));
+    }
+
+    #[test]
+    fn plan_names_the_branch_after_the_run_and_starts_it_at_head() {
+        let repo = repository();
+        git_run(repo.path(), &["switch", "--quiet", "-c", "space-branch"]);
+        fs::write(repo.path().join("more.txt"), "more\n").unwrap();
+        git_run(repo.path(), &["add", "more.txt"]);
+        git_run(repo.path(), &["commit", "--quiet", "--message", "more"]);
+        let head = git::head(repo.path()).unwrap().unwrap();
+
+        let planned = plan(repo.path(), "fix-anchors", 7).unwrap();
+
+        assert_eq!(planned.branch, "fix-anchors");
+        assert_eq!(planned.commit, head);
+        assert_eq!(planned.run, "fix-anchors");
+        assert_eq!(planned.at, 7);
+    }
+
+    #[test]
+    fn plan_starts_a_bare_clones_worktree_at_the_repositorys_head() {
+        let clone = bare_clone();
+        let main = git::commit(&clone.path().join("main"), "main")
+            .unwrap()
+            .unwrap();
+
+        let planned = plan(clone.path(), "fix-anchors", 1).unwrap();
+
+        assert_eq!(planned.commit, main);
+    }
+
+    #[test]
+    fn plan_refuses_a_run_whose_folder_is_there() {
+        let clone = bare_clone();
+
+        let result = plan(clone.path(), "main", 1);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeFolderTaken { run, folder })
+                if run == "main" && folder.file_name().unwrap() == "main"),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn plan_refuses_a_run_whose_branch_is_there() {
+        let clone = bare_clone();
+        git_run(clone.path(), &["branch", "fix-anchors", "main"]);
+
+        let result = plan(clone.path(), "fix-anchors", 1);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeBranchTaken { run, branch })
+                if run == "fix-anchors" && branch == "fix-anchors"),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn plan_refuses_a_folder_outside_a_repository() {
+        let folder = tempfile::tempdir().unwrap();
+
+        let result = plan(folder.path(), "fix-anchors", 1);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeNoRepository { folder: refused })
+                if refused == folder.path()),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn make_adds_the_worktree_and_records_it() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+
+        let made = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+
+        assert_eq!(
+            git_run(&made.folder, &["branch", "--show-current"]).trim(),
+            "fix-anchors"
+        );
+        assert_eq!(git::head(&made.folder).unwrap(), Some(made.commit.clone()));
+        assert_eq!(recorded(&space).unwrap(), [made]);
+    }
+
+    #[test]
+    fn worktree_record_names_each_field_in_the_log() {
+        let worktree = Worktree {
+            run: "fix-anchors".to_string(),
+            at: 3,
+            repository: PathBuf::from("/r/.bare"),
+            folder: PathBuf::from("/r/fix-anchors"),
+            branch: "fix-anchors".to_string(),
+            commit: "abc".to_string(),
+        };
+
+        let line = serde_json::to_string(&worktree).unwrap();
+
+        assert_eq!(
+            line,
+            r#"{"run":"fix-anchors","at":3,"repository":"/r/.bare","folder":"/r/fix-anchors","branch":"fix-anchors","commit":"abc"}"#
+        );
+    }
+}

@@ -840,6 +840,52 @@ mod tests {
     }
 
     #[test]
+    fn inbox_opens_an_undelivered_worktree_run_in_its_worktree_and_not_its_terminals_folder() {
+        let state = tempfile::tempdir().unwrap();
+        let worktree = tempfile::tempdir().unwrap();
+        let labels = [
+            (SPACE_LABEL.to_string(), "sp1".to_string()),
+            (RUN_LABEL.to_string(), "fix-anchors".to_string()),
+        ];
+        let hc = FakeHc {
+            terminals: vec![Detail {
+                address: "t2".to_string(),
+                labels: labels.into(),
+                status: Some(Reported {
+                    state: AgentState::Done,
+                    app: None,
+                    msg: None,
+                    kind: None,
+                }),
+                turn: 1,
+                ..Detail::default()
+            }],
+            ..FakeHc::default()
+        };
+        let space = Space::new(state.path(), "sp1").unwrap();
+        space
+            .worktrees()
+            .append(&crate::run::worktree::Worktree {
+                run: "fix-anchors".to_string(),
+                at: 1,
+                repository: PathBuf::from("/work/.bare"),
+                folder: worktree.path().to_path_buf(),
+                branch: "fix-anchors".to_string(),
+                commit: "abc".to_string(),
+            })
+            .unwrap();
+        space
+            .news()
+            .append(&news(5, Kind::TurnEnded, "fix-anchors", "t2", None))
+            .unwrap();
+
+        let inbox = inbox(&hc, state.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(whys(&inbox.items), [(Why::TurnEnded, "t2")]);
+        assert_eq!(inbox.items[0].folder.as_deref(), Some(worktree.path()));
+    }
+
+    #[test]
     fn inbox_says_that_the_space_runs_a_demo() {
         let folder = tempfile::tempdir().unwrap();
         let demo = crate::state::Demo {

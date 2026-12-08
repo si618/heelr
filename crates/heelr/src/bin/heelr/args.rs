@@ -613,6 +613,9 @@ pub(crate) enum RunCommand {
         /// The file that holds the worker's brief
         #[arg(long)]
         brief: PathBuf,
+        /// Make the run a worktree of the repository this folder is in, and start the worker there. The worktree goes beside the repository's others, on a branch named after the run, at the commit `HEAD` names here. Use it for each writer that runs alongside another
+        #[arg(long)]
+        worktree: bool,
         /// The space to start it in. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,

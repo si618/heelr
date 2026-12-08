@@ -31,3 +31,30 @@ pub(crate) fn repository() -> TempDir {
     run(folder.path(), &["commit", "--quiet", "--message", "first"]);
     folder
 }
+
+/// A bare clone of [`repository`] laid out with its worktrees beside it: the repository in
+/// `.bare/`, a `.git` file that points at it, and a worktree of `main` in `main/`. The top
+/// folder has no work tree.
+pub(crate) fn bare_clone() -> TempDir {
+    let source = repository();
+    let folder = TempDir::new().unwrap();
+    let bare = folder.path().join(".bare");
+    let source_path = source.path().to_str().unwrap();
+    run(
+        folder.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--bare",
+            source_path,
+            bare.to_str().unwrap(),
+        ],
+    );
+    fs::write(folder.path().join(".git"), "gitdir: ./.bare\n").unwrap();
+    let main = folder.path().join("main");
+    run(
+        folder.path(),
+        &["worktree", "add", "--quiet", main.to_str().unwrap(), "main"],
+    );
+    folder
+}
