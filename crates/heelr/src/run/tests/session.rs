@@ -141,6 +141,7 @@ fn progressed(space: &Space, run: &str, delivered_in: Option<&str>) {
         done: None,
         ready: delivered_in.is_some(),
         folder: delivered_in.map(PathBuf::from),
+        tree: None,
     };
     space.progress().append(&progress).unwrap();
 }

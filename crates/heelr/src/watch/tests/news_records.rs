@@ -67,6 +67,7 @@ fn watch_takes_a_report_after_run_ready_as_more_work() {
         done: Some(90),
         ready: false,
         folder: None,
+        tree: None,
     };
     let space = Space::new(folder.path(), "sp1").unwrap();
     space.progress().append(&later).unwrap();
@@ -786,4 +787,78 @@ fn watch_writes_the_news_that_waits_before_it_ends() {
         .collect();
     assert!(!expected.is_empty());
     assert_eq!(kinds, expected);
+}
+
+/// A worker in `t2` that delivers `fix-anchors`, ends its turn, then takes one more turn.
+fn a_turn_after_ready() -> FakeHc {
+    FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "fix-anchors", Some("working"), 0),
+            ]),
+            status("t2", "done"),
+            status("t2", "working"),
+            status("t2", "done"),
+        ],
+        ..FakeHc::default()
+    }
+}
+
+/// Records that `heelr run deliver` ran for `fix-anchors` in `work` at 4, with the tree
+/// of the work then.
+fn deliver_in(root: &Path, work: &Path) {
+    let space = Space::new(root, "sp1").unwrap();
+    let record = crate::run::Progress {
+        run: "fix-anchors".to_string(),
+        at: 4,
+        text: "ready".to_string(),
+        done: Some(100),
+        ready: true,
+        folder: Some(work.to_path_buf()),
+        tree: crate::run::work_tree(&space, work),
+    };
+    space.progress().append(&record).unwrap();
+}
+
+#[test]
+fn watch_keeps_a_run_ready_when_a_turn_after_run_deliver_changes_no_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = crate::git::fixture::repository();
+    deliver_in(folder.path(), work.path());
+    let hc = a_turn_after_ready();
+
+    let kinds = kinds_recorded(folder.path(), &hc);
+
+    assert_eq!(kinds, [Kind::Reviewing, Kind::Ready]);
+    let sent = hc.sent.borrow();
+    assert!(
+        sent.iter()
+            .all(|(_, text)| !text.contains("ended its turn")),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn watch_says_a_turn_after_run_deliver_that_changed_the_work_ended_its_turn() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = crate::git::fixture::repository();
+    deliver_in(folder.path(), work.path());
+    std::fs::write(work.path().join("kept.txt"), "changed\n").unwrap();
+    let hc = a_turn_after_ready();
+
+    let kinds = kinds_recorded(folder.path(), &hc);
+
+    let log = Space::new(folder.path(), "sp1").unwrap().news();
+    let records = log.read::<News>().unwrap().records;
+    let last = records.last().unwrap();
+    assert_eq!(
+        kinds,
+        [Kind::Reviewing, Kind::WorkingAgain, Kind::TurnEnded],
+        "the review of the changed work is still going"
+    );
+    assert_eq!(
+        last.detail.as_deref(),
+        Some("its work changed since it was delivered")
+    );
 }

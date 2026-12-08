@@ -112,6 +112,7 @@ fn ready_records_the_run_as_ready_and_done() {
             done: Some(100),
             ready: true,
             folder: Some(repo.path().to_path_buf()),
+            tree: None,
         }]
     );
 }
@@ -276,4 +277,74 @@ fn ready_to_text_says_how_many_checks_passed_and_where() {
     );
     assert_eq!(one, "run fix-anchors is ready: 1 check passed in repo");
     assert_eq!(two, "run fix-anchors is ready: 2 checks passed in repo");
+}
+
+#[test]
+fn ready_records_the_tree_of_the_work_in_a_repository() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = crate::git::fixture::repository();
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+
+    deliver(
+        &worker(),
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| Ok(Some(0)),
+    )
+    .unwrap();
+
+    let records = space.progress().read::<Progress>().unwrap().records;
+    let tree = records[0].tree.clone().unwrap();
+    let files = crate::git::fixture::run(repo.path(), &["ls-tree", "-r", "--name-only", &tree]);
+    assert_eq!(files, "kept.txt\nnew.txt\n");
+}
+
+#[test]
+fn unchanged_says_whether_a_file_changed_since_delivery() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = crate::git::fixture::repository();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    deliver(
+        &worker(),
+        folder.path(),
+        repo.path(),
+        None,
+        || 7,
+        |_, _| Ok(Some(0)),
+    )
+    .unwrap();
+    let delivered = space
+        .progress()
+        .read::<Progress>()
+        .unwrap()
+        .records
+        .remove(0);
+
+    let before = unchanged(&space, &delivered);
+    fs::write(repo.path().join("kept.txt"), "changed\n").unwrap();
+    let after = unchanged(&space, &delivered);
+
+    assert_eq!(before, Some(true));
+    assert_eq!(after, Some(false));
+}
+
+#[test]
+fn unchanged_cannot_say_for_a_record_with_no_tree() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = crate::git::fixture::repository();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let record = Progress {
+        run: "fix-anchors".to_string(),
+        at: 7,
+        text: "ready".to_string(),
+        done: Some(100),
+        ready: true,
+        folder: Some(repo.path().to_path_buf()),
+        tree: None,
+    };
+
+    assert_eq!(unchanged(&space, &record), None);
 }

@@ -18,6 +18,7 @@ fn report_progress_appends_to_the_log_of_the_workers_space() {
         done: Some(40),
         ready: false,
         folder: None,
+        tree: None,
     };
     assert_eq!(progress, expected);
     assert_eq!(records, [expected]);

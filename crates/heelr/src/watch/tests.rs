@@ -99,6 +99,7 @@ fn say_ready(root: &Path, run: &str, at: u64) {
         done: Some(100),
         ready: true,
         folder: None,
+        tree: None,
     };
     Space::new(root, "sp1")
         .unwrap()

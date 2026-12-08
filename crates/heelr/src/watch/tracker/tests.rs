@@ -14,25 +14,66 @@ mod review;
 mod snapshot;
 mod turns;
 
+/// The runs of a space, as a test sets them.
+struct Space {
+    /// When `heelr run deliver` ran for every run, if it did.
+    ready_at: Option<u64>,
+    /// What a comparison of each delivered run's work with what it is now says.
+    unchanged: Option<bool>,
+}
+
+impl Runs for Space {
+    fn latest(&mut self, run: &str) -> Option<Progress> {
+        self.ready_at.map(|at| Progress {
+            run: run.to_string(),
+            at,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: None,
+            tree: None,
+        })
+    }
+
+    fn unchanged(&mut self, _: &Progress) -> Option<bool> {
+        self.unchanged
+    }
+}
+
 impl Tracker {
     /// Takes an event in a space whose runs have reported no progress.
     fn hear(&mut self, event: Event, at: u64) -> Vec<News> {
-        self.apply(event, at, &mut |_| None)
+        let mut space = Space {
+            ready_at: None,
+            unchanged: None,
+        };
+        self.apply(event, at, &mut space)
     }
 
     /// Takes an event in a space where `heelr run deliver` ran for every run at
-    /// `ready_at`.
+    /// `ready_at`, and nothing can say whether the work changed since.
     fn hear_after_ready(&mut self, event: Event, at: u64, ready_at: u64) -> Vec<News> {
-        self.apply(event, at, &mut |run| {
-            Some(Progress {
-                run: run.to_string(),
-                at: ready_at,
-                text: "ready".to_string(),
-                done: Some(100),
-                ready: true,
-                folder: None,
-            })
-        })
+        let mut space = Space {
+            ready_at: Some(ready_at),
+            unchanged: None,
+        };
+        self.apply(event, at, &mut space)
+    }
+
+    /// Takes an event in a space where `heelr run deliver` ran for every run at
+    /// `ready_at`, and a comparison of the work since says `unchanged`.
+    fn hear_after_delivery(
+        &mut self,
+        event: Event,
+        at: u64,
+        ready_at: u64,
+        unchanged: bool,
+    ) -> Vec<News> {
+        let mut space = Space {
+            ready_at: Some(ready_at),
+            unchanged: Some(unchanged),
+        };
+        self.apply(event, at, &mut space)
     }
 }
 

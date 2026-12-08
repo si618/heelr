@@ -37,6 +37,7 @@ pub(super) fn deliver(space: &Space, folder: Option<&Path>) {
         done: Some(100),
         ready: true,
         folder: folder.map(Path::to_path_buf),
+        tree: None,
     };
     space.progress().append(&record).unwrap();
 }

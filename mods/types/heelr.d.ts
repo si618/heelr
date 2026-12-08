@@ -93,7 +93,13 @@ ready?: boolean,
 /**
  * The folder `heelr run deliver` ran in, which says where the run's work is.
  */
-folder?: string, };
+folder?: string, 
+/**
+ * The git tree of the work in `folder` when `heelr run deliver` made this record,
+ * which says whether a later turn changed the work. `None` when `folder` isn't in a
+ * repository, or git failed.
+ */
+tree?: string, };
 
 export type Notice = { 
 /**

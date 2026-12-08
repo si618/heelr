@@ -694,6 +694,7 @@ mod tests {
             done,
             ready: false,
             folder: None,
+            tree: None,
         };
         log.append(&record("fix-anchors", "Reading", Some(10)))
             .unwrap();

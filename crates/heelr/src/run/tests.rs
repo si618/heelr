@@ -77,6 +77,7 @@ fn progress_writes_ready_only_on_the_record_run_ready_makes() {
         done: None,
         ready,
         folder: None,
+        tree: None,
     };
 
     let plain = serde_json::to_string(&record(false)).unwrap();
@@ -102,6 +103,7 @@ fn latest_progress_keeps_the_last_record_for_each_run() {
         done,
         ready: false,
         folder: None,
+        tree: None,
     };
     for progress in [
         record("a", 1, Some(10)),

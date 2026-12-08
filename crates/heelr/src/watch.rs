@@ -13,7 +13,7 @@ use crate::publish_artifact::Asker;
 use crate::publish_file;
 use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
-use crate::run::latest_progress;
+use crate::run::{self, Progress, latest_progress};
 use crate::settings;
 use crate::state::{Demo, Space};
 use crate::verdicts::{self, Announced};
@@ -32,6 +32,26 @@ pub(crate) use journal::{old_lines, trim};
 pub use news::{Kind, News};
 use shown::Shown;
 pub use tracker::{Latest, Tracker};
+
+/// The runs of the space a watcher follows, as its tracker asks about them.
+struct Runs<'a> {
+    space: &'a Space,
+    /// Why the progress log couldn't be read, when it couldn't.
+    unread: Option<Error>,
+}
+
+impl tracker::Runs for Runs<'_> {
+    fn latest(&mut self, run: &str) -> Option<Progress> {
+        latest_progress(self.space)
+            .map_err(|error| self.unread = Some(error))
+            .ok()?
+            .remove(run)
+    }
+
+    fn unchanged(&mut self, delivered: &Progress) -> Option<bool> {
+        run::unchanged(self.space, delivered)
+    }
+}
 
 /// How long the watcher leaves between two looks for something to clean up on its own.
 /// Each look asks `hc` for the space's terminals, which a heartbeat every 15 seconds
@@ -610,14 +630,12 @@ pub fn watch(
 
             // A progress log that can't be read doesn't stop the watcher: the turn that
             // ended is recorded without the word that the run is ready.
-            let mut unread = None;
-            let mut news = tracker.apply(event, at, &mut |run| {
-                latest_progress(&folder)
-                    .map_err(|error| unread = Some(error))
-                    .ok()?
-                    .remove(run)
-            });
-            if let Some(error) = unread {
+            let mut runs = Runs {
+                space: &folder,
+                unread: None,
+            };
+            let mut news = tracker.apply(event, at, &mut runs);
+            if let Some(error) = runs.unread {
                 progress_trouble.say(
                     &mut journal,
                     format!("couldn't read what the runs reported: {error}"),

@@ -61,6 +61,7 @@ fn start_records_a_fresh_start_in_the_progress_log() {
             done: Some(100),
             ready: false,
             folder: None,
+            tree: None,
         })
         .unwrap();
 
@@ -76,6 +77,7 @@ fn start_records_a_fresh_start_in_the_progress_log() {
             done: None,
             ready: false,
             folder: None,
+            tree: None,
         }
     );
 }
