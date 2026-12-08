@@ -93,14 +93,19 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
 
 /// Adds a worktree at `path`, a folder that's gone, on `branch`, which exists, to the
 /// repository `folder` is in. It's for a branch whose worktree was removed. Git lists a
-/// worktree whose folder was deleted until it's pruned, and refuses a new one at its
-/// path, so that entry goes first: removing it deletes nothing, as its folder is gone.
-/// Without `--force`, git refuses a branch that another worktree has checked out, or is
-/// rebasing or bisecting.
+/// worktree whose folder was deleted until it's pruned, and refuses the branch while it
+/// does, wherever that worktree was moved to first. So each worktree [`checked_out`]
+/// lists on `branch` whose folder is gone goes first: removing it deletes nothing. A
+/// worktree whose folder is there stays, and without `--force`, git refuses a branch
+/// that another worktree has checked out, or is rebasing or bisecting.
 pub fn add_worktree_on(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
+    for listed in checked_out(folder, branch)? {
+        if listed.symlink_metadata().is_err() {
+            // A locked worktree stays: git then refuses the branch, as it should.
+            try_git(folder, &["worktree", "remove", &listed.to_string_lossy()])?;
+        }
+    }
     let path = path.to_string_lossy();
-    // Git refuses a path it doesn't list, which is the case when git removed the worktree.
-    try_git(folder, &["worktree", "remove", &path])?;
     git(folder, &["worktree", "add", "--quiet", &path, branch], None).map(drop)
 }
 
@@ -182,6 +187,32 @@ mod tests {
         add_worktree_on(clone.path(), &path, "fix-anchors").unwrap();
 
         assert!(untouched(&path, "fix-anchors", &start).unwrap());
+    }
+
+    #[test]
+    fn add_worktree_on_adds_a_branch_whose_worktree_was_moved_and_deleted() {
+        let (clone, path, start) = fresh_worktree();
+        let moved = clone.path().join("moved");
+        let paths = [path.to_str().unwrap(), moved.to_str().unwrap()];
+        run(clone.path(), &["worktree", "move", paths[0], paths[1]]);
+        fs::remove_dir_all(&moved).unwrap();
+
+        add_worktree_on(clone.path(), &path, "fix-anchors").unwrap();
+
+        assert!(untouched(&path, "fix-anchors", &start).unwrap());
+        assert_eq!(checked_out(clone.path(), "fix-anchors").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn add_worktree_on_keeps_a_locked_worktree_and_refuses_its_branch() {
+        let (clone, path, _start) = fresh_worktree();
+        run(clone.path(), &["worktree", "lock", path.to_str().unwrap()]);
+        fs::remove_dir_all(&path).unwrap();
+
+        let result = add_worktree_on(clone.path(), &path, "fix-anchors");
+
+        assert!(matches!(&result, Err(Error::Git { .. })), "{result:?}");
+        assert_eq!(checked_out(clone.path(), "fix-anchors").unwrap().len(), 1);
     }
 
     #[test]

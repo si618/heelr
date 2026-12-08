@@ -451,6 +451,19 @@ mod tests {
     }
 
     #[test]
+    fn make_takes_the_runs_branch_again_once_its_worktree_was_moved_and_deleted() {
+        let (_state, space, clone, first) = made_worktree();
+        let moved = clone.path().join("moved");
+        let paths = [first.folder.to_str().unwrap(), moved.to_str().unwrap()];
+        git_run(clone.path(), &["worktree", "move", paths[0], paths[1]]);
+        fs::remove_dir_all(&moved).unwrap();
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert_made_again(clone.path(), &again, first);
+    }
+
+    #[test]
     fn make_refuses_the_runs_branch_once_it_holds_work() {
         let (_state, space, clone, first) = made_worktree();
         let main = clone.path().join("main");
