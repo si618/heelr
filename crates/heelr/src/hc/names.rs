@@ -21,7 +21,7 @@ pub const ROLE_LABEL: &str = "heelr.role";
 /// The label Heelr puts on a worker, to name the run it's doing.
 pub const RUN_LABEL: &str = "heelr.run";
 /// The label Heelr puts on a worker it starts again, to name the agent session the worker
-/// resumes. `heelr run session` reads it in the worker's terminal.
+/// resumes. `heelr session` reads it in the worker's terminal.
 pub const SESSION_LABEL: &str = "heelr.session";
 /// The label Heelr puts on a round's reviewer, to name the review it reads: the worktree's
 /// name.

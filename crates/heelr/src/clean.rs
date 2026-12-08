@@ -545,10 +545,12 @@ mod tests {
 
     use super::*;
     use crate::git::fixture::{repository, run as git_run};
+    use crate::hc::Role;
     use crate::hc::fake::{FakeHc, reporting};
     use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
     use crate::review::{BaseFrom, reference};
-    use crate::run::{Progress, Session};
+    use crate::run::Progress;
+    use crate::session::{AGENT, Session};
     use crate::waiting;
     use crate::watch::fixture::logged;
     use crate::watch::{Kind, News};
@@ -610,10 +612,15 @@ mod tests {
         space
             .sessions()
             .append(&Session {
-                run: run.to_string(),
-                at,
+                role: Role::Worker,
+                run: Some(run.to_string()),
+                review: None,
+                round: None,
+                address: Some("t9".to_string()),
+                agent: Some(AGENT.to_string()),
                 session: "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60".to_string(),
                 folder: PathBuf::from("/work"),
+                at,
             })
             .unwrap();
         fs::create_dir_all(space.briefs()).unwrap();

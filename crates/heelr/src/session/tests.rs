@@ -1,0 +1,318 @@
+use super::*;
+use crate::hc::fake::{FakeHc, terminal};
+use crate::hc::{REVIEWER_LABEL, WORKER_TEMPLATE};
+
+const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
+const OTHER_SESSION: &str = "7d3b605e-2c8f-4a41-9d38-7c1e0b9f6a52";
+
+/// This process runs in terminal `t2` of space `sp1`, which carries `labels` as well.
+fn in_terminal(labels: &[(&str, &str)]) -> FakeHc {
+    let labels: Vec<(&str, &str)> = [(SPACE_LABEL, "sp1")]
+        .into_iter()
+        .chain(labels.iter().copied())
+        .collect();
+    FakeHc {
+        own_address: Some("t2".to_string()),
+        terminals: vec![terminal("t2", &labels)],
+        templates: vec![WORKER_TEMPLATE.to_string()],
+        ..FakeHc::default()
+    }
+}
+
+/// The worker of `fix-anchors`.
+fn worker() -> FakeHc {
+    in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")])
+}
+
+/// The worker of `fix-anchors`, started again with `heelr.session=<session>`.
+fn resumed_worker(session: &str) -> FakeHc {
+    in_terminal(&[
+        (ROLE_LABEL, "worker"),
+        (RUN_LABEL, "fix-anchors"),
+        (SESSION_LABEL, session),
+    ])
+}
+
+/// A terminal of round 2 of the review of `fix-anchors` with the role `role`.
+fn of_round(role: &str) -> FakeHc {
+    in_terminal(&[
+        (ROLE_LABEL, role),
+        (REVIEW_LABEL, "fix-anchors"),
+        (ROUND_LABEL, "2"),
+    ])
+}
+
+fn sessions(root: &Path) -> Vec<Session> {
+    let space = Space::new(root, "sp1").unwrap();
+    space.sessions().read::<Session>().unwrap().records
+}
+
+/// Runs `heelr session` in `hc`'s terminal, in `/work`, at 7, with [`SESSION`] as the new
+/// session, and gives its arguments and the lines it left.
+fn started(hc: &FakeHc) -> (String, Vec<Session>) {
+    let root = tempfile::tempdir().unwrap();
+    let arguments = start(
+        hc,
+        root.path(),
+        Path::new("/work"),
+        || SESSION.to_string(),
+        7,
+    )
+    .unwrap();
+    (arguments, sessions(root.path()))
+}
+
+/// The line a new session in `t2`, in `/work`, at 7, records for `role`.
+fn line(role: Role) -> Session {
+    Session {
+        role,
+        run: None,
+        review: None,
+        round: None,
+        address: Some("t2".to_string()),
+        agent: Some("claude".to_string()),
+        session: SESSION.to_string(),
+        folder: PathBuf::from("/work"),
+        at: 7,
+    }
+}
+
+/// The line a new session of a terminal of round 2 of `fix-anchors` records for `role`.
+fn round_line(role: Role) -> Session {
+    Session {
+        review: Some("fix-anchors".to_string()),
+        round: Some(2),
+        ..line(role)
+    }
+}
+
+#[test]
+fn start_gives_a_new_worker_a_session_and_records_its_run() {
+    let (arguments, lines) = started(&worker());
+
+    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    let expected = Session {
+        run: Some("fix-anchors".to_string()),
+        ..line(Role::Worker)
+    };
+    assert_eq!(lines, [expected]);
+}
+
+#[test]
+fn start_records_the_drover_without_a_run_or_a_review() {
+    let hc = in_terminal(&[(ROLE_LABEL, "drover")]);
+
+    let (arguments, lines) = started(&hc);
+
+    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(lines, [line(Role::Drover)]);
+}
+
+#[test]
+fn start_records_the_review_and_round_of_a_reviewer() {
+    let (arguments, lines) = started(&of_round("reviewer"));
+
+    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(lines, [round_line(Role::Reviewer)]);
+}
+
+#[test]
+fn start_records_a_named_reviewer_as_a_reviewer() {
+    let mut hc = of_round("reviewer");
+    hc.terminals[0]
+        .labels
+        .insert(REVIEWER_LABEL.to_string(), "sceptic".to_string());
+
+    let (_, lines) = started(&hc);
+
+    assert_eq!(lines, [round_line(Role::Reviewer)]);
+}
+
+#[test]
+fn start_records_the_security_reviewer_by_its_role() {
+    let (_, lines) = started(&of_round("security"));
+
+    assert_eq!(lines, [round_line(Role::Security)]);
+}
+
+#[test]
+fn start_records_the_adversary_by_its_role() {
+    let (_, lines) = started(&of_round("adversary"));
+
+    assert_eq!(lines, [round_line(Role::Adversary)]);
+}
+
+#[test]
+fn start_records_the_review_and_round_of_a_verifier() {
+    let (arguments, lines) = started(&of_round("verifier"));
+
+    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(lines, [round_line(Role::Verifier)]);
+}
+
+#[test]
+fn start_resumes_the_session_its_terminal_is_labelled_with_and_records_the_terminal() {
+    let hc = resumed_worker(OTHER_SESSION);
+
+    let (arguments, lines) = started(&hc);
+
+    assert_eq!(arguments, format!("--resume {OTHER_SESSION}"));
+    let expected = Session {
+        run: Some("fix-anchors".to_string()),
+        session: OTHER_SESSION.to_string(),
+        ..line(Role::Worker)
+    };
+    assert_eq!(lines, [expected]);
+}
+
+#[test]
+fn start_starts_a_new_session_for_a_label_that_is_not_a_session() {
+    let hc = resumed_worker("x; rm -rf ~");
+
+    let (arguments, lines) = started(&hc);
+
+    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(
+        lines.iter().map(|line| &line.session).collect::<Vec<_>>(),
+        [SESSION]
+    );
+}
+
+#[test]
+fn start_adds_a_second_line_for_a_second_session_in_the_same_terminal() {
+    let root = tempfile::tempdir().unwrap();
+    let hc = worker();
+
+    start(
+        &hc,
+        root.path(),
+        Path::new("/work"),
+        || SESSION.to_string(),
+        7,
+    )
+    .unwrap();
+    start(
+        &hc,
+        root.path(),
+        Path::new("/work"),
+        || OTHER_SESSION.to_string(),
+        9,
+    )
+    .unwrap();
+
+    let lines = sessions(root.path());
+    let recorded: Vec<(&str, u64)> = lines
+        .iter()
+        .map(|line| (line.session.as_str(), line.at))
+        .collect();
+    assert_eq!(recorded, [(SESSION, 7), (OTHER_SESSION, 9)]);
+}
+
+#[test]
+fn start_refuses_a_terminal_without_a_role_and_records_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let hc = in_terminal(&[(RUN_LABEL, "fix-anchors")]);
+
+    let result = start(
+        &hc,
+        root.path(),
+        Path::new("/work"),
+        || SESSION.to_string(),
+        7,
+    );
+
+    assert!(matches!(result, Err(Error::NoRole)), "{result:?}");
+    assert_eq!(sessions(root.path()), []);
+}
+
+#[test]
+fn start_refuses_a_process_outside_a_terminal() {
+    let root = tempfile::tempdir().unwrap();
+    let hc = FakeHc::default();
+
+    let result = start(
+        &hc,
+        root.path(),
+        Path::new("/work"),
+        || SESSION.to_string(),
+        7,
+    );
+
+    assert!(matches!(result, Err(Error::NoRole)), "{result:?}");
+}
+
+#[test]
+fn session_writes_the_fields_it_has_and_leaves_out_the_rest() {
+    let session = Session {
+        run: Some("fix-anchors".to_string()),
+        ..line(Role::Worker)
+    };
+
+    let written = serde_json::to_string(&session).unwrap();
+
+    assert_eq!(
+        written,
+        format!(
+            r#"{{"role":"worker","run":"fix-anchors","address":"t2","agent":"claude","session":"{SESSION}","folder":"/work","at":7}}"#
+        )
+    );
+}
+
+#[test]
+fn session_reads_a_line_written_before_heelr_session_as_a_workers() {
+    let old = format!(r#"{{"run":"fix-anchors","at":7,"session":"{SESSION}","folder":"/work"}}"#);
+
+    let read: Session = serde_json::from_str(&old).unwrap();
+
+    let expected = Session {
+        run: Some("fix-anchors".to_string()),
+        address: None,
+        agent: None,
+        ..line(Role::Worker)
+    };
+    assert_eq!(read, expected);
+}
+
+#[test]
+fn is_session_id_accepts_only_the_text_of_a_uuid() {
+    let refused = [
+        "",
+        "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b6",
+        "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b600",
+        "0b9f6a52 7c1e-4d38-9a41-5e2c8f7d3b60",
+        "0b9f6a527-c1e-4d38-9a41-5e2c8f7d3b60",
+        "0b9f6a5;-7c1e-4d38-9a41-5e2c8f7d3b60",
+    ];
+
+    assert!(is_session_id(SESSION));
+    for session in refused {
+        assert!(!is_session_id(session), "{session:?} was accepted");
+    }
+}
+
+#[test]
+fn last_session_is_the_latest_one_the_run_recorded() {
+    let root = tempfile::tempdir().unwrap();
+    let space = Space::new(root.path(), "sp1").unwrap();
+    let record = |run: Option<&str>, session: &str| {
+        let session = Session {
+            run: run.map(str::to_string),
+            session: session.to_string(),
+            ..line(Role::Worker)
+        };
+        space.sessions().append(&session).unwrap();
+    };
+    record(Some("fix-anchors"), OTHER_SESSION);
+    record(Some("fix-anchors"), SESSION);
+    record(Some("other-work"), OTHER_SESSION);
+    record(None, OTHER_SESSION);
+
+    let last = last_session(&space, "fix-anchors").unwrap();
+    let none = last_session(&space, "no-such-run").unwrap();
+
+    assert_eq!(
+        last.map(|session| session.session),
+        Some(SESSION.to_string())
+    );
+    assert_eq!(none, None);
+}

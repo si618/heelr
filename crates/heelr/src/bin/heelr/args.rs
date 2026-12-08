@@ -125,6 +125,8 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: RunCommand,
     },
+    /// Print the arguments that give this terminal's Claude Code its session, and record the session. Only a template's command runs this
+    Session,
     /// Build the page that shows a space's progress outside Herdr
     Report {
         #[command(subcommand)]
@@ -631,8 +633,6 @@ pub(crate) enum RunCommand {
         #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
         done: Option<u8>,
     },
-    /// Print the arguments that give this terminal's Claude Code its session, and record the session. Only the worker template's command runs this
-    Session,
     /// Hand in this terminal's run: it is ready once the checks in the repository's `heelr.json` pass. Only a worker runs this
     Deliver {
         /// One short line on what the run did

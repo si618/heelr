@@ -17,6 +17,7 @@ use crate::git;
 use crate::hc::{Hc, RUN_LABEL, Role, live_terminals, require_template};
 use crate::review::{self, Round};
 use crate::run::{self, Progress};
+use crate::session;
 use crate::state::{Space, write_whole};
 use crate::verifier::{fence, one_line};
 
@@ -322,7 +323,7 @@ fn restart(
     root: &Path,
 ) -> Result<Restarted, Error> {
     // An agent finds its session only from the folder it began in.
-    let session = run::last_session(space, run)?.filter(|session| session.folder.is_dir());
+    let session = session::last_session(space, run)?.filter(|session| session.folder.is_dir());
     if let Some(session) = &session {
         let launch = run::launch(
             space,
