@@ -355,3 +355,60 @@ fn settings_set_turns_a_switch_on_and_refuses_a_count_for_it() {
     );
     assert!(!word.status.success(), "{word:?}");
 }
+
+#[test]
+fn run_started_with_a_worktree_works_in_it_and_the_inbox_opens_its_review_there() {
+    let herd = Herd::start();
+    let work = herd.repository();
+    let commit = herd.in_folder(
+        &work,
+        "git",
+        &[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "first",
+        ],
+    );
+    assert!(commit.status.success(), "{commit:?}");
+    herd.heelr(&["up", "--space", SPACE]);
+    let brief = herd.scenario("apart", &json!(["wait_for_message"]));
+    let start = [
+        "run",
+        "start",
+        "apart",
+        "--brief",
+        &brief,
+        "--worktree",
+        "--space",
+        SPACE,
+        "--json",
+    ];
+
+    let started = herd.in_folder(&work, HEELR, &start);
+    let status = herd.wait_for("the run ending its turn without delivering", |status| {
+        inbox_of(status, "apart") == ["turn-ended"]
+    });
+
+    assert!(started.status.success(), "{started:?}");
+    let started: Value = serde_json::from_slice(&started.stdout).unwrap();
+    let worktree = fs::canonicalize(work.with_file_name("work-apart")).unwrap();
+    let made = started["worktree"]["folder"].as_str().unwrap();
+    assert_eq!(fs::canonicalize(made).unwrap(), worktree, "{started:#}");
+    assert_eq!(started["worktree"]["branch"], "apart", "{started:#}");
+    let address = started["address"].as_str().unwrap();
+    let detail: Value = serde_json::from_str(&herd.hc(&["get", "--json", address])).unwrap();
+    let cwd = detail["cwd"].as_str().unwrap();
+    assert_eq!(fs::canonicalize(cwd).unwrap(), worktree, "{detail:#}");
+    let item = status["inbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["run"] == "apart")
+        .unwrap();
+    let folder = item["folder"].as_str().unwrap();
+    assert_eq!(fs::canonicalize(folder).unwrap(), worktree, "{item:#}");
+}
