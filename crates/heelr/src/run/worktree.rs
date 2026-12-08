@@ -301,6 +301,26 @@ mod tests {
     }
 
     #[test]
+    fn make_takes_the_runs_worktree_again_when_git_checked_it_out_with_crlf() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        // As git for Windows is set up. A later time makes git compare the file's content.
+        git_run(clone.path(), &["config", "core.autocrlf", "true"]);
+        let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let kept = fs::File::options()
+            .write(true)
+            .open(first.folder.join("kept.txt"));
+        kept.unwrap().set_modified(later).unwrap();
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        let expected = Worktree { at: 4, ..first };
+        assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
+    }
+
+    #[test]
     fn make_refuses_the_runs_worktree_once_it_holds_work() {
         let state = tempfile::tempdir().unwrap();
         let space = Space::new(state.path(), "sp1").unwrap();
@@ -348,9 +368,20 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let space = Space::new(state.path(), "sp1").unwrap();
         let clone = bare_clone();
+        // As git for Windows is set up, `make` checks the worktree out with CRLF, which
+        // the fixture's git, with CRLF off, reads as a change once it compares the file. A
+        // later time makes it compare, as Windows' clock can. So the worktree goes without
+        // asking git whether it's changed.
+        git_run(clone.path(), &["config", "core.autocrlf", "true"]);
         let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let kept = fs::File::options()
+            .write(true)
+            .open(first.folder.join("kept.txt"));
+        kept.unwrap().set_modified(later).unwrap();
+        fs::remove_dir_all(&first.folder).unwrap();
+        git_run(clone.path(), &["worktree", "prune"]);
         let folder = first.folder.to_str().unwrap();
-        git_run(clone.path(), &["worktree", "remove", folder]);
         let bare = clone.path().join(".bare");
         git_run(
             clone.path(),
