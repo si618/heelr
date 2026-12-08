@@ -1,5 +1,6 @@
 //! The git calls that make a worktree for a run: which repository a folder is in, whether
-//! a branch is taken, adding the worktree, and whether it holds any work yet.
+//! a branch is taken, adding the worktree, whether it holds any work yet, and moving it
+//! to a later start.
 
 use std::path::{Path, PathBuf};
 
@@ -54,6 +55,13 @@ pub fn untouched(folder: &Path, branch: &str, commit: &str) -> Result<bool, Erro
     }
     let status = ["status", "--porcelain", "--untracked-files=all"];
     Ok(try_git(folder, &status)?.is_some_and(|changed| changed.trim().is_empty()))
+}
+
+/// Moves the branch the worktree at `folder` is on to `commit`, and its files with it.
+/// Git refuses when a change in the worktree would be lost, so it's for a worktree that
+/// [`untouched`] says holds no work.
+pub fn move_to(folder: &Path, commit: &str) -> Result<(), Error> {
+    git(folder, &["reset", "--quiet", "--keep", commit], None).map(drop)
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -192,6 +200,25 @@ mod tests {
         fs::create_dir(&plain).unwrap();
 
         assert!(!untouched(&plain, "main", &start).unwrap());
+    }
+
+    #[test]
+    fn move_to_moves_the_worktrees_branch_and_files_to_the_commit() {
+        let (clone, path, start) = fresh_worktree();
+        let main = clone.path().join("main");
+        fs::write(main.join("later.txt"), "later\n").unwrap();
+        run(&main, &["add", "later.txt"]);
+        run(&main, &["commit", "--quiet", "--message", "later"]);
+        let later = super::super::head(&main).unwrap().unwrap();
+
+        move_to(&path, &later).unwrap();
+
+        assert_eq!(
+            commit(&path, "refs/heads/fix-anchors").unwrap(),
+            Some(later.clone())
+        );
+        assert!(untouched(&path, "fix-anchors", &later).unwrap());
+        assert_ne!(later, start);
     }
 
     #[test]

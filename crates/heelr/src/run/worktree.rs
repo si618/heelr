@@ -80,13 +80,22 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
 }
 
 /// Makes the worktree [`plan`] gives, and records it in `space`'s `worktrees.jsonl`. When
-/// the last worktree Heelr made for `run` holds no work yet and is the one `plan` would
-/// make now, in the same repository and at the commit `HEAD` names in `folder`, it records
-/// that worktree again at `at` and makes none. A start that failed after making it leaves
-/// such a worktree.
+/// the last worktree Heelr made for `run` is in the repository `folder` is in and holds no
+/// work yet, it moves that worktree's branch to the commit `HEAD` names in `folder`,
+/// records it again at `at`, and makes none. A start that failed after making it leaves
+/// such a worktree, and the repository's `HEAD` may have moved on before the start again.
 pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
-    if let Some(unused) = unused(space, folder, run)? {
-        let again = Worktree { at, ..unused };
+    if let Some(unused) = unused(space, folder, run)?
+        && let Some(head) = git::head(folder)?
+    {
+        if head != unused.commit {
+            git::move_to(&unused.folder, &head)?;
+        }
+        let again = Worktree {
+            at,
+            commit: head,
+            ..unused
+        };
         space.worktrees().append(&again)?;
         return Ok(again);
     }
@@ -96,10 +105,8 @@ pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree
     Ok(worktree)
 }
 
-/// The last worktree Heelr made for `run` in `space`, when it's still on its branch at
-/// the commit it started at, with nothing changed in it, and that commit is the one `HEAD`
-/// names in the repository `folder` is in. A worktree from a run whose base has moved on
-/// is left for [`plan`] to refuse.
+/// The last worktree Heelr made for `run` in `space`, when it's in the repository `folder`
+/// is in and still on its branch at the commit it started at, with nothing changed in it.
 fn unused(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Error> {
     let Some(last) = recorded(space)?
         .into_iter()
@@ -111,9 +118,8 @@ fn unused(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, E
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
     let in_repository = git::repository_of(folder)?
         .is_some_and(|repository| same(&repository.main, &last.repository));
-    let at_head = git::head(folder)?.as_deref() == Some(last.commit.as_str());
     let untouched = git::untouched(&last.folder, &last.branch, &last.commit)?;
-    Ok((in_repository && at_head && untouched).then_some(last))
+    Ok((in_repository && untouched).then_some(last))
 }
 
 /// Each worktree Heelr made in `space`, oldest first.
@@ -301,23 +307,30 @@ mod tests {
     }
 
     #[test]
-    fn make_refuses_the_runs_worktree_once_head_has_moved_on() {
+    fn make_moves_the_runs_worktree_to_head_once_head_has_moved_on() {
         let state = tempfile::tempdir().unwrap();
         let space = Space::new(state.path(), "sp1").unwrap();
         let clone = bare_clone();
-        make(&space, clone.path(), "fix-anchors", 3).unwrap();
+        let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
         let main = clone.path().join("main");
         git_run(
             &main,
             &["commit", "--quiet", "--allow-empty", "--message", "later"],
         );
+        let later = git::head(&main).unwrap().unwrap();
 
-        let result = make(&space, &main, "fix-anchors", 4);
+        let again = make(&space, &main, "fix-anchors", 4).unwrap();
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeFolderTaken { .. })),
-            "{result:?}"
+        assert_eq!(
+            again,
+            Worktree {
+                at: 4,
+                commit: later.clone(),
+                ..first.clone()
+            }
         );
+        assert_eq!(git::head(&first.folder).unwrap(), Some(later));
+        assert_eq!(recorded(&space).unwrap(), [first, again]);
     }
 
     #[test]
