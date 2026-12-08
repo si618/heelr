@@ -53,7 +53,7 @@ To dock the panel, run `heelr dock`. It adds the panel and one line under the li
 
 ![Three playbooks, each a row of stages the drover moves a space's work through, with Heelr's checks and review under every one](assets/playbooks.svg)
 
-A repository's own conventions come first. A mature project keeps its way of working in its `AGENTS.md` or `CLAUDE.md`, with files such as `REVIEW.md` and `DESIGN.md` beside them, and Heelr works by them. The `default` playbook adds no stages, and its `standards` reviewer judges a change by the repository's `REVIEW.md`, then its `AGENTS.md` or `CLAUDE.md`. [PLAN.md: The repository's conventions first](PLAN.md#the-repositorys-conventions-first) says what isn't built yet.
+A repository's own conventions come first. A mature project keeps its way of working in its `AGENTS.md` or `CLAUDE.md`, with files such as `REVIEW.md` and `DESIGN.md` beside them, and Heelr works by them. The `default` playbook adds no stages, and its `standards` reviewer judges a change by the repository's `REVIEW.md`, then its `AGENTS.md` or `CLAUDE.md`. The drover reads them before it plans, a worker before it changes anything, and where a playbook's stage asks for something they rule out, the drover follows the repository and tells you: [PLAN.md: The repository's conventions first](PLAN.md#the-repositorys-conventions-first).
 
 Playbooks are for exploring. Use one to try another engineer's skills, or to compare ways of working on one task, especially when a project is new and has no conventions of its own. When a way of working suits a project, write it into the project's `AGENTS.md` or `CLAUDE.md`, so every agent and engineer follows it, with Heelr or without.
 
