@@ -145,9 +145,9 @@ since: number | null,
  */
 detail: string | null, 
 /**
- * Where the run's work is, which is the folder its review is opened in: the folder
- * its live terminal is in, or the one Heelr recorded once the terminal is gone.
- * `None` when nothing says, and for a terminal with no run.
+ * Where the run's work is, which is the folder its review is opened in: the one Heelr
+ * recorded, or the folder its live terminal is in when Heelr recorded none. `None`
+ * when nothing says, and for a terminal with no run.
  */
 folder: string | null, };
 

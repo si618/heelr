@@ -193,6 +193,33 @@ fn work_folders_gives_the_folder_the_last_worker_of_an_undelivered_run_started_i
 }
 
 #[test]
+fn work_folders_keeps_the_delivery_when_a_worker_starts_again_with_a_new_session() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    started_in(&space, "fix-anchors", "/work/main");
+    progressed(&space, "fix-anchors", Some("/work/fix-anchors"));
+    // A worker that can't resume its session starts again in the folder the last one
+    // started in, and records a new session there.
+    let again = Session {
+        run: "fix-anchors".to_string(),
+        at: 3,
+        session: OTHER_SESSION.to_string(),
+        folder: PathBuf::from("/work/main"),
+    };
+    space.sessions().append(&again).unwrap();
+
+    let folders = work_folders(&space).unwrap();
+
+    assert_eq!(
+        folders,
+        BTreeMap::from([(
+            "fix-anchors".to_string(),
+            PathBuf::from("/work/fix-anchors")
+        )])
+    );
+}
+
+#[test]
 fn work_folders_is_empty_for_a_space_that_recorded_nothing() {
     let folder = tempfile::tempdir().unwrap();
     let space = Space::new(folder.path(), "sp1").unwrap();

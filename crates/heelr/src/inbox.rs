@@ -77,9 +77,9 @@ pub struct Item {
     /// What a blocked agent waits for, how a failed run ended, or what the engineer has
     /// still to submit.
     pub detail: Option<String>,
-    /// Where the run's work is, which is the folder its review is opened in: the folder
-    /// its live terminal is in, or the one Heelr recorded once the terminal is gone.
-    /// `None` when nothing says, and for a terminal with no run.
+    /// Where the run's work is, which is the folder its review is opened in: the one Heelr
+    /// recorded, or the folder its live terminal is in when Heelr recorded none. `None`
+    /// when nothing says, and for a terminal with no run.
     pub folder: Option<PathBuf>,
 }
 
@@ -208,7 +208,8 @@ fn ended(entry: &Entry) -> Why {
 ///
 /// News counts for a live worker only when it names that worker's terminal, so a run that
 /// reuses a name starts with nothing in the inbox. `places` says where the work of a run
-/// is, by run name, and is asked only for a run with no live terminal.
+/// is, by run name. A live terminal's folder counts only for a run it has no place for,
+/// because a worker's terminal stays where it started and its work can move to a worktree.
 pub fn items(
     live: &[Entry],
     news: &[News],
@@ -306,6 +307,13 @@ pub fn items(
                 items.push(Item::of(entry, why, None, detail));
             }
             (None, None) => {}
+        }
+    }
+    // A worker's terminal stays in the folder it started in, so where Heelr recorded the
+    // run's work comes first.
+    for item in &mut items {
+        if let Some(place) = item.run.as_ref().and_then(|run| places.get(run)) {
+            item.folder = Some(place.clone());
         }
     }
     // What's left is the news of runs with no live terminal.
@@ -1146,16 +1154,31 @@ mod tests {
     }
 
     #[test]
-    fn items_gives_a_live_run_the_folder_its_terminal_is_in() {
+    fn items_gives_a_live_run_the_folder_it_was_delivered_in_and_not_its_terminals() {
         let mut ready = delivered("t2", "fix-anchors");
-        ready.cwd = Some("/work/fix-anchors".to_string());
+        ready.cwd = Some("/work/main".to_string());
         let mut drover = entry("t1", Some("blocked"), Some("drover"), None);
         drover.cwd = Some("/work".to_string());
 
-        let items = items(&[drover, ready], &[], &place("fix-anchors", "/recorded"), 9);
+        let items = items(
+            &[drover, ready],
+            &[],
+            &place("fix-anchors", "/work/fix-anchors"),
+            9,
+        );
 
         let folders: Vec<_> = items.iter().map(|item| item.folder.clone()).collect();
         assert_eq!(folders, [None, Some(PathBuf::from("/work/fix-anchors"))]);
+    }
+
+    #[test]
+    fn items_gives_a_live_run_the_folder_its_terminal_is_in_when_none_is_recorded() {
+        let mut ready = delivered("t2", "fix-anchors");
+        ready.cwd = Some("/work/fix-anchors".to_string());
+
+        let items = items(&[ready], &[], &place("move-labels", "/work/move-labels"), 9);
+
+        assert_eq!(items[0].folder, Some(PathBuf::from("/work/fix-anchors")));
     }
 
     #[test]
