@@ -629,6 +629,10 @@ It's reviewed in the space that produced it: [PR review](#pr-review). Three thin
 - What happens when the worker has ended. [Delivery](#delivery) resumes a stopped worker for a local round, and the same rule could serve.
 - Whether the local review and the pull request share one review surface in the space, or stay two panes with their own threads.
 
+#### Reavr and PR review
+
+Reavr is a pull request reviewer of its own, named on 2026-12-09, planned with its own crate, panel, and icon in this repository and the same look as Heelr. Only the crate exists: `crates/reavr/` holds its place and has no code yet. Open: which parts of [PR review](#pr-review) it takes from `heelr pr` and the `heelr-pr` mod, and how a run's work moves from Heelr's review to Reavr when its pull request is opened.
+
 #### Reviewers by the size of the change
 
 Every round starts every reviewer its playbook names. Lauren Tan's review starts one reviewer for a small change and three for a large one.
