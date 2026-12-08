@@ -432,22 +432,30 @@ pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Erro
 }
 
 /// Where the work of each run in the space is, by run name: the folder of the run's last
-/// delivery, or the folder its last worker started in when it never delivered. A terminal
-/// that has ended says neither, so this is what finds a run's review then.
+/// delivery, or the folder its last worker started in when that worker hasn't delivered.
+/// A terminal that has ended says neither, so this is what finds a run's review then.
 pub(crate) fn work_folders(space: &Space) -> Result<BTreeMap<String, PathBuf>, Error> {
-    let mut folders: BTreeMap<String, PathBuf> = space
+    let started = space
         .sessions()
         .read::<Session>()?
         .records
         .into_iter()
-        .map(|session| (session.run, session.folder))
-        .collect();
-    for progress in space.progress().read::<Progress>()?.records {
-        if let Some(folder) = progress.folder {
-            folders.insert(progress.run, folder);
-        }
-    }
-    Ok(folders)
+        .map(|session| (session.at, session.run, session.folder));
+    let delivered = space
+        .progress()
+        .read::<Progress>()?
+        .records
+        .into_iter()
+        .filter_map(|progress| Some((progress.at, progress.run, progress.folder?)));
+    // A worker started after the last delivery is a run that reuses the name, so the later
+    // record wins. The sort is stable, so a start and a delivery at one time keep the
+    // delivery.
+    let mut records: Vec<_> = started.chain(delivered).collect();
+    records.sort_by_key(|(at, _, _)| *at);
+    Ok(records
+        .into_iter()
+        .map(|(_, run, folder)| (run, folder))
+        .collect())
 }
 
 #[cfg(test)]
