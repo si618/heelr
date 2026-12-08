@@ -631,7 +631,7 @@ It's reviewed in the space that produced it: [PR review](#pr-review). Three thin
 
 #### Reavr and PR review
 
-Reavr is a pull request reviewer of its own, named on 2026-12-09, with its own crate, panel, and icon in this repository and the same look as Heelr. `crates/reavr/` holds its place and has no code yet. Open: which parts of [PR review](#pr-review) it takes from `heelr pr` and the `heelr-pr` mod, and how a run's work moves from Heelr's review to Reavr when its pull request is opened.
+Reavr is a pull request reviewer of its own, named on 2026-12-09, planned with its own crate, panel, and icon in this repository and the same look as Heelr. Only the crate exists: `crates/reavr/` holds its place and has no code yet. Open: which parts of [PR review](#pr-review) it takes from `heelr pr` and the `heelr-pr` mod, and how a run's work moves from Heelr's review to Reavr when its pull request is opened.
 
 #### Reviewers by the size of the change
 
