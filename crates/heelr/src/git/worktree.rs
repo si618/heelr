@@ -1,9 +1,9 @@
 //! The git calls that make a worktree for a run: which repository a folder is in, whether
-//! a branch is taken, and adding the worktree.
+//! a branch is taken, adding the worktree, and whether it holds any work yet.
 
 use std::path::{Path, PathBuf};
 
-use super::{commit, git, try_git};
+use super::{commit, git, head, root, try_git};
 use crate::error::Error;
 
 /// The repository a folder is in, as `git worktree list` names it.
@@ -19,15 +19,16 @@ pub struct Repository {
 /// folder counts, though it has no work tree, and so does a folder whose `.git` file
 /// points at one.
 pub fn repository_of(folder: &Path) -> Result<Option<Repository>, Error> {
-    let printed = try_git(folder, &["worktree", "list", "--porcelain", "-z"])?;
+    // `-z` would keep a path with a line break whole, and needs git 2.36. An older git
+    // refuses it, which would read as no repository at all.
+    let printed = try_git(folder, &["worktree", "list", "--porcelain"])?;
     Ok(printed.as_deref().and_then(parse_main))
 }
 
-/// Reads the first worktree from what `git worktree list --porcelain -z` prints: a field
-/// for each line, each ended by NUL, and an empty field after each worktree. Git lists the
-/// main worktree first.
+/// Reads the first worktree from what `git worktree list --porcelain` prints: a line for
+/// each field, and an empty line after each worktree. Git lists the main worktree first.
 fn parse_main(printed: &str) -> Option<Repository> {
-    let mut fields = printed.split('\0').take_while(|field| !field.is_empty());
+    let mut fields = printed.lines().take_while(|field| !field.is_empty());
     let main = fields.next()?.strip_prefix("worktree ")?;
     Some(Repository {
         main: PathBuf::from(main),
@@ -38,6 +39,21 @@ fn parse_main(printed: &str) -> Option<Repository> {
 /// Whether the repository `folder` is in has a branch called `branch`.
 pub fn has_branch(folder: &Path, branch: &str) -> Result<bool, Error> {
     Ok(commit(folder, &format!("refs/heads/{branch}"))?.is_some())
+}
+
+/// Whether `folder` is the top of a work tree on `branch`, at `commit`, with nothing
+/// changed and no file git doesn't know of: a worktree that holds no work yet.
+pub fn untouched(folder: &Path, branch: &str, commit: &str) -> Result<bool, Error> {
+    let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
+    if !root(folder).is_ok_and(|top| same(&top, folder)) {
+        return Ok(false);
+    }
+    let on = try_git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+    if on.as_deref().map(str::trim) != Some(branch) || head(folder)?.as_deref() != Some(commit) {
+        return Ok(false);
+    }
+    let status = ["status", "--porcelain", "--untracked-files=all"];
+    Ok(try_git(folder, &status)?.is_some_and(|changed| changed.trim().is_empty()))
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -65,7 +81,7 @@ mod tests {
     #[test]
     fn parse_main_reads_a_bare_repository_and_skips_the_other_worktrees() {
         let printed =
-            "worktree /r/.bare\0bare\0\0worktree /r/main\0HEAD abc\0branch refs/heads/main\0\0";
+            "worktree /r/.bare\nbare\n\nworktree /r/main\nHEAD abc\nbranch refs/heads/main\n\n";
 
         let repository = parse_main(printed);
 
@@ -82,7 +98,7 @@ mod tests {
     fn parse_main_reads_only_the_first_worktree_of_a_checkout_that_is_not_bare() {
         // The second worktree's `bare` can't come from git: it tells the first worktree's
         // fields from the next one's.
-        let printed = "worktree /r\0HEAD abc\0branch refs/heads/main\0\0worktree /w\0bare\0\0";
+        let printed = "worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /w\nbare\n\n";
 
         let repository = parse_main(printed);
 
@@ -123,6 +139,59 @@ mod tests {
 
         assert!(has_branch(repo.path(), "main").unwrap());
         assert!(!has_branch(repo.path(), "fix-anchors").unwrap());
+    }
+
+    /// A bare clone with a fresh worktree on `fix-anchors` in `fix-anchors/`, and the
+    /// commit it starts at.
+    fn fresh_worktree() -> (tempfile::TempDir, PathBuf, String) {
+        let clone = bare_clone();
+        let start = super::super::head(clone.path()).unwrap().unwrap();
+        let path = clone.path().join("fix-anchors");
+        add_worktree(clone.path(), &path, "fix-anchors", &start).unwrap();
+        (clone, path, start)
+    }
+
+    #[test]
+    fn untouched_holds_for_a_fresh_worktree() {
+        let (_clone, path, start) = fresh_worktree();
+
+        assert!(untouched(&path, "fix-anchors", &start).unwrap());
+    }
+
+    #[test]
+    fn untouched_fails_for_a_worktree_with_a_file_git_does_not_know() {
+        let (_clone, path, start) = fresh_worktree();
+        fs::write(path.join("new.txt"), "work\n").unwrap();
+
+        assert!(!untouched(&path, "fix-anchors", &start).unwrap());
+    }
+
+    #[test]
+    fn untouched_fails_for_a_worktree_with_a_commit_of_its_own() {
+        let (_clone, path, start) = fresh_worktree();
+        run(
+            &path,
+            &["commit", "--quiet", "--allow-empty", "--message", "work"],
+        );
+
+        assert!(!untouched(&path, "fix-anchors", &start).unwrap());
+    }
+
+    #[test]
+    fn untouched_fails_for_a_worktree_on_another_branch() {
+        let (_clone, path, start) = fresh_worktree();
+        run(&path, &["switch", "--quiet", "-c", "elsewhere"]);
+
+        assert!(!untouched(&path, "fix-anchors", &start).unwrap());
+    }
+
+    #[test]
+    fn untouched_fails_for_a_folder_that_is_not_the_top_of_a_work_tree() {
+        let (clone, _path, start) = fresh_worktree();
+        let plain = clone.path().join("main").join("plain");
+        fs::create_dir(&plain).unwrap();
+
+        assert!(!untouched(&plain, "main", &start).unwrap());
     }
 
     #[test]

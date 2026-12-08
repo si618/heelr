@@ -366,3 +366,37 @@ fn start_refuses_a_worktree_that_is_taken_before_it_starts_a_worker() {
     assert!(hc.launched.borrow().is_empty());
     assert_eq!(latest_progress(&space).unwrap(), BTreeMap::new());
 }
+
+#[test]
+fn start_with_a_worktree_starts_again_in_the_worktree_a_failed_start_left() {
+    let state = tempfile::tempdir().unwrap();
+    let brief = brief_file(state.path());
+    let clone = crate::git::fixture::bare_clone();
+    let hc = drover();
+    hc.refuse_start.set(true);
+    let failed = start(
+        &hc,
+        state.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        Some(clone.path()),
+        1,
+    );
+    hc.refuse_start.set(false);
+
+    let started = start(
+        &hc,
+        state.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        Some(clone.path()),
+        2,
+    );
+
+    assert!(matches!(failed, Err(Error::HcFailed { .. })), "{failed:?}");
+    let made = started.unwrap().worktree.unwrap();
+    assert_eq!(made.at, 2);
+    assert_eq!(hc.launched.borrow().last().unwrap().cwd, Some(made.folder));
+}

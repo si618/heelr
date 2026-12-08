@@ -79,12 +79,32 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
     })
 }
 
-/// Makes the worktree [`plan`] gives, and records it in `space`'s `worktrees.jsonl`.
+/// Makes the worktree [`plan`] gives, and records it in `space`'s `worktrees.jsonl`. When
+/// the last worktree Heelr made for `run` holds no work yet, as a start that failed after
+/// making it leaves one, it records that worktree again at `at` and makes none.
 pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
+    if let Some(unused) = unused(space, run)? {
+        let again = Worktree { at, ..unused };
+        space.worktrees().append(&again)?;
+        return Ok(again);
+    }
     let worktree = plan(folder, run, at)?;
     git::add_worktree(folder, &worktree.folder, &worktree.branch, &worktree.commit)?;
     space.worktrees().append(&worktree)?;
     Ok(worktree)
+}
+
+/// The last worktree Heelr made for `run` in `space`, when it's still on its branch at
+/// the commit it started at, with nothing changed in it.
+fn unused(space: &Space, run: &str) -> Result<Option<Worktree>, Error> {
+    let Some(last) = recorded(space)?
+        .into_iter()
+        .rev()
+        .find(|made| made.run == run)
+    else {
+        return Ok(None);
+    };
+    Ok(git::untouched(&last.folder, &last.branch, &last.commit)?.then_some(last))
 }
 
 /// Each worktree Heelr made in `space`, oldest first.
@@ -234,6 +254,41 @@ mod tests {
         );
         assert_eq!(git::head(&made.folder).unwrap(), Some(made.commit.clone()));
         assert_eq!(recorded(&space).unwrap(), [made]);
+    }
+
+    #[test]
+    fn make_takes_the_runs_worktree_again_while_it_holds_no_work() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+
+        let again = make(&space, clone.path(), "fix-anchors", 4).unwrap();
+
+        assert_eq!(
+            again,
+            Worktree {
+                at: 4,
+                ..first.clone()
+            }
+        );
+        assert_eq!(recorded(&space).unwrap(), [first, again]);
+    }
+
+    #[test]
+    fn make_refuses_the_runs_worktree_once_it_holds_work() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+        fs::write(first.folder.join("new.txt"), "work\n").unwrap();
+
+        let result = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeFolderTaken { .. })),
+            "{result:?}"
+        );
     }
 
     #[test]
