@@ -43,6 +43,7 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 - **`heelr down`** ends the watcher, and `heelr down --drover` ends both. When news goes missing, `heelr up --debug` starts a watcher that prints each event it reads.
 - **`heelr run start <name> --brief <file>`** starts a worker by hand. The drover does the same for each piece of its plan.
 - **`heelr status`** lists the space's terminals and what each last reported.
+- **`heelr --skill`** prints the manual an agent reads to use `heelr`, as `hc --skill` does for `hc`. Point an agent that Heelr didn't start at it.
 
 The `heelr` panel shows what waits on you, then the herd, then the news of the last 7 days. A click on a row goes to its terminal. `Logs` at its foot shows what the watcher did.
 

@@ -30,6 +30,9 @@ use args::{
 /// install-completions` writes it.
 const COMPLETE_VAR: &str = "HEELR_COMPLETE";
 
+/// The manual `heelr --skill` prints for an agent, as `hc --skill` prints `hc`'s.
+const SKILL: &str = include_str!("skill.md");
+
 fn main() -> ExitCode {
     // The variable is heelr's own. Under clap's default, `COMPLETE`, a variable that another
     // program's set-up exported would make every command print a script and do nothing.
@@ -37,9 +40,14 @@ fn main() -> ExitCode {
         .var(COMPLETE_VAR)
         .complete();
     let cli = Cli::parse();
+    // Clap refuses a call with neither a command nor `--skill`, so no command means the flag.
+    let Some(command) = cli.command else {
+        print!("{SKILL}");
+        return ExitCode::SUCCESS;
+    };
     let hc = HcCli::from_env();
 
-    let result = match cli.command {
+    let result = match command {
         Command::Status {
             space,
             news_days,
@@ -923,6 +931,26 @@ mod tests {
             missing,
             Vec::<String>::new(),
             "assets/playbooks.svg leaves these out"
+        );
+    }
+
+    #[test]
+    fn skill_names_every_command() {
+        let command = Cli::command();
+
+        let missing: Vec<&str> = command
+            .get_subcommands()
+            .map(|subcommand| subcommand.get_name())
+            .filter(|name| {
+                !SKILL.contains(&format!("`heelr {name}"))
+                    && !SKILL.contains(&format!("\nheelr {name}"))
+            })
+            .collect();
+
+        assert_eq!(
+            missing,
+            Vec::<&str>::new(),
+            "add these commands to skill.md, which `heelr --skill` prints"
         );
     }
 
