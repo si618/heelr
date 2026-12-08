@@ -173,7 +173,6 @@ mod tests {
     use super::super::{Close, Closed, ReviewRole, of_run, retry};
     use super::*;
     use crate::findings::{Proposal, Report, Reviewer};
-    use crate::fixes;
     use crate::git;
     use crate::hc::fake::FakeHc;
     use crate::hc::{REVIEW_LABEL, REVIEWER_TEMPLATE, ROUND_LABEL, WORKER_TEMPLATE, task_not_sent};
@@ -736,7 +735,7 @@ mod tests {
     }
 
     #[test]
-    fn turn_ended_makes_news_of_findings_whose_worker_starts_no_turn_on_its_line() {
+    fn turn_ended_waits_for_a_live_worker_that_starts_no_turn_on_its_line() {
         let (_state, repo, space) = confirmed();
         let hc = with_worker();
         hc.not_started.set(true);
@@ -748,21 +747,13 @@ mod tests {
             format!(
                 "review of {name}, round 1: 1 confirmed\n\
                  review of {name}, round 1: handed F1 back to run `fix-anchors` in terminal t3\n\
-                 {}",
-                task_not_sent("t3", Some(fixes::NOT_STARTED)),
+                 its agent hasn't started a turn on the line yet, so the watcher looks again at each heartbeat",
                 name = name_of(&repo)
             )
         );
-        let expected = Closed {
-            run: "fix-anchors".to_string(),
-            close: Close::Stopped,
-            detail: format!(
-                "its worker didn't take F1 from round 1 of its review: {}",
-                fixes::NOT_STARTED
-            ),
-        };
-        assert_eq!(said.closed, Some(expected));
-        assert_eq!(said.owed, None);
+        assert_eq!(said.closed, None);
+        assert_eq!(said.owed, Some(owed_of(&repo)));
+        assert!(space.unstarted(&name_of(&repo), 1).exists());
         assert_eq!(hc.sent.borrow().len(), 1, "the line was typed once");
     }
 
