@@ -80,10 +80,12 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
 }
 
 /// Makes the worktree [`plan`] gives, and records it in `space`'s `worktrees.jsonl`. When
-/// the last worktree Heelr made for `run` holds no work yet, as a start that failed after
-/// making it leaves one, it records that worktree again at `at` and makes none.
+/// the last worktree Heelr made for `run` holds no work yet and is the one `plan` would
+/// make now, in the same repository and at the commit `HEAD` names in `folder`, it records
+/// that worktree again at `at` and makes none. A start that failed after making it leaves
+/// such a worktree.
 pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
-    if let Some(unused) = unused(space, run)? {
+    if let Some(unused) = unused(space, folder, run)? {
         let again = Worktree { at, ..unused };
         space.worktrees().append(&again)?;
         return Ok(again);
@@ -95,8 +97,10 @@ pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree
 }
 
 /// The last worktree Heelr made for `run` in `space`, when it's still on its branch at
-/// the commit it started at, with nothing changed in it.
-fn unused(space: &Space, run: &str) -> Result<Option<Worktree>, Error> {
+/// the commit it started at, with nothing changed in it, and that commit is the one `HEAD`
+/// names in the repository `folder` is in. A worktree from a run whose base has moved on
+/// is left for [`plan`] to refuse.
+fn unused(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Error> {
     let Some(last) = recorded(space)?
         .into_iter()
         .rev()
@@ -104,7 +108,12 @@ fn unused(space: &Space, run: &str) -> Result<Option<Worktree>, Error> {
     else {
         return Ok(None);
     };
-    Ok(git::untouched(&last.folder, &last.branch, &last.commit)?.then_some(last))
+    let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
+    let in_repository = git::repository_of(folder)?
+        .is_some_and(|repository| same(&repository.main, &last.repository));
+    let at_head = git::head(folder)?.as_deref() == Some(last.commit.as_str());
+    let untouched = git::untouched(&last.folder, &last.branch, &last.commit)?;
+    Ok((in_repository && at_head && untouched).then_some(last))
 }
 
 /// Each worktree Heelr made in `space`, oldest first.
@@ -288,6 +297,42 @@ mod tests {
         assert!(
             matches!(&result, Err(Error::WorktreeFolderTaken { .. })),
             "{result:?}"
+        );
+    }
+
+    #[test]
+    fn make_refuses_the_runs_worktree_once_head_has_moved_on() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        make(&space, clone.path(), "fix-anchors", 3).unwrap();
+        let main = clone.path().join("main");
+        git_run(
+            &main,
+            &["commit", "--quiet", "--allow-empty", "--message", "later"],
+        );
+
+        let result = make(&space, &main, "fix-anchors", 4);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeFolderTaken { .. })),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn make_does_not_take_the_runs_worktree_from_another_repository() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        let other = bare_clone();
+        let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+
+        let again = make(&space, other.path(), "fix-anchors", 4).unwrap();
+
+        assert_ne!(
+            fs::canonicalize(&again.folder).unwrap(),
+            fs::canonicalize(&first.folder).unwrap()
         );
     }
 
