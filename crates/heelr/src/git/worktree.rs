@@ -93,15 +93,19 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
 
 /// Adds a worktree at `path`, a folder that's gone, on `branch`, which exists, to the
 /// repository `folder` is in. It's for a branch whose worktree was removed. Git lists a
-/// worktree whose folder was deleted until it's pruned, and refuses the branch while it
-/// does, wherever that worktree was moved to first. So each worktree [`checked_out`]
-/// lists on `branch` whose folder is gone goes first: removing it deletes nothing. A
+/// worktree whose folder was deleted until it's pruned. It refuses a new worktree at a
+/// path it lists, whatever branch that path was on, and a branch it lists, wherever that
+/// worktree was moved to first. So the entry at `path`, and each one [`checked_out`]
+/// lists on `branch` whose folder is gone, goes first: removing it deletes nothing. A
 /// worktree whose folder is there stays, and without `--force`, git refuses a branch
 /// that another worktree has checked out, or is rebasing or bisecting.
 pub fn add_worktree_on(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
-    for listed in checked_out(folder, branch)? {
+    let mut stale = vec![path.to_path_buf()];
+    stale.extend(checked_out(folder, branch)?);
+    for listed in stale {
         if listed.symlink_metadata().is_err() {
-            // A locked worktree stays: git then refuses the branch, as it should.
+            // Git refuses a path it doesn't list, which is the case when git removed the
+            // worktree. A locked worktree stays: git then refuses the branch, as it should.
             try_git(folder, &["worktree", "remove", &listed.to_string_lossy()])?;
         }
     }

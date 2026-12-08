@@ -463,6 +463,28 @@ mod tests {
         assert_made_again(clone.path(), &again, first);
     }
 
+    /// Switches the run's worktree off its branch with `git <switch>`, then deletes its
+    /// folder without telling git, and starts the run again.
+    fn make_again_once_switched_off_and_deleted(switch: &[&str]) {
+        let (_state, space, clone, first) = made_worktree();
+        git_run(&first.folder, switch);
+        fs::remove_dir_all(&first.folder).unwrap();
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert_made_again(clone.path(), &again, first);
+    }
+
+    #[test]
+    fn make_takes_the_runs_branch_again_once_its_worktree_was_switched_off_and_deleted() {
+        make_again_once_switched_off_and_deleted(&["switch", "--quiet", "-c", "scratch"]);
+    }
+
+    #[test]
+    fn make_takes_the_runs_branch_again_once_its_worktree_was_detached_and_deleted() {
+        make_again_once_switched_off_and_deleted(&["switch", "--quiet", "--detach"]);
+    }
+
     #[test]
     fn make_refuses_the_runs_branch_once_it_holds_work() {
         let (_state, space, clone, first) = made_worktree();
