@@ -28,6 +28,7 @@ fn hand_back_writes_the_findings_and_sends_the_worker_one_line_that_names_them()
         reached: Reached::Live,
         line_sent: true,
         reason: None,
+        turn: 1,
     };
     assert_eq!(back, Some(expected));
     let written = fs::read_to_string(space.fixes(&name_of(&repo), 1)).unwrap();
@@ -429,4 +430,19 @@ fn hand_back_leaves_the_file_as_it_was_when_a_later_line_is_not_sent() {
     let after = fs::read_to_string(space.fixes(&name_of(&repo), 1)).unwrap();
     assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
     assert_eq!(after, before);
+}
+
+#[test]
+fn hand_back_says_the_line_was_not_taken_when_the_worker_starts_no_turn() {
+    let (_state, repo, space) = confirmed();
+    let hc = with_worker();
+    hc.not_started.set(true);
+
+    let back = hand_round_one_back(&hc, &space, &repo).unwrap().unwrap();
+
+    assert_eq!(hc.sent.borrow().len(), 1, "the line was typed once");
+    assert_eq!((back.reached, back.line_sent), (Reached::Live, false));
+    assert_eq!(back.reason.as_deref(), Some(NOT_STARTED));
+    // The line might wait in the worker's prompt, so the file stays for it to read.
+    assert!(space.fixes(&name_of(&repo), 1).exists());
 }

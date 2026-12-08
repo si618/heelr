@@ -467,6 +467,7 @@ mod tests {
             reached: Reached::Live,
             line_sent: true,
             reason: None,
+            turn: 1,
         };
         assert_eq!(asked.sent, sent);
         let line = format!(

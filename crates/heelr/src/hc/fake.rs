@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 
 use super::{
     AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, Reported,
-    SPACE_LABEL, Started, WATCHED_LABEL,
+    SPACE_LABEL, Started, Typed, WATCHED_LABEL,
 };
 use crate::error::Error;
 
@@ -83,6 +83,9 @@ pub(crate) struct FakeHc {
     pub sent: RefCell<Vec<(String, String)>>,
     /// Whether `send` fails, as it does for a blocked program.
     pub refuse_send: Cell<bool>,
+    /// Whether `send` reports that the agent didn't start a turn on the line, as `hc` does
+    /// when the line waits in the agent's prompt.
+    pub not_started: Cell<bool>,
     /// Every address, key, and value `label` set, in order.
     pub labelled: RefCell<Vec<(String, String, String)>>,
     /// Whether `label` fails.
@@ -184,7 +187,7 @@ impl Hc for FakeHc {
         })
     }
 
-    fn send(&self, address: &str, text: &str) -> Result<(), Error> {
+    fn send(&self, address: &str, text: &str) -> Result<Typed, Error> {
         if self.refuse_send.get() {
             return Err(Error::HcFailed {
                 args: vec!["send".to_string(), address.to_string()],
@@ -194,7 +197,9 @@ impl Hc for FakeHc {
         self.sent
             .borrow_mut()
             .push((address.to_string(), text.to_string()));
-        Ok(())
+        Ok(Typed {
+            started: Some(!self.not_started.get()),
+        })
     }
 
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {

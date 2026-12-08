@@ -125,8 +125,11 @@ pub fn turn_ended(
     if let Err(error) = hc.kill(&ended.address) {
         lines.push(format!("couldn't end terminal {}: {error}", ended.address));
     }
-    let advanced = advance(hc, space, space_id, worktree, delivered, at, &mut lines);
-    said(lines, advanced, worktree.clone())
+    let mut news = None;
+    let advanced = advance(
+        hc, space, space_id, worktree, delivered, at, &mut lines, &mut news,
+    );
+    said(lines, news, advanced, worktree.clone())
 }
 
 /// How many verifiers of the review of `worktree` are live, apart from the one at
@@ -170,7 +173,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::super::fixture::*;
-    use super::super::{ReviewRole, of_run, retry};
+    use super::super::{Close, Closed, ReviewRole, of_run, retry};
     use super::*;
     use crate::findings::{Proposal, Report, Reviewer};
     use crate::git;
@@ -725,6 +728,36 @@ mod tests {
             )
         );
         assert_eq!(said.owed, None);
+        let expected = Closed {
+            run: "fix-anchors".to_string(),
+            close: Close::Stopped,
+            detail: "its worker didn't take F1 from round 1 of its review: a dialogue is open"
+                .to_string(),
+        };
+        assert_eq!(said.closed, Some(expected));
+    }
+
+    #[test]
+    fn turn_ended_waits_for_a_live_worker_that_starts_no_turn_on_its_line() {
+        let (_state, repo, space) = confirmed();
+        let hc = with_worker();
+        hc.not_started.set(true);
+
+        let said = turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {name}, round 1: 1 confirmed\n\
+                 review of {name}, round 1: handed F1 back to run `fix-anchors` in terminal t3\n\
+                 its agent hasn't started a turn on the line yet, so the watcher looks again at each heartbeat",
+                name = name_of(&repo)
+            )
+        );
+        assert_eq!(said.closed, None);
+        assert_eq!(said.owed, Some(owed_of(&repo)));
+        assert!(space.unstarted(&name_of(&repo), 1).exists());
+        assert_eq!(hc.sent.borrow().len(), 1, "the line was typed once");
     }
 
     #[test]

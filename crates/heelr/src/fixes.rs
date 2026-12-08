@@ -48,6 +48,8 @@ pub(crate) struct HandedBack {
     /// worker Heelr started is still running, and its screen says what it's waiting for.
     pub line_sent: bool,
     pub reason: Option<String>,
+    /// The worker's turn before the line was typed: 0 for a worker Heelr started again.
+    pub turn: u64,
 }
 
 /// How the findings reached the worker.
@@ -155,6 +157,7 @@ pub(crate) fn hand_back(
         reached: sent.reached,
         line_sent: sent.line_sent,
         reason: sent.reason,
+        turn: sent.turn,
     }))
 }
 
@@ -165,6 +168,11 @@ pub(crate) struct Parcel<'a> {
     pub text: &'a str,
     pub pointer: &'a str,
 }
+
+/// Why a parcel's line didn't reach a live worker that `hc` typed it into: its agent didn't
+/// start a turn on it.
+pub(crate) const NOT_STARTED: &str =
+    "its agent didn't start a turn on the line, which might wait in its prompt";
 
 /// A parcel that went to a run's worker.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -178,6 +186,10 @@ pub struct Sent {
     /// started is still running, and its screen says what it's waiting for.
     pub line_sent: bool,
     pub reason: Option<String>,
+    /// The worker's turn before the line was typed: 0 for a worker Heelr started again.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub turn: u64,
 }
 
 /// Sends `parcel` to the worker of `run`, which was delivered in the worktree that `round`
@@ -220,13 +232,17 @@ pub(crate) fn send(
         Some(worker) if worker.status.is_some() => {
             let _ = fs::remove_file(&left);
             write_whole(path, parcel.text)?;
-            hc.send(&worker.address, pointer).inspect_err(removing)?;
+            let typed = hc.send(&worker.address, pointer).inspect_err(removing)?;
+            // The line was typed, and might wait in the agent's prompt, so the file stays
+            // for it. Typing it again would put it there twice.
+            let not_started = typed.not_started();
             Ok(Sent {
                 run,
                 address: worker.address,
                 reached: Reached::Live,
-                line_sent: true,
-                reason: None,
+                line_sent: !not_started,
+                reason: not_started.then(|| NOT_STARTED.to_string()),
+                turn: worker.turn,
             })
         }
         stopped => {
@@ -259,6 +275,7 @@ pub(crate) fn send(
                 reached: again.reached,
                 line_sent: again.line_sent,
                 reason: again.reason,
+                turn: 0,
             })
         }
     }

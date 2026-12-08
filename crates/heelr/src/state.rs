@@ -343,6 +343,14 @@ impl Space {
         self.reviews().join(format!("{worktree}.round-{n}.left"))
     }
 
+    /// The line that handed round `n` of the review of `worktree` back to a live worker,
+    /// when its agent hadn't started a turn on it. The watcher looks at the worker again
+    /// until it does, or the grace passes.
+    pub fn unstarted(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews()
+            .join(format!("{worktree}.round-{n}.unstarted"))
+    }
+
     /// The folder that holds the brief each run started with.
     pub fn briefs(&self) -> PathBuf {
         self.dir.join("briefs")

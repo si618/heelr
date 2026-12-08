@@ -161,6 +161,30 @@ pub fn parse_started(json: &str) -> Result<Started, serde_json::Error> {
     serde_json::from_str(json)
 }
 
+/// A line that `hc send` typed and submitted, as its JSON describes it. It prints more
+/// fields than this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Typed {
+    /// Whether the agent started a turn within a few seconds of the line: `hc` waits 5
+    /// seconds for it to report `working`. `None` for a program that reports no status,
+    /// and from an `hc` older than 0.1.22, which doesn't say.
+    #[serde(default)]
+    pub started: Option<bool>,
+}
+
+impl Typed {
+    /// Whether the agent reported that it didn't start a turn on the line. The line might
+    /// wait in its prompt, not submitted.
+    pub const fn not_started(self) -> bool {
+        matches!(self.started, Some(false))
+    }
+}
+
+/// Reads the output of `hc send --json`.
+pub fn parse_typed(json: &str) -> Result<Typed, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
 #[derive(Deserialize)]
 struct Templates {
     templates: Vec<Template>,
@@ -432,5 +456,24 @@ mod tests {
         let names = parse_templates(json).unwrap();
 
         assert_eq!(names, ["heelr-worker", "reviewer"]);
+    }
+
+    #[test]
+    fn parse_typed_reads_whether_the_agent_started_a_turn() {
+        let json = |started: &str| {
+            format!(r#"{{"status":"done","turn":1,"started":{started},"wait":null}}"#)
+        };
+
+        let typed: Vec<Typed> = ["true", "false", "null"]
+            .into_iter()
+            .map(|started| parse_typed(&json(started)).unwrap())
+            .collect();
+        let older = parse_typed(r#"{"status":"done","turn":1}"#).unwrap();
+
+        let started: Vec<Option<bool>> = typed.iter().map(|typed| typed.started).collect();
+        assert_eq!(started, [Some(true), Some(false), None]);
+        let not_started: Vec<bool> = typed.iter().map(|typed| typed.not_started()).collect();
+        assert_eq!(not_started, [false, true, false]);
+        assert_eq!(older, Typed { started: None });
     }
 }

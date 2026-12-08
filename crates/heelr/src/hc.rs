@@ -19,7 +19,8 @@ pub use install::{
     parse_machines, parse_version,
 };
 pub use launch::{
-    FirstMessage, Launch, Parent, Program, Started, parse_started, parse_templates, terminal_name,
+    FirstMessage, Launch, Parent, Program, Started, Typed, parse_started, parse_templates,
+    parse_typed, terminal_name,
 };
 pub use names::{
     DEMO_LABEL, DEMO_SPACE, DROVER_TEMPLATE, FAKE_DROVER_TEMPLATE, FAKE_REVIEWER_TEMPLATE,
@@ -49,8 +50,9 @@ pub trait Hc {
     fn start(&self, launch: &Launch) -> Result<Started, Error>;
     /// Starts a program in a new terminal with no parent, and comes back at once.
     fn run_program(&self, program: &Program) -> Result<Started, Error>;
-    /// Types `text` into a terminal and submits it. `hc` refuses a blocked program.
-    fn send(&self, address: &str, text: &str) -> Result<(), Error>;
+    /// Types `text` into a terminal and submits it, and says whether the agent started a
+    /// turn on it. `hc` refuses a blocked program.
+    fn send(&self, address: &str, text: &str) -> Result<Typed, Error>;
     /// Sets one label on a terminal. Everything that follows `hc events` hears of it.
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error>;
     /// Ends the program in a terminal, and comes back once it has ended.

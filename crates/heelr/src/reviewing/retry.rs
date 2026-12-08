@@ -8,6 +8,7 @@ use crate::state::Space;
 /// Tries again what the review `owed` still owes, and says what came of it.
 pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, at: u64) -> Said {
     let mut lines = Vec::new();
+    let mut news = None;
     let advanced = advance(
         hc,
         space,
@@ -16,19 +17,25 @@ pub fn retry(hc: &impl Hc, space: &Space, space_id: &str, owed: &Owed, at: u64) 
         owed.delivered.as_deref(),
         at,
         &mut lines,
+        &mut news,
     );
-    said(lines, advanced, owed.worktree.clone())
+    said(lines, news, advanced, owed.worktree.clone())
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs;
 
+    use tempfile::TempDir;
+
     use super::super::fixture::*;
+    use super::super::unstarted::GRACE_MS;
     use super::super::{Close, of_run, turn_ended};
     use super::*;
     use crate::findings::{self, Report, Reviewer};
-    use crate::hc::REVIEW_LABEL;
+    use crate::fixes::NOT_STARTED;
+    use crate::hc::fake::{FakeHc, reported};
+    use crate::hc::{REVIEW_LABEL, task_not_sent};
     use crate::reviewer::fixture::{a_finding, name_of, reviewed};
     use crate::state::write_whole;
 
@@ -429,5 +436,104 @@ mod tests {
                 "{was}"
             );
         }
+    }
+
+    /// A review whose round 1 handed F1 back at 9 to the worker in `t3`, whose agent
+    /// started no turn on the line.
+    fn handed_to_a_worker_that_started_no_turn() -> (TempDir, TempDir, Space, FakeHc) {
+        let (state, repo, space) = confirmed();
+        let hc = with_worker();
+        hc.not_started.set(true);
+        turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
+        (state, repo, space, hc)
+    }
+
+    #[test]
+    fn retry_waits_for_a_worker_that_has_not_started_a_turn_within_the_grace() {
+        let (_state, repo, space, hc) = handed_to_a_worker_that_started_no_turn();
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 9 + GRACE_MS - 1);
+
+        assert_eq!(said.line, "");
+        assert_eq!(said.closed, None);
+        assert_eq!(said.owed, Some(owed_of(&repo)));
+        assert!(space.unstarted(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_makes_news_once_the_grace_passes_with_no_turn() {
+        let (_state, repo, space, hc) = handed_to_a_worker_that_started_no_turn();
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 9 + GRACE_MS);
+
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {}, round 1: run `fix-anchors` in terminal t3 started no turn on the line that handed F1 back\n{}",
+                name_of(&repo),
+                task_not_sent("t3", Some(NOT_STARTED))
+            )
+        );
+        let detail = format!("its worker didn't take F1 from round 1 of its review: {NOT_STARTED}");
+        assert_eq!(said.closed, closed(Close::Stopped, &detail));
+        assert_eq!(said.owed, None);
+        assert!(!space.unstarted(&name_of(&repo), 1).exists());
+        assert_eq!(hc.sent.borrow().len(), 1, "the line isn't typed again");
+    }
+
+    #[test]
+    fn retry_makes_news_at_once_when_the_workers_terminal_is_gone() {
+        let (_state, repo, space, mut hc) = handed_to_a_worker_that_started_no_turn();
+        hc.terminals.retain(|terminal| terminal.address != "t3");
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 10);
+
+        assert_eq!(said.closed.map(|closed| closed.close), Some(Close::Stopped));
+        assert!(!space.unstarted(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_says_a_worker_that_now_works_took_its_line() {
+        let (_state, repo, space, mut hc) = handed_to_a_worker_that_started_no_turn();
+        let worker = hc.terminals.iter_mut().find(|t| t.address == "t3").unwrap();
+        worker.status = Some(reported("working"));
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 10);
+
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {}, round 1: run `fix-anchors` in terminal t3 started a turn on the line that handed F1 back",
+                name_of(&repo)
+            )
+        );
+        assert_eq!(said.closed, None);
+        assert_eq!(said.owed, None);
+        assert!(!space.unstarted(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_says_a_worker_that_ended_a_turn_since_its_line_took_it() {
+        let (_state, repo, space, mut hc) = handed_to_a_worker_that_started_no_turn();
+        let worker = hc.terminals.iter_mut().find(|t| t.address == "t3").unwrap();
+        worker.turn = 2;
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 9 + GRACE_MS);
+
+        assert_eq!(said.closed, None);
+        assert_eq!(said.owed, None);
+        assert!(!space.unstarted(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_makes_news_when_the_grace_passes_while_a_reviewer_reads() {
+        let (_state, repo, space, mut hc) = handed_to_a_worker_that_started_no_turn();
+        hc.terminals.extend(reading_in(&repo).terminals);
+
+        let said = retry(&hc, &space, "sp1", &owed_of(&repo), 9 + GRACE_MS);
+
+        let detail = format!("its worker didn't take F1 from round 1 of its review: {NOT_STARTED}");
+        assert_eq!(said.closed, closed(Close::Stopped, &detail));
+        assert!(!space.unstarted(&name_of(&repo), 1).exists());
     }
 }
