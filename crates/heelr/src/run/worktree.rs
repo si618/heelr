@@ -101,12 +101,17 @@ pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree
     }
     let worktree = plan(folder, run, at)?;
     git::add_worktree(folder, &worktree.folder, &worktree.branch, &worktree.commit)?;
-    space.worktrees().append(&worktree)?;
+    if let Err(error) = space.worktrees().append(&worktree) {
+        // A worktree with no record is one no retry takes again, so it goes. The write's
+        // error says what to fix, so a failure to remove it is left unsaid.
+        let _ = git::remove_worktree(folder, &worktree.folder, &worktree.branch);
+        return Err(error);
+    }
     Ok(worktree)
 }
 
-/// The last worktree Heelr made for `run` in `space`, when it's in the repository `folder`
-/// is in and still on its branch at the commit it started at, with nothing changed in it.
+/// The last worktree Heelr made for `run` in `space`, when it and `folder` are both in the
+/// repository it records, and it's still on its branch at the commit it started at, with nothing changed in it.
 fn unused(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Error> {
     let Some(last) = recorded(space)?
         .into_iter()
@@ -116,8 +121,13 @@ fn unused(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, E
         return Ok(None);
     };
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
-    let in_repository = git::repository_of(folder)?
-        .is_some_and(|repository| same(&repository.main, &last.repository));
+    let ours = |at: &Path| -> Result<bool, Error> {
+        Ok(git::repository_of(at)?
+            .is_some_and(|repository| same(&repository.main, &last.repository)))
+    };
+    // The worktree's folder must still be in the recorded repository too: a clone put
+    // there since is someone else's, whatever branch it's on.
+    let in_repository = ours(folder)? && ours(&last.folder)?;
     let untouched = git::untouched(&last.folder, &last.branch, &last.commit)?;
     Ok((in_repository && untouched).then_some(last))
 }
@@ -331,6 +341,49 @@ mod tests {
         );
         assert_eq!(git::head(&first.folder).unwrap(), Some(later));
         assert_eq!(recorded(&space).unwrap(), [first, again]);
+    }
+
+    #[test]
+    fn make_does_not_take_a_clone_put_where_the_runs_worktree_was() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        let first = make(&space, clone.path(), "fix-anchors", 3).unwrap();
+        let folder = first.folder.to_str().unwrap();
+        git_run(clone.path(), &["worktree", "remove", folder]);
+        let bare = clone.path().join(".bare");
+        git_run(
+            clone.path(),
+            &[
+                "clone",
+                "--quiet",
+                "--branch",
+                "fix-anchors",
+                bare.to_str().unwrap(),
+                folder,
+            ],
+        );
+
+        let result = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeFolderTaken { .. })),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn make_removes_the_worktree_it_cannot_record() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let clone = bare_clone();
+        fs::create_dir_all(space.worktrees().path()).unwrap();
+
+        let result = make(&space, clone.path(), "fix-anchors", 3);
+
+        assert!(matches!(&result, Err(Error::State { .. })), "{result:?}");
+        assert!(!clone.path().join("fix-anchors").exists());
+        assert!(!git::has_branch(clone.path(), "fix-anchors").unwrap());
     }
 
     #[test]

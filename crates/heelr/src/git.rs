@@ -326,7 +326,9 @@ pub fn parse_changes(printed: &str) -> Vec<Change> {
 pub(crate) mod fixture;
 pub mod worktree;
 
-pub use worktree::{Repository, add_worktree, has_branch, move_to, repository_of, untouched};
+pub use worktree::{
+    Repository, add_worktree, has_branch, move_to, remove_worktree, repository_of, untouched,
+};
 
 #[cfg(test)]
 mod tests {

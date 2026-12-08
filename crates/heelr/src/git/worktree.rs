@@ -1,6 +1,6 @@
 //! The git calls that make a worktree for a run: which repository a folder is in, whether
-//! a branch is taken, adding the worktree, whether it holds any work yet, and moving it
-//! to a later start.
+//! a branch is taken, adding the worktree, whether it holds any work yet, moving it
+//! to a later start, and removing it.
 
 use std::path::{Path, PathBuf};
 
@@ -62,6 +62,14 @@ pub fn untouched(folder: &Path, branch: &str, commit: &str) -> Result<bool, Erro
 /// [`untouched`] says holds no work.
 pub fn move_to(folder: &Path, commit: &str) -> Result<(), Error> {
     git(folder, &["reset", "--quiet", "--keep", commit], None).map(drop)
+}
+
+/// Removes the worktree at `path` and its branch `branch` from the repository `folder` is
+/// in. Git refuses a worktree with changes in it, so it's for a worktree just made.
+pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
+    let path = path.to_string_lossy();
+    git(folder, &["worktree", "remove", &path], None)?;
+    git(folder, &["branch", "--quiet", "-D", branch], None).map(drop)
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -219,6 +227,16 @@ mod tests {
         );
         assert!(untouched(&path, "fix-anchors", &later).unwrap());
         assert_ne!(later, start);
+    }
+
+    #[test]
+    fn remove_worktree_removes_the_folder_and_the_branch() {
+        let (clone, path, _start) = fresh_worktree();
+
+        remove_worktree(clone.path(), &path, "fix-anchors").unwrap();
+
+        assert!(!path.exists(), "{}", path.display());
+        assert!(!has_branch(clone.path(), "fix-anchors").unwrap());
     }
 
     #[test]
