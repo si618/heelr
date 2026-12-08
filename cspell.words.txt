@@ -23,8 +23,8 @@ Forgejo
 formatters
 Gebert
 Geist
-Gitea
 gitdir
+Gitea
 gpgsign
 gpui
 Greptile
@@ -56,6 +56,7 @@ Osmani
 pathspecs
 Pocock
 prolog
+prunable
 pypi
 pyproject
 quot
