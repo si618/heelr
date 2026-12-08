@@ -522,6 +522,40 @@ mod tests {
     }
 
     #[test]
+    fn make_clears_a_deleted_detached_worktree_whose_commits_a_remote_branch_reaches() {
+        let (_state, space, clone, first) = made_worktree();
+        git_run(&first.folder, &["switch", "--quiet", "--detach"]);
+        let commit = ["commit", "--quiet", "--allow-empty", "--message", "work"];
+        git_run(&first.folder, &commit);
+        let work = git::head(&first.folder).unwrap().unwrap();
+        let pushed = ["update-ref", "refs/remotes/origin/work", work.as_str()];
+        git_run(clone.path(), &pushed);
+        fs::remove_dir_all(&first.folder).unwrap();
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert_made_again(clone.path(), &again, first);
+    }
+
+    #[test]
+    fn make_keeps_a_deleted_detached_worktree_whose_commits_only_a_stash_reaches() {
+        let (_state, space, clone, first) = made_worktree();
+        git_run(&first.folder, &["switch", "--quiet", "--detach"]);
+        let commit = ["commit", "--quiet", "--allow-empty", "--message", "work"];
+        git_run(&first.folder, &commit);
+        let work = git::head(&first.folder).unwrap().unwrap();
+        fs::write(first.folder.join("kept.txt"), "changed\n").unwrap();
+        git_run(&first.folder, &["stash", "--quiet"]);
+        fs::remove_dir_all(&first.folder).unwrap();
+
+        let result = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert!(result.is_err(), "{result:?}");
+        let listed = git_run(clone.path(), &["worktree", "list", "--porcelain"]);
+        assert!(listed.contains(&format!("HEAD {work}")), "{listed}");
+    }
+
+    #[test]
     fn make_refuses_the_runs_branch_once_it_holds_work() {
         let (_state, space, clone, first) = made_worktree();
         let main = clone.path().join("main");

@@ -88,17 +88,17 @@ pub fn checked_out(folder: &Path, branch: &str) -> Result<Vec<PathBuf>, Error> {
     Ok(listed.map(|worktree| worktree.path).collect())
 }
 
-/// Whether a branch, a tag, or any other ref in the repository `folder` is in reaches
-/// `commit`: whether something other than a worktree's own `HEAD` keeps it. A commit
-/// git doesn't have isn't reached.
+/// Whether a branch, a tag, or a remote-tracking branch in the repository `folder` is in
+/// reaches `commit`: whether a ref that keeps commits on purpose keeps it, besides a
+/// worktree's own `HEAD`. A remote-tracking branch means the remote holds it too. The
+/// stash and Heelr's own refs don't count: a stash dropped anywhere, or a review round
+/// cleaned up, would leave the commit with nothing. A commit git doesn't have isn't
+/// reached.
 fn reached(folder: &Path, commit: &str) -> Result<bool, Error> {
-    let args = [
-        "for-each-ref",
-        "--count=1",
-        "--format=%(refname)",
-        "--contains",
-        commit,
-    ];
+    let format = "--format=%(refname)";
+    let kept = ["refs/heads", "refs/tags", "refs/remotes"];
+    let args = ["for-each-ref", "--count=1", format, "--contains", commit];
+    let args: Vec<&str> = args.into_iter().chain(kept).collect();
     Ok(try_git(folder, &args)?.is_some_and(|refs| !refs.trim().is_empty()))
 }
 
@@ -152,8 +152,9 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
 /// wherever that worktree was moved to first. So the entry at `path`, and each one on
 /// `branch`, goes first when its folder is gone. A worktree on a branch keeps its
 /// commits in that branch, so removing its entry loses nothing. A detached one's `HEAD`
-/// is the only ref to commits made on it, so its entry goes only while another ref
-/// reaches its `HEAD`. Otherwise it stays, and git refuses the path.
+/// is the only ref to commits made on it, so its entry goes only while a branch, a tag,
+/// or a remote-tracking branch reaches its `HEAD`. Otherwise it stays, and git refuses
+/// the path.
 ///
 /// A worktree whose folder is there stays, and without `--force`, git refuses a branch
 /// that another worktree has checked out, or is rebasing or bisecting.
