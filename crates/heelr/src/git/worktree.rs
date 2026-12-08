@@ -91,15 +91,17 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
     git(folder, &["branch", "--quiet", "-D", branch], None).map(drop)
 }
 
-/// Adds a worktree at `path` on `branch`, which exists, to the repository `folder` is in.
-/// It's for a branch whose worktree was removed: git still lists a worktree whose folder
-/// was deleted and not pruned, and `--force` lets the new one take its place. `--force`
-/// would also let it take a branch another worktree has checked out, so ask
-/// [`checked_out`] first.
+/// Adds a worktree at `path`, a folder that's gone, on `branch`, which exists, to the
+/// repository `folder` is in. It's for a branch whose worktree was removed. Git lists a
+/// worktree whose folder was deleted until it's pruned, and refuses a new one at its
+/// path, so that entry goes first: removing it deletes nothing, as its folder is gone.
+/// Without `--force`, git refuses a branch that another worktree has checked out, or is
+/// rebasing or bisecting.
 pub fn add_worktree_on(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
     let path = path.to_string_lossy();
-    let args = ["worktree", "add", "--quiet", "--force", &path, branch];
-    git(folder, &args, None).map(drop)
+    // Git refuses a path it doesn't list, which is the case when git removed the worktree.
+    try_git(folder, &["worktree", "remove", &path])?;
+    git(folder, &["worktree", "add", "--quiet", &path, branch], None).map(drop)
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -180,6 +182,17 @@ mod tests {
         add_worktree_on(clone.path(), &path, "fix-anchors").unwrap();
 
         assert!(untouched(&path, "fix-anchors", &start).unwrap());
+    }
+
+    #[test]
+    fn add_worktree_on_refuses_a_branch_another_worktree_has() {
+        let (clone, path, _start) = fresh_worktree();
+        let elsewhere = clone.path().join("elsewhere");
+
+        let result = add_worktree_on(clone.path(), &elsewhere, "fix-anchors");
+
+        assert!(matches!(&result, Err(Error::Git { .. })), "{result:?}");
+        assert!(path.exists(), "{}", path.display());
     }
 
     #[test]

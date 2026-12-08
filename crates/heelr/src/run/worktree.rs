@@ -492,6 +492,35 @@ mod tests {
     }
 
     #[test]
+    fn make_refuses_the_runs_branch_while_another_worktree_rebases_it() {
+        let (_state, space, clone, first) = made_worktree();
+        let folder = first.folder.to_str().unwrap();
+        git_run(clone.path(), &["worktree", "remove", "--force", folder]);
+        let elsewhere = clone.path().join("elsewhere");
+        let elsewhere_path = elsewhere.to_str().unwrap();
+        let detached = ["worktree", "add", "--quiet", "--detach", elsewhere_path];
+        git_run(clone.path(), &detached);
+        // A rebase that stops at its first commit, which `git worktree list` shows as
+        // detached, though the rebase holds the branch.
+        let editor = "sequence.editor=sed -i 1s/^pick/edit/";
+        let rebase = [
+            "-c",
+            editor,
+            "rebase",
+            "--quiet",
+            "-i",
+            "--root",
+            "fix-anchors",
+        ];
+        git_run(&elsewhere, &rebase);
+
+        let result = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert!(result.is_err(), "{result:?}");
+        assert!(!first.folder.exists(), "{}", first.folder.display());
+    }
+
+    #[test]
     fn make_does_not_take_a_clone_put_where_the_runs_worktree_was() {
         let state = tempfile::tempdir().unwrap();
         let space = Space::new(state.path(), "sp1").unwrap();
