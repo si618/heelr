@@ -175,9 +175,9 @@ pub(crate) struct Extras<'a> {
     pub fake: bool,
 }
 
-/// The task a drover starts with. `space_name` is the name the Herdr app shows for the space,
-/// which the drover uses with the engineer, and the id follows it for the commands that take
-/// `--space`. `playbook` is the space's copy of its playbook. `runs` are the space's live
+/// The task a drover starts with. `space_name` is the name the Herdr app shows for the space.
+/// Two spaces can share a name, so the task tells the drover to pass the id to `--space` and
+/// to give the id with the name when it names the space to the engineer. `playbook` is the space's copy of its playbook. `runs` are the space's live
 /// runs, each with its worker's terminal. A space that has some had a drover before, so the
 /// task says where the new one finds what the last one planned.
 fn drover_task(
@@ -202,6 +202,12 @@ fn drover_task(
             task,
             " Its playbook is in {}. Read it before you plan.",
             playbook.display()
+        );
+    }
+    if space_name.is_some() {
+        let _ = write!(
+            task,
+            " Pass `{space_id}` to `--space`, never the name, and give the id with the name when you name the space to the engineer."
         );
     }
     if !runs.is_empty() {
@@ -494,7 +500,7 @@ mod tests {
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!(
-                "Your space is Heelr (`sp1`). Its route is in {}.",
+                "Your space is Heelr (`sp1`). Its route is in {}. Pass `sp1` to `--space`, never the name, and give the id with the name when you name the space to the engineer.",
                 route.display()
             )
         );
