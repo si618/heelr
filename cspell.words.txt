@@ -17,10 +17,13 @@ dialog
 dogfooding
 expiries
 extrahead
+firstmate
 followable
+Forgejo
 formatters
 Gebert
 Geist
+Gitea
 gpgsign
 gpui
 Greptile
@@ -59,8 +62,10 @@ quotepath
 Redline
 resumable
 rfind
+Rovo
 rsplit
 rustix
+secondmates
 severities
 Shepherdr
 Shiki
@@ -77,6 +82,7 @@ textconv
 timezone
 titlebar
 tokenises
+treehouse
 undock
 undocked
 unreviewed
