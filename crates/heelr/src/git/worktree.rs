@@ -197,8 +197,9 @@ mod tests {
         run(clone.path(), &["worktree", "move", paths[0], paths[1]]);
         fs::remove_dir_all(&moved).unwrap();
 
-        add_worktree_on(clone.path(), &path, "fix-anchors").unwrap();
+        let result = add_worktree_on(clone.path(), &path, "fix-anchors");
 
+        assert!(result.is_ok(), "{result:?}");
         assert!(untouched(&path, "fix-anchors", &start).unwrap());
         assert_eq!(checked_out(clone.path(), "fix-anchors").unwrap().len(), 1);
     }
