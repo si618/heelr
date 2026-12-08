@@ -896,7 +896,11 @@ mod tests {
 
     #[test]
     fn playbooks_diagram_names_every_shipped_playbook_and_its_stages() {
-        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
+        // Cargo sets the crate's folder when it runs the tests, and `just verify-windows`
+        // sets it as Windows sees it. The one fixed at build time is the fallback.
+        let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR")
+            .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+        let shipped = crate_dir.join("../..").join(playbook::FOLDER);
         let listed = playbook::list(&shipped).unwrap();
 
         // A stage is a heading such as `## 2. Plan`. The default has none, so it has no row.
