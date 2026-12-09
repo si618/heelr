@@ -20,6 +20,7 @@
   - **Any role:** `heelr session`, which refuses a terminal with no role, as it did before, and `heelr run session`, which runs it.
   - **The refusal names both roles,** before the command reads anything else: "`heelr review vote` runs only in a terminal whose `heelr.role` is `verifier`, and this terminal's is `drover`". A terminal with no role, such as the engineer's own, or a shell that `hc` doesn't run, gets "and this terminal has none: only an agent Heelr started runs it".
   - **`heelr watch` has no use by hand.** `heelr up` starts it with `heelr.role=watch`, and `heelr up --debug` starts it with `--debug`.
+  - **It catches a mistake, and proves nothing.** The command finds its terminal from `HC_TERMINAL_ID`, which whoever runs it sets. A process that sets it to a verifier's address records a vote as that verifier.
   - **The engineer's commands check nothing,** such as `heelr review submit`, whose `--help` says "Only the engineer runs this".
 
 - **News that can't be written waits.** When `news.jsonl` can't be written, the watcher keeps the news, says so once, and writes it at the next event, in the order it was made. The drover is still told. The watcher holds it in memory, and tries once more as it ends, so news that still waits when a watcher ends is in no log. Until 2026-12-03 a failed write ended the watcher.
