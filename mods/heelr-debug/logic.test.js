@@ -19,6 +19,7 @@ import {
   reviewLine,
   runStatus,
   seatLine,
+  showTerminal,
   stateGroups,
 } from "./logic.js";
 
@@ -267,6 +268,22 @@ test("newsSection says so when there's no news, or heelr is too old to say", () 
 
   assert.deepEqual(none, { rows: [], note: "No recent news" });
   assert.deepEqual(old, none);
+});
+
+test("showTerminal focuses a terminal that has a pane, and peeks at one that has none", () => {
+  const panes = [
+    { terminal: null },
+    { terminal: "t2" },
+    { terminal: "wsl/t4" },
+  ];
+
+  const shown = showTerminal("t2", panes);
+  const hidden = showTerminal("t3", panes);
+  const away = showTerminal("t4", panes, "wsl");
+
+  assert.deepEqual(shown, { name: "pane.focus", args: { terminal: "t2" } });
+  assert.deepEqual(hidden, { name: "terminal.peek", args: { terminal: "t3" } });
+  assert.deepEqual(away, { name: "pane.focus", args: { terminal: "wsl/t4" } });
 });
 
 const wrote = (at, text = `line ${at}`) => ({ at, text });

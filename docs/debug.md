@@ -8,7 +8,7 @@
   - **Logs:** what the watcher wrote, from the `log` that `heelr status --json` carries, the newest first. It draws at most 40 records and 8 lines of each, because a mod has 50 ms to render. [The watcher's log as built](review.md#the-watchers-log-as-built) says what the watcher writes there.
   - **State:** what `heelr state --json` prints, as a card for each group. The groups are the space, its drover, its watcher, each run, the other live terminals, the inbox, and cleaning up. The inbox and the count of what `heelr clean` would list come from the status, so they read as the panel's do.
 - **It asks on the machine the shown space is on,** when it opens and every 5 seconds while it's open. It runs `heelr status` and then `heelr state`, one at a time, and doesn't start another pair while one runs. An error from either shows at the foot of the section.
-- **Nothing in it acts.** A row of the news doesn't show its terminal, as the panel's did, because the dialog covers the window.
+- **A news row whose terminal is live shows it on a click,** as the panel's news row did. The dialog closes, and the terminal's pane takes the focus, or the terminal opens as a peek when it has no pane. Nothing else in the dialog acts.
 
 ## `heelr state`
 

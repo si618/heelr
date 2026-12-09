@@ -4,7 +4,16 @@
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { closeOverlay, exec, props, settings, spaces, theme } from "herdr";
+import {
+  closeOverlay,
+  exec,
+  panes,
+  props,
+  run,
+  settings,
+  spaces,
+  theme,
+} from "herdr";
 import {
   SECTIONS,
   askArgs,
@@ -15,6 +24,7 @@ import {
   newsSection,
   parseReport,
   parseState,
+  showTerminal,
   stateGroups,
 } from "./logic.js";
 
@@ -135,8 +145,21 @@ export default class HeelrDebug extends View {
     if (!this.report) return [];
     const news = newsSection(this.report, now);
     if (news.note) return [div().text_color(t.dim).child(news.note)];
+    // News of a terminal that's still there goes to it on a click, as the panel's news row
+    // did. The dialog covers the window, so it closes first.
+    const show = (/** @param {string} address */ address) => () => {
+      closeOverlay(props()?.overlay);
+      const command = showTerminal(address, panes(), this.machine);
+      run(command.name, command.args);
+    };
     return news.rows.map((row, index) =>
-      h_flex()
+      (row.live
+        ? h_flex()
+            .cursor_pointer()
+            .hover((el) => el.bg(t.hover))
+            .on_click(show(row.address))
+        : h_flex()
+      )
         .id(`news-${index}`)
         .gap(8)
         .items_start()

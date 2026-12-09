@@ -164,6 +164,24 @@ export function newsSection(report, now) {
 }
 
 /**
+ * The app command that shows a terminal, for a click on a news row whose terminal is live,
+ * as the panel's news row did. A terminal with a pane takes the focus. One without, such as
+ * a worker whose tab was closed, opens as a peek. heelr gives an address as its own machine
+ * knows it, `t7`. The app puts the machine in front of a terminal on another one, `wsl/t7`,
+ * and finds no terminal without it.
+ * @param {string} address
+ * @param {{ terminal: string | null }[]} panes
+ * @param {string | null} [machine] The machine the space lives on, or none for this one.
+ */
+export function showTerminal(address, panes, machine) {
+  const terminal = machine ? `${machine}/${address}` : address;
+  const name = panes.some((pane) => pane.terminal === terminal)
+    ? "pane.focus"
+    : "terminal.peek";
+  return { name, args: { terminal } };
+}
+
+/**
  * What the space's watcher wrote to its terminal, the newest first, as heelr gives it. Each
  * row has how long ago it was written and its text as lines, because what a clean-up
  * removed takes several. `note` stands in for the rows of a space whose watcher wrote
