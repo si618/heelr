@@ -468,11 +468,15 @@ fn demo_only(event: Event, demo: &Demo) -> Event {
 const EMPTY_HEARTBEATS: u32 = 2;
 
 /// Whether no live terminal carries the space's `herdr.space` label, by `hc`'s own count.
-/// The watcher's terminal carries none. A count that fails says the space is open.
+/// The watcher's own terminal doesn't count: it carries none, unless the app gave it a tab.
+/// A count that fails says the space is open.
 fn has_closed(hc: &impl Hc, space: &str) -> bool {
+    let own = hc.own_address();
     let live = |listed: crate::hc::Listed| {
-        hc.terminal(&listed.address)
-            .map_or(true, |detail| !detail.is_finished())
+        own != Some(listed.address.as_str())
+            && hc
+                .terminal(&listed.address)
+                .map_or(true, |detail| !detail.is_finished())
     };
     hc.app_terminals(space)
         .is_ok_and(|terminals| !terminals.into_iter().any(live))
@@ -748,9 +752,13 @@ pub fn watch(
             let turns_ended = agents.apply(&event, hc);
             let heartbeat = matches!(&event, Event::Heartbeat);
             // The watcher carries no `herdr.space`, so the app doesn't end it with its
-            // space. It ends itself once the space has no terminal left.
+            // space. It ends itself once the space has no terminal left but its own.
             if heartbeat {
-                empty = if shown.is_empty() { empty + 1 } else { 0 };
+                empty = if shown.is_empty_but(hc.own_address()) {
+                    empty + 1
+                } else {
+                    0
+                };
                 if empty >= EMPTY_HEARTBEATS {
                     if has_closed(hc, &space_id) {
                         let closed = Error::SpaceClosed { space: space_id };

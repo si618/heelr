@@ -108,12 +108,15 @@ impl Shown {
         }
     }
 
-    /// The runs that have a live terminal.
-    /// Whether the space has no live terminal.
-    pub(super) fn is_empty(&self) -> bool {
-        self.terminals.is_empty()
+    /// Whether the space has no live terminal but `own`, the watcher's. The app labels a
+    /// watcher it gives a tab with the space, so the watcher can be among them.
+    pub(super) fn is_empty_but(&self, own: Option<&str>) -> bool {
+        self.terminals
+            .keys()
+            .all(|address| Some(address.as_str()) == own)
     }
 
+    /// The runs that have a live terminal.
     pub(super) fn runs(&self) -> Vec<String> {
         self.terminals
             .values()

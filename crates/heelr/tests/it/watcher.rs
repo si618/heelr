@@ -303,3 +303,47 @@ fn watcher_started_again_retries_what_a_review_owed_at_its_first_heartbeat() {
         "{wrote:#?}"
     );
 }
+
+#[test]
+fn watcher_in_a_tab_of_its_space_ends_once_the_rest_of_the_space_has_closed() {
+    let herd = Herd::start();
+    let shell = herd.terminal(&[("herdr.space", SPACE)]);
+    // The app labels a watcher it gives a tab with the space.
+    let started: Value = serde_json::from_str(&herd.hc(&[
+        "run",
+        "--bg",
+        "--json",
+        "--no-parent",
+        "--label",
+        &format!("herdr.space={SPACE}"),
+        "--label",
+        &format!("heelr.space={SPACE}"),
+        "--label",
+        "heelr.role=watch",
+        "--",
+        crate::common::HEELR,
+        "watch",
+        "--space",
+        SPACE,
+    ]))
+    .unwrap();
+    let watcher = started["address"].as_str().unwrap();
+    herd.wait_for("the watcher starting", |status| {
+        status["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line["text"] == format!("watching space {SPACE}"))
+    });
+
+    herd.hc(&["kill", &shell]);
+
+    // Two heartbeats come 15 seconds apart.
+    wait_ended(&herd, watcher);
+    let log = herd.status()["log"].clone();
+    assert_eq!(
+        log[0]["text"],
+        format!("space {SPACE} has closed: no terminal carries its label, so its watcher ended"),
+        "{log:#}"
+    );
+}

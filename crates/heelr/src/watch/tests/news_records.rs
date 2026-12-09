@@ -696,6 +696,31 @@ fn watch_ends_once_its_space_has_no_terminal_at_two_heartbeats_in_a_row() {
 }
 
 #[test]
+fn watch_in_a_tab_of_its_space_does_not_keep_the_space_open() {
+    // The app gave the watcher a tab, so it carries `herdr.space`, and the events list it.
+    let own = terminal(
+        "t8",
+        &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Watch.as_str())],
+        None,
+        0,
+    );
+    let events = vec![
+        Event::Snapshot(vec![own.clone(), shell("t9")]),
+        removed("t9"),
+        Event::Heartbeat,
+        Event::Heartbeat,
+    ];
+
+    let (out, result) = ending(events, vec![own]);
+
+    assert!(
+        matches!(&result, Err(Error::SpaceClosed { space }) if space == "sp1"),
+        "{result:?}"
+    );
+    assert_eq!(out, format!("watching space sp1\n{CLOSED}\n"));
+}
+
+#[test]
 fn watch_carries_on_after_one_heartbeat_with_no_terminal() {
     let events = vec![
         Event::Snapshot(vec![]),
