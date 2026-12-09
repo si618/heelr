@@ -66,29 +66,29 @@ fn watcher_makes_no_failed_news_for_a_terminal_that_run_done_ended() {
     assert_eq!(kinds, [Kind::Done]);
 }
 
-/// The space as it was on 2026-12-09: `heelr run done` ended the worker on `fix-anchors`
-/// in `t2`, and `heelr clean --yes` removed the run an hour later. `hc ls` then lists the
-/// drover alone, and `hc events` still lists the finished terminal, as the returned
-/// `FakeHc` does.
-fn done_and_cleaned(root: &Path) -> FakeHc {
-    progress_at(root, 1);
-    run_done::done(&a_working_run(), root, None, "fix-anchors", 2).unwrap();
+/// What `heelr clean --yes` removes of space `sp1` an hour after `at`, when `hc ls` lists
+/// the drover alone. It lists no finished terminal.
+fn clean_after(root: &Path, at: u64) -> clean::Cleaned {
     let listed = FakeHc {
         terminals: vec![drover("t1")],
         ..a_working_run()
     };
-    let cleaned = clean::clean(&listed, root, Some("sp1"), true, 2 + clean::DONE_KEPT_MS).unwrap();
-    assert_eq!(cleaned.runs, ["fix-anchors"], "the run wasn't cleaned up");
+    clean::clean(&listed, root, Some("sp1"), true, at + clean::DONE_KEPT_MS).unwrap()
+}
+
+/// A fake `hc` whose `hc events` lists the drover and the worker `t2` on `fix-anchors`,
+/// which has ended with code 129, carrying `labels` beside its own.
+fn ended_worker(labels: &[(String, String)]) -> FakeHc {
+    let mut ended = finished_terminal(worker("t2", "fix-anchors", None, 1), Some(129));
+    ended.labels.extend(labels.iter().cloned());
     FakeHc {
-        terminals: vec![
-            drover("t1"),
-            finished_terminal(worker("t2", "fix-anchors", None, 1), Some(129)),
-        ],
+        terminals: vec![drover("t1"), ended],
         ..a_working_run()
     }
 }
 
-/// A tracker that starts on the news `folder` holds, and the snapshot it makes of `hc`'s terminals.
+/// A tracker that starts on the news `folder` holds, and the news it makes of a snapshot of
+/// `hc`'s terminals.
 fn start_watching(folder: &Space, hc: &FakeHc, at: u64) -> (Tracker, Vec<News>) {
     let mut runs = Runs {
         space: folder,
@@ -103,44 +103,64 @@ fn start_watching(folder: &Space, hc: &FakeHc, at: u64) -> (Tracker, Vec<News>) 
 fn watcher_that_starts_after_a_done_run_was_cleaned_up_makes_no_news_of_its_terminal() {
     let state = tempfile::tempdir().unwrap();
     let folder = space(state.path());
-    let hc = done_and_cleaned(state.path());
+    progress_at(state.path(), 1);
+    let hc = a_working_run();
+    run_done::done(&hc, state.path(), None, "fix-anchors", 2).unwrap();
+    let cleaned = clean_after(state.path(), 2);
+    // `hc` keeps the labels `heelr run done` set on the terminal it ended.
+    let labels: Vec<(String, String)> = hc
+        .labelled
+        .borrow()
+        .iter()
+        .map(|(_, key, value)| (key.clone(), value.clone()))
+        .collect();
 
-    let (_, made) = start_watching(&folder, &hc, 3 + clean::DONE_KEPT_MS);
+    let (_, made) = start_watching(&folder, &ended_worker(&labels), 3 + clean::DONE_KEPT_MS);
 
-    assert_eq!(
-        made,
-        [],
-        "the watcher made news of a run that was cleaned up"
-    );
+    assert_eq!(cleaned.runs, ["fix-anchors"], "the run wasn't cleaned up");
+    assert_eq!(made, [], "the watcher made news of a run that was done");
+}
+
+#[test]
+fn watcher_that_starts_after_a_clean_reports_a_worker_that_failed_while_none_ran() {
+    let state = tempfile::tempdir().unwrap();
+    let folder = space(state.path());
+    progress_at(state.path(), 1);
+    let cleaned = clean_after(state.path(), 2);
+
+    let (_, made) = start_watching(&folder, &ended_worker(&[]), 3 + clean::DONE_KEPT_MS);
+
+    assert_eq!(cleaned.runs, ["fix-anchors"], "the run wasn't cleaned up");
+    let made: Vec<(Kind, Option<&str>)> = made
+        .iter()
+        .map(|news| (news.kind, news.detail.as_deref()))
+        .collect();
+    assert_eq!(made, [(Kind::Failed, Some("exited with code 129"))]);
 }
 
 #[test]
 fn watcher_that_starts_after_a_clean_reports_a_worker_that_ends_while_it_runs() {
     let state = tempfile::tempdir().unwrap();
     let folder = space(state.path());
-    let mut hc = done_and_cleaned(state.path());
+    progress_at(state.path(), 1);
+    let hc = a_working_run();
+    run_done::done(&hc, state.path(), None, "fix-anchors", 2).unwrap();
+    clean_after(state.path(), 2);
     let at = 3 + clean::DONE_KEPT_MS;
-    folder
-        .progress()
-        .append(&Progress {
-            run: "add-tests".to_string(),
-            at,
-            text: "started".to_string(),
-            done: None,
-            ready: false,
-            folder: None,
-            tree: None,
-        })
-        .unwrap();
-    hc.terminals
+    let mut watched = FakeHc {
+        terminals: vec![drover("t1")],
+        ..a_working_run()
+    };
+    watched
+        .terminals
         .push(worker("t3", "add-tests", Some("working"), 0));
-    let (mut tracker, started) = start_watching(&folder, &hc, at + 1);
+    let (mut tracker, started) = start_watching(&folder, &watched, at);
     let mut runs = Runs {
         space: &folder,
         unread: None,
     };
 
-    let ended = tracker.apply(finished("t3", Some(129)), at + 2, &mut runs);
+    let ended = tracker.apply(finished("t3", Some(129)), at + 1, &mut runs);
 
     assert_eq!(started, []);
     let ended: Vec<(Kind, &str, Option<&str>)> = ended
@@ -262,24 +282,4 @@ fn review_ended_writes_once_to_the_journal_when_it_cannot_read_the_news_log() {
         "{written}"
     );
     assert_eq!(written.lines().count(), 1, "{written}");
-}
-
-#[test]
-fn watcher_reports_a_finished_worker_when_it_cannot_read_whether_its_run_was_cleaned_up() {
-    let state = tempfile::tempdir().unwrap();
-    let folder = space(state.path());
-    // A folder where the log should be can't be read as one.
-    std::fs::create_dir_all(folder.progress().path()).unwrap();
-    let hc = FakeHc {
-        terminals: vec![finished_terminal(
-            worker("t2", "fix-anchors", None, 1),
-            Some(129),
-        )],
-        ..FakeHc::default()
-    };
-
-    let (_, made) = start_watching(&folder, &hc, 5);
-
-    let kinds: Vec<Kind> = made.iter().map(|news| news.kind).collect();
-    assert_eq!(kinds, [Kind::Failed]);
 }

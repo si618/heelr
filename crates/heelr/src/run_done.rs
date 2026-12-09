@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::error::Error;
 use crate::git;
-use crate::hc::{Hc, RUN_LABEL, SPACE_LABEL, find_labelled, space_of};
+use crate::hc::{DONE_LABEL, Hc, RUN_LABEL, SPACE_LABEL, find_labelled, space_of};
 use crate::run::{check_name, latest_progress, work_folders};
 use crate::state::Space;
 use crate::watch::{Kind, News};
@@ -141,6 +141,9 @@ pub fn done(
         .err()
         .map(|error| error.to_string());
     if let Some(address) = &live {
+        // The label outlasts the news, which `heelr clean` removes while `hc` still lists
+        // the finished terminal.
+        hc.label(address, DONE_LABEL, &at.to_string())?;
         hc.kill(address)?;
     }
 

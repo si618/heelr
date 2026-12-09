@@ -256,6 +256,32 @@ fn done_records_the_news_before_it_ends_the_terminal() {
 }
 
 #[test]
+fn done_labels_the_workers_terminal_with_the_time_of_its_done_news() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    let labelled = hc.labelled.borrow().clone();
+    assert_eq!(
+        labelled,
+        [("t2".to_string(), DONE_LABEL.to_string(), "7".to_string())]
+    );
+}
+
+#[test]
+fn done_that_can_not_label_the_workers_terminal_leaves_it_running() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+    hc.refuse_label.set(true);
+
+    let result = done(&hc, state.path(), None, "fix-anchors", 7);
+
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+}
+
+#[test]
 fn done_refuses_a_run_whose_changes_it_can_not_check() {
     let state = tempfile::tempdir().unwrap();
     let work = repository();

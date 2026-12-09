@@ -23,8 +23,6 @@ struct Space {
     unchanged: Option<bool>,
     /// When `heelr run done` recorded that every run is over, if it did.
     done_at: Option<u64>,
-    /// Whether `heelr clean` removed every run's progress.
-    cleaned: bool,
 }
 
 impl Runs for Space {
@@ -47,10 +45,6 @@ impl Runs for Space {
     fn done(&mut self, _: &str) -> Option<u64> {
         self.done_at
     }
-
-    fn held(&mut self, _: &str) -> bool {
-        !self.cleaned
-    }
 }
 
 impl Tracker {
@@ -60,7 +54,6 @@ impl Tracker {
             ready_at: None,
             unchanged: None,
             done_at: None,
-            cleaned: false,
         };
         self.apply(event, at, &mut space)
     }
@@ -72,7 +65,6 @@ impl Tracker {
             ready_at: Some(ready_at),
             unchanged: None,
             done_at: None,
-            cleaned: false,
         };
         self.apply(event, at, &mut space)
     }
@@ -90,7 +82,6 @@ impl Tracker {
             ready_at: Some(ready_at),
             unchanged: Some(unchanged),
             done_at: None,
-            cleaned: false,
         };
         self.apply(event, at, &mut space)
     }
@@ -102,7 +93,6 @@ impl Tracker {
             ready_at: None,
             unchanged: None,
             done_at: Some(done_at),
-            cleaned: false,
         };
         self.apply(event, at, &mut space)
     }
@@ -114,7 +104,6 @@ fn nothing_done() -> Space {
         ready_at: None,
         unchanged: None,
         done_at: None,
-        cleaned: false,
     }
 }
 

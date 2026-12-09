@@ -138,7 +138,6 @@ fn a_review_that_ends_after_run_done_ends_a_stopped_worker_makes_no_news() {
         ready_at: None,
         unchanged: None,
         done_at: Some(7),
-        cleaned: false,
     };
 
     let made = tracker.reviewed(
