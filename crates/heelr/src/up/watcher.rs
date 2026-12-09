@@ -111,6 +111,14 @@ pub fn revive(hc: &impl Hc, root: &Path, space: Option<&str>, heelr: &Path) -> O
         {
             return Ok(None);
         }
+        // The command that got here can run in a worker's worktree, which the engineer
+        // removes later, and a live process's folder can't be removed on Windows. So the
+        // watcher starts in the space's own folder, which outlives it.
+        let dir = folder.dir().to_path_buf();
+        std::fs::create_dir_all(&dir).map_err(|source| Error::State {
+            path: dir.clone(),
+            source,
+        })?;
         // A demo's watcher carries the demo's label, so `heelr demo end` ends it.
         let extras = Extras {
             labels: folder
@@ -118,6 +126,7 @@ pub fn revive(hc: &impl Hc, root: &Path, space: Option<&str>, heelr: &Path) -> O
                 .map(|demo| (DEMO_LABEL.to_string(), demo.label()))
                 .into_iter()
                 .collect(),
+            cwd: Some(dir),
             ..Extras::default()
         };
         start_watcher(hc, &space, heelr, false, &extras).map(Some)
@@ -197,6 +206,18 @@ mod tests {
                 (ROLE_LABEL.to_string(), "watch".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn revive_starts_the_watcher_in_the_spaces_own_folder() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = without_watcher();
+
+        revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        assert_eq!(hc.programs.borrow()[0].cwd.as_deref(), Some(folder.dir()));
+        assert!(folder.dir().is_dir());
     }
 
     #[test]
