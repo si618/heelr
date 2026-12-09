@@ -4,6 +4,7 @@
 //! folder as `heelr state --files` lists it, and follows no link.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -179,14 +180,19 @@ impl Walk {
         Ok(true)
     }
 
-    /// Searches the lines of the file `entry`, at `place`. A binary file has none. Says
-    /// whether the walk goes on.
+    /// Searches the lines of the file `entry`, at `place`. A binary file has none, and nor
+    /// does one that went after the folder was listed, such as a `.partial` file a write
+    /// renamed away. Says whether the walk goes on.
     fn lines(&mut self, place: &PathBuf, entry: &Entry) -> Result<bool, Error> {
         if entry.size > MOST_SEARCHED {
             self.unread.push(entry.path.clone());
             return Ok(true);
         }
-        let bytes = fs::read(place).map_err(|source| failed(place, source))?;
+        let bytes = match fs::read(place) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
+            Err(source) => return Err(failed(place, source)),
+        };
         let Some(text) = text_of(&bytes) else {
             return Ok(true);
         };

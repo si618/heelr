@@ -136,6 +136,29 @@ fn search_follows_no_link_out_of_the_state_folder() {
 }
 
 #[test]
+fn search_passes_over_a_file_that_went_after_the_folder_was_listed() {
+    let (_root, space) = space_with(&[("gone.partial", b"hit\n"), ("x.md", b"hit\n")]);
+    let list = entries(space.dir(), "").unwrap();
+    fs::remove_file(space.dir().join("gone.partial")).unwrap();
+    let mut walk = Walk {
+        needle: "hit".to_string(),
+        matches: Vec::new(),
+        unread: Vec::new(),
+        more: false,
+    };
+
+    let goes_on = walk.entries(space.dir(), &list).unwrap();
+
+    assert!(goes_on);
+    let found: Vec<_> = walk
+        .matches
+        .iter()
+        .map(|one| (one.path.as_str(), one.line))
+        .collect();
+    assert_eq!(found, [("x.md", Some(1))]);
+}
+
+#[test]
 fn find_gives_the_byte_range_of_the_match_in_the_line_as_written() {
     assert_eq!(find("a — Café", "café"), Some((6, 11)));
     assert_eq!(find("a — CAFÉ", "café"), Some((6, 11)));
