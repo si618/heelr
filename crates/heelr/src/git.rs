@@ -385,6 +385,22 @@ mod tests {
     }
 
     #[test]
+    fn uncommitted_fails_when_git_status_fails_in_a_repository() {
+        let repo = repository();
+        let inside = repo.path().join("deep");
+        fs::create_dir_all(&inside).unwrap();
+        // An index git can't read makes `git status` fail.
+        fs::write(repo.path().join(".git/index"), "not an index").unwrap();
+
+        let found = uncommitted(&inside);
+
+        assert!(
+            matches!(&found, Err(Error::Git { args, .. }) if args[0] == "status"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
     fn uncommitted_leaves_out_a_file_gitignore_leaves_out() {
         let repo = repository();
         fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
