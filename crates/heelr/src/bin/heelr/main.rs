@@ -72,17 +72,34 @@ fn main() -> ExitCode {
                 Ok(with_notice(&hc, &root, space.as_deref(), json, text))
             })
             .map(|output| (output, ExitCode::SUCCESS)),
-        Command::State { space, json } => state::root_from_env()
+        Command::State {
+            space,
+            files,
+            file,
+            json,
+        } => state::root_from_env()
             .and_then(|root| {
+                if files || file.is_some() {
+                    let id = heelr::hc::space_of(&hc, space.as_deref())?;
+                    let folder = state::Space::new(&root, &id)?;
+                    return Ok(match file {
+                        Some(file) => render(
+                            &space_state::raw::read(&folder, &file)?,
+                            json,
+                            space_state::raw::Opened::to_text,
+                        ),
+                        None => render(
+                            &space_state::raw::files(&folder, &id)?,
+                            json,
+                            space_state::raw::Files::to_text,
+                        ),
+                    });
+                }
                 let engineer = settings::read(settings::file_from_env().as_deref())?;
-                space_state::show(&hc, &root, space.as_deref(), &engineer)
+                let shown = space_state::show(&hc, &root, space.as_deref(), &engineer)?;
+                Ok(render(&shown, json, space_state::Shown::to_text))
             })
-            .map(|shown| {
-                (
-                    render(&shown, json, space_state::Shown::to_text),
-                    ExitCode::SUCCESS,
-                )
-            }),
+            .map(|text| (text, ExitCode::SUCCESS)),
         Command::Clean { space, yes, json } => state::root_from_env()
             .and_then(|root| {
                 let cleaned = clean::clean(&hc, &root, space.as_deref(), yes, run::now())?;

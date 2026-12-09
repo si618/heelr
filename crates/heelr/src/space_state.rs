@@ -392,5 +392,7 @@ pub fn show(
     })
 }
 
+pub mod raw;
+
 #[cfg(test)]
 mod tests;

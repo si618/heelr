@@ -25,6 +25,9 @@ pub enum Error {
     NoSpace,
     /// A space id can't be a folder name.
     SpaceName { space: String },
+    /// `heelr state --file` was asked for a path it doesn't read: one outside the space's
+    /// state folder, or one that isn't a file.
+    StatePath { path: PathBuf, why: &'static str },
     /// No variable says where the state folder goes.
     NoStateFolder,
     /// No environment variable says where the engineer's settings are.
@@ -293,6 +296,11 @@ impl fmt::Display for Error {
             Self::SpaceName { space } => write!(
                 f,
                 "`{space}` isn't a space id: use letters, digits, `-`, and `_`"
+            ),
+            Self::StatePath { path, why } => write!(
+                f,
+                "won't read {}: {why}. Name a file in the space's state folder, relative to it, as `heelr state --files` lists it",
+                path.display()
             ),
             Self::NoConfigFolder => write!(
                 f,
@@ -743,6 +751,7 @@ impl std::error::Error for Error {
             | Self::NoSpace
             | Self::SpaceClosed { .. }
             | Self::SpaceName { .. }
+            | Self::StatePath { .. }
             | Self::NoStateFolder
             | Self::NoConfigFolder
             | Self::NoAppHome

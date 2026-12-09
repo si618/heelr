@@ -404,6 +404,54 @@ auto: boolean,
  */
 briefs: Array<string>, };
 
+export type StateFiles = { schema: number, space: string, 
+/**
+ * The space's state folder.
+ */
+root: string, 
+/**
+ * What's in it: folders first, then files, each by name.
+ */
+entries: Array<StateEntry>, };
+
+export type StateEntry = { name: string, 
+/**
+ * The path `heelr state --file` takes for it: relative to the state folder, with `/`
+ * between its parts on every platform.
+ */
+path: string, kind: EntryKind, 
+/**
+ * Its size in bytes. 0 for a folder and a link.
+ */
+size: number, 
+/**
+ * What a folder holds, in the same order. Empty for a file and a link.
+ */
+children: Array<StateEntry>, };
+
+export type EntryKind = "folder" | "file" | "link";
+
+export type StateFile = { schema: number, 
+/**
+ * The path as it was asked for.
+ */
+path: string, kind: FileKind, 
+/**
+ * The whole file's size in bytes.
+ */
+size: number, 
+/**
+ * The file's text, or the part of it `cut` names. Empty for a binary file.
+ */
+text: string, 
+/**
+ * What part of the file `text` holds when it isn't all of it, such as "the last 500
+ * records". `None` when `text` is the whole file.
+ */
+cut: string | null, };
+
+export type FileKind = "markdown" | "jsonl" | "json" | "text" | "binary";
+
 export type Worktree = { 
 /**
  * The run that asked for it.

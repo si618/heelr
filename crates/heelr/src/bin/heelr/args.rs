@@ -52,6 +52,13 @@ pub(crate) enum Command {
         /// The space to show. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
+        /// List the files in the space's state folder instead
+        #[arg(long, conflicts_with = "file")]
+        files: bool,
+        /// Print one file of the space's state folder instead, named relative to it, as
+        /// `--files` lists it. Prints the first 256 KiB, or a log's last 500 records
+        #[arg(long, value_name = "PATH")]
+        file: Option<PathBuf>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
