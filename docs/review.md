@@ -256,6 +256,7 @@ The space's watcher runs a review with no model turn of its own, and no drover h
   - **Only rounds that froze the same work count together.** A clean round from before the work changed is left out, so the work the engineer gets was read that many times.
   - **A round that's read again with findings to fix goes on as any other.** They go back to the worker, its next delivery opens a round, and the count of clean rounds starts again. `review.rounds` still counts only the rounds in a row with findings to fix.
   - **A review no run was delivered for isn't read again.** It's nobody's to end. A worker that declined every finding still ends its review as ready at once, because the engineer decides those.
+- **The engineer doesn't vote.** A vote is a verifier's judgement, and the engineer judges a finding with a mark and with the round's verdict. So `heelr review vote` runs only in a verifier's terminal, and refuses the engineer's. Decided on 2026-12-09. Until then the engineer could record a vote by hand, which ended no reviewer's turn.
 - **Not built yet:**
   - A watcher that stops after a clean round and before it opens the next, or between a review's last step and its news, leaves the run under review until the run is delivered again.
   - The count of findings still open covers the last round alone.

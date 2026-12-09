@@ -15,7 +15,7 @@ For a command's exact arguments, run `heelr <command> --help`. `heelr --help` li
 - Change Heelr's state only with `heelr`. Never edit a file in its state folder.
 - Read an agent's status from `heelr status` or `hc get <address>`. Don't read its screen to guess it.
 - A line that starts `heelr news` or `heelr report` comes from the space's watcher. Don't reply to it.
-- `heelr review comment`, `ask`, `submit`, `mark`, and `follow-up` speak for the engineer. Run one only when they tell you to, with their words.
+- `heelr review comment`, `ask`, `submit`, `mark`, and `follow-up` speak for the engineer. They refuse a terminal Heelr started. In any other, run one only when the engineer tells you to, with their words.
 - If Heelr started you as a drover, a worker, a reviewer, or a verifier, your own instructions name your commands. Follow them, and run no other role's commands.
 - A command for one role refuses a terminal of any other, and one Heelr didn't start. The error names the role it needs.
 
