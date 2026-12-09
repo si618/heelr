@@ -378,12 +378,15 @@ export default class Heelr extends View {
 
     const demo = banner(this.report);
     // The inbox and the herd scroll, so the news, `Logs`, and `Heelr Settings` stay at the
-    // panel's foot. They keep at least 40% of the panel, so in a short window the news and
-    // `Logs` open below them shrink first, and the foot's rows aren't cut off.
+    // panel's foot. In a short window the body and the news and `Logs` open below it share
+    // what's left after the rows, each in proportion to its content, and the two below
+    // give way three times as fast. Nothing has a floor, so the rows stay in.
     const body = v_flex()
       .id("heelr-body")
-      .flex_1()
-      .min_h("40%")
+      .flex_grow(1)
+      .flex_shrink(1)
+      .flex_basis("auto")
+      .min_h(0)
       .gap(6)
       .overflow_y_scroll();
     const content = (
@@ -534,8 +537,8 @@ export default class Heelr extends View {
       : [];
     const newsBody = v_flex()
       .id("heelr-news-body")
-      // It shrinks, and scrolls, when the panel has no room for all of it.
-      .flex_shrink(1)
+      // It shrinks, and scrolls, faster than the inbox and the herd.
+      .flex_shrink(3)
       .min_h(0)
       .max_h(220)
       .px(8)
@@ -582,8 +585,8 @@ export default class Heelr extends View {
       .child(div().flex_none().text_color(t.dim).child(logs.action));
     const logsBody = v_flex()
       .id("heelr-logs-body")
-      // It shrinks, and scrolls, when the panel has no room for all of it.
-      .flex_shrink(1)
+      // It shrinks, and scrolls, faster than the inbox and the herd.
+      .flex_shrink(3)
       .min_h(0)
       .max_h(220)
       .px(8)
