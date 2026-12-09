@@ -373,16 +373,22 @@ pub(crate) fn up_with(
         .map(str::trim)
         .filter(|prompt| !prompt.is_empty())
         .map(String::from);
+    // Held until the watcher has started, so `heelr down` either ends the watcher this
+    // finds or holds it down before this releases it, and never leaves it in between.
+    let held = lock(&folder)?;
     // `heelr up` undoes `heelr down`, so a watcher that ends from now on is started again.
     release(&folder)?;
+    // Listed again under the lock, because `heelr down` can have ended the watcher since.
     // The watcher starts first, so it sees the drover start.
-    let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
+    let (watcher, watcher_started) = match with_role(&live_terminals(hc, &space_id)?, &Role::Watch)
+    {
         Some(address) => (address, false),
         None => {
             let watcher = start_watcher(hc, &space_id, heelr, debug, extras)?;
             (watcher.address, watcher.started)
         }
     };
+    drop(held);
     if let Some(address) = drover {
         return Ok(Up {
             space: space_id,
@@ -476,16 +482,10 @@ mod tests {
 
     #[test]
     fn up_starts_the_drover_template_without_a_parent() {
+        let state = tempfile::tempdir().unwrap();
         let hc = shell();
 
-        up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         let launched = hc.launched.borrow();
         assert_eq!(launched.len(), 1);
@@ -502,8 +502,9 @@ mod tests {
 
     #[test]
     fn up_points_the_drover_at_the_spaces_route() {
+        let state = tempfile::tempdir().unwrap();
         let hc = shell();
-        let root = Path::new("/state");
+        let root = state.path();
 
         let result = up(&hc, root, None, Path::new("/bin/heelr"), false).unwrap();
 
@@ -517,11 +518,12 @@ mod tests {
 
     #[test]
     fn up_names_a_named_space_by_its_name_and_its_id_in_the_drovers_task() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals[0]
             .labels
             .insert(WHERE_LABEL.to_string(), "Heelr / 1".to_string());
-        let root = Path::new("/state");
+        let root = state.path();
 
         let result = up(&hc, root, None, Path::new("/bin/heelr"), false).unwrap();
 
@@ -541,14 +543,8 @@ mod tests {
 
     #[test]
     fn up_reports_the_drover_it_started() {
-        let result = up(
-            &shell(),
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let result = up(&shell(), state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(result.started);
         assert_eq!(result.address, "t99");
@@ -1033,16 +1029,10 @@ mod tests {
 
     #[test]
     fn up_starts_the_watcher_from_this_program_without_a_parent() {
+        let state = tempfile::tempdir().unwrap();
         let hc = shell();
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert_eq!(
             *hc.programs.borrow(),
@@ -1065,16 +1055,10 @@ mod tests {
 
     #[test]
     fn up_passes_debug_to_the_watcher_it_starts() {
+        let state = tempfile::tempdir().unwrap();
         let hc = shell();
 
-        up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            true,
-        )
-        .unwrap();
+        up(&hc, state.path(), None, Path::new("/bin/heelr"), true).unwrap();
 
         assert_eq!(
             hc.programs.borrow()[0].argv,
@@ -1084,6 +1068,7 @@ mod tests {
 
     #[test]
     fn up_leaves_a_watcher_that_names_the_space_with_its_own_label() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(terminal(
             "t5",
@@ -1094,14 +1079,7 @@ mod tests {
             &[(WATCHED_LABEL, "sp2"), (ROLE_LABEL, "watch")],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(hc.programs.borrow().is_empty());
         assert_eq!(result.watcher, "t5");
@@ -1109,20 +1087,14 @@ mod tests {
 
     #[test]
     fn up_leaves_a_live_watcher_alone() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(terminal(
             "t5",
             &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "watch")],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(hc.programs.borrow().is_empty());
         assert!(!result.watcher_started);
@@ -1135,20 +1107,14 @@ mod tests {
 
     #[test]
     fn up_starts_a_watcher_when_only_another_space_has_one() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(terminal(
             "t5",
             &[(SPACE_LABEL, "sp2"), (ROLE_LABEL, "watch")],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(result.watcher_started);
         assert_eq!(hc.programs.borrow().len(), 1);
@@ -1156,20 +1122,14 @@ mod tests {
 
     #[test]
     fn up_starts_a_missing_watcher_beside_a_live_drover() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(terminal(
             "t4",
             &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(hc.launched.borrow().is_empty());
         assert_eq!(hc.programs.borrow().len(), 1);
@@ -1181,7 +1141,37 @@ mod tests {
     }
 
     #[test]
+    fn up_waits_while_down_holds_the_watcher_and_releases_it_after() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        hold(&folder, 5).unwrap();
+        let held = lock(&folder).unwrap();
+        let root = state.path().to_path_buf();
+
+        let starting = std::thread::spawn(move || {
+            let mut hc = shell();
+            hc.terminals.push(terminal(
+                "t4",
+                &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+            ));
+            up(&hc, &root, None, Path::new("/bin/heelr"), false).unwrap();
+            hc.programs.into_inner().len()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let held_while_locked = folder.watcher_down().exists();
+        drop(held);
+
+        assert!(
+            held_while_locked,
+            "up released the hold while the lock was taken"
+        );
+        assert_eq!(starting.join().unwrap(), 1);
+        assert!(!folder.watcher_down().exists());
+    }
+
+    #[test]
     fn up_leaves_a_live_drover_alone() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(terminal(
             "t4",
@@ -1192,14 +1182,7 @@ mod tests {
             &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "watch")],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(hc.launched.borrow().is_empty());
         assert!(hc.programs.borrow().is_empty());
@@ -1214,20 +1197,14 @@ mod tests {
 
     #[test]
     fn up_starts_a_drover_when_only_another_space_has_one() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(terminal(
             "t4",
             &[(SPACE_LABEL, "sp2"), (ROLE_LABEL, "drover")],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(result.started);
         assert_eq!(hc.launched.borrow().len(), 1);
@@ -1235,6 +1212,7 @@ mod tests {
 
     #[test]
     fn up_does_not_count_a_worker_as_the_drover() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(terminal(
             "t4",
@@ -1245,20 +1223,14 @@ mod tests {
             ],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(result.started);
     }
 
     #[test]
     fn up_uses_the_named_space_without_its_machine() {
+        let state = tempfile::tempdir().unwrap();
         let hc = FakeHc {
             own_address: None,
             ..shell()
@@ -1266,7 +1238,7 @@ mod tests {
 
         let result = up(
             &hc,
-            Path::new("/state"),
+            state.path(),
             Some("linux/sp2"),
             Path::new("/bin/heelr"),
             false,
@@ -1279,18 +1251,13 @@ mod tests {
 
     #[test]
     fn up_refuses_when_the_drover_template_is_not_installed() {
+        let state = tempfile::tempdir().unwrap();
         let hc = FakeHc {
             templates: vec![WORKER_TEMPLATE.to_string()],
             ..shell()
         };
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        );
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false);
 
         assert!(
             matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-drover"),
@@ -1305,6 +1272,7 @@ mod tests {
 
     #[test]
     fn up_says_how_to_look_when_the_task_was_not_sent() {
+        let state = tempfile::tempdir().unwrap();
         let hc = FakeHc {
             first_message: Some(FirstMessage {
                 sent: false,
@@ -1313,14 +1281,7 @@ mod tests {
             ..shell()
         };
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(!result.task_sent);
         assert_eq!(
@@ -1363,20 +1324,14 @@ mod tests {
 
     #[test]
     fn up_starts_a_drover_when_the_last_ones_terminal_finished() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(finished(
             "t2",
             &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Drover.as_str())],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert!(result.started);
         assert_eq!(result.address, "t99");
@@ -1407,16 +1362,10 @@ mod tests {
 
     #[test]
     fn up_keeps_the_task_it_gave_the_drover_it_started() {
+        let state = tempfile::tempdir().unwrap();
         let hc = shell();
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         assert_eq!(result.task, Some(hc.launched.borrow()[0].task.clone()));
     }
