@@ -111,9 +111,6 @@ pub fn done(
         .clone()
         .or_else(|| last.map(|news| news.address))
         .unwrap_or_default();
-    // A submission that waited for the worker waits no longer, so the watcher doesn't
-    // start the worker again to take it, nor a new run that takes the name.
-    crate::waiting::end(&space, run, at)?;
     // The news goes before the kill, so the watcher finds it when the terminal ends.
     space.news().append(&News {
         at,
@@ -122,6 +119,12 @@ pub fn done(
         address,
         detail: None,
     })?;
+    // A submission that waited for the worker waits no longer, so the watcher doesn't
+    // start the worker again to take it, nor a new run that takes the name. It's ended
+    // after the news, so a news log that can't be written leaves it waiting. One this
+    // misses, as when its record can't be written, the watcher ends, because the run is
+    // done.
+    crate::waiting::end(&space, run, at)?;
     if let Some(address) = &live {
         hc.kill(address)?;
     }
