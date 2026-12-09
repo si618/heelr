@@ -309,12 +309,12 @@ impl fmt::Display for Error {
             ),
             Self::WorktreeFolderTaken { run, folder } => write!(
                 f,
-                "can't make a worktree for the run `{run}`: {} is already there. Give the run another name",
+                "can't make a worktree for the run `{run}`: {} is already there. Give the run another name, or move what's there. When it's a worktree whose work nothing needs, `git worktree remove` removes it",
                 folder.display()
             ),
             Self::WorktreeBranchTaken { run, branch } => write!(
                 f,
-                "can't make a worktree for the run `{run}`: the branch `{branch}` is already there. Give the run another name"
+                "can't make a worktree for the run `{run}`: the branch `{branch}` is already there. Give the run another name. When nothing needs the work on it, `git branch -D {branch}` removes it. Git refuses while a worktree has the branch and names that worktree, and `git worktree prune` clears one whose folder is gone"
             ),
             Self::PlaybookName { name } => write!(
                 f,

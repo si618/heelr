@@ -56,7 +56,6 @@ Osmani
 pathspecs
 Pocock
 prolog
-prunable
 pypi
 pyproject
 quot
