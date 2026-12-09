@@ -238,13 +238,32 @@ export function rowIcon(row, panes, agents, machine) {
 }
 
 /**
+ * The name of a run's review tab: the magnifier, then the run, so a long run's name fits
+ * the tab bar.
+ * @param {string} run
+ */
+export function reviewTabName(run) {
+  return `\u{1F50D} ${run}`;
+}
+
+/**
+ * Whether a tab holds the review of `run`. A tab opened before the name took the magnifier
+ * is named `review <run>`, and is still found, so it's shown and closed as a new one is.
+ * @param {{ name: string }} tab
+ * @param {string} run
+ */
+export function isReviewTab(tab, run) {
+  return tab.name === reviewTabName(run) || tab.name === `review ${run}`;
+}
+
+/**
  * The app command that opens a run's review, as a tab of the `heelr-review` mod. The
  * review is of the folder heelr gives for the run's work, which it still knows once the
  * run's terminal is gone. A CLI too old to give one leaves the folder the run's live
  * terminal is in. `null` for an item that names no run, and for a run with neither. The
  * inbox doesn't say whether a run has a review, so the mod says when it has none. A run
  * whose review already has a tab in the space gets the command that shows that tab, so a
- * second click opens no second review. The tab is found by the name this function gave it.
+ * second click opens no second review. The tab is found by `isReviewTab`.
  * @param {{ run?: string | null, address: string, folder?: string | null }} item
  * @param {StatusReport} report
  * @param {string} space The space's id as the app gives it.
@@ -252,8 +271,8 @@ export function rowIcon(row, panes, agents, machine) {
  */
 export function reviewTab(item, report, space, tabs = []) {
   if (!item.run) return null;
-  const name = `review ${item.run}`;
-  const open = tabs.find((tab) => tab.name === name);
+  const run = item.run;
+  const open = tabs.find((tab) => isReviewTab(tab, run));
   if (open) return { name: "tab.select", args: { id: open.id } };
   const folder =
     item.folder ||
@@ -263,7 +282,7 @@ export function reviewTab(item, report, space, tabs = []) {
     name: "tab.new",
     args: {
       mod: "heelr-review",
-      name,
+      name: reviewTabName(run),
       props: { folder, space },
     },
   };
@@ -272,7 +291,7 @@ export function reviewTab(item, report, space, tabs = []) {
 /**
  * What the panel does about each run whose news says it's done: it closes the run's review
  * tab, so a review of a worktree the engineer might have removed doesn't stay open. A
- * review's tab is found by the name `reviewTab` gives it. A piece of `done` news counts
+ * review's tab is found by `isReviewTab`. A piece of `done` news counts
  * only while it's the newest news of its run, so a tab opened for a later run that reuses
  * the name stays. `handled` holds a key for each piece of `done` news already seen, and
  * `seen` gives the keys to add: every piece of `done` news is acted on the first time the
@@ -296,7 +315,7 @@ export function doneTabs(report, tabs = [], handled = new Set()) {
     const key = `${report.space}/${item.run}@${item.at}`;
     if (item.kind !== "done" || !newest || handled.has(key)) continue;
     result.seen.push(key);
-    const tab = tabs.find((tab) => tab.name === `review ${item.run}`);
+    const tab = tabs.find((tab) => isReviewTab(tab, item.run));
     // Each close leaves one tab fewer, and one stays, however many runs are done.
     if (tab && tabs.length - result.close.length > 1)
       result.close.push({ name: "tab.close", args: { id: tab.id } });
