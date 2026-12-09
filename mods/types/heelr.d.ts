@@ -257,6 +257,171 @@ set: boolean, };
 
 export type SettingValue = number | boolean;
 
+export type SpaceState = { schema: number, space: SpaceAbout, 
+/**
+ * The space's lead agent. `None` when no drover is live and none was ever started.
+ */
+drover: Seat | null, 
+/**
+ * The space's watcher. `None` when none is live.
+ */
+watcher: Seat | null, 
+/**
+ * Each run the state names, by name.
+ */
+runs: Array<RunState>, 
+/**
+ * The live terminals that are neither the drover, the watcher, nor a run's worker,
+ * such as a round's reviewers.
+ */
+others: Array<Seat>, cleaning: Cleaning, };
+
+export type SpaceAbout = { 
+/**
+ * The id the `herdr.space` label holds.
+ */
+id: string, 
+/**
+ * The name the Herdr app shows. `None` when no live terminal is in one of its tabs.
+ */
+name: string | null, 
+/**
+ * The folder the drover last started in. `None` when no drover was recorded.
+ */
+folder: string | null, 
+/**
+ * The space's folder in the state folder.
+ */
+state: string, 
+/**
+ * The space's copy of its playbook. `None` when it has none.
+ */
+playbook: string | null, 
+/**
+ * What the playbook says it's for.
+ */
+description: string, 
+/**
+ * The reviewers a round starts, in the order it starts them.
+ */
+reviewers: Array<string>, 
+/**
+ * The folder of the demo the space runs. `None` when it runs none.
+ */
+demo: string | null, };
+
+export type Seat = { 
+/**
+ * The `hc` address. `None` when the record names none.
+ */
+address: string | null, 
+/**
+ * Whether `hc` lists the terminal now.
+ */
+live: boolean, role: Role | null, 
+/**
+ * The program in it, as herdr-core names it.
+ */
+agent: string | null, 
+/**
+ * What it reports now. `None` for a terminal that isn't live, and for a shell.
+ */
+status: AgentState | null, 
+/**
+ * The agent session it last started with or took up again.
+ */
+session: string | null, 
+/**
+ * The folder it runs in, or started in when it isn't live.
+ */
+folder: string | null, };
+
+export type RunState = { name: string, 
+/**
+ * Its worker's terminal, live or last recorded.
+ */
+terminal: Seat | null, 
+/**
+ * The worktree `heelr run start --worktree` made for it.
+ */
+worktree: Worktree | null, 
+/**
+ * Where its work is: its last delivery's folder, else where its worker started.
+ */
+folder: string | null, 
+/**
+ * What its worker last reported.
+ */
+progress: Progress | null, 
+/**
+ * The brief it started with. `None` once `heelr clean` removed it.
+ */
+brief: string | null, 
+/**
+ * When `heelr run done` recorded that it's over, in milliseconds since the Unix epoch.
+ */
+done: number | null, 
+/**
+ * The review of its work. `None` when none was opened.
+ */
+review: ReviewState | null, };
+
+export type ReviewState = { 
+/**
+ * The name the review goes by: the worktree's folder name.
+ */
+worktree: string, 
+/**
+ * The rounds, the oldest first.
+ */
+rounds: Array<RoundState>, };
+
+export type RoundState = { 
+/**
+ * Counted from 1.
+ */
+n: number, 
+/**
+ * When it was opened, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * The commit the review compares with.
+ */
+base: string, 
+/**
+ * The commit that holds the worktree as the round froze it.
+ */
+snapshot: string, };
+
+export type Cleaning = { 
+/**
+ * `clean.auto`: whether the watcher removes what `news.days` hides.
+ */
+auto: boolean, 
+/**
+ * The briefs the space still holds, by run name.
+ */
+briefs: Array<string>, };
+
+export type Worktree = { 
+/**
+ * The run that asked for it.
+ */
+run: string, 
+/**
+ * When it was made, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * The repository: its main worktree, or its git folder when it's bare.
+ */
+repository: string, folder: string, branch: string, 
+/**
+ * The commit the branch started at.
+ */
+commit: string, };
+
 export type ReviewDiff = { schema: number, space: string, 
 /**
  * The name the review goes by: the worktree's folder name.

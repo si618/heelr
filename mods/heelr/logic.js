@@ -102,20 +102,14 @@ export function age(since, now) {
   return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
 }
 
-// The theme colour for each reason something waits, and each kind of news. heelr gives the
-// words for each, so this mod keeps no copy of them.
+// The theme colour for each reason something waits. heelr gives the words for each, so
+// this mod keeps no copy of them.
 /** @type {Record<string, string>} */
 const COLOURS = {
   "needs-you": "blocked",
   failed: "blocked",
   "turn-ended": "idle",
   ready: "done",
-  "working-again": "working",
-  reviewing: "working",
-  "review-stopped": "blocked",
-  approved: "done",
-  "changes-requested": "working",
-  done: "done",
 };
 
 // A kind this mod doesn't know is dimmed, and shown by the words heelr gives for it.
@@ -171,27 +165,6 @@ export function inboxRows(report, now, space, tabs = []) {
     age: age(item.since, now),
     detail: item.detail ?? "",
     review: reviewTab(item, report, space, tabs),
-  }));
-}
-
-/**
- * The latest news, as rows, in the order heelr gave: the newest first. The detail says how
- * a failed run ended, which the inbox stops showing after a day. `live` says whether the
- * terminal the news names is still there, so a click can show it. News outlives its
- * terminal, and a worker that's started again has a new one.
- * @param {StatusReport} report
- * @param {number} now
- */
-export function newsRows(report, now) {
-  const live = new Set(report.terminals.map((terminal) => terminal.address));
-  return (report.news ?? []).map((item) => ({
-    address: item.address,
-    live: live.has(item.address),
-    label: labelOf(item, item.kind),
-    colour: colourOf(item.kind),
-    who: item.run ?? "",
-    age: age(item.at, now),
-    detail: item.detail ?? "",
   }));
 }
 
@@ -519,95 +492,6 @@ export function cleanLine(cleaned) {
     : { text: `${what} to clean up`, ask: true };
 }
 
-/**
- * How many of the things the watcher wrote the `Logs` section draws. A mod has 50 ms to
- * render, so the section never draws all that a CLI might send.
- */
-export const LOG_DRAWN = 40;
-
-/** How many lines the section draws of one thing the watcher wrote. */
-export const LOG_LINES = 8;
-
-/**
- * The `Logs` section at the panel's foot: what the space's watcher wrote to its terminal,
- * the newest first, as heelr gives it. Closed, it has no rows, so nothing of the log is
- * drawn. Each row has how long ago it was written and its text as lines, because what a
- * clean-up removed takes several. `note` stands in for the rows of a space whose watcher
- * wrote nothing, and for a CLI too old to say.
- * @param {StatusReport} report
- * @param {boolean} open Whether the engineer opened the section.
- * @param {number} now
- */
-export function logSection(report, open, now) {
-  if (!open) return { open, action: "show", rows: [], note: "" };
-  const rows = (report.log ?? []).slice(0, LOG_DRAWN).map((item) => {
-    const lines = String(item.text ?? "").split("\n");
-    const more = lines.length - LOG_LINES;
-    return {
-      age: age(item.at, now),
-      lines:
-        more > 0 ? [...lines.slice(0, LOG_LINES), `and ${more} more`] : lines,
-    };
-  });
-  return {
-    open,
-    action: "hide",
-    rows,
-    note: rows.length === 0 ? "The watcher has written nothing" : "",
-  };
-}
-
-/**
- * The news section at the panel's foot, above `Logs`. Nearly all the news that waits on
- * the engineer is also in the inbox, so the rest is history, and it's closed until a click.
- * Closed, it has no rows, and its row still says how many pieces there are. With no news
- * it says so, and has nothing to open.
- * @param {StatusReport} report
- * @param {boolean} open Whether the engineer opened the section.
- * @param {number} now
- */
-export function newsSection(report, open, now) {
-  const count = (report.news ?? []).length;
-  if (count === 0)
-    return {
-      open: false,
-      title: "No recent news",
-      count: "",
-      action: "",
-      rows: [],
-    };
-  return {
-    open,
-    title: "News",
-    count: String(count),
-    action: open ? "hide" : "show",
-    rows: open ? newsRows(report, now) : [],
-  };
-}
-
-/** Where the app's storage for the panel holds whether `Logs` is open. */
-export const LOGS_KEY = "logs";
-
-/** Where the app's storage for the panel holds whether the news is open. */
-export const NEWS_KEY = "news";
-
-/**
- * Whether a section at the panel's foot is open, from what the app's storage holds. It's
- * closed until the engineer opens it, and for a mod the app gives no storage.
- * @param {string | null | undefined} stored
- */
-export function sectionOpen(stored) {
-  return stored === "open";
-}
-
-/**
- * What the app's storage holds for a section at the panel's foot that's open, or closed.
- * @param {boolean} open
- */
-export function sectionStored(open) {
-  return open ? "open" : "closed";
-}
-
 // The key the app's storage keeps the `done` news under that the panel has acted on.
 export const DONE_KEY = "done-news";
 
@@ -739,4 +623,13 @@ export function endCall(calls, ticket) {
 export const OPEN_SETTINGS = {
   name: "mod.open",
   args: { name: "heelr-settings" },
+};
+
+/**
+ * The app's command that opens the debug dialog: the `heelr-debug` mod, as the dialog its
+ * `mod.json` asks for. The app closes it when the command runs again.
+ */
+export const OPEN_DEBUG = {
+  name: "mod.open",
+  args: { name: "heelr-debug" },
 };

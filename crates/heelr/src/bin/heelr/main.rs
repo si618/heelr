@@ -16,7 +16,7 @@ use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
     inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, roles,
-    run, run_done, session, settings, state, status, submit, up, verifier, watch,
+    run, run_done, session, settings, space_state, state, status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
@@ -72,6 +72,17 @@ fn main() -> ExitCode {
                 Ok(with_notice(&hc, &root, space.as_deref(), json, text))
             })
             .map(|output| (output, ExitCode::SUCCESS)),
+        Command::State { space, json } => state::root_from_env()
+            .and_then(|root| {
+                let engineer = settings::read(settings::file_from_env().as_deref())?;
+                space_state::show(&hc, &root, space.as_deref(), &engineer)
+            })
+            .map(|shown| {
+                (
+                    render(&shown, json, space_state::Shown::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
         Command::Clean { space, yes, json } => state::root_from_env()
             .and_then(|root| {
                 let cleaned = clean::clean(&hc, &root, space.as_deref(), yes, run::now())?;
@@ -1038,8 +1049,9 @@ mod tests {
 
     /// The commands the diagram leaves out, because they don't explain the architecture.
     /// `heelr --help` lists them. A new command gets a chip in the diagram or a place here.
-    const NOT_DRAWN: [&str; 9] = [
-        "clean", "doctor", "undock", "session", "settings", "playbook", "reviewer", "demo", "watch",
+    const NOT_DRAWN: [&str; 10] = [
+        "state", "clean", "doctor", "undock", "session", "settings", "playbook", "reviewer",
+        "demo", "watch",
     ];
 
     /// The diagram from the heading of its `heelr CLI` box on, where the chips are. A word

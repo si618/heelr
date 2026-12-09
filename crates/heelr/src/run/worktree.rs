@@ -23,6 +23,7 @@ use crate::state::Space;
 
 /// A worktree Heelr made for a run, as `worktrees.jsonl` records it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Worktree {
     /// The run that asked for it.
     pub run: String,

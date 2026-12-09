@@ -47,6 +47,15 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Show what a space's state holds: the space, its drover and watcher, and each run
+    State {
+        /// The space to show. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
     /// List what a space still holds about runs that are over, and remove it with `--yes`
     Clean {
         /// The space to clean. Defaults to the space of the terminal this runs in

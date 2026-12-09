@@ -1,6 +1,6 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
-// waits on the engineer, the herd, and at its foot the latest news and what the watcher
-// wrote.
+// waits on the engineer, and the herd. At its foot are `Debug`, which opens the news, the
+// watcher's log, and the space's state in a dialog, and `Heelr Settings`.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -17,8 +17,7 @@ import {
 } from "herdr";
 import {
   LINE_NODE,
-  LOGS_KEY,
-  NEWS_KEY,
+  OPEN_DEBUG,
   OPEN_SETTINGS,
   banner,
   beginCall,
@@ -36,17 +35,13 @@ import {
   inboxRows,
   staleFor,
   lineCommand,
-  logSection,
   newCalls,
-  newsSection,
   nodeOf,
   onRail,
   parseCleaned,
   parseReport,
   rowIcon,
   rows,
-  sectionOpen,
-  sectionStored,
   shown,
   showCommand,
   showTerminal,
@@ -56,8 +51,8 @@ import {
 
 /** @typedef {import("gpui-kit").Context} Context */
 
-// How wide a terminal's address is drawn, the same in the inbox, the herd, and the news,
-// so the three line up.
+// How wide a terminal's address is drawn, the same in the inbox and the herd, so the two
+// line up.
 const ADDRESS = 32;
 const REFRESH_MS = 5000;
 
@@ -99,12 +94,6 @@ export default class Heelr extends View {
     // A clean-up the engineer asked for: what heelr found or removed, or why it couldn't.
     /** @type {{ space: string, line?: ReturnType<typeof cleanLine>, error?: string } | null} */
     this.cleaning = null;
-    // Whether the engineer opened `Logs`, which the app's storage keeps for the next start.
-    /** @type {boolean} */
-    this.logs = sectionOpen(stored(LOGS_KEY));
-    // Whether the engineer opened the news, which the app's storage keeps the same way.
-    /** @type {boolean} */
-    this.news = sectionOpen(stored(NEWS_KEY));
     // Each piece of `done` news the panel has acted on. The app's storage keeps it, so a
     // new copy of the panel doesn't close a review tab the engineer opened again.
     /** @type {Set<string>} */
@@ -313,8 +302,8 @@ export default class Heelr extends View {
     const shownAgents = agents();
     const heading = (/** @type {string} */ text) =>
       div().pt(6).font_semibold().text_color(t.muted).child(text);
-    // What a row of the inbox or the news says: who and why on one line with how long
-    // ago, and the detail in full under it, because a docked panel is narrow.
+    // What a row of the inbox says: who and why on one line with how long ago, and the
+    // detail in full under it, because a docked panel is narrow.
     const told = (
       /** @type {{ label: string, colour: string, who: string, age: string, detail: string }} */ row,
     ) =>
@@ -332,19 +321,6 @@ export default class Heelr extends View {
         .children(
           row.detail ? [div().text_color(t.muted).child(row.detail)] : [],
         );
-    // A section at the foot opens or closes on a click, and the app's storage keeps it.
-    const toggle =
-      (/** @type {"logs" | "news"} */ field, /** @type {string} */ key) =>
-      /** @param {unknown} _event @param {Context} cx */
-      (_event, cx) => {
-        this[field] = !this[field];
-        try {
-          localStorage.setItem(key, sectionStored(this[field]));
-        } catch {
-          // The panel still has it until the app closes.
-        }
-        cx.notify();
-      };
     // A clean-up belongs to the space it was asked for.
     const cleaning =
       this.cleaning && this.cleaning.space === space?.id ? this.cleaning : null;
@@ -362,11 +338,7 @@ export default class Heelr extends View {
         .text_color(t.accent)
         .hover((el) => el.bg(t.selected))
         // A render's context is stale once the render ends, so the click's own is used.
-        .on_click((_event, cx) => {
-          // A link on the news row would open or close the news as well.
-          cx.stop_propagation();
-          act(cx);
-        })
+        .on_click((_event, cx) => act(cx))
         .child(text);
     const waiting = inboxRows(
       this.report,
@@ -374,13 +346,10 @@ export default class Heelr extends View {
       space?.id ?? this.report.space,
       space?.tabs,
     );
-    const news = newsSection(this.report, this.news, now);
 
     const demo = banner(this.report);
-    // The inbox and the herd scroll, so the news, `Logs`, and `Heelr Settings` stay at the
-    // panel's foot. The body takes the room the news and `Logs` leave, and each of them
-    // keeps at most a fifth of the panel, so the inbox and the herd keep three fifths of it
-    // less the rows.
+    // The inbox and the herd scroll, so `Debug` and `Heelr Settings` stay at the panel's
+    // foot.
     const body = v_flex()
       .id("heelr-body")
       .flex_1()
@@ -474,36 +443,6 @@ export default class Heelr extends View {
             );
         }),
       );
-    // The news is at the foot, above `Logs`: nearly all of it that waits on the engineer is
-    // in the inbox too, and the herd shows each live terminal, so the rest is history. It's
-    // closed until a click, and then its rows scroll in a box of their own. `clean up` is
-    // on its row, because what it removes is what the news tells of runs that are over.
-    const newsRow = (
-      news.action ? h_flex().on_click(toggle("news", NEWS_KEY)) : h_flex()
-    )
-      .id("heelr-news")
-      .flex_none()
-      .h(28)
-      .px(8)
-      .gap(9)
-      .items_center()
-      .rounded(8)
-      .text_color(t.muted)
-      .when(news.action !== "", (el) =>
-        el
-          .cursor_pointer()
-          .hover((el) => el.bg(t.hover).text_color(t.foreground)),
-      )
-      .child(news.title)
-      .child(div().flex_none().text_color(t.dim).child(news.count))
-      .child(div().flex_1())
-      // heelr lists what the space's finished runs left, and removes it on a second click.
-      .children(
-        space && canClean(report)
-          ? [link("clean", "clean up", (cx) => this.clean(cx, space, false))]
-          : [],
-      )
-      .child(div().flex_none().text_color(t.dim).child(news.action));
     const cleaned = cleaning
       ? [
           h_flex()
@@ -533,113 +472,55 @@ export default class Heelr extends View {
             ),
         ]
       : [];
-    // A box under the body is as tall as its content, at most 220 px and a fifth of the
-    // panel. The scrolling box goes in a holder that the fifth caps, because a
-    // percentage resolves against the parent's height, and the holder's parent is the
-    // panel. When the rows leave no room, the boxes shrink, and the rows stay in.
-    const capped = (
+    // One of the two at the panel's foot, drawn as the app draws `Settings` under its
+    // spaces. A click opens its dialog, as the app's `Settings` does, and another closes it.
+    const footItem = (
       /** @type {string} */ id,
-      /** @type {ReturnType<typeof v_flex>} */ box,
-    ) => v_flex().id(id).flex_shrink(1).min_h(0).max_h("20%").child(box);
-    const newsBody = v_flex()
-      .id("heelr-news-body")
-      // It shrinks with its holder, and scrolls.
-      .flex_shrink(1)
-      .min_h(0)
-      .max_h(220)
-      .px(8)
-      .pb(4)
-      .gap(6)
-      .overflow_y_scroll()
-      .children(
-        news.rows.map((row, index) =>
-          // News of a terminal that's still there goes to it on a click, as a row above does.
-          (row.live
-            ? h_flex()
-                .cursor_pointer()
-                .hover((el) => el.bg(t.hover))
-                .on_click(show(row.address))
-            : h_flex()
-          )
-            .id(`news-${index}`)
-            .gap(8)
-            .items_start()
-            .child(
-              div().w(ADDRESS).flex_none().text_color(t.dim).child(row.address),
-            )
-            .child(told(row)),
-        ),
-      );
-    // `Logs` is under the news, above the settings: what the watcher wrote answers why
-    // something did or didn't happen, and is read more rarely still. It's closed until a
-    // click, and then its lines scroll in a box of their own.
-    const logs = logSection(report, this.logs, now);
-    const logsRow = h_flex()
-      .id("heelr-logs")
-      .flex_none()
-      .h(28)
-      .px(8)
-      .gap(9)
-      .items_center()
-      .rounded(8)
-      .text_color(t.muted)
-      .cursor_pointer()
-      .hover((el) => el.bg(t.hover).text_color(t.foreground))
-      .on_click(toggle("logs", LOGS_KEY))
-      .child("Logs")
-      .child(div().flex_1())
-      .child(div().flex_none().text_color(t.dim).child(logs.action));
-    const logsBody = v_flex()
-      .id("heelr-logs-body")
-      // It shrinks with its holder, and scrolls.
-      .flex_shrink(1)
-      .min_h(0)
-      .max_h(220)
-      .px(8)
-      .pb(4)
-      .gap(4)
-      .overflow_y_scroll()
-      .text_size(12)
-      .text_color(t.muted)
-      .children(logs.note ? [div().text_color(t.dim).child(logs.note)] : [])
-      .children(
-        logs.rows.map((row) =>
-          v_flex()
-            .child(
-              h_flex()
-                .gap(8)
-                .items_start()
-                .child(div().flex_1().min_w(0).child(row.lines[0]))
-                .child(div().flex_none().text_color(t.dim).child(row.age)),
-            )
-            .children(row.lines.slice(1).map((line) => div().child(line))),
-        ),
-      );
-    // The row at the panel's foot, drawn as the app draws `Settings` under its spaces,
-    // with the app's own icon. A click opens the settings as a dialog, as the app's does,
-    // and another closes it.
+      /** @type {string} */ icon,
+      /** @type {string} */ text,
+      /** @type {{ name: string, args: Record<string, unknown> }} */ command,
+    ) =>
+      h_flex()
+        .id(id)
+        .flex_none()
+        .h(28)
+        .px(8)
+        .gap(9)
+        .items_center()
+        .rounded(8)
+        .cursor_pointer()
+        .hover((el) => el.bg(t.hover).text_color(t.foreground))
+        .on_click(() => run(command.name, command.args))
+        .child(svg(icon).size(14))
+        .child(text);
+    // `clean up` is on the foot's line, at its end: what it removes is what the news tells
+    // of runs that are over, which `Debug` shows. heelr lists what the space's finished runs
+    // left, and removes it on a second click.
     const foot = h_flex()
-      .id("heelr-settings")
+      .id("heelr-foot")
       .flex_none()
-      .h(28)
-      .px(8)
-      .gap(9)
+      .gap(4)
       .items_center()
-      .rounded(8)
       .text_color(t.muted)
-      .cursor_pointer()
-      .hover((el) => el.bg(t.hover).text_color(t.foreground))
-      .on_click(() => run(OPEN_SETTINGS.name, OPEN_SETTINGS.args))
-      .child(svg("mods/workspace-chrome/settings.svg").size(14))
-      .child("Heelr Settings");
+      .child(footItem("heelr-debug", "mods/heelr/bug.svg", "Debug", OPEN_DEBUG))
+      .child(
+        footItem(
+          "heelr-settings",
+          "mods/workspace-chrome/settings.svg",
+          "Heelr Settings",
+          OPEN_SETTINGS,
+        ),
+      )
+      .child(div().flex_1())
+      .children(
+        space && canClean(report)
+          ? [link("clean", "clean up", (cx) => this.clean(cx, space, false))]
+          : [],
+      );
     return root
       .child(content)
       .child(div().flex_none().border_t(1).border_color(t.border))
-      .child(newsRow)
       .children(cleaned)
-      .children(news.open ? [capped("heelr-news-box", newsBody)] : [])
-      .child(logsRow)
-      .children(logs.open ? [capped("heelr-logs-box", logsBody)] : [])
       .child(foot);
   }
 }

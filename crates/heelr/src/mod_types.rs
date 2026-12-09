@@ -12,7 +12,7 @@ use ts_rs::{Config, TS};
 use crate::doctor::mod_schema;
 use crate::{
     ask, clean, comments, demo, diff, findings, fixes, follow_ups, hc, inbox, marks, review, run,
-    settings, status, submit, watch,
+    settings, space_state, status, submit, watch,
 };
 
 const HEADER: &str = "\
@@ -61,6 +61,15 @@ fn rendered() -> String {
         settings::Shown,
         settings::Setting,
         settings::Value,
+        // `heelr state --json`
+        space_state::Shown,
+        space_state::About,
+        space_state::Seat,
+        space_state::RunState,
+        space_state::ReviewState,
+        space_state::RoundState,
+        space_state::Cleaning,
+        run::worktree::Worktree,
         // `heelr review diff --json`
         diff::Diff,
         diff::File,
@@ -118,6 +127,7 @@ fn the_mods_types_match_the_types_the_cli_prints() {
 const PANEL: &str = include_str!("../../../mods/heelr/logic.js");
 const REVIEW: &str = include_str!("../../../mods/heelr-review/logic.js");
 const SETTINGS: &str = include_str!("../../../mods/heelr-settings/logic.js");
+const DEBUG: &str = include_str!("../../../mods/heelr-debug/logic.js");
 
 #[test]
 fn the_panel_reads_the_status_schema_the_cli_prints() {
@@ -138,4 +148,17 @@ fn the_settings_mod_reads_the_settings_schema_the_cli_prints() {
     let reads = mod_schema(SETTINGS);
 
     assert_eq!(reads, Some(settings::SCHEMA));
+}
+
+#[test]
+fn the_debug_mod_reads_the_state_and_status_schemas_the_cli_prints() {
+    let reads = mod_schema(DEBUG);
+
+    let status_reads = DEBUG
+        .split("export const STATUS_SCHEMA =")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next()?.trim().parse::<u32>().ok());
+
+    assert_eq!(reads, Some(space_state::SCHEMA));
+    assert_eq!(status_reads, Some(status::SCHEMA));
 }
