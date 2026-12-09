@@ -591,9 +591,8 @@ export const DONE_KEPT = 200;
 export function doneRead(stored) {
   try {
     const keys = JSON.parse(stored ?? "[]");
-    return new Set(
-      Array.isArray(keys) ? keys.filter((key) => typeof key === "string") : [],
-    );
+    // What isn't a list has no `filter`, and throws.
+    return new Set(keys.filter((key) => typeof key === "string"));
   } catch {
     return new Set();
   }
