@@ -228,3 +228,76 @@ fn work_folders_is_empty_for_a_space_that_recorded_nothing() {
 
     assert_eq!(folders, BTreeMap::new());
 }
+
+/// Records that `heelr run start --worktree` made `folder` for `run` at `at`.
+fn made_worktree(space: &Space, run: &str, folder: &str, at: u64) {
+    let worktree = Worktree {
+        run: run.to_string(),
+        at,
+        repository: PathBuf::from("/work/.bare"),
+        folder: PathBuf::from(folder),
+        branch: run.to_string(),
+        commit: "abc".to_string(),
+    };
+    space.worktrees().append(&worktree).unwrap();
+}
+
+#[test]
+fn work_folders_gives_a_worktree_run_its_folder_before_its_worker_records_anything() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    made_worktree(&space, "fix-anchors", "/work/fix-anchors", 1);
+
+    let folders = work_folders(&space).unwrap();
+
+    assert_eq!(
+        folders,
+        BTreeMap::from([(
+            "fix-anchors".to_string(),
+            PathBuf::from("/work/fix-anchors")
+        )])
+    );
+}
+
+#[test]
+fn work_folders_leaves_out_what_an_earlier_run_of_the_name_recorded_before_the_worktree() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    started_in(&space, "fix-anchors", "/work/main");
+    progressed(&space, "fix-anchors", Some("/work/old"));
+    made_worktree(&space, "fix-anchors", "/work/fix-anchors", 5);
+
+    let folders = work_folders(&space).unwrap();
+
+    assert_eq!(
+        folders,
+        BTreeMap::from([(
+            "fix-anchors".to_string(),
+            PathBuf::from("/work/fix-anchors")
+        )])
+    );
+}
+
+#[test]
+fn work_folders_takes_a_session_that_follows_the_worktree() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    made_worktree(&space, "fix-anchors", "/work/fix-anchors", 1);
+    started_in(&space, "fix-anchors", "/work/session");
+
+    let folders = work_folders(&space).unwrap();
+
+    assert_eq!(folders["fix-anchors"], PathBuf::from("/work/session"));
+}
+
+#[test]
+fn work_folders_takes_a_delivery_that_follows_the_worktree() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    made_worktree(&space, "fix-anchors", "/work/fix-anchors", 1);
+    progressed(&space, "fix-anchors", Some("/work/delivered"));
+
+    let folders = work_folders(&space).unwrap();
+
+    assert_eq!(folders["fix-anchors"], PathBuf::from("/work/delivered"));
+}

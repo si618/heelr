@@ -228,6 +228,11 @@ impl Space {
         Log::new(self.dir.join("sessions.jsonl"))
     }
 
+    /// Each worktree `heelr run start --worktree` made, with its repository and its run.
+    pub fn worktrees(&self) -> Log {
+        Log::new(self.dir.join("worktrees.jsonl"))
+    }
+
     /// The progress report's page, which `heelr report render` writes.
     pub fn report(&self) -> PathBuf {
         self.dir.join("report.html")

@@ -345,10 +345,24 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
         RunCommand::Start {
             name,
             brief,
+            worktree,
             space,
             json,
         } => {
-            let started = run::start(hc, &root, space.as_deref(), &name, &brief, run::now())?;
+            // A worktree is made from the repository the drover's folder is in.
+            let worktree_from = worktree
+                .then(env::current_dir)
+                .transpose()
+                .map_err(|source| Error::NoFolder { source })?;
+            let started = run::start(
+                hc,
+                &root,
+                space.as_deref(),
+                &name,
+                &brief,
+                worktree_from.as_deref(),
+                run::now(),
+            )?;
             Ok((
                 with_notice(
                     hc,

@@ -103,6 +103,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `reviewers/<name>.md`: its copy of each reviewer the playbook names
   - `watch.jsonl`: what the watcher wrote
   - `sessions.jsonl`: each worker's agent session
+  - `worktrees.jsonl`: each worktree `heelr run start --worktree` made, with its repository and its run
   - `briefs/<run>.md`: a copy of each run's brief
   - `reviews/`: from Phase 2, each worktree's review
     - `<worktree>.jsonl`: its rounds
@@ -148,6 +149,14 @@ Not built yet:
 `heelr up`, built in Phase 1, starts a space's drover and its watcher. The drover starts each worker with `heelr run start`. A worker reports with `heelr run status` and hands in its run with `heelr run deliver`, which runs the repository's checks. The watcher turns status changes into news for the drover, and `heelr inbox` lists what waits on the engineer.
 
 For each part as built, see [docs/drover.md](docs/drover.md): starting, delegating, progress, news, the inbox, checks, and worktrees.
+
+### Worktrees not built yet
+
+`heelr run start --worktree` makes a run's worktree and records it in `worktrees.jsonl`: [the drover's worktrees as built](docs/drover.md#the-drover). Three parts of the design aren't built:
+
+- **`--repo <folder>`, not built:** names the repository when it isn't the one the drover's folder is in, so a space under an organisation's folder can work in each repository there. [A space that isn't a repository](#a-space-that-isnt-a-repository) asks whether to require it there.
+- **Strays, not built:** a worker can still make a worktree on its own. `hc ls` gives each terminal's live folder, so `heelr status` would show a run whose folder is neither the space's own folder, nor a recorded worktree, nor a folder inside one of them. Heelr wouldn't adopt or remove it. Whether `hc ls` still gives the live folder after a terminal changes folder on Linux isn't measured yet, and the rule depends on it.
+- **Removing, not built:** Heelr would remove only what it recorded, only when the engineer says so, and would refuse a worktree with work that is uncommitted or not yet pushed. [Removing declined work](#removing-declined-work) asks how to remove a branch the engineer declined.
 
 ### Playbooks
 

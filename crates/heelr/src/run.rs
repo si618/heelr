@@ -19,6 +19,10 @@ use crate::hc::{
 };
 use crate::state::{Space, write_whole};
 
+pub mod worktree;
+
+use worktree::Worktree;
+
 /// Checks that `run` can be a label value, an `hc` terminal name, and a file name:
 /// 1 to 32 lowercase letters, digits, `-`, and `_`.
 pub fn check_name(run: &str) -> Result<(), Error> {
@@ -110,12 +114,22 @@ pub struct Started {
     /// and its screen says what it's waiting for.
     pub task_sent: bool,
     pub reason: Option<String>,
+    /// The worktree `--worktree` made, which the worker started in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<Worktree>,
 }
 
 impl Started {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
         let mut text = format!("started run {} in terminal {}", self.run, self.address);
+        if let Some(worktree) = &self.worktree {
+            text.push_str(&format!(
+                ", in the worktree {} on the branch {}",
+                worktree.folder.display(),
+                worktree.branch
+            ));
+        }
         if !self.task_sent {
             text.push('\n');
             text.push_str(&task_not_sent(&self.address, self.reason.as_deref()));
@@ -135,13 +149,16 @@ pub fn now() -> u64 {
 
 /// Starts a worker for `run` in `space`, or in the space this runs in, with the brief in
 /// the file at `brief`. The brief is copied into the state folder first, so the worker
-/// reads it there even if the original moves.
+/// reads it there even if the original moves. With `worktree_from`, the drover's folder,
+/// it makes the run a worktree of the repository that folder is in, as
+/// [`worktree::make`] says, and starts the worker there.
 pub fn start(
     hc: &impl Hc,
     root: &Path,
     space: Option<&str>,
     run: &str,
     brief: &Path,
+    worktree_from: Option<&Path>,
     at: u64,
 ) -> Result<Started, Error> {
     check_name(run)?;
@@ -174,6 +191,9 @@ pub fn start(
         path: brief.to_path_buf(),
         source,
     })?;
+    let worktree = worktree_from
+        .map(|folder| worktree::make(&space, folder, run, at))
+        .transpose()?;
     let copy = space.brief(run);
     write_whole(&copy, &text)?;
 
@@ -181,7 +201,8 @@ pub fn start(
         "{opening}Your run is `{run}`. Read your brief at {} before you start.",
         copy.display()
     );
-    let launch = launch(&space, &space_id, run, task, None, None);
+    let cwd = worktree.as_ref().map(|worktree| worktree.folder.clone());
+    let launch = launch(&space, &space_id, run, task, None, cwd);
     // A run that reuses a name starts with no figure from the last one. The record goes
     // in before the worker starts: `hc` comes back once the worker has its task, and a
     // worker that reports before then would have its report read as older than this.
@@ -220,6 +241,7 @@ pub fn start(
         reason,
         address,
         brief: copy,
+        worktree,
     })
 }
 
@@ -459,18 +481,27 @@ pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Erro
 }
 
 /// Where the work of each run in the space is, by run name: the folder of the run's last
-/// delivery, or the folder its last worker started in when it never delivered. A terminal
-/// that has ended says neither, so this is what finds a run's review then.
+/// delivery, or the folder its last worker started in when it never delivered. A run
+/// started with `--worktree` has its worktree from the start, and what was recorded of the
+/// run before Heelr made the worktree belongs to an earlier run of that name. A terminal
+/// that has ended says none of this, so this is what finds a run's review then.
 pub(crate) fn work_folders(space: &Space) -> Result<BTreeMap<String, PathBuf>, Error> {
-    let mut folders: BTreeMap<String, PathBuf> = space
-        .sessions()
-        .read::<Session>()?
-        .records
-        .into_iter()
-        .map(|session| (session.run, session.folder))
-        .collect();
+    let mut folders = BTreeMap::new();
+    let mut made = BTreeMap::new();
+    for worktree in worktree::recorded(space)? {
+        made.insert(worktree.run.clone(), worktree.at);
+        folders.insert(worktree.run, worktree.folder);
+    }
+    let since = |run: &str, at: u64| made.get(run).is_none_or(|&made| at >= made);
+    for session in space.sessions().read::<Session>()?.records {
+        if since(&session.run, session.at) {
+            folders.insert(session.run, session.folder);
+        }
+    }
     for progress in space.progress().read::<Progress>()?.records {
-        if let Some(folder) = progress.folder {
+        if let Some(folder) = progress.folder
+            && since(&progress.run, progress.at)
+        {
             folders.insert(progress.run, folder);
         }
     }

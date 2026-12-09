@@ -23,6 +23,7 @@ Forgejo
 formatters
 Gebert
 Geist
+gitdir
 Gitea
 gpgsign
 gpui

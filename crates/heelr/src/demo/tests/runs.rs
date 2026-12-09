@@ -30,7 +30,15 @@ fn run_start_refuses_a_space_that_runs_a_demo_unless_the_demo_starts_the_run() {
     start_in(&hc(), root.path(), options()).unwrap();
     let hc = hc_in_a_demo();
 
-    let result = run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0);
+    let result = run::start(
+        &hc,
+        root.path(),
+        None,
+        "alpha",
+        &brief(root.path()),
+        None,
+        0,
+    );
 
     assert_eq!(
         result.unwrap_err().to_string(),
@@ -46,7 +54,16 @@ fn run_start_from_the_demos_drover_labels_the_worker_and_opens_its_task_with_the
     let mut hc = hc_in_a_demo();
     hc.own_address = Some("t6".to_string());
 
-    run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0).unwrap();
+    run::start(
+        &hc,
+        root.path(),
+        None,
+        "alpha",
+        &brief(root.path()),
+        None,
+        0,
+    )
+    .unwrap();
 
     let launched = hc.launched.borrow();
     assert!(
@@ -73,7 +90,16 @@ fn run_start_in_a_demo_with_fake_agents_starts_the_fake_worker() {
     hc.templates.push(FAKE_WORKER_TEMPLATE.to_string());
     hc.own_address = Some("t6".to_string());
 
-    run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0).unwrap();
+    run::start(
+        &hc,
+        root.path(),
+        None,
+        "alpha",
+        &brief(root.path()),
+        None,
+        0,
+    )
+    .unwrap();
 
     assert_eq!(hc.launched.borrow()[0].template, "heelr-fake-worker");
 }
@@ -85,7 +111,16 @@ fn run_start_in_a_demo_with_real_agents_starts_the_worker() {
     let mut hc = hc_in_a_demo();
     hc.own_address = Some("t6".to_string());
 
-    run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0).unwrap();
+    run::start(
+        &hc,
+        root.path(),
+        None,
+        "alpha",
+        &brief(root.path()),
+        None,
+        0,
+    )
+    .unwrap();
 
     assert_eq!(hc.launched.borrow()[0].template, "heelr-worker");
 }
@@ -95,7 +130,16 @@ fn run_start_outside_a_demo_adds_no_demo_label_and_no_opening() {
     let root = tempfile::tempdir().unwrap();
     let hc = hc();
 
-    run::start(&hc, root.path(), None, "alpha", &brief(root.path()), 0).unwrap();
+    run::start(
+        &hc,
+        root.path(),
+        None,
+        "alpha",
+        &brief(root.path()),
+        None,
+        0,
+    )
+    .unwrap();
 
     let launched = hc.launched.borrow();
     assert!(launched[0].labels.iter().all(|(key, _)| key != DEMO_LABEL));

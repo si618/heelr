@@ -8,7 +8,7 @@ fn start_launches_the_worker_template_with_the_run_labels() {
     let brief = brief_file(folder.path());
     let hc = drover();
 
-    start(&hc, folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+    start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1).unwrap();
 
     let launched = hc.launched.borrow();
     assert_eq!(launched.len(), 1);
@@ -30,7 +30,7 @@ fn start_copies_the_brief_and_points_the_task_at_the_copy() {
     let brief = brief_file(folder.path());
     let hc = drover();
 
-    let started = start(&hc, folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+    let started = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1).unwrap();
 
     let copy = Space::new(folder.path(), "sp1")
         .unwrap()
@@ -65,7 +65,16 @@ fn start_records_a_fresh_start_in_the_progress_log() {
         })
         .unwrap();
 
-    start(&drover(), folder.path(), None, "fix-anchors", &brief, 2).unwrap();
+    start(
+        &drover(),
+        folder.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        None,
+        2,
+    )
+    .unwrap();
     let latest = latest_progress(&space).unwrap();
 
     assert_eq!(
@@ -90,7 +99,7 @@ fn start_records_the_start_before_the_worker_can_report() {
     let hc = drover();
     hc.refuse_start.set(true);
 
-    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 2);
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 2);
 
     // `hc` comes back once the worker has its task, so a record written after that
     // could follow the worker's first report. One that's there when `hc` fails was
@@ -108,7 +117,7 @@ fn start_records_that_a_run_whose_worker_did_not_start_did_not_start() {
     let hc = drover();
     hc.refuse_start.set(true);
 
-    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 2);
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 2);
 
     let latest = latest_progress(&space)
         .unwrap()
@@ -128,7 +137,16 @@ fn start_reports_the_address_and_that_the_task_was_sent() {
     let folder = tempfile::tempdir().unwrap();
     let brief = brief_file(folder.path());
 
-    let started = start(&drover(), folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+    let started = start(
+        &drover(),
+        folder.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        None,
+        1,
+    )
+    .unwrap();
 
     assert_eq!(started.address, "t99");
     assert_eq!(started.space, "sp1");
@@ -148,7 +166,7 @@ fn start_says_how_to_look_when_the_task_was_not_sent() {
         ..drover()
     };
 
-    let started = start(&hc, folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+    let started = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1).unwrap();
 
     assert!(!started.task_sent);
     assert_eq!(
@@ -174,6 +192,7 @@ fn start_uses_the_named_space_without_its_machine() {
         Some("linux/sp2"),
         "fix-anchors",
         &brief,
+        None,
         1,
     )
     .unwrap();
@@ -191,7 +210,7 @@ fn start_refuses_when_the_template_is_not_installed() {
         ..drover()
     };
 
-    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 1);
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1);
 
     assert!(
         matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-worker"),
@@ -210,7 +229,7 @@ fn start_refuses_a_run_that_is_already_live_in_the_space() {
         &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")],
     ));
 
-    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 1);
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1);
 
     assert!(
         matches!(&result, Err(Error::RunExists { run, address }) if run == "fix-anchors" && address == "t5"),
@@ -229,7 +248,7 @@ fn start_allows_a_run_name_that_is_live_in_another_space() {
         &[(SPACE_LABEL, "sp2"), (RUN_LABEL, "fix-anchors")],
     ));
 
-    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, 1);
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1);
 
     assert!(result.is_ok(), "{result:?}");
 }
@@ -240,7 +259,7 @@ fn start_refuses_a_brief_it_cant_read() {
     let missing = folder.path().join("missing.md");
     let hc = drover();
 
-    let result = start(&hc, folder.path(), None, "fix-anchors", &missing, 1);
+    let result = start(&hc, folder.path(), None, "fix-anchors", &missing, None, 1);
 
     assert!(
         matches!(&result, Err(Error::Brief { path, .. }) if *path == missing),
@@ -255,7 +274,7 @@ fn start_refuses_a_bad_name_before_it_calls_hc() {
     let brief = brief_file(folder.path());
     let hc = drover();
 
-    let result = start(&hc, folder.path(), None, "Fix Anchors", &brief, 1);
+    let result = start(&hc, folder.path(), None, "Fix Anchors", &brief, None, 1);
 
     assert!(matches!(result, Err(Error::RunName { .. })), "{result:?}");
     assert!(hc.launched.borrow().is_empty());
@@ -267,10 +286,117 @@ fn start_names_the_workers_terminal_after_its_run() {
     let brief = brief_file(folder.path());
     let hc = drover();
 
-    start(&hc, folder.path(), None, "fix-anchors", &brief, 1).unwrap();
+    start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1).unwrap();
 
     assert_eq!(
         hc.launched.borrow()[0].name.as_deref(),
         Some("worker-fix-anchors")
     );
+}
+
+#[test]
+fn start_with_a_worktree_starts_the_worker_in_the_worktree_it_records() {
+    let state = tempfile::tempdir().unwrap();
+    let brief = brief_file(state.path());
+    let clone = crate::git::fixture::bare_clone();
+    let hc = drover();
+
+    let started = start(
+        &hc,
+        state.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        Some(clone.path()),
+        1,
+    )
+    .unwrap();
+
+    let made = started.worktree.clone().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    assert_eq!(
+        fs::canonicalize(&made.folder).unwrap(),
+        fs::canonicalize(clone.path().join("fix-anchors")).unwrap()
+    );
+    assert_eq!(hc.launched.borrow()[0].cwd, Some(made.folder.clone()));
+    assert_eq!(
+        started.to_text(),
+        format!(
+            "started run fix-anchors in terminal t99, in the worktree {} on the branch fix-anchors",
+            made.folder.display()
+        )
+    );
+    assert_eq!(worktree::recorded(&space).unwrap(), [made]);
+}
+
+#[test]
+fn start_without_a_worktree_starts_the_worker_where_hc_puts_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = drover();
+
+    let started = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1).unwrap();
+
+    assert_eq!(hc.launched.borrow()[0].cwd, None);
+    assert_eq!(started.worktree, None);
+}
+
+#[test]
+fn start_refuses_a_worktree_that_is_taken_before_it_starts_a_worker() {
+    let state = tempfile::tempdir().unwrap();
+    let brief = brief_file(state.path());
+    let clone = crate::git::fixture::bare_clone();
+    let hc = drover();
+
+    let result = start(
+        &hc,
+        state.path(),
+        None,
+        "main",
+        &brief,
+        Some(clone.path()),
+        1,
+    );
+
+    let space = Space::new(state.path(), "sp1").unwrap();
+    assert!(
+        matches!(&result, Err(Error::WorktreeFolderTaken { .. })),
+        "{result:?}"
+    );
+    assert!(hc.launched.borrow().is_empty());
+    assert_eq!(latest_progress(&space).unwrap(), BTreeMap::new());
+}
+
+#[test]
+fn start_with_a_worktree_starts_again_in_the_worktree_a_failed_start_left() {
+    let state = tempfile::tempdir().unwrap();
+    let brief = brief_file(state.path());
+    let clone = crate::git::fixture::bare_clone();
+    let hc = drover();
+    hc.refuse_start.set(true);
+    let failed = start(
+        &hc,
+        state.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        Some(clone.path()),
+        1,
+    );
+    hc.refuse_start.set(false);
+
+    let started = start(
+        &hc,
+        state.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        Some(clone.path()),
+        2,
+    );
+
+    assert!(matches!(failed, Err(Error::HcFailed { .. })), "{failed:?}");
+    let made = started.unwrap().worktree.unwrap();
+    assert_eq!(made.at, 2);
+    assert_eq!(hc.launched.borrow().last().unwrap().cwd, Some(made.folder));
 }

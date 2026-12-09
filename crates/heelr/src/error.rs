@@ -47,6 +47,19 @@ pub enum Error {
     RunName { run: String },
     /// A live terminal in the space is already doing a run with this name.
     RunExists { run: String, address: String },
+    /// `heelr run start --worktree` ran in a folder that no repository holds.
+    WorktreeNoRepository { folder: PathBuf },
+    /// The folder a run's worktree would go in is already there.
+    WorktreeFolderTaken { run: String, folder: PathBuf },
+    /// Git still lists a worktree at the folder a run's worktree would go in, though the
+    /// folder is gone. `branch` is the run's branch when it's there too.
+    WorktreeFolderListed {
+        run: String,
+        folder: PathBuf,
+        branch: Option<String>,
+    },
+    /// The branch a run's worktree would be on is already there.
+    WorktreeBranchTaken { run: String, branch: String },
     /// The template a run starts from isn't installed where the core reads templates.
     NoTemplate { template: String },
     /// A playbook's name can't be a file name.
@@ -296,6 +309,44 @@ impl fmt::Display for Error {
             Self::RunExists { run, address } => {
                 write!(f, "the run `{run}` is already live in terminal {address}")
             }
+            Self::WorktreeNoRepository { folder } => write!(
+                f,
+                "{} isn't in a git repository, so `--worktree` has no repository to make a worktree in",
+                folder.display()
+            ),
+            Self::WorktreeFolderTaken { run, folder } => write!(
+                f,
+                "can't make a worktree for the run `{run}`: {} is already there. Give the run another name, or move what's there. When it's a worktree whose work nothing needs, `git worktree remove` removes it",
+                folder.display()
+            ),
+            Self::WorktreeFolderListed {
+                run,
+                folder,
+                branch,
+            } => {
+                let folder = folder.display();
+                write!(
+                    f,
+                    "can't make a worktree for the run `{run}`: {folder} is gone, and git still lists a worktree there"
+                )?;
+                if let Some(branch) = branch {
+                    write!(f, ", and the branch `{branch}` is there too")?;
+                }
+                write!(
+                    f,
+                    ". Give the run another name. When nothing needs the work in it, `git worktree remove {folder}` removes the entry"
+                )?;
+                match branch {
+                    Some(branch) => {
+                        write!(f, ", and then `git branch -D {branch}` removes the branch")
+                    }
+                    None => Ok(()),
+                }
+            }
+            Self::WorktreeBranchTaken { run, branch } => write!(
+                f,
+                "can't make a worktree for the run `{run}`: the branch `{branch}` is already there. Give the run another name. When nothing needs the work on it, `git branch -D {branch}` removes it. Git refuses while a worktree has the branch and names that worktree, and `git worktree remove` with the path it names clears one whose folder is gone"
+            ),
             Self::PlaybookName { name } => write!(
                 f,
                 "`{name}` can't name a playbook: use 1 to 64 lowercase letters, digits, `-`, and `_`"
@@ -621,6 +672,10 @@ impl std::error::Error for Error {
             | Self::Layout { .. }
             | Self::RunName { .. }
             | Self::RunExists { .. }
+            | Self::WorktreeNoRepository { .. }
+            | Self::WorktreeFolderTaken { .. }
+            | Self::WorktreeFolderListed { .. }
+            | Self::WorktreeBranchTaken { .. }
             | Self::NoTemplate { .. }
             | Self::PlaybookName { .. }
             | Self::NoPlaybook { .. }
