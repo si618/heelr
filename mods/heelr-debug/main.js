@@ -147,7 +147,7 @@ export default class HeelrDebug extends View {
     if (news.note) return [div().text_color(t.dim).child(news.note)];
     // News of a terminal that's still there goes to it on a click, as the panel's news row
     // did. The dialog covers the window, so it closes first.
-    const show = (/** @param {string} address */ address) => () => {
+    const show = (/** @type {string} */ address) => () => {
       closeOverlay(props()?.overlay);
       const command = showTerminal(address, panes(), this.machine);
       run(command.name, command.args);
