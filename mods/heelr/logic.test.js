@@ -12,6 +12,9 @@ import {
   candidates,
   cleanArgs,
   cleanLine,
+  DONE_KEPT,
+  doneRead,
+  doneStored,
   doneTabs,
   endCall,
   hasHeelr,
@@ -1243,4 +1246,33 @@ test("newsRows colours done news as a run that is finished", () => {
 
   assert.equal(row.colour, "done");
   assert.equal(row.label, "done");
+});
+
+test("doneRead takes back what doneStored kept", () => {
+  const handled = new Set(["sp1/fix@5", "sp1/other@6"]);
+
+  const stored = doneStored(handled);
+
+  assert.equal(stored, '["sp1/fix@5","sp1/other@6"]');
+  assert.deepEqual(doneRead(stored), handled);
+});
+
+test("doneRead gives an empty set for nothing, for what isn't JSON, and for what isn't a list", () => {
+  const read = [null, undefined, "not json", '{"a":1}', '[1, "sp1/fix@5"]'].map(
+    (stored) => [...doneRead(stored)],
+  );
+
+  assert.deepEqual(read, [[], [], [], [], ["sp1/fix@5"]]);
+});
+
+test("doneStored keeps the newest keys when there are too many", () => {
+  const handled = new Set(
+    Array.from({ length: DONE_KEPT + 2 }, (_, at) => `sp1/fix@${at}`),
+  );
+
+  const kept = JSON.parse(doneStored(handled));
+
+  assert.equal(kept.length, DONE_KEPT);
+  assert.equal(kept[0], "sp1/fix@2");
+  assert.equal(kept.at(-1), `sp1/fix@${DONE_KEPT + 1}`);
 });

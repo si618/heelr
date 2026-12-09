@@ -575,6 +575,39 @@ export function logsStored(open) {
   return open ? "open" : "closed";
 }
 
+// The key the app's storage keeps the `done` news under that the panel has acted on.
+export const DONE_KEY = "done-news";
+
+// How many pieces of `done` news the app's storage keeps. `heelr status` carries at most
+// a few of a space's newest news, so a key older than this many is never asked for again.
+export const DONE_KEPT = 200;
+
+/**
+ * The `done` news the panel has acted on, from what the app's storage holds: an empty set
+ * for nothing, for what isn't a list of keys, and for a mod the app gives no storage.
+ * @param {string | null | undefined} stored
+ * @returns {Set<string>}
+ */
+export function doneRead(stored) {
+  try {
+    const keys = JSON.parse(stored ?? "[]");
+    return new Set(
+      Array.isArray(keys) ? keys.filter((key) => typeof key === "string") : [],
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * What the app's storage holds for the `done` news in `handled`: its newest `DONE_KEPT`
+ * keys, the ones added last.
+ * @param {Set<string>} handled
+ */
+export function doneStored(handled) {
+  return JSON.stringify([...handled].slice(-DONE_KEPT));
+}
+
 /**
  * The line that says why the space looks the way it does, while it runs a demo. `null`
  * for a space that runs none, and for a CLI too old to say.

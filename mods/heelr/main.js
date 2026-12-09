@@ -24,6 +24,9 @@ import {
   candidates,
   cleanArgs,
   cleanLine,
+  DONE_KEY,
+  doneRead,
+  doneStored,
   doneTabs,
   endCall,
   headline,
@@ -60,15 +63,17 @@ const REFRESH_MS = 5000;
 const colours = () =>
   /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
 
-// What the app's storage holds for `Logs`, or null for none and for a mod the app gives no
-// storage.
-const storedLogs = () => {
+// What the app's storage holds under `key`, or null for none and for a mod the app gives
+// no storage.
+const stored = (/** @type {string} */ key) => {
   try {
-    return localStorage.getItem(LOGS_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 };
+
+const storedLogs = () => stored(LOGS_KEY);
 
 export default class Heelr extends View {
   /**
@@ -96,9 +101,10 @@ export default class Heelr extends View {
     // Whether the engineer opened `Logs`, which the app's storage keeps for the next start.
     /** @type {boolean} */
     this.logs = logsOpen(storedLogs());
-    // Each piece of `done` news this copy has acted on.
+    // Each piece of `done` news the panel has acted on. The app's storage keeps it, so a
+    // new copy of the panel doesn't close a review tab the engineer opened again.
     /** @type {Set<string>} */
-    this.closedReviews = new Set();
+    this.closedReviews = doneRead(stored(DONE_KEY));
     this.refresh(cx);
     // A hidden window asks nothing. The first tick after it shows again catches up.
     cx.timer.every(REFRESH_MS, (cx) => {
@@ -154,6 +160,13 @@ export default class Heelr extends View {
         const tabs = spaces().find((s) => s.id === space.id)?.tabs;
         const { seen, close } = doneTabs(this.report, tabs, this.closedReviews);
         for (const key of seen) this.closedReviews.add(key);
+        if (seen.length > 0) {
+          try {
+            localStorage.setItem(DONE_KEY, doneStored(this.closedReviews));
+          } catch {
+            // The panel still has it until the app closes.
+          }
+        }
         for (const command of close) run(command.name, command.args);
       }
       cx.notify();
