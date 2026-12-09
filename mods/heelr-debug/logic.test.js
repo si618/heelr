@@ -3,6 +3,18 @@ import { test } from "node:test";
 
 import {
   JSON_LINES,
+  LIST_WIDTH,
+  SECTION_LINES,
+  TEXT_LINES,
+  dragWidth,
+  fileTarget,
+  listWidth,
+  marked,
+  parseSearch,
+  searchArgs,
+  searchDue,
+  searchGroups,
+  watcherHead,
   LOG_DRAWN,
   LOG_LINES,
   SCHEMA,
@@ -85,6 +97,7 @@ const state = (extra = {}) => ({
   },
   drover: seat("t1", { role: "drover", status: "idle" }),
   watcher: seat("t0", { role: "watch", status: null, agent: "heelr" }),
+  watching: { started: null, last: null },
   runs: [],
   others: [],
   cleaning: { auto: false, briefs: [] },
@@ -848,6 +861,8 @@ test("fileView shows a .json file that isn't JSON as text, and says so", () => {
     path: "f",
     kind: "text",
     text: "{oops",
+    rows: ["{oops"],
+    rest: false,
     note: "It isn't JSON, so it's shown as text.",
   });
 });
@@ -862,11 +877,334 @@ test("fileView shows any other file as text, and a binary one by its size", () =
     path: "f",
     kind: "text",
     text: "security",
+    rows: ["security"],
+    rest: false,
     note: "Shows the first 256 KiB of 1.2 MiB.",
   });
   assert.deepEqual(binary, {
     path: "f",
     kind: "binary",
     note: "A binary file of 2 KiB.",
+  });
+});
+
+test("fileView draws a long text file's first lines one by one, then the rest as one", () => {
+  const lines = Array.from({ length: TEXT_LINES + 2 }, (_, at) => `l${at}`);
+
+  const view = fileView(opened("text", lines.join("\n")));
+
+  assert.equal(view.rows.length, TEXT_LINES + 1);
+  assert.equal(view.rows[TEXT_LINES - 1], `l${TEXT_LINES - 1}`);
+  assert.equal(view.rows[TEXT_LINES], `l${TEXT_LINES}\nl${TEXT_LINES + 1}`);
+  assert.equal(view.rest, true);
+  const whole = fileView(opened("text", lines.slice(0, TEXT_LINES).join("\n")));
+  assert.equal(whole.rest, false);
+  assert.equal(whole.rows.length, TEXT_LINES);
+});
+
+test("SECTION_LINES puts Raw on State's line, after it", () => {
+  const ids = SECTION_LINES.map((line) => line.map((one) => one.id));
+
+  assert.deepEqual(ids, [["news"], ["logs"], ["state", "raw"]]);
+  assert.equal(SECTION_LINES[2][1], SECTIONS[3]);
+});
+
+test("listWidth reads the stored width, keeps it in bounds, and starts at 190", () => {
+  assert.equal(listWidth(null), LIST_WIDTH.first);
+  assert.equal(listWidth("oops"), 190);
+  assert.equal(listWidth("250.4"), 250);
+  assert.equal(listWidth("250.6"), 251);
+  assert.equal(listWidth("20"), LIST_WIDTH.least);
+  assert.equal(listWidth("9000"), LIST_WIDTH.most);
+  assert.deepEqual(LIST_WIDTH, { least: 140, most: 360, first: 190 });
+});
+
+test("dragWidth moves the width as far as the pointer moved, at the app's zoom", () => {
+  assert.equal(dragWidth(190, 400, 460, 2), 220);
+  assert.equal(dragWidth(190, 400, 340, 1), 140);
+  assert.equal(dragWidth(190, 400, 100, 1), 140);
+  assert.equal(dragWidth(300, 0, 400, 1), 360);
+});
+
+test("searchArgs asks heelr to search the space's state folder", () => {
+  assert.deepEqual(searchArgs("sp1", "fix"), [
+    "state",
+    "--search",
+    "fix",
+    "--json",
+    "--space",
+    "sp1",
+  ]);
+});
+
+test("parseSearch reads a search, and refuses one with no list of matches", () => {
+  const good = { schema: 1, text: "a", matches: [], cut: null, unread: [] };
+
+  assert.deepEqual(parseSearch(JSON.stringify(good)), {
+    ok: true,
+    found: good,
+  });
+  assert.deepEqual(parseSearch(JSON.stringify({ schema: 1, text: "a" })), {
+    ok: false,
+    error: "the search has no list of matches",
+  });
+  assert.equal(parseSearch("{").ok, false);
+});
+
+test("watcherHead gives a live watcher's terminal and how long since it started", () => {
+  const live = state({ watching: { started: 0, last: 9 * MINUTE } });
+
+  assert.deepEqual(watcherHead(live, 5 * MINUTE), {
+    address: "t0",
+    live: true,
+    label: "Watcher live",
+    since: "started 5 min ago",
+  });
+  assert.equal(watcherHead(live, 0).since, "started just now");
+  assert.equal(watcherHead(state(), 0).since, "its start isn't in its log");
+  assert.equal(
+    watcherHead(state({ watching: { started: null, last: 0 } }), 0).since,
+    "its start isn't in its log",
+  );
+});
+
+test("watcherHead says when the watcher was last seen when none is live", () => {
+  const gone = state({
+    watcher: null,
+    watching: { started: 0, last: 2 * MINUTE },
+  });
+
+  assert.deepEqual(watcherHead(gone, 3 * 60 * MINUTE), {
+    address: "",
+    live: false,
+    label: "No watcher is live",
+    since: "last seen 2 h ago",
+  });
+  assert.equal(
+    watcherHead(state({ watcher: null }), 0).since,
+    "it has written nothing in this space",
+  );
+  assert.equal(
+    watcherHead(state({ watcher: seat("t0", { live: false }) }), 0).live,
+    false,
+  );
+  assert.equal(watcherHead(null, 0), null);
+});
+
+test("watcherHead reads a state from a CLI too old to give the watcher's times", () => {
+  const old = state();
+  delete old.watching;
+
+  assert.equal(watcherHead(old, 0).since, "its start isn't in its log");
+});
+
+test("searchDue searches new text once no search runs", () => {
+  assert.equal(searchDue("fix", null, false), true);
+  assert.equal(searchDue(" fix ", "fix", false), false);
+  assert.equal(searchDue("fix", "fi", true), false);
+  assert.equal(searchDue("  ", null, false), false);
+});
+
+test("marked marks each place the text is, ignoring case", () => {
+  assert.deepEqual(marked("Fix the fix.", "FIX"), [
+    { text: "Fix", hit: true },
+    { text: " the ", hit: false },
+    { text: "fix", hit: true },
+    { text: ".", hit: false },
+  ]);
+  assert.deepEqual(marked("a.b", "."), [
+    { text: "a", hit: false },
+    { text: ".", hit: true },
+    { text: "b", hit: false },
+  ]);
+  assert.deepEqual(marked("abc", " "), [{ text: "abc", hit: false }]);
+});
+
+const searched = (matches, extra = {}) => ({
+  schema: 1,
+  text: "fix",
+  matches,
+  cut: null,
+  unread: [],
+  ...extra,
+});
+
+test("searchGroups finds the text in the news, the logs, and the state, ignoring case", () => {
+  const status = report({
+    news: [
+      {
+        at: 0,
+        kind: "ready",
+        label: "ready",
+        run: "Fix-anchors",
+        address: "t2",
+      },
+      { at: 0, kind: "ready", label: "ready", run: "other", address: "t3" },
+    ],
+    log: [
+      { at: 0, text: "nothing" },
+      { at: 0, text: "sent the FIX" },
+    ],
+  });
+  const space = state({ runs: [run("fix-anchors")] });
+
+  const groups = searchGroups("fix", status, space, searched([]), 0);
+
+  assert.deepEqual(
+    groups.map((one) => [one.id, one.title, one.count]),
+    [
+      ["news", "News", "1"],
+      ["logs", "Logs", "1"],
+      ["state", "State", String(groups[2].matches.length)],
+      ["files", "Files", "0"],
+    ],
+  );
+  assert.deepEqual(groups[0].matches, [
+    {
+      key: "news-0",
+      section: "news",
+      item: 0,
+      text: "Fix-anchors · ready · t2",
+    },
+  ]);
+  // The watcher's line heads the Logs section, so the second record is its third item.
+  assert.deepEqual(groups[1].matches, [
+    { key: "log-1", section: "logs", item: 2, text: "sent the FIX" },
+  ]);
+  const card = stateGroups(space, status, 0).findIndex(
+    (one) => one.title === "Run fix-anchors",
+  );
+  assert.notEqual(groups[2].matches.length, 0);
+  for (const one of groups[2].matches) {
+    assert.equal(one.item, card);
+    assert.equal(one.section, "state");
+    assert.match(one.text, /^Run fix-anchors · /);
+  }
+});
+
+test("searchGroups gives what heelr found in the files, and what it cut", () => {
+  const found = searched(
+    [
+      { path: "briefs", kind: "folder", line: null, text: "briefs" },
+      { path: "news.jsonl", kind: "file", line: 3, text: "a fix" },
+    ],
+    { cut: "the first 200 matches", unread: ["big.jsonl"] },
+  );
+
+  const groups = searchGroups("fix", null, null, found, 0);
+  const files = groups[3];
+
+  assert.equal(files.count, "2+");
+  assert.equal(groups[0].count, "0");
+  assert.equal(
+    files.note,
+    "Shows the first 200 matches. Didn't search the lines of big.jsonl: each is over 4 MiB.",
+  );
+  assert.deepEqual(files.matches[1], {
+    key: "file-1",
+    section: "raw",
+    item: 0,
+    text: "a fix",
+    path: "news.jsonl",
+    line: 3,
+    kind: "file",
+  });
+});
+
+test("searchGroups waits for heelr's answer for the text the box holds", () => {
+  const files = searchGroups(
+    "fix",
+    null,
+    null,
+    searched([], { text: "fi" }),
+    0,
+  )[3];
+  const none = searchGroups("fix", null, null, null, 0)[3];
+
+  assert.equal(files.note, "Asking heelr");
+  assert.equal(files.count, "0");
+  assert.equal(none.note, "Asking heelr");
+  assert.equal(searchGroups("fix", null, null, searched([]), 0)[3].note, "");
+});
+
+const lineMatch = (line, text = "fix") => ({
+  key: "file-0",
+  section: "raw",
+  item: 0,
+  text,
+  path: "f",
+  line,
+});
+
+test("fileTarget opens the log record that holds the line it found", () => {
+  const view = fileView(
+    opened("jsonl", '{"at":1,"text":"a fix"}\n{"at":2,"text":"other"}'),
+  );
+
+  const target = fileTarget(view, lineMatch(1, '…"text":"a fix"}'), 0, "fix");
+
+  // The log shows the newest record first.
+  assert.deepEqual(target, { index: 1, key: "record-0" });
+  assert.deepEqual(fileTarget(view, lineMatch(1, "gone"), 0, "fix"), {
+    index: 0,
+    key: null,
+  });
+});
+
+test("fileTarget goes to the nth line of the JSON that holds the text", () => {
+  const view = fileView(opened("json", '{"a":"fix","b":1,"c":"FIX"}'));
+
+  assert.deepEqual(fileTarget(view, lineMatch(1), 0, "fix"), {
+    index: 1,
+    key: null,
+  });
+  assert.deepEqual(fileTarget(view, lineMatch(1), 1, "fix"), {
+    index: 3,
+    key: null,
+  });
+  assert.deepEqual(fileTarget(view, lineMatch(1), 5, "fix"), {
+    index: 3,
+    key: null,
+  });
+  assert.deepEqual(fileTarget(view, lineMatch(1), 0, "zzz"), {
+    index: 0,
+    key: null,
+  });
+});
+
+test("fileTarget goes to a text file's line, and to the top past the lines it draws", () => {
+  const short = fileView(opened("text", "a\nb fix\nc"));
+  const lines = Array.from({ length: TEXT_LINES + 2 }, () => "fix");
+  const long = fileView(opened("text", lines.join("\n")));
+
+  assert.deepEqual(fileTarget(short, lineMatch(2), 0, "fix"), {
+    index: 1,
+    key: null,
+  });
+  assert.deepEqual(fileTarget(short, lineMatch(4), 0, "fix"), {
+    index: 0,
+    key: null,
+  });
+  assert.deepEqual(fileTarget(long, lineMatch(TEXT_LINES), 0, "fix"), {
+    index: TEXT_LINES - 1,
+    key: null,
+  });
+  assert.deepEqual(fileTarget(long, lineMatch(TEXT_LINES + 1), 0, "fix"), {
+    index: 0,
+    key: null,
+  });
+});
+
+test("fileTarget goes to the top for a name, and for a Markdown file", () => {
+  const text = fileView(opened("text", "a\nfix"));
+  const markdown = fileView(opened("markdown", "a\nfix"));
+
+  assert.deepEqual(fileTarget(text, lineMatch(null), 0, "fix"), {
+    index: 0,
+    key: null,
+  });
+  assert.deepEqual(fileTarget(markdown, lineMatch(2), 0, "fix"), {
+    index: 0,
+    key: null,
   });
 });

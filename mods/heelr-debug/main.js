@@ -1,10 +1,20 @@
 // The Heelr Debug dialog. It shows the shown space's news and what its watcher wrote, from
 // `heelr status --json`, what its state holds, from `heelr state --json`, and under `Raw`
-// each file of its state folder, from `heelr state --files` and `--file`. It's laid out as
-// the Heelr Settings dialog is: the sections on the left, and the shown one on the right.
-// Every decision is in logic.js; this file asks the CLI and builds elements.
+// each file of its state folder, from `heelr state --files` and `--file`. A search finds a
+// text in all four, with `heelr state --search` for the files. It's laid out as the Heelr
+// Settings dialog is: the sections on the left, and the shown one on the right, with a
+// divider between them that a drag moves. Every decision is in logic.js; this file asks
+// the CLI and builds elements.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
+import {
+  v_flex,
+  h_flex,
+  Input,
+  InputState,
+  ScrollHandle,
+  Scrollbar,
+  TextView,
+} from "gpui-base";
 import {
   closeOverlay,
   exec,
@@ -16,26 +26,38 @@ import {
   theme,
 } from "herdr";
 import {
-  SECTIONS,
+  SEARCH_PAUSE_MS,
+  SECTION_LINES,
+  WIDTH_KEY,
   askArgs,
   candidates,
   current,
   dialogHeight,
+  dragWidth,
+  fileTarget,
   fileView,
+  listWidth,
+  marked,
   logSection,
   newsSection,
   parseFile,
   parseFiles,
   parseReport,
+  parseSearch,
   parseState,
   rawArgs,
+  searchArgs,
+  searchDue,
+  searchGroups,
   showTerminal,
   stateGroups,
   toggled,
   treeRows,
+  watcherHead,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
+/** @typedef {import("./logic.js").Match} Match */
 /** @typedef {import("gpui-kit").Color} Color */
 /** @typedef {Record<string, Color>} Theme */
 
@@ -61,6 +83,16 @@ const INK = {
 const mono = () =>
   /** @type {string | undefined} */ (settings().font_family) ??
   "JetBrains Mono";
+
+// What the app's storage holds under `key`, or null for none and for a mod the app gives
+// no storage, as the panel reads it.
+const stored = (/** @type {string} */ key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
 
 // How wide a terminal's address is drawn, as the panel draws it.
 const ADDRESS = 32;
@@ -114,6 +146,49 @@ export default class HeelrDebug extends View {
     /** @type {string | null} */
     this.fileError = null;
     this.treeAsking = false;
+    // The list's width, which a drag on the divider changes and the app's storage keeps,
+    // and the drag while one is under way.
+    /** @type {number} */
+    this.width = listWidth(stored(WIDTH_KEY));
+    /** @type {{ start: number, from: number } | null} */
+    this.drag = null;
+    // The search: its box, the text heelr was last asked to find, what it found or why it
+    // couldn't, and whether a search runs. Each change counts, so only the last change of
+    // a pause searches.
+    /** @type {InputState} */
+    this.search = InputState.new({ placeholder: "Search" });
+    /** @type {string | null} */
+    this.searchAsked = null;
+    /** @type {import("../types/heelr").StateSearch | null} */
+    this.found = null;
+    /** @type {string | null} */
+    this.searchError = null;
+    /** @type {boolean} */
+    this.searching = false;
+    /** @type {number} */
+    this.typed = 0;
+    // Whether the engineer went from the matches to a section, which shows until the text
+    // changes or they go back.
+    this.leftMatches = false;
+    this.search.on("change", (_event, cx) => {
+      this.leftMatches = false;
+      const typed = ++this.typed;
+      cx.timer.after(SEARCH_PAUSE_MS, (cx) => {
+        if (typed === this.typed) this.searchNow(cx);
+      });
+      cx.notify();
+    });
+    // Where the shown section scrolls to at the next render, counted among what it draws,
+    // and the key of what a match opened, which is drawn marked.
+    /** @type {ScrollHandle} */
+    this.scroll = ScrollHandle.new();
+    /** @type {number | null} */
+    this.scrollTo = null;
+    /** @type {string | null} */
+    this.hit = null;
+    // A file's match the dialog waits to show until heelr prints the file.
+    /** @type {{ path: string, match: Match, nth: number } | null} */
+    this.pendingFile = null;
     // Esc reaches the dialog once it has the keyboard, as the app's Settings takes it.
     /** @type {ReturnType<Context["focus_handle"]>} */
     this.handle = cx.focus_handle();
@@ -216,6 +291,7 @@ export default class HeelrDebug extends View {
   askFile(cx, path) {
     const space = this.space;
     if (!space) return;
+    if (this.pendingFile?.path !== path) this.pendingFile = null;
     this.picked = path;
     this.opened = null;
     this.records = new Set();
@@ -231,9 +307,94 @@ export default class HeelrDebug extends View {
       if (this.picked !== path) return;
       this.opened = parsed.ok === true ? fileView(parsed.file) : null;
       this.fileError = parsed.ok === false ? parsed.error : null;
+      // A match opened this file: scroll to what it found, after the note, and mark it.
+      const pending = this.pendingFile;
+      this.pendingFile = null;
+      if (pending?.path === path && this.opened) {
+        const target = fileTarget(
+          this.opened,
+          pending.match,
+          pending.nth,
+          this.searchAsked ?? "",
+        );
+        if (target.key) this.records = toggled(this.records, target.key);
+        const lead = this.opened.note ? 1 : 0;
+        this.scrollTo = lead + target.index;
+        this.hit =
+          typeof pending.match.line === "number" ? `raw-${target.index}` : null;
+      }
       cx.notify();
     });
     cx.notify();
+  }
+
+  /**
+   * Asks heelr to find the search box's text in the state folder, unless a search runs or
+   * the last one asked for the same text. When one ends, the text might have changed while
+   * it ran, so it asks again.
+   * @param {Context} cx
+   */
+  searchNow(cx) {
+    const space = this.space;
+    const text = this.search.value();
+    if (!space || !searchDue(text, this.searchAsked, this.searching)) return;
+    const asked = text.trim();
+    this.searching = true;
+    this.searchAsked = asked;
+    cx.spawn(async (cx) => {
+      const ran = await this.heelr(searchArgs(space, asked));
+      /** @type {ReturnType<typeof parseSearch>} */
+      const parsed =
+        ran.ok === true
+          ? parseSearch(ran.stdout)
+          : { ok: false, error: ran.error };
+      this.searching = false;
+      this.found = parsed.ok === true ? parsed.found : null;
+      this.searchError = parsed.ok === false ? parsed.error : null;
+      cx.notify();
+      this.searchNow(cx);
+    });
+  }
+
+  /**
+   * Opens what a match found: its section, scrolled to it and marked. A file opens under
+   * `Raw`, with the folders above it open, and scrolls once heelr has printed it.
+   * @param {Context} cx
+   * @param {Match} match
+   */
+  openMatch(cx, match) {
+    this.leftMatches = true;
+    this.section = match.section;
+    this.hit = null;
+    if (match.section !== "raw") {
+      this.scrollTo = match.item;
+      this.hit = `${match.section}-${match.item}`;
+      cx.notify();
+      return;
+    }
+    const path = match.path ?? "";
+    const parts = path.split("/");
+    const open = new Set(this.folders);
+    for (let at = 1; at < parts.length; at++)
+      open.add(parts.slice(0, at).join("/"));
+    if (match.kind === "folder") open.add(path);
+    this.folders = open;
+    if (!this.rawOpen) {
+      this.rawOpen = true;
+      this.askTree(cx);
+    }
+    if (match.kind === "folder") {
+      cx.notify();
+      return;
+    }
+    // Which of the file's line matches this is, for a file whose lines the dialog draws
+    // otherwise than heelr read them.
+    const nth = (this.found?.matches ?? [])
+      .map((one, at) => ({ one, key: `file-${at}` }))
+      .filter(({ one }) => one.path === path && typeof one.line === "number")
+      .findIndex(({ key }) => key === match.key);
+    this.pendingFile = { path, match, nth: Math.max(0, nth) };
+    this.askFile(cx, path);
   }
 
   /**
@@ -305,6 +466,8 @@ export default class HeelrDebug extends View {
             cx.notify();
           } else {
             this.section = "raw";
+            this.leftMatches = true;
+            this.hit = null;
             this.askFile(cx, row.path);
           }
         })
@@ -342,8 +505,11 @@ export default class HeelrDebug extends View {
         ? []
         : [div().text_color(t.dim).child("Asking heelr")];
     const note = view.note
-      ? [div().px(2).text_size(12).text_color(t.muted).child(view.note)]
+      ? [div().px(2).pb(6).text_size(12).text_color(t.muted).child(view.note)]
       : [];
+    // What a match opened is marked.
+    const marks = (/** @type {number} */ at) =>
+      this.hit === `raw-${at}` ? t.raised : CLEAR;
     const block = (/** @type {string} */ id, /** @type {string} */ text) =>
       div()
         .id(id)
@@ -361,7 +527,7 @@ export default class HeelrDebug extends View {
     if (view.kind === "markdown" && "body" in view) {
       return [
         ...note,
-        ...(view.front === null ? [] : [block("raw-front", view.front)]),
+        ...(view.front === null ? [] : [block("raw-front", view.front).mb(6)]),
         TextView.markdown(`raw-${view.path}`, view.body).selectable(true),
       ];
     }
@@ -372,33 +538,50 @@ export default class HeelrDebug extends View {
           ...note,
           div().text_color(t.dim).child("The log has no records"),
         ];
-      return [...note, ...shown.map((record) => this.recordRow(t, record))];
-    }
-    if (view.kind === "json" && "lines" in view) {
       return [
         ...note,
-        v_flex()
-          .id("raw-json")
-          .w_full()
-          .font_family(mono())
-          .text_size(12)
-          .children(
-            (view.lines ?? []).map((runs) =>
-              h_flex()
-                .whitespace_nowrap()
-                .children(
-                  runs.map((one) =>
-                    div().text_color(t[INK[one.kind]]).child(one.text),
-                  ),
-                ),
+        ...shown.map((record, at) =>
+          this.recordRow(t, record)
+            .mb(6)
+            .border_color(this.hit === `raw-${at}` ? t.accent : t.border),
+        ),
+      ];
+    }
+    if (view.kind === "json" && "lines" in view) {
+      // Each line is a child of the scrolled area, so a match can scroll to it.
+      return [
+        ...note,
+        ...(view.lines ?? []).map((runs, at) =>
+          h_flex()
+            .id(`raw-json-${at}`)
+            .whitespace_nowrap()
+            .font_family(mono())
+            .text_size(12)
+            .bg(marks(at))
+            .children(
+              runs.map((one) =>
+                div().text_color(t[INK[one.kind]]).child(one.text),
+              ),
             ),
-          ),
+        ),
       ];
     }
     if (view.kind === "binary") return note;
+    // Each line is a child of the scrolled area, so a match can scroll to it.
+    const rows = "rows" in view ? (view.rows ?? []) : [];
     return [
       ...note,
-      block("raw-text", "text" in view ? (view.text ?? "") : ""),
+      ...rows.map((line, at) =>
+        div()
+          .id(`raw-line-${at}`)
+          .w_full()
+          .px(12)
+          .bg(this.hit === `raw-${at}` ? t.raised : t.surface)
+          .font_family(mono())
+          .text_size(12)
+          .whitespace_normal()
+          .child(line === "" ? " " : line),
+      ),
     ];
   }
 
@@ -515,6 +698,8 @@ export default class HeelrDebug extends View {
         : h_flex()
       )
         .id(`news-${index}`)
+        .rounded(6)
+        .bg(this.hit === `news-${index}` ? t.raised : CLEAR)
         .gap(8)
         .items_start()
         .child(
@@ -542,28 +727,70 @@ export default class HeelrDebug extends View {
   }
 
   /**
-   * The Logs section: what the watcher wrote, as the panel's `Logs` row showed it.
+   * The Logs section: the watcher, then what it wrote, as the panel's `Logs` row showed it.
    * @param {Theme} t
    * @param {number} now
    */
   logs(t, now) {
     if (!this.report) return [];
     const logs = logSection(this.report, now);
-    if (logs.note) return [div().text_color(t.dim).child(logs.note)];
-    return logs.rows.map((row, index) =>
-      v_flex()
-        .id(`log-${index}`)
-        .text_size(12)
-        .text_color(t.muted)
-        .child(
-          h_flex()
-            .gap(8)
-            .items_start()
-            .child(div().flex_1().min_w(0).child(row.lines[0]))
-            .child(div().flex_none().text_color(t.dim).child(row.age)),
-        )
-        .children(row.lines.slice(1).map((line) => div().child(line))),
-    );
+    const watcher = watcherHead(this.state, now);
+    // The watcher's line heads the section, and stands in place while heelr's first
+    // state is asked for, so a match's place in the section stays the same.
+    const head = h_flex()
+      .id("log-watcher")
+      .px(10)
+      .py(6)
+      .mb(4)
+      .gap(8)
+      .items_center()
+      .rounded(8)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.surface)
+      .text_size(12.5)
+      .child(
+        div()
+          .w(ADDRESS)
+          .flex_none()
+          .text_color(t.dim)
+          .child(watcher?.address ?? ""),
+      )
+      .child(
+        div()
+          .flex_none()
+          .font_semibold()
+          .text_color(watcher?.live ? t.foreground : t.blocked)
+          .child(watcher?.label ?? "Watcher"),
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_color(t.muted)
+          .child(watcher?.since ?? "Asking heelr"),
+      );
+    if (logs.note) return [head, div().text_color(t.dim).child(logs.note)];
+    return [
+      head,
+      ...logs.rows.map((row, index) =>
+        v_flex()
+          .id(`log-${index}`)
+          .rounded(6)
+          .bg(this.hit === `logs-${index + 1}` ? t.raised : CLEAR)
+          .text_size(12)
+          .text_color(t.muted)
+          .child(
+            h_flex()
+              .gap(8)
+              .items_start()
+              .child(div().flex_1().min_w(0).child(row.lines[0]))
+              .child(div().flex_none().text_color(t.dim).child(row.age)),
+          )
+          .children(row.lines.slice(1).map((line) => div().child(line))),
+      ),
+    ];
   }
 
   /**
@@ -573,10 +800,13 @@ export default class HeelrDebug extends View {
    */
   stateCards(t, now) {
     if (!this.state) return [];
-    return stateGroups(this.state, this.report, now).map((group) =>
+    return stateGroups(this.state, this.report, now).map((group, at) =>
       v_flex()
         .id(`state-${group.id}`)
         .gap(6)
+        .rounded(12)
+        .p(this.hit === `state-${at}` ? 4 : 0)
+        .bg(this.hit === `state-${at}` ? t.raised : CLEAR)
         .child(
           div()
             .px(2)
@@ -624,6 +854,131 @@ export default class HeelrDebug extends View {
     );
   }
 
+  /**
+   * What a search found, by group: News, Logs, State, and Files, each with how many it
+   * found, and each match with the text it found marked. A click opens the match.
+   * @param {Theme} t
+   * @param {number} now
+   */
+  matches(t, now) {
+    const query = this.search.value();
+    const groups = searchGroups(
+      query,
+      this.report,
+      this.state,
+      this.found,
+      now,
+    );
+    // An error is for the text heelr was asked to find, which the box might no longer hold.
+    const failed =
+      this.searchError && this.searchAsked === query.trim()
+        ? this.searchError
+        : null;
+    /** @param {string} text */
+    const runs = (text) =>
+      marked(text, query).map((run) =>
+        run.hit
+          ? div()
+              .rounded(3)
+              .bg(t.raised)
+              .text_color(t.accent)
+              .font_semibold()
+              .child(run.text)
+          : div().child(run.text),
+      );
+    return groups.map((group) =>
+      v_flex()
+        .id(`found-${group.id}`)
+        .gap(4)
+        .pb(12)
+        .child(
+          h_flex()
+            .px(2)
+            .gap(8)
+            .child(
+              div()
+                .text_size(13)
+                .font_semibold()
+                .text_color(t.foreground)
+                .child(group.title),
+            )
+            .child(div().text_size(12).text_color(t.dim).child(group.count)),
+        )
+        .children(
+          group.id === "files" && failed
+            ? [div().px(2).text_size(12).text_color(t.blocked).child(failed)]
+            : group.note
+              ? [
+                  div()
+                    .px(2)
+                    .text_size(12)
+                    .text_color(t.muted)
+                    .child(group.note),
+                ]
+              : [],
+        )
+        .children(
+          group.matches.length === 0 && !(group.id === "files" && group.note)
+            ? [div().px(2).text_size(12).text_color(t.dim).child("No matches")]
+            : [],
+        )
+        .children(
+          group.matches.map((match) =>
+            h_flex()
+              .id(match.key)
+              .px(8)
+              .py(4)
+              .gap(8)
+              .items_start()
+              .rounded(6)
+              .cursor_pointer()
+              .text_size(12.5)
+              .hover((el) => el.bg(t.hover))
+              .on_click((_event, cx) => this.openMatch(cx, match))
+              .children(
+                match.path
+                  ? [
+                      div()
+                        .flex_none()
+                        .max_w(220)
+                        .truncate()
+                        .font_family(mono())
+                        .text_color(t.dim)
+                        .child(
+                          typeof match.line === "number"
+                            ? `${match.path}:${match.line}`
+                            : match.path,
+                        ),
+                    ]
+                  : [],
+              )
+              .child(
+                h_flex()
+                  .flex_1()
+                  .min_w(0)
+                  .flex_wrap()
+                  .whitespace_normal()
+                  .text_color(t.muted)
+                  .children(runs(match.text)),
+              ),
+          ),
+        ),
+    );
+  }
+
+  /**
+   * Ends a drag of the divider, and keeps the width it left.
+   */
+  endDrag() {
+    if (!this.drag) return;
+    this.drag = null;
+    try {
+      localStorage.setItem(WIDTH_KEY, String(this.width));
+    } catch {
+      // The dialog keeps the width until it closes.
+    }
+  }
+
   /** @param {Context} _cx */
   render(_cx) {
     const t = colours();
@@ -633,6 +988,51 @@ export default class HeelrDebug extends View {
     const compact = viewport ? viewport.width / zoom < 700 : false;
     const section = current(this.section);
     const now = Date.now();
+    const query = this.search.value().trim();
+    const searching = query !== "" && !this.leftMatches;
+
+    /** @param {typeof SECTION_LINES[number][number]} one */
+    const item = (one) => {
+      const on = !searching && one.id === section.id;
+      return h_flex()
+        .id(`section-${one.id}`)
+        .flex_1()
+        .min_w(0)
+        .gap(10)
+        .px(10)
+        .py(7)
+        .items_center()
+        .rounded(7)
+        .cursor_pointer()
+        .bg(on ? t.raised : CLEAR)
+        .hover((el) => el.bg(t.hover))
+        .on_click((_event, cx) => {
+          // `Raw` opens its tree in the list on a click, and a second click closes it.
+          if (one.id === "raw") {
+            this.rawOpen = !(this.rawOpen && this.section === "raw");
+            if (this.rawOpen) this.askTree(cx);
+          }
+          this.section = one.id;
+          this.leftMatches = true;
+          this.hit = null;
+          cx.notify();
+        })
+        .child(
+          svg(one.icon)
+            .flex_none()
+            .size(15)
+            .text_color(on ? t.accent : t.dim),
+        )
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .truncate()
+            .text_size(13.5)
+            .text_color(on ? t.foreground : t.muted)
+            .child(one.title),
+        );
+    };
 
     const nav = v_flex()
       .min_h_full()
@@ -648,50 +1048,38 @@ export default class HeelrDebug extends View {
           .text_color(t.foreground)
           .child("Heelr Debug"),
       )
+      .child(
+        div()
+          .mb(8)
+          .h(30)
+          .px(8)
+          .flex()
+          .items_center()
+          .rounded(6)
+          .border_1()
+          .border_color(t.border)
+          .cursor_text()
+          .child(
+            Input.new(this.search)
+              .h_full()
+              .text_size(12.5)
+              .text_color(t.foreground),
+          ),
+      )
       .children(
-        SECTIONS.map((one) => {
-          const on = one.id === section.id;
-          return h_flex()
-            .id(`section-${one.id}`)
-            .gap(10)
-            .px(10)
-            .py(7)
-            .items_center()
-            .rounded(7)
-            .cursor_pointer()
-            .bg(on ? t.raised : CLEAR)
-            .hover((el) => el.bg(t.hover))
-            .on_click((_event, cx) => {
-              // `Raw` opens its tree in the list on a click, and a second click closes it.
-              if (one.id === "raw") {
-                this.rawOpen = !(this.rawOpen && this.section === "raw");
-                if (this.rawOpen) this.askTree(cx);
-              }
-              this.section = one.id;
-              cx.notify();
-            })
-            .child(
-              svg(one.icon)
-                .size(15)
-                .text_color(on ? t.accent : t.dim),
-            )
-            .child(
-              div()
-                .flex_1()
-                .text_size(13.5)
-                .text_color(on ? t.foreground : t.muted)
-                .child(one.title),
-            );
-        }),
+        SECTION_LINES.map((line, at) =>
+          h_flex().id(`section-line-${at}`).gap(2).children(line.map(item)),
+        ),
       )
       .children(this.treeList(t));
 
     const where = this.name
       ? `${this.name}${this.machine ? ` on ${this.machine}` : ""}`
       : "No space";
-    const raw = section.id === "raw";
-    const shown =
-      section.id === "news"
+    const raw = !searching && section.id === "raw";
+    const shown = searching
+      ? this.matches(t, now)
+      : section.id === "news"
         ? this.news(t, now)
         : section.id === "logs"
           ? this.logs(t, now)
@@ -699,92 +1087,183 @@ export default class HeelrDebug extends View {
             ? this.raw(t)
             : this.stateCards(t, now);
     const waiting =
-      raw || this.report || this.state || this.error
+      searching || raw || this.report || this.state || this.error
         ? []
         : [div().text_size(13).text_color(t.dim).child("Asking heelr")];
-    const error = raw ? this.fileError : this.error;
-    const content = v_flex()
-      .w_full()
-      .gap(section.id === "state" ? 16 : raw ? 6 : 8)
-      .text_size(13)
-      .text_color(t.foreground)
-      .child(
-        v_flex()
-          .px(2)
-          .gap(2)
-          .child(
+    const error = searching ? null : raw ? this.fileError : this.error;
+    // A way back to the matches, once a match or a section took the engineer from them.
+    const back =
+      query !== "" && this.leftMatches
+        ? [
             div()
-              .text_size(13)
-              .font_semibold()
-              .text_color(t.foreground)
-              .child(raw && this.picked ? this.picked : section.title),
-          )
-          .child(
-            div()
+              .id("back-to-matches")
+              .px(2)
+              .pb(8)
               .text_size(12)
-              .text_color(t.muted)
-              .child(raw && this.tree ? this.tree.root : where),
+              .text_color(t.accent)
+              .cursor_pointer()
+              .on_click((_event, cx) => {
+                this.leftMatches = false;
+                this.hit = null;
+                cx.notify();
+              })
+              .child(`Back to the matches for "${query}"`),
+          ]
+        : [];
+    const head = v_flex()
+      .px(2)
+      .gap(2)
+      .pb(raw ? 6 : section.id === "state" && !searching ? 16 : 8)
+      .child(
+        div()
+          .text_size(13)
+          .font_semibold()
+          .text_color(t.foreground)
+          .child(
+            searching
+              ? `Matches for "${query}"`
+              : raw && this.picked
+                ? this.picked
+                : section.title,
           ),
       )
-      .children(waiting)
-      .children(shown)
-      // An error is a message, so it's at the foot.
-      .children(
-        error
-          ? [div().px(2).text_size(13).text_color(t.blocked).child(error)]
-          : [],
+      .child(
+        div()
+          .text_size(12)
+          .text_color(t.muted)
+          .child(raw && this.tree ? this.tree.root : where),
       );
+    // What the section draws is each a child of the scrolled area, so a match can scroll
+    // to one. What comes before it counts.
+    const lead = [head, ...back, ...waiting];
+    if (this.scrollTo !== null && !searching) {
+      this.scroll.scroll_to_item(lead.length + this.scrollTo);
+      this.scrollTo = null;
+    }
+    const gap = searching || raw ? 0 : section.id === "state" ? 16 : 8;
+    const width = compact ? Math.min(this.width, 148) : this.width;
 
-    return h_flex()
-      .id("heelr-debug")
-      .track_focus(this.handle)
-      .w_full()
-      .h(dialogHeight(viewport?.height, zoom))
-      .min_h(0)
-      .items_start()
-      .on_key_down((event, cx) => {
-        if (event.key !== "escape") return;
-        cx.stop_propagation();
-        closeOverlay(props()?.overlay);
-      })
-      .child(
-        div()
-          .id("heelr-debug-nav")
-          .flex_none()
-          .w(compact ? 148 : 190)
-          .h_full()
-          .min_h(0)
-          .border_r(1)
-          .border_color(t.border)
-          .overflow_y_scroll()
-          .child(nav),
-      )
-      .child(
-        // A bar that always shows, as the app's Settings has, so a page taller than the
-        // dialog is seen to scroll.
-        div()
-          .relative()
-          .flex_1()
-          .min_w(0)
-          .h_full()
-          .child(
-            div()
-              .id("heelr-debug-body")
-              .size_full()
-              .overflow_y_scroll()
-              .child(
-                div()
-                  .px(compact ? 14 : 28)
-                  .py(compact ? 16 : 22)
-                  .child(content),
-              ),
-          )
-          .child(
-            Scrollbar.vertical("heelr-debug-body")
-              .mode("always")
-              .absolute()
-              .inset_0(),
-          ),
-      );
+    return (
+      h_flex()
+        .id("heelr-debug")
+        .track_focus(this.handle)
+        .w_full()
+        .h(dialogHeight(viewport?.height, zoom))
+        .min_h(0)
+        .items_start()
+        .on_key_down((event, cx) => {
+          // Ctrl+F, or Cmd+F on macOS, puts the keyboard in the search box.
+          if (
+            event.key === "f" &&
+            (event.modifiers.control || event.modifiers.platform)
+          ) {
+            cx.stop_propagation();
+            this.search.focus();
+            return;
+          }
+          if (event.key !== "escape") return;
+          cx.stop_propagation();
+          // Esc clears the search first, and a second Esc closes the dialog.
+          if (this.search.value() !== "") {
+            this.search.set_value("");
+            this.leftMatches = false;
+            this.hit = null;
+            cx.notify();
+            return;
+          }
+          closeOverlay(props()?.overlay);
+        })
+        // A drag of the divider goes on while the pointer moves with the button down, over
+        // any part of the dialog.
+        .on_mouse_move((event, cx) => {
+          if (!this.drag) return;
+          if (event.pressed_button !== "left") {
+            this.endDrag();
+            return;
+          }
+          this.width = dragWidth(
+            this.drag.start,
+            this.drag.from,
+            event.position.x,
+            zoom,
+          );
+          cx.notify();
+        })
+        .on_mouse_up("left", () => this.endDrag())
+        .child(
+          div()
+            .id("heelr-debug-nav")
+            .flex_none()
+            .w(width)
+            .h_full()
+            .min_h(0)
+            .overflow_y_scroll()
+            .child(nav),
+        )
+        .child(
+          // The divider: a line, with room either side of it to grab.
+          div()
+            .id("heelr-debug-divider")
+            .flex_none()
+            .w(7)
+            .h_full()
+            .flex()
+            .justify_center()
+            .cursor_col_resize()
+            .hover((el) => el.bg(t.hover))
+            .on_mouse_down("left", (event, cx) => {
+              this.drag = { start: this.width, from: event.position.x };
+              cx.stop_propagation();
+            })
+            .child(
+              div()
+                .w(1)
+                .h_full()
+                .bg(this.drag ? t.accent : t.border),
+            ),
+        )
+        .child(
+          // A bar that always shows, as the app's Settings has, so a page taller than the
+          // dialog is seen to scroll.
+          div()
+            .relative()
+            .flex_1()
+            .min_w(0)
+            .h_full()
+            .child(
+              v_flex()
+                .id("heelr-debug-body")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(this.scroll)
+                .px(compact ? 14 : 28)
+                .py(compact ? 16 : 22)
+                .gap(gap)
+                .text_size(13)
+                .text_color(t.foreground)
+                .children(lead)
+                .children(shown)
+                // An error is a message, so it's at the foot.
+                .children(
+                  error
+                    ? [
+                        div()
+                          .px(2)
+                          .pt(8)
+                          .text_size(13)
+                          .text_color(t.blocked)
+                          .child(error),
+                      ]
+                    : [],
+                ),
+            )
+            .child(
+              Scrollbar.vertical("heelr-debug-body")
+                .mode("always")
+                .absolute()
+                .inset_0(),
+            ),
+        )
+    );
   }
 }

@@ -13,6 +13,8 @@
 /** @typedef {import("../types/heelr").StateFiles} StateFiles */
 /** @typedef {import("../types/heelr").StateEntry} StateEntry */
 /** @typedef {import("../types/heelr").StateFile} StateFile */
+/** @typedef {import("../types/heelr").StateSearch} StateSearch */
+/** @typedef {import("../types/heelr").StateFound} StateFound */
 
 /** The version of `heelr state --json` this mod reads. */
 export const SCHEMA = 1;
@@ -33,6 +35,49 @@ export const SECTIONS = [
   { id: "state", title: "State", icon: "mods/heelr-debug/state.svg" },
   { id: "raw", title: "Raw", icon: "mods/heelr-debug/raw.svg" },
 ];
+
+/**
+ * The lines of the dialog's list of sections, each with the sections on it. `Raw` shares
+ * `State`'s line, and its tree opens under that line.
+ */
+export const SECTION_LINES = [["news"], ["logs"], ["state", "raw"]].map((ids) =>
+  ids.map((id) => SECTIONS.filter((section) => section.id === id)[0]),
+);
+
+/** How wide the list of sections can be dragged, and how wide it is until it is. */
+export const LIST_WIDTH = { least: 140, most: 360, first: 190 };
+
+/** The key the app's storage keeps the list's width under. */
+export const WIDTH_KEY = "list-width";
+
+/**
+ * @param {number} width
+ */
+const inBounds = (width) =>
+  Math.round(Math.min(LIST_WIDTH.most, Math.max(LIST_WIDTH.least, width)));
+
+/**
+ * The list's width as the app's storage keeps it, or the first width for none, and for
+ * what isn't a number.
+ * @param {string | null} stored
+ */
+export function listWidth(stored) {
+  const width = Number.parseFloat(stored ?? "");
+  return Number.isFinite(width) ? inBounds(width) : LIST_WIDTH.first;
+}
+
+/**
+ * The list's width while the divider is dragged: the width the drag started at, moved as
+ * far as the pointer has, between the least and the most. The pointer's positions are
+ * window pixels, so they're divided by the app's zoom.
+ * @param {number} start
+ * @param {number} from Where the pointer was when the drag started.
+ * @param {number} to Where it is now.
+ * @param {number} zoom
+ */
+export function dragWidth(start, from, to, zoom) {
+  return inBounds(start + (to - from) / zoom);
+}
 
 /**
  * The section the dialog shows: the one the engineer picked, or the first until they pick
@@ -67,6 +112,15 @@ export function askArgs(space) {
     status: ["status", "--json", "--space", space],
     state: ["state", "--json", "--space", space],
   };
+}
+
+/**
+ * The arguments that have heelr find `text` in the state folder of `space`.
+ * @param {string} space The space's id as the app gives it.
+ * @param {string} text
+ */
+export function searchArgs(space, text) {
+  return ["state", "--search", text, "--json", "--space", space];
 }
 
 /**
@@ -145,6 +199,19 @@ export function parseFile(stdout) {
 }
 
 /**
+ * Reads the output of `heelr state --search <text> --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, found: StateSearch } | { ok: false, error: string }}
+ */
+export function parseSearch(stdout) {
+  const parsed = parseSchema(stdout, "state", SCHEMA);
+  if (!parsed.ok) return parsed;
+  if (!Array.isArray(parsed.value.matches))
+    return { ok: false, error: "the search has no list of matches" };
+  return { ok: true, found: parsed.value };
+}
+
+/**
  * How long ago `since` was, as the panel shows it: "now", "5 min", "3 h", or "2 d". Empty
  * when no time is known. Both times are in milliseconds since the Unix epoch.
  * @param {number | null | undefined} since
@@ -215,6 +282,48 @@ export function showTerminal(address, panes, machine) {
     ? "pane.focus"
     : "terminal.peek";
   return { name, args: { terminal } };
+}
+
+/**
+ * How long ago `since` was, in words: "just now", or "5 min ago".
+ * @param {number} since
+ * @param {number} now
+ */
+const ago = (since, now) => {
+  const how = age(since, now);
+  return how === "now" ? "just now" : `${how} ago`;
+};
+
+/**
+ * The line that heads the Logs section: the watcher's terminal, whether it's live, and
+ * how long since it started, or since it was last seen when it isn't live. heelr finds
+ * both times in the watcher's log. `null` before heelr's first state.
+ * @param {SpaceState | null} state
+ * @param {number} now
+ */
+export function watcherHead(state, now) {
+  if (!state) return null;
+  const seen = state.watching ?? { started: null, last: null };
+  const seat = state.watcher;
+  if (seat?.live)
+    return {
+      address: seat.address ?? "",
+      live: true,
+      label: "Watcher live",
+      since:
+        typeof seen.started === "number"
+          ? `started ${ago(seen.started, now)}`
+          : "its start isn't in its log",
+    };
+  return {
+    address: "",
+    live: false,
+    label: "No watcher is live",
+    since:
+      typeof seen.last === "number"
+        ? `last seen ${ago(seen.last, now)}`
+        : "it has written nothing in this space",
+  };
 }
 
 /**
@@ -622,7 +731,12 @@ export function fileView(file) {
     }
     if (pretty === null) {
       notes.push("It isn't JSON, so it's shown as text.");
-      return { ...base, kind: "text", text: file.text, note: notes.join(" ") };
+      return {
+        ...textView(file.text),
+        ...base,
+        kind: "text",
+        note: notes.join(" "),
+      };
     }
     const lines = pretty.split("\n");
     if (lines.length > JSON_LINES)
@@ -633,5 +747,208 @@ export function fileView(file) {
       note: notes.join(" "),
     };
   }
-  return { ...base, text: file.text, note: notes.join(" ") };
+  return { ...textView(file.text), ...base, note: notes.join(" ") };
+}
+
+/**
+ * A file shown as text: the text, and the lines it draws one by one, then the rest as one,
+ * so a search can scroll to a line without a render drawing thousands.
+ * @param {string} text
+ */
+function textView(text) {
+  const all = text.split("\n");
+  const rest = all.length > TEXT_LINES;
+  return {
+    text,
+    rows: rest
+      ? [...all.slice(0, TEXT_LINES), all.slice(TEXT_LINES).join("\n")]
+      : all,
+    rest,
+  };
+}
+
+/** How many lines of a text file the dialog draws one by one, so a search can scroll to one. */
+export const TEXT_LINES = 2000;
+
+/** How long the dialog waits after the engineer stops typing before it searches. */
+export const SEARCH_PAUSE_MS = 300;
+
+/**
+ * Whether the dialog starts a search for `text` now: there's text, no search runs, and the
+ * last one asked for other text.
+ * @param {string} text
+ * @param {string | null} asked The text the last search asked for.
+ * @param {boolean} running
+ */
+export function searchDue(text, asked, running) {
+  const wanted = text.trim();
+  return wanted !== "" && !running && wanted !== asked;
+}
+
+/**
+ * @param {string} text
+ */
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * `text` cut into runs, each marked when it's where `query` is, ignoring case, so a match
+ * can show what it found.
+ * @param {string} text
+ * @param {string} query
+ * @returns {{ text: string, hit: boolean }[]}
+ */
+export function marked(text, query) {
+  const wanted = query.trim();
+  if (wanted === "") return [{ text, hit: false }];
+  const pattern = new RegExp(escaped(wanted), "giu");
+  /** @type {{ text: string, hit: boolean }[]} */
+  const runs = [];
+  let from = 0;
+  for (const match of text.matchAll(pattern)) {
+    const at = match.index ?? 0;
+    if (at > from) runs.push({ text: text.slice(from, at), hit: false });
+    runs.push({ text: match[0], hit: true });
+    from = at + match[0].length;
+  }
+  if (from < text.length) runs.push({ text: text.slice(from), hit: false });
+  return runs;
+}
+
+/**
+ * @typedef {{ key: string, section: string, item: number, text: string, path?: string,
+ *   line?: number | null, kind?: string }} Match
+ * @typedef {{ id: string, title: string, count: string, note: string, matches: Match[] }} MatchGroup
+ */
+
+/**
+ * What a search finds, grouped as the dialog shows it: News, Logs, State, and Files, each
+ * with how many it found and what it found. The first three are searched here, in what the
+ * dialog already holds, and Files is what `heelr state --search` found. A match's `item`
+ * is the place in its section of what it opens: the news row, the log record after the
+ * watcher's line, or the state card.
+ * @param {string} query
+ * @param {StatusReport | null} report
+ * @param {SpaceState | null} state
+ * @param {StateSearch | null} found `null` until heelr answers for `query`.
+ * @param {number} now
+ * @returns {MatchGroup[]}
+ */
+export function searchGroups(query, report, state, found, now) {
+  const wanted = query.trim().toLowerCase();
+  const holds = (/** @type {string} */ text) =>
+    text.toLowerCase().includes(wanted);
+  /** @type {Match[]} */
+  const news = report
+    ? newsSection(report, now).rows.flatMap((row, item) => {
+        const text = [row.who, row.label, row.detail, row.address]
+          .filter(Boolean)
+          .join(" · ");
+        return holds(text)
+          ? [{ key: `news-${item}`, section: "news", item, text }]
+          : [];
+      })
+    : [];
+  /** @type {Match[]} */
+  const logs = report
+    ? logSection(report, now).rows.flatMap((row, at) => {
+        const text = row.lines.join(" ");
+        return holds(text)
+          ? [{ key: `log-${at}`, section: "logs", item: at + 1, text }]
+          : [];
+      })
+    : [];
+  /** @type {Match[]} */
+  const cards = state
+    ? stateGroups(state, report, now).flatMap((group, item) =>
+        group.lines.flatMap((line, at) => {
+          const text = `${group.title} · ${line.label}: ${line.value}`;
+          return holds(text)
+            ? [{ key: `state-${item}-${at}`, section: "state", item, text }]
+            : [];
+        }),
+      )
+    : [];
+  const current = found !== null && found.text.trim() === query.trim();
+  /** @type {Match[]} */
+  const files = current
+    ? found.matches.map((one, at) => ({
+        key: `file-${at}`,
+        section: "raw",
+        item: 0,
+        text: one.text,
+        path: one.path,
+        line: one.line,
+        kind: one.kind,
+      }))
+    : [];
+  const notes = [];
+  if (!current) notes.push("Asking heelr");
+  if (current && found.cut) notes.push(`Shows ${found.cut}.`);
+  if (current && found.unread.length > 0)
+    notes.push(
+      `Didn't search the lines of ${found.unread.join(", ")}: each is over 4 MiB.`,
+    );
+  /**
+   * @param {string} id
+   * @param {string} title
+   * @param {Match[]} matches
+   * @param {string} [note]
+   */
+  const group = (id, title, matches, note = "") => ({
+    id,
+    title,
+    count: `${matches.length}${current && found.cut && id === "files" ? "+" : ""}`,
+    note,
+    matches,
+  });
+  return [
+    group("news", "News", news),
+    group("logs", "Logs", logs),
+    group("state", "State", cards),
+    group("files", "Files", files, notes.join(" ")),
+  ];
+}
+
+/**
+ * Where a file's match is in the file as the dialog draws it: the place among what it
+ * draws for the file, after its note, and the key of a log's record to open. A name's
+ * match, a Markdown file, and a line the dialog doesn't draw go to the file's top.
+ * @param {ReturnType<typeof fileView>} view
+ * @param {Match} match
+ * @param {number} nth Which of the file's line matches it is, from 0.
+ * @param {string} query
+ * @returns {{ index: number, key: string | null }}
+ */
+export function fileTarget(view, match, nth, query) {
+  const top = { index: 0, key: null };
+  if (typeof match.line !== "number") return top;
+  if ("records" in view && view.records) {
+    const core = match.text.replace(/^…/u, "").replace(/…$/u, "");
+    const index = view.records.findIndex((record) =>
+      record.text.includes(core),
+    );
+    return index === -1 ? top : { index, key: view.records[index].key };
+  }
+  if ("lines" in view && view.lines) {
+    const wanted = query.trim().toLowerCase();
+    const hits = view.lines.flatMap((runs, index) =>
+      runs
+        .map((run) => run.text)
+        .join("")
+        .toLowerCase()
+        .includes(wanted)
+        ? [index]
+        : [],
+    );
+    return hits.length === 0
+      ? top
+      : { index: hits[Math.min(nth, hits.length - 1)], key: null };
+  }
+  if ("rows" in view && view.rows) {
+    const index = match.line - 1;
+    return index < view.rows.length - (view.rest ? 1 : 0)
+      ? { index, key: null }
+      : top;
+  }
+  return top;
 }
