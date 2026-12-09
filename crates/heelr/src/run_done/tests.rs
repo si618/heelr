@@ -269,3 +269,25 @@ fn done_refuses_a_run_whose_changes_it_can_not_check() {
     assert_eq!(news_in(state.path()), []);
     assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
 }
+
+#[test]
+fn done_ends_the_submissions_that_wait_for_the_runs_worker() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    delivered_in(state.path(), work.path());
+    let waiting = crate::waiting::Waiting {
+        worktree: "heelr".to_string(),
+        root: work.path().to_path_buf(),
+        submission: "S1".to_string(),
+        round: 1,
+        run: "fix-anchors".to_string(),
+        pointer: "read it".to_string(),
+        at: 3,
+    };
+    crate::waiting::keep(&space(state.path()), &waiting).unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+
+    assert_eq!(crate::waiting::waiting(&space(state.path())).unwrap(), []);
+}

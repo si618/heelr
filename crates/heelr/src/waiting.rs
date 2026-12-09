@@ -358,7 +358,11 @@ mod tests {
 
         assert_eq!(ended, ["S1"]);
         assert_eq!(tried, []);
-        assert_eq!(hc.launched.borrow().len(), 0, "a run that's done started again");
+        assert_eq!(
+            hc.launched.borrow().len(),
+            0,
+            "a run that's done started again"
+        );
         assert_eq!(ids(&space), Vec::<String>::new());
         assert!(of_worktree(&space, &name_of(&repo)).unwrap().is_empty());
     }

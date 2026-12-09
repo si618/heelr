@@ -111,7 +111,10 @@ pub fn done(
         .clone()
         .or_else(|| last.map(|news| news.address))
         .unwrap_or_default();
-    // The news goes first, so the watcher finds it when the terminal ends.
+    // A submission that waited for the worker waits no longer, so the watcher doesn't
+    // start the worker again to take it, nor a new run that takes the name.
+    crate::waiting::end(&space, run, at)?;
+    // The news goes before the kill, so the watcher finds it when the terminal ends.
     space.news().append(&News {
         at,
         kind: Kind::Done,
