@@ -169,3 +169,31 @@ fn watch_says_once_why_a_verdict_on_a_run_that_is_done_is_no_news() {
     let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
     assert_eq!(kinds, [Kind::Ready, Kind::Done]);
 }
+
+#[test]
+fn tell_verdicts_tells_a_verdict_again_once_it_can_read_whether_its_run_is_done() {
+    let (_state, _repo, space) = decided(Verdict::Approve);
+    let log = std::fs::read_to_string(space.news().path()).unwrap();
+    // A folder where the log should be can't be read as one.
+    std::fs::remove_file(space.news().path()).unwrap();
+    std::fs::create_dir_all(space.news().path()).unwrap();
+    let mut tracker = Tracker::new(&recorded_from(&log));
+    let mut trouble = Complaint::default();
+    let mut out = Vec::new();
+    let mut journal = journal(&mut out);
+
+    let unread = tell_verdicts(&space, &mut tracker, 5, &mut trouble, &mut journal);
+    std::fs::remove_dir(space.news().path()).unwrap();
+    std::fs::write(space.news().path(), &log).unwrap();
+    let read = tell_verdicts(&space, &mut tracker, 6, &mut trouble, &mut journal);
+
+    assert_eq!(unread, []);
+    let kinds: Vec<Kind> = read.iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Approved], "the verdict was never told");
+}
+
+fn recorded_from(log: &str) -> Vec<News> {
+    log.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}

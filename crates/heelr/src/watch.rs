@@ -231,12 +231,15 @@ fn tell_verdicts(
     let mut tell = || -> Result<(), Error> {
         for decided in verdicts::untold(space)? {
             let announced = verdicts::announce(space, &decided)?;
+            // `heelr run done` is the engineer's last word on a run, so a verdict the
+            // watcher tells after it, such as an approval it hadn't told yet, doesn't undo it.
+            // It's read before the record, so a log it can't read leaves the verdict untold
+            // for the next heartbeat.
+            let done = run::done_at(space, &decided.run)?.is_some();
             // The record goes first, so a log that can't be written makes no news, and
             // the drover isn't told the same verdict at every heartbeat.
             verdicts::told(space, &decided, at)?;
-            // `heelr run done` is the engineer's last word on a run, so a verdict the
-            // watcher tells after it, such as an approval it hadn't told yet, doesn't undo it.
-            if run::done_at(space, &decided.run)?.is_some() {
+            if done {
                 journal.line(&format!(
                     "review of {}: {} is no news, because run `{}` is done",
                     decided.worktree, decided.submission, decided.run
