@@ -2253,6 +2253,26 @@ test("receiptLine stays when the worker answers something the submission didn't 
   assert.equal(receiptLine(line, answered("C3")), null, "its follow-up");
 });
 
+test("receiptLine goes once the worker answers a held change that a request for changes had it make", () => {
+  const held = (verdict) =>
+    receipt(printed({ ...sentTo(), verdict, comments: [], agreed: ["F2"] }), 2);
+  const answered = {
+    ...diff(),
+    threads: [
+      thread("F2", {
+        replies: [{ on: "F2", at: 4, proposes: "fixed", note: "made it" }],
+      }),
+    ],
+  };
+
+  assert.equal(receiptLine(held("request-changes"), answered), null);
+  assert.notEqual(
+    receiptLine(held("comment"), answered),
+    null,
+    "another verdict lets the change go, so the worker's answer isn't to it",
+  );
+});
+
 test("receipt keeps only output that is a submission", () => {
   assert.equal(receipt(printed(), 2).result?.id, "S2");
   assert.deepEqual(receipt("submitted S1", 2), { round: 2, result: null });

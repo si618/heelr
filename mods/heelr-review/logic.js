@@ -1307,11 +1307,13 @@ export function receiptLine({ round, result }, diff) {
   const here = diff.round === result.round;
   // A comment's answers are the diff's own, and a finding's are on its thread. Only an
   // answer on what the submission carried counts: the watcher sends a round's findings
-  // to the worker without one.
+  // to the worker without one. A request for changes has the worker make each change it
+  // held, and any other verdict lets them go.
   const carried = new Set([
     ...result.comments,
     ...(result.marks ?? []),
     ...(result.follow_ups ?? []),
+    ...(result.verdict === "request-changes" ? (result.agreed ?? []) : []),
   ]);
   const answers = [
     ...(diff.replies ?? []),
