@@ -15,6 +15,10 @@
 //!
 //! A space's watcher runs the same removal on its own when `clean.auto` is on, and then it
 //! also keeps whatever is as new as the news `heelr status` still shows.
+//!
+//! A run that `heelr run done` ended stays for [`DONE_KEPT_MS`] after its `done` news. The
+//! `heelr` panel closes the run's review tab when it sees that news, and it can't once the
+//! news is gone.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -32,12 +36,17 @@ use crate::review::{self, Round};
 use crate::state::{Space, names};
 use crate::status::{self, Entry, Gathered};
 use crate::waiting::Waiting;
-use crate::watch;
+use crate::watch::{self, Kind, News};
 
 /// The version of the JSON `heelr clean --json` prints.
 pub const SCHEMA: u32 = 1;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// How long a run stays after `heelr run done` recorded its `done` news: an hour. The
+/// `heelr` panel looks every 5 seconds while the app runs, and an hour also covers an app
+/// that was closed and opened again.
+pub const DONE_KEPT_MS: u64 = 60 * 60 * 1000;
 
 /// What `heelr clean` found, and whether it removed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -71,6 +80,9 @@ pub struct Cleaned {
     pub closed: Vec<String>,
     /// How many lines of the watcher's log are older than the newest it keeps.
     pub log: usize,
+    /// The runs that are over but stay, because `heelr run done` recorded their `done` news
+    /// less than an hour ago and the `heelr` panel might not have closed their review tabs.
+    pub done: Vec<String>,
 }
 
 impl Cleaned {
@@ -88,13 +100,27 @@ impl Cleaned {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
         let space = space_shown(&self.space, self.space_name.as_deref());
-        if self.is_empty() {
-            return format!("nothing to clean up in space {space}");
-        }
         let count = |n: usize, one: &str, many: &str| match n {
             1 => format!("1 {one}"),
             n => format!("{n} {many}"),
         };
+        let done = (!self.done.is_empty()).then(|| {
+            let (runs, tabs) = match self.done.len() {
+                1 => ("1 run that is done stays".to_string(), "its review tab"),
+                n => (format!("{n} runs that are done stay"), "their review tabs"),
+            };
+            format!(
+                "  {runs} an hour after `heelr run done`, so the `heelr` panel can close {tabs}: {}",
+                self.done.join(", ")
+            )
+        });
+        if self.is_empty() {
+            let nothing = format!("nothing to clean up in space {space}");
+            return match done {
+                Some(done) => format!("{nothing}\n{done}"),
+                None => nothing,
+            };
+        }
         let mut lines = vec![format!(
             "space {space}: {}",
             if self.removed {
@@ -147,6 +173,7 @@ impl Cleaned {
                 watch::LINES_KEPT
             ));
         }
+        lines.extend(done);
         lines.join("\n")
     }
 }
@@ -317,17 +344,36 @@ fn refs_of(rounds: &[Round]) -> Vec<(PathBuf, String)> {
 }
 
 /// The runs in a space that aren't over: each has a live terminal, is in the inbox, or
-/// has a submission that waits for its worker.
+/// has a submission that waits for its worker. With `news`, the space's news, and `at`,
+/// the time now, a run that's [`lately_done`] counts too.
 pub(crate) fn kept(
     terminals: &[Entry],
     inbox: &[inbox::Item],
     waiting: &[Waiting],
+    news: &[News],
+    at: u64,
 ) -> BTreeSet<String> {
     terminals
         .iter()
         .filter_map(|entry| entry.run.clone())
         .chain(inbox.iter().filter_map(|item| item.run.clone()))
         .chain(waiting.iter().map(|waits| waits.run.clone()))
+        .chain(lately_done(news, at))
+        .collect()
+}
+
+/// The runs whose newest news is `done` news recorded less than [`DONE_KEPT_MS`] before
+/// `at`. `news` is the space's news, the oldest first. The `heelr` panel closes the review
+/// tab of a run whose newest news is `done`, so a run with later news needs no wait.
+pub(crate) fn lately_done(news: &[News], at: u64) -> BTreeSet<String> {
+    let mut newest = std::collections::BTreeMap::new();
+    for told in news {
+        newest.insert(told.run.as_str(), told);
+    }
+    newest
+        .into_values()
+        .filter(|told| told.kind == Kind::Done && at < told.at.saturating_add(DONE_KEPT_MS))
+        .map(|told| told.run.clone())
         .collect()
 }
 
@@ -455,7 +501,13 @@ fn sweep(
     // A run the engineer has something to submit to is in the inbox, so it isn't over.
     let mut waits = inbox::items(&terminals, &news, &places, at);
     inbox::note_unsent(&mut waits, &unsent, &terminals, &news);
-    let mut kept = kept(&terminals, &waits, &waiting);
+    let others = kept(&terminals, &waits, &waiting, &[], at);
+    let done: Vec<String> = lately_done(&news, at)
+        .into_iter()
+        .filter(|run| !others.contains(run))
+        .collect();
+    let mut kept = others;
+    kept.extend(done.iter().cloned());
     if let Some(since) = since {
         kept.extend(recent(&space, since)?);
     }
@@ -503,6 +555,7 @@ fn sweep(
         review_sessions,
         closed: closed.iter().map(|(name, _)| name.clone()).collect(),
         log: watch::old_lines(&space, since)?,
+        done,
     };
     if !remove {
         return Ok(cleaned);
@@ -726,6 +779,7 @@ mod tests {
                 review_sessions: 0,
                 closed: vec![],
                 log: 0,
+                done: vec![],
             }
         );
         assert_eq!(runs_of(&space.news()), ["old", "live", "older"]);
@@ -1399,5 +1453,138 @@ mod tests {
              1 piece of news, 0 lines of progress, 0 sessions, 0 briefs"
         );
         assert_eq!(none.to_text(), "nothing to clean up in space sp1");
+    }
+
+    /// A space with the run `live`, and the run `finished`, which `heelr run done` ended at
+    /// `at`.
+    fn done_at(at: u64) -> (TempDir, Space) {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        left(&space, "live", Kind::WorkingAgain, 6);
+        left(&space, "finished", Kind::Ready, at - 1);
+        space
+            .news()
+            .append(&News {
+                at,
+                kind: Kind::Done,
+                run: "finished".to_string(),
+                address: "t9".to_string(),
+                detail: None,
+            })
+            .unwrap();
+        (state, space)
+    }
+
+    #[test]
+    fn clean_keeps_the_done_news_of_a_run_done_less_than_an_hour_ago() {
+        let (state, space) = done_at(NOW - 1);
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, [] as [&str; 0]);
+        assert_eq!(cleaned.done, ["finished"]);
+        let news = space.news().read::<News>().unwrap().records;
+        let last = news.iter().rfind(|told| told.run == "finished");
+        assert_eq!(last.map(|told| told.kind), Some(Kind::Done));
+    }
+
+    #[test]
+    fn clean_removes_a_done_run_once_its_done_news_is_an_hour_old() {
+        let (state, space) = done_at(NOW - DONE_KEPT_MS);
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["finished"]);
+        assert_eq!(cleaned.done, [] as [&str; 0]);
+        assert_eq!(runs_of(&space.news()), ["live"]);
+    }
+
+    #[test]
+    fn clean_hidden_keeps_a_run_done_less_than_an_hour_ago_whatever_its_days() {
+        let (state, space) = done_at(NOW);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 0, NOW).unwrap();
+
+        assert_eq!(cleaned.done, ["finished"]);
+        assert_eq!(runs_of(&space.news()), ["live", "finished", "finished"]);
+    }
+
+    #[test]
+    fn clean_hidden_removes_a_done_run_once_its_news_is_older_than_its_days() {
+        let (state, space) = done_at(NOW - DAY - 1);
+        brief_written(&space, "finished", NOW - DAY - 1);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 1, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["finished"]);
+        assert_eq!(runs_of(&space.news()), ["live"]);
+    }
+
+    #[test]
+    fn lately_done_leaves_a_run_whose_newest_news_is_not_done() {
+        let told = |at, kind| News {
+            at,
+            kind,
+            run: "reused".to_string(),
+            address: "t9".to_string(),
+            detail: None,
+        };
+        let news = [told(NOW - 2, Kind::Done), told(NOW - 1, Kind::Failed)];
+
+        let done = lately_done(&news, NOW);
+
+        assert_eq!(done, BTreeSet::new());
+    }
+
+    #[test]
+    fn leftovers_leaves_out_a_run_done_less_than_an_hour_ago() {
+        let (_state, space) = done_at(NOW);
+        let news = space.news().read::<News>().unwrap().records;
+
+        let count = leftovers(&space, &kept(&[], &[], &[], &news, NOW)).unwrap();
+
+        // `live` has no terminal here, so it's the one leftover.
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn to_text_says_which_done_runs_stay_and_why() {
+        let (state, _space) = done_at(NOW);
+        let (others, _other) = done_at(NOW);
+        let other = Space::new(others.path(), "sp1").unwrap();
+        left(&other, "merged", Kind::Done, NOW);
+
+        let one = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+        let two = clean(&hc(), others.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(
+            one.to_text(),
+            "nothing to clean up in space sp1\n  \
+             1 run that is done stays an hour after `heelr run done`, \
+             so the `heelr` panel can close its review tab: finished"
+        );
+        assert_eq!(
+            two.to_text(),
+            "nothing to clean up in space sp1\n  \
+             2 runs that are done stay an hour after `heelr run done`, \
+             so the `heelr` panel can close their review tabs: finished, merged"
+        );
+    }
+
+    #[test]
+    fn to_text_ends_with_the_done_runs_that_stay_after_what_goes() {
+        let (state, space) = done_at(NOW);
+        left(&space, "old", Kind::Ready, 5);
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+        assert_eq!(
+            cleaned.to_text(),
+            "space sp1: `heelr clean --yes` removes\n  \
+             1 run that is over: old\n    \
+             1 piece of news, 2 lines of progress, 1 session, 1 brief\n  \
+             1 run that is done stays an hour after `heelr run done`, \
+             so the `heelr` panel can close its review tab: finished"
+        );
     }
 }
