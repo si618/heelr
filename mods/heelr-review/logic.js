@@ -1307,14 +1307,8 @@ export function receiptLine({ round, result }, diff) {
   const here = diff.round === result.round;
   // A comment's answers are the diff's own, and a finding's are on its thread. Only an
   // answer on what the submission carried counts: the watcher sends a round's findings
-  // to the worker without one. A request for changes has the worker make each change it
-  // held, and any other verdict lets them go.
-  const carried = new Set([
-    ...result.comments,
-    ...(result.marks ?? []),
-    ...(result.follow_ups ?? []),
-    ...(result.verdict === "request-changes" ? (result.agreed ?? []) : []),
-  ]);
+  // to the worker without one.
+  const carried = carriedBy(result);
   const answers = [
     ...(diff.replies ?? []),
     ...(diff.threads ?? []).flatMap((thread) => thread.replies ?? []),
@@ -1370,18 +1364,31 @@ function worker(to) {
 }
 
 /**
- * What happens once a worker has a submission: it answers, unless the submission is an
- * approval that carries nothing to answer.
+ * The ids a worker replies on once it has a submission: its comments, marks, and
+ * follow-ups. A request for changes has the worker make each change it held, and any
+ * other verdict lets them go.
+ * @param {Submitted} result
+ */
+function carriedBy(result) {
+  return new Set([
+    ...result.comments,
+    ...(result.marks ?? []),
+    ...(result.follow_ups ?? []),
+    ...(result.verdict === "request-changes" ? (result.agreed ?? []) : []),
+  ]);
+}
+
+/**
+ * What happens once a worker has a submission. It replies on what the submission
+ * carried. With nothing to reply on, it answers a request for changes by delivering the
+ * next round, and any other verdict by nothing.
  * @param {Submitted} result
  */
 function next(result) {
-  const carries =
-    result.comments.length +
-    (result.marks?.length ?? 0) +
-    (result.follow_ups?.length ?? 0);
-  return result.verdict === "approve" && carries === 0
-    ? "it has nothing to answer"
-    : "waiting for its reply";
+  if (carriedBy(result).size > 0) return "waiting for its reply";
+  return result.verdict === "request-changes"
+    ? "waiting for its next round"
+    : "it has nothing to answer";
 }
 
 /**

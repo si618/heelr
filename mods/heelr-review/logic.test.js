@@ -2273,6 +2273,31 @@ test("receiptLine goes once the worker answers a held change that a request for 
   );
 });
 
+test("receiptLine waits for a reply only when the submission carried something to reply on", () => {
+  const next = (extra) =>
+    said({ ...sentTo(), comments: [], body: "tidy it", ...extra });
+
+  assert.equal(
+    next({ verdict: "comment", agreed: ["F2"] }),
+    "Sent S2 to alpha (t177) · it has nothing to answer",
+    "a comment lets a held change go, so the worker has nothing to reply on",
+  );
+  assert.equal(
+    next({ verdict: "comment" }),
+    "Sent S2 to alpha (t177) · it has nothing to answer",
+  );
+  assert.equal(
+    next({ verdict: "request-changes" }),
+    "Sent S2 to alpha (t177) · waiting for its next round",
+    "a request with nothing to reply on is answered by a delivery",
+  );
+  assert.equal(
+    next({ verdict: "request-changes", agreed: ["F2"] }),
+    "Sent S2 to alpha (t177) · waiting for its reply",
+    "a request has the worker reply on each held change it makes",
+  );
+});
+
 test("receipt keeps only output that is a submission", () => {
   assert.equal(receipt(printed(), 2).result?.id, "S2");
   assert.deepEqual(receipt("submitted S1", 2), { round: 2, result: null });
