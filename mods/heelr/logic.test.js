@@ -21,6 +21,7 @@ import {
   hasHeelr,
   headline,
   inboxRows,
+  isReviewTab,
   staleFor,
   lineCommand,
   LOG_DRAWN,
@@ -39,6 +40,7 @@ import {
   parseReport,
   rowIcon,
   reviewTab,
+  reviewTabName,
   rows,
   shown,
   showCommand,
@@ -454,7 +456,7 @@ test("inboxRows give a run with a live terminal the command that opens its revie
     name: "tab.new",
     args: {
       mod: "heelr-review",
-      name: "review fix",
+      name: "🔍 fix",
       props: { folder: "/repos/fix", space: "win/sp1" },
     },
   });
@@ -477,7 +479,7 @@ test("inboxRows give a run whose terminal is gone the review of the folder heelr
     name: "tab.new",
     args: {
       mod: "heelr-review",
-      name: "review fix",
+      name: "🔍 fix",
       props: { folder: "/repos/fix", space: "win/sp1" },
     },
   });
@@ -487,8 +489,8 @@ test("reviewTab shows the tab a run's review already has in the space", () => {
   const item = { address: "t2", run: "fix", folder: "/repos/fix" };
   const tabs = [
     { id: "tab-1", name: "1" },
-    { id: "tab-7", name: "review fix" },
-    { id: "tab-8", name: "review fix-anchors" },
+    { id: "tab-7", name: "🔍 fix" },
+    { id: "tab-8", name: "🔍 fix-anchors" },
   ];
 
   const tab = reviewTab(item, report(), "sp1", tabs);
@@ -496,21 +498,54 @@ test("reviewTab shows the tab a run's review already has in the space", () => {
   assert.deepEqual(tab, { name: "tab.select", args: { id: "tab-7" } });
 });
 
+test("reviewTab shows a run's review in a tab named as it was before the magnifier", () => {
+  const item = { address: "t2", run: "fix", folder: "/repos/fix" };
+  const tabs = [
+    { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "review fix" },
+  ];
+
+  const tab = reviewTab(item, report(), "sp1", tabs);
+
+  assert.deepEqual(tab, { name: "tab.select", args: { id: "tab-7" } });
+});
+
+test("reviewTabName is the magnifier, one space, then the run", () => {
+  const name = reviewTabName("fix-anchors");
+
+  assert.equal(name, "\u{1F50D} fix-anchors");
+});
+
+test("isReviewTab matches the new name and the old one of its own run alone", () => {
+  const names = [
+    "🔍 fix",
+    "review fix",
+    "🔍 fixes",
+    "review fixes",
+    "fix",
+    "🔍fix",
+  ];
+
+  const matched = names.filter((name) => isReviewTab({ name }, "fix"));
+
+  assert.deepEqual(matched, ["🔍 fix", "review fix"]);
+});
+
 test("reviewTab opens a new tab when only another run's review has one", () => {
   const item = { address: "t2", run: "fix", folder: "/repos/fix" };
-  const tabs = [{ id: "tab-8", name: "review fix-anchors" }];
+  const tabs = [{ id: "tab-8", name: "🔍 fix-anchors" }];
 
   const tab = reviewTab(item, report(), "sp1", tabs);
 
   assert.equal(tab.name, "tab.new");
-  assert.equal(tab.args.name, "review fix");
+  assert.equal(tab.args.name, "🔍 fix");
 });
 
 test("inboxRows show a review's own tab from the tabs they're given", () => {
   const inbox = [
     { why: "ready", label: "ready", address: "t9", run: "fix", folder: "/f" },
   ];
-  const tabs = [{ id: "tab-7", name: "review fix" }];
+  const tabs = [{ id: "tab-7", name: "🔍 fix" }];
 
   const [row] = inboxRows({ ...report(), inbox }, 0, "sp1", tabs);
 
@@ -1226,8 +1261,20 @@ test("doneTabs closes the review tab of a run whose news says it's done", () => 
   };
   const tabs = [
     { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "🔍 fix" },
+    { id: "tab-8", name: "🔍 other" },
+  ];
+
+  const done = doneTabs(withNews, tabs);
+
+  assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [close("tab-7")] });
+});
+
+test("doneTabs closes a review tab named as it was before the magnifier", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+  const tabs = [
+    { id: "tab-1", name: "1" },
     { id: "tab-7", name: "review fix" },
-    { id: "tab-8", name: "review other" },
   ];
 
   const done = doneTabs(withNews, tabs);
@@ -1239,7 +1286,7 @@ test("doneTabs closes no tab for done news it has already seen", () => {
   const withNews = { ...report(), news: [doneNews("fix")] };
   const tabs = [
     { id: "tab-1", name: "1" },
-    { id: "tab-9", name: "review fix" },
+    { id: "tab-9", name: "🔍 fix" },
   ];
 
   const done = doneTabs(withNews, tabs, new Set(["sp1/fix@5"]));
@@ -1252,7 +1299,7 @@ test("doneTabs sees done news when no tab holds the run's review, so a tab opene
 
   const done = doneTabs(withNews, [
     { id: "tab-1", name: "1" },
-    { id: "tab-2", name: "review fixes" },
+    { id: "tab-2", name: "🔍 fixes" },
   ]);
 
   assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [] });
@@ -1265,7 +1312,7 @@ test("doneTabs leaves a review tab when later news of the run follows done", () 
   };
   const tabs = [
     { id: "tab-1", name: "1" },
-    { id: "tab-7", name: "review fix" },
+    { id: "tab-7", name: "🔍 fix" },
   ];
 
   const done = doneTabs(reused, tabs);
@@ -1276,7 +1323,7 @@ test("doneTabs leaves a review tab when later news of the run follows done", () 
 test("doneTabs leaves the space's last tab, which would close the space", () => {
   const withNews = { ...report(), news: [doneNews("fix")] };
 
-  const done = doneTabs(withNews, [{ id: "tab-7", name: "review fix" }]);
+  const done = doneTabs(withNews, [{ id: "tab-7", name: "🔍 fix" }]);
 
   assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [] });
 });
@@ -1284,7 +1331,7 @@ test("doneTabs leaves the space's last tab, which would close the space", () => 
 test("doneTabs does nothing for a report with no news", () => {
   const done = doneTabs(report(), [
     { id: "tab-1", name: "1" },
-    { id: "tab-7", name: "review fix" },
+    { id: "tab-7", name: "🔍 fix" },
   ]);
 
   assert.deepEqual(done, { seen: [], close: [] });
@@ -1334,8 +1381,8 @@ test("doneTabs keeps one tab open when a batch of done news would close them all
     news: [doneNews("alpha", 6), doneNews("beta")],
   };
   const tabs = [
-    { id: "tab-1", name: "review alpha" },
-    { id: "tab-2", name: "review beta" },
+    { id: "tab-1", name: "🔍 alpha" },
+    { id: "tab-2", name: "🔍 beta" },
   ];
 
   const done = doneTabs(withNews, tabs);
