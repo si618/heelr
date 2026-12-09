@@ -631,6 +631,7 @@ Each links to the section that holds the detail.
 - **Local review before PR review:** Phase 2 reviews a worker's diff, and Phase 3 a pull request. PR review first would have served engineers who don't use a drover, and Phase 2 was built first.
 - **Deliver and ready:** a worker hands in its run with `heelr run deliver`. `ready` is the state the run reaches once its checks and its review pass, and it names the news and the inbox item. The command was `heelr run ready` until 2026-11-19, when the review made the two meanings differ.
 - **The engineer's verdict:** an approval makes the run's news `approved`, and a request for changes makes it `changes-requested`. Either takes the run out of the inbox, and the drover is told. `ready` is the state before the engineer's approval, and never after it.
+- **Ending a run:** an approval accepts a run's work, and doesn't end the run. When the engineer says the work was accepted, merged, or dropped, the drover runs `heelr run done <name>`, which records `done` news and then ends the worker's terminal. The watcher reads that news when the terminal ends, so it makes no `failed` news, and `heelr clean` treats the run as over. It refuses a run with uncommitted changes, and removes no worktree or branch: [the drover as built](docs/drover.md#the-drover). Decided on 2026-12-09, after two merged runs sat in the inbox as `failed` because the drover had ended their workers with `hc kill`.
 - **Reviewers:** every run is read by the reviewers its space's playbook names before the engineer looks, and the `default` playbook names `security`, `adversary`, and `standards`. A Markdown file says what each reads for: [Reviewers as files](#reviewers-as-files). A worker fixes what it must before the engineer looks, which `review.fix` turns off. A fresh reviewer reads each brief before its run starts, which `review.briefs` turns off. Decided on 2026-12-05.
 - **Where a pull request is reviewed:** someone else's pull request, or one for other work, gets a space and a worktree of its own. The pull request a space's own work produced is reviewed in that space: [PR review](#pr-review).
 - **Playbooks:** the engineer chooses how a drover moves work for each space, and Heelr ships three playbooks to explore. A playbook guides the drover, and the CLI still enforces the checks and the review: [Playbooks](#playbooks). Decided on 2026-12-04.
@@ -701,7 +702,7 @@ Nothing caps the agents a space runs, and a review round starts four or more. Th
 
 #### Removing declined work
 
-Heelr refuses to remove a worktree with work that isn't pushed, and nothing is pushed without the engineer. So Heelr can't remove a branch the engineer declined in its review. A removal that the engineer confirms discards the work is one answer.
+Heelr refuses to remove a worktree with work that isn't pushed, and nothing is pushed without the engineer. So Heelr can't remove a branch the engineer declined in its review. A removal that the engineer confirms discards the work is one answer. `heelr run done` ends a declined run, and leaves its worktree and branch as they are.
 
 #### Cleaning up after a closed space
 

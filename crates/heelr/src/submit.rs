@@ -486,7 +486,12 @@ pub fn submit(
             let says_something = !said.is_empty() || submission.body.is_some();
             let path = says_something.then(|| space.submission(&worktree, &submission.id));
             let mut waits = None;
-            let run = fixes::run_in(space, round)?;
+            // A run that `heelr run done` ended takes nothing more, as a review started by
+            // hand doesn't: the file is written, and no worker is sent it or started again.
+            let run = match fixes::run_in(space, round)? {
+                Some(run) if crate::run::done_at(space, &run)?.is_some() => None,
+                run => run,
+            };
             // The verdict is recorded before the worker is sent its line, so a record
             // that can't be written leaves nothing sent. The watcher makes no news of a
             // submission that a line that can't go takes out again. A verdict the round

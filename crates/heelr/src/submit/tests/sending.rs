@@ -183,3 +183,48 @@ fn submit_keeps_nothing_for_a_worker_that_is_not_blocked() {
     assert_eq!(submitted.waits, None);
     assert_eq!(waiting::waiting(&space).unwrap(), []);
 }
+
+/// Records that `heelr run done` ended the run `fix-anchors`.
+fn done(space: &Space) {
+    space
+        .news()
+        .append(&crate::watch::News {
+            at: 8,
+            kind: crate::watch::Kind::Done,
+            run: "fix-anchors".to_string(),
+            address: "t3".to_string(),
+            detail: None,
+        })
+        .unwrap();
+}
+
+#[test]
+fn submit_writes_a_submission_for_a_run_that_is_done_and_starts_no_worker() {
+    let (_state, repo, space) = commented();
+    done(&space);
+    let hc = without_worker();
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+
+    assert_eq!(submitted.sent, None);
+    assert_eq!(submitted.waits, None);
+    assert_eq!(
+        hc.launched.borrow().len(),
+        0,
+        "a run that's done started again"
+    );
+    assert!(space.submission(&name_of(&repo), "S1").exists());
+    assert_eq!(crate::verdicts::untold(&space).unwrap(), []);
+}
+
+#[test]
+fn submit_sends_nothing_to_a_done_runs_worker_that_is_still_live() {
+    let (_state, repo, space) = commented();
+    done(&space);
+    let hc = with_worker();
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+
+    assert_eq!(submitted.sent, None);
+    assert_eq!(hc.sent.borrow().len(), 0);
+}

@@ -10,6 +10,7 @@ use crate::watch::fixture::*;
 mod blocked_worker;
 mod cleaning;
 mod demo;
+mod done;
 mod kept_lines;
 mod news_records;
 mod page;

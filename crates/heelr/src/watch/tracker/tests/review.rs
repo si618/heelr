@@ -6,7 +6,13 @@ use super::*;
 fn reviewed_is_news_while_the_runs_last_news_says_its_review_started() {
     let mut tracker = Tracker::new(&[news(Kind::Reviewing, None)]);
 
-    let told = tracker.reviewed("fix-anchors", Kind::Ready, "clean".to_string(), 9);
+    let told = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "clean".to_string(),
+        9,
+        &mut nothing_done(),
+    );
 
     let expected = News {
         at: 9,
@@ -18,9 +24,21 @@ fn reviewed_is_news_while_the_runs_last_news_says_its_review_started() {
 #[test]
 fn reviewed_is_no_news_twice() {
     let mut tracker = Tracker::new(&[news(Kind::Reviewing, None)]);
-    tracker.reviewed("fix-anchors", Kind::ReviewStopped, "out".to_string(), 9);
+    tracker.reviewed(
+        "fix-anchors",
+        Kind::ReviewStopped,
+        "out".to_string(),
+        9,
+        &mut nothing_done(),
+    );
 
-    let again = tracker.reviewed("fix-anchors", Kind::ReviewStopped, "out".to_string(), 10);
+    let again = tracker.reviewed(
+        "fix-anchors",
+        Kind::ReviewStopped,
+        "out".to_string(),
+        10,
+        &mut nothing_done(),
+    );
 
     assert_eq!(again, None);
 }
@@ -28,9 +46,21 @@ fn reviewed_is_no_news_twice() {
 #[test]
 fn reviewed_is_news_again_when_a_review_that_stopped_ends_ready() {
     let mut tracker = Tracker::new(&[news(Kind::Reviewing, None)]);
-    tracker.reviewed("fix-anchors", Kind::ReviewStopped, "out".to_string(), 9);
+    tracker.reviewed(
+        "fix-anchors",
+        Kind::ReviewStopped,
+        "out".to_string(),
+        9,
+        &mut nothing_done(),
+    );
 
-    let told = tracker.reviewed("fix-anchors", Kind::Ready, "out".to_string(), 10);
+    let told = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "out".to_string(),
+        10,
+        &mut nothing_done(),
+    );
 
     assert_eq!(told.map(|news| news.kind), Some(Kind::Ready));
 }
@@ -39,7 +69,13 @@ fn reviewed_is_news_again_when_a_review_that_stopped_ends_ready() {
 fn reviewed_is_news_again_when_a_review_that_stopped_stops_for_another_reason() {
     let mut tracker = Tracker::new(&[news(Kind::ReviewStopped, Some("out"))]);
 
-    let told = tracker.reviewed("fix-anchors", Kind::ReviewStopped, "gone".to_string(), 10);
+    let told = tracker.reviewed(
+        "fix-anchors",
+        Kind::ReviewStopped,
+        "gone".to_string(),
+        10,
+        &mut nothing_done(),
+    );
 
     assert_eq!(told.and_then(|news| news.detail), Some("gone".to_string()));
 }
@@ -48,7 +84,13 @@ fn reviewed_is_news_again_when_a_review_that_stopped_stops_for_another_reason() 
 fn reviewed_is_no_news_of_a_run_that_is_ready() {
     let mut tracker = Tracker::new(&[news(Kind::Ready, Some("clean"))]);
 
-    let told = tracker.reviewed("fix-anchors", Kind::ReviewStopped, "out".to_string(), 10);
+    let told = tracker.reviewed(
+        "fix-anchors",
+        Kind::ReviewStopped,
+        "out".to_string(),
+        10,
+        &mut nothing_done(),
+    );
 
     assert_eq!(told, None);
 }
@@ -57,7 +99,13 @@ fn reviewed_is_no_news_of_a_run_that_is_ready() {
 fn reviewed_is_no_news_of_a_run_that_went_back_to_work() {
     let mut tracker = Tracker::new(&[news(Kind::Reviewing, None), news(Kind::WorkingAgain, None)]);
 
-    let told = tracker.reviewed("fix-anchors", Kind::Ready, "clean".to_string(), 9);
+    let told = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "clean".to_string(),
+        9,
+        &mut nothing_done(),
+    );
 
     assert_eq!(told, None);
 }
@@ -66,7 +114,13 @@ fn reviewed_is_no_news_of_a_run_that_went_back_to_work() {
 fn reviewed_is_no_news_of_a_run_the_watcher_never_heard_of() {
     let mut tracker = Tracker::default();
 
-    let told = tracker.reviewed("fix-anchors", Kind::Ready, "clean".to_string(), 9);
+    let told = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "clean".to_string(),
+        9,
+        &mut nothing_done(),
+    );
 
     assert_eq!(told, None);
 }
@@ -76,7 +130,13 @@ fn reviewed_names_the_terminal_of_a_worker_that_heelr_started_again() {
     let mut tracker = Tracker::new(&[news(Kind::Reviewing, None)]);
     tracker.hear(Event::Created(worker("t9", "fix-anchors", None, 0)), 6);
 
-    let told = tracker.reviewed("fix-anchors", Kind::Ready, "clean".to_string(), 9);
+    let told = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "clean".to_string(),
+        9,
+        &mut nothing_done(),
+    );
 
     assert_eq!(told.map(|news| news.address), Some("t9".to_string()));
 }
@@ -87,7 +147,13 @@ fn reviewing_makes_news_that_a_run_is_ready_the_news_that_its_review_starts() {
     let mut item = news(Kind::Ready, None);
 
     tracker.reviewing(&mut item);
-    let ended = tracker.reviewed("fix-anchors", Kind::Ready, "clean".to_string(), 9);
+    let ended = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "clean".to_string(),
+        9,
+        &mut nothing_done(),
+    );
 
     assert_eq!(item.kind, Kind::Reviewing);
     assert_eq!(ended.map(|news| news.kind), Some(Kind::Ready));
@@ -158,7 +224,13 @@ fn reviewed_is_no_news_of_a_run_the_engineer_gave_a_verdict_on() {
         .map(|verdict| {
             let mut tracker = Tracker::new(&[news(Kind::Reviewing, None)]);
             tracker.decided("fix-anchors", verdict, "S1".to_string(), 8);
-            tracker.reviewed("fix-anchors", Kind::Ready, "clean".to_string(), 9)
+            tracker.reviewed(
+                "fix-anchors",
+                Kind::Ready,
+                "clean".to_string(),
+                9,
+                &mut nothing_done(),
+            )
         })
         .collect();
 

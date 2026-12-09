@@ -202,6 +202,8 @@ fn ended(entry: &Entry) -> Why {
 /// is one whose last news is the engineer's own verdict, until its worker makes other news.
 /// A run the engineer approved stays out, whatever terminal its worker has now and whatever
 /// turn it ends, until the worker reports progress, delivers again, blocks, or fails.
+/// A run whose last news is `done` is over, so it's out whether or not its terminal is
+/// live, and whatever news came before, such as `failed`.
 /// - every run with no live terminal that failed in the last day
 /// - every run with no live terminal whose review ended, and whose work is still where
 ///   `places` says: as `ready` when the review found nothing to fix, and as `needs you`
@@ -270,13 +272,13 @@ pub fn items(
             .zip(entry.progress.as_ref())
             .is_some_and(|(at, reported)| reported.ready && reported.at <= *at);
         // A run under review waits on its reviewers, and is ready when they finish. One
-        // the engineer approved waits on nobody, and one they asked for changes on waits
-        // on its worker.
+        // the engineer approved waits on nobody, and so does one that's done. One they
+        // asked for changes on waits on its worker.
         let elsewhere = approved
             || told.is_some_and(|news| {
                 matches!(
                     news.kind,
-                    Kind::Reviewing | Kind::Approved | Kind::ChangesRequested
+                    Kind::Reviewing | Kind::Approved | Kind::ChangesRequested | Kind::Done
                 )
             });
         let told = told.and_then(|news| {
@@ -290,7 +292,9 @@ pub fn items(
                 // The agent isn't blocked now, so the news is out of date.
                 Kind::NeedsYou | Kind::WorkingAgain => return None,
                 // What the run waits on isn't the engineer.
-                Kind::Reviewing | Kind::Approved | Kind::ChangesRequested => return None,
+                Kind::Reviewing | Kind::Approved | Kind::ChangesRequested | Kind::Done => {
+                    return None;
+                }
             };
             Some((why, news))
         });
@@ -371,9 +375,15 @@ pub fn note_waiting(items: &mut [Item], waiting: &[Waiting]) {
 /// tab is closed still shows what it holds. A run that's already in `items` gets the count
 /// on its item, and no second one. Any other run gets an item of its own, after everything
 /// that's more urgent, with the longest wait first. It names the run's live terminal in
-/// `live`, or the terminal the run's last news in `news` names once that's gone.
+/// `live`, or the terminal the run's last news in `news` names once that's gone. A run
+/// whose last news is `done` gets no item: its drafts stay in its review.
 pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], news: &[News]) {
     for review in unsent {
+        let told = news.iter().rfind(|told| told.run == review.run);
+        // A run that's done waits on nobody. Its drafts stay in its review.
+        if told.is_some_and(|told| told.kind == Kind::Done) {
+            continue;
+        }
         let note = review.drafts.to_note();
         let run = Some(&review.run);
         if let Some(item) = items.iter_mut().find(|item| item.run.as_ref() == run) {
@@ -384,7 +394,6 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
             continue;
         }
         let terminal = live.iter().find(|entry| entry.run.as_ref() == run);
-        let told = news.iter().rfind(|told| told.run == review.run);
         let why = Why::NotSubmitted;
         items.push(Item {
             why,
@@ -714,6 +723,46 @@ mod tests {
             &nowhere(),
             9,
         );
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_failed_run_once_it_is_done() {
+        let log = [
+            news(
+                1,
+                Kind::Failed,
+                "fix-anchors",
+                "t2",
+                Some("its terminal is gone"),
+            ),
+            news(2, Kind::Done, "fix-anchors", "t2", None),
+        ];
+
+        let items = items(&[], &log, &nowhere(), 3);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_reviewed_run_with_no_terminal_once_it_is_done() {
+        let log = [
+            news(1, Kind::Reviewing, "fix-anchors", "t2", None),
+            news(2, Kind::Ready, "fix-anchors", "t2", None),
+            news(3, Kind::Done, "fix-anchors", "t2", None),
+        ];
+
+        let items = items(&[], &log, &place("fix-anchors", "/work"), 4);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_live_worker_whose_run_is_done_when_its_turn_ended() {
+        let log = [news(2, Kind::Done, "fix-anchors", "t2", None)];
+
+        let items = items(&[worker("t2", "done", "fix-anchors")], &log, &nowhere(), 3);
 
         assert_eq!(items, []);
     }
@@ -1421,6 +1470,32 @@ mod tests {
                 folder: Some(PathBuf::from("/work/fix-anchors")),
             }]
         );
+    }
+
+    #[test]
+    fn note_unsent_leaves_out_a_run_whose_last_news_is_done() {
+        let log = [
+            news(1, Kind::Approved, "fix-anchors", "t2", None),
+            news(2, Kind::Done, "fix-anchors", "t2", None),
+        ];
+        let mut items = items(&[], &log, &nowhere(), 9);
+
+        note_unsent(&mut items, &[unsent("fix-anchors", 2, 6)], &[], &log);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn note_unsent_lists_a_run_whose_done_news_was_followed_by_other_news() {
+        let log = [
+            news(2, Kind::Done, "fix-anchors", "t2", None),
+            news(3, Kind::WorkingAgain, "fix-anchors", "t5", None),
+        ];
+        let mut items = items(&[], &log, &nowhere(), 9);
+
+        note_unsent(&mut items, &[unsent("fix-anchors", 2, 6)], &[], &log);
+
+        assert_eq!(items.len(), 1, "{items:?}");
     }
 
     #[test]

@@ -30,6 +30,7 @@ pub mod reviewers;
 pub mod reviewing;
 pub mod roles;
 pub mod run;
+pub mod run_done;
 pub mod session;
 pub mod settings;
 pub mod state;

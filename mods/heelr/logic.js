@@ -115,6 +115,7 @@ const COLOURS = {
   "review-stopped": "blocked",
   approved: "done",
   "changes-requested": "working",
+  done: "done",
 };
 
 // A kind this mod doesn't know is dimmed, and shown by the words heelr gives for it.
@@ -266,6 +267,41 @@ export function reviewTab(item, report, space, tabs = []) {
       props: { folder, space },
     },
   };
+}
+
+/**
+ * What the panel does about each run whose news says it's done: it closes the run's review
+ * tab, so a review of a worktree the engineer might have removed doesn't stay open. A
+ * review's tab is found by the name `reviewTab` gives it. A piece of `done` news counts
+ * only while it's the newest news of its run, so a tab opened for a later run that reuses
+ * the name stays. `handled` holds a key for each piece of `done` news already seen, and
+ * `seen` gives the keys to add: every piece of `done` news is acted on the first time the
+ * panel sees it, with a tab open or not, so a tab the engineer opens later stays open. A
+ * space's last tab is left, because the app asks to close the space with it, and so is
+ * the last when one batch of news would close them all.
+ * @param {StatusReport} report
+ * @param {{ id: string, name: string }[]} [tabs] The space's tabs, as the app lists them.
+ * @param {Set<string>} [handled]
+ * @returns {{ seen: string[], close: { name: string, args: { id: string } }[] }}
+ */
+export function doneTabs(report, tabs = [], handled = new Set()) {
+  /** @type {Set<string>} */
+  const runs = new Set();
+  /** @type {{ seen: string[], close: { name: string, args: { id: string } }[] }} */
+  const result = { seen: [], close: [] };
+  // heelr gives the news the newest first.
+  for (const item of report.news ?? []) {
+    const newest = !runs.has(item.run);
+    runs.add(item.run);
+    const key = `${report.space}/${item.run}@${item.at}`;
+    if (item.kind !== "done" || !newest || handled.has(key)) continue;
+    result.seen.push(key);
+    const tab = tabs.find((tab) => tab.name === `review ${item.run}`);
+    // Each close leaves one tab fewer, and one stays, however many runs are done.
+    if (tab && tabs.length - result.close.length > 1)
+      result.close.push({ name: "tab.close", args: { id: tab.id } });
+  }
+  return result;
 }
 
 /**
@@ -539,6 +575,52 @@ export function logsOpen(stored) {
  */
 export function logsStored(open) {
   return open ? "open" : "closed";
+}
+
+// The key the app's storage keeps the `done` news under that the panel has acted on.
+export const DONE_KEY = "done-news";
+
+// How many pieces of `done` news the app's storage keeps. `heelr status` carries at most
+// a few of a space's newest news, so a key older than this many is never asked for again.
+export const DONE_KEPT = 200;
+
+/**
+ * The `done` news the panel has acted on, from what the app's storage holds: an empty set
+ * for nothing, for what isn't a list of keys, and for a mod the app gives no storage.
+ * @param {string | null | undefined} stored
+ * @returns {Set<string>}
+ */
+export function doneRead(stored) {
+  try {
+    const keys = JSON.parse(stored ?? "[]");
+    // What isn't a list has no `filter`, and throws.
+    return new Set(
+      keys.filter((/** @type {unknown} */ key) => typeof key === "string"),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * The `done` news acted on by this copy of the panel, `own`, and by any other copy, as
+ * the app's storage holds it in `stored`. Copies share the storage and nothing else, so a
+ * copy reads it again before it chooses what to act on, and writes what this gives.
+ * @param {Set<string>} own
+ * @param {string | null | undefined} stored
+ * @returns {Set<string>}
+ */
+export function doneMerged(own, stored) {
+  return new Set([...doneRead(stored), ...own]);
+}
+
+/**
+ * What the app's storage holds for the `done` news in `handled`: its newest `DONE_KEPT`
+ * keys, the ones added last.
+ * @param {Set<string>} handled
+ */
+export function doneStored(handled) {
+  return JSON.stringify([...handled].slice(-DONE_KEPT));
 }
 
 /**

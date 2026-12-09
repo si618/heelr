@@ -54,6 +54,13 @@ impl tracker::Runs for Runs<'_> {
     fn unchanged(&mut self, delivered: &Progress) -> Option<bool> {
         run::unchanged(self.space, delivered)
     }
+
+    fn done(&mut self, run: &str) -> Option<u64> {
+        run::done_at(self.space, run)
+            .map_err(|error| self.unread = Some(error))
+            .ok()
+            .flatten()
+    }
 }
 
 /// How long the watcher leaves between two looks for something to clean up on its own.
@@ -209,7 +216,8 @@ fn send_waiting(
 }
 
 /// Makes the news of each verdict the engineer gave since the watcher last looked, and
-/// returns it. A verdict that's no news writes a line that says why. Each is recorded as
+/// returns it. A verdict that's no news writes a line that says why, and so does one on a
+/// run that `heelr run done` ended. Each is recorded as
 /// told, so it's news once. A log that can't be read or written says so once, and the
 /// verdicts are tried again at the next status or heartbeat.
 fn tell_verdicts(
@@ -223,9 +231,21 @@ fn tell_verdicts(
     let mut tell = || -> Result<(), Error> {
         for decided in verdicts::untold(space)? {
             let announced = verdicts::announce(space, &decided)?;
+            // `heelr run done` is the engineer's last word on a run, so a verdict the
+            // watcher tells after it, such as an approval it hadn't told yet, doesn't undo it.
+            // It's read before the record, so a log it can't read leaves the verdict untold
+            // for the next heartbeat.
+            let done = run::done_at(space, &decided.run)?.is_some();
             // The record goes first, so a log that can't be written makes no news, and
             // the drover isn't told the same verdict at every heartbeat.
             verdicts::told(space, &decided, at)?;
+            if done {
+                journal.line(&format!(
+                    "review of {}: {} is no news, because run `{}` is done",
+                    decided.worktree, decided.submission, decided.run
+                ));
+                continue;
+            }
             match announced {
                 Announced::News { kind, detail } => {
                     match tracker.decided(&decided.run, kind, detail, at) {
@@ -247,6 +267,34 @@ fn tell_verdicts(
             journal,
             format!("couldn't read the engineer's verdicts: {error}"),
         ),
+    }
+    news
+}
+
+/// The news that the review of a run ended, as `ended` gives its run, its kind, and its
+/// detail, from [`Tracker::reviewed`]. That reads the news and progress logs to learn
+/// whether `heelr run done` ended the run, and a log it can't read is written to the
+/// journal through `trouble`, as the events' own reads are, so the failure is said once.
+/// The review's end is then news as if the run weren't done.
+fn review_ended(
+    tracker: &mut Tracker,
+    space: &Space,
+    ended: (&str, Kind, String),
+    at: u64,
+    trouble: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+) -> Option<News> {
+    let (run, kind, detail) = ended;
+    let mut runs = Runs {
+        space,
+        unread: None,
+    };
+    let news = tracker.reviewed(run, kind, detail, at, &mut runs);
+    if let Some(error) = runs.unread {
+        trouble.say(
+            journal,
+            format!("couldn't read whether run `{run}` is done, as its review ended: {error}"),
+        );
     }
     news
 }
@@ -724,7 +772,15 @@ pub fn watch(
                     Close::Ready => Kind::Ready,
                     Close::Stopped => Kind::ReviewStopped,
                 };
-                if let Some(item) = tracker.reviewed(&run, kind, detail, at) {
+                let reviewed = review_ended(
+                    &mut tracker,
+                    &folder,
+                    (&run, kind, detail),
+                    at,
+                    &mut progress_trouble,
+                    &mut journal,
+                );
+                if let Some(item) = reviewed {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
                     pending.push_back(item.to_message());

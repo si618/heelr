@@ -106,6 +106,7 @@ fn runs_follows_the_table_each_command_is_built_for() {
         [
             ("heelr run status", vec!["worker"]),
             ("heelr run deliver", vec!["worker"]),
+            ("heelr run done", vec!["drover"]),
             (
                 "heelr review finding",
                 vec!["reviewer", "security", "adversary"]
@@ -306,6 +307,16 @@ fn wrong_role_names_the_role_a_worker_command_needs_and_the_role_it_found() {
     assert_eq!(
         error,
         "`heelr run status` runs only in a terminal whose `heelr.role` is `worker`, and this terminal's is `reviewer`"
+    );
+}
+
+#[test]
+fn wrong_role_says_run_done_is_the_drovers_when_a_worker_runs_it() {
+    let error = refusal(Command::RunDone, Some(Role::Worker));
+
+    assert_eq!(
+        error,
+        "`heelr run done` runs only in a terminal whose `heelr.role` is `drover`, and this terminal's is `worker`"
     );
 }
 

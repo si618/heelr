@@ -17,6 +17,8 @@ enum Phase {
     TurnEnded,
     NeedsYou,
     Failed,
+    /// `heelr run done` recorded that the run is over.
+    Done,
 }
 
 impl Phase {
@@ -27,7 +29,7 @@ impl Phase {
 
     /// Whether the run has ended, so its terminal going is no news.
     const fn is_over(self) -> bool {
-        matches!(self, Self::Ready | Self::Failed)
+        matches!(self, Self::Ready | Self::Failed | Self::Done)
     }
 }
 
@@ -45,6 +47,7 @@ impl From<Kind> for Phase {
             Kind::NeedsYou => Self::NeedsYou,
             Kind::Failed => Self::Failed,
             Kind::WorkingAgain => Self::Working,
+            Kind::Done => Self::Done,
         }
     }
 }
@@ -126,6 +129,11 @@ pub trait Runs {
     /// Whether the work that `delivered` records is still as `heelr run deliver` left it.
     /// `None` when nothing can say.
     fn unchanged(&mut self, delivered: &Progress) -> Option<bool>;
+
+    /// When `heelr run done` recorded that `run` is over, if its last news is that record
+    /// and its worker reported nothing after it. A run that reuses the name starts with a
+    /// progress record, so an earlier run's `done` doesn't count for it.
+    fn done(&mut self, run: &str) -> Option<u64>;
 }
 
 /// The runs a tracker asks about.
@@ -263,8 +271,21 @@ impl Tracker {
     /// since, or a round nobody delivered, makes none. A review that stopped and was then
     /// carried on is news again when it ends another way, or stops for another reason. It
     /// names the run's live worker, or the terminal the run's last news named when the
-    /// worker has stopped.
-    pub fn reviewed(&mut self, run: &str, kind: Kind, detail: String, at: u64) -> Option<News> {
+    /// worker has stopped. A run whose last news in the log is `done`, as `latest` says, is
+    /// over, so its review's end is no news: `heelr run done` ends a run whose worker has
+    /// already stopped without any event that tells this tracker.
+    pub fn reviewed(
+        &mut self,
+        run: &str,
+        kind: Kind,
+        detail: String,
+        at: u64,
+        latest: Latest<'_>,
+    ) -> Option<News> {
+        let address = self.recorded.get(run)?.address.clone();
+        if self.takes_done(run, &address, latest) {
+            return None;
+        }
         let last = self.recorded.get(run)?;
         let ends_anew = match last.kind {
             Kind::Reviewing => true,
@@ -272,7 +293,9 @@ impl Tracker {
                 kind != Kind::ReviewStopped || last.detail.as_deref() != Some(detail.as_str())
             }
             // The engineer has decided, which the end of the reviewers' review doesn't undo.
-            Kind::Ready
+            // A run that's done is over, whatever its review does.
+            Kind::Done
+            | Kind::Ready
             | Kind::TurnEnded
             | Kind::NeedsYou
             | Kind::Failed
@@ -388,12 +411,13 @@ impl Tracker {
             } => self
                 .forget(&address)
                 .and_then(|tracked| {
-                    Self::end(
+                    self.end(
                         tracked.run,
                         tracked.phase,
                         address,
                         ended(exit_code, reason),
                         at,
+                        latest,
                     )
                 })
                 .into_iter()
@@ -403,12 +427,13 @@ impl Tracker {
             Event::Removed { address } => self
                 .forget(&address)
                 .and_then(|tracked| {
-                    Self::end(
+                    self.end(
                         tracked.run,
                         tracked.phase,
                         address,
                         TERMINAL_GONE.to_string(),
                         at,
+                        latest,
                     )
                 })
                 .into_iter()
@@ -451,25 +476,26 @@ impl Tracker {
                 let followed = before.remove(&detail.address);
                 if detail.is_finished() {
                     let known = followed.map(|tracked| tracked.phase);
-                    self.see_finished(detail, known, &live_runs, at, latest)
+                    self.see_finished(detail, known, &live_runs, at, &mut *latest)
                         .into_iter()
                         .collect()
                 } else {
                     let known = followed.map_or(Known::Logged, Known::Followed);
-                    self.see(detail, known, at, latest)
+                    self.see(detail, known, at, &mut *latest)
                 }
             })
             .collect();
         // `hc` dropped events, and a worker's end was among them.
-        news.extend(before.into_iter().filter_map(|(address, tracked)| {
-            Self::end(
+        for (address, tracked) in before {
+            news.extend(self.end(
                 tracked.run,
                 tracked.phase,
                 address,
                 TERMINAL_GONE.to_string(),
                 at,
-            )
-        }));
+                &mut *latest,
+            ));
+        }
         // A worker with work in hand that reports nothing waits for the heartbeats, as
         // it does when its status goes. One that already waited keeps its count.
         for address in silent {
@@ -544,17 +570,24 @@ impl Tracker {
         }
     }
 
-    /// The news that a run failed, unless it was already ready or failed when its
+    /// The news that a run failed, unless it was already ready, failed, or done when its
     /// terminal went. A worker that ended its turn without `heelr run deliver` hadn't
     /// finished, so its end is news.
+    ///
+    /// `heelr run done` records `done` news before it ends the worker's terminal, and this
+    /// tracker didn't make that news, so it asks `latest` whether the run's last news is
+    /// `done`. When it is, the terminal's end is no news, whatever phase the worker was in,
+    /// and the run's last news here becomes `done`, so a review that ends later makes none.
     fn end(
+        &mut self,
         run: String,
         phase: Option<Phase>,
         address: String,
         detail: String,
         at: u64,
+        latest: Latest<'_>,
     ) -> Option<News> {
-        if phase.is_some_and(Phase::is_over) {
+        if self.takes_done(&run, &address, latest) || phase.is_some_and(Phase::is_over) {
             return None;
         }
         Some(News {
@@ -566,6 +599,27 @@ impl Tracker {
         })
     }
 
+    /// Whether `heelr run done` recorded that `run` is over, as `latest` says. When it did,
+    /// the run's last news here becomes `done`, so a review that ends later makes none. It's
+    /// asked before the worker's own phase, because a delivered run under review is already
+    /// over by its phase, and its last news here would stay `reviewing`.
+    fn takes_done(&mut self, run: &str, address: &str, latest: Latest<'_>) -> bool {
+        let Some(done) = latest.done(run) else {
+            return false;
+        };
+        self.recorded.insert(
+            run.to_string(),
+            Recorded {
+                kind: Kind::Done,
+                phase: Phase::Done,
+                at: done,
+                address: address.to_string(),
+                detail: None,
+            },
+        );
+        true
+    }
+
     /// Takes a terminal whose program has ended, which a snapshot lists for a day. It's
     /// never the drover, and it isn't followed. A worker that ended before its run was
     /// ready is news, because the watcher wasn't following when it ended. One that ran
@@ -574,7 +628,7 @@ impl Tracker {
     /// ended, so a later snapshot that still lists the terminal makes no second piece of
     /// news.
     fn see_finished(
-        &self,
+        &mut self,
         detail: Detail,
         known: Option<Option<Phase>>,
         live_runs: &[String],
@@ -592,13 +646,16 @@ impl Tracker {
         if live_runs.contains(&run) {
             return None;
         }
+        if self.takes_done(&run, &address, &mut *latest) {
+            return None;
+        }
         let last = self.recorded.get(&run);
         let phase = known.unwrap_or_else(|| last.map(|last| last.phase));
         if phase.is_some_and(Phase::is_over) {
             return None;
         }
         let last_news = last.map(|last| last.at);
-        if declared_ready(&run, Progressed::Unknown, last_news, latest) {
+        if declared_ready(&run, Progressed::Unknown, last_news, &mut *latest) {
             return Some(News {
                 at,
                 kind: Kind::Ready,
@@ -607,7 +664,7 @@ impl Tracker {
                 detail: None,
             });
         }
-        Self::end(run, phase, address, ended(exit_code, reason), at)
+        self.end(run, phase, address, ended(exit_code, reason), at, latest)
     }
 
     /// Takes a live terminal with its labels. `known` says where its phase comes from:
@@ -787,6 +844,8 @@ fn report(
         Phase::TurnEnded => Kind::TurnEnded,
         Phase::NeedsYou => Kind::NeedsYou,
         Phase::Failed => Kind::Failed,
+        // No status moves a worker to it: only `heelr run done` records it.
+        Phase::Done => Kind::Done,
     };
     let detail = match kind {
         Kind::NeedsYou => match (&reported.kind, &reported.msg) {
@@ -801,7 +860,8 @@ fn report(
         | Kind::Reviewing
         | Kind::ReviewStopped
         | Kind::Approved
-        | Kind::ChangesRequested => None,
+        | Kind::ChangesRequested
+        | Kind::Done => None,
     };
     made.push(news(kind, at, detail));
     made

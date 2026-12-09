@@ -1,0 +1,377 @@
+use std::fs;
+use std::path::Path;
+
+use super::*;
+use crate::git::fixture::repository;
+use crate::hc::fake::{FakeHc, terminal};
+use crate::hc::{ROLE_LABEL, Role, SPACE_LABEL};
+use crate::inbox;
+use crate::run::Progress;
+
+/// A drover in space `sp1`, running in terminal `t1`, beside `others`.
+fn drover_beside(others: Vec<crate::hc::Detail>) -> FakeHc {
+    let mut terminals = vec![terminal(
+        "t1",
+        &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Drover.as_str())],
+    )];
+    terminals.extend(others);
+    FakeHc {
+        own_address: Some("t1".to_string()),
+        terminals,
+        ..FakeHc::default()
+    }
+}
+
+/// The live worker on `fix-anchors` in terminal `t2`.
+fn live_worker() -> crate::hc::Detail {
+    terminal(
+        "t2",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, Role::Worker.as_str()),
+            (RUN_LABEL, "fix-anchors"),
+        ],
+    )
+}
+
+fn space(root: &Path) -> Space {
+    Space::new(root, "sp1").unwrap()
+}
+
+/// Records that `heelr run deliver` ran for `fix-anchors` in `folder` at 2.
+fn delivered_in(root: &Path, folder: &Path) {
+    space(root)
+        .progress()
+        .append(&Progress {
+            run: "fix-anchors".to_string(),
+            at: 2,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: Some(folder.to_path_buf()),
+            tree: None,
+        })
+        .unwrap();
+}
+
+fn news_in(root: &Path) -> Vec<News> {
+    space(root).news().read::<News>().unwrap().records
+}
+
+fn told(at: u64, kind: Kind, address: &str) -> News {
+    News {
+        at,
+        kind,
+        run: "fix-anchors".to_string(),
+        address: address.to_string(),
+        detail: None,
+    }
+}
+
+#[test]
+fn done_records_done_news_and_ends_the_live_workers_terminal() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    delivered_in(state.path(), work.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    assert_eq!(news_in(state.path()), [told(7, Kind::Done, "t2")]);
+    assert_eq!(*hc.killed.borrow(), ["t2"]);
+    assert_eq!(done.ended.as_deref(), Some("t2"));
+    assert_eq!(done.folder.as_deref(), Some(work.path()));
+    assert_eq!(
+        done.to_text(),
+        "run fix-anchors is done: it left the inbox, and its worker's terminal t2 has ended"
+    );
+}
+
+#[test]
+fn done_clears_a_run_already_in_the_inbox_as_failed() {
+    let state = tempfile::tempdir().unwrap();
+    let failed = News {
+        detail: Some("its terminal is gone".to_string()),
+        ..told(3, Kind::Failed, "t2")
+    };
+    space(state.path()).news().append(&failed).unwrap();
+    let hc = drover_beside(Vec::new());
+    let before = inbox::items(&[], &news_in(state.path()), &Default::default(), 4);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+
+    let after = inbox::items(&[], &news_in(state.path()), &Default::default(), 5);
+    assert_eq!(before.len(), 1, "{before:?}");
+    assert_eq!(after, []);
+    // The news names the terminal the failed news named, which is gone.
+    assert_eq!(news_in(state.path())[1], told(4, Kind::Done, "t2"));
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+    assert_eq!(
+        done.to_text(),
+        "run fix-anchors is done: it left the inbox, and it had no live terminal to end"
+    );
+}
+
+#[test]
+fn done_refuses_a_space_other_than_the_drovers_own() {
+    let state = tempfile::tempdir().unwrap();
+    let mut other = live_worker();
+    other
+        .labels
+        .insert(SPACE_LABEL.to_string(), "sp2".to_string());
+    let hc = drover_beside(vec![other]);
+    Space::new(state.path(), "sp2")
+        .unwrap()
+        .news()
+        .append(&told(3, Kind::Ready, "t2"))
+        .unwrap();
+
+    let refused = done(&hc, state.path(), Some("sp2"), "fix-anchors", 4).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "`heelr run done` acts only on the space its drover is in, which is sp1, not sp2"
+    );
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+    let sp2 = Space::new(state.path(), "sp2").unwrap();
+    assert_eq!(sp2.news().read::<News>().unwrap().records.len(), 1);
+}
+
+#[test]
+fn done_takes_its_own_space_named_with_space() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    let done = done(&hc, state.path(), Some("sp1"), "fix-anchors", 4).unwrap();
+
+    assert_eq!(done.ended.as_deref(), Some("t2"));
+}
+
+#[test]
+fn done_refuses_a_run_it_does_not_know() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = drover_beside(Vec::new());
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", 4).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "space sp1 has no run `fix-anchors`: no live terminal, news, or progress names it"
+    );
+    assert_eq!(news_in(state.path()), []);
+}
+
+#[test]
+fn done_refuses_a_run_with_uncommitted_changes_and_names_its_folder() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    fs::write(work.path().join("new.txt"), "not committed\n").unwrap();
+    delivered_in(state.path(), work.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", 4).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "the run `fix-anchors` has changes in {} that no commit holds, so it isn't done: ask the engineer what becomes of them",
+            work.path().display()
+        )
+    );
+    assert_eq!(news_in(state.path()), []);
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+}
+
+#[test]
+fn done_takes_a_run_whose_folder_is_gone() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    let gone = work.path().join("removed-worktree");
+    delivered_in(state.path(), &gone);
+    let hc = drover_beside(vec![live_worker()]);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+
+    assert_eq!(done.folder, None);
+    assert_eq!(news_in(state.path()), [told(4, Kind::Done, "t2")]);
+}
+
+/// A fake `hc` that reads the news log of space `sp1` when it ends a terminal, as the
+/// watcher does when it hears the terminal ended.
+struct ReadsNewsAtKill<'a> {
+    hc: FakeHc,
+    root: &'a Path,
+    seen: std::cell::RefCell<Vec<News>>,
+}
+
+impl Hc for ReadsNewsAtKill<'_> {
+    fn terminals_in_space(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.terminals_in_space(space)
+    }
+    fn app_terminals(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.app_terminals(space)
+    }
+    fn terminal(&self, address: &str) -> Result<crate::hc::Detail, Error> {
+        self.hc.terminal(address)
+    }
+    fn own_address(&self) -> Option<&str> {
+        self.hc.own_address()
+    }
+    fn templates(&self) -> Result<Vec<String>, Error> {
+        self.hc.templates()
+    }
+    fn start(&self, launch: &crate::hc::Launch) -> Result<crate::hc::Started, Error> {
+        self.hc.start(launch)
+    }
+    fn run_program(&self, program: &crate::hc::Program) -> Result<crate::hc::Started, Error> {
+        self.hc.run_program(program)
+    }
+    fn send(&self, address: &str, text: &str) -> Result<crate::hc::Typed, Error> {
+        self.hc.send(address, text)
+    }
+    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+        self.hc.label(address, key, value)
+    }
+    fn kill(&self, address: &str) -> Result<(), Error> {
+        self.seen.replace(news_in(self.root));
+        self.hc.kill(address)
+    }
+    fn events(&self, space: &str) -> Result<crate::hc::Events, Error> {
+        self.hc.events(space)
+    }
+}
+
+#[test]
+fn done_records_the_news_before_it_ends_the_terminal() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = ReadsNewsAtKill {
+        hc: drover_beside(vec![live_worker()]),
+        root: state.path(),
+        seen: Default::default(),
+    };
+
+    done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    assert_eq!(*hc.seen.borrow(), [told(7, Kind::Done, "t2")]);
+}
+
+#[test]
+fn done_refuses_a_run_whose_changes_it_can_not_check() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    fs::write(work.path().join(".git/index"), "not an index").unwrap();
+    delivered_in(state.path(), work.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", 4);
+
+    assert!(matches!(refused, Err(Error::Git { .. })), "{refused:?}");
+    assert_eq!(news_in(state.path()), []);
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+}
+
+#[test]
+fn done_ends_the_submissions_that_wait_for_the_runs_worker() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    delivered_in(state.path(), work.path());
+    let waiting = crate::waiting::Waiting {
+        worktree: "heelr".to_string(),
+        root: work.path().to_path_buf(),
+        submission: "S1".to_string(),
+        round: 1,
+        run: "fix-anchors".to_string(),
+        pointer: "read it".to_string(),
+        at: 3,
+    };
+    crate::waiting::keep(&space(state.path()), &waiting).unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+
+    assert_eq!(crate::waiting::waiting(&space(state.path())).unwrap(), []);
+}
+
+/// Unix alone: Windows has no read-only mode a test can give the log this way.
+#[cfg(unix)]
+#[test]
+fn done_that_can_not_write_its_news_leaves_the_runs_submissions_waiting() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    delivered_in(state.path(), work.path());
+    let waiting = crate::waiting::Waiting {
+        worktree: "heelr".to_string(),
+        root: work.path().to_path_buf(),
+        submission: "S1".to_string(),
+        round: 1,
+        run: "fix-anchors".to_string(),
+        pointer: "read it".to_string(),
+        at: 3,
+    };
+    let space = space(state.path());
+    crate::waiting::keep(&space, &waiting).unwrap();
+    // A news log that can be read and not written.
+    fs::write(space.news().path(), "").unwrap();
+    fs::set_permissions(space.news().path(), fs::Permissions::from_mode(0o444)).unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", 4);
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(crate::waiting::waiting(&space).unwrap(), [waiting]);
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+}
+
+/// Unix alone: Windows has no read-only mode a test can give the log this way.
+#[cfg(unix)]
+#[test]
+fn done_ends_the_worker_when_it_can_not_end_the_runs_submissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    delivered_in(state.path(), work.path());
+    let waiting = crate::waiting::Waiting {
+        worktree: "heelr".to_string(),
+        root: work.path().to_path_buf(),
+        submission: "S1".to_string(),
+        round: 1,
+        run: "fix-anchors".to_string(),
+        pointer: "read it".to_string(),
+        at: 3,
+    };
+    let space = space(state.path());
+    crate::waiting::keep(&space, &waiting).unwrap();
+    // An inbox that can be read and not written.
+    fs::set_permissions(space.inbox().path(), fs::Permissions::from_mode(0o444)).unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    let ended = done(&hc, state.path(), None, "fix-anchors", 4);
+
+    let ended = ended.unwrap();
+    assert_eq!(*hc.killed.borrow(), ["t2"]);
+    assert_eq!(
+        news_in(state.path()).last().map(|news| news.kind),
+        Some(Kind::Done)
+    );
+    // The drover is told, so it can end them before a new run takes the name.
+    let why = ended
+        .still_waiting
+        .clone()
+        .expect("nothing said S1 still waits");
+    let text = ended.to_text();
+    assert!(
+        text.ends_with(&format!(
+            "\ncouldn't end the submissions that waited for its worker: {why}\nrun `heelr run done fix-anchors` again once the space's inbox.jsonl can be written, or a new run named fix-anchors would get them"
+        )),
+        "{text}"
+    );
+
+    // Run again once the inbox can be written, it ends them.
+    fs::set_permissions(space.inbox().path(), fs::Permissions::from_mode(0o644)).unwrap();
+    let again = done(&drover_beside(vec![]), state.path(), None, "fix-anchors", 5).unwrap();
+    assert_eq!(again.still_waiting, None);
+    assert_eq!(crate::waiting::waiting(&space).unwrap(), []);
+}

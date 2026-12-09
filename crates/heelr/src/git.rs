@@ -113,6 +113,24 @@ pub fn head(root: &Path) -> Result<Option<String>, Error> {
     commit(root, "HEAD")
 }
 
+/// Whether the working tree that `folder` is in has a change no commit holds: a file
+/// that's changed, staged, or untracked and not left out by `.gitignore`. `None` when
+/// `folder` isn't in a repository: neither it nor a folder above it holds a `.git`. Git
+/// can't say that itself, because it fails the same way in a repository it won't read,
+/// such as one whose index is damaged or that another user owns. So in a repository, a
+/// `git status` that fails is an error, and no answer.
+pub fn uncommitted(folder: &Path) -> Result<Option<bool>, Error> {
+    if !folder.ancestors().any(|above| above.join(".git").exists()) {
+        return Ok(None);
+    }
+    let listed = git(
+        folder,
+        &["status", "--porcelain", "--untracked-files=all"],
+        None,
+    )?;
+    Ok(Some(!listed.trim().is_empty()))
+}
+
 /// Where this branch left the others: the parent of the oldest commit that only this
 /// branch holds. `head` is the commit `HEAD` is at, which the caller already knows. A
 /// branch with no commit of its own gives `HEAD`, so only uncommitted work is compared,
@@ -342,6 +360,58 @@ mod tests {
 
     fn index_in(folder: &TempDir) -> PathBuf {
         folder.path().join(".git").join("heelr-test-index")
+    }
+
+    #[test]
+    fn uncommitted_is_false_for_a_clean_tree_and_true_for_each_kind_of_change() {
+        let clean = repository();
+        let changed = repository();
+        fs::write(changed.path().join("kept.txt"), "one\n").unwrap();
+        let untracked = repository();
+        fs::create_dir_all(untracked.path().join("new")).unwrap();
+        fs::write(untracked.path().join("new/file.txt"), "new\n").unwrap();
+        let staged = repository();
+        fs::write(staged.path().join("staged.txt"), "staged\n").unwrap();
+        run(staged.path(), &["add", "staged.txt"]);
+        let outside = TempDir::new().unwrap();
+
+        let found = [&clean, &changed, &untracked, &staged, &outside]
+            .map(|folder| uncommitted(folder.path()).unwrap());
+
+        assert_eq!(
+            found,
+            [Some(false), Some(true), Some(true), Some(true), None]
+        );
+    }
+
+    #[test]
+    fn uncommitted_fails_when_git_status_fails_in_a_repository() {
+        let repo = repository();
+        let inside = repo.path().join("deep");
+        fs::create_dir_all(&inside).unwrap();
+        // An index git can't read makes `git status` fail.
+        fs::write(repo.path().join(".git/index"), "not an index").unwrap();
+
+        let found = uncommitted(&inside);
+
+        assert!(
+            matches!(&found, Err(Error::Git { args, .. }) if args[0] == "status"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn uncommitted_leaves_out_a_file_gitignore_leaves_out() {
+        let repo = repository();
+        fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
+        run(repo.path(), &["add", ".gitignore"]);
+        run(repo.path(), &["commit", "--quiet", "--message", "ignore"]);
+        fs::create_dir_all(repo.path().join("target")).unwrap();
+        fs::write(repo.path().join("target/built"), "built\n").unwrap();
+
+        let found = uncommitted(repo.path()).unwrap();
+
+        assert_eq!(found, Some(false));
     }
 
     #[test]

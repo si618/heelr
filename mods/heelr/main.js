@@ -24,6 +24,11 @@ import {
   candidates,
   cleanArgs,
   cleanLine,
+  DONE_KEY,
+  doneMerged,
+  doneRead,
+  doneStored,
+  doneTabs,
   endCall,
   headline,
   inboxRows,
@@ -59,15 +64,17 @@ const REFRESH_MS = 5000;
 const colours = () =>
   /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
 
-// What the app's storage holds for `Logs`, or null for none and for a mod the app gives no
-// storage.
-const storedLogs = () => {
+// What the app's storage holds under `key`, or null for none and for a mod the app gives
+// no storage.
+const stored = (/** @type {string} */ key) => {
   try {
-    return localStorage.getItem(LOGS_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 };
+
+const storedLogs = () => stored(LOGS_KEY);
 
 export default class Heelr extends View {
   /**
@@ -95,6 +102,10 @@ export default class Heelr extends View {
     // Whether the engineer opened `Logs`, which the app's storage keeps for the next start.
     /** @type {boolean} */
     this.logs = logsOpen(storedLogs());
+    // Each piece of `done` news the panel has acted on. The app's storage keeps it, so a
+    // new copy of the panel doesn't close a review tab the engineer opened again.
+    /** @type {Set<string>} */
+    this.closedReviews = doneRead(stored(DONE_KEY));
     this.refresh(cx);
     // A hidden window asks nothing. The first tick after it shows again catches up.
     cx.timer.every(REFRESH_MS, (cx) => {
@@ -144,6 +155,23 @@ export default class Heelr extends View {
           ? lineCommand(this.report, this.error, node)
           : showCommand(node);
       if (command) run(command.name, command.args);
+      // The panel's copy closes the review tab of a run that's done. The sidebar's copy
+      // leaves it, so the two don't both close the same tab.
+      if (this.report && props()?.line !== true) {
+        const tabs = spaces().find((s) => s.id === space.id)?.tabs;
+        // Another copy might have acted since, so what it stored counts too.
+        this.closedReviews = doneMerged(this.closedReviews, stored(DONE_KEY));
+        const { seen, close } = doneTabs(this.report, tabs, this.closedReviews);
+        for (const key of seen) this.closedReviews.add(key);
+        if (seen.length > 0) {
+          try {
+            localStorage.setItem(DONE_KEY, doneStored(this.closedReviews));
+          } catch {
+            // The panel still has it until the app closes.
+          }
+        }
+        for (const command of close) run(command.name, command.args);
+      }
       cx.notify();
     });
   }

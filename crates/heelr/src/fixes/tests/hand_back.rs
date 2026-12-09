@@ -446,3 +446,30 @@ fn hand_back_says_the_line_was_not_taken_when_the_worker_starts_no_turn() {
     // The line might wait in the worker's prompt, so the file stays for it to read.
     assert!(space.fixes(&name_of(&repo), 1).exists());
 }
+
+#[test]
+fn hand_back_hands_nothing_back_to_a_run_that_is_done() {
+    let (state, repo, space) = confirmed();
+    record_session(&space, state.path());
+    let hc = without_worker();
+    space
+        .news()
+        .append(&crate::watch::News {
+            at: 10,
+            kind: crate::watch::Kind::Done,
+            run: "fix-anchors".to_string(),
+            address: "t3".to_string(),
+            detail: None,
+        })
+        .unwrap();
+
+    let back = hand_round_one_back(&hc, &space, &repo).unwrap();
+
+    assert_eq!(back, None);
+    assert_eq!(
+        hc.launched.borrow().len(),
+        0,
+        "a run that's done started again"
+    );
+    assert!(!space.fixes(&name_of(&repo), 1).exists());
+}

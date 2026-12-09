@@ -139,3 +139,61 @@ fn watch_says_why_a_verdict_is_no_news_of_a_run_it_never_heard_of() {
     );
     assert_eq!(recorded(&space), []);
 }
+
+#[test]
+fn watch_says_once_why_a_verdict_on_a_run_that_is_done_is_no_news() {
+    let (state, repo, space) = decided(Verdict::Approve);
+    // The drover ran `heelr run done` before the watcher told the approval.
+    let done = News {
+        at: 4,
+        address: "t3".to_string(),
+        ..news(Kind::Done, None)
+    };
+    space.news().append(&done).unwrap();
+    let events = vec![
+        Event::Snapshot(vec![drover("t1")]),
+        Event::Heartbeat,
+        Event::Heartbeat,
+    ];
+
+    let (out, sent) = follow(&state, events);
+
+    assert_eq!(
+        out,
+        format!(
+            "watching space sp1\nreview of {}: S1 is no news, because run `fix-anchors` is done\n",
+            name_of(&repo)
+        )
+    );
+    assert_eq!(sent, []);
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready, Kind::Done]);
+}
+
+#[test]
+fn tell_verdicts_tells_a_verdict_again_once_it_can_read_whether_its_run_is_done() {
+    let (_state, _repo, space) = decided(Verdict::Approve);
+    let log = std::fs::read_to_string(space.news().path()).unwrap();
+    // A folder where the log should be can't be read as one.
+    std::fs::remove_file(space.news().path()).unwrap();
+    std::fs::create_dir_all(space.news().path()).unwrap();
+    let mut tracker = Tracker::new(&recorded_from(&log));
+    let mut trouble = Complaint::default();
+    let mut out = Vec::new();
+    let mut journal = journal(&mut out);
+
+    let unread = tell_verdicts(&space, &mut tracker, 5, &mut trouble, &mut journal);
+    std::fs::remove_dir(space.news().path()).unwrap();
+    std::fs::write(space.news().path(), &log).unwrap();
+    let read = tell_verdicts(&space, &mut tracker, 6, &mut trouble, &mut journal);
+
+    assert_eq!(unread, []);
+    let kinds: Vec<Kind> = read.iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Approved], "the verdict was never told");
+}
+
+fn recorded_from(log: &str) -> Vec<News> {
+    log.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}

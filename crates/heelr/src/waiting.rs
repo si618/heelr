@@ -46,6 +46,13 @@ enum Record {
         submission: String,
         at: u64,
     },
+    /// `heelr run done` ended the run a submission waited for, so it waits no longer.
+    Ended {
+        worktree: String,
+        submission: String,
+        run: String,
+        at: u64,
+    },
     /// A line that says something else, such as a verdict the watcher makes news of.
     #[serde(other)]
     Other,
@@ -56,7 +63,8 @@ pub(crate) fn keep(space: &Space, waiting: &Waiting) -> Result<(), Error> {
     space.inbox().append(&Record::Waiting(waiting.clone()))
 }
 
-/// The submissions in the space that still wait for a worker, the earliest first.
+/// The submissions in the space that still wait for a worker, the earliest first. One
+/// that was sent, or whose run `heelr run done` ended, waits no longer.
 pub fn waiting(space: &Space) -> Result<Vec<Waiting>, Error> {
     let mut waiting: Vec<Waiting> = Vec::new();
     for record in space.inbox().read::<Record>()?.records {
@@ -66,11 +74,36 @@ pub fn waiting(space: &Space) -> Result<Vec<Waiting>, Error> {
                 worktree,
                 submission,
                 ..
+            }
+            | Record::Ended {
+                worktree,
+                submission,
+                ..
             } => waiting.retain(|kept| kept.worktree != worktree || kept.submission != submission),
             Record::Other => {}
         }
     }
     Ok(waiting)
+}
+
+/// Records that each submission waiting for the worker of `run` waits no longer, because
+/// `heelr run done` ended the run at `at`. A new run that takes the name doesn't get them.
+/// Returns their ids.
+pub(crate) fn end(space: &Space, run: &str, at: u64) -> Result<Vec<String>, Error> {
+    let mut ended = Vec::new();
+    for kept in waiting(space)? {
+        if kept.run != run {
+            continue;
+        }
+        space.inbox().append(&Record::Ended {
+            worktree: kept.worktree,
+            submission: kept.submission.clone(),
+            run: kept.run,
+            at,
+        })?;
+        ended.push(kept.submission);
+    }
+    Ok(ended)
 }
 
 /// The submissions of the review of `worktree` that still wait for a worker.
@@ -104,7 +137,8 @@ pub(crate) struct Tried {
 /// Sends each submission that waits in the space to its run's worker, unless the worker is
 /// still blocked or still starting. A worker that has stopped is started again, as
 /// `heelr review submit` starts one. A submission that went is recorded, so it goes once.
-/// One that didn't go still waits, and the next call tries again.
+/// One that didn't go still waits, and the next call tries again. One whose run
+/// `heelr run done` ended is recorded as ended, and goes nowhere.
 pub(crate) fn deliver(
     hc: &impl Hc,
     space: &Space,
@@ -118,6 +152,17 @@ pub(crate) fn deliver(
     let live = live_terminals(hc, space_id)?;
     let mut tried = Vec::new();
     for kept in waiting {
+        // A submission kept after `heelr run done` ended its run, which its `end` missed,
+        // ends here instead, so nothing starts the run's worker again to take it.
+        if crate::run::done_at(space, &kept.run)?.is_some() {
+            space.inbox().append(&Record::Ended {
+                worktree: kept.worktree,
+                submission: kept.submission,
+                run: kept.run,
+                at,
+            })?;
+            continue;
+        }
         if blocked(&live, &kept.run).is_some() {
             continue;
         }
@@ -313,6 +358,73 @@ mod tests {
         assert_eq!(ids(&space), Vec::<String>::new());
         let file = fs::read_to_string(space.submission(&name_of(&repo), "S1")).unwrap();
         assert!(file.contains("### C1: `work.txt:2`"), "{file}");
+    }
+
+    #[test]
+    fn end_stops_a_runs_submissions_waiting_and_deliver_starts_no_worker_for_them() {
+        let (_state, repo, space) = kept();
+        let hc = without_worker();
+
+        let ended = end(&space, "fix-anchors", 11).unwrap();
+        let tried = deliver(&hc, &space, "sp1", 12).unwrap();
+
+        assert_eq!(ended, ["S1"]);
+        assert_eq!(tried, []);
+        assert_eq!(
+            hc.launched.borrow().len(),
+            0,
+            "a run that's done started again"
+        );
+        assert_eq!(ids(&space), Vec::<String>::new());
+        assert!(of_worktree(&space, &name_of(&repo)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn deliver_ends_a_submission_kept_after_its_run_was_done_and_starts_no_worker() {
+        let (_state, _repo, space) = kept();
+        let hc = without_worker();
+        // `heelr run done` ran before the submission was kept, so its `end` missed it.
+        space
+            .news()
+            .append(&crate::watch::News {
+                at: 8,
+                kind: crate::watch::Kind::Done,
+                run: "fix-anchors".to_string(),
+                address: "t3".to_string(),
+                detail: None,
+            })
+            .unwrap();
+
+        let tried = deliver(&hc, &space, "sp1", 12).unwrap();
+
+        assert_eq!(tried, []);
+        assert_eq!(
+            hc.launched.borrow().len(),
+            0,
+            "a run that's done started again"
+        );
+        assert_eq!(hc.sent.borrow().len(), 0);
+        assert_eq!(ids(&space), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_new_run_that_takes_a_done_runs_name_gets_none_of_its_submissions() {
+        let (_state, _repo, space) = kept();
+        end(&space, "fix-anchors", 11).unwrap();
+        // `heelr run start` records progress for the new run, after the old one's `done`.
+        crate::fixes::fixture::deliver(&space, "fix-anchors", std::path::Path::new("/new"), 12);
+
+        assert_eq!(ids(&space), Vec::<String>::new());
+    }
+
+    #[test]
+    fn end_leaves_the_submissions_of_other_runs_waiting() {
+        let (_state, _repo, space) = kept();
+
+        let ended = end(&space, "other-work", 11).unwrap();
+
+        assert_eq!(ended, Vec::<String>::new());
+        assert_eq!(ids(&space), ["S1"]);
     }
 
     #[test]

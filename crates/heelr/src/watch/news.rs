@@ -35,12 +35,16 @@ pub enum Kind {
     /// The engineer asked for changes on a round of the run's review, so the run waits on
     /// its worker.
     ChangesRequested,
+    /// The drover ran `heelr run done` when the engineer said the run's work was accepted,
+    /// merged, or dropped. The run is over, waits on nobody, and its worker's terminal was
+    /// ended after this was recorded.
+    Done,
 }
 
 impl Kind {
     /// Whether the drover is sent this news. The rest only updates the log.
     pub const fn needs_judgement(self) -> bool {
-        !matches!(self, Self::WorkingAgain | Self::Reviewing)
+        !matches!(self, Self::WorkingAgain | Self::Reviewing | Self::Done)
     }
 }
 
@@ -71,6 +75,7 @@ impl News {
             Kind::WorkingAgain => ("is working again", ""),
             Kind::Approved => ("was approved", ""),
             Kind::ChangesRequested => ("has changes to make", ""),
+            Kind::Done => ("is done", ""),
         };
         let mut text = format!(
             "run `{}` {what} in terminal {}{how}",
@@ -215,6 +220,18 @@ mod tests {
             changes,
             "run `fix-anchors` has changes to make in terminal t2: the engineer asked"
         );
+    }
+
+    #[test]
+    fn done_is_written_in_kebab_case_and_never_sent_to_the_drover() {
+        let done = news(Kind::Done, None);
+
+        let json = serde_json::to_string(&done).unwrap();
+
+        assert!(json.contains(r#""kind":"done""#), "{json}");
+        assert_eq!(done.to_text(), "run `fix-anchors` is done in terminal t2");
+        // The drover ran `heelr run done` itself.
+        assert!(!Kind::Done.needs_judgement());
     }
 
     #[test]

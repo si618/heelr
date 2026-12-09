@@ -49,6 +49,17 @@ pub enum Error {
     RunName { run: String },
     /// A live terminal in the space is already doing a run with this name.
     RunExists { run: String, address: String },
+    /// `heelr run done` named a run that no live terminal, news, or progress in the space
+    /// names.
+    UnknownRun { run: String, space: String },
+    /// `heelr run done` named a run whose folder has changes no commit holds.
+    RunUncommitted { run: String, folder: PathBuf },
+    /// A drover's command named a space other than the one its drover is in.
+    OtherSpace {
+        command: &'static str,
+        own: String,
+        space: String,
+    },
     /// `heelr run start --worktree` ran in a folder that no repository holds.
     WorktreeNoRepository { folder: PathBuf },
     /// The folder a run's worktree would go in is already there.
@@ -323,6 +334,23 @@ impl fmt::Display for Error {
             Self::RunExists { run, address } => {
                 write!(f, "the run `{run}` is already live in terminal {address}")
             }
+            Self::UnknownRun { run, space } => write!(
+                f,
+                "space {space} has no run `{run}`: no live terminal, news, or progress names it"
+            ),
+            Self::OtherSpace {
+                command,
+                own,
+                space,
+            } => write!(
+                f,
+                "`{command}` acts only on the space its drover is in, which is {own}, not {space}"
+            ),
+            Self::RunUncommitted { run, folder } => write!(
+                f,
+                "the run `{run}` has changes in {} that no commit holds, so it isn't done: ask the engineer what becomes of them",
+                folder.display()
+            ),
             Self::WorktreeNoRepository { folder } => write!(
                 f,
                 "{} isn't in a git repository, so `--worktree` has no repository to make a worktree in",
@@ -722,6 +750,9 @@ impl std::error::Error for Error {
             | Self::Layout { .. }
             | Self::RunName { .. }
             | Self::RunExists { .. }
+            | Self::UnknownRun { .. }
+            | Self::RunUncommitted { .. }
+            | Self::OtherSpace { .. }
             | Self::WorktreeNoRepository { .. }
             | Self::WorktreeFolderTaken { .. }
             | Self::WorktreeFolderListed { .. }

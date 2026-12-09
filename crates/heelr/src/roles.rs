@@ -15,6 +15,8 @@ pub enum Command {
     RunStatus,
     /// `heelr run deliver`, which a worker runs when its run is done.
     RunDeliver,
+    /// `heelr run done`, which the drover runs when the engineer says a run is finished.
+    RunDone,
     /// `heelr review finding`, which a round's reviewer runs for each defect.
     ReviewFinding,
     /// `heelr review vote`, which a verifier runs for each finding it judges.
@@ -47,15 +49,17 @@ pub enum Runs {
 }
 
 const WORKER: &[Role] = &[Role::Worker];
+const DROVER: &[Role] = &[Role::Drover];
 const REVIEWER: &[Role] = &[Role::Reviewer, Role::Security, Role::Adversary];
 const VERIFIER: &[Role] = &[Role::Verifier];
 const WATCH: &[Role] = &[Role::Watch];
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::RunStatus,
         Self::RunDeliver,
+        Self::RunDone,
         Self::ReviewFinding,
         Self::ReviewVote,
         Self::ReviewDone,
@@ -73,6 +77,7 @@ impl Command {
         match self {
             Self::RunStatus => "heelr run status",
             Self::RunDeliver => "heelr run deliver",
+            Self::RunDone => "heelr run done",
             Self::ReviewFinding => "heelr review finding",
             Self::ReviewVote => "heelr review vote",
             Self::ReviewDone => "heelr review done",
@@ -90,6 +95,7 @@ impl Command {
     pub fn runs(self) -> Runs {
         match self {
             Self::RunStatus | Self::RunDeliver | Self::ReviewReply => Runs::In(WORKER),
+            Self::RunDone => Runs::In(DROVER),
             Self::ReviewFinding | Self::ReviewDone => Runs::In(REVIEWER),
             Self::ReviewVote => Runs::In(VERIFIER),
             Self::Watch => Runs::In(WATCH),

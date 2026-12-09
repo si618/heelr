@@ -644,6 +644,17 @@ pub(crate) enum RunCommand {
         #[arg(long)]
         json: bool,
     },
+    /// End a run once the engineer says its work was accepted, merged, or dropped: record `done` news, which takes it out of the inbox, then end its worker's terminal. It refuses a run with uncommitted changes, and leaves its worktree and branch alone. It runs only in a drover's terminal
+    Done {
+        /// The run's name
+        name: String,
+        /// The space it's in. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[cfg(test)]

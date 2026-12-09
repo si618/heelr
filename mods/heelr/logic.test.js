@@ -12,6 +12,11 @@ import {
   candidates,
   cleanArgs,
   cleanLine,
+  DONE_KEPT,
+  doneMerged,
+  doneRead,
+  doneStored,
+  doneTabs,
   endCall,
   hasHeelr,
   headline,
@@ -1151,4 +1156,149 @@ test("OPEN_SETTINGS opens the settings mod as the app opens a mod", () => {
     name: "mod.open",
     args: { name: "heelr-settings" },
   });
+});
+
+const doneNews = (run, at = 5) => ({
+  at,
+  kind: "done",
+  run,
+  address: "t2",
+  detail: null,
+  label: "done",
+});
+
+const close = (id) => ({ name: "tab.close", args: { id } });
+
+test("doneTabs closes the review tab of a run whose news says it's done", () => {
+  const withNews = {
+    ...report(),
+    news: [doneNews("fix"), { ...doneNews("other"), kind: "approved" }],
+  };
+  const tabs = [
+    { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "review fix" },
+    { id: "tab-8", name: "review other" },
+  ];
+
+  const done = doneTabs(withNews, tabs);
+
+  assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [close("tab-7")] });
+});
+
+test("doneTabs closes no tab for done news it has already seen", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+  const tabs = [
+    { id: "tab-1", name: "1" },
+    { id: "tab-9", name: "review fix" },
+  ];
+
+  const done = doneTabs(withNews, tabs, new Set(["sp1/fix@5"]));
+
+  assert.deepEqual(done, { seen: [], close: [] });
+});
+
+test("doneTabs sees done news when no tab holds the run's review, so a tab opened later stays", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+
+  const done = doneTabs(withNews, [
+    { id: "tab-1", name: "1" },
+    { id: "tab-2", name: "review fixes" },
+  ]);
+
+  assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [] });
+});
+
+test("doneTabs leaves a review tab when later news of the run follows done", () => {
+  const reused = {
+    ...report(),
+    news: [{ ...doneNews("fix", 9), kind: "reviewing" }, doneNews("fix")],
+  };
+  const tabs = [
+    { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "review fix" },
+  ];
+
+  const done = doneTabs(reused, tabs);
+
+  assert.deepEqual(done, { seen: [], close: [] });
+});
+
+test("doneTabs leaves the space's last tab, which would close the space", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+
+  const done = doneTabs(withNews, [{ id: "tab-7", name: "review fix" }]);
+
+  assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [] });
+});
+
+test("doneTabs does nothing for a report with no news", () => {
+  const done = doneTabs(report(), [
+    { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "review fix" },
+  ]);
+
+  assert.deepEqual(done, { seen: [], close: [] });
+});
+
+test("newsRows colours done news as a run that is finished", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+
+  const [row] = newsRows(withNews, 5);
+
+  assert.equal(row.colour, "done");
+  assert.equal(row.label, "done");
+});
+
+test("doneRead takes back what doneStored kept", () => {
+  const handled = new Set(["sp1/fix@5", "sp1/other@6"]);
+
+  const stored = doneStored(handled);
+
+  assert.equal(stored, '["sp1/fix@5","sp1/other@6"]');
+  assert.deepEqual(doneRead(stored), handled);
+});
+
+test("doneRead gives an empty set for nothing, for what isn't JSON, and for what isn't a list", () => {
+  const read = [null, undefined, "not json", '{"a":1}', '[1, "sp1/fix@5"]'].map(
+    (stored) => [...doneRead(stored)],
+  );
+
+  assert.deepEqual(read, [[], [], [], [], ["sp1/fix@5"]]);
+});
+
+test("doneStored keeps the newest keys when there are too many", () => {
+  const handled = new Set(
+    Array.from({ length: DONE_KEPT + 2 }, (_, at) => `sp1/fix@${at}`),
+  );
+
+  const kept = JSON.parse(doneStored(handled));
+
+  assert.equal(kept.length, DONE_KEPT);
+  assert.equal(kept[0], "sp1/fix@2");
+  assert.equal(kept.at(-1), `sp1/fix@${DONE_KEPT + 1}`);
+});
+
+test("doneTabs keeps one tab open when a batch of done news would close them all", () => {
+  const withNews = {
+    ...report(),
+    news: [doneNews("alpha", 6), doneNews("beta")],
+  };
+  const tabs = [
+    { id: "tab-1", name: "review alpha" },
+    { id: "tab-2", name: "review beta" },
+  ];
+
+  const done = doneTabs(withNews, tabs);
+
+  assert.deepEqual(done.close, [close("tab-1")]);
+  assert.deepEqual(done.seen, ["sp1/alpha@6", "sp1/beta@5"]);
+});
+
+test("doneMerged adds what another copy of the panel stored to this copy's own", () => {
+  const own = new Set(["sp1/fix@5"]);
+
+  const merged = doneMerged(own, '["sp1/other@6"]');
+
+  assert.deepEqual(merged, new Set(["sp1/fix@5", "sp1/other@6"]));
+  assert.deepEqual(own, new Set(["sp1/fix@5"]), "this copy's own set changed");
 });
