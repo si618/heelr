@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::demo::Notice;
 use crate::error::Error;
-use crate::hc::{AgentState, Hc, Role};
+use crate::hc::{AgentState, Hc, Role, space_shown};
 use crate::report::utc;
 use crate::status::{self, Entry, Gathered};
 use crate::unsent::Unsent;
@@ -121,6 +121,9 @@ impl Item {
 pub struct Inbox {
     pub schema: u32,
     pub space: String,
+    /// The name the Herdr app shows for the space. `None` when no live terminal is in one of
+    /// the app's tabs.
+    pub space_name: Option<String>,
     /// Why the space looks the way it does, while it runs a demo. `None` otherwise.
     pub demo: Option<Notice>,
     pub items: Vec<Item>,
@@ -129,10 +132,11 @@ pub struct Inbox {
 impl Inbox {
     /// The inbox as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
+        let space = space_shown(&self.space, self.space_name.as_deref());
         if self.items.is_empty() {
-            return format!("nothing to do in space {}", self.space);
+            return format!("nothing to do in space {space}");
         }
-        let mut lines = vec![format!("space {}", self.space)];
+        let mut lines = vec![format!("space {space}")];
         for item in &self.items {
             let who = match (&item.run, &item.role) {
                 (Some(run), _) => format!("run {run}"),
@@ -403,6 +407,7 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
 pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Inbox, Error> {
     let Gathered {
         space,
+        space_name,
         terminals,
         news,
         waiting,
@@ -417,6 +422,7 @@ pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<
         schema: SCHEMA,
         items,
         space,
+        space_name,
         demo,
     })
 }
@@ -908,6 +914,7 @@ mod tests {
         let inbox = Inbox {
             schema: SCHEMA,
             space: "sp1".to_string(),
+            space_name: None,
             demo: None,
             items: vec![
                 Item {
@@ -948,11 +955,25 @@ mod tests {
         let inbox = Inbox {
             schema: SCHEMA,
             space: "sp1".to_string(),
+            space_name: None,
             demo: None,
             items: Vec::new(),
         };
 
         assert_eq!(inbox.to_text(), "nothing to do in space sp1");
+    }
+
+    #[test]
+    fn to_text_names_the_space_by_its_name_with_its_id_beside_it() {
+        let inbox = Inbox {
+            schema: SCHEMA,
+            space: "sp1".to_string(),
+            space_name: Some("Heelr".to_string()),
+            demo: None,
+            items: Vec::new(),
+        };
+
+        assert_eq!(inbox.to_text(), "nothing to do in space Heelr (sp1)");
     }
 
     #[test]

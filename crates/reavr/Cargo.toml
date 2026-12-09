@@ -1,0 +1,10 @@
+[package]
+name = "reavr"
+description = "Raid your pull requests for faults"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

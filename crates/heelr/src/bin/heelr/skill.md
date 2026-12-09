@@ -42,7 +42,7 @@ heelr down                    # end the watcher, and keep the drover
 
 The drover does this, or an agent the engineer asks to start a worker by hand.
 
-1. Write a brief to a file outside the repository: the unit of work, its done-criterion, the conventions to follow, and what to report back.
+1. Write a brief to a file outside the repository: the unit of work, its done-criterion, the sections of the repository's instruction files that apply, and what to report back. Name those sections, and don't copy them.
 2. Run `heelr run start <name> --brief <file>`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`.
 3. If you're the drover, wait for news, and don't poll. The watcher sends news to the drover alone. Any other agent waits with `hc wait <address>`, on the address `heelr run start` prints, which returns when the worker's turn ends. Then read `heelr inbox`: it lists the run once its review ends, as ready or as needing the engineer.
 

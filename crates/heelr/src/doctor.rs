@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::demo::Notice;
 use crate::dock::{self, Held};
 use crate::error::Error;
-use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS};
+use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS, space_shown};
 use crate::review;
 use crate::status::{self, Entry};
 
@@ -210,7 +210,7 @@ pub fn with_space(mut report: Report, space: &str, live: Result<&[Entry], &Error
         }
     };
     let space = match live.iter().find_map(|entry| entry.space_name.as_deref()) {
-        Some(name) => name.to_string(),
+        Some(name) => space_shown(space, Some(name)),
         None => format!("{space} (its id: no live terminal has the Herdr app's name for it)"),
     };
     let has = |role: Role| {

@@ -60,6 +60,7 @@ pypi
 pyproject
 quot
 quotepath
+Reavr
 Redline
 resumable
 rfind
