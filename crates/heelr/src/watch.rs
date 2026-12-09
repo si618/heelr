@@ -216,7 +216,8 @@ fn send_waiting(
 }
 
 /// Makes the news of each verdict the engineer gave since the watcher last looked, and
-/// returns it. A verdict that's no news writes a line that says why. Each is recorded as
+/// returns it. A verdict that's no news writes a line that says why, and so does one on a
+/// run that `heelr run done` ended. Each is recorded as
 /// told, so it's news once. A log that can't be read or written says so once, and the
 /// verdicts are tried again at the next status or heartbeat.
 fn tell_verdicts(
@@ -233,6 +234,15 @@ fn tell_verdicts(
             // The record goes first, so a log that can't be written makes no news, and
             // the drover isn't told the same verdict at every heartbeat.
             verdicts::told(space, &decided, at)?;
+            // `heelr run done` is the engineer's last word on a run, so a verdict the
+            // watcher tells after it, such as an approval it hadn't told yet, doesn't undo it.
+            if run::done_at(space, &decided.run)?.is_some() {
+                journal.line(&format!(
+                    "review of {}: {} is no news, because run `{}` is done",
+                    decided.worktree, decided.submission, decided.run
+                ));
+                continue;
+            }
             match announced {
                 Announced::News { kind, detail } => {
                     match tracker.decided(&decided.run, kind, detail, at) {

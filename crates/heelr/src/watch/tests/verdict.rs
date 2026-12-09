@@ -139,3 +139,33 @@ fn watch_says_why_a_verdict_is_no_news_of_a_run_it_never_heard_of() {
     );
     assert_eq!(recorded(&space), []);
 }
+
+#[test]
+fn watch_says_once_why_a_verdict_on_a_run_that_is_done_is_no_news() {
+    let (state, repo, space) = decided(Verdict::Approve);
+    // The drover ran `heelr run done` before the watcher told the approval.
+    let done = News {
+        at: 4,
+        address: "t3".to_string(),
+        ..news(Kind::Done, None)
+    };
+    space.news().append(&done).unwrap();
+    let events = vec![
+        Event::Snapshot(vec![drover("t1")]),
+        Event::Heartbeat,
+        Event::Heartbeat,
+    ];
+
+    let (out, sent) = follow(&state, events);
+
+    assert_eq!(
+        out,
+        format!(
+            "watching space sp1\nreview of {}: S1 is no news, because run `fix-anchors` is done\n",
+            name_of(&repo)
+        )
+    );
+    assert_eq!(sent, []);
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready, Kind::Done]);
+}
