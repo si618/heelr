@@ -1,5 +1,5 @@
 //! The git calls that make a worktree for a run: which repository a folder is in, whether
-//! a branch is taken, adding the worktree, whether it holds any work yet, moving it to a
+//! a branch or a folder is taken, adding the worktree, whether it holds any work yet, moving it to a
 //! later start, and removing it.
 
 use std::path::{Path, PathBuf};
@@ -35,6 +35,22 @@ fn parse_main(printed: &str) -> Option<Repository> {
         main: PathBuf::from(main),
         bare: fields.any(|field| field == "bare"),
     })
+}
+
+/// Whether git lists a worktree at `path` in the repository `folder` is in, though `path`
+/// may be gone: git lists a worktree whose folder was deleted until it's pruned, and
+/// refuses a new one there. Git names a worktree with `/` on Windows, where a path Heelr
+/// joins has `\`, so a listed path matches by its name and its parent's canonical path.
+pub fn listed_at(folder: &Path, path: &Path) -> Result<bool, Error> {
+    let printed = git(folder, &["worktree", "list", "--porcelain"], None)?;
+    let parent = |at: &Path| at.parent().and_then(|parent| parent.canonicalize().ok());
+    let wanted = parent(path);
+    Ok(wanted.is_some()
+        && printed
+            .lines()
+            .filter_map(|line| line.strip_prefix("worktree "))
+            .map(Path::new)
+            .any(|listed| listed.file_name() == path.file_name() && parent(listed) == wanted))
 }
 
 /// Whether the repository `folder` is in has a branch called `branch`.
@@ -147,6 +163,38 @@ mod tests {
         let repository = repository_of(folder.path()).unwrap();
 
         assert_eq!(repository, None);
+    }
+
+    #[test]
+    fn listed_at_finds_a_worktree_whose_folder_was_deleted() {
+        let (clone, path, _start) = fresh_worktree();
+        fs::remove_dir_all(&path).unwrap();
+
+        assert!(listed_at(clone.path(), &path).unwrap());
+    }
+
+    #[test]
+    fn listed_at_finds_nothing_at_a_folder_git_does_not_list() {
+        let (clone, _path, _start) = fresh_worktree();
+
+        assert!(!listed_at(clone.path(), &clone.path().join("other")).unwrap());
+    }
+
+    #[test]
+    fn listed_at_finds_nothing_at_a_folder_of_the_same_name_elsewhere() {
+        let (clone, _path, _start) = fresh_worktree();
+        let elsewhere = clone.path().join("main").join("fix-anchors");
+
+        assert!(!listed_at(clone.path(), &elsewhere).unwrap());
+    }
+
+    #[test]
+    fn listed_at_finds_nothing_once_git_pruned_the_worktree() {
+        let (clone, path, _start) = fresh_worktree();
+        fs::remove_dir_all(&path).unwrap();
+        run(clone.path(), &["worktree", "prune"]);
+
+        assert!(!listed_at(clone.path(), &path).unwrap());
     }
 
     #[test]

@@ -37,7 +37,8 @@ pub struct Worktree {
 }
 
 /// The worktree a run named `run` would get from the drover's `folder`, made at `at`.
-/// Refuses a folder outside a repository, and a run whose folder or branch is taken.
+/// Refuses a folder outside a repository, and a run whose folder or branch is taken, or
+/// whose folder git still lists as a worktree though it's gone.
 pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
     let no_repository = || Error::WorktreeNoRepository {
         folder: folder.to_path_buf(),
@@ -55,6 +56,12 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
     };
     if place.symlink_metadata().is_ok() {
         return Err(Error::WorktreeFolderTaken {
+            run: run.to_string(),
+            folder: place,
+        });
+    }
+    if git::listed_at(folder, &place)? {
+        return Err(Error::WorktreeFolderListed {
             run: run.to_string(),
             folder: place,
         });
@@ -408,19 +415,50 @@ mod tests {
     }
 
     #[test]
-    fn make_refuses_the_runs_branch_and_leaves_gits_entry_once_its_folder_was_deleted() {
+    fn make_refuses_the_runs_folder_and_leaves_gits_entry_once_it_was_deleted() {
         let (_state, space, clone, first) = made_worktree();
         fs::remove_dir_all(&first.folder).unwrap();
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
         assert!(
-            matches!(&result, Err(Error::WorktreeBranchTaken { .. })),
+            matches!(&result, Err(Error::WorktreeFolderListed { .. })),
             "{result:?}"
         );
         let listed = git_run(clone.path(), &["worktree", "list", "--porcelain"]);
         assert!(listed.contains("branch refs/heads/fix-anchors"), "{listed}");
         assert!(!first.folder.exists(), "{}", first.folder.display());
+    }
+
+    #[test]
+    fn make_refuses_the_runs_folder_while_git_lists_a_detached_worktree_deleted_there() {
+        let (_state, space, clone, first) = made_worktree();
+        git_run(&first.folder, &["switch", "--quiet", "--detach"]);
+        fs::remove_dir_all(&first.folder).unwrap();
+        git_run(clone.path(), &["branch", "--quiet", "-D", "fix-anchors"]);
+
+        let result = make(&space, clone.path(), "fix-anchors", 4);
+
+        assert!(
+            matches!(&result, Err(Error::WorktreeFolderListed { folder, .. })
+                if *folder == first.folder),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn make_makes_the_runs_worktree_again_once_the_engineer_cleared_what_it_left() {
+        let (_state, space, clone, first) = made_worktree();
+        git_run(&first.folder, &["switch", "--quiet", "--detach"]);
+        fs::remove_dir_all(&first.folder).unwrap();
+        let folder = first.folder.to_str().unwrap();
+        git_run(clone.path(), &["worktree", "remove", folder]);
+        git_run(clone.path(), &["branch", "--quiet", "-D", "fix-anchors"]);
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        let expected = Worktree { at: 4, ..first };
+        assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
     }
 
     #[test]
