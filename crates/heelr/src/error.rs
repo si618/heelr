@@ -3,6 +3,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::hc::Role;
+
 #[derive(Debug)]
 pub enum Error {
     /// `hc` couldn't start, usually because it isn't installed.
@@ -94,6 +96,13 @@ pub enum Error {
     NoRun,
     /// `heelr session` ran in a terminal that Heelr didn't start.
     NoRole,
+    /// An agent's command ran in a terminal whose `heelr.role` isn't one of `needs`.
+    /// `found` is the role it has, and `None` when it has none.
+    WrongRole {
+        command: &'static str,
+        needs: &'static [Role],
+        found: Option<Role>,
+    },
     /// `git` couldn't start, usually because it isn't installed.
     GitNotStarted { source: std::io::Error },
     /// `git` ran and reported a failure.
@@ -565,6 +574,33 @@ impl fmt::Display for Error {
                 f,
                 "this terminal has no `heelr.role` label: only the command of a template Heelr starts runs `heelr session`"
             ),
+            Self::WrongRole {
+                command,
+                needs,
+                found,
+            } => {
+                let needs: Vec<String> = needs
+                    .iter()
+                    .map(|role| format!("`{}`", role.as_str()))
+                    .collect();
+                let needs = match needs.as_slice() {
+                    [] => String::new(),
+                    [one] => one.clone(),
+                    [first, last] => format!("{first} or {last}"),
+                    [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+                };
+                write!(
+                    f,
+                    "`{command}` runs only in a terminal whose `heelr.role` is {needs}, "
+                )?;
+                match found {
+                    Some(role) => write!(f, "and this terminal's is `{}`", role.as_str()),
+                    None => write!(
+                        f,
+                        "and this terminal has none: only an agent Heelr started runs it"
+                    ),
+                }
+            }
             Self::Checks { path, reason } => {
                 write!(
                     f,
@@ -691,6 +727,7 @@ impl std::error::Error for Error {
             | Self::NotAReviewer { .. }
             | Self::NoRun
             | Self::NoRole
+            | Self::WrongRole { .. }
             | Self::Git { .. }
             | Self::NotARepository { .. }
             | Self::NoCommit { .. }

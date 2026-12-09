@@ -28,6 +28,7 @@ pub mod review;
 pub mod reviewer;
 pub mod reviewers;
 pub mod reviewing;
+pub mod roles;
 pub mod run;
 pub mod session;
 pub mod settings;

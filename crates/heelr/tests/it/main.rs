@@ -10,4 +10,5 @@ mod common;
 mod complete;
 mod herd;
 mod review;
+mod roles;
 mod skill;

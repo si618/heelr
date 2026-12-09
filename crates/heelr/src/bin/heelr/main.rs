@@ -12,10 +12,11 @@ use clap_complete::CompleteEnv;
 use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::publish_artifact::{self, Change};
+use heelr::roles::AgentCommand;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
-    inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, run,
-    session, settings, state, status, submit, up, verifier, watch,
+    inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, roles,
+    run, session, settings, state, status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
@@ -281,7 +282,8 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS,
                 )
             }),
-        Command::Watch { space, debug } => state::root_from_env()
+        Command::Watch { space, debug } => roles::check(&hc, AgentCommand::Watch)
+            .and_then(|_| state::root_from_env())
             .and_then(|root| {
                 watch::watch(
                     &hc,
@@ -350,6 +352,14 @@ fn session_command(hc: &HcCli) -> Result<(String, ExitCode), Error> {
 }
 
 fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Error> {
+    let agent = match &command {
+        RunCommand::Status { .. } => Some(AgentCommand::RunStatus),
+        RunCommand::Deliver { .. } => Some(AgentCommand::RunDeliver),
+        RunCommand::Start { .. } | RunCommand::Session => None,
+    };
+    if let Some(agent) = agent {
+        roles::check(hc, agent)?;
+    }
     let root = state::root_from_env()?;
     match command {
         RunCommand::Start {
@@ -411,6 +421,26 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
 }
 
 fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCode), Error> {
+    let agent = match &command {
+        ReviewCommand::Finding { .. } => Some(AgentCommand::ReviewFinding),
+        ReviewCommand::Vote { .. } => Some(AgentCommand::ReviewVote),
+        ReviewCommand::Done { .. } => Some(AgentCommand::ReviewDone),
+        ReviewCommand::Reply { .. } => Some(AgentCommand::ReviewReply),
+        ReviewCommand::Start { .. }
+        | ReviewCommand::Read { .. }
+        | ReviewCommand::Diff { .. }
+        | ReviewCommand::Comment { .. }
+        | ReviewCommand::Ask { .. }
+        | ReviewCommand::Submit { .. }
+        | ReviewCommand::Mark { .. }
+        | ReviewCommand::FollowUp { .. }
+        | ReviewCommand::Verify { .. }
+        | ReviewCommand::More { .. }
+        | ReviewCommand::Show { .. } => None,
+    };
+    if let Some(agent) = agent {
+        roles::check(hc, agent)?;
+    }
     let root = state::root_from_env()?;
     let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
     let (space, json) = match &command {

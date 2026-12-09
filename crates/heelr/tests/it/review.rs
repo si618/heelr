@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use serde_json::{Value, json};
 
@@ -40,6 +41,13 @@ fn play_as(herd: &Herd, role: &str, after: Option<&str>, steps: &Value) -> Strin
     let scenario = herd.scenario(&format!("{role}-{address}"), steps);
     herd.hc(&["send", &address, &scenario]);
     address
+}
+
+/// Runs `heelr <args>` in `folder` as a terminal of its own whose `heelr.role` is
+/// `reviewer`, which is the one role that records a finding.
+fn as_reviewer(herd: &Herd, folder: &Path, args: &[&str]) -> Output {
+    let reviewer = herd.terminal(&[("heelr.role", "reviewer")]);
+    herd.as_terminal(&reviewer, folder, HEELR, args)
 }
 
 /// The steps of a reviewer that records one finding on line 1 of `change.txt`.
@@ -143,7 +151,8 @@ fn review_diff_prints_a_rounds_rows_with_a_finding_on_its_line() {
         "--space",
         SPACE,
     ];
-    assert!(in_work(&finding).status.success());
+    let found = as_reviewer(&herd, &work, &finding);
+    assert!(found.status.success(), "{found:?}");
 
     let printed = in_work(&["review", "diff", "--space", SPACE, "--json"]);
     let missing = in_work(&["review", "diff", "--round", "2", "--space", SPACE]);
@@ -188,7 +197,8 @@ fn review_mark_and_follow_up_take_a_finding_and_submit_sends_both() {
         "--space",
         SPACE,
     ];
-    assert!(in_work(&finding).status.success());
+    let found = as_reviewer(&herd, &work, &finding);
+    assert!(found.status.success(), "{found:?}");
 
     let marked = in_work(&["review", "mark", "F1", "--down", "--space", SPACE]);
     let followed = in_work(&[
@@ -281,7 +291,7 @@ fn review_verify_starts_the_verifiers_the_engineers_settings_ask_for() {
         "--space",
         SPACE,
     ];
-    let found = in_work(heelr, &finding);
+    let found = as_reviewer(&herd, &work, &finding);
     assert!(found.status.success(), "{found:?}");
     let verify = ["review", "verify", "--space", SPACE, "--json"];
     fs::create_dir_all(herd.config()).unwrap();
