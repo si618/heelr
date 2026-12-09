@@ -26,11 +26,13 @@ import {
   LOG_DRAWN,
   LOG_LINES,
   LOGS_KEY,
+  NEWS_KEY,
   logSection,
-  logsOpen,
-  logsStored,
   newCalls,
   newsRows,
+  newsSection,
+  sectionOpen,
+  sectionStored,
   nodeOf,
   onRail,
   parseCleaned,
@@ -965,18 +967,66 @@ test("logSection says so when the watcher wrote nothing, or heelr is too old to 
   assert.deepEqual(odd.rows, [{ age: "now", lines: [""] }]);
 });
 
-test("logsOpen reads what logsStored keeps, and is closed until then", () => {
-  const open = logsStored(true);
-  const closed = logsStored(false);
+test("sectionOpen reads what sectionStored keeps, and is closed until then", () => {
+  const open = sectionStored(true);
+  const closed = sectionStored(false);
 
   // Fails if the two agree with each other and keep the same word for both.
   assert.equal(open, "open");
   assert.equal(closed, "closed");
-  assert.equal(logsOpen(open), true);
-  assert.equal(logsOpen(closed), false);
-  assert.equal(logsOpen(null), false);
-  assert.equal(logsOpen(undefined), false);
+  assert.equal(sectionOpen(open), true);
+  assert.equal(sectionOpen(closed), false);
+  assert.equal(sectionOpen(null), false);
+  assert.equal(sectionOpen(undefined), false);
+});
+
+test("the news and Logs keep whether they're open under keys of their own", () => {
   assert.equal(LOGS_KEY, "logs");
+  assert.equal(NEWS_KEY, "news");
+});
+
+test("newsSection draws no news while it's closed, and counts it", () => {
+  const news = [
+    { at: 0, address: "t2", run: "a", kind: "ready" },
+    { at: 0, address: "t3", run: "b", kind: "done" },
+  ];
+
+  const section = newsSection({ ...report(), news }, false, 0);
+
+  assert.deepEqual(section, {
+    open: false,
+    title: "News",
+    count: "2",
+    action: "show",
+    rows: [],
+  });
+});
+
+test("newsSection draws the news rows once it's open", () => {
+  const news = [{ at: 0, address: "t2", run: "a", kind: "ready" }];
+  const withNews = { ...report(terminal("t2", "idle")), news };
+
+  const section = newsSection(withNews, true, 60000);
+
+  assert.equal(section.open, true);
+  assert.equal(section.action, "hide");
+  assert.equal(section.count, "1");
+  assert.deepEqual(section.rows, newsRows(withNews, 60000));
+  assert.equal(section.rows.length, 1);
+});
+
+test("newsSection has nothing to open when there's no news, or heelr is too old to say", () => {
+  const none = newsSection({ ...report(), news: [] }, true, 0);
+  const old = newsSection(report(), true, 0);
+
+  assert.deepEqual(none, {
+    open: false,
+    title: "No recent news",
+    count: "",
+    action: "",
+    rows: [],
+  });
+  assert.deepEqual(old, none);
 });
 
 test("cleanLine counts the spaces that have closed", () => {

@@ -1,5 +1,6 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
-// waits on the engineer, the herd, the latest news, and what the watcher wrote.
+// waits on the engineer, the herd, and at its foot the latest news and what the watcher
+// wrote.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -17,6 +18,7 @@ import {
 import {
   LINE_NODE,
   LOGS_KEY,
+  NEWS_KEY,
   OPEN_SETTINGS,
   banner,
   beginCall,
@@ -35,16 +37,16 @@ import {
   staleFor,
   lineCommand,
   logSection,
-  logsOpen,
-  logsStored,
   newCalls,
-  newsRows,
+  newsSection,
   nodeOf,
   onRail,
   parseCleaned,
   parseReport,
   rowIcon,
   rows,
+  sectionOpen,
+  sectionStored,
   shown,
   showCommand,
   showTerminal,
@@ -74,8 +76,6 @@ const stored = (/** @type {string} */ key) => {
   }
 };
 
-const storedLogs = () => stored(LOGS_KEY);
-
 export default class Heelr extends View {
   /**
    * @param {unknown} _props
@@ -101,7 +101,10 @@ export default class Heelr extends View {
     this.cleaning = null;
     // Whether the engineer opened `Logs`, which the app's storage keeps for the next start.
     /** @type {boolean} */
-    this.logs = logsOpen(storedLogs());
+    this.logs = sectionOpen(stored(LOGS_KEY));
+    // Whether the engineer opened the news, which the app's storage keeps the same way.
+    /** @type {boolean} */
+    this.news = sectionOpen(stored(NEWS_KEY));
     // Each piece of `done` news the panel has acted on. The app's storage keeps it, so a
     // new copy of the panel doesn't close a review tab the engineer opened again.
     /** @type {Set<string>} */
@@ -329,6 +332,19 @@ export default class Heelr extends View {
         .children(
           row.detail ? [div().text_color(t.muted).child(row.detail)] : [],
         );
+    // A section at the foot opens or closes on a click, and the app's storage keeps it.
+    const toggle =
+      (/** @type {"logs" | "news"} */ field, /** @type {string} */ key) =>
+      /** @param {unknown} _event @param {Context} cx */
+      (_event, cx) => {
+        this[field] = !this[field];
+        try {
+          localStorage.setItem(key, sectionStored(this[field]));
+        } catch {
+          // The panel still has it until the app closes.
+        }
+        cx.notify();
+      };
     // A clean-up belongs to the space it was asked for.
     const cleaning =
       this.cleaning && this.cleaning.space === space?.id ? this.cleaning : null;
@@ -346,7 +362,11 @@ export default class Heelr extends View {
         .text_color(t.accent)
         .hover((el) => el.bg(t.selected))
         // A render's context is stale once the render ends, so the click's own is used.
-        .on_click((_event, cx) => act(cx))
+        .on_click((_event, cx) => {
+          // A link on the news row would open or close the news as well.
+          cx.stop_propagation();
+          act(cx);
+        })
         .child(text);
     const waiting = inboxRows(
       this.report,
@@ -354,10 +374,10 @@ export default class Heelr extends View {
       space?.id ?? this.report.space,
       space?.tabs,
     );
-    const news = newsRows(this.report, now);
+    const news = newsSection(this.report, this.news, now);
 
     const demo = banner(this.report);
-    // The inbox, the herd, and the news scroll, so `Logs` and `Heelr Settings` stay at the
+    // The inbox and the herd scroll, so the news, `Logs`, and `Heelr Settings` stay at the
     // panel's foot.
     const body = v_flex()
       .id("heelr-body")
@@ -451,59 +471,76 @@ export default class Heelr extends View {
               div().flex_1().truncate().text_color(t.muted).child(row.line),
             );
         }),
+      );
+    // The news is at the foot, above `Logs`: nearly all of it that waits on the engineer is
+    // in the inbox too, and the herd shows each live terminal, so the rest is history. It's
+    // closed until a click, and then its rows scroll in a box of their own. `clean up` is
+    // on its row, because what it removes is what the news tells of runs that are over.
+    const newsRow = (
+      news.action ? h_flex().on_click(toggle("news", NEWS_KEY)) : h_flex()
+    )
+      .id("heelr-news")
+      .flex_none()
+      .h(28)
+      .px(8)
+      .gap(9)
+      .items_center()
+      .rounded(8)
+      .text_color(t.muted)
+      .when(news.action !== "", (el) =>
+        el
+          .cursor_pointer()
+          .hover((el) => el.bg(t.hover).text_color(t.foreground)),
       )
-      .child(
-        h_flex()
-          .justify_between()
-          .items_end()
-          // Older news is still in the log, so "yet" would be wrong.
-          .child(heading(news.length === 0 ? "No recent news" : "News"))
-          // heelr lists what the space's finished runs left, and removes it on a second click.
-          .children(
-            space && canClean(report)
-              ? [
-                  link("clean", "clean up", (cx) =>
-                    this.clean(cx, space, false),
-                  ),
-                ]
-              : [],
-          ),
-      )
+      .child(news.title)
+      .child(div().flex_none().text_color(t.dim).child(news.count))
+      .child(div().flex_1())
+      // heelr lists what the space's finished runs left, and removes it on a second click.
       .children(
-        cleaning
-          ? [
-              h_flex()
-                .gap(8)
-                .child(
-                  div()
-                    .flex_1()
-                    .text_color(cleaning.error ? t.blocked : t.muted)
-                    .child(cleaning.error ?? cleaning.line?.text ?? ""),
-                )
-                .children(
-                  space && cleaning.line?.ask
-                    ? [
-                        link("clean-yes", "remove", (cx) =>
-                          this.clean(cx, space, true),
-                        ),
-                      ]
-                    : [],
-                )
-                .child(
-                  link(
-                    "clean-no",
-                    cleaning.line?.ask ? "cancel" : "ok",
-                    (cx) => {
-                      this.cleaning = null;
-                      cx.notify();
-                    },
-                  ),
-                ),
-            ]
+        space && canClean(report)
+          ? [link("clean", "clean up", (cx) => this.clean(cx, space, false))]
           : [],
       )
+      .child(div().flex_none().text_color(t.dim).child(news.action));
+    const cleaned = cleaning
+      ? [
+          h_flex()
+            .flex_none()
+            .px(8)
+            .gap(8)
+            .child(
+              div()
+                .flex_1()
+                .text_color(cleaning.error ? t.blocked : t.muted)
+                .child(cleaning.error ?? cleaning.line?.text ?? ""),
+            )
+            .children(
+              space && cleaning.line?.ask
+                ? [
+                    link("clean-yes", "remove", (cx) =>
+                      this.clean(cx, space, true),
+                    ),
+                  ]
+                : [],
+            )
+            .child(
+              link("clean-no", cleaning.line?.ask ? "cancel" : "ok", (cx) => {
+                this.cleaning = null;
+                cx.notify();
+              }),
+            ),
+        ]
+      : [];
+    const newsBody = v_flex()
+      .id("heelr-news-body")
+      .flex_none()
+      .max_h(220)
+      .px(8)
+      .pb(4)
+      .gap(6)
+      .overflow_y_scroll()
       .children(
-        news.map((row, index) =>
+        news.rows.map((row, index) =>
           // News of a terminal that's still there goes to it on a click, as a row above does.
           (row.live
             ? h_flex()
@@ -521,9 +558,9 @@ export default class Heelr extends View {
             .child(told(row)),
         ),
       );
-    // `Logs` is at the foot, above the settings: what the watcher wrote is read rarely,
-    // and the inbox and the news already hold what the engineer acts on. It's closed
-    // until a click, and then its lines scroll in a box of their own.
+    // `Logs` is under the news, above the settings: what the watcher wrote answers why
+    // something did or didn't happen, and is read more rarely still. It's closed until a
+    // click, and then its lines scroll in a box of their own.
     const logs = logSection(report, this.logs, now);
     const logsRow = h_flex()
       .id("heelr-logs")
@@ -536,15 +573,7 @@ export default class Heelr extends View {
       .text_color(t.muted)
       .cursor_pointer()
       .hover((el) => el.bg(t.hover).text_color(t.foreground))
-      .on_click((_event, cx) => {
-        this.logs = !this.logs;
-        try {
-          localStorage.setItem(LOGS_KEY, logsStored(this.logs));
-        } catch {
-          // The panel still has it until the app closes.
-        }
-        cx.notify();
-      })
+      .on_click(toggle("logs", LOGS_KEY))
       .child("Logs")
       .child(div().flex_1())
       .child(div().flex_none().text_color(t.dim).child(logs.action));
@@ -592,6 +621,9 @@ export default class Heelr extends View {
     return root
       .child(content)
       .child(div().flex_none().border_t(1).border_color(t.border))
+      .child(newsRow)
+      .children(cleaned)
+      .children(news.open ? [newsBody] : [])
       .child(logsRow)
       .children(logs.open ? [logsBody] : [])
       .child(foot);
