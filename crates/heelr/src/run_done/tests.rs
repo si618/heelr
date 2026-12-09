@@ -160,3 +160,62 @@ fn done_takes_a_run_whose_folder_is_gone() {
     assert_eq!(done.folder, None);
     assert_eq!(news_in(state.path()), [told(4, Kind::Done, "t2")]);
 }
+
+/// A fake `hc` that reads the news log of space `sp1` when it ends a terminal, as the
+/// watcher does when it hears the terminal ended.
+struct ReadsNewsAtKill<'a> {
+    hc: FakeHc,
+    root: &'a Path,
+    seen: std::cell::RefCell<Vec<News>>,
+}
+
+impl Hc for ReadsNewsAtKill<'_> {
+    fn terminals_in_space(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.terminals_in_space(space)
+    }
+    fn app_terminals(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.app_terminals(space)
+    }
+    fn terminal(&self, address: &str) -> Result<crate::hc::Detail, Error> {
+        self.hc.terminal(address)
+    }
+    fn own_address(&self) -> Option<&str> {
+        self.hc.own_address()
+    }
+    fn templates(&self) -> Result<Vec<String>, Error> {
+        self.hc.templates()
+    }
+    fn start(&self, launch: &crate::hc::Launch) -> Result<crate::hc::Started, Error> {
+        self.hc.start(launch)
+    }
+    fn run_program(&self, program: &crate::hc::Program) -> Result<crate::hc::Started, Error> {
+        self.hc.run_program(program)
+    }
+    fn send(&self, address: &str, text: &str) -> Result<crate::hc::Typed, Error> {
+        self.hc.send(address, text)
+    }
+    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+        self.hc.label(address, key, value)
+    }
+    fn kill(&self, address: &str) -> Result<(), Error> {
+        self.seen.replace(news_in(self.root));
+        self.hc.kill(address)
+    }
+    fn events(&self, space: &str) -> Result<crate::hc::Events, Error> {
+        self.hc.events(space)
+    }
+}
+
+#[test]
+fn done_records_the_news_before_it_ends_the_terminal() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = ReadsNewsAtKill {
+        hc: drover_beside(vec![live_worker()]),
+        root: state.path(),
+        seen: Default::default(),
+    };
+
+    done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    assert_eq!(*hc.seen.borrow(), [told(7, Kind::Done, "t2")]);
+}
