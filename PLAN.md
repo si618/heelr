@@ -102,7 +102,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `playbook.md`: the space's copy of its playbook
   - `reviewers/<name>.md`: its copy of each reviewer the playbook names
   - `watch.jsonl`: what the watcher wrote
-  - `sessions.jsonl`: each worker's agent session
+  - `sessions.jsonl`: the agent session each terminal Heelr started began with
   - `worktrees.jsonl`: each worktree `heelr run start --worktree` made, with its repository and its run
   - `briefs/<run>.md`: a copy of each run's brief
   - `reviews/`: from Phase 2, each worktree's review
@@ -358,12 +358,12 @@ You can follow a space's progress from outside Herdr on a page that updates as t
 
 ## Tokens and cost
 
-Not built. Heelr will say how many tokens each agent session in a space used, how long it took, and what the tokens cost at list price, from `heelr up` to the last `heelr down`. Designed on 2026-12-04 from [Token use and cost findings](docs/findings.md#token-use-and-cost-findings). It's four steps, each a pull request of its own, because it changes how every agent starts and waits on five decisions.
+Step 1 is built, as [docs/drover.md](docs/drover.md) describes under "Sessions". Heelr will say how many tokens each agent session in a space used, how long it took, and what the tokens cost at list price, from `heelr up` to the last `heelr down`. Designed on 2026-12-04 from [Token use and cost findings](docs/findings.md#token-use-and-cost-findings). It's four steps, each a pull request of its own, because it changes how every agent starts and waits on five decisions.
 
 - **Usage is read, never estimated.** Each agent's harness already records the tokens of every request, in a file on the machine the space lives on. Heelr reads that file. It counts no tokens itself and reads no screen, as Principle 5 asks of status.
 - **Heelr sends nothing anywhere.** "Not doing" rules out usage telemetry, and [Compared with OpenRig](docs/comparisons.md#openrig) kept cost out until Phase 2 ran. Phase 2 now starts four or more agents for each round, and nothing says what a round costs. `heelr usage` reads local files and prints to the engineer who runs it, so nothing leaves the machine.
-- **Every terminal records its session.** Today only a worker does, through `heelr run session`. The drover, the reviewer, the security reviewer, the adversary, and the verifier each start with `command: claude` and no id, so Heelr can't find their records. `heelr session` replaces `heelr run session` and works in any terminal that carries `heelr.role`. Each template's command becomes `claude $(heelr session)` with its other arguments.
-- **What a session's record holds:** the role, the run, the review and its round for a reviewer or a verifier, the terminal's address, the agent's name, the session id, the folder, and the time. It's one line in `sessions.jsonl`, with the fields a worker's line has today and five more. A terminal that starts a second session adds a second line.
+- **Every terminal records its session.** Until 2026-12-08 only a worker did, through `heelr run session`, and the drover, the reviewer, the security reviewer, the adversary, and the verifier started with `command: claude` and no id. `heelr session` replaced `heelr run session` and works in any terminal that carries `heelr.role`. Each template's command is `claude $(heelr session)` with its other arguments.
+- **What a session's record holds:** the role, the run, the review and its round for a reviewer or a verifier, the terminal's address, the agent's name, the session id, the folder, and the time. It's one line in `sessions.jsonl`, with the four fields a worker's line had and five more. A terminal that starts a second session adds a second line, and so does a worker that's started again and resumes its session, so a session can have a line for each terminal it ran in.
 - **One reader for each agent.** A module for each agent finds a session's file and returns its requests: the model, and the tokens of each kind. Claude Code's is first. Codex's comes with its templates in Phase 5.
 
   | Agent       | Where it records                                                                                      | What Heelr reads                                                                                                                                   |
@@ -398,7 +398,7 @@ The steps:
 
 | Step | Delivers                                                                                                                              | Done when                                                                                                                                                                                                                            |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1    | `heelr session`, the four templates' commands, and the new fields of a session's record                                               | After a demo with real agents, `sessions.jsonl` has a line for every terminal `heelr status` showed                                                                                                                                  |
+| 1    | Built on 2026-12-08: `heelr session`, the four templates' commands, and the new fields of a session's record                          | After a demo with real agents, `sessions.jsonl` has a line for every terminal `heelr status` showed                                                                                                                                  |
 | 2    | Claude Code's reader, `usage.jsonl`, `heelr usage` with tokens and times, what `heelr clean` keeps, and the total `heelr down` writes | A demo's tokens for each session equal what Claude Code's `/usage` shows in that session, and each session's elapsed time is no longer than the time from when its first terminal started to when its last ended, as `hc` gives them |
 | 3    | `prices.json`, the recipe that writes it, cost in `heelr usage`, and a `heelr doctor` check that warns of a model with no price       | A demo's cost for each session equals Claude Code's own figure for it                                                                                                                                                                |
 | 4    | The progress page's part, the panel's line, and Codex's reader with its templates                                                     | The page shows a run's cost as its review ends, and a Codex worker's tokens are counted                                                                                                                                              |
@@ -411,7 +411,7 @@ Decisions it waits on:
 2. **Whether cost is shown to an engineer on a subscription.** Showing it, labelled as the list price, is proposed, with a `usage.cost` setting that turns it off and leaves the tokens.
 3. **Whether the progress page shows cost.** The page can be shared outside the team, and Principle 6 keeps Heelr's own facts out of sight. Tokens and cost on the page only when `heelr report usage` turns them on is proposed.
 4. **How a cleared conversation is followed.** `/clear` starts a new session with a new record, and nothing tells Heelr its id: [How Heelr learns a session](#how-heelr-learns-a-session).
-5. **When it's built.** Steps 1 to 3 before Phase 3 is proposed, because Phase 2's reviews are what cost most and their settings, such as `review.verifiers`, are chosen without the numbers. Step 4 fits Phase 5.
+5. **When it's built.** Steps 1 to 3 before Phase 3 is proposed, because Phase 2's reviews are what cost most and their settings, such as `review.verifiers`, are chosen without the numbers. Step 4 fits Phase 5. The engineer decided on 2026-12-08 to build step 1 then, so this waits only for steps 2 to 4.
 
 ## Demo
 
@@ -713,7 +713,7 @@ Heelr refuses to remove a worktree with work that isn't pushed, and nothing is p
 
 #### How Heelr learns a session
 
-A worker's template asks `heelr run session` for `--session-id <id>`, and Heelr records the id. The id goes stale at the first `/clear`, which starts a new session that nothing reports. A `SessionStart` hook receives the new id and its record's path. It could come with the Phase 5 plugin, or with `--settings` on each template's command, which isn't tested. [Resuming after a reboot](#resuming-after-a-reboot) and [Tokens and cost](#tokens-and-cost) depend on the answer.
+Each template asks `heelr session` for `--session-id <id>`, and Heelr records the id. The id goes stale at the first `/clear`, which starts a new session that nothing reports. A `SessionStart` hook receives the new id and its record's path. It could come with the Phase 5 plugin, or with `--settings` on each template's command, which isn't tested. [Resuming after a reboot](#resuming-after-a-reboot) and [Tokens and cost](#tokens-and-cost) depend on the answer.
 
 #### Rules an agent can't override
 

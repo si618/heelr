@@ -64,6 +64,8 @@ pub struct Cleaned {
     pub reviews: Vec<String>,
     /// How many refs those reviews' rounds still have in a repository that could be found.
     pub refs: usize,
+    /// How many agent sessions those reviews' reviewers and verifiers recorded.
+    pub review_sessions: usize,
     /// The other spaces on the machine that have closed: each has state, and no terminal
     /// carries its label. Everything such a space left goes.
     pub closed: Vec<String>,
@@ -123,8 +125,9 @@ impl Cleaned {
                 self.reviews.join(", ")
             ));
             lines.push(format!(
-                "    {}",
-                count(self.refs, "round's ref", "rounds' refs")
+                "    {}, {}",
+                count(self.refs, "round's ref", "rounds' refs"),
+                count(self.review_sessions, "session", "sessions"),
             ));
         }
         if !self.closed.is_empty() {
@@ -229,6 +232,12 @@ struct OfRun {
     /// When it was recorded, in milliseconds since the Unix epoch.
     #[serde(default)]
     at: u64,
+}
+
+/// A line of `sessions.jsonl` that a reviewer or a verifier wrote.
+#[derive(Deserialize)]
+struct OfReview {
+    review: String,
 }
 
 /// What a space still holds about runs that are over.
@@ -462,6 +471,18 @@ fn sweep(
         .map(|(_, rounds)| refs_of(rounds))
         .collect();
     let closed = closed_spaces(hc, root, since)?;
+    let gone: BTreeSet<&str> = found
+        .gone
+        .iter()
+        .map(|(worktree, _)| worktree.as_str())
+        .collect();
+    let review_sessions = space
+        .sessions()
+        .read::<OfReview>()?
+        .records
+        .iter()
+        .filter(|line| gone.contains(line.review.as_str()))
+        .count();
 
     let cleaned = Cleaned {
         schema: SCHEMA,
@@ -479,6 +500,7 @@ fn sweep(
             .map(|(worktree, _)| worktree.clone())
             .collect(),
         refs: refs.iter().map(Vec::len).sum(),
+        review_sessions,
         closed: closed.iter().map(|(name, _)| name.clone()).collect(),
         log: watch::old_lines(&space, since)?,
     };
@@ -487,6 +509,9 @@ fn sweep(
     }
 
     forget_runs(&space, &cleaned.runs, &found.briefs, at)?;
+    space
+        .sessions()
+        .retain(|line: &OfReview| !gone.contains(line.review.as_str()))?;
     let reviews = space.reviews();
     let files = names(&reviews)?;
     for ((worktree, _), refs) in found.gone.iter().zip(&refs) {
@@ -545,10 +570,12 @@ mod tests {
 
     use super::*;
     use crate::git::fixture::{repository, run as git_run};
+    use crate::hc::Role;
     use crate::hc::fake::{FakeHc, reporting};
     use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
     use crate::review::{BaseFrom, reference};
-    use crate::run::{Progress, Session};
+    use crate::run::Progress;
+    use crate::session::{AGENT, Session};
     use crate::waiting;
     use crate::watch::fixture::logged;
     use crate::watch::{Kind, News};
@@ -610,10 +637,15 @@ mod tests {
         space
             .sessions()
             .append(&Session {
-                run: run.to_string(),
-                at,
+                role: Role::Worker,
+                run: Some(run.to_string()),
+                review: None,
+                round: None,
+                address: Some("t9".to_string()),
+                agent: Some(AGENT.to_string()),
                 session: "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60".to_string(),
                 folder: PathBuf::from("/work"),
+                at,
             })
             .unwrap();
         fs::create_dir_all(space.briefs()).unwrap();
@@ -691,6 +723,7 @@ mod tests {
                 briefs: 2,
                 reviews: vec![],
                 refs: 0,
+                review_sessions: 0,
                 closed: vec![],
                 log: 0,
             }
@@ -862,6 +895,59 @@ mod tests {
         assert_eq!(
             git::commit(repository.path(), &here.reference).unwrap(),
             Some(head)
+        );
+    }
+
+    /// Records a session of `role` in `space`, of the review of `review` when it's given.
+    fn session_of(space: &Space, role: Role, review: Option<&str>, at: u64) {
+        space
+            .sessions()
+            .append(&Session {
+                role,
+                run: None,
+                review: review.map(str::to_string),
+                round: review.map(|_| 1),
+                address: Some("t5".to_string()),
+                agent: Some(AGENT.to_string()),
+                session: "7d3b605e-2c8f-4a41-9d38-7c1e0b9f6a52".to_string(),
+                folder: PathBuf::from("/work"),
+                at,
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn clean_removes_the_sessions_of_a_gone_reviews_reviewers_and_verifier() {
+        let (state, space) = space();
+        let repository = repository();
+        let head = head_of(repository.path());
+        let gone = repository.path().join("gone");
+        reviewed(&space, repository.path(), &gone, "gone", &head);
+        reviewed(&space, repository.path(), repository.path(), "here", &head);
+        session_of(&space, Role::Drover, None, 2);
+        session_of(&space, Role::Reviewer, Some("gone"), 3);
+        session_of(&space, Role::Verifier, Some("gone"), 3);
+        session_of(&space, Role::Reviewer, Some("here"), 3);
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        let left: Vec<(Role, Option<String>)> = space
+            .sessions()
+            .read::<Session>()
+            .unwrap()
+            .records
+            .into_iter()
+            .map(|line| (line.role, line.review))
+            .collect();
+        assert_eq!(listed.review_sessions, 2);
+        assert_eq!(
+            left,
+            [
+                (Role::Worker, None),
+                (Role::Drover, None),
+                (Role::Reviewer, Some("here".to_string())),
+            ]
         );
     }
 
@@ -1284,7 +1370,7 @@ mod tests {
              2 runs that are over: old, older\n    \
              2 pieces of news, 4 lines of progress, 2 sessions, 2 briefs\n  \
              1 review of a worktree that's gone: gone\n    \
-             1 round's ref"
+             1 round's ref, 0 sessions"
         );
         assert!(cleaned.to_text().starts_with("space sp1: removed\n"));
     }

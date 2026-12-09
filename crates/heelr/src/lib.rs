@@ -29,6 +29,7 @@ pub mod reviewer;
 pub mod reviewers;
 pub mod reviewing;
 pub mod run;
+pub mod session;
 pub mod settings;
 pub mod state;
 pub mod status;

@@ -17,6 +17,7 @@ use crate::hc::{
     SPACE_LABEL, find_labelled, require_template, space_of, task_not_sent, terminal_name,
     worker_template,
 };
+use crate::session::Session;
 use crate::state::{Space, write_whole};
 
 pub mod worktree;
@@ -285,64 +286,6 @@ pub(crate) fn launch(
     }
 }
 
-/// The agent session a worker started with, and the folder it started in. An agent finds
-/// a session again only from that folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Session {
-    pub run: String,
-    /// When the worker started, in milliseconds since the Unix epoch.
-    pub at: u64,
-    pub session: String,
-    pub folder: PathBuf,
-}
-
-/// Whether `session` has the form of a UUID's text. A session goes into a template's
-/// command line, so nothing else is let through.
-fn is_session_id(session: &str) -> bool {
-    session.len() == 36
-        && session.char_indices().all(|(at, c)| match at {
-            8 | 13 | 18 | 23 => c == '-',
-            _ => c.is_ascii_hexdigit(),
-        })
-}
-
-/// The arguments that give the Claude Code in this terminal its session, for the worker
-/// template's command. A worker that Heelr started again carries the session to resume
-/// in its `heelr.session` label. Any other worker gets the session `new_id` makes, and
-/// Heelr records it with `folder`, the folder the worker starts in, so the worker can be
-/// started again once it has stopped.
-pub fn session(
-    hc: &impl Hc,
-    root: &Path,
-    folder: &Path,
-    new_id: impl FnOnce() -> String,
-    at: u64,
-) -> Result<String, Error> {
-    let worker = Worker::own(hc)?;
-    if let Some(session) = worker.resumes.filter(|session| is_session_id(session)) {
-        return Ok(format!("--resume {session}"));
-    }
-    let session = new_id();
-    Space::new(root, &worker.space)?
-        .sessions()
-        .append(&Session {
-            run: worker.run,
-            at,
-            session: session.clone(),
-            folder: folder.to_path_buf(),
-        })?;
-    Ok(format!("--session-id {session}"))
-}
-
-/// The session the last worker of `run` started with, when it recorded one.
-pub(crate) fn last_session(space: &Space, run: &str) -> Result<Option<Session>, Error> {
-    let records = space.sessions().read::<Session>()?.records;
-    Ok(records
-        .into_iter()
-        .rev()
-        .find(|session| session.run == run && is_session_id(&session.session)))
-}
-
 /// Records how far the run in this terminal has got. The run and its space come from the
 /// labels that `heelr run start` put on the terminal. It then sets the terminal's
 /// `heelr.progress` label, which tells the space's watcher that the log grew.
@@ -401,8 +344,6 @@ struct Worker<'a> {
     address: &'a str,
     run: String,
     space: String,
-    /// The agent session Heelr started this worker again to resume.
-    resumes: Option<String>,
 }
 
 impl<'a> Worker<'a> {
@@ -415,7 +356,6 @@ impl<'a> Worker<'a> {
             address,
             run,
             space,
-            resumes: labels.remove(SESSION_LABEL),
         })
     }
 
@@ -494,8 +434,10 @@ pub(crate) fn work_folders(space: &Space) -> Result<BTreeMap<String, PathBuf>, E
     }
     let since = |run: &str, at: u64| made.get(run).is_none_or(|&made| at >= made);
     for session in space.sessions().read::<Session>()?.records {
-        if since(&session.run, session.at) {
-            folders.insert(session.run, session.folder);
+        if let Some(run) = session.run
+            && since(&run, session.at)
+        {
+            folders.insert(run, session.folder);
         }
     }
     for progress in space.progress().read::<Progress>()?.records {

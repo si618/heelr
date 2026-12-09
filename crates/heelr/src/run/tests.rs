@@ -6,8 +6,8 @@ use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{FirstMessage, WORKER_TEMPLATE};
 
 mod deliver;
+mod folders;
 mod progress;
-mod session;
 mod start;
 
 /// A drover in space `sp1`, running in terminal `t1`, with the worker template installed.

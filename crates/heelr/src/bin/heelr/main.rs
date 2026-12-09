@@ -15,7 +15,7 @@ use heelr::publish_artifact::{self, Change};
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
     inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, run,
-    settings, state, status, submit, up, verifier, watch,
+    session, settings, state, status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
@@ -175,6 +175,7 @@ fn main() -> ExitCode {
             )
         }),
         Command::Run { command } => run_command(&hc, command),
+        Command::Session => session_command(&hc),
         Command::Report { command } => report_command(&hc, command),
         Command::Review { command } => review_command(&hc, command),
         Command::Playbook { command } => match command {
@@ -339,6 +340,15 @@ fn with_notice(hc: &HcCli, root: &Path, space: Option<&str>, json: bool, output:
     }
 }
 
+/// Prints the arguments that give this terminal's agent its session, and records it.
+fn session_command(hc: &HcCli) -> Result<(String, ExitCode), Error> {
+    let root = state::root_from_env()?;
+    let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
+    let new_id = || uuid::Uuid::new_v4().to_string();
+    let arguments = session::start(hc, &root, &folder, new_id, run::now())?;
+    Ok((arguments, ExitCode::SUCCESS))
+}
+
 fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Error> {
     let root = state::root_from_env()?;
     match command {
@@ -374,18 +384,13 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
                 ExitCode::SUCCESS,
             ))
         }
+        RunCommand::Session => session_command(hc),
         RunCommand::Status { text, done } => {
             let progress = run::report_progress(hc, &root, &text, done, run::now())?;
             Ok((
                 format!("recorded for run {}", progress.run),
                 ExitCode::SUCCESS,
             ))
-        }
-        RunCommand::Session => {
-            let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
-            let new_id = || uuid::Uuid::new_v4().to_string();
-            let arguments = run::session(hc, &root, &folder, new_id, run::now())?;
-            Ok((arguments, ExitCode::SUCCESS))
         }
         RunCommand::Deliver { text, json } => {
             let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
@@ -974,8 +979,8 @@ mod tests {
 
     /// The commands the diagram leaves out, because they don't explain the architecture.
     /// `heelr --help` lists them. A new command gets a chip in the diagram or a place here.
-    const NOT_DRAWN: [&str; 8] = [
-        "clean", "doctor", "undock", "settings", "playbook", "reviewer", "demo", "watch",
+    const NOT_DRAWN: [&str; 9] = [
+        "clean", "doctor", "undock", "session", "settings", "playbook", "reviewer", "demo", "watch",
     ];
 
     /// The diagram from the heading of its `heelr CLI` box on, where the chips are. A word

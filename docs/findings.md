@@ -107,4 +107,4 @@ Read on 2026-12-04 on Linux, with Claude Code 2.1.337 and Codex 0.167.2, for [To
   - Whether Codex takes a session id from the caller
   - What a Codex subscription's record says of cost
   - Claude Code on Windows and macOS, where the config folder is `.claude` in the user's home unless `CLAUDE_CONFIG_DIR` names another
-- **What Heelr records today:** `heelr run session` writes a worker's run, session id, folder, and time to `sessions.jsonl`. No other terminal has a session id, and a record doesn't name its terminal or its role.
+- **What Heelr recorded then:** `heelr run session` wrote a worker's run, session id, folder, and time to `sessions.jsonl`. No other terminal had a session id, and a record didn't name its terminal or its role. Since 2026-12-08 `heelr session` records every terminal Heelr starts with a real agent, with its role and address: [docs/drover.md](drover.md).

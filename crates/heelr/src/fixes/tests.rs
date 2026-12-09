@@ -12,7 +12,7 @@ use crate::hc::ROLE_LABEL;
 use crate::hc::fake::FakeHc;
 use crate::hc::{Detail, FirstMessage, SESSION_LABEL, SPACE_LABEL, WORKER_TEMPLATE};
 use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
-use crate::run::Session;
+use crate::session::{AGENT, Session};
 
 mod hand_back;
 
@@ -21,10 +21,15 @@ const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
 /// Records that the worker of `fix-anchors` started with [`SESSION`] in `folder`.
 fn record_session(space: &Space, folder: &Path) {
     let session = Session {
-        run: "fix-anchors".to_string(),
-        at: 1,
+        role: Role::Worker,
+        run: Some("fix-anchors".to_string()),
+        review: None,
+        round: None,
+        address: Some("t2".to_string()),
+        agent: Some(AGENT.to_string()),
         session: SESSION.to_string(),
         folder: folder.to_path_buf(),
+        at: 1,
     };
     space.sessions().append(&session).unwrap();
 }

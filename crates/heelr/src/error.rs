@@ -92,6 +92,8 @@ pub enum Error {
     },
     /// `heelr run status` ran in a terminal that isn't doing a run.
     NoRun,
+    /// `heelr session` ran in a terminal that Heelr didn't start.
+    NoRole,
     /// `git` couldn't start, usually because it isn't installed.
     GitNotStarted { source: std::io::Error },
     /// `git` ran and reported a failure.
@@ -559,6 +561,10 @@ impl fmt::Display for Error {
                 f,
                 "this terminal isn't doing a run: only a worker that `heelr run start` started can report on one"
             ),
+            Self::NoRole => write!(
+                f,
+                "this terminal has no `heelr.role` label: only the command of a template Heelr starts runs `heelr session`"
+            ),
             Self::Checks { path, reason } => {
                 write!(
                     f,
@@ -684,6 +690,7 @@ impl std::error::Error for Error {
             | Self::ReviewerName { .. }
             | Self::NotAReviewer { .. }
             | Self::NoRun
+            | Self::NoRole
             | Self::Git { .. }
             | Self::NotARepository { .. }
             | Self::NoCommit { .. }

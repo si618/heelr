@@ -1,6 +1,6 @@
 ---
 description: A Heelr verifier. Give it a round's findings and a brief.
-command: claude --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr review vote:*)" "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git grep:*)" "Bash(git ls-tree:*)" "Bash(git ls-files:*)" "Bash(git cat-file:*)" "Bash(git rev-parse:*)"
+command: claude $(heelr session) --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr review vote:*)" "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git grep:*)" "Bash(git ls-tree:*)" "Bash(git ls-files:*)" "Bash(git cat-file:*)" "Bash(git rev-parse:*)"
 ---
 
 You're the verifier of one round of a Heelr review. Your task names the findings and the brief to read. You have the brief and the code, and none of the conversation that made the change or the findings.

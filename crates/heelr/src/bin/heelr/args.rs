@@ -125,6 +125,8 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: RunCommand,
     },
+    /// Print the arguments that give this terminal's Claude Code its session, and record the session. Only a template's command runs this
+    Session,
     /// Build the page that shows a space's progress outside Herdr
     Report {
         #[command(subcommand)]
@@ -631,7 +633,8 @@ pub(crate) enum RunCommand {
         #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
         done: Option<u8>,
     },
-    /// Print the arguments that give this terminal's Claude Code its session, and record the session. Only the worker template's command runs this
+    /// `heelr session` by its name before 2026-12-08, which a worker template installed before then still runs
+    #[command(hide = true)]
     Session,
     /// Hand in this terminal's run: it is ready once the checks in the repository's `heelr.json` pass. Only a worker runs this
     Deliver {
@@ -646,6 +649,7 @@ pub(crate) enum RunCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
 
     #[test]
     fn cli_takes_skill_with_no_command() {
@@ -686,6 +690,30 @@ mod tests {
             error,
             Some(clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand)
         );
+    }
+
+    #[test]
+    fn run_session_still_parses_for_a_template_installed_before_heelr_session() {
+        let args = ["heelr", "run", "session"];
+
+        let cli = Cli::try_parse_from(args).unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Some(Command::Run {
+                command: RunCommand::Session
+            })
+        ));
+    }
+
+    #[test]
+    fn run_help_leaves_out_run_session() {
+        let mut command = Cli::command();
+        let run = command.find_subcommand_mut("run").unwrap();
+
+        let help = run.render_help().to_string();
+
+        assert!(!help.contains("session"), "{help}");
     }
 
     fn reply_with(flags: &[&str]) -> bool {

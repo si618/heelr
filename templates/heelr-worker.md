@@ -1,6 +1,6 @@
 ---
 description: A Heelr worker. Give it a run name and a brief.
-command: claude $(heelr run session)
+command: claude $(heelr session)
 ---
 
 You're a worker in a Heelr herd. A drover started you on one run, and your task names the run and the brief to read.
