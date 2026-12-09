@@ -378,15 +378,16 @@ export default class Heelr extends View {
 
     const demo = banner(this.report);
     // The inbox and the herd scroll, so the news, `Logs`, and `Heelr Settings` stay at the
-    // panel's foot. The body starts at half the panel, whatever it holds, and the news and
-    // `Logs` open below it at their content, at most 220 px. When the panel has no room for
-    // all three, each gives up the same share of its height, so none of them reaches 0 px
-    // while the rows fit. Nothing has a floor, so the rows stay in.
+    // panel's foot. The body starts at the panel's height, whatever it holds, and the news
+    // and `Logs` open below it at their content, at most 220 px. When the panel has no room
+    // for all three, each gives up the same share of its height, so the body keeps the most
+    // and none of them reaches 0 px while the rows fit. Nothing has a floor, so the rows
+    // stay in.
     const body = v_flex()
       .id("heelr-body")
       .flex_grow(1)
       .flex_shrink(1)
-      .flex_basis("50%")
+      .flex_basis("100%")
       .min_h(0)
       .gap(6)
       .overflow_y_scroll();
