@@ -280,10 +280,15 @@ test("showTerminal focuses a terminal that has a pane, and peeks at one that has
   const shown = showTerminal("t2", panes);
   const hidden = showTerminal("t3", panes);
   const away = showTerminal("t4", panes, "wsl");
+  const awayHidden = showTerminal("t3", panes, "wsl");
 
   assert.deepEqual(shown, { name: "pane.focus", args: { terminal: "t2" } });
   assert.deepEqual(hidden, { name: "terminal.peek", args: { terminal: "t3" } });
   assert.deepEqual(away, { name: "pane.focus", args: { terminal: "wsl/t4" } });
+  assert.deepEqual(awayHidden, {
+    name: "terminal.peek",
+    args: { terminal: "wsl/t3" },
+  });
 });
 
 const wrote = (at, text = `line ${at}`) => ({ at, text });
