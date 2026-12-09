@@ -101,7 +101,7 @@ fn refused(herd: &Herd, address: Option<&str>, args: &[&str]) -> String {
 }
 
 #[test]
-fn agent_commands_refuse_a_terminal_hc_doesnt_run() {
+fn agent_commands_refuse_a_process_outside_any_hc_terminal() {
     let herd = Herd::start();
 
     for (name, args, needs) in COMMANDS {

@@ -11,6 +11,17 @@
   - **A line holds:** `role`, `run` for a worker, `review` and `round` for a reviewer or a verifier, `address`, `agent`, `session`, `folder`, and `at` in milliseconds since the Unix epoch. A field with no value is left out. A named reviewer's line has the role `reviewer`, as its `heelr.role` does. `agent` is `claude-code`, the one agent with templates. A line written before 2026-12-08 has only `run`, `at`, `session`, and `folder`, and reads as a worker's.
   - **What reads it:** a worker started again resumes the last session its run recorded, and the inbox finds the folder of a run that never delivered from its last line. `heelr clean` removes a run's lines, and the lines of a review's reviewers and verifiers when it removes the review. It keeps a drover's lines, one for each time a drover starts, until the space closes.
   - **A fake agent's template** starts no Claude Code and runs no `heelr session`, so a demo with `--fake` records no sessions.
+- **Roles:** each command that only an agent Heelr started runs checks the `heelr.role` of the terminal it runs in, and refuses any other. Built on 2026-12-09, as [PLAN.md: Principles](../PLAN.md#principles) item 8. Until then each command's `--help` said who runs it, and nothing checked it.
+
+  - **`worker`:** `heelr run status`, `heelr run deliver`, and `heelr review reply`.
+  - **`reviewer`, `security`, or `adversary`:** `heelr review finding` and `heelr review done`.
+  - **`verifier`:** `heelr review vote`.
+  - **`watch`:** `heelr watch`.
+  - **Any role:** `heelr session`, which refuses a terminal with no role, as it did before, and `heelr run session`, which runs it.
+  - **The refusal names both roles,** before the command reads anything else: "`heelr review vote` runs only in a terminal whose `heelr.role` is `verifier`, and this terminal's is `drover`". A terminal with no role, such as the engineer's own, or a shell that `hc` doesn't run, gets "and this terminal has none: only an agent Heelr started runs it".
+  - **`heelr watch` has no use by hand.** `heelr up` starts it with `heelr.role=watch`, and `heelr up --debug` starts it with `--debug`.
+  - **The engineer's commands check nothing,** such as `heelr review submit`, whose `--help` says "Only the engineer runs this".
+
 - **News that can't be written waits.** When `news.jsonl` can't be written, the watcher keeps the news, says so once, and writes it at the next event, in the order it was made. The drover is still told. The watcher holds it in memory, and tries once more as it ends, so news that still waits when a watcher ends is in no log. Until 2026-12-03 a failed write ended the watcher.
 - **News:** the watcher turns status changes into `ready`, `turn-ended`, `needs-you`, `failed`, and `working-again` records in `news.jsonl`. The first four need judgement, so the watcher sends them to the drover with `hc send`, marked no-reply. `working-again` only updates the panel.
   - **Reviews and verdicts:** a delivery that gets a review makes `reviewing` in place of `ready`, and the review's end makes `ready` or `review-stopped`: [The watcher's part as built](review.md#the-watchers-part-as-built). The engineer's verdict on a round makes `approved` or `changes-requested`, and the watcher sends both to the drover: [Submitting as built](review.md#submitting-as-built). A drover that's blocked gets its news when its status next changes.

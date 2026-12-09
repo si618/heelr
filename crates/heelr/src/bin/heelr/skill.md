@@ -17,6 +17,7 @@ For a command's exact arguments, run `heelr <command> --help`. `heelr --help` li
 - A line that starts `heelr news` or `heelr report` comes from the space's watcher. Don't reply to it.
 - `heelr review comment`, `ask`, `submit`, `mark`, and `follow-up` speak for the engineer. Run one only when they tell you to, with their words.
 - If Heelr started you as a drover, a worker, a reviewer, or a verifier, your own instructions name your commands. Follow them, and run no other role's commands.
+- A command for one role refuses a terminal of any other, and one Heelr didn't start. The error names the role it needs.
 
 ## See what a space is doing
 
@@ -50,7 +51,7 @@ Run one worker that writes to a worktree at a time. To run writers alongside eac
 
 ## Do a run
 
-Only a worker that `heelr run start` started runs these.
+Only a worker that `heelr run start` started runs these, and they refuse any other terminal.
 
 ```sh
 heelr run status "<one short line>" --done <0 to 100>    # after each step
@@ -81,5 +82,5 @@ heelr review more    # grant one more round to a review that stopped, when the e
 - **`heelr clean`:** lists what a space still holds about runs that are over. It removes nothing without `--yes`, which is the engineer's to ask for.
 - **`heelr dock` and `heelr undock`:** put Heelr's panel and its sidebar line into a layout of the Herdr app, and take them out. They change what the engineer sees, so run one only when they ask.
 - **`heelr demo --fake`:** shows the features in a space of the demo's own, with no model. `heelr demo end` removes it.
-- **`heelr watch`:** the watcher itself. `heelr up` starts it, so don't run it.
+- **`heelr watch`:** the watcher itself. It runs only in the terminal `heelr up` starts it in.
 - **`heelr session`:** prints an agent's session arguments and records the session. A template's command runs it before the agent starts, so don't run it.
