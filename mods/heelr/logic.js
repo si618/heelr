@@ -277,7 +277,8 @@ export function reviewTab(item, report, space, tabs = []) {
  * the name stays. `handled` holds a key for each piece of `done` news already seen, and
  * `seen` gives the keys to add: every piece of `done` news is acted on the first time the
  * panel sees it, with a tab open or not, so a tab the engineer opens later stays open. A
- * space's last tab is left, because the app asks to close the space with it.
+ * space's last tab is left, because the app asks to close the space with it, and so is
+ * the last when one batch of news would close them all.
  * @param {StatusReport} report
  * @param {{ id: string, name: string }[]} [tabs] The space's tabs, as the app lists them.
  * @param {Set<string>} [handled]
@@ -296,7 +297,8 @@ export function doneTabs(report, tabs = [], handled = new Set()) {
     if (item.kind !== "done" || !newest || handled.has(key)) continue;
     result.seen.push(key);
     const tab = tabs.find((tab) => tab.name === `review ${item.run}`);
-    if (tab && tabs.length > 1)
+    // Each close leaves one tab fewer, and one stays, however many runs are done.
+    if (tab && tabs.length - result.close.length > 1)
       result.close.push({ name: "tab.close", args: { id: tab.id } });
   }
   return result;

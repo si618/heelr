@@ -1276,3 +1276,19 @@ test("doneStored keeps the newest keys when there are too many", () => {
   assert.equal(kept[0], "sp1/fix@2");
   assert.equal(kept.at(-1), `sp1/fix@${DONE_KEPT + 1}`);
 });
+
+test("doneTabs keeps one tab open when a batch of done news would close them all", () => {
+  const withNews = {
+    ...report(),
+    news: [doneNews("alpha", 6), doneNews("beta")],
+  };
+  const tabs = [
+    { id: "tab-1", name: "review alpha" },
+    { id: "tab-2", name: "review beta" },
+  ];
+
+  const done = doneTabs(withNews, tabs);
+
+  assert.deepEqual(done.close, [close("tab-1")]);
+  assert.deepEqual(done.seen, ["sp1/alpha@6", "sp1/beta@5"]);
+});
