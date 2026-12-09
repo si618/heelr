@@ -281,6 +281,34 @@ fn tell_verdicts(
     news
 }
 
+/// The news that the review of a run ended, as `ended` gives its run, its kind, and its
+/// detail, from [`Tracker::reviewed`]. That reads the news and progress logs to learn
+/// whether `heelr run done` ended the run, and a log it can't read is written to the
+/// journal through `trouble`, as the events' own reads are, so the failure is said once.
+/// The review's end is then news as if the run weren't done.
+fn review_ended(
+    tracker: &mut Tracker,
+    space: &Space,
+    ended: (&str, Kind, String),
+    at: u64,
+    trouble: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+) -> Option<News> {
+    let (run, kind, detail) = ended;
+    let mut runs = Runs {
+        space,
+        unread: None,
+    };
+    let news = tracker.reviewed(run, kind, detail, at, &mut runs);
+    if let Some(error) = runs.unread {
+        trouble.say(
+            journal,
+            format!("couldn't read whether run `{run}` is done, as its review ended: {error}"),
+        );
+    }
+    news
+}
+
 /// Removes what the space's finished runs left, when the engineer's `clean.auto` is on,
 /// and returns whether anything went. It keeps whatever is as new as the news `news.days`
 /// shows. The settings are read each time, so turning it on needs no restart. A clean-up
@@ -754,11 +782,15 @@ pub fn watch(
                     Close::Ready => Kind::Ready,
                     Close::Stopped => Kind::ReviewStopped,
                 };
-                let mut runs = Runs {
-                    space: &folder,
-                    unread: None,
-                };
-                if let Some(item) = tracker.reviewed(&run, kind, detail, at, &mut runs) {
+                let reviewed = review_ended(
+                    &mut tracker,
+                    &folder,
+                    (&run, kind, detail),
+                    at,
+                    &mut progress_trouble,
+                    &mut journal,
+                );
+                if let Some(item) = reviewed {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
                     pending.push_back(item.to_message());

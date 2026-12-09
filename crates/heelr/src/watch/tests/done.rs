@@ -134,3 +134,44 @@ fn done_at_is_none_for_another_runs_done_news() {
 
     assert_eq!(at, None);
 }
+
+#[test]
+fn review_ended_writes_once_to_the_journal_when_it_cannot_read_the_news_log() {
+    let state = tempfile::tempdir().unwrap();
+    let folder = space(state.path());
+    // A folder where the log should be can't be read as one.
+    std::fs::create_dir_all(folder.news().path()).unwrap();
+    let mut tracker = Tracker::new(&[news(Kind::Reviewing, None)]);
+    let mut trouble = Complaint::default();
+    let mut out = Vec::new();
+    let mut journal = journal(&mut out);
+    let ended = || ("fix-anchors", Kind::Ready, "nothing to fix".to_string());
+
+    let first = review_ended(
+        &mut tracker,
+        &folder,
+        ended(),
+        6,
+        &mut trouble,
+        &mut journal,
+    );
+    let second = review_ended(
+        &mut tracker,
+        &folder,
+        ended(),
+        7,
+        &mut trouble,
+        &mut journal,
+    );
+
+    // Nothing says the run is done, so its review's end is news.
+    assert_eq!(first.map(|news| news.kind), Some(Kind::Ready));
+    assert_eq!(second, None, "the review's end is news once");
+    let written = String::from_utf8(out).unwrap();
+    assert!(
+        written
+            .starts_with("couldn't read whether run `fix-anchors` is done, as its review ended: "),
+        "{written}"
+    );
+    assert_eq!(written.lines().count(), 1, "{written}");
+}
