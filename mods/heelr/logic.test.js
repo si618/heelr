@@ -12,6 +12,7 @@ import {
   candidates,
   cleanArgs,
   cleanLine,
+  doneTabs,
   endCall,
   hasHeelr,
   headline,
@@ -1151,4 +1152,80 @@ test("OPEN_SETTINGS opens the settings mod as the app opens a mod", () => {
     name: "mod.open",
     args: { name: "heelr-settings" },
   });
+});
+
+const doneNews = (run, at = 5) => ({
+  at,
+  kind: "done",
+  run,
+  address: "t2",
+  detail: null,
+  label: "done",
+});
+
+test("doneTabs closes the review tab of a run whose news says it's done", () => {
+  const withNews = {
+    ...report(),
+    news: [doneNews("fix"), { ...doneNews("other"), kind: "approved" }],
+  };
+  const tabs = [
+    { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "review fix" },
+    { id: "tab-8", name: "review other" },
+  ];
+
+  const closing = doneTabs(withNews, tabs);
+
+  assert.deepEqual(closing, [
+    { key: "sp1/fix@5", command: { name: "tab.close", args: { id: "tab-7" } } },
+  ]);
+});
+
+test("doneTabs closes no tab it already closed for the same news", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+  const tabs = [
+    { id: "tab-1", name: "1" },
+    { id: "tab-9", name: "review fix" },
+  ];
+
+  const closing = doneTabs(withNews, tabs, new Set(["sp1/fix@5"]));
+
+  assert.deepEqual(closing, []);
+});
+
+test("doneTabs closes nothing when no tab holds the run's review", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+
+  const closing = doneTabs(withNews, [
+    { id: "tab-1", name: "1" },
+    { id: "tab-2", name: "review fixes" },
+  ]);
+
+  assert.deepEqual(closing, []);
+});
+
+test("doneTabs leaves the space's last tab, which would close the space", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+
+  const closing = doneTabs(withNews, [{ id: "tab-7", name: "review fix" }]);
+
+  assert.deepEqual(closing, []);
+});
+
+test("doneTabs closes nothing for a report with no news", () => {
+  const closing = doneTabs(report(), [
+    { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "review fix" },
+  ]);
+
+  assert.deepEqual(closing, []);
+});
+
+test("newsRows colours done news as a run that is finished", () => {
+  const withNews = { ...report(), news: [doneNews("fix")] };
+
+  const [row] = newsRows(withNews, 5);
+
+  assert.equal(row.colour, "done");
+  assert.equal(row.label, "done");
 });

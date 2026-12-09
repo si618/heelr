@@ -24,6 +24,7 @@ import {
   candidates,
   cleanArgs,
   cleanLine,
+  doneTabs,
   endCall,
   headline,
   inboxRows,
@@ -95,6 +96,9 @@ export default class Heelr extends View {
     // Whether the engineer opened `Logs`, which the app's storage keeps for the next start.
     /** @type {boolean} */
     this.logs = logsOpen(storedLogs());
+    // Each piece of `done` news whose run's review tab this copy already closed.
+    /** @type {Set<string>} */
+    this.closedReviews = new Set();
     this.refresh(cx);
     // A hidden window asks nothing. The first tick after it shows again catches up.
     cx.timer.every(REFRESH_MS, (cx) => {
@@ -144,6 +148,19 @@ export default class Heelr extends View {
           ? lineCommand(this.report, this.error, node)
           : showCommand(node);
       if (command) run(command.name, command.args);
+      // The panel's copy closes the review tab of a run that's done. The sidebar's copy
+      // leaves it, so the two don't both close the same tab.
+      if (this.report && props()?.line !== true) {
+        const tabs = spaces().find((s) => s.id === space.id)?.tabs;
+        for (const { key, command } of doneTabs(
+          this.report,
+          tabs,
+          this.closedReviews,
+        )) {
+          this.closedReviews.add(key);
+          run(command.name, command.args);
+        }
+      }
       cx.notify();
     });
   }

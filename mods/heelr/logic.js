@@ -115,6 +115,7 @@ const COLOURS = {
   "review-stopped": "blocked",
   approved: "done",
   "changes-requested": "working",
+  done: "done",
 };
 
 // A kind this mod doesn't know is dimmed, and shown by the words heelr gives for it.
@@ -266,6 +267,35 @@ export function reviewTab(item, report, space, tabs = []) {
       props: { folder, space },
     },
   };
+}
+
+/**
+ * The app commands that close the review tab of each run whose news says it's done, so a
+ * review of a worktree the engineer might have removed doesn't stay open. A review's tab
+ * is found by the name `reviewTab` gives it. `handled` holds a key for each piece of
+ * `done` news already acted on, so a tab the engineer opens again stays open: the result
+ * gives the key to add. A space's last tab is left, because the app asks to close the
+ * space with it.
+ * @param {StatusReport} report
+ * @param {{ id: string, name: string }[]} [tabs] The space's tabs, as the app lists them.
+ * @param {Set<string>} [handled]
+ * @returns {{ key: string, command: { name: string, args: { id: string } } }[]}
+ */
+export function doneTabs(report, tabs = [], handled = new Set()) {
+  return (report.news ?? [])
+    .filter((item) => item.kind === "done")
+    .map((item) => ({
+      key: `${report.space}/${item.run}@${item.at}`,
+      tab: tabs.find((tab) => tab.name === `review ${item.run}`),
+    }))
+    .filter(({ key, tab }) => tab && !handled.has(key) && tabs.length > 1)
+    .map(({ key, tab }) => ({
+      key,
+      command: {
+        name: "tab.close",
+        args: { id: /** @type {{ id: string }} */ (tab).id },
+      },
+    }));
 }
 
 /**
