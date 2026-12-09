@@ -2230,6 +2230,29 @@ test("receiptLine goes once the worker answers a finding's thread after the subm
   );
 });
 
+test("receiptLine stays when the worker answers something the submission didn't carry", () => {
+  const line = receipt(
+    printed({ ...sentTo(), marks: ["F2"], follow_ups: ["C3"] }),
+    2,
+  );
+  const reply = (on) => ({ on, at: 4, proposes: "fixed", note: "done" });
+  const answered = (on) => ({
+    ...diff(),
+    replies: on.startsWith("C") ? [reply(on)] : [],
+    threads: on.startsWith("F") ? [thread(on, { replies: [reply(on)] })] : [],
+  });
+
+  assert.notEqual(
+    receiptLine(line, answered("F1")),
+    null,
+    "a finding the watcher sent the worker isn't the submission's",
+  );
+  assert.notEqual(receiptLine(line, answered("C9")), null);
+  assert.equal(receiptLine(line, answered("C2")), null, "its comment");
+  assert.equal(receiptLine(line, answered("F2")), null, "its mark");
+  assert.equal(receiptLine(line, answered("C3")), null, "its follow-up");
+});
+
 test("receipt keeps only output that is a submission", () => {
   assert.equal(receipt(printed(), 2).result?.id, "S2");
   assert.deepEqual(receipt("submitted S1", 2), { round: 2, result: null });
