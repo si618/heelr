@@ -1,6 +1,7 @@
 //! The space's watcher: starting it beside the drover, and starting it again when it has
 //! ended while the drover lives.
 
+use std::fs::File;
 use std::io;
 use std::path::Path;
 
@@ -102,23 +103,25 @@ pub fn revive(hc: &impl Hc, root: &Path, space: Option<&str>, heelr: &Path) -> O
     let space = space_of(hc, space).ok()?;
     let started = (|| {
         let folder = Space::new(root, &space)?;
-        if folder.watcher_down().exists() {
+        let needed = || -> Result<bool, Error> {
+            let terminals = live_terminals(hc, &space)?;
+            Ok(with_role(&terminals, &Role::Drover).is_some()
+                && with_role(&terminals, &Role::Watch).is_none())
+        };
+        // Most calls find the watcher live, and take no lock.
+        if !needed()? {
             return Ok(None);
         }
-        let terminals = live_terminals(hc, &space)?;
-        if with_role(&terminals, &Role::Drover).is_none()
-            || with_role(&terminals, &Role::Watch).is_some()
-        {
+        // Held until the watcher has started, so `heelr down` can't end the watchers it
+        // finds between this check and the start, and leave this one running.
+        let _lock = lock(&folder)?;
+        if folder.watcher_down().exists() || !needed()? {
             return Ok(None);
         }
         // The command that got here can run in a worker's worktree, which the engineer
         // removes later, and a live process's folder can't be removed on Windows. So the
         // watcher starts in the space's own folder, which outlives it.
         let dir = folder.dir().to_path_buf();
-        std::fs::create_dir_all(&dir).map_err(|source| Error::State {
-            path: dir.clone(),
-            source,
-        })?;
         // A demo's watcher carries the demo's label, so `heelr demo end` ends it.
         let extras = Extras {
             labels: folder
@@ -143,6 +146,25 @@ pub fn revive(hc: &impl Hc, root: &Path, space: Option<&str>, heelr: &Path) -> O
             line: format!("couldn't start the space's watcher: {error}"),
         }),
     }
+}
+
+/// Locks `space`'s watcher until the returned file is dropped, and waits while another
+/// command holds it. It creates the space's folder when it has none.
+pub(crate) fn lock(space: &Space) -> Result<File, Error> {
+    let path = space.watcher_lock();
+    let state = |source| Error::State {
+        path: path.clone(),
+        source,
+    };
+    std::fs::create_dir_all(space.dir()).map_err(state)?;
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(state)?;
+    file.lock().map_err(state)?;
+    Ok(file)
 }
 
 /// Records that the engineer ended `space`'s watcher, so no command starts it on its own.
@@ -218,6 +240,25 @@ mod tests {
         let folder = Space::new(state.path(), "sp1").unwrap();
         assert_eq!(hc.programs.borrow()[0].cwd.as_deref(), Some(folder.dir()));
         assert!(folder.dir().is_dir());
+    }
+
+    #[test]
+    fn revive_waits_for_down_and_starts_nothing_once_down_holds_the_watcher() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        let held = lock(&folder).unwrap();
+        let root = state.path().to_path_buf();
+
+        let reviving = std::thread::spawn(move || {
+            let hc = without_watcher();
+            let revived = revive(&hc, &root, Some("sp1"), Path::new("/bin/heelr"));
+            (revived, hc.programs.into_inner().len())
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        hold(&folder, 5).unwrap();
+        drop(held);
+
+        assert_eq!(reviving.join().unwrap(), (None, 0));
     }
 
     #[test]

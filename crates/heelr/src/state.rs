@@ -219,6 +219,12 @@ impl Space {
         self.dir.join("watcher-down")
     }
 
+    /// The file a command locks while it decides whether to start or end the space's
+    /// watcher, so `heelr down` and a command that starts the watcher take turns.
+    pub fn watcher_lock(&self) -> PathBuf {
+        self.dir.join("watcher.lock")
+    }
+
     /// The last piece of news the space's drover took from the watcher, which a watcher
     /// that starts reads to send the drover what it hadn't taken.
     pub fn drover_taken(&self) -> PathBuf {

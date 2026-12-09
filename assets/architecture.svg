@@ -76,14 +76,15 @@
 <text x="844" y="178" class="small muted" text-anchor="start">written by the CLI alone</text>
 <rect x="844" y="192" width="310" height="200" rx="10" class="inner"/>
 <text x="856" y="214" class="h3" text-anchor="start">state dir · spaces/&lt;space&gt;/</text>
-<text xml:space="preserve" x="856" y="238" class="mono" text-anchor="start">news.jsonl  progress.jsonl</text>
-<text xml:space="preserve" x="856" y="258" class="mono" text-anchor="start">watch.jsonl  watcher-down  report*</text>
-<text xml:space="preserve" x="856" y="278" class="mono" text-anchor="start">sessions.jsonl  briefs/&lt;run&gt;.md</text>
-<text xml:space="preserve" x="856" y="298" class="mono" text-anchor="start">playbook.md  reviewers/&lt;name&gt;.md</text>
-<text xml:space="preserve" x="856" y="318" class="mono" text-anchor="start">reviews/&lt;worktree&gt;.*  logs, briefs</text>
-<text xml:space="preserve" x="856" y="340" class="mono" text-anchor="start">worktrees.jsonl  drover-taken.json</text>
-<text x="856" y="360" class="mono muted" text-anchor="start">route.md · Phase 4</text>
-<text x="856" y="380" class="small muted" text-anchor="start">planned</text>
+<text xml:space="preserve" x="856" y="236" class="mono" text-anchor="start">news.jsonl  progress.jsonl</text>
+<text xml:space="preserve" x="856" y="254" class="mono" text-anchor="start">watch.jsonl  watcher-down  report*</text>
+<text xml:space="preserve" x="856" y="272" class="mono" text-anchor="start">watcher.lock  sessions.jsonl</text>
+<text xml:space="preserve" x="856" y="290" class="mono" text-anchor="start">briefs/&lt;run&gt;.md</text>
+<text xml:space="preserve" x="856" y="308" class="mono" text-anchor="start">playbook.md  reviewers/&lt;name&gt;.md</text>
+<text xml:space="preserve" x="856" y="326" class="mono" text-anchor="start">reviews/&lt;worktree&gt;.*  logs, briefs</text>
+<text xml:space="preserve" x="856" y="344" class="mono" text-anchor="start">worktrees.jsonl  drover-taken.json</text>
+<text x="856" y="364" class="mono muted" text-anchor="start">route.md · Phase 4</text>
+<text x="856" y="383" class="small muted" text-anchor="start">planned</text>
 <rect x="844" y="400" width="310" height="76" rx="10" class="inner"/>
 <text x="856" y="422" class="h3" text-anchor="start">each repository</text>
 <text xml:space="preserve" x="856" y="444" class="mono" text-anchor="start">heelr.json  checks, settings</text>

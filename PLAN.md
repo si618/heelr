@@ -107,6 +107,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `watch.jsonl`: what the watcher wrote
   - `drover-taken.json`: the last news the drover took from the watcher
   - `watcher-down`: written by `heelr down`, and removed by `heelr up`, so nothing starts the watcher in between
+  - `watcher.lock`: locked by `heelr down` while it holds and ends the watcher, and by a command while it decides to start one, so the two take turns
   - `sessions.jsonl`: the agent session each terminal Heelr started began with
   - `worktrees.jsonl`: each worktree `heelr run start --worktree` made, with its repository and its run
   - `briefs/<run>.md`: a copy of each run's brief

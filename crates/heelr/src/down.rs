@@ -61,8 +61,12 @@ pub fn down(
     at: u64,
 ) -> Result<Down, Error> {
     let space = space_of(hc, space)?;
+    let folder = Space::new(root, &space)?;
+    // Held until the watcher has ended, so a command that starts the watcher either starts
+    // it before this lists the terminals, or finds the hold and starts nothing.
+    let _lock = up::lock(&folder)?;
+    up::hold(&folder, at)?;
     let terminals = live_terminals(hc, &space)?;
-    up::hold(&Space::new(root, &space)?, at)?;
     let end = |role: Role| -> Result<Vec<String>, Error> {
         let mut ended = Vec::new();
         let with_role = |detail: &&Detail| {
@@ -105,6 +109,29 @@ mod tests {
             ],
             ..FakeHc::default()
         }
+    }
+
+    #[test]
+    fn down_waits_while_a_command_decides_whether_to_start_the_watcher() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        let held = up::lock(&folder).unwrap();
+        let root = state.path().to_path_buf();
+
+        let ending = std::thread::spawn(move || {
+            let hc = hc();
+            down(&hc, &root, Some("sp1"), false, 5).unwrap();
+            hc.killed.into_inner()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let held_while_locked = folder.watcher_down().exists();
+        drop(held);
+
+        assert!(
+            !held_while_locked,
+            "down recorded its hold while the lock was taken"
+        );
+        assert_eq!(ending.join().unwrap(), ["t2"]);
     }
 
     #[test]

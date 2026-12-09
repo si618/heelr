@@ -18,8 +18,8 @@ use crate::state::{Space, write_whole};
 
 mod watcher;
 
-pub(crate) use watcher::hold;
 pub use watcher::{Revived, revive};
+pub(crate) use watcher::{hold, lock};
 use watcher::{release, start_watcher};
 
 /// What `heelr up` found or did.
