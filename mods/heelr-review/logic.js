@@ -13,6 +13,7 @@ import Prism from "./prism.js";
 /** @typedef {import("../types/heelr").Submission} Submission */
 /** @typedef {import("../types/heelr").FollowUp} FollowUp */
 /** @typedef {import("../types/heelr").Sent} Sent */
+/** @typedef {import("../types/heelr").Submitted} Submitted */
 
 /**
  * What a comment is about: a line of a file or a range of them on one side of the diff,
@@ -1261,29 +1262,110 @@ export function ranOut(error) {
 }
 
 /**
- * What the pane says after `heelr review submit --json` succeeds: the submission, and
- * who was sent it. Output that isn't a submission gives a plain "Submitted".
- * @param {string} stdout
+ * What a submission that succeeded left for the line under the header: the round it was
+ * submitted on, and what `heelr review submit --json` printed, or null for output that
+ * isn't a submission.
+ * @typedef {{ round: number, result: Submitted | null }} Receipt
  */
-export function submitted(stdout) {
+
+/**
+ * The receipt of a submission on `round`, from what `heelr review submit --json` printed.
+ * @param {string} stdout
+ * @param {number} round
+ * @returns {Receipt}
+ */
+export function receipt(stdout, round) {
   let result;
   try {
     result = JSON.parse(stdout);
   } catch {
-    return "Submitted";
+    return { round, result: null };
   }
-  if (typeof result?.id !== "string") return "Submitted";
-  const line = submissionLine(result);
-  if (result.sent) return `${line} · ${sentTo(result.sent)}`;
+  return {
+    round,
+    result: typeof result?.id === "string" ? result : null,
+  };
+}
+
+/**
+ * What the line under the header says about a submission while the pane shows `diff`:
+ * where it went and what happens next in `said`, and what it carried in `did`. null once
+ * it stops being true: a later round opened, or the worker answered on the round after
+ * the submission.
+ * @param {Receipt} receipt
+ * @param {ReviewDiff} diff
+ * @returns {{ said: string, did: string } | null}
+ */
+export function receiptLine({ round, result }, diff) {
+  if (diff.round > round) return null;
+  if (!result)
+    return {
+      said: `Submitted round ${round} · heelr didn't say where it went`,
+      did: "",
+    };
+  const did = submissionLine(result);
+  const here = diff.round === result.round;
+  if (here && (diff.replies ?? []).some((reply) => reply.at > result.at))
+    return null;
+  // A blocked worker's submission is sent by the watcher, and the diff says so once it
+  // lists the submission and no longer lists it as waiting.
+  const went =
+    here &&
+    (diff.submissions ?? []).some((each) => each.id === result.id) &&
+    !(diff.waiting ?? []).includes(result.id);
+  if (result.waits && went)
+    return {
+      said: `Sent ${result.id} to ${worker(result.waits)} · ${next(result)}`,
+      did,
+    };
   if (result.waits) {
     const later = result.waits.watched
-      ? "the watcher sends it once the worker isn't"
+      ? `the watcher sends it once ${result.waits.run} isn't`
       : "the space has no watcher to send it later";
-    return `${line} · run ${result.waits.run} is blocked, so ${later}`;
+    return {
+      said: `${result.id} waits for ${worker(result.waits)}, which is blocked · ${later}`,
+      did,
+    };
   }
-  return result.path
-    ? `${line} · no run was delivered in ${result.worktree}, so no worker was sent it`
-    : `${line} · recorded, and sent to nobody`;
+  if (result.sent) {
+    const sent = result.sent;
+    const then = sent.line_sent
+      ? next(result)
+      : `its line didn't reach the worker: ${why(sent)}`;
+    return {
+      said: `Sent ${result.id} to ${worker(sent)}${again(sent)} · ${then}`,
+      did,
+    };
+  }
+  return {
+    said: result.path
+      ? `Recorded ${result.id} · no run was delivered in ${result.worktree}, so no worker was sent it`
+      : `Recorded ${result.id} · it had nothing for a worker to read, so it went to nobody`,
+    did,
+  };
+}
+
+/**
+ * A worker as the line names it: its run, and its terminal.
+ * @param {{ run: string, address: string }} to
+ */
+function worker(to) {
+  return `${to.run} (${to.address})`;
+}
+
+/**
+ * What happens once a worker has a submission: it answers, unless the submission is an
+ * approval that carries nothing to answer.
+ * @param {Submitted} result
+ */
+function next(result) {
+  const carries =
+    result.comments.length +
+    (result.marks?.length ?? 0) +
+    (result.follow_ups?.length ?? 0);
+  return result.verdict === "approve" && carries === 0
+    ? "it has nothing to answer"
+    : "waiting for its reply";
 }
 
 /**
@@ -1291,16 +1373,28 @@ export function submitted(stdout) {
  * @param {Sent} sent
  */
 function sentTo(sent) {
-  const again =
-    sent.reached === "resumed"
-      ? ", which heelr started again with the session it had"
-      : sent.reached === "fresh"
-        ? ", which heelr started again with a new session"
-        : "";
-  const missed = sent.line_sent
-    ? ""
-    : ` · its line wasn't sent: ${sent.reason ?? "hc gave no reason"}`;
-  return `sent to run ${sent.run}${again}${missed}`;
+  const missed = sent.line_sent ? "" : ` · its line wasn't sent: ${why(sent)}`;
+  return `sent to run ${sent.run}${again(sent)}${missed}`;
+}
+
+/**
+ * Whether heelr had to start a worker again to send it a file, and how.
+ * @param {Sent} sent
+ */
+function again(sent) {
+  return sent.reached === "resumed"
+    ? ", which heelr started again with the session it had"
+    : sent.reached === "fresh"
+      ? ", which heelr started again with a new session"
+      : "";
+}
+
+/**
+ * Why a file's line didn't reach its worker.
+ * @param {Sent} sent
+ */
+function why(sent) {
+  return sent.reason ?? "hc gave no reason";
 }
 
 /**
