@@ -220,7 +220,12 @@ closed: Array<string>,
 /**
  * How many lines of the watcher's log are older than the newest it keeps.
  */
-log: number, };
+log: number, 
+/**
+ * The runs that are over but stay, because `heelr run done` recorded their `done` news
+ * less than an hour ago and the `heelr` panel might not have closed their review tabs.
+ */
+done: Array<string>, };
 
 export type SettingsShown = { schema: number, 
 /**
