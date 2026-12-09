@@ -57,7 +57,9 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
         "{status:#}"
     );
     assert_eq!(inbox_of(&status, "alpha"), [] as [&str; 0]);
-    assert_eq!(cleanable["runs"], json!(["alpha"]), "{cleanable:#}");
+    // alpha's `done` news is new, so `heelr clean` keeps it for the panel to see.
+    assert_eq!(cleanable["runs"], json!([]), "{cleanable:#}");
+    assert_eq!(cleanable["done"], json!(["alpha"]), "{cleanable:#}");
     for worker in workers {
         assert_eq!(worker["progress"]["done"], 100, "{worker:#}");
         assert_eq!(
