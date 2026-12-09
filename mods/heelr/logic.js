@@ -592,7 +592,9 @@ export function doneRead(stored) {
   try {
     const keys = JSON.parse(stored ?? "[]");
     // What isn't a list has no `filter`, and throws.
-    return new Set(keys.filter((key) => typeof key === "string"));
+    return new Set(
+      keys.filter((/** @type {unknown} */ key) => typeof key === "string"),
+    );
   } catch {
     return new Set();
   }
