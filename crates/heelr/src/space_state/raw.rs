@@ -297,6 +297,16 @@ pub fn read(space: &Space, asked: &Path) -> Result<Opened, Error> {
         .collect::<Vec<_>>()
         .join("/");
 
+    // A read that starts inside a log starts inside a record, and might start inside a
+    // character of it, so the bytes up to the first line's end are dropped before they're
+    // read as text.
+    if start > 0 {
+        let from = bytes
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map_or(bytes.len(), |at| at + 1);
+        bytes.drain(..from);
+    }
     let Some(mut text) = text_of(&bytes) else {
         return Ok(Opened {
             schema: SCHEMA,
@@ -309,13 +319,6 @@ pub fn read(space: &Space, asked: &Path) -> Result<Opened, Error> {
     };
     let mut cut = None;
     if log {
-        // A read that starts inside the log starts inside a record, which is dropped.
-        if start > 0 {
-            text = text
-                .split_once('\n')
-                .map(|(_, rest)| rest.to_string())
-                .unwrap_or_default();
-        }
         let lines: Vec<&str> = text
             .lines()
             .filter(|line| !line.trim().is_empty())

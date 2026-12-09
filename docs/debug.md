@@ -39,6 +39,7 @@
   - **Anything else:** plain text in the terminals' font. A binary file says it's binary and gives its size.
 - **The file is read when it's picked,** and again when it's picked again. The dialog works out how to show it once, when heelr prints it, so a render only draws it.
 - **What heelr cut shows above the file,** such as `Shows the last 500 records of 2.1 MiB.`
+- **An error stays with what it's about.** Why heelr couldn't list the tree shows in the list under `Raw`, and why it couldn't print a file shows at the foot of that file. A tree that lists again clears no file's error.
 
 ### `heelr state --files` and `--file`
 
@@ -47,7 +48,7 @@
 | `heelr state --files --json`       | `StateFiles`: `schema`, `space`, `root` (the state folder), and `entries`. Each entry has `name`, `path` (relative to the state folder, with `/` between its parts on every platform), `kind` (`folder`, `file`, or `link`), `size`, and `children` |
 | `heelr state --file <path> --json` | `StateFile`: `schema`, `path`, `kind` (`markdown`, `jsonl`, `json`, `text`, or `binary`), `size` (the whole file's), `text`, and `cut`, which says what part of the file `text` holds, or is `null` when it's all of it                             |
 
-- **The caps keep a render inside the app's 50 ms.** A log gives its newest 500 records from its last 256 KiB, and drops the record a read starts inside. Any other file gives its first 256 KiB, without a character the cap cut in two.
+- **The caps keep a render inside the app's 50 ms.** A log gives its newest 500 records from its last 256 KiB, and drops the record a read starts inside. The bytes up to the first line's end are dropped before they're read as text, so a read that starts inside a character isn't taken for binary. Any other file gives its first 256 KiB, without a character the cap cut in two.
 - **A file is binary** when its first 8 KiB holds a NUL, or it isn't UTF-8.
 - **Only a file in the space's state folder is read.** `--file` refuses a path that names nothing, one that isn't relative, one with `..` or `.` in it, one that a link takes outside the folder, one that's missing, and one that isn't a file. Each refusal says why. A link that stays in the folder is followed.
 - **Without `--json`,** `--files` prints the tree, a line for each entry, and `--file` prints the text with what was cut.

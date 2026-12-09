@@ -270,6 +270,29 @@ fn read_drops_the_record_a_log_read_starts_inside() {
 }
 
 #[test]
+fn read_reads_a_log_whose_cut_falls_inside_a_character_as_text() {
+    // The log is 256 KiB and `at` bytes long, so its last 256 KiB starts on the second
+    // byte of the `—` in the first record.
+    let first = "{\"text\":\"a — b\"}\n";
+    let at = first.find('—').unwrap() + 1;
+    let rest = format!("{{\"text\":\"{}\"}}\n", "x".repeat(1000));
+    let total = at + usize::try_from(MOST_BYTES).unwrap();
+    let count = (total - first.len()) / rest.len() - 1;
+    let pad = total - first.len() - count * rest.len();
+    let last = format!("{{\"p\":\"{}\"}}\n", "y".repeat(pad - 9));
+    let log = format!("{first}{}{last}", rest.repeat(count));
+    assert_eq!(log.len(), total);
+    let (_root, space) = space_with(&[("news.jsonl", log.as_bytes())]);
+
+    let opened = read(&space, Path::new("news.jsonl")).unwrap();
+
+    assert_eq!(opened.kind, FileKind::Jsonl);
+    let lines: Vec<_> = opened.text.lines().collect();
+    assert_eq!(lines.len(), count + 1);
+    assert_eq!(lines.last(), Some(&last.trim_end()));
+}
+
+#[test]
 fn read_gives_a_short_log_whole_without_its_blank_lines() {
     let (_root, space) = space_with(&[("news.jsonl", b"{\"a\":1}\n\n{\"a\":2}\n")]);
 
