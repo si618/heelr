@@ -61,9 +61,12 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
         });
     }
     if git::listed_at(folder, &place)? {
+        // Both are named at once: git refuses to delete the branch while the entry has it.
+        let branch = git::has_branch(folder, run)?.then(|| run.to_string());
         return Err(Error::WorktreeFolderListed {
             run: run.to_string(),
             folder: place,
+            branch,
         });
     }
     if git::has_branch(folder, run)? {
@@ -422,7 +425,8 @@ mod tests {
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
         assert!(
-            matches!(&result, Err(Error::WorktreeFolderListed { .. })),
+            matches!(&result, Err(Error::WorktreeFolderListed { branch: Some(branch), .. })
+                if branch == "fix-anchors"),
             "{result:?}"
         );
         let listed = git_run(clone.path(), &["worktree", "list", "--porcelain"]);
@@ -440,10 +444,39 @@ mod tests {
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
         assert!(
-            matches!(&result, Err(Error::WorktreeFolderListed { folder, .. })
+            matches!(&result, Err(Error::WorktreeFolderListed { folder, branch: None, .. })
                 if *folder == first.folder),
             "{result:?}"
         );
+    }
+
+    #[test]
+    fn make_names_both_commands_when_the_runs_folder_is_listed_and_its_branch_is_there() {
+        let (_state, space, clone, first) = made_worktree();
+        fs::remove_dir_all(&first.folder).unwrap();
+
+        let message = make(&space, clone.path(), "fix-anchors", 4)
+            .unwrap_err()
+            .to_string();
+
+        let remove = format!("`git worktree remove {}`", first.folder.display());
+        let delete = "then `git branch -D fix-anchors`";
+        assert!(message.contains(&remove), "{message}");
+        assert!(message.contains(delete), "{message}");
+    }
+
+    #[test]
+    fn make_makes_the_runs_worktree_again_once_the_engineer_ran_both_commands() {
+        let (_state, space, clone, first) = made_worktree();
+        fs::remove_dir_all(&first.folder).unwrap();
+        let folder = first.folder.to_str().unwrap();
+        git_run(clone.path(), &["worktree", "remove", folder]);
+        git_run(clone.path(), &["branch", "--quiet", "-D", "fix-anchors"]);
+
+        let again = make(&space, clone.path(), "fix-anchors", 4);
+
+        let expected = Worktree { at: 4, ..first };
+        assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
     }
 
     #[test]
