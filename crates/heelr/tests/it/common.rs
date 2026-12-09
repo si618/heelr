@@ -204,6 +204,35 @@ impl Herd {
             .unwrap()
     }
 
+    /// Starts a terminal that carries `labels` and runs `sleep` until its core stops, so a
+    /// command can run as that terminal. It gives the terminal's address.
+    pub fn terminal(&self, labels: &[(&str, &str)]) -> String {
+        let mut args = vec!["run".to_string(), "--bg".into(), "--json".into()];
+        for (key, value) in labels {
+            args.extend(["--label".to_string(), format!("{key}={value}")]);
+        }
+        args.extend(["--no-parent", "--", "sleep", "600"].map(String::from));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let started: Value = serde_json::from_str(&self.hc(&args)).unwrap();
+        started["address"].as_str().unwrap().to_string()
+    }
+
+    /// Runs `program` in `folder` as the terminal `address`, which `HC_TERMINAL_ID` names.
+    pub fn as_terminal(
+        &self,
+        address: &str,
+        folder: &Path,
+        program: &str,
+        args: &[&str],
+    ) -> Output {
+        self.command(program)
+            .env("HC_TERMINAL_ID", address)
+            .current_dir(folder)
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
     /// Starts a worker on `run` that plays `steps`, and gives its terminal.
     pub fn start_run(&self, run: &str, steps: &Value) -> String {
         let brief = self.scenario(run, steps);

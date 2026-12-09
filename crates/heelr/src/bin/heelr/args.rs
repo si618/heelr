@@ -170,7 +170,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Follow a space's terminals and record the news. `heelr up` starts it
+    /// Follow a space's terminals and record the news. It runs only in the terminal `heelr up` starts it in
     Watch {
         /// The space to watch. Defaults to the space of the terminal this runs in
         #[arg(long)]
@@ -208,7 +208,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Record a defect in the latest round. Only a round's reviewer runs this
+    /// Record a defect in the latest round. It runs only in a reviewer's terminal
     Finding {
         /// The file, as a path from the top of the worktree
         #[arg(long)]
@@ -244,7 +244,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Say whether a finding's failure can happen. Only a verifier runs this
+    /// Say whether a finding's failure can happen. It runs only in a verifier's terminal
     Vote {
         /// The finding, such as F1
         finding: String,
@@ -280,7 +280,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Say you have finished reading the latest round. Only a round's reviewer runs this
+    /// Say you have finished reading the latest round. It runs only in a reviewer's terminal
     Done {
         /// Which reviewer you are, by its name. Defaults to the one this terminal was started as, or `standards`
         #[arg(long, alias = "reader", value_name = "NAME", value_parser = reviewer_name)]
@@ -296,7 +296,7 @@ pub(crate) enum ReviewCommand {
         json: bool,
     },
     /// Answer a finding a review gave you to fix, or a comment the engineer sent you.
-    /// Only a worker runs this
+    /// It runs only in a worker's terminal
     #[command(group(clap::ArgGroup::new("proposes").required(true)))]
     Reply {
         /// The finding or the comment, such as F1 or C1
@@ -358,7 +358,7 @@ pub(crate) enum ReviewCommand {
         json: bool,
     },
     /// Add a pending comment of yours on a round: on a line, on a file, or on all of it.
-    /// With `--edit` or `--remove`, change a pending one. Only the engineer runs this
+    /// With `--edit` or `--remove`, change a pending one. Only the engineer runs this: it refuses an agent's terminal
     Comment {
         /// What you want changed, or what you want to know
         #[arg(long, required_unless_present = "remove")]
@@ -398,7 +398,7 @@ pub(crate) enum ReviewCommand {
         json: bool,
     },
     /// Ask the run's worker a question about a round now, while you read it: on a line, on
-    /// a file, or on all of it. Only the engineer runs this
+    /// a file, or on all of it. Only the engineer runs this: it refuses an agent's terminal
     Ask {
         /// What you want to know
         #[arg(long)]
@@ -431,7 +431,7 @@ pub(crate) enum ReviewCommand {
         json: bool,
     },
     /// Submit a round with your verdict, and send the run's worker your pending comments.
-    /// Only the engineer runs this
+    /// Only the engineer runs this: it refuses an agent's terminal
     Submit {
         /// What you decide about the round
         #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(submit::Verdict::NAMES))]
@@ -454,7 +454,7 @@ pub(crate) enum ReviewCommand {
     },
     /// Mark the latest thing said on a comment of yours or on a finding: a thumb up, a
     /// thumb down, or a question mark. That's the worker's latest answer, or the finding
-    /// itself until the worker answers it. Only the engineer runs this
+    /// itself until the worker answers it. Only the engineer runs this: it refuses an agent's terminal
     #[command(group(clap::ArgGroup::new("mark").required(true)))]
     Mark {
         /// The comment or the finding, such as C1 or F1
@@ -486,7 +486,7 @@ pub(crate) enum ReviewCommand {
         json: bool,
     },
     /// Say more on a comment the worker answered or on a finding, on its own thread. It's
-    /// pending until your next submission, and `--now` sends it at once. Only the engineer runs this
+    /// pending until your next submission, and `--now` sends it at once. Only the engineer runs this: it refuses an agent's terminal
     FollowUp {
         /// The comment or the finding, such as C1 or F1
         #[arg(value_name = "ID")]
@@ -625,7 +625,7 @@ pub(crate) enum RunCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Report how far this terminal's run has got. Only a worker runs this
+    /// Report how far this terminal's run has got. It runs only in a worker's terminal
     Status {
         /// One short line on what the worker is doing
         text: String,
@@ -636,7 +636,7 @@ pub(crate) enum RunCommand {
     /// `heelr session` by its name before 2026-12-08, which a worker template installed before then still runs
     #[command(hide = true)]
     Session,
-    /// Hand in this terminal's run: it is ready once the checks in the repository's `heelr.json` pass. Only a worker runs this
+    /// Hand in this terminal's run: it is ready once the checks in the repository's `heelr.json` pass. It runs only in a worker's terminal
     Deliver {
         /// One short line on what the run did
         text: Option<String>,

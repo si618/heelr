@@ -1,0 +1,148 @@
+//! The commands that run only in a terminal of one kind, and the check each makes of the
+//! `heelr.role` of the terminal it runs in. An agent's command refuses a terminal of any
+//! other role, and the engineer's own, which carries none. The engineer's command refuses a
+//! terminal that carries any role. The check catches a mistake and proves nothing, because
+//! whoever runs a command sets `HC_TERMINAL_ID`.
+
+use crate::error::Error;
+use crate::hc::{DEMO_LABEL, Hc, Role, SPACE_LABEL};
+use crate::state::Demo;
+
+/// A command that runs only in a terminal of one kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// `heelr run status`, which a worker runs after each step.
+    RunStatus,
+    /// `heelr run deliver`, which a worker runs when its run is done.
+    RunDeliver,
+    /// `heelr review finding`, which a round's reviewer runs for each defect.
+    ReviewFinding,
+    /// `heelr review vote`, which a verifier runs for each finding it judges.
+    ReviewVote,
+    /// `heelr review done`, which a round's reviewer runs when it has read the round.
+    ReviewDone,
+    /// `heelr review reply`, which a worker runs to answer a finding or a comment.
+    ReviewReply,
+    /// `heelr review comment`, the engineer's comment on a round.
+    ReviewComment,
+    /// `heelr review ask`, the engineer's question to a run's worker.
+    ReviewAsk,
+    /// `heelr review submit`, the engineer's verdict on a round.
+    ReviewSubmit,
+    /// `heelr review mark`, the engineer's mark on a finding or an answer.
+    ReviewMark,
+    /// `heelr review follow-up`, the engineer's word more on a thread.
+    ReviewFollowUp,
+    /// `heelr watch`, which `heelr up` starts as the space's watcher.
+    Watch,
+}
+
+/// Whose terminal a command runs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    /// An agent's: one whose `heelr.role` is one of these.
+    In(&'static [Role]),
+    /// The engineer's: one with no `heelr.role`.
+    Engineer,
+}
+
+const WORKER: &[Role] = &[Role::Worker];
+const REVIEWER: &[Role] = &[Role::Reviewer, Role::Security, Role::Adversary];
+const VERIFIER: &[Role] = &[Role::Verifier];
+const WATCH: &[Role] = &[Role::Watch];
+
+impl Command {
+    /// Every command, in the order `heelr --help` lists them.
+    pub const ALL: [Self; 12] = [
+        Self::RunStatus,
+        Self::RunDeliver,
+        Self::ReviewFinding,
+        Self::ReviewVote,
+        Self::ReviewDone,
+        Self::ReviewReply,
+        Self::ReviewComment,
+        Self::ReviewAsk,
+        Self::ReviewSubmit,
+        Self::ReviewMark,
+        Self::ReviewFollowUp,
+        Self::Watch,
+    ];
+
+    /// The command as a person types it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::RunStatus => "heelr run status",
+            Self::RunDeliver => "heelr run deliver",
+            Self::ReviewFinding => "heelr review finding",
+            Self::ReviewVote => "heelr review vote",
+            Self::ReviewDone => "heelr review done",
+            Self::ReviewReply => "heelr review reply",
+            Self::ReviewComment => "heelr review comment",
+            Self::ReviewAsk => "heelr review ask",
+            Self::ReviewSubmit => "heelr review submit",
+            Self::ReviewMark => "heelr review mark",
+            Self::ReviewFollowUp => "heelr review follow-up",
+            Self::Watch => "heelr watch",
+        }
+    }
+
+    /// Whose terminal it runs in.
+    pub fn runs(self) -> Runs {
+        match self {
+            Self::RunStatus | Self::RunDeliver | Self::ReviewReply => Runs::In(WORKER),
+            Self::ReviewFinding | Self::ReviewDone => Runs::In(REVIEWER),
+            Self::ReviewVote => Runs::In(VERIFIER),
+            Self::Watch => Runs::In(WATCH),
+            Self::ReviewComment
+            | Self::ReviewAsk
+            | Self::ReviewSubmit
+            | Self::ReviewMark
+            | Self::ReviewFollowUp => Runs::Engineer,
+        }
+    }
+}
+
+/// The role of the terminal this runs in, when `command` runs there, and `None` for the
+/// engineer's, which has none. An agent's command refuses a terminal with no role or
+/// another role, and the engineer's command refuses one with any role. Each error names the
+/// role it found.
+///
+/// `demo` is the demo the space this acts on is running, if any. A demo with fake agents
+/// has no engineer, so its fake drover runs the engineer's commands in their place. Only a
+/// drover's terminal in the demo's own space that carries that demo's `heelr.demo` label
+/// does: a terminal in a real space carries no such label.
+pub fn check(hc: &impl Hc, command: Command, demo: Option<&Demo>) -> Result<Option<Role>, Error> {
+    let labels = match hc.own_address() {
+        Some(address) => hc.terminal(address)?.labels,
+        None => Default::default(),
+    };
+    let found = Role::of(&labels);
+    match (command.runs(), found) {
+        (Runs::In(needs), Some(role)) if needs.contains(&role) => Ok(Some(role)),
+        (Runs::In(needs), found) => Err(Error::WrongRole {
+            command: command.name(),
+            needs,
+            found,
+        }),
+        (Runs::Engineer, None) => Ok(None),
+        (Runs::Engineer, Some(role)) => {
+            let stands_in = demo.is_some_and(|demo| {
+                demo.fake
+                    && role == Role::Drover
+                    && labels.get(SPACE_LABEL) == Some(&demo.space)
+                    && labels.get(DEMO_LABEL) == Some(&demo.label())
+            });
+            if stands_in {
+                Ok(Some(role))
+            } else {
+                Err(Error::EngineersCommand {
+                    command: command.name(),
+                    found: role,
+                })
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
