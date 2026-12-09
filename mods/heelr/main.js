@@ -20,6 +20,7 @@ import {
   CLEAN,
   FOOT,
   banner,
+  watcherNote,
   beginCall,
   canClean,
   candidates,
@@ -519,9 +520,24 @@ export default class Heelr extends View {
             ]
           : [],
       );
+    // What `heelr status` did about a watcher that had ended or stopped answering is a
+    // message, so it's at the foot, over the items. A start that failed is a warning, and
+    // shows until a start works.
+    const note = watcherNote(report);
+    const watcherRow = note
+      ? [
+          div()
+            .id("heelr-watcher")
+            .flex_none()
+            .px(8)
+            .text_color(note.failed ? t.blocked : t.muted)
+            .child(note.line),
+        ]
+      : [];
     return root
       .child(content)
       .child(div().flex_none().border_t(1).border_color(t.border))
+      .children(watcherRow)
       .children(cleaned)
       .child(foot);
   }

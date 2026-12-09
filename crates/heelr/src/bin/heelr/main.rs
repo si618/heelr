@@ -57,7 +57,11 @@ fn main() -> ExitCode {
             .and_then(|root| {
                 let engineer = settings::read(settings::file_from_env().as_deref())?;
                 let days = settings::news_days(news_days, &engineer);
-                status::report(&hc, &root, space.as_deref(), days, run::now())
+                // The watcher starts first, so the report lists it.
+                let watcher = up::revive(&hc, &root, space.as_deref(), &heelr_program());
+                let mut report = status::report(&hc, &root, space.as_deref(), days, run::now())?;
+                report.watcher = watcher;
+                Ok(report)
             })
             .map(|report| {
                 (
@@ -186,9 +190,6 @@ fn main() -> ExitCode {
                     Ok((default, reviewers))
                 };
                 let has_config = playbooks().is_ok() && reviewer_files().is_ok();
-                // herdr-core doesn't search this terminal's `PATH`, so the watcher starts
-                // from the full path of this program.
-                let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
                 let options = up::Options {
                     named: playbook
                         .as_ref()
@@ -196,19 +197,28 @@ fn main() -> ExitCode {
                     default: has_config.then_some(&default as up::ReadDefault<'_>),
                     prompt: prompt.as_deref(),
                 };
-                up::up_with_options(&hc, &root, space.as_deref(), &heelr, debug, &options)
+                up::up_with_options(
+                    &hc,
+                    &root,
+                    space.as_deref(),
+                    &heelr_program(),
+                    debug,
+                    &options,
+                )
             })
             .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),
         Command::Down {
             space,
             drover,
             json,
-        } => down::down(&hc, space.as_deref(), drover).map(|result| {
-            (
-                render(&result, json, down::Down::to_text),
-                ExitCode::SUCCESS,
-            )
-        }),
+        } => state::root_from_env()
+            .and_then(|root| down::down(&hc, &root, space.as_deref(), drover, run::now()))
+            .map(|result| {
+                (
+                    render(&result, json, down::Down::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
         Command::Run { command } => run_command(&hc, command),
         Command::Session => session_command(&hc),
         Command::Report { command } => report_command(&hc, command),
@@ -376,6 +386,21 @@ fn with_notice(hc: &HcCli, root: &Path, space: Option<&str>, json: bool, output:
     }
 }
 
+/// This program's full path, which the watcher it starts runs. herdr-core doesn't search
+/// this terminal's `PATH`.
+fn heelr_program() -> PathBuf {
+    env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"))
+}
+
+/// `output`, with a line after it when the space this runs in has a live drover and no
+/// watcher, and this started one or failed to.
+fn with_revived(hc: &HcCli, root: &Path, output: String) -> String {
+    match up::revive(hc, root, None, &heelr_program()) {
+        Some(revived) => format!("{output}\n{}", revived.line),
+        None => output,
+    }
+}
+
 /// Prints the arguments that give this terminal's agent its session, and records it.
 fn session_command(hc: &HcCli) -> Result<(String, ExitCode), Error> {
     let root = state::root_from_env()?;
@@ -432,10 +457,8 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
         RunCommand::Session => session_command(hc),
         RunCommand::Status { text, done } => {
             let progress = run::report_progress(hc, &root, &text, done, run::now())?;
-            Ok((
-                format!("recorded for run {}", progress.run),
-                ExitCode::SUCCESS,
-            ))
+            let recorded = format!("recorded for run {}", progress.run);
+            Ok((with_revived(hc, &root, recorded), ExitCode::SUCCESS))
         }
         RunCommand::Deliver { text, json } => {
             let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
@@ -447,10 +470,14 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
                 run::now,
                 checks::run_one,
             )?;
-            Ok((
-                render(&ready, json, run::Delivered::to_text),
-                ExitCode::SUCCESS,
-            ))
+            let text = render(&ready, json, run::Delivered::to_text);
+            // JSON is left as it is, because a program reads it.
+            let text = if json {
+                text
+            } else {
+                with_revived(hc, &root, text)
+            };
+            Ok((text, ExitCode::SUCCESS))
         }
         RunCommand::Done { name, space, json } => {
             let done = run_done::done(hc, &root, space.as_deref(), &name, run::now())?;

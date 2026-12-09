@@ -8,14 +8,19 @@ use serde::Serialize;
 use crate::demo;
 use crate::error::Error;
 use crate::hc::{
-    Detail, Hc, Launch, Parent, Program, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, WATCHED_LABEL,
-    drover_template, live_terminals, require_template, space_name, space_of, space_shown,
-    task_not_sent,
+    Detail, Hc, Launch, Parent, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, drover_template,
+    live_terminals, require_template, space_name, space_of, space_shown, task_not_sent,
 };
 use crate::playbook::{self, Playbook};
 use crate::reviewers::{self, ReviewerFile};
 use crate::run;
 use crate::state::{Space, write_whole};
+
+mod watcher;
+
+pub(crate) use watcher::hold;
+pub use watcher::{Revived, revive};
+use watcher::{release, start_watcher};
 
 /// What `heelr up` found or did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -368,6 +373,8 @@ pub(crate) fn up_with(
         .map(str::trim)
         .filter(|prompt| !prompt.is_empty())
         .map(String::from);
+    // `heelr up` undoes `heelr down`, so a watcher that ends from now on is started again.
+    release(&folder)?;
     // The watcher starts first, so it sees the drover start.
     let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
         Some(address) => (address, false),
@@ -441,44 +448,13 @@ pub(crate) fn up_with(
     })
 }
 
-/// Starts `heelr watch` for the space in a terminal of its own, and returns its address.
-fn start_watcher(
-    hc: &impl Hc,
-    space: &str,
-    heelr: &Path,
-    debug: bool,
-    extras: &Extras<'_>,
-) -> Result<String, Error> {
-    let mut argv = vec![
-        heelr.to_string_lossy().into_owned(),
-        "watch".to_string(),
-        "--space".to_string(),
-        space.to_string(),
-    ];
-    if debug {
-        argv.push("--debug".to_string());
-    }
-    let started = hc.run_program(&Program {
-        argv,
-        // No `herdr.space`: the app would give the watcher a tab.
-        labels: [
-            (WATCHED_LABEL.to_string(), space.to_string()),
-            (ROLE_LABEL.to_string(), Role::Watch.into()),
-        ]
-        .into_iter()
-        .chain(extras.labels.iter().cloned())
-        .collect(),
-        cwd: extras.cwd.clone(),
-    })?;
-    Ok(started.address)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{
-        DROVER_TEMPLATE, Detail, FirstMessage, RUN_LABEL, WHERE_LABEL, WORKER_TEMPLATE,
+        DROVER_TEMPLATE, Detail, FirstMessage, Program, RUN_LABEL, WATCHED_LABEL, WHERE_LABEL,
+        WORKER_TEMPLATE,
     };
 
     /// The engineer's shell in space `sp1`, in terminal `t1`, with both templates installed.

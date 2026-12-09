@@ -3,10 +3,14 @@
 //! The watcher has no tab to close, because it carries no `herdr.space` label, so this is
 //! how the engineer ends one, or makes room for `heelr up` to start another.
 
+use std::path::Path;
+
 use serde::Serialize;
 
 use crate::error::Error;
 use crate::hc::{Detail, Hc, Role, live_terminals, space_name, space_of, space_shown};
+use crate::state::Space;
+use crate::up;
 
 /// What `heelr down` ended.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -46,10 +50,19 @@ impl Down {
 
 /// Ends the watcher of `space`, or of the space this runs in, and its drover too when
 /// `drover` is set. Workers are left: a worker outlives its drover, and `heelr up` gives
-/// a new drover the runs that are live. The terminal this runs in is never ended.
-pub fn down(hc: &impl Hc, space: Option<&str>, drover: bool) -> Result<Down, Error> {
+/// a new drover the runs that are live. The terminal this runs in is never ended. It
+/// records under `root`, at `at`, that the engineer ended the watcher, before it ends it,
+/// so no command starts another on its own until `heelr up` does.
+pub fn down(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    drover: bool,
+    at: u64,
+) -> Result<Down, Error> {
     let space = space_of(hc, space)?;
     let terminals = live_terminals(hc, &space)?;
+    up::hold(&Space::new(root, &space)?, at)?;
     let end = |role: Role| -> Result<Vec<String>, Error> {
         let mut ended = Vec::new();
         let with_role = |detail: &&Detail| {
@@ -96,9 +109,10 @@ mod tests {
 
     #[test]
     fn down_ends_the_spaces_watcher_and_leaves_its_drover_and_workers() {
+        let state = tempfile::tempdir().unwrap();
         let hc = hc();
 
-        let down = down(&hc, Some("sp1"), false).unwrap();
+        let down = down(&hc, state.path(), Some("sp1"), false, 5).unwrap();
 
         assert_eq!(*hc.killed.borrow(), ["t2"]);
         assert_eq!(
@@ -118,12 +132,13 @@ mod tests {
 
     #[test]
     fn down_names_the_space_by_its_name_and_its_id() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = hc();
         hc.terminals[0]
             .labels
             .insert(WHERE_LABEL.to_string(), "Heelr / 1".to_string());
 
-        let down = down(&hc, Some("sp1"), false).unwrap();
+        let down = down(&hc, state.path(), Some("sp1"), false, 5).unwrap();
 
         assert_eq!(
             down.to_text(),
@@ -133,9 +148,10 @@ mod tests {
 
     #[test]
     fn down_ends_the_drover_too_when_asked() {
+        let state = tempfile::tempdir().unwrap();
         let hc = hc();
 
-        let down = down(&hc, Some("sp1"), true).unwrap();
+        let down = down(&hc, state.path(), Some("sp1"), true, 5).unwrap();
 
         assert_eq!(*hc.killed.borrow(), ["t2", "t1"]);
         assert_eq!(
@@ -147,19 +163,21 @@ mod tests {
 
     #[test]
     fn down_ends_a_watcher_from_before_it_had_a_label_of_its_own() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = hc();
         hc.terminals[1] = terminal("t2", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "watch")]);
 
-        down(&hc, Some("sp1"), false).unwrap();
+        down(&hc, state.path(), Some("sp1"), false, 5).unwrap();
 
         assert_eq!(*hc.killed.borrow(), ["t2"]);
     }
 
     #[test]
     fn down_says_so_when_the_space_has_no_watcher() {
+        let state = tempfile::tempdir().unwrap();
         let hc = hc();
 
-        let down = down(&hc, Some("sp3"), true).unwrap();
+        let down = down(&hc, state.path(), Some("sp3"), true, 5).unwrap();
 
         assert!(hc.killed.borrow().is_empty());
         assert_eq!(down.to_text(), "space sp3 has no watcher");
@@ -167,14 +185,26 @@ mod tests {
 
     #[test]
     fn down_leaves_a_terminal_that_has_finished_and_the_one_it_runs_in() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = hc();
         hc.terminals[1].state = Some("finished".to_string());
         hc.own_address = Some("t1".to_string());
 
-        let down = down(&hc, None, true).unwrap();
+        let down = down(&hc, state.path(), None, true, 5).unwrap();
 
         assert!(hc.killed.borrow().is_empty());
         assert_eq!(down.space, "sp1");
         assert_eq!((down.watchers.len(), down.drovers.len()), (0, 0));
+    }
+
+    #[test]
+    fn down_records_that_the_engineer_ended_the_watcher() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = hc();
+
+        down(&hc, state.path(), Some("sp1"), false, 5).unwrap();
+
+        let held = Space::new(state.path(), "sp1").unwrap().watcher_down();
+        assert_eq!(std::fs::read_to_string(held).unwrap(), "5");
     }
 }

@@ -76,6 +76,8 @@ pub(crate) struct FakeHc {
     pub first_message: Option<FirstMessage>,
     /// Every program `run_program` was asked for, in order.
     pub programs: RefCell<Vec<Program>>,
+    /// Whether `run_program` fails.
+    pub refuse_run: Cell<bool>,
     /// What `events` replays the first time. Each one's raw line is `line 1`, `line 2`,
     /// and so on.
     pub events: Vec<Event>,
@@ -196,6 +198,12 @@ impl Hc for FakeHc {
     }
 
     fn run_program(&self, program: &Program) -> Result<Started, Error> {
+        if self.refuse_run.get() {
+            return Err(Error::HcFailed {
+                args: vec!["run".to_string()],
+                stderr: "the core stopped".to_string(),
+            });
+        }
         self.programs.borrow_mut().push(program.clone());
         Ok(Started {
             address: "t98".to_string(),

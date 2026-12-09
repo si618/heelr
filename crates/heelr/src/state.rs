@@ -213,6 +213,12 @@ impl Space {
         Log::new(self.dir.join("news.jsonl"))
     }
 
+    /// The file `heelr down` writes when it ends the space's watcher, and `heelr up`
+    /// removes. While it's there, no command starts the watcher on its own.
+    pub fn watcher_down(&self) -> PathBuf {
+        self.dir.join("watcher-down")
+    }
+
     /// Each line the space's watcher wrote to its terminal.
     pub fn watch_log(&self) -> Log {
         Log::new(self.dir.join("watch.jsonl"))

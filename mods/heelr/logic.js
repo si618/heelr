@@ -574,6 +574,23 @@ export function banner(report) {
 }
 
 /**
+ * What `heelr status` said about the space's watcher: that it started one, or why it
+ * couldn't, with `failed` set. `null` when it started none, and for a CLI too old to say.
+ * @param {StatusReport} report
+ * @returns {{ line: string, failed: boolean } | null}
+ */
+export function watcherNote(report) {
+  const watcher = report.watcher;
+  if (!watcher || typeof watcher.line !== "string" || watcher.line === "") {
+    return null;
+  }
+  return {
+    line: watcher.line,
+    failed: watcher.address === null || watcher.address === undefined,
+  };
+}
+
+/**
  * The theme colour name for a status. A shell, which reports nothing, is dim.
  * @param {string} status
  */

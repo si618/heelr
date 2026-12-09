@@ -27,7 +27,12 @@ leftovers: number,
 /**
  * The last things the space's watcher wrote to its terminal, the newest first.
  */
-log: Array<Logged>, };
+log: Array<Logged>, 
+/**
+ * The watcher this command started, or failed to start, because the space's drover is
+ * live and its watcher isn't. `None` when it started none.
+ */
+watcher: Revived | null, };
 
 export type Terminal = { address: string, 
 /**
@@ -123,6 +128,13 @@ left_behind: boolean,
  * The one line that says all of it, and how to end the demo.
  */
 line: string, };
+
+export type Revived = { 
+/**
+ * The terminal of the watcher it started. `None` when the start failed, and `line`
+ * says why.
+ */
+address: string | null, line: string, };
 
 export type InboxItem = { why: Why, 
 /**
