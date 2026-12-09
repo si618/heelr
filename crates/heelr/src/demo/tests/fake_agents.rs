@@ -77,7 +77,7 @@ fn start_with_fake_agents_names_a_scenario_in_the_drovers_task() {
     assert_eq!(
         scenario.steps.last(),
         Some(&Step::Say(format!(
-            "Both runs are approved. Each one's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
+            "`alpha` is done: it left the inbox, its worker's terminal ended, and `heelr clean` lists what it left. `beta` stays approved. Each run's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
             demo.display()
         )))
     );

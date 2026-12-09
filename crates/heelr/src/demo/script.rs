@@ -135,7 +135,8 @@ const ENGINEER_BODY: &str =
 ///
 /// A demo has no engineer, so the drover then plays the engineer's round too. Once both
 /// runs are ready it adds a pending comment on each and asks for changes, and once both are ready
-/// again it approves each, and waits for the news that says so.
+/// again it approves each, and waits for the news that says so. Then it ends the first run
+/// with `heelr run done`, as a drover does once the engineer has merged a run's work.
 pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
     let text = |path: &Path| {
         path.to_str()
@@ -208,10 +209,16 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
     }
     let approved = RUNS.map(|run| format!("run `{run}` was approved"));
     steps.push(json!({ "wait_for_all": approved }));
+    // An engineer who merged a run's work says so, and the drover ends the run.
+    let [done, kept] = RUNS;
+    steps.push(json!({
+        "say": format!("Both runs are approved. A demo has no engineer to merge one, so the drover stands in again, and ends `{done}` as if its work were merged.")
+    }));
+    steps.push(json!({ "run": ["heelr", "run", "done", done] }));
     steps.push(json!({
         "say":
             format!(
-                "Both runs are approved. Each one's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
+                "`{done}` is done: it left the inbox, its worker's terminal ended, and `heelr clean` lists what it left. `{kept}` stays approved. Each run's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
                 folder.display()
             )
     }));
@@ -225,7 +232,7 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
 /// waits for the line that names it, adds a sixth step, answers the finding, and
 /// delivers again. The engineer's round, which [`fake_route`] plays, then asks for a
 /// seventh step in one comment, so it waits for that line, adds the step, answers the
-/// comment, and delivers a third time.
+/// comment, commits its work, and delivers a third time.
 fn fake_brief(run: &str) -> String {
     let file = format!("{run}.txt");
     let mut steps = vec![json!({ "title": format!("worker-{run}") })];
@@ -256,6 +263,10 @@ fn fake_brief(run: &str) -> String {
     steps.push(json!({ "run": [
         "heelr", "review", "reply", "C1", "--fixed", "--note", "added a seventh step",
     ] }));
+    // A worker commits to its branch, so a run the engineer accepts has nothing
+    // uncommitted for `heelr run done` to refuse.
+    steps.push(json!({ "run": ["git", "add", "--all"] }));
+    steps.push(json!({ "run": ["git", "commit", "--quiet", "--message", format!("feat: {run} in seven steps")] }));
     steps.push(
         json!({ "run": ["heelr", "run", "deliver", "made the change the engineer asked for"] }),
     );
@@ -630,6 +641,8 @@ mod tests {
                 "write web/src/orders.ts",
                 "wrote step 4",
                 "wrote step 5",
+                "git add --all",
+                "git commit --quiet --message feat: alpha in seven steps",
             ]
         );
         let written = scenario.steps.iter().find_map(|step| match step {
@@ -637,6 +650,29 @@ mod tests {
             _ => None,
         });
         assert_eq!(written, Some(include_str!("sample/money.rs.txt")));
+    }
+
+    #[test]
+    fn fake_route_ends_alpha_with_run_done_once_both_runs_are_approved() {
+        let route = fake_route(Path::new("demo"), Path::new("demo/fake"));
+
+        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&route).unwrap();
+
+        let approved = scenario.steps.iter().position(
+            |step| matches!(step, Step::WaitForAll(wanted) if wanted[0].contains("was approved")),
+        );
+        let done = scenario
+            .steps
+            .iter()
+            .position(|step| step == &ran(&["heelr", "run", "done", "alpha"]));
+        assert!(approved.is_some(), "{scenario:?}");
+        assert!(approved < done, "{scenario:?}");
+        assert!(
+            !scenario
+                .steps
+                .contains(&ran(&["heelr", "run", "done", "beta"])),
+            "{scenario:?}"
+        );
     }
 
     #[test]
@@ -729,6 +765,14 @@ mod tests {
                     "--fixed",
                     "--note",
                     "added a seventh step"
+                ]),
+                ran(&["git", "add", "--all"]),
+                ran(&[
+                    "git",
+                    "commit",
+                    "--quiet",
+                    "--message",
+                    "feat: beta in seven steps"
                 ]),
                 ran(&[
                     "heelr",

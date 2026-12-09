@@ -13,14 +13,16 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     let herd = Herd::start();
 
     herd.heelr(&["demo", "--fake"]);
-    let status = herd.wait_for_in(DEMO_SPACE, "both runs being approved", |status| {
-        let approved = |run| {
-            news_of(status, run)
-                .last()
-                .is_some_and(|kind| kind == "approved")
-        };
-        approved("alpha") && approved("beta")
-    });
+    // The drover ends `alpha` with `heelr run done` once both are approved.
+    let status = herd.wait_for_in(
+        DEMO_SPACE,
+        "beta being approved and alpha being done",
+        |status| {
+            let last = |run| news_of(status, run).last().cloned().unwrap_or_default();
+            last("alpha") == "done" && last("beta") == "approved"
+        },
+    );
+    let cleanable = herd.json_in(DEMO_SPACE, &["clean"]);
     let demo = herd.state().join("demo");
     let alpha = fs::read_to_string(demo.join("alpha/alpha.txt")).unwrap();
     let read = ["review", "read", "--round", "1", "--space", DEMO_SPACE];
@@ -46,8 +48,16 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
 
     assert_eq!(with_role(&status, "watch").len(), 1, "{status:#}");
     assert_eq!(with_role(&status, "drover").len(), 1, "{status:#}");
+    // `heelr run done` ended alpha's worker, and the watcher made no `failed` news of it.
     let workers = with_role(&status, "worker");
-    assert_eq!(workers.len(), 2, "{status:#}");
+    assert_eq!(workers.len(), 1, "{status:#}");
+    assert_eq!(workers[0]["run"], "beta", "{status:#}");
+    assert!(
+        !news_of(&status, "alpha").contains(&"failed".to_string()),
+        "{status:#}"
+    );
+    assert_eq!(inbox_of(&status, "alpha"), [] as [&str; 0]);
+    assert_eq!(cleanable["runs"], json!(["alpha"]), "{cleanable:#}");
     for worker in workers {
         assert_eq!(worker["progress"]["done"], 100, "{worker:#}");
         assert_eq!(
@@ -64,7 +74,7 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
             .as_array()
             .unwrap()
             .iter()
-            .find(|told| told["run"] == run)
+            .find(|told| told["run"] == run && told["kind"] != "done")
             .unwrap();
         assert_eq!(approved["kind"], "approved", "{status:#}");
         assert_eq!(
@@ -102,7 +112,8 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     assert_eq!(typed_in["terminals"], json!([]));
     assert!(typed_in["demo"].is_null(), "{typed_in:#}");
     assert_eq!(ended["space"], DEMO_SPACE);
-    assert_eq!(ended["stopped"].as_array().unwrap().len(), 4, "{ended:#}");
+    // The drover, the watcher, and beta's worker: `heelr run done` already ended alpha's.
+    assert_eq!(ended["stopped"].as_array().unwrap().len(), 3, "{ended:#}");
     assert_eq!(after["terminals"], json!([]));
     assert!(after["demo"].is_null(), "{after:#}");
     assert!(!demo.exists());

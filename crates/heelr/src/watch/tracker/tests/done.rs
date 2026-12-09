@@ -70,3 +70,15 @@ fn a_worker_whose_program_ends_with_no_done_news_still_failed() {
 
     assert_eq!(made, [failed(6, "exited")]);
 }
+
+#[test]
+fn a_worker_that_ended_its_turn_after_approval_makes_no_news_when_run_done_removes_it() {
+    let mut tracker = ready();
+    tracker.decided("fix-anchors", Kind::Approved, "approved".to_string(), 5);
+    tracker.hear(status("t2", "working"), 6);
+    tracker.hear(status("t2", "done"), 7);
+
+    let made = tracker.hear_after_done(removed("t2"), 9, 8);
+
+    assert_eq!(made, []);
+}
