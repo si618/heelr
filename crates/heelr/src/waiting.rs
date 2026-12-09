@@ -137,7 +137,8 @@ pub(crate) struct Tried {
 /// Sends each submission that waits in the space to its run's worker, unless the worker is
 /// still blocked or still starting. A worker that has stopped is started again, as
 /// `heelr review submit` starts one. A submission that went is recorded, so it goes once.
-/// One that didn't go still waits, and the next call tries again.
+/// One that didn't go still waits, and the next call tries again. One whose run
+/// `heelr run done` ended is recorded as ended, and goes nowhere.
 pub(crate) fn deliver(
     hc: &impl Hc,
     space: &Space,
@@ -151,6 +152,17 @@ pub(crate) fn deliver(
     let live = live_terminals(hc, space_id)?;
     let mut tried = Vec::new();
     for kept in waiting {
+        // A submission kept after `heelr run done` ended its run, which its `end` missed,
+        // ends here instead, so nothing starts the run's worker again to take it.
+        if crate::run::done_at(space, &kept.run)?.is_some() {
+            space.inbox().append(&Record::Ended {
+                worktree: kept.worktree,
+                submission: kept.submission,
+                run: kept.run,
+                at,
+            })?;
+            continue;
+        }
         if blocked(&live, &kept.run).is_some() {
             continue;
         }
@@ -365,6 +377,34 @@ mod tests {
         );
         assert_eq!(ids(&space), Vec::<String>::new());
         assert!(of_worktree(&space, &name_of(&repo)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn deliver_ends_a_submission_kept_after_its_run_was_done_and_starts_no_worker() {
+        let (_state, _repo, space) = kept();
+        let hc = without_worker();
+        // `heelr run done` ran before the submission was kept, so its `end` missed it.
+        space
+            .news()
+            .append(&crate::watch::News {
+                at: 8,
+                kind: crate::watch::Kind::Done,
+                run: "fix-anchors".to_string(),
+                address: "t3".to_string(),
+                detail: None,
+            })
+            .unwrap();
+
+        let tried = deliver(&hc, &space, "sp1", 12).unwrap();
+
+        assert_eq!(tried, []);
+        assert_eq!(
+            hc.launched.borrow().len(),
+            0,
+            "a run that's done started again"
+        );
+        assert_eq!(hc.sent.borrow().len(), 0);
+        assert_eq!(ids(&space), Vec::<String>::new());
     }
 
     #[test]
