@@ -557,23 +557,54 @@ export function logSection(report, open, now) {
   };
 }
 
+/**
+ * The news section at the panel's foot, above `Logs`. Nearly all the news that waits on
+ * the engineer is also in the inbox, so the rest is history, and it's closed until a click.
+ * Closed, it has no rows, and its row still says how many pieces there are. With no news
+ * it says so, and has nothing to open.
+ * @param {StatusReport} report
+ * @param {boolean} open Whether the engineer opened the section.
+ * @param {number} now
+ */
+export function newsSection(report, open, now) {
+  const count = (report.news ?? []).length;
+  if (count === 0)
+    return {
+      open: false,
+      title: "No recent news",
+      count: "",
+      action: "",
+      rows: [],
+    };
+  return {
+    open,
+    title: "News",
+    count: String(count),
+    action: open ? "hide" : "show",
+    rows: open ? newsRows(report, now) : [],
+  };
+}
+
 /** Where the app's storage for the panel holds whether `Logs` is open. */
 export const LOGS_KEY = "logs";
 
+/** Where the app's storage for the panel holds whether the news is open. */
+export const NEWS_KEY = "news";
+
 /**
- * Whether `Logs` is open, from what the app's storage holds. It's closed until the
- * engineer opens it, and for a mod the app gives no storage.
+ * Whether a section at the panel's foot is open, from what the app's storage holds. It's
+ * closed until the engineer opens it, and for a mod the app gives no storage.
  * @param {string | null | undefined} stored
  */
-export function logsOpen(stored) {
+export function sectionOpen(stored) {
   return stored === "open";
 }
 
 /**
- * What the app's storage holds for a `Logs` section that's open, or closed.
+ * What the app's storage holds for a section at the panel's foot that's open, or closed.
  * @param {boolean} open
  */
-export function logsStored(open) {
+export function sectionStored(open) {
   return open ? "open" : "closed";
 }
 

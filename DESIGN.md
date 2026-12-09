@@ -15,11 +15,12 @@ This is the first version. It records what's decided and what's built, and [Not 
   | At the foot                     | Reason                                                                                              |
   | ------------------------------- | --------------------------------------------------------------------------------------------------- |
   | `Heelr Settings`, in the panel  | It's set once, and the app draws its own `Settings` under its spaces                                |
-  | `Logs`, in the panel            | The inbox and the news hold what you act on. The log answers why something did or didn't happen     |
+  | The news, in the panel          | The inbox holds the news you act on, and the herd each live terminal, so the rest is history        |
+  | `Logs`, in the panel            | The inbox holds what you act on. The log answers why something did or didn't happen                 |
   | The composer's bar, in a review | Only for a comment on a file, on the round, or on lines the page no longer shows, which have no row |
 
 - **One click for each row of a list.** The app takes no click handler from an element inside a list, so a row is one target. A row that needs several actions puts them side by side and works out which was clicked from the pointer's place. Move them into the row's own elements when the app allows it.
-- **What waits on you comes first.** The panel shows the inbox, then the herd, then the news. Within the inbox, the most urgent item is first.
+- **What waits on you comes first.** The panel shows the inbox, then the herd, and at its foot the news, then `Logs`. Within the inbox, the most urgent item is first.
 
 ## Colour
 
