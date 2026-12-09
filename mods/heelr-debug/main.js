@@ -172,6 +172,9 @@ export default class HeelrDebug extends View {
     this.leftMatches = false;
     this.search.on("change", (_event, cx) => {
       this.leftMatches = false;
+      // Any change asks again, even for the text the last search asked for, so a search
+      // that failed can be tried again and the files' matches come fresh.
+      this.searchAsked = null;
       const typed = ++this.typed;
       cx.timer.after(SEARCH_PAUSE_MS, (cx) => {
         if (typed === this.typed) this.searchNow(cx);
@@ -1166,6 +1169,9 @@ export default class HeelrDebug extends View {
           // Esc clears the search first, and a second Esc closes the dialog.
           if (this.search.value() !== "") {
             this.search.set_value("");
+            this.searchAsked = null;
+            this.found = null;
+            this.searchError = null;
             this.leftMatches = false;
             this.hit = null;
             cx.notify();

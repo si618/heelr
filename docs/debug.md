@@ -41,7 +41,7 @@
   - **Files** is what `heelr state --search` finds in the names of the state folder's folders and files, and in the lines of its files. A match shows its path and line, and the part of the line around the text.
 - **A click on a match opens its section at that item,** scrolled to it and marked: the news row, the log record, or the state card. A file opens under `Raw`, with the folders above it open, scrolled to the line. A log's record opens to show its fields. A JSON file is indented by the dialog, so its match goes to the line of it that holds the text in the same order. A Markdown file and a match in a name open at the file's top. A line past the first 2,000 of a text file opens at the top, because the rest is drawn as one block.
 - **`Back to the matches for "<text>"`** heads the section a match opened, and a click on it goes back. A click on a section in the list leaves the matches the same way, and typing shows them again.
-- **It searches as you type,** 300 ms after the last change, and doesn't start a search while one runs. When one ends and the box holds other text, it asks again. Until heelr answers for the text the box holds, `Files` says `Asking heelr`.
+- **It searches as you type,** 300 ms after the last change, and doesn't start a search while one runs. When one ends and the box changed while it ran, it asks again. Any change asks again, even back to the text it last searched for, so a search that failed is tried again and a file's matches come fresh. Esc forgets what the last search found. Until heelr answers for the text the box holds, `Files` says `Asking heelr`.
 
 ### `heelr state --search`
 
@@ -53,6 +53,7 @@
 | `cut`     | `the first 200 matches` when there were more, else `null`. The dialog counts the group as `200+`                                                                                                                                                                                                                                         |
 | `unread`  | The files over 4 MiB, whose lines it didn't search. Their names are still searched                                                                                                                                                                                                                                                       |
 
+- **A file that goes while it searches is passed over,** such as the `.partial` file a write renames away, so the rest of the search still answers.
 - **It reads only the state folder.** It walks the folder as `--files` lists it, and follows no link, so it reads nothing outside it. A binary file's lines aren't searched.
 - **Text that's empty, or only spaces, matches nothing.**
 - **Without `--json`,** it prints `path:line: text` for each match, and the path alone for a name.
