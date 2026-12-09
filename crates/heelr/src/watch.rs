@@ -61,6 +61,16 @@ impl tracker::Runs for Runs<'_> {
             .ok()
             .flatten()
     }
+
+    fn held(&mut self, run: &str) -> bool {
+        latest_progress(self.space).map_or_else(
+            |error| {
+                self.unread = Some(error);
+                true
+            },
+            |progress| progress.contains_key(run),
+        )
+    }
 }
 
 /// How long the watcher leaves between two looks for something to clean up on its own.

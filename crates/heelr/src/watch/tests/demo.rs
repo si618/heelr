@@ -18,6 +18,23 @@ fn killed(address: &str, run: &str, demo: bool) -> Detail {
     detail
 }
 
+/// Records that `heelr run start` started `run`, as it does before its worker starts.
+fn started(root: &Path, run: &str) {
+    Space::new(root, "sp1")
+        .unwrap()
+        .progress()
+        .append(&Progress {
+            run: run.to_string(),
+            at: 1,
+            text: "started".to_string(),
+            done: None,
+            ready: false,
+            folder: None,
+            tree: None,
+        })
+        .unwrap();
+}
+
 fn watch_a_snapshot_of(root: &Path, terminals: Vec<Detail>) -> (FakeHc, Vec<News>) {
     let hc = FakeHc {
         events: vec![
@@ -150,6 +167,7 @@ fn a_demos_watcher_takes_a_worker_from_labels_the_demo_set() {
 fn a_demos_watcher_reports_a_worker_the_demo_started() {
     let folder = tempfile::tempdir().unwrap();
     in_a_demo(folder.path());
+    started(folder.path(), "alpha");
 
     let (_, news) = watch_a_snapshot_of(folder.path(), vec![killed("t2", "alpha", true)]);
 
@@ -161,6 +179,7 @@ fn a_demos_watcher_reports_a_worker_the_demo_started() {
 #[test]
 fn a_watcher_outside_a_demo_reports_a_worker_whatever_its_labels() {
     let folder = tempfile::tempdir().unwrap();
+    started(folder.path(), "old-run");
 
     let (_, news) = watch_a_snapshot_of(folder.path(), vec![killed("t2", "old-run", false)]);
 

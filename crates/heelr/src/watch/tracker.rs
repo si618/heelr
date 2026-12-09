@@ -134,6 +134,11 @@ pub trait Runs {
     /// and its worker reported nothing after it. A run that reuses the name starts with a
     /// progress record, so an earlier run's `done` doesn't count for it.
     fn done(&mut self, run: &str) -> Option<u64>;
+
+    /// Whether the space still holds a progress record of `run`. `heelr run start` records
+    /// one before the worker starts, and only `heelr clean` removes it. `true` when the log
+    /// can't be read, so a failure that can't be checked is still news.
+    fn held(&mut self, run: &str) -> bool;
 }
 
 /// The runs a tracker asks about.
@@ -622,7 +627,9 @@ impl Tracker {
 
     /// Takes a terminal whose program has ended, which a snapshot lists for a day. It's
     /// never the drover, and it isn't followed. A worker that ended before its run was
-    /// ready is news, because the watcher wasn't following when it ended. One that ran
+    /// ready is news, because the watcher wasn't following when it ended. A run that the
+    /// space holds no news or progress of is no news: `heelr clean` removes only a run
+    /// that's over, and `heelr run start` records progress before a worker starts. One that ran
     /// `heelr run deliver` first is ready. `known` is the phase this tracker already holds
     /// for it. Without one, the phase comes from the log, which then holds how the run
     /// ended, so a later snapshot that still lists the terminal makes no second piece of
@@ -650,6 +657,10 @@ impl Tracker {
             return None;
         }
         let last = self.recorded.get(&run);
+        // `heelr clean` removed the run as over, and `hc` still lists its terminal.
+        if known.is_none() && last.is_none() && !latest.held(&run) {
+            return None;
+        }
         let phase = known.unwrap_or_else(|| last.map(|last| last.phase));
         if phase.is_some_and(Phase::is_over) {
             return None;

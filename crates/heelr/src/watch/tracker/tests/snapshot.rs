@@ -134,6 +134,34 @@ fn a_snapshot_reports_a_worker_that_ended_unready_while_nothing_watched_once() {
 }
 
 #[test]
+fn a_snapshot_makes_no_news_of_a_finished_worker_whose_run_was_cleaned_up() {
+    let mut tracker = Tracker::default();
+    let ended = finished_terminal(worker("t2", "fix-anchors", None, 1), Some(129));
+    let mut cleaned = Space {
+        cleaned: true,
+        ..nothing_done()
+    };
+
+    let made = tracker.apply(Event::Snapshot(vec![ended]), 5, &mut cleaned);
+
+    assert_eq!(made, []);
+}
+
+#[test]
+fn a_snapshot_reports_a_finished_worker_whose_run_has_news_but_no_progress() {
+    let mut tracker = Tracker::new(&[news(Kind::WorkingAgain, None)]);
+    let ended = finished_terminal(worker("t2", "fix-anchors", None, 1), Some(129));
+    let mut cleaned = Space {
+        cleaned: true,
+        ..nothing_done()
+    };
+
+    let made = tracker.apply(Event::Snapshot(vec![ended]), 5, &mut cleaned);
+
+    assert_eq!(made, [failed(5, "exited with code 129")]);
+}
+
+#[test]
 fn a_snapshot_reports_how_a_followed_worker_ended_while_events_were_dropped() {
     let mut tracker = working();
 
