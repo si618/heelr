@@ -532,8 +532,8 @@ pub fn submit(
                             text: &text,
                             pointer: &pointer,
                         };
-                        // The listing that found no blocked worker finds the worker, so
-                        // the space is listed once.
+                        // `send` finds the worker in the listing made above, so the space
+                        // isn't listed a second time.
                         let sent =
                             fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)
                                 .map_err(by_hand("heelr review submit"))?;
