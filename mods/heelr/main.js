@@ -1,6 +1,6 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
-// waits on the engineer, and the herd. At its foot are `Debug`, which opens the news, the
-// watcher's log, and the space's state in a dialog, and `Heelr Settings`.
+// waits on the engineer, and the herd. At its foot are `Heelr Settings`, and `Debug`, which
+// opens the news, the watcher's log, and the space's state in a dialog.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -17,8 +17,7 @@ import {
 } from "herdr";
 import {
   LINE_NODE,
-  OPEN_DEBUG,
-  OPEN_SETTINGS,
+  FOOT,
   banner,
   beginCall,
   canClean,
@@ -348,7 +347,7 @@ export default class Heelr extends View {
     );
 
     const demo = banner(this.report);
-    // The inbox and the herd scroll, so `Debug` and `Heelr Settings` stay at the panel's
+    // The inbox and the herd scroll, so `Heelr Settings` and `Debug` stay at the panel's
     // foot.
     const body = v_flex()
       .id("heelr-body")
@@ -494,7 +493,7 @@ export default class Heelr extends View {
         .child(svg(icon).size(14))
         .child(text);
     // `clean up` is on the foot's line, at its end: what it removes is what the news tells
-    // of runs that are over, which `Debug` shows. heelr lists what the space's finished runs
+    // of runs that are over, which `Debug` shows, so it comes after them. heelr lists what the space's finished runs
     // left, and removes it on a second click.
     const foot = h_flex()
       .id("heelr-foot")
@@ -502,13 +501,9 @@ export default class Heelr extends View {
       .gap(4)
       .items_center()
       .text_color(t.muted)
-      .child(footItem("heelr-debug", "mods/heelr/bug.svg", "Debug", OPEN_DEBUG))
-      .child(
-        footItem(
-          "heelr-settings",
-          "mods/workspace-chrome/settings.svg",
-          "Heelr Settings",
-          OPEN_SETTINGS,
+      .children(
+        FOOT.map((item) =>
+          footItem(item.id, item.icon, item.text, item.command),
         ),
       )
       .child(div().flex_1())

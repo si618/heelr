@@ -5,6 +5,7 @@ import {
   age,
   LINE_HEIGHT,
   LINE_NODE,
+  FOOT,
   OPEN_DEBUG,
   OPEN_SETTINGS,
   banner,
@@ -951,6 +952,21 @@ test("showTerminal names a terminal on another machine as the app does", () => {
     args: { terminal: "wsl/t3" },
   });
   assert.deepEqual(here, { name: "terminal.peek", args: { terminal: "t4" } });
+});
+
+test("FOOT puts Heelr Settings first, then Debug, each opening its own dialog", () => {
+  assert.deepEqual(
+    FOOT.map((item) => [item.id, item.icon, item.text, item.command]),
+    [
+      [
+        "heelr-settings",
+        "mods/workspace-chrome/settings.svg",
+        "Heelr Settings",
+        OPEN_SETTINGS,
+      ],
+      ["heelr-debug", "mods/heelr/bug.svg", "Debug", OPEN_DEBUG],
+    ],
+  );
 });
 
 test("OPEN_DEBUG opens the debug mod as the app opens a mod", () => {

@@ -633,3 +633,22 @@ export const OPEN_DEBUG = {
   name: "mod.open",
   args: { name: "heelr-debug" },
 };
+
+/**
+ * The two at the panel's foot, in order: `Heelr Settings`, then `Debug`. Each opens its
+ * dialog on a click, as the app's `Settings` does, and closes it on a second.
+ */
+export const FOOT = [
+  {
+    id: "heelr-settings",
+    icon: "mods/workspace-chrome/settings.svg",
+    text: "Heelr Settings",
+    command: OPEN_SETTINGS,
+  },
+  {
+    id: "heelr-debug",
+    icon: "mods/heelr/bug.svg",
+    text: "Debug",
+    command: OPEN_DEBUG,
+  },
+];
