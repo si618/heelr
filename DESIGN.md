@@ -16,7 +16,7 @@ This is the first version. It records what's decided and what's built, and [Not 
   | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
   | `Heelr Settings`, in the panel  | It's set once, and the app draws its own `Settings` under its spaces                                 |
   | `Debug`, in the panel           | The inbox holds the news you act on. Its dialog's news, log, and state answer why something happened |
-  | `clean up`, in the panel        | It acts on runs that are over, which only the news in `Debug` tells of                               |
+  | `Clean up`, in the panel        | It acts on runs that are over, which only the news in `Debug` tells of                               |
   | The composer's bar, in a review | Only for a comment on a file, on the round, or on lines the page no longer shows, which have no row  |
 
 - **One click for each row of a list.** The app takes no click handler from an element inside a list, so a row is one target. A row that needs several actions puts them side by side and works out which was clicked from the pointer's place. Move them into the row's own elements when the app allows it.
@@ -74,7 +74,7 @@ A view names a colour by what it's for. The table gives each role's value where 
 ## Words
 
 - **Follow [AGENTS.md: Writing style](AGENTS.md#writing-style)** for every word a view shows: Australian English, plain words, and no filler.
-- **An action has one name in every view.** `Submit review`, `Add to review`, `Ask the worker now`, `Follow up`, and `clean up` read the same in the panel, the pane, and the CLI's output. A new view uses the name that exists.
+- **An action has one name in every view.** `Submit review`, `Add to review`, `Ask the worker now`, `Follow up`, and `Clean up` read the same in the panel, the pane, and the CLI's output. A new view uses the name that exists.
 - **A label says what a click does or what a thing is.** A state that could surprise you is said in words, and not by colour or a mark alone. A 👎 on a finding stops its fix, so the row says `the worker won't fix F1`.
 - **Write _Heelr_ for the product and `heelr` for the CLI,** as the app writes Herdr. The lockup's own lettering is lower case, and that belongs to the lockup alone.
 

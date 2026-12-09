@@ -153,7 +153,7 @@ To change one, click `Heelr Settings` at the foot of the panel, or run `heelr se
 
 ### Cleaning up
 
-A space keeps what every run and review left. `heelr clean` lists what's left of runs that are over, and of spaces that have closed, and removes nothing. `heelr clean --yes` removes it, and so does `clean up` in the panel. With `clean.auto` on, the watcher does it for you.
+A space keeps what every run and review left. `heelr clean` lists what's left of runs that are over, and of spaces that have closed, and removes nothing. `heelr clean --yes` removes it, and so does `Clean up` in the panel. With `clean.auto` on, the watcher does it for you.
 
 ### The demo
 

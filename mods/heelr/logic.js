@@ -658,3 +658,13 @@ export const FOOT = [
     command: OPEN_DEBUG,
   },
 ];
+
+/**
+ * `Clean up`, at the end of the foot's line, drawn as the two before it are, with a broom.
+ * It shows only while `canClean` says there's something to clean up.
+ */
+export const CLEAN = {
+  id: "heelr-clean",
+  icon: "mods/heelr/brush-cleaning.svg",
+  text: "Clean up",
+};

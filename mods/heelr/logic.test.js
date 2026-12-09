@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  CLEAN,
   age,
   LINE_HEIGHT,
   LINE_NODE,
@@ -994,6 +995,14 @@ test("FOOT puts Heelr Settings first, then Debug, each opening its own dialog", 
       ["heelr-debug", "mods/heelr/bug.svg", "Debug", OPEN_DEBUG],
     ],
   );
+});
+
+test("CLEAN is drawn as a foot item, with a broom", () => {
+  assert.deepEqual(CLEAN, {
+    id: "heelr-clean",
+    icon: "mods/heelr/brush-cleaning.svg",
+    text: "Clean up",
+  });
 });
 
 test("OPEN_DEBUG opens the debug mod as the app opens a mod", () => {

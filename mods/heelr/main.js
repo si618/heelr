@@ -17,6 +17,7 @@ import {
 } from "herdr";
 import {
   LINE_NODE,
+  CLEAN,
   FOOT,
   banner,
   beginCall,
@@ -471,13 +472,12 @@ export default class Heelr extends View {
             ),
         ]
       : [];
-    // One of the two at the panel's foot, drawn as the app draws `Settings` under its
-    // spaces. A click opens its dialog, as the app's `Settings` does, and another closes it.
+    // An item at the panel's foot, drawn as the app draws `Settings` under its spaces.
     const footItem = (
       /** @type {string} */ id,
       /** @type {string} */ icon,
       /** @type {string} */ text,
-      /** @type {{ name: string, args: Record<string, unknown> }} */ command,
+      /** @type {(cx: import("gpui-kit").Context) => void} */ act,
     ) =>
       h_flex()
         .id(id)
@@ -489,12 +489,13 @@ export default class Heelr extends View {
         .rounded(8)
         .cursor_pointer()
         .hover((el) => el.bg(t.hover).text_color(t.foreground))
-        .on_click(() => run(command.name, command.args))
+        .on_click((_event, cx) => act(cx))
         .child(svg(icon).size(14))
         .child(text);
-    // `clean up` is on the foot's line, at its end: what it removes is what the news tells
-    // of runs that are over, which `Debug` shows, so it comes after them. heelr lists what the space's finished runs
-    // left, and removes it on a second click.
+    // `Heelr Settings` and `Debug` each open their dialog on a click, as the app's
+    // `Settings` does, and close it on another. `Clean up` is at the line's end, because
+    // what it removes is what the news tells of runs that are over, which `Debug` shows.
+    // heelr lists what the space's finished runs left, and removes it on a second click.
     const foot = h_flex()
       .id("heelr-foot")
       .flex_none()
@@ -503,13 +504,19 @@ export default class Heelr extends View {
       .text_color(t.muted)
       .children(
         FOOT.map((item) =>
-          footItem(item.id, item.icon, item.text, item.command),
+          footItem(item.id, item.icon, item.text, () =>
+            run(item.command.name, item.command.args),
+          ),
         ),
       )
       .child(div().flex_1())
       .children(
         space && canClean(report)
-          ? [link("clean", "clean up", (cx) => this.clean(cx, space, false))]
+          ? [
+              footItem(CLEAN.id, CLEAN.icon, CLEAN.text, (cx) =>
+                this.clean(cx, space, false),
+              ),
+            ]
           : [],
       );
     return root
