@@ -82,3 +82,28 @@ fn a_worker_that_ended_its_turn_after_approval_makes_no_news_when_run_done_remov
 
     assert_eq!(made, []);
 }
+
+#[test]
+fn a_review_that_ends_after_its_delivered_run_is_done_makes_no_news() {
+    let mut tracker = ready();
+    let mut started = news(Kind::Ready, None);
+    tracker.reviewing(&mut started);
+    tracker.hear_after_done(finished("t2", None), 7, 6);
+
+    let made = tracker.reviewed("fix-anchors", Kind::Ready, "nothing to fix".to_string(), 8);
+
+    assert_eq!(made, None);
+}
+
+#[test]
+fn a_review_that_ends_after_a_snapshot_finds_its_delivered_run_done_makes_no_news() {
+    let mut tracker = ready();
+    let mut started = news(Kind::Ready, None);
+    tracker.reviewing(&mut started);
+    let ended = finished_terminal(worker("t2", "fix-anchors", None, 1), None);
+    tracker.hear_after_done(Event::Snapshot(vec![ended]), 7, 6);
+
+    let made = tracker.reviewed("fix-anchors", Kind::Ready, "nothing to fix".to_string(), 8);
+
+    assert_eq!(made, None);
+}

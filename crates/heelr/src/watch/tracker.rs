@@ -574,20 +574,7 @@ impl Tracker {
         at: u64,
         latest: Latest<'_>,
     ) -> Option<News> {
-        if phase.is_some_and(Phase::is_over) {
-            return None;
-        }
-        if let Some(done) = latest.done(&run) {
-            self.recorded.insert(
-                run,
-                Recorded {
-                    kind: Kind::Done,
-                    phase: Phase::Done,
-                    at: done,
-                    address,
-                    detail: None,
-                },
-            );
+        if self.takes_done(&run, &address, latest) || phase.is_some_and(Phase::is_over) {
             return None;
         }
         Some(News {
@@ -597,6 +584,27 @@ impl Tracker {
             address,
             detail: Some(detail),
         })
+    }
+
+    /// Whether `heelr run done` recorded that `run` is over, as `latest` says. When it did,
+    /// the run's last news here becomes `done`, so a review that ends later makes none. It's
+    /// asked before the worker's own phase, because a delivered run under review is already
+    /// over by its phase, and its last news here would stay `reviewing`.
+    fn takes_done(&mut self, run: &str, address: &str, latest: Latest<'_>) -> bool {
+        let Some(done) = latest.done(run) else {
+            return false;
+        };
+        self.recorded.insert(
+            run.to_string(),
+            Recorded {
+                kind: Kind::Done,
+                phase: Phase::Done,
+                at: done,
+                address: address.to_string(),
+                detail: None,
+            },
+        );
+        true
     }
 
     /// Takes a terminal whose program has ended, which a snapshot lists for a day. It's
@@ -623,6 +631,9 @@ impl Tracker {
         } = detail;
         let run = labels.remove(RUN_LABEL)?;
         if live_runs.contains(&run) {
+            return None;
+        }
+        if self.takes_done(&run, &address, &mut *latest) {
             return None;
         }
         let last = self.recorded.get(&run);
