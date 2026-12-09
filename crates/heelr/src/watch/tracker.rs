@@ -271,8 +271,21 @@ impl Tracker {
     /// since, or a round nobody delivered, makes none. A review that stopped and was then
     /// carried on is news again when it ends another way, or stops for another reason. It
     /// names the run's live worker, or the terminal the run's last news named when the
-    /// worker has stopped.
-    pub fn reviewed(&mut self, run: &str, kind: Kind, detail: String, at: u64) -> Option<News> {
+    /// worker has stopped. A run whose last news in the log is `done`, as `latest` says, is
+    /// over, so its review's end is no news: `heelr run done` ends a run whose worker has
+    /// already stopped without any event that tells this tracker.
+    pub fn reviewed(
+        &mut self,
+        run: &str,
+        kind: Kind,
+        detail: String,
+        at: u64,
+        latest: Latest<'_>,
+    ) -> Option<News> {
+        let address = self.recorded.get(run)?.address.clone();
+        if self.takes_done(run, &address, latest) {
+            return None;
+        }
         let last = self.recorded.get(run)?;
         let ends_anew = match last.kind {
             Kind::Reviewing => true,

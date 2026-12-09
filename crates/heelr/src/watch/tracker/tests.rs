@@ -98,6 +98,15 @@ impl Tracker {
     }
 }
 
+/// A space where `heelr run done` has ended no run.
+fn nothing_done() -> Space {
+    Space {
+        ready_at: None,
+        unchanged: None,
+        done_at: None,
+    }
+}
+
 /// A tracker that has seen the worker `t2` start on `fix-anchors` and begin to work.
 fn working() -> Tracker {
     let mut tracker = Tracker::default();

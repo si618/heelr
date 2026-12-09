@@ -57,7 +57,13 @@ fn a_review_that_ends_after_its_run_is_done_makes_no_news() {
     tracker.reviewing(&mut started);
     tracker.hear_after_done(finished("t2", None), 6, 5);
 
-    let made = tracker.reviewed("fix-anchors", Kind::Ready, "nothing to fix".to_string(), 7);
+    let made = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "nothing to fix".to_string(),
+        7,
+        &mut nothing_done(),
+    );
 
     assert_eq!(made, None);
 }
@@ -90,7 +96,13 @@ fn a_review_that_ends_after_its_delivered_run_is_done_makes_no_news() {
     tracker.reviewing(&mut started);
     tracker.hear_after_done(finished("t2", None), 7, 6);
 
-    let made = tracker.reviewed("fix-anchors", Kind::Ready, "nothing to fix".to_string(), 8);
+    let made = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "nothing to fix".to_string(),
+        8,
+        &mut nothing_done(),
+    );
 
     assert_eq!(made, None);
 }
@@ -103,7 +115,46 @@ fn a_review_that_ends_after_a_snapshot_finds_its_delivered_run_done_makes_no_new
     let ended = finished_terminal(worker("t2", "fix-anchors", None, 1), None);
     tracker.hear_after_done(Event::Snapshot(vec![ended]), 7, 6);
 
-    let made = tracker.reviewed("fix-anchors", Kind::Ready, "nothing to fix".to_string(), 8);
+    let made = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "nothing to fix".to_string(),
+        8,
+        &mut nothing_done(),
+    );
 
     assert_eq!(made, None);
+}
+
+#[test]
+fn a_review_that_ends_after_run_done_ends_a_stopped_worker_makes_no_news() {
+    let mut tracker = ready();
+    let mut started = news(Kind::Ready, None);
+    tracker.reviewing(&mut started);
+    // The worker stopped while its run was under review, which is no news.
+    tracker.hear(finished("t2", Some(0)), 6);
+    // `heelr run done` then finds no live terminal, so no event follows it.
+    let mut done = Space {
+        ready_at: None,
+        unchanged: None,
+        done_at: Some(7),
+    };
+
+    let made = tracker.reviewed(
+        "fix-anchors",
+        Kind::Ready,
+        "nothing to fix".to_string(),
+        8,
+        &mut done,
+    );
+    let again = tracker.reviewed(
+        "fix-anchors",
+        Kind::ReviewStopped,
+        "stopped".to_string(),
+        9,
+        &mut nothing_done(),
+    );
+
+    assert_eq!(made, None);
+    assert_eq!(again, None, "the run's last news here is done");
 }

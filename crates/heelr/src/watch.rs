@@ -754,7 +754,11 @@ pub fn watch(
                     Close::Ready => Kind::Ready,
                     Close::Stopped => Kind::ReviewStopped,
                 };
-                if let Some(item) = tracker.reviewed(&run, kind, detail, at) {
+                let mut runs = Runs {
+                    space: &folder,
+                    unread: None,
+                };
+                if let Some(item) = tracker.reviewed(&run, kind, detail, at, &mut runs) {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
                     pending.push_back(item.to_message());
