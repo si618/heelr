@@ -12,7 +12,7 @@ use clap_complete::CompleteEnv;
 use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::publish_artifact::{self, Change};
-use heelr::roles::AgentCommand;
+use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
     inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, roles,
@@ -282,7 +282,7 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS,
                 )
             }),
-        Command::Watch { space, debug } => roles::check(&hc, AgentCommand::Watch)
+        Command::Watch { space, debug } => roles::check(&hc, Checked::Watch, None)
             .and_then(|_| state::root_from_env())
             .and_then(|root| {
                 watch::watch(
@@ -353,12 +353,12 @@ fn session_command(hc: &HcCli) -> Result<(String, ExitCode), Error> {
 
 fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Error> {
     let agent = match &command {
-        RunCommand::Status { .. } => Some(AgentCommand::RunStatus),
-        RunCommand::Deliver { .. } => Some(AgentCommand::RunDeliver),
+        RunCommand::Status { .. } => Some(Checked::RunStatus),
+        RunCommand::Deliver { .. } => Some(Checked::RunDeliver),
         RunCommand::Start { .. } | RunCommand::Session => None,
     };
     if let Some(agent) = agent {
-        roles::check(hc, agent)?;
+        roles::check(hc, agent, None)?;
     }
     let root = state::root_from_env()?;
     match command {
@@ -422,10 +422,10 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
 
 fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCode), Error> {
     let agent = match &command {
-        ReviewCommand::Finding { .. } => Some(AgentCommand::ReviewFinding),
-        ReviewCommand::Vote { .. } => Some(AgentCommand::ReviewVote),
-        ReviewCommand::Done { .. } => Some(AgentCommand::ReviewDone),
-        ReviewCommand::Reply { .. } => Some(AgentCommand::ReviewReply),
+        ReviewCommand::Finding { .. } => Some(Checked::ReviewFinding),
+        ReviewCommand::Vote { .. } => Some(Checked::ReviewVote),
+        ReviewCommand::Done { .. } => Some(Checked::ReviewDone),
+        ReviewCommand::Reply { .. } => Some(Checked::ReviewReply),
         ReviewCommand::Start { .. }
         | ReviewCommand::Read { .. }
         | ReviewCommand::Diff { .. }
@@ -439,7 +439,7 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
         | ReviewCommand::Show { .. } => None,
     };
     if let Some(agent) = agent {
-        roles::check(hc, agent)?;
+        roles::check(hc, agent, None)?;
     }
     let root = state::root_from_env()?;
     let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
@@ -462,6 +462,27 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
     };
     let space_id = heelr::hc::space_of(hc, space)?;
     let space = state::Space::new(&root, &space_id)?.with_settings(settings::file_from_env());
+    // The engineer's command needs the space, whose demo's fake drover stands in for them.
+    let engineers = match &command {
+        ReviewCommand::Comment { .. } => Some(Checked::ReviewComment),
+        ReviewCommand::Ask { .. } => Some(Checked::ReviewAsk),
+        ReviewCommand::Submit { .. } => Some(Checked::ReviewSubmit),
+        ReviewCommand::Mark { .. } => Some(Checked::ReviewMark),
+        ReviewCommand::FollowUp { .. } => Some(Checked::ReviewFollowUp),
+        ReviewCommand::Start { .. }
+        | ReviewCommand::Finding { .. }
+        | ReviewCommand::Vote { .. }
+        | ReviewCommand::Done { .. }
+        | ReviewCommand::Reply { .. }
+        | ReviewCommand::Read { .. }
+        | ReviewCommand::Diff { .. }
+        | ReviewCommand::Verify { .. }
+        | ReviewCommand::More { .. }
+        | ReviewCommand::Show { .. } => None,
+    };
+    if let Some(engineers) = engineers {
+        roles::check(hc, engineers, space.demo())?;
+    }
     let named = "clap offers only the names the library reads";
     let reviewed = match command {
         ReviewCommand::Start { base, read, .. } => {

@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{ROLE_LABEL, SPACE_LABEL};
+use crate::hc::{DEMO_SPACE, ROLE_LABEL};
 
 const ROLES: [Role; 7] = [
     Role::Drover,
@@ -12,34 +14,90 @@ const ROLES: [Role; 7] = [
     Role::Watch,
 ];
 
-/// This process runs in terminal `t2` of space `sp1`, whose `heelr.role` is `role`.
-fn in_terminal(role: Option<&str>) -> FakeHc {
-    let mut labels = vec![(SPACE_LABEL, "sp1")];
-    labels.extend(role.map(|role| (ROLE_LABEL, role)));
+/// This process runs in terminal `t2`, which carries `labels`.
+fn in_terminal(labels: &[(&str, &str)]) -> FakeHc {
     FakeHc {
         own_address: Some("t2".to_string()),
-        terminals: vec![terminal("t2", &labels)],
+        terminals: vec![terminal("t2", labels)],
         ..FakeHc::default()
     }
 }
 
-/// The error `command` gives in a terminal whose role is `found`.
-fn refusal(command: AgentCommand, found: Option<Role>) -> String {
+/// This process runs in terminal `t2` of space `sp1`, whose `heelr.role` is `role`.
+fn with_role(role: Option<&str>) -> FakeHc {
+    let mut labels = vec![(SPACE_LABEL, "sp1")];
+    labels.extend(role.map(|role| (ROLE_LABEL, role)));
+    in_terminal(&labels)
+}
+
+/// The agent's commands, each with the roles it runs in.
+fn agents() -> impl Iterator<Item = (Command, &'static [Role])> {
+    Command::ALL
+        .into_iter()
+        .filter_map(|command| match command.runs() {
+            Runs::In(needs) => Some((command, needs)),
+            Runs::Engineer => None,
+        })
+}
+
+/// The engineer's commands.
+fn engineers() -> impl Iterator<Item = Command> {
+    Command::ALL
+        .into_iter()
+        .filter(|command| command.runs() == Runs::Engineer)
+}
+
+/// The fake demo that started at 1700 in the space `heelr-demo`.
+fn fake_demo() -> Demo {
+    Demo {
+        space: DEMO_SPACE.to_string(),
+        folder: PathBuf::from("/demo"),
+        at: 1700,
+        fake: true,
+    }
+}
+
+/// The demo's drover: a drover's terminal in `space` that carries `heelr.demo=<demo>`.
+fn demo_drover(space: &str, demo: &str) -> FakeHc {
+    in_terminal(&[
+        (SPACE_LABEL, space),
+        (ROLE_LABEL, "drover"),
+        (DEMO_LABEL, demo),
+    ])
+}
+
+/// The error an agent's `command` gives in a terminal whose role is `found`.
+fn refusal(command: Command, found: Option<Role>) -> String {
+    let Runs::In(needs) = command.runs() else {
+        panic!("{command:?} is the engineer's");
+    };
     Error::WrongRole {
         command: command.name(),
-        needs: command.roles(),
+        needs,
+        found,
+    }
+    .to_string()
+}
+
+/// The error the engineer's `command` gives in a terminal whose role is `found`.
+fn engineers_refusal(command: Command, found: Role) -> String {
+    Error::EngineersCommand {
+        command: command.name(),
         found,
     }
     .to_string()
 }
 
 #[test]
-fn roles_follow_the_table_each_command_is_built_for() {
-    let table: Vec<(&str, Vec<&str>)> = AgentCommand::ALL
+fn runs_follows_the_table_each_command_is_built_for() {
+    let table: Vec<(&str, Vec<&str>)> = Command::ALL
         .iter()
         .map(|command| {
-            let roles = command.roles().iter().map(Role::as_str).collect();
-            (command.name(), roles)
+            let runs = match command.runs() {
+                Runs::In(needs) => needs.iter().map(Role::as_str).collect(),
+                Runs::Engineer => vec!["the engineer"],
+            };
+            (command.name(), runs)
         })
         .collect();
 
@@ -58,30 +116,39 @@ fn roles_follow_the_table_each_command_is_built_for() {
                 vec!["reviewer", "security", "adversary"]
             ),
             ("heelr review reply", vec!["worker"]),
+            ("heelr review comment", vec!["the engineer"]),
+            ("heelr review ask", vec!["the engineer"]),
+            ("heelr review submit", vec!["the engineer"]),
+            ("heelr review mark", vec!["the engineer"]),
+            ("heelr review follow-up", vec!["the engineer"]),
             ("heelr watch", vec!["watch"]),
         ]
     );
 }
 
 #[test]
-fn check_runs_each_command_in_a_terminal_of_its_role() {
-    for command in AgentCommand::ALL {
-        for role in command.roles() {
-            let hc = in_terminal(Some(role.as_str()));
+fn check_runs_each_agents_command_in_a_terminal_of_its_role() {
+    for (command, needs) in agents() {
+        for role in needs {
+            let hc = with_role(Some(role.as_str()));
 
-            let checked = check(&hc, command);
+            let checked = check(&hc, command, None);
 
-            assert_eq!(checked.ok().as_ref(), Some(role), "{command:?} as {role:?}");
+            assert_eq!(
+                checked.ok().flatten().as_ref(),
+                Some(role),
+                "{command:?} as {role:?}"
+            );
         }
     }
 }
 
 #[test]
-fn check_refuses_each_command_in_a_terminal_with_no_role() {
-    for command in AgentCommand::ALL {
-        let hc = in_terminal(None);
+fn check_refuses_each_agents_command_in_a_terminal_with_no_role() {
+    for (command, _) in agents() {
+        let hc = with_role(None);
 
-        let checked = check(&hc, command);
+        let checked = check(&hc, command, None);
 
         let error = checked.expect_err(command.name());
         assert_eq!(error.to_string(), refusal(command, None), "{command:?}");
@@ -89,11 +156,11 @@ fn check_refuses_each_command_in_a_terminal_with_no_role() {
 }
 
 #[test]
-fn check_refuses_each_command_outside_an_hc_terminal() {
-    for command in AgentCommand::ALL {
+fn check_refuses_each_agents_command_outside_an_hc_terminal() {
+    for (command, _) in agents() {
         let hc = FakeHc::default();
 
-        let checked = check(&hc, command);
+        let checked = check(&hc, command, None);
 
         let error = checked.expect_err(command.name());
         assert_eq!(error.to_string(), refusal(command, None), "{command:?}");
@@ -101,13 +168,13 @@ fn check_refuses_each_command_outside_an_hc_terminal() {
 }
 
 #[test]
-fn check_refuses_each_command_in_a_terminal_of_every_other_role() {
-    for command in AgentCommand::ALL {
-        let others = ROLES.iter().filter(|role| !command.roles().contains(role));
+fn check_refuses_each_agents_command_in_a_terminal_of_every_other_role() {
+    for (command, needs) in agents() {
+        let others = ROLES.iter().filter(|role| !needs.contains(role));
         for role in others.chain(&[Role::Other("tester".to_string())]) {
-            let hc = in_terminal(Some(role.as_str()));
+            let hc = with_role(Some(role.as_str()));
 
-            let checked = check(&hc, command);
+            let checked = check(&hc, command, None);
 
             let error = checked.expect_err(command.name());
             let expected = refusal(command, Some(role.clone()));
@@ -117,8 +184,124 @@ fn check_refuses_each_command_in_a_terminal_of_every_other_role() {
 }
 
 #[test]
+fn check_runs_each_engineers_command_in_a_terminal_with_no_role() {
+    for command in engineers() {
+        let hc = with_role(None);
+
+        let checked = check(&hc, command, None);
+
+        assert_eq!(checked.ok(), Some(None), "{command:?}");
+    }
+}
+
+#[test]
+fn check_runs_each_engineers_command_outside_an_hc_terminal() {
+    for command in engineers() {
+        let hc = FakeHc::default();
+
+        let checked = check(&hc, command, None);
+
+        assert_eq!(checked.ok(), Some(None), "{command:?}");
+    }
+}
+
+#[test]
+fn check_refuses_each_engineers_command_in_a_terminal_with_any_role() {
+    for command in engineers() {
+        for role in ROLES.iter().chain(&[Role::Other("tester".to_string())]) {
+            let hc = with_role(Some(role.as_str()));
+
+            let checked = check(&hc, command, None);
+
+            let error = checked.expect_err(command.name());
+            let expected = engineers_refusal(command, role.clone());
+            assert_eq!(error.to_string(), expected, "{command:?} as {role:?}");
+        }
+    }
+}
+
+#[test]
+fn check_runs_each_engineers_command_for_the_fake_demos_drover() {
+    let demo = fake_demo();
+    for command in engineers() {
+        let hc = demo_drover(DEMO_SPACE, "1700");
+
+        let checked = check(&hc, command, Some(&demo));
+
+        assert_eq!(checked.ok(), Some(Some(Role::Drover)), "{command:?}");
+    }
+}
+
+#[test]
+fn check_refuses_the_engineers_command_for_a_drover_in_another_space() {
+    let demo = fake_demo();
+    let hc = with_role(Some("drover"));
+
+    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+
+    let error = checked.expect_err("a drover in sp1");
+    let expected = engineers_refusal(Command::ReviewSubmit, Role::Drover);
+    assert_eq!(error.to_string(), expected);
+}
+
+#[test]
+fn check_refuses_the_engineers_command_for_a_drover_that_names_the_demos_space() {
+    let demo = fake_demo();
+    let hc = demo_drover("sp1", "1700");
+
+    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+
+    let error = checked.expect_err("a drover in sp1 with the demo's label");
+    let expected = engineers_refusal(Command::ReviewSubmit, Role::Drover);
+    assert_eq!(error.to_string(), expected);
+}
+
+#[test]
+fn check_refuses_the_engineers_command_for_an_earlier_demos_drover() {
+    let demo = fake_demo();
+    let hc = demo_drover(DEMO_SPACE, "1600");
+
+    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+
+    let error = checked.expect_err("a drover of the demo that started at 1600");
+    let expected = engineers_refusal(Command::ReviewSubmit, Role::Drover);
+    assert_eq!(error.to_string(), expected);
+}
+
+#[test]
+fn check_refuses_the_engineers_command_for_a_demo_drover_with_real_agents() {
+    let demo = Demo {
+        fake: false,
+        ..fake_demo()
+    };
+    let hc = demo_drover(DEMO_SPACE, "1700");
+
+    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+
+    let error = checked.expect_err("a real demo's drover");
+    let expected = engineers_refusal(Command::ReviewSubmit, Role::Drover);
+    assert_eq!(error.to_string(), expected);
+}
+
+#[test]
+fn check_refuses_the_engineers_command_for_a_demo_worker() {
+    let demo = fake_demo();
+    let hc = in_terminal(&[
+        (SPACE_LABEL, DEMO_SPACE),
+        (ROLE_LABEL, "worker"),
+        (DEMO_LABEL, "1700"),
+    ]);
+
+    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+
+    let error = checked.expect_err("the demo's worker");
+    let expected = engineers_refusal(Command::ReviewSubmit, Role::Worker);
+    assert_eq!(error.to_string(), expected);
+}
+
+#[test]
 fn wrong_role_names_the_role_a_worker_command_needs_and_the_role_it_found() {
-    let error = refusal(AgentCommand::RunStatus, Some(Role::Reviewer));
+    let error = refusal(Command::RunStatus, Some(Role::Reviewer));
 
     assert_eq!(
         error,
@@ -128,10 +311,20 @@ fn wrong_role_names_the_role_a_worker_command_needs_and_the_role_it_found() {
 
 #[test]
 fn wrong_role_lists_each_reviewer_role_and_says_when_it_found_none() {
-    let error = refusal(AgentCommand::ReviewFinding, None);
+    let error = refusal(Command::ReviewFinding, None);
 
     assert_eq!(
         error,
         "`heelr review finding` runs only in a terminal whose `heelr.role` is `reviewer`, `security`, or `adversary`, and this terminal has none: only an agent Heelr started runs it"
+    );
+}
+
+#[test]
+fn engineers_command_says_it_is_the_engineers_and_names_the_role_it_found() {
+    let error = engineers_refusal(Command::ReviewSubmit, Role::Worker);
+
+    assert_eq!(
+        error,
+        "`heelr review submit` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `worker`"
     );
 }

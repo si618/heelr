@@ -103,6 +103,9 @@ pub enum Error {
         needs: &'static [Role],
         found: Option<Role>,
     },
+    /// The engineer's command ran in a terminal whose `heelr.role` is `found`, which is an
+    /// agent's.
+    EngineersCommand { command: &'static str, found: Role },
     /// `git` couldn't start, usually because it isn't installed.
     GitNotStarted { source: std::io::Error },
     /// `git` ran and reported a failure.
@@ -574,6 +577,11 @@ impl fmt::Display for Error {
                 f,
                 "this terminal has no `heelr.role` label: only the command of a template Heelr starts runs `heelr session`"
             ),
+            Self::EngineersCommand { command, found } => write!(
+                f,
+                "`{command}` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `{}`",
+                found.as_str()
+            ),
             Self::WrongRole {
                 command,
                 needs,
@@ -728,6 +736,7 @@ impl std::error::Error for Error {
             | Self::NoRun
             | Self::NoRole
             | Self::WrongRole { .. }
+            | Self::EngineersCommand { .. }
             | Self::Git { .. }
             | Self::NotARepository { .. }
             | Self::NoCommit { .. }
