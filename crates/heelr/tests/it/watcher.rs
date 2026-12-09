@@ -105,6 +105,31 @@ fn run_status_starts_the_watcher_again_and_says_so() {
     );
 }
 
+#[test]
+fn run_deliver_as_json_starts_the_watcher_again() {
+    let herd = Herd::start();
+    let work = herd.repository();
+    herd.heelr(&["up", "--space", SPACE]);
+    let first = the_watcher(&herd);
+    herd.hc(&["kill", &first]);
+    wait_ended(&herd, &first);
+    let steps = json!([
+        { "write": { "path": "change.txt", "text": "one\n" } },
+        { "run": ["heelr", "run", "deliver", "--json"] },
+    ]);
+
+    start_run_in(&herd, &work, "deliver", &steps);
+
+    let start = Instant::now();
+    while live_watchers(&herd).is_empty() {
+        assert!(
+            start.elapsed() < PATIENCE,
+            "`heelr run deliver --json` started no watcher"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// The addresses of the live terminals whose `heelr.role` is `watch`, as `hc` lists them.
 /// It asks `hc` directly, because `heelr status` would start a watcher beside a drover.
 fn live_watchers(herd: &Herd) -> Vec<String> {

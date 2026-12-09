@@ -471,13 +471,9 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
                 checks::run_one,
             )?;
             let text = render(&ready, json, run::Delivered::to_text);
-            // JSON is left as it is, because a program reads it.
-            let text = if json {
-                text
-            } else {
-                with_revived(hc, &root, text)
-            };
-            Ok((text, ExitCode::SUCCESS))
+            let revived = with_revived(hc, &root, text.clone());
+            // A program reads the JSON, so it stays as it is, and the watcher starts anyway.
+            Ok((if json { text } else { revived }, ExitCode::SUCCESS))
         }
         RunCommand::Done { name, space, json } => {
             let done = run_done::done(hc, &root, space.as_deref(), &name, run::now())?;
