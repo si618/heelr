@@ -54,6 +54,12 @@ pub enum Error {
     UnknownRun { run: String, space: String },
     /// `heelr run done` named a run whose folder has changes no commit holds.
     RunUncommitted { run: String, folder: PathBuf },
+    /// A drover's command named a space other than the one its drover is in.
+    OtherSpace {
+        command: &'static str,
+        own: String,
+        space: String,
+    },
     /// `heelr run start --worktree` ran in a folder that no repository holds.
     WorktreeNoRepository { folder: PathBuf },
     /// The folder a run's worktree would go in is already there.
@@ -331,6 +337,14 @@ impl fmt::Display for Error {
             Self::UnknownRun { run, space } => write!(
                 f,
                 "space {space} has no run `{run}`: no live terminal, news, or progress names it"
+            ),
+            Self::OtherSpace {
+                command,
+                own,
+                space,
+            } => write!(
+                f,
+                "`{command}` acts only on the space its drover is in, which is {own}, not {space}"
             ),
             Self::RunUncommitted { run, folder } => write!(
                 f,
@@ -738,6 +752,7 @@ impl std::error::Error for Error {
             | Self::RunExists { .. }
             | Self::UnknownRun { .. }
             | Self::RunUncommitted { .. }
+            | Self::OtherSpace { .. }
             | Self::WorktreeNoRepository { .. }
             | Self::WorktreeFolderTaken { .. }
             | Self::WorktreeFolderListed { .. }

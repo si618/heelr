@@ -113,6 +113,41 @@ fn done_clears_a_run_already_in_the_inbox_as_failed() {
 }
 
 #[test]
+fn done_refuses_a_space_other_than_the_drovers_own() {
+    let state = tempfile::tempdir().unwrap();
+    let mut other = live_worker();
+    other
+        .labels
+        .insert(SPACE_LABEL.to_string(), "sp2".to_string());
+    let hc = drover_beside(vec![other]);
+    Space::new(state.path(), "sp2")
+        .unwrap()
+        .news()
+        .append(&told(3, Kind::Ready, "t2"))
+        .unwrap();
+
+    let refused = done(&hc, state.path(), Some("sp2"), "fix-anchors", 4).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "`heelr run done` acts only on the space its drover is in, which is sp1, not sp2"
+    );
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+    let sp2 = Space::new(state.path(), "sp2").unwrap();
+    assert_eq!(sp2.news().read::<News>().unwrap().records.len(), 1);
+}
+
+#[test]
+fn done_takes_its_own_space_named_with_space() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    let done = done(&hc, state.path(), Some("sp1"), "fix-anchors", 4).unwrap();
+
+    assert_eq!(done.ended.as_deref(), Some("t2"));
+}
+
+#[test]
 fn done_refuses_a_run_it_does_not_know() {
     let state = tempfile::tempdir().unwrap();
     let hc = drover_beside(Vec::new());

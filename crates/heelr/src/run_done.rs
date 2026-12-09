@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::error::Error;
 use crate::git;
-use crate::hc::{Hc, RUN_LABEL, find_labelled, space_of};
+use crate::hc::{Hc, RUN_LABEL, SPACE_LABEL, find_labelled, space_of};
 use crate::run::{check_name, latest_progress, work_folders};
 use crate::state::Space;
 use crate::watch::{Kind, News};
@@ -46,7 +46,9 @@ impl Done {
     }
 }
 
-/// Ends `run` in `space`, or in the space this runs in, at the time `at`. It refuses a run
+/// Ends `run` in `space`, or in the space this runs in, at the time `at`. A drover ends
+/// only its own space's runs, so a `space` other than the one this terminal is in is
+/// refused before anything is read or ended. It refuses a run
 /// that no live terminal, news, or progress in the space names, and one whose work has
 /// changes that no commit holds, naming the folder. The work's folder is where Heelr
 /// recorded it: a folder that's gone, such as a worktree the engineer removed after the
@@ -64,6 +66,19 @@ pub fn done(
 ) -> Result<Done, Error> {
     check_name(run)?;
     let space_id = space_of(hc, space)?;
+    let own = match hc.own_address() {
+        Some(address) => hc.terminal(address)?.labels.remove(SPACE_LABEL),
+        None => None,
+    };
+    if let Some(own) = own
+        && own != space_id
+    {
+        return Err(Error::OtherSpace {
+            command: "heelr run done",
+            own,
+            space: space_id,
+        });
+    }
     let space = Space::new(root, &space_id)?;
     let live = find_labelled(hc, &space_id, RUN_LABEL, run)?;
     let last = space
