@@ -78,6 +78,9 @@ pub(crate) struct FakeHc {
     pub programs: RefCell<Vec<Program>>,
     /// Whether `run_program` fails.
     pub refuse_run: Cell<bool>,
+    /// Whether `run_program` refuses a program with a name, as `hc` does when a live
+    /// terminal holds the name.
+    pub name_taken: Cell<bool>,
     /// What `events` replays the first time. Each one's raw line is `line 1`, `line 2`,
     /// and so on.
     pub events: Vec<Event>,
@@ -162,8 +165,9 @@ impl Hc for FakeHc {
                 ..Detail::default()
             });
         }
+        // `hc` takes a terminal's name in place of its address.
         self.known()
-            .find(|detail| detail.address == address)
+            .find(|detail| detail.address == address || detail.name.as_deref() == Some(address))
             .cloned()
             .ok_or_else(|| Error::HcFailed {
                 args: vec!["get".to_string(), address.to_string()],
@@ -202,6 +206,12 @@ impl Hc for FakeHc {
             return Err(Error::HcFailed {
                 args: vec!["run".to_string()],
                 stderr: "the core stopped".to_string(),
+            });
+        }
+        if self.name_taken.get() && program.name.is_some() {
+            return Err(Error::HcFailed {
+                args: vec!["run".to_string()],
+                stderr: r#"{"error":{"kind":"name_taken"}}"#.to_string(),
             });
         }
         self.programs.borrow_mut().push(program.clone());

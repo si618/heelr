@@ -548,6 +548,65 @@ fn watch_refuses_to_start_beside_a_watcher_that_has_no_tab() {
     );
 }
 
+/// The watcher in `t8` of [`a_run_from_start_to_ready`], started at `own`, beside one in `t7`
+/// started at `other`, and how the one in `t8` ended.
+fn beside_a_watcher_started_at(own: u64, other: u64) -> Result<Infallible, Error> {
+    let folder = tempfile::tempdir().unwrap();
+    let mut hc = a_run_from_start_to_ready();
+    hc.terminals[0].created_ms = Some(own);
+    hc.terminals.push(Detail {
+        created_ms: Some(other),
+        ..terminal(
+            "t7",
+            &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, Role::Watch.as_str())],
+            None,
+            0,
+        )
+    });
+
+    watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    )
+}
+
+#[test]
+fn watch_stays_beside_a_watcher_hc_started_after_it() {
+    let result = beside_a_watcher_started_at(100, 200);
+
+    assert!(
+        matches!(&result, Err(Error::EventsEnded { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn watch_ends_beside_a_watcher_hc_started_before_it() {
+    let result = beside_a_watcher_started_at(200, 100);
+
+    assert!(
+        matches!(&result, Err(Error::WatcherExists { address, .. }) if address == "t7"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn watch_started_in_the_same_millisecond_as_another_goes_by_address() {
+    let result = beside_a_watcher_started_at(100, 100);
+
+    // `t7` comes before `t8`.
+    assert!(
+        matches!(&result, Err(Error::WatcherExists { address, .. }) if address == "t7"),
+        "{result:?}"
+    );
+}
+
 #[test]
 fn watch_starts_beside_a_watcher_whose_program_has_ended() {
     let folder = tempfile::tempdir().unwrap();

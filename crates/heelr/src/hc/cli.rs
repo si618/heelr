@@ -1,6 +1,5 @@
 //! The real `hc`: each call runs the program and reads what it prints.
 
-use super::launch::is_name_taken;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Lines, Read};
@@ -11,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use super::{
     APP_HOME, Core, Detail, Events, Found, Hc, Install, Launch, Line, Listed, Location, Machine,
-    Program, RUN_LABEL, SPACE_LABEL, Started, Typed, WATCHED_LABEL, mod_logic_path, parse_core,
-    parse_detail, parse_event, parse_listing, parse_machines, parse_started, parse_templates,
-    parse_typed, parse_version,
+    Program, RUN_LABEL, SPACE_LABEL, Started, Typed, WATCHED_LABEL, is_name_taken, mod_logic_path,
+    parse_core, parse_detail, parse_event, parse_listing, parse_machines, parse_started,
+    parse_templates, parse_typed, parse_version,
 };
 use crate::error::Error;
 

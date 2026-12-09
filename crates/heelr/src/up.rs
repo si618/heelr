@@ -378,7 +378,10 @@ pub(crate) fn up_with(
     // The watcher starts first, so it sees the drover start.
     let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
         Some(address) => (address, false),
-        None => (start_watcher(hc, &space_id, heelr, debug, extras)?, true),
+        None => {
+            let watcher = start_watcher(hc, &space_id, heelr, debug, extras)?;
+            (watcher.address, watcher.started)
+        }
     };
     if let Some(address) = drover {
         return Ok(Up {
@@ -1052,6 +1055,7 @@ mod tests {
                     ("heelr.space".to_string(), "sp1".to_string()),
                     ("heelr.role".to_string(), "watch".to_string()),
                 ],
+                name: Some("wsp1".to_string()),
                 cwd: None,
             }]
         );

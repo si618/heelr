@@ -9,18 +9,42 @@ use serde::Serialize;
 use super::{Extras, with_role};
 use crate::error::Error;
 use crate::hc::{
-    DEMO_LABEL, Hc, Program, ROLE_LABEL, Role, WATCHED_LABEL, live_terminals, space_of,
+    DEMO_LABEL, Hc, Program, ROLE_LABEL, Role, WATCHED_LABEL, is_name_taken, live_terminals,
+    space_of,
 };
 use crate::state::{Space, write_whole};
 
-/// Starts `heelr watch` for the space in a terminal of its own, and returns its address.
+/// The name of the watcher's terminal for the space with the id `space`: `w` and the id's
+/// last 31 characters. `hc` takes 1 to 32 of `a-z`, `0-9`, `-`, `_`, and `.` for a name, and
+/// a space's id is 34 characters, so its start is cut, which is the same in every id.
+pub(crate) fn watcher_name(space: &str) -> String {
+    let chars: Vec<char> = space.chars().collect();
+    let last = &chars[chars.len().saturating_sub(31)..];
+    std::iter::once('w')
+        .chain(last.iter().map(|c| match c.to_ascii_lowercase() {
+            c @ ('a'..='z' | '0'..='9' | '-' | '_' | '.') => c,
+            _ => '-',
+        }))
+        .collect()
+}
+
+/// A watcher that [`start_watcher`] found or started.
+pub(super) struct Watcher {
+    pub address: String,
+    /// False when another call started the space's watcher first, and `hc` refused this one.
+    pub started: bool,
+}
+
+/// Starts `heelr watch` for the space in a terminal of its own. The terminal is named for
+/// the space, so `hc` starts one when two calls start it at once, and the call it refuses
+/// finds the one the other started.
 pub(super) fn start_watcher(
     hc: &impl Hc,
     space: &str,
     heelr: &Path,
     debug: bool,
     extras: &Extras<'_>,
-) -> Result<String, Error> {
+) -> Result<Watcher, Error> {
     let mut argv = vec![
         heelr.to_string_lossy().into_owned(),
         "watch".to_string(),
@@ -30,6 +54,7 @@ pub(super) fn start_watcher(
     if debug {
         argv.push("--debug".to_string());
     }
+    let name = watcher_name(space);
     let started = hc.run_program(&Program {
         argv,
         // No `herdr.space`: the app would give the watcher a tab.
@@ -40,9 +65,21 @@ pub(super) fn start_watcher(
         .into_iter()
         .chain(extras.labels.iter().cloned())
         .collect(),
+        name: Some(name.clone()),
         cwd: extras.cwd.clone(),
-    })?;
-    Ok(started.address)
+    });
+    match started {
+        Ok(started) => Ok(Watcher {
+            address: started.address,
+            started: true,
+        }),
+        // `hc` takes a name in place of an address.
+        Err(error) if is_name_taken(&error) => Ok(Watcher {
+            address: hc.terminal(&name)?.address,
+            started: false,
+        }),
+        Err(error) => Err(error),
+    }
 }
 
 /// What a command did about a space whose drover is live and whose watcher isn't. The
@@ -86,8 +123,9 @@ pub fn revive(hc: &impl Hc, root: &Path, space: Option<&str>, heelr: &Path) -> O
         start_watcher(hc, &space, heelr, false, &extras).map(Some)
     })();
     match started {
-        Ok(None) => None,
-        Ok(Some(address)) => Some(Revived {
+        // Another command started it first, and says so itself.
+        Ok(None | Some(Watcher { started: false, .. })) => None,
+        Ok(Some(Watcher { address, .. })) => Some(Revived {
             line: format!("started the space's watcher in terminal {address}"),
             address: Some(address),
         }),
@@ -119,7 +157,7 @@ pub(super) fn release(space: &Space) -> Result<(), Error> {
 mod tests {
     use super::*;
     use crate::hc::fake::{FakeHc, terminal};
-    use crate::hc::{DEMO_SPACE, SPACE_LABEL};
+    use crate::hc::{DEMO_SPACE, Detail, SPACE_LABEL};
 
     /// Space `sp1` with a live drover and no watcher.
     fn without_watcher() -> FakeHc {
@@ -253,5 +291,51 @@ mod tests {
             revived.line,
             "couldn't start the space's watcher: `hc run` failed: the core stopped"
         );
+    }
+
+    #[test]
+    fn watcher_name_is_w_and_the_last_31_characters_of_the_space() {
+        let name = watcher_name("spb684a33226482fe63fe67bd9074622ff");
+
+        assert_eq!(name, "w684a33226482fe63fe67bd9074622ff");
+        assert_eq!(name.len(), 32);
+        assert_eq!(watcher_name("Heelr-Demo"), "wheelr-demo");
+    }
+
+    #[test]
+    fn revive_starts_the_watcher_by_the_spaces_name() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = without_watcher();
+
+        revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+
+        assert_eq!(hc.programs.borrow()[0].name.as_deref(), Some("wsp1"));
+    }
+
+    #[test]
+    fn revive_says_nothing_when_another_command_started_the_watcher_first() {
+        let state = tempfile::tempdir().unwrap();
+        let mut hc = FakeHc {
+            name_taken: std::cell::Cell::new(true),
+            ..without_watcher()
+        };
+        // The one the other command started, which the listing didn't have yet.
+        hc.terminals.push(Detail {
+            name: Some("wsp1".to_string()),
+            ..terminal("t5", &[(ROLE_LABEL, "watch")])
+        });
+
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        let found = start_watcher(
+            &hc,
+            "sp1",
+            Path::new("/bin/heelr"),
+            false,
+            &Extras::default(),
+        )
+        .unwrap();
+
+        assert_eq!(revived, None);
+        assert_eq!((found.address.as_str(), found.started), ("t5", false));
     }
 }

@@ -19,8 +19,8 @@ pub use install::{
     parse_machines, parse_version,
 };
 pub use launch::{
-    FirstMessage, Launch, Parent, Program, Started, Typed, parse_started, parse_templates,
-    parse_typed, terminal_name,
+    FirstMessage, Launch, Parent, Program, Started, Typed, is_name_taken, parse_started,
+    parse_templates, parse_typed, terminal_name,
 };
 pub use names::{
     DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, DONE_LABEL, DROVER_TEMPLATE, FAKE_DEMO_SPACE,

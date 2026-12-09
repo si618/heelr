@@ -102,3 +102,99 @@ fn run_status_starts_the_watcher_again_and_says_so() {
         format!("recorded for run alpha\nstarted the space's watcher in terminal {started}\n")
     );
 }
+
+/// The addresses of the live terminals whose `heelr.role` is `watch`, as `hc` lists them.
+/// It asks `hc` directly, because `heelr status` would start a watcher beside a drover.
+fn live_watchers(herd: &Herd) -> Vec<String> {
+    let listed: Value =
+        serde_json::from_str(&herd.hc(&["ls", "--json", "--label", "heelr.role=watch"])).unwrap();
+    listed["terminals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|terminal| terminal["state"] == "live")
+        .map(|terminal| terminal["address"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Waits until `hc` lists exactly one live watcher, and stays so for two seconds, which a
+/// watcher that refuses to start takes far less than.
+fn settles_on_one_watcher(herd: &Herd) -> String {
+    let start = Instant::now();
+    loop {
+        let watchers = live_watchers(herd);
+        if watchers.len() == 1 {
+            thread::sleep(Duration::from_secs(2));
+            if live_watchers(herd) == watchers {
+                return watchers[0].clone();
+            }
+        }
+        assert!(
+            start.elapsed() < PATIENCE,
+            "the space didn't settle on one watcher: {watchers:?}"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn two_statuses_at_once_start_one_watcher() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+    let first = the_watcher(&herd);
+    herd.hc(&["kill", &first]);
+    wait_ended(&herd, &first);
+
+    let statuses: Vec<_> = (0..2)
+        .map(|_| {
+            herd.command(crate::common::HEELR)
+                .args(["status", "--space", SPACE, "--json"])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let reports: Vec<Value> = statuses
+        .into_iter()
+        .map(|child| serde_json::from_slice(&child.wait_with_output().unwrap().stdout).unwrap())
+        .collect();
+
+    let said: Vec<_> = reports
+        .iter()
+        .filter(|report| !report["watcher"].is_null())
+        .collect();
+    assert_eq!(said.len(), 1, "{reports:#?}");
+    let started = said[0]["watcher"]["address"].as_str().unwrap();
+    assert_eq!(settles_on_one_watcher(&herd), started);
+}
+
+#[test]
+fn two_watchers_started_together_leave_the_one_started_first() {
+    let herd = Herd::start();
+    // The engineer's shell keeps the space open, and with no drover nothing starts a watcher.
+    herd.terminal(&[("herdr.space", SPACE)]);
+    let start_one = || {
+        let started: Value = serde_json::from_str(&herd.hc(&[
+            "run",
+            "--bg",
+            "--json",
+            "--no-parent",
+            "--label",
+            &format!("heelr.space={SPACE}"),
+            "--label",
+            "heelr.role=watch",
+            "--",
+            crate::common::HEELR,
+            "watch",
+            "--space",
+            SPACE,
+        ]))
+        .unwrap();
+        started["address"].as_str().unwrap().to_string()
+    };
+
+    let first = start_one();
+    let second = start_one();
+
+    assert_eq!(settles_on_one_watcher(&herd), first, "{second} stayed");
+}

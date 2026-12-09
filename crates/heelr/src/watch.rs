@@ -458,12 +458,27 @@ fn has_closed(hc: &impl Hc, space: &str) -> bool {
         .is_ok_and(|terminals| !terminals.into_iter().any(live))
 }
 
-/// The address of a live watcher among `terminals`, other than the terminal this runs in.
-fn other_watcher(hc: &impl Hc, terminals: &[Detail]) -> Option<String> {
+/// The address of a live watcher among `terminals` that `hc` started before the terminal
+/// this runs in. Two watchers started together each see the other, so the one `hc` started
+/// first stays, and the later one ends. Two started in the same millisecond go by their
+/// addresses. A watcher whose own terminal isn't among `terminals` yields to any other.
+fn earlier_watcher(hc: &impl Hc, terminals: &[Detail]) -> Option<String> {
     let own = hc.own_address();
+    let started = |detail: &Detail| {
+        (
+            detail.created_ms.unwrap_or(u64::MAX),
+            detail.address.clone(),
+        )
+    };
+    let mine = terminals
+        .iter()
+        .find(|detail| own == Some(detail.address.as_str()))
+        .map(started);
     terminals
         .iter()
-        .find(|detail| own != Some(detail.address.as_str()) && detail.has_role(&Role::Watch))
+        .filter(|detail| own != Some(detail.address.as_str()) && detail.has_role(&Role::Watch))
+        .filter(|detail| mine.as_ref().is_none_or(|mine| started(detail) < *mine))
+        .min_by_key(|detail| started(detail))
         .map(|detail| detail.address.clone())
 }
 
@@ -511,8 +526,8 @@ fn ask_to_publish(
 /// whether to follow the space again, with how many times in a row following has failed.
 /// It waits before it answers. The watcher ends when `again` says no. It also ends once
 /// the space has closed: two heartbeats in a row find it with no live terminal, and `hc`
-/// then lists none with its `herdr.space` label. A space has one watcher, so a second one
-/// refuses to start. Each piece of news is added to the space's
+/// then lists none with its `herdr.space` label. A space has one watcher, so one that `hc`
+/// started after another live one refuses to start. Each piece of news is added to the space's
 /// news log and written to `out`, and the drover is sent the news that needs its
 /// judgement. Each line written to `out` is also added to the space's `watch.jsonl`, with
 /// the time: `now` is read once for each event, and once for each line written outside
@@ -542,7 +557,7 @@ pub fn watch(
     let folder = Space::new(root, &space_id)?.with_settings(settings.map(Path::to_path_buf));
     let log = folder.news();
     let terminals = live_terminals(hc, &space_id)?;
-    if let Some(address) = other_watcher(hc, &terminals) {
+    if let Some(address) = earlier_watcher(hc, &terminals) {
         return Err(Error::WatcherExists {
             space: space_id,
             address,
