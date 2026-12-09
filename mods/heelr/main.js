@@ -378,16 +378,12 @@ export default class Heelr extends View {
 
     const demo = banner(this.report);
     // The inbox and the herd scroll, so the news, `Logs`, and `Heelr Settings` stay at the
-    // panel's foot. The body starts at the panel's height, whatever it holds, and the news
-    // and `Logs` open below it at their content, at most 220 px. When the panel has no room
-    // for all three, each gives up the same share of its height, so the body keeps the most
-    // and none of them reaches 0 px while the rows fit. Nothing has a floor, so the rows
-    // stay in.
+    // panel's foot. The body takes the room the news and `Logs` leave, and each of them
+    // keeps at most a fifth of the panel, so the inbox and the herd keep three fifths of it
+    // less the rows.
     const body = v_flex()
       .id("heelr-body")
-      .flex_grow(1)
-      .flex_shrink(1)
-      .flex_basis("100%")
+      .flex_1()
       .min_h(0)
       .gap(6)
       .overflow_y_scroll();
@@ -537,14 +533,14 @@ export default class Heelr extends View {
             ),
         ]
       : [];
-    // A box under the body shrinks from its height as drawn, at most 220 px. Flex shares a
-    // shortfall by each item's content before its cap, so the scrolling box goes in a
-    // holder whose content is the capped box, or a long log would keep its 220 px and
-    // take the room from the inbox and the herd.
+    // A box under the body is as tall as its content, at most 220 px and a fifth of the
+    // panel. The scrolling box goes in a holder that the fifth caps, because a
+    // percentage resolves against the parent's height, and the holder's parent is the
+    // panel. When the rows leave no room, the boxes shrink, and the rows stay in.
     const capped = (
       /** @type {string} */ id,
       /** @type {ReturnType<typeof v_flex>} */ box,
-    ) => v_flex().id(id).flex_shrink(1).min_h(0).child(box);
+    ) => v_flex().id(id).flex_shrink(1).min_h(0).max_h("20%").child(box);
     const newsBody = v_flex()
       .id("heelr-news-body")
       // It shrinks with its holder, and scrolls.
