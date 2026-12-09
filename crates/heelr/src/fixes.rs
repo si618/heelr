@@ -14,7 +14,7 @@ use serde::Serialize;
 use crate::error::Error;
 use crate::findings::{Severity, Thread, Verdict};
 use crate::git;
-use crate::hc::{Hc, RUN_LABEL, Role, live_terminals, require_template};
+use crate::hc::{Detail, Hc, RUN_LABEL, Role, live_terminals, require_template};
 use crate::review::{self, Round};
 use crate::run::{self, Progress};
 use crate::session;
@@ -154,7 +154,8 @@ pub(crate) fn hand_back(
         text: &text,
         pointer: &pointer,
     };
-    let sent = send(hc, space, space_id, worktree, round, run, &parcel)?;
+    let live = live_terminals(hc, space_id)?;
+    let sent = send(hc, space, space_id, live, worktree, round, run, &parcel)?;
     Ok(Some(HandedBack {
         run: sent.run,
         address: sent.address,
@@ -198,19 +199,26 @@ pub struct Sent {
 }
 
 /// Sends `parcel` to the worker of `run`, which was delivered in the worktree that `round`
-/// froze. Heelr writes the parcel's file first, and a line that isn't sent leaves the file
-/// as it was, or leaves none. A worker that has stopped is started again: its terminal has
-/// ended, or its agent has ended and left a shell.
+/// froze. `live` is the space's live terminals, as [`live_terminals`] lists them: a caller
+/// that just listed them passes that listing, because each listing costs about 50 ms of
+/// `hc ls`. Heelr writes the parcel's file first, and a line that isn't sent leaves the
+/// file as it was, or leaves none. A worker that has stopped is started again: its terminal
+/// has ended, or its agent has ended and left a shell.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each caller has every part already, and a struct would only regroup them"
+)]
 pub(crate) fn send(
     hc: &impl Hc,
     space: &Space,
     space_id: &str,
+    live: Vec<Detail>,
     worktree: &str,
     round: &Round,
     run: String,
     parcel: &Parcel,
 ) -> Result<Sent, Error> {
-    let worker = live_terminals(hc, space_id)?
+    let worker = live
         .into_iter()
         .find(|terminal| terminal.has_role(&Role::Worker) && terminal.has_label(RUN_LABEL, &run));
     // An agent that hasn't reported yet in a terminal with no turn is still starting.

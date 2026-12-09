@@ -532,8 +532,11 @@ pub fn submit(
                             text: &text,
                             pointer: &pointer,
                         };
-                        let sent = fixes::send(hc, space, space_id, &worktree, round, run, &parcel)
-                            .map_err(by_hand("heelr review submit"))?;
+                        // The listing that found no blocked worker finds the worker, so
+                        // the space is listed once.
+                        let sent =
+                            fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)
+                                .map_err(by_hand("heelr review submit"))?;
                         Some(sent)
                     }
                 }

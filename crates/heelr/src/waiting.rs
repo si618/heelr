@@ -223,10 +223,13 @@ fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<S
         text: &text,
         pointer: &kept.pointer,
     };
+    // Each send lists the space again, because one before it might have started a worker.
+    let live = live_terminals(hc, space_id)?;
     fixes::send(
         hc,
         space,
         space_id,
+        live,
         &kept.worktree,
         round,
         kept.run.clone(),

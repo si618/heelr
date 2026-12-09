@@ -17,7 +17,7 @@ use crate::error::Error;
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Sent};
 use crate::follow_ups::{self, FollowUp};
-use crate::hc::{Hc, task_not_sent};
+use crate::hc::{Hc, live_terminals, task_not_sent};
 use crate::marks::{self, Mark};
 use crate::review::{self, Round};
 use crate::state::{Moves, Space};
@@ -96,7 +96,8 @@ pub fn ask(
                 text: &text(worktree, round, &comment),
                 pointer: &pointer(round, &comment),
             };
-            let sent = fixes::send(hc, space, space_id, worktree, round, run, &parcel)
+            let live = live_terminals(hc, space_id)?;
+            let sent = fixes::send(hc, space, space_id, live, worktree, round, run, &parcel)
                 .map_err(by_hand("heelr review ask"))?;
             Ok(Asked {
                 schema: review::SCHEMA,
@@ -253,7 +254,8 @@ pub fn follow_up(
                 text: &text,
                 pointer: &pointer,
             };
-            let sent = fixes::send(hc, space, space_id, &worktree, round, run, &parcel)
+            let live = live_terminals(hc, space_id)?;
+            let sent = fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)
                 .map_err(by_hand("heelr review follow-up --now"))?;
             Ok(FollowedUp {
                 schema: review::SCHEMA,

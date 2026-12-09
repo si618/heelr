@@ -40,6 +40,18 @@ fn submit_sends_the_worker_a_line_that_names_the_file_it_wrote() {
 }
 
 #[test]
+fn submit_lists_the_space_once_to_reach_a_live_worker() {
+    let (_state, repo, space) = commented();
+    let hc = with_worker();
+
+    submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+
+    // Each listing is an `hc ls` of about 50 ms, before the worker is sent its line.
+    assert_eq!(hc.listings.get(), 1);
+    assert_eq!(hc.sent.borrow().len(), 1);
+}
+
+#[test]
 fn submit_records_an_approval_that_says_nothing_and_sends_nobody_a_line() {
     let (_state, repo, space) = reviewed();
     deliver(&space, "fix-anchors", repo.path(), 0);
