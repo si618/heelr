@@ -2208,6 +2208,28 @@ test("receiptLine goes once the worker answers on the round after the submission
   );
 });
 
+test("receiptLine goes once the worker answers a finding's thread after the submission", () => {
+  const line = receipt(
+    printed({ ...sentTo(), verdict: "comment", comments: [], marks: ["F1"] }),
+    2,
+  );
+  const answered = (at) => ({
+    ...diff(),
+    threads: [
+      thread("F1", {
+        replies: [{ on: "F1", at, proposes: "wontfix", note: "kept" }],
+      }),
+    ],
+  });
+
+  assert.equal(receiptLine(line, answered(4)), null);
+  assert.notEqual(
+    receiptLine(line, answered(3)),
+    null,
+    "an answer from before the submission isn't its reply",
+  );
+});
+
 test("receipt keeps only output that is a submission", () => {
   assert.equal(receipt(printed(), 2).result?.id, "S2");
   assert.deepEqual(receipt("submitted S1", 2), { round: 2, result: null });

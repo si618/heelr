@@ -1305,8 +1305,12 @@ export function receiptLine({ round, result }, diff) {
     };
   const did = submissionLine(result);
   const here = diff.round === result.round;
-  if (here && (diff.replies ?? []).some((reply) => reply.at > result.at))
-    return null;
+  // A comment's answers are the diff's own, and a finding's are on its thread.
+  const answers = [
+    ...(diff.replies ?? []),
+    ...(diff.threads ?? []).flatMap((thread) => thread.replies ?? []),
+  ];
+  if (here && answers.some((reply) => reply.at > result.at)) return null;
   // A blocked worker's submission is sent by the watcher, and the diff says so once it
   // lists the submission and no longer lists it as waiting.
   const went =
