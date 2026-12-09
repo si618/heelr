@@ -56,34 +56,11 @@ impl tracker::Runs for Runs<'_> {
     }
 
     fn done(&mut self, run: &str) -> Option<u64> {
-        done_at(self.space, run)
+        run::done_at(self.space, run)
             .map_err(|error| self.unread = Some(error))
             .ok()
             .flatten()
     }
-}
-
-/// When `heelr run done` recorded that `run` is over: the time of the run's last news in
-/// `space` when that news is `done` and the run reported no progress after it. `None`
-/// otherwise. `heelr run start` records progress before a worker starts, so a run that
-/// reuses the name isn't done.
-pub(crate) fn done_at(space: &Space, run: &str) -> Result<Option<u64>, Error> {
-    let Some(last) = space
-        .news()
-        .read::<News>()?
-        .records
-        .into_iter()
-        .rfind(|news| news.run == run)
-    else {
-        return Ok(None);
-    };
-    if last.kind != Kind::Done {
-        return Ok(None);
-    }
-    let reported_since = latest_progress(space)?
-        .get(run)
-        .is_some_and(|progress| progress.at > last.at);
-    Ok((!reported_since).then_some(last.at))
 }
 
 /// How long the watcher leaves between two looks for something to clean up on its own.

@@ -1,6 +1,7 @@
 //! A run that `heelr run done` ended: the watcher reads its news when the terminal ends.
 
 use super::*;
+use crate::run::done_at;
 use crate::run_done;
 
 /// A drover in `t1` and the worker on `fix-anchors` in `t2`, which works.

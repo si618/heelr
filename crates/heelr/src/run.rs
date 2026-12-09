@@ -411,6 +411,40 @@ pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
     work_tree(space, folder).map(|now| now == *tree)
 }
 
+/// A line of `news.jsonl`, with only what [`done_at`] reads of it. The watcher's own type
+/// for it is in a module that depends on this one.
+#[derive(Deserialize)]
+struct Told {
+    run: String,
+    at: u64,
+    kind: String,
+}
+
+/// When `heelr run done` recorded that `run` is over: the time of the run's last news in
+/// `space` when that news is `done` and the run reported no progress after it. `None`
+/// otherwise. `heelr run start` records progress before a worker starts, so a run that
+/// reuses the name isn't done. The watcher, a review that would hand findings back, and a
+/// submission that waits for a worker each ask it, so none of them starts a run that's
+/// over again.
+pub(crate) fn done_at(space: &Space, run: &str) -> Result<Option<u64>, Error> {
+    let Some(last) = space
+        .news()
+        .read::<Told>()?
+        .records
+        .into_iter()
+        .rfind(|told| told.run == run)
+    else {
+        return Ok(None);
+    };
+    if last.kind != "done" {
+        return Ok(None);
+    }
+    let reported_since = latest_progress(space)?
+        .get(run)
+        .is_some_and(|progress| progress.at > last.at);
+    Ok((!reported_since).then_some(last.at))
+}
+
 /// The last progress each run in the space reported, by run name.
 pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Error> {
     let records = space.progress().read::<Progress>()?.records;
