@@ -1381,13 +1381,15 @@ function carriedBy(result) {
 /**
  * What happens once a worker has a submission. It replies on what the submission
  * carried. With nothing to reply on, it answers a request for changes by delivering the
- * next round, and any other verdict by nothing.
+ * next round. It answers what you said about the round in its terminal, which the pane
+ * doesn't read, and delivers again if that changes anything.
  * @param {Submitted} result
  */
 function next(result) {
   if (carriedBy(result).size > 0) return "waiting for its reply";
-  return result.verdict === "request-changes"
-    ? "waiting for its next round"
+  if (result.verdict === "request-changes") return "waiting for its next round";
+  return result.body
+    ? "it answers in its terminal, and delivers again if it changes anything"
     : "it has nothing to answer";
 }
 

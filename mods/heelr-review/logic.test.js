@@ -2121,7 +2121,7 @@ test("receiptLine awaits no reply to an approval that carries nothing to answer"
   const approved = { ...sentTo(), verdict: "approve", body: "ship it" };
 
   assert.equal(
-    said({ ...approved, comments: [] }),
+    said({ ...approved, comments: [], body: null }),
     "Sent S2 to alpha (t177) · it has nothing to answer",
   );
   assert.equal(
@@ -2278,12 +2278,21 @@ test("receiptLine waits for a reply only when the submission carried something t
     said({ ...sentTo(), comments: [], body: "tidy it", ...extra });
 
   assert.equal(
-    next({ verdict: "comment", agreed: ["F2"] }),
+    next({ verdict: "comment", agreed: ["F2"], body: null }),
     "Sent S2 to alpha (t177) · it has nothing to answer",
     "a comment lets a held change go, so the worker has nothing to reply on",
   );
   assert.equal(
     next({ verdict: "comment" }),
+    "Sent S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
+    "the worker acts on what you said about the round",
+  );
+  assert.equal(
+    next({ verdict: "approve" }),
+    "Sent S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
+  );
+  assert.equal(
+    next({ verdict: "comment", body: null }),
     "Sent S2 to alpha (t177) · it has nothing to answer",
   );
   assert.equal(
