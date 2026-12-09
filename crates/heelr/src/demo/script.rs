@@ -218,7 +218,7 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
     steps.push(json!({
         "say":
             format!(
-                "`{done}` is done: it left the inbox, its worker's terminal ended, and `heelr clean` lists what it left. `{kept}` stays approved. Each run's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
+                "`{done}` is done: it left the inbox, its worker's terminal ended, and `heelr clean` keeps what it left for an hour, so the `heelr` panel can close its review tab. `{kept}` stays approved. Each run's review took three rounds: two before the engineer's round, and one after the change it asked for. Their worktrees are in {}. The demo is finished: `heelr demo end` removes it.",
                 folder.display()
             )
     }));

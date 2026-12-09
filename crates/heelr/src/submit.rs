@@ -532,8 +532,11 @@ pub fn submit(
                             text: &text,
                             pointer: &pointer,
                         };
-                        let sent = fixes::send(hc, space, space_id, &worktree, round, run, &parcel)
-                            .map_err(by_hand("heelr review submit"))?;
+                        // `send` finds the worker in the listing made above, so the space
+                        // isn't listed a second time.
+                        let sent =
+                            fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)
+                                .map_err(by_hand("heelr review submit"))?;
                         Some(sent)
                     }
                 }

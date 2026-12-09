@@ -247,7 +247,10 @@ pub fn report(
     inbox::note_waiting(&mut inbox, &waiting);
     inbox::note_unsent(&mut inbox, &unsent, &terminals, &news);
     let folder = Space::new(root, &space)?;
-    let leftovers = clean::leftovers(&folder, &clean::kept(&terminals, &inbox, &waiting))?;
+    let leftovers = clean::leftovers(
+        &folder,
+        &clean::kept(&terminals, &inbox, &waiting, &news, at),
+    )?;
     let log = watch::latest(&folder, LOG_SHOWN)?;
     let since = at.saturating_sub(u64::from(news_days) * DAY_MS);
     let news = news
