@@ -28,12 +28,17 @@ pub struct Done {
     /// The folder of the run's work, which it found with every change committed. `None`
     /// when Heelr recorded none, or it's gone.
     pub folder: Option<PathBuf>,
+    /// Why the submissions that waited for the run's worker couldn't be ended, such as an
+    /// inbox that can't be written. `None` when they were, or there were none. Until
+    /// they're ended, a new run that takes the name would get them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub still_waiting: Option<String>,
 }
 
 impl Done {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
-        match &self.ended {
+        let mut text = match &self.ended {
             Some(address) => format!(
                 "run {} is done: it left the inbox, and its worker's terminal {address} has ended",
                 self.run
@@ -42,7 +47,14 @@ impl Done {
                 "run {} is done: it left the inbox, and it had no live terminal to end",
                 self.run
             ),
+        };
+        if let Some(why) = &self.still_waiting {
+            text.push_str(&format!(
+                "\ncouldn't end the submissions that waited for its worker: {why}\nrun `heelr run done {run}` again once the space's inbox.jsonl can be written, or a new run named {run} would get them",
+                run = self.run
+            ));
         }
+        text
     }
 }
 
@@ -122,9 +134,12 @@ pub fn done(
     // A submission that waited for the worker waits no longer, so the watcher doesn't
     // start the worker again to take it, nor a new run that takes the name. It's ended
     // after the news, so a news log that can't be written leaves it waiting. One this
-    // misses, as when the inbox can't be read or written, the watcher ends, because the
-    // run is done, so the worker still ends.
-    let _ = crate::waiting::end(&space, run, at);
+    // can't end, as when the inbox can't be read or written, the watcher ends while the
+    // run is done, so the worker still ends. The watcher can't write that inbox either,
+    // so the result says so, and running this again ends them.
+    let still_waiting = crate::waiting::end(&space, run, at)
+        .err()
+        .map(|error| error.to_string());
     if let Some(address) = &live {
         hc.kill(address)?;
     }
@@ -134,6 +149,7 @@ pub fn done(
         space: space_id,
         ended: live,
         folder,
+        still_waiting,
     })
 }
 

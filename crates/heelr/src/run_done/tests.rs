@@ -350,10 +350,28 @@ fn done_ends_the_worker_when_it_can_not_end_the_runs_submissions() {
 
     let ended = done(&hc, state.path(), None, "fix-anchors", 4);
 
-    assert!(ended.is_ok(), "{ended:?}");
+    let ended = ended.unwrap();
     assert_eq!(*hc.killed.borrow(), ["t2"]);
     assert_eq!(
         news_in(state.path()).last().map(|news| news.kind),
         Some(Kind::Done)
     );
+    // The drover is told, so it can end them before a new run takes the name.
+    let why = ended
+        .still_waiting
+        .clone()
+        .expect("nothing said S1 still waits");
+    let text = ended.to_text();
+    assert!(
+        text.ends_with(&format!(
+            "\ncouldn't end the submissions that waited for its worker: {why}\nrun `heelr run done fix-anchors` again once the space's inbox.jsonl can be written, or a new run named fix-anchors would get them"
+        )),
+        "{text}"
+    );
+
+    // Run again once the inbox can be written, it ends them.
+    fs::set_permissions(space.inbox().path(), fs::Permissions::from_mode(0o644)).unwrap();
+    let again = done(&drover_beside(vec![]), state.path(), None, "fix-anchors", 5).unwrap();
+    assert_eq!(again.still_waiting, None);
+    assert_eq!(crate::waiting::waiting(&space).unwrap(), []);
 }
