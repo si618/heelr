@@ -109,7 +109,8 @@ fn ids_in(text: &str) -> BTreeSet<String> {
 /// has: the worker's line then names only the others, and a line that isn't sent leaves
 /// the file as it was. [`send`] says how they reach the worker. With no run delivered in
 /// the worktree, the review was started by hand: nothing goes back, and the findings wait
-/// for the engineer.
+/// for the engineer. Nothing goes back to a run that `heelr run done` ended either, so a
+/// review still going when the run ended doesn't start its worker again.
 pub(crate) fn hand_back(
     hc: &impl Hc,
     space: &Space,
@@ -122,6 +123,9 @@ pub(crate) fn hand_back(
     let Some(run) = run_in(space, round)? else {
         return Ok(None);
     };
+    if run::done_at(space, &run)?.is_some() {
+        return Ok(None);
+    }
     let new: Vec<&Thread> = fixes
         .iter()
         .copied()

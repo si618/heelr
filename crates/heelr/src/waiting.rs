@@ -56,7 +56,8 @@ pub(crate) fn keep(space: &Space, waiting: &Waiting) -> Result<(), Error> {
     space.inbox().append(&Record::Waiting(waiting.clone()))
 }
 
-/// The submissions in the space that still wait for a worker, the earliest first.
+/// The submissions in the space that still wait for a worker, the earliest first. A run
+/// that `heelr run done` ended has none.
 pub fn waiting(space: &Space) -> Result<Vec<Waiting>, Error> {
     let mut waiting: Vec<Waiting> = Vec::new();
     for record in space.inbox().read::<Record>()?.records {
@@ -70,7 +71,15 @@ pub fn waiting(space: &Space) -> Result<Vec<Waiting>, Error> {
             Record::Other => {}
         }
     }
-    Ok(waiting)
+    // A run that `heelr run done` ended waits for nothing: its worker isn't started again
+    // to take a submission, and `heelr clean` doesn't keep the run for one.
+    let mut open = Vec::with_capacity(waiting.len());
+    for kept in waiting {
+        if crate::run::done_at(space, &kept.run)?.is_none() {
+            open.push(kept);
+        }
+    }
+    Ok(open)
 }
 
 /// The submissions of the review of `worktree` that still wait for a worker.
@@ -313,6 +322,32 @@ mod tests {
         assert_eq!(ids(&space), Vec::<String>::new());
         let file = fs::read_to_string(space.submission(&name_of(&repo), "S1")).unwrap();
         assert!(file.contains("### C1: `work.txt:2`"), "{file}");
+    }
+
+    #[test]
+    fn deliver_starts_no_worker_again_for_a_run_that_is_done_and_waiting_leaves_it_out() {
+        let (_state, _repo, space) = kept();
+        let hc = without_worker();
+        space
+            .news()
+            .append(&crate::watch::News {
+                at: 11,
+                kind: crate::watch::Kind::Done,
+                run: "fix-anchors".to_string(),
+                address: "t3".to_string(),
+                detail: None,
+            })
+            .unwrap();
+
+        let tried = deliver(&hc, &space, "sp1", 12).unwrap();
+
+        assert_eq!(tried, []);
+        assert_eq!(
+            hc.launched.borrow().len(),
+            0,
+            "a run that's done started again"
+        );
+        assert_eq!(ids(&space), Vec::<String>::new());
     }
 
     #[test]
