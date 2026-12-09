@@ -1,9 +1,10 @@
 // The Heelr Debug dialog. It shows the shown space's news and what its watcher wrote, from
-// `heelr status --json`, and what its state holds, from `heelr state --json`, laid out as
+// `heelr status --json`, what its state holds, from `heelr state --json`, and under `Raw`
+// each file of its state folder, from `heelr state --files` and `--file`. It's laid out as
 // the Heelr Settings dialog is: the sections on the left, and the shown one on the right.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
 import {
   closeOverlay,
   exec,
@@ -20,12 +21,18 @@ import {
   candidates,
   current,
   dialogHeight,
+  fileView,
   logSection,
   newsSection,
+  parseFile,
+  parseFiles,
   parseReport,
   parseState,
+  rawArgs,
   showTerminal,
   stateGroups,
+  toggled,
+  treeRows,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -37,6 +44,23 @@ import {
 const colours = () => /** @type {Theme} */ (theme());
 
 const CLEAR = "#00000000";
+
+// The theme's colour for each kind of run in a line of JSON, as the review pane colours
+// code.
+/** @type {Record<import("./logic.js").JsonKind, string>} */
+const INK = {
+  key: "ansi4",
+  string: "ansi2",
+  number: "ansi3",
+  literal: "ansi5",
+  punctuation: "muted",
+  space: "foreground",
+};
+
+// The font a file of the state folder is drawn in: the terminals' own.
+const mono = () =>
+  /** @type {string | undefined} */ (settings().font_family) ??
+  "JetBrains Mono";
 
 // How wide a terminal's address is drawn, as the panel draws it.
 const ADDRESS = 32;
@@ -68,12 +92,32 @@ export default class HeelrDebug extends View {
     this.program = undefined;
     // Whether a call is still running, so a slow one isn't joined by another.
     this.asking = false;
+    // `Raw`: whether its tree is open in the list, the tree heelr last gave, the folders
+    // the engineer opened, the file they picked, and that file as the dialog shows it.
+    this.rawOpen = false;
+    /** @type {import("../types/heelr").StateFiles | null} */
+    this.tree = null;
+    /** @type {Set<string>} */
+    this.folders = new Set();
+    /** @type {string | null} */
+    this.picked = null;
+    /** @type {ReturnType<typeof fileView> | null} */
+    this.opened = null;
+    // The records of a log the engineer opened, by key.
+    /** @type {Set<string>} */
+    this.records = new Set();
+    /** @type {string | null} */
+    this.rawError = null;
+    this.treeAsking = false;
     // Esc reaches the dialog once it has the keyboard, as the app's Settings takes it.
     /** @type {ReturnType<Context["focus_handle"]>} */
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.ask(cx);
-    cx.timer.every(REFRESH_MS, (cx) => this.ask(cx));
+    cx.timer.every(REFRESH_MS, (cx) => {
+      this.ask(cx);
+      if (this.rawOpen) this.askTree(cx);
+    });
   }
 
   /**
@@ -134,6 +178,291 @@ export default class HeelrDebug extends View {
           .join("\n") || null;
       cx.notify();
     });
+  }
+
+  /**
+   * Asks heelr for the files in the space's state folder, for the tree under `Raw`.
+   * @param {Context} cx
+   */
+  askTree(cx) {
+    const space = this.space;
+    if (!space || this.treeAsking) return;
+    this.treeAsking = true;
+    cx.spawn(async (cx) => {
+      const ran = await this.heelr(rawArgs(space, null));
+      /** @type {ReturnType<typeof parseFiles>} */
+      const parsed =
+        ran.ok === true
+          ? parseFiles(ran.stdout)
+          : { ok: false, error: ran.error };
+      this.treeAsking = false;
+      if (parsed.ok === true) this.tree = parsed.files;
+      this.rawError = parsed.ok === false ? parsed.error : null;
+      cx.notify();
+    });
+  }
+
+  /**
+   * Asks heelr for the file at `path` in the space's state folder, and works out once how
+   * to show it, so a render only draws it.
+   * @param {Context} cx
+   * @param {string} path
+   */
+  askFile(cx, path) {
+    const space = this.space;
+    if (!space) return;
+    this.picked = path;
+    this.opened = null;
+    this.records = new Set();
+    this.rawError = null;
+    cx.spawn(async (cx) => {
+      const ran = await this.heelr(rawArgs(space, path));
+      /** @type {ReturnType<typeof parseFile>} */
+      const parsed =
+        ran.ok === true
+          ? parseFile(ran.stdout)
+          : { ok: false, error: ran.error };
+      // The engineer picked another file while this one was asked for.
+      if (this.picked !== path) return;
+      this.opened = parsed.ok === true ? fileView(parsed.file) : null;
+      this.rawError = parsed.ok === false ? parsed.error : null;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  /**
+   * The rows under `Raw` in the list: the state folder's tree, folders first, each folder
+   * opening on a click, and each file showing on the right on a click.
+   * @param {Theme} t
+   */
+  treeList(t) {
+    if (!this.rawOpen) return [];
+    if (!this.tree)
+      return [
+        div()
+          .pl(36)
+          .py(4)
+          .text_size(12.5)
+          .text_color(t.dim)
+          .child("Asking heelr"),
+      ];
+    const rows = treeRows(this.tree.entries, this.folders);
+    if (rows.length === 0)
+      return [
+        div()
+          .pl(36)
+          .py(4)
+          .text_size(12.5)
+          .text_color(t.dim)
+          .child("The folder is empty"),
+      ];
+    return rows.map((row) => {
+      const folder = row.kind === "folder";
+      const on = !folder && row.path === this.picked && this.section === "raw";
+      return h_flex()
+        .id(`raw-${row.path}`)
+        .pl(22 + row.depth * 12)
+        .pr(8)
+        .py(4)
+        .gap(6)
+        .items_center()
+        .rounded(6)
+        .cursor_pointer()
+        .text_size(12.5)
+        .bg(on ? t.raised : CLEAR)
+        .text_color(on ? t.foreground : t.muted)
+        .hover((el) => el.bg(t.hover))
+        .tooltip(row.path)
+        .on_click((_event, cx) => {
+          if (folder) {
+            this.folders = toggled(this.folders, row.path);
+            cx.notify();
+          } else {
+            this.section = "raw";
+            this.askFile(cx, row.path);
+          }
+        })
+        .child(
+          div()
+            .w(10)
+            .flex_none()
+            .text_color(t.dim)
+            .child(folder ? (row.open ? "▾" : "▸") : ""),
+        )
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .truncate()
+            .child(row.kind === "link" ? `${row.name} (link)` : row.name),
+        );
+    });
+  }
+
+  /**
+   * The Raw section: the file the engineer picked under `Raw`, drawn by its kind.
+   * @param {Theme} t
+   */
+  raw(t) {
+    if (this.picked === null)
+      return [
+        div()
+          .text_color(t.dim)
+          .child("Pick a file under Raw, in the list, to see it here."),
+      ];
+    const view = this.opened;
+    if (!view)
+      return this.rawError
+        ? []
+        : [div().text_color(t.dim).child("Asking heelr")];
+    const note = view.note
+      ? [div().px(2).text_size(12).text_color(t.muted).child(view.note)]
+      : [];
+    const block = (/** @type {string} */ id, /** @type {string} */ text) =>
+      div()
+        .id(id)
+        .w_full()
+        .px(12)
+        .py(10)
+        .rounded(8)
+        .border_1()
+        .border_color(t.border)
+        .bg(t.surface)
+        .font_family(mono())
+        .text_size(12)
+        .whitespace_normal()
+        .child(text);
+    if (view.kind === "markdown" && "body" in view) {
+      return [
+        ...note,
+        ...(view.front === null ? [] : [block("raw-front", view.front)]),
+        TextView.markdown(`raw-${view.path}`, view.body).selectable(true),
+      ];
+    }
+    if (view.kind === "jsonl" && "records" in view) {
+      const shown = view.records ?? [];
+      if (shown.length === 0)
+        return [
+          ...note,
+          div().text_color(t.dim).child("The log has no records"),
+        ];
+      return [...note, ...shown.map((record) => this.recordRow(t, record))];
+    }
+    if (view.kind === "json" && "lines" in view) {
+      return [
+        ...note,
+        v_flex()
+          .id("raw-json")
+          .w_full()
+          .font_family(mono())
+          .text_size(12)
+          .children(
+            (view.lines ?? []).map((runs) =>
+              h_flex()
+                .whitespace_nowrap()
+                .children(
+                  runs.map((one) =>
+                    div().text_color(t[INK[one.kind]]).child(one.text),
+                  ),
+                ),
+            ),
+          ),
+      ];
+    }
+    if (view.kind === "binary") return note;
+    return [
+      ...note,
+      block("raw-text", "text" in view ? (view.text ?? "") : ""),
+    ];
+  }
+
+  /**
+   * One record of a log: its time and kind as its lead, and its fields under it once the
+   * engineer opens it. A line that isn't a record shows its text, marked.
+   * @param {Theme} t
+   * @param {ReturnType<typeof import("./logic.js").records>[number]} record
+   */
+  recordRow(t, record) {
+    if (record.bad)
+      return v_flex()
+        .id(record.key)
+        .gap(2)
+        .text_size(12)
+        .child(div().text_color(t.blocked).child("Not a JSON record"))
+        .child(
+          div().font_family(mono()).text_color(t.muted).child(record.text),
+        );
+    const open = this.records.has(record.key);
+    return v_flex()
+      .id(record.key)
+      .w_full()
+      .rounded(8)
+      .border_1()
+      .border_color(t.border)
+      .bg(open ? t.surface : CLEAR)
+      .child(
+        h_flex()
+          .id(`${record.key}-lead`)
+          .px(10)
+          .py(5)
+          .gap(10)
+          .items_center()
+          .cursor_pointer()
+          .text_size(12.5)
+          .hover((el) => el.bg(t.hover))
+          .on_click((_event, cx) => {
+            this.records = toggled(this.records, record.key);
+            cx.notify();
+          })
+          .child(
+            div()
+              .w(10)
+              .flex_none()
+              .text_color(t.dim)
+              .child(open ? "▾" : "▸"),
+          )
+          .child(
+            div()
+              .flex_none()
+              .font_family(mono())
+              .text_color(t.dim)
+              .child(record.time || "no time"),
+          )
+          .child(div().flex_none().font_semibold().child(record.kind))
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_color(t.muted)
+              .child(record.text),
+          ),
+      )
+      .children(
+        open
+          ? record.fields.map((field) =>
+              h_flex()
+                .px(30)
+                .py(3)
+                .gap(12)
+                .items_start()
+                .text_size(12)
+                .border_t(1)
+                .border_color(t.border)
+                .child(
+                  div().w(90).flex_none().text_color(t.muted).child(field.name),
+                )
+                .child(
+                  div()
+                    .flex_1()
+                    .min_w(0)
+                    .font_family(mono())
+                    .child(field.value),
+                ),
+            )
+          : [],
+      );
   }
 
   /**
@@ -308,6 +637,11 @@ export default class HeelrDebug extends View {
             .bg(on ? t.raised : CLEAR)
             .hover((el) => el.bg(t.hover))
             .on_click((_event, cx) => {
+              // `Raw` opens its tree in the list on a click, and a second click closes it.
+              if (one.id === "raw") {
+                this.rawOpen = !(this.rawOpen && this.section === "raw");
+                if (this.rawOpen) this.askTree(cx);
+              }
               this.section = one.id;
               cx.notify();
             })
@@ -324,24 +658,29 @@ export default class HeelrDebug extends View {
                 .child(one.title),
             );
         }),
-      );
+      )
+      .children(this.treeList(t));
 
     const where = this.name
       ? `${this.name}${this.machine ? ` on ${this.machine}` : ""}`
       : "No space";
+    const raw = section.id === "raw";
     const shown =
       section.id === "news"
         ? this.news(t, now)
         : section.id === "logs"
           ? this.logs(t, now)
-          : this.stateCards(t, now);
+          : raw
+            ? this.raw(t)
+            : this.stateCards(t, now);
     const waiting =
-      this.report || this.state || this.error
+      raw || this.report || this.state || this.error
         ? []
         : [div().text_size(13).text_color(t.dim).child("Asking heelr")];
+    const error = raw ? this.rawError : this.error;
     const content = v_flex()
       .w_full()
-      .gap(section.id === "state" ? 16 : 8)
+      .gap(section.id === "state" ? 16 : raw ? 6 : 8)
       .text_size(13)
       .text_color(t.foreground)
       .child(
@@ -353,16 +692,21 @@ export default class HeelrDebug extends View {
               .text_size(13)
               .font_semibold()
               .text_color(t.foreground)
-              .child(section.title),
+              .child(raw && this.picked ? this.picked : section.title),
           )
-          .child(div().text_size(12).text_color(t.muted).child(where)),
+          .child(
+            div()
+              .text_size(12)
+              .text_color(t.muted)
+              .child(raw && this.tree ? this.tree.root : where),
+          ),
       )
       .children(waiting)
       .children(shown)
       // An error is a message, so it's at the foot.
       .children(
-        this.error
-          ? [div().px(2).text_size(13).text_color(t.blocked).child(this.error)]
+        error
+          ? [div().px(2).text_size(13).text_color(t.blocked).child(error)]
           : [],
       );
 

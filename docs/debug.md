@@ -1,14 +1,15 @@
 # The debug dialog
 
-`Debug` at the `heelr` panel's foot opens the `heelr-debug` mod, a dialog that shows the news, the watcher's log, and what the shown space's state holds. A second click closes it. The command palette has `Heelr: debug`, which runs the same command. Built on 2026-12-09.
+`Debug` at the `heelr` panel's foot, after `Heelr Settings`, opens the `heelr-debug` mod, a dialog that shows the news, the watcher's log, what the shown space's state holds, and the files of its state folder. A second click closes it. The command palette has `Heelr: debug`, which runs the same command. Built on 2026-12-09.
 
 - **It's laid out as Heelr Settings is.** Its `mod.json` asks for a dialog 880 wide, and the mod draws the sections down the left, with the shown section on the right. Esc closes it, and a page taller than the dialog scrolls with a bar that always shows. [Heelr's settings](settings.md#heelrs-settings) says why the settings dialog took that form.
-- **It has three sections:**
+- **It has four sections:**
   - **News:** the news `heelr status --json` carries, the newest first, each with its run, what happened in heelr's words, how long ago, and the detail. A kind of news has the colour the panel gave it. With no news it says `No recent news`.
   - **Logs:** what the watcher wrote, from the `log` that `heelr status --json` carries, the newest first. It draws at most 40 records and 8 lines of each, because a mod has 50 ms to render. [The watcher's log as built](review.md#the-watchers-log-as-built) says what the watcher writes there.
   - **State:** what `heelr state --json` prints, as a card for each group. The groups are the space, its drover, its watcher, each run, the other live terminals, the inbox, and cleaning up. The inbox and the count of what `heelr clean` would list come from the status, so they read as the panel's do.
+  - **Raw:** the files of the space's state folder as they are. [The Raw view](#the-raw-view) has the details.
 - **It asks on the machine the shown space is on,** when it opens and every 5 seconds while it's open. It runs `heelr status` and then `heelr state`, one at a time, and doesn't start another pair while one runs. An error from either shows at the foot of the section.
-- **A news row whose terminal is live shows it on a click,** as the panel's news row did. The dialog closes, and the terminal's pane takes the focus, or the terminal opens as a peek when it has no pane. Nothing else in the dialog acts.
+- **A news row whose terminal is live shows it on a click,** as the panel's news row did. The dialog closes, and the terminal's pane takes the focus, or the terminal opens as a peek when it has no pane. Apart from `Raw`, nothing else in the dialog acts.
 
 ## `heelr state`
 
@@ -27,6 +28,29 @@
 - **A run's review is the one of its folder:** the review whose name `heelr review` gives the run's work folder. A run whose worker works in a folder another run shares shows that folder's review.
 - **A run's `done`** is when `heelr run done` recorded that the run is over, as the watcher reads it.
 - **`heelr state` isn't drawn in the architecture diagram,** as `heelr settings` isn't: only its dialog calls it.
+
+## The Raw view
+
+- **A click on `Raw` opens the state folder's tree in the list, under `Raw`,** and a second click closes it. The tree is folders first, then files, each by name, as `heelr state --files` gives them. A folder opens and closes on a click. A link is listed and never followed. The tree is asked for again every 5 seconds while it's open.
+- **A click on a file shows it on the right,** by its kind:
+  - **`.md`:** its front matter in a block above it, then the rest rendered as Markdown, with the app's `TextView.markdown`, as the review pane renders a document.
+  - **`.jsonl`:** a row for each record, the newest first, led by its time in UTC and its kind. The kind is the record's `kind`, `why`, or `role`, else `round <n>`, else its `run`, else `record`. A click on a row shows each field under it. A line that isn't a JSON object shows as text, marked `Not a JSON record`.
+  - **`.json`:** indented and coloured, with the review pane's colours for code: keys `ansi4`, strings `ansi2`, numbers `ansi3`, and `true`, `false`, and `null` `ansi5`. It colours at most 2,000 lines, and says so when there are more. A `.json` file that isn't JSON shows as text, and says so.
+  - **Anything else:** plain text in the terminals' font. A binary file says it's binary and gives its size.
+- **The file is read when it's picked,** and again when it's picked again. The dialog works out how to show it once, when heelr prints it, so a render only draws it.
+- **What heelr cut shows above the file,** such as `Shows the last 500 records of 2.1 MiB.`
+
+### `heelr state --files` and `--file`
+
+| Command                            | Prints                                                                                                                                                                                                                                              |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `heelr state --files --json`       | `StateFiles`: `schema`, `space`, `root` (the state folder), and `entries`. Each entry has `name`, `path` (relative to the state folder, with `/` between its parts on every platform), `kind` (`folder`, `file`, or `link`), `size`, and `children` |
+| `heelr state --file <path> --json` | `StateFile`: `schema`, `path`, `kind` (`markdown`, `jsonl`, `json`, `text`, or `binary`), `size` (the whole file's), `text`, and `cut`, which says what part of the file `text` holds, or is `null` when it's all of it                             |
+
+- **The caps keep a render inside the app's 50 ms.** A log gives its newest 500 records from its last 256 KiB, and drops the record a read starts inside. Any other file gives its first 256 KiB, without a character the cap cut in two.
+- **A file is binary** when its first 8 KiB holds a NUL, or it isn't UTF-8.
+- **Only a file in the space's state folder is read.** `--file` refuses a path that names nothing, one that isn't relative, one with `..` or `.` in it, one that a link takes outside the folder, one that's missing, and one that isn't a file. Each refusal says why. A link that stays in the folder is followed.
+- **Without `--json`,** `--files` prints the tree, a line for each entry, and `--file` prints the text with what was cut.
 
 ## Not built yet
 

@@ -10,6 +10,9 @@
 /** @typedef {import("../types/heelr").RunState} RunState */
 /** @typedef {{ label: string, value: string }} Line */
 /** @typedef {{ id: string, title: string, lines: Line[] }} Group */
+/** @typedef {import("../types/heelr").StateFiles} StateFiles */
+/** @typedef {import("../types/heelr").StateEntry} StateEntry */
+/** @typedef {import("../types/heelr").StateFile} StateFile */
 
 /** The version of `heelr state --json` this mod reads. */
 export const SCHEMA = 1;
@@ -28,6 +31,7 @@ export const SECTIONS = [
   { id: "news", title: "News", icon: "mods/heelr-debug/news.svg" },
   { id: "logs", title: "Logs", icon: "mods/heelr-debug/logs.svg" },
   { id: "state", title: "State", icon: "mods/heelr-debug/state.svg" },
+  { id: "raw", title: "Raw", icon: "mods/heelr-debug/raw.svg" },
 ];
 
 /**
@@ -63,6 +67,18 @@ export function askArgs(space) {
     status: ["status", "--json", "--space", space],
     state: ["state", "--json", "--space", space],
   };
+}
+
+/**
+ * The arguments that have heelr list the files in the state folder of `space`, or print
+ * the one at `path` in it.
+ * @param {string} space The space's id as the app gives it.
+ * @param {string | null} path A file's path as `heelr state --files` gives it.
+ */
+export function rawArgs(space, path) {
+  return path === null
+    ? ["state", "--files", "--json", "--space", space]
+    : ["state", "--file", path, "--json", "--space", space];
 }
 
 /**
@@ -106,6 +122,26 @@ export function parseReport(stdout) {
 export function parseState(stdout) {
   const parsed = parseSchema(stdout, "state", SCHEMA);
   return parsed.ok ? { ok: true, state: parsed.value } : parsed;
+}
+
+/**
+ * Reads the output of `heelr state --files --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, files: StateFiles } | { ok: false, error: string }}
+ */
+export function parseFiles(stdout) {
+  const parsed = parseSchema(stdout, "state", SCHEMA);
+  return parsed.ok ? { ok: true, files: parsed.value } : parsed;
+}
+
+/**
+ * Reads the output of `heelr state --file <path> --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, file: StateFile } | { ok: false, error: string }}
+ */
+export function parseFile(stdout) {
+  const parsed = parseSchema(stdout, "state", SCHEMA);
+  return parsed.ok ? { ok: true, file: parsed.value } : parsed;
 }
 
 /**
@@ -389,4 +425,213 @@ export function stateGroups(state, report, now) {
 export function dialogHeight(viewport, zoom) {
   if (!viewport) return 620;
   return Math.max(1, Math.min(620, (viewport * 0.85) / (zoom || 1) - 2));
+}
+
+/**
+ * The state folder's tree as the rows under `Raw` in the dialog's list: each entry with
+ * its depth, and what an open folder holds under it. heelr gives folders first, then
+ * files, each by name, and the rows keep that order.
+ * @param {StateEntry[]} entries
+ * @param {Set<string>} open The paths of the folders the engineer opened.
+ * @param {number} [depth]
+ * @returns {{ path: string, name: string, kind: string, depth: number, open: boolean }[]}
+ */
+export function treeRows(entries, open, depth = 0) {
+  return entries.flatMap((entry) => {
+    const folder = entry.kind === "folder";
+    const shown = folder && open.has(entry.path);
+    const row = {
+      path: entry.path,
+      name: entry.name,
+      kind: entry.kind,
+      depth,
+      open: shown,
+    };
+    return shown ? [row, ...treeRows(entry.children, open, depth + 1)] : [row];
+  });
+}
+
+/**
+ * `open` with the folder at `path` opened, or closed when it was open.
+ * @param {Set<string>} open
+ * @param {string} path
+ */
+export function toggled(open, path) {
+  const next = new Set(open);
+  if (next.has(path)) next.delete(path);
+  else next.add(path);
+  return next;
+}
+
+/**
+ * A size as heelr words it: `812 B`, `256 KiB`, or `1.2 MiB`.
+ * @param {number} bytes
+ */
+export function sizeText(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.floor(bytes / 1024)} KiB`;
+  const tenths = Math.floor((bytes * 10) / (1024 * 1024));
+  return `${Math.floor(tenths / 10)}.${tenths % 10} MiB`;
+}
+
+/**
+ * A Markdown file's front matter and the rest of it. The front matter is the lines between
+ * a first line of `---` and the next `---`. Without one that closes, it's null.
+ * @param {string} text
+ */
+export function frontMatter(text) {
+  const lines = text.split("\n");
+  if (lines[0]?.trimEnd() !== "---") return { front: null, body: text };
+  const end = lines.findIndex((line, at) => at > 0 && line.trimEnd() === "---");
+  if (end === -1) return { front: null, body: text };
+  return {
+    front: lines.slice(1, end).join("\n"),
+    body: lines
+      .slice(end + 1)
+      .join("\n")
+      .replace(/^\n+/, ""),
+  };
+}
+
+/**
+ * A time as a record's lead shows it: `2026-12-09 10:41:05`, in UTC. Empty for no time.
+ * @param {unknown} at Milliseconds since the Unix epoch.
+ */
+export function timeText(at) {
+  if (typeof at !== "number" || !Number.isFinite(at)) return "";
+  return new Date(at).toISOString().slice(0, 19).replace("T", " ");
+}
+
+/**
+ * What kind of record a line of a log is, for its row's lead: the first of its `kind`,
+ * `why`, `role`, round number, and `run` that it has, else `record`.
+ * @param {Record<string, unknown>} record
+ */
+function recordKind(record) {
+  for (const key of ["kind", "why", "role"]) {
+    if (typeof record[key] === "string" && record[key] !== "")
+      return String(record[key]);
+  }
+  if (typeof record.n === "number") return `round ${record.n}`;
+  if (typeof record.run === "string" && record.run !== "") return record.run;
+  return "record";
+}
+
+/**
+ * A field's value as a record's row shows it: a string as it is, anything else as JSON.
+ * @param {unknown} value
+ */
+const fieldText = (value) =>
+  typeof value === "string" ? value : JSON.stringify(value);
+
+/**
+ * A log's records as rows, the newest first: each with its time and kind as its lead, and
+ * its fields, which a click shows. A line that isn't a JSON object is a row of its own,
+ * marked `bad`, with its text.
+ * @param {string} text The log's lines, the oldest first, as heelr gives them.
+ */
+export function records(text) {
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  return lines
+    .map((line, at) => {
+      let record;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        record = null;
+      }
+      const key = `record-${at}`;
+      if (
+        record === null ||
+        typeof record !== "object" ||
+        Array.isArray(record)
+      )
+        return { key, bad: true, time: "", kind: "", text: line, fields: [] };
+      return {
+        key,
+        bad: false,
+        time: timeText(record.at),
+        kind: recordKind(record),
+        text: line,
+        fields: Object.entries(record).map(([name, value]) => ({
+          name,
+          value: fieldText(value),
+        })),
+      };
+    })
+    .reverse();
+}
+
+/** How many lines of a JSON file the dialog colours. More would take too long to draw. */
+export const JSON_LINES = 2000;
+
+/** @typedef {"key" | "string" | "number" | "literal" | "punctuation" | "space"} JsonKind */
+
+/**
+ * A line of indented JSON cut into runs, each with what it is, for its colour. A string
+ * followed by a colon is a key.
+ * @param {string} line
+ * @returns {{ text: string, kind: JsonKind }[]}
+ */
+export function jsonRuns(line) {
+  /** @type {{ text: string, kind: JsonKind }[]} */
+  const runs = [];
+  const token =
+    /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(true|false|null)|(\s+)|([^\s])/g;
+  for (const match of line.matchAll(token)) {
+    const [, string, colon, number, literal, space] = match;
+    if (string !== undefined) {
+      runs.push({ text: string, kind: colon ? "key" : "string" });
+      if (colon) runs.push({ text: colon, kind: "punctuation" });
+    } else if (number !== undefined)
+      runs.push({ text: number, kind: "number" });
+    else if (literal !== undefined)
+      runs.push({ text: literal, kind: "literal" });
+    else if (space !== undefined) runs.push({ text: space, kind: "space" });
+    else runs.push({ text: match[0], kind: "punctuation" });
+  }
+  return runs;
+}
+
+/**
+ * What the right of the dialog shows for a file of the state folder, worked out once when
+ * heelr prints it, so a render only draws it. `note` says what part of the file is shown,
+ * and that a file is binary or isn't the JSON its name says.
+ * @param {StateFile} file
+ */
+export function fileView(file) {
+  const notes = [];
+  if (file.cut) notes.push(`Shows ${file.cut}.`);
+  const base = { path: file.path, kind: file.kind };
+  if (file.kind === "binary") {
+    notes.push(`A binary file of ${sizeText(file.size)}.`);
+    return { ...base, note: notes.join(" ") };
+  }
+  if (file.kind === "markdown") {
+    return { ...base, ...frontMatter(file.text), note: notes.join(" ") };
+  }
+  if (file.kind === "jsonl") {
+    return { ...base, records: records(file.text), note: notes.join(" ") };
+  }
+  if (file.kind === "json") {
+    let pretty;
+    try {
+      pretty = JSON.stringify(JSON.parse(file.text), null, 2);
+    } catch {
+      pretty = null;
+    }
+    if (pretty === null) {
+      notes.push("It isn't JSON, so it's shown as text.");
+      return { ...base, kind: "text", text: file.text, note: notes.join(" ") };
+    }
+    const lines = pretty.split("\n");
+    if (lines.length > JSON_LINES)
+      notes.push(`Colours the first ${JSON_LINES} of ${lines.length} lines.`);
+    return {
+      ...base,
+      lines: lines.slice(0, JSON_LINES).map(jsonRuns),
+      note: notes.join(" "),
+    };
+  }
+  return { ...base, text: file.text, note: notes.join(" ") };
 }

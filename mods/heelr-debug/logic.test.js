@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  JSON_LINES,
   LOG_DRAWN,
   LOG_LINES,
   SCHEMA,
@@ -12,15 +13,26 @@ import {
   candidates,
   current,
   dialogHeight,
+  fileView,
+  frontMatter,
+  jsonRuns,
   logSection,
   newsSection,
+  parseFile,
+  parseFiles,
   parseReport,
   parseState,
+  rawArgs,
+  records,
   reviewLine,
   runStatus,
   seatLine,
   showTerminal,
+  sizeText,
   stateGroups,
+  timeText,
+  toggled,
+  treeRows,
 } from "./logic.js";
 
 const MINUTE = 60000;
@@ -101,13 +113,14 @@ test("askArgs asks for the space's status and its state", () => {
   });
 });
 
-test("the sections are the news, the log, and the state, in that order", () => {
+test("the sections are the news, the log, the state, and its raw files, in that order", () => {
   assert.deepEqual(
     SECTIONS.map((section) => [section.id, section.title, section.icon]),
     [
       ["news", "News", "mods/heelr-debug/news.svg"],
       ["logs", "Logs", "mods/heelr-debug/logs.svg"],
       ["state", "State", "mods/heelr-debug/state.svg"],
+      ["raw", "Raw", "mods/heelr-debug/raw.svg"],
     ],
   );
 });
@@ -554,4 +567,306 @@ test("dialogHeight is 620, or less in a short window", () => {
   assert.equal(dialogHeight(400, 2), 168);
   assert.equal(dialogHeight(400, undefined), 338);
   assert.equal(dialogHeight(1, 1), 1);
+});
+
+test("rawArgs lists the state folder, or prints one file of it", () => {
+  assert.deepEqual(rawArgs("sp1", null), [
+    "state",
+    "--files",
+    "--json",
+    "--space",
+    "sp1",
+  ]);
+  assert.deepEqual(rawArgs("sp1", "briefs/a.md"), [
+    "state",
+    "--file",
+    "briefs/a.md",
+    "--json",
+    "--space",
+    "sp1",
+  ]);
+});
+
+test("parseFiles and parseFile read the state schema, and refuse another", () => {
+  const files = parseFiles(JSON.stringify({ schema: 1, entries: [] }));
+  const file = parseFile(JSON.stringify({ schema: 1, path: "a.md" }));
+  const old = parseFile(JSON.stringify({ schema: 2 }));
+
+  assert.equal(files.ok, true);
+  assert.deepEqual(files.files.entries, []);
+  assert.equal(file.ok, true);
+  assert.equal(file.file.path, "a.md");
+  assert.deepEqual(old, {
+    ok: false,
+    error: "this mod reads state schema 1, and heelr printed schema 2",
+  });
+});
+
+const entry = (path, kind = "file", children = []) => ({
+  name: path.split("/").at(-1),
+  path,
+  kind,
+  size: 0,
+  children,
+});
+
+test("treeRows shows a closed folder alone, and an open one with what it holds", () => {
+  const tree = [
+    entry("briefs", "folder", [
+      entry("briefs/old", "folder", [entry("briefs/old/x.md")]),
+      entry("briefs/a.md"),
+    ]),
+    entry("news.jsonl"),
+  ];
+
+  const closed = treeRows(tree, new Set());
+  const open = treeRows(tree, new Set(["briefs"]));
+  const deep = treeRows(tree, new Set(["briefs", "briefs/old"]));
+
+  assert.deepEqual(
+    closed.map((row) => [row.path, row.depth, row.open]),
+    [
+      ["briefs", 0, false],
+      ["news.jsonl", 0, false],
+    ],
+  );
+  assert.deepEqual(
+    open.map((row) => [row.path, row.depth, row.open]),
+    [
+      ["briefs", 0, true],
+      ["briefs/old", 1, false],
+      ["briefs/a.md", 1, false],
+      ["news.jsonl", 0, false],
+    ],
+  );
+  assert.deepEqual(
+    deep.map((row) => row.path),
+    ["briefs", "briefs/old", "briefs/old/x.md", "briefs/a.md", "news.jsonl"],
+  );
+  assert.equal(deep[2].depth, 2);
+  assert.equal(deep[2].name, "x.md");
+  assert.equal(deep[2].kind, "file");
+});
+
+test("treeRows doesn't open a file that shares an open folder's path", () => {
+  const rows = treeRows([entry("a.md")], new Set(["a.md"]));
+
+  assert.equal(rows[0].open, false);
+});
+
+test("toggled opens what's closed and closes what's open, and leaves the set it was given", () => {
+  const before = new Set(["a"]);
+
+  const opened = toggled(before, "b");
+  const closed = toggled(before, "a");
+
+  assert.deepEqual([...opened].sort(), ["a", "b"]);
+  assert.deepEqual([...closed], []);
+  assert.deepEqual([...before], ["a"]);
+});
+
+test("sizeText words a size as heelr does", () => {
+  assert.equal(sizeText(812), "812 B");
+  assert.equal(sizeText(1024), "1 KiB");
+  assert.equal(sizeText(256 * 1024), "256 KiB");
+  assert.equal(sizeText(1024 * 1024 - 1), "1023 KiB");
+  assert.equal(sizeText(1024 * 1024), "1.0 MiB");
+  assert.equal(sizeText(1.25 * 1024 * 1024), "1.2 MiB");
+});
+
+test("frontMatter splits off the lines between the first two rules", () => {
+  const split = frontMatter(
+    "---\ndescription: x\nreviewers: a\n---\n\n# Title\n",
+  );
+  const none = frontMatter("# Title\n---\n");
+  const open = frontMatter("---\ndescription: x\n");
+
+  assert.deepEqual(split, {
+    front: "description: x\nreviewers: a",
+    body: "# Title\n",
+  });
+  assert.deepEqual(none, { front: null, body: "# Title\n---\n" });
+  assert.deepEqual(open, { front: null, body: "---\ndescription: x\n" });
+});
+
+test("timeText gives a time in UTC to the second, and nothing for no time", () => {
+  assert.equal(
+    timeText(Date.UTC(2026, 11, 9, 10, 41, 5, 900)),
+    "2026-12-09 10:41:05",
+  );
+  assert.equal(timeText(undefined), "");
+  assert.equal(timeText("1"), "");
+  assert.equal(timeText(Number.NaN), "");
+});
+
+test("records lists a log the newest first, each with its time, kind, and fields", () => {
+  const log = [
+    JSON.stringify({ at: 0, kind: "done", run: "fix", detail: null }),
+    JSON.stringify({ at: 60000, text: "watching", n: 2 }),
+  ].join("\n");
+
+  const rows = records(log);
+
+  assert.deepEqual(rows[0], {
+    key: "record-1",
+    bad: false,
+    time: "1970-01-01 00:01:00",
+    kind: "round 2",
+    text: log.split("\n")[1],
+    fields: [
+      { name: "at", value: "60000" },
+      { name: "text", value: "watching" },
+      { name: "n", value: "2" },
+    ],
+  });
+  assert.equal(rows[1].kind, "done");
+  assert.deepEqual(rows[1].fields.at(-1), { name: "detail", value: "null" });
+});
+
+test("records names a record's kind by kind, why, role, round, then run", () => {
+  const kinds = [
+    { kind: "ready", why: "x", role: "y", n: 1, run: "r" },
+    { why: "needs-you", role: "y", n: 1, run: "r" },
+    { kind: "", role: "worker", n: 1, run: "r" },
+    { n: 3, run: "r" },
+    { run: "fix" },
+    { run: "", at: 1 },
+  ].map((record) => records(JSON.stringify(record))[0].kind);
+
+  assert.deepEqual(kinds, [
+    "ready",
+    "needs-you",
+    "worker",
+    "round 3",
+    "fix",
+    "record",
+  ]);
+});
+
+test("records marks a line that isn't a JSON object, and skips blank lines", () => {
+  const rows = records('{"a":1}\n\nnot json\n[1]\n"text"\n');
+
+  assert.deepEqual(
+    rows.map((row) => [row.bad, row.text]),
+    [
+      [true, '"text"'],
+      [true, "[1]"],
+      [true, "not json"],
+      [false, '{"a":1}'],
+    ],
+  );
+  assert.deepEqual(rows[0].fields, []);
+});
+
+test("jsonRuns tells keys from strings, and colours numbers, literals, and punctuation", () => {
+  const runs = jsonRuns('  "a\\"b": [-1.5e3, true, null, "x"],');
+
+  assert.deepEqual(runs, [
+    { text: "  ", kind: "space" },
+    { text: '"a\\"b"', kind: "key" },
+    { text: ":", kind: "punctuation" },
+    { text: " ", kind: "space" },
+    { text: "[", kind: "punctuation" },
+    { text: "-1.5e3", kind: "number" },
+    { text: ",", kind: "punctuation" },
+    { text: " ", kind: "space" },
+    { text: "true", kind: "literal" },
+    { text: ",", kind: "punctuation" },
+    { text: " ", kind: "space" },
+    { text: "null", kind: "literal" },
+    { text: ",", kind: "punctuation" },
+    { text: " ", kind: "space" },
+    { text: '"x"', kind: "string" },
+    { text: "]", kind: "punctuation" },
+    { text: ",", kind: "punctuation" },
+  ]);
+});
+
+const opened = (kind, text, extra = {}) => ({
+  schema: 1,
+  path: "f",
+  kind,
+  size: text.length,
+  text,
+  cut: null,
+  ...extra,
+});
+
+test("fileView splits a Markdown file's front matter from its body", () => {
+  const view = fileView(opened("markdown", "---\na: 1\n---\n# T"));
+
+  assert.deepEqual(view, {
+    path: "f",
+    kind: "markdown",
+    front: "a: 1",
+    body: "# T",
+    note: "",
+  });
+});
+
+test("fileView reads a log's records, and says what part of it heelr cut", () => {
+  const view = fileView(
+    opened("jsonl", '{"kind":"done"}', {
+      cut: "the last 500 records of 2.1 MiB",
+    }),
+  );
+
+  assert.equal(view.note, "Shows the last 500 records of 2.1 MiB.");
+  assert.equal(view.records.length, 1);
+  assert.equal(view.records[0].kind, "done");
+});
+
+test("fileView indents JSON and colours it, line by line", () => {
+  const view = fileView(opened("json", '{"a":[1]}'));
+
+  assert.equal(view.kind, "json");
+  assert.deepEqual(
+    view.lines.map((runs) => runs.map((one) => one.text).join("")),
+    ["{", '  "a": [', "    1", "  ]", "}"],
+  );
+  assert.equal(view.note, "");
+});
+
+test("fileView colours no more than JSON_LINES lines of JSON, and says so", () => {
+  const many = JSON.stringify(
+    Array.from({ length: JSON_LINES + 10 }, (_, n) => n),
+  );
+
+  const view = fileView(opened("json", many));
+
+  assert.equal(view.lines.length, JSON_LINES);
+  assert.equal(
+    view.note,
+    `Colours the first ${JSON_LINES} of ${JSON_LINES + 12} lines.`,
+  );
+});
+
+test("fileView shows a .json file that isn't JSON as text, and says so", () => {
+  const view = fileView(opened("json", "{oops"));
+
+  assert.deepEqual(view, {
+    path: "f",
+    kind: "text",
+    text: "{oops",
+    note: "It isn't JSON, so it's shown as text.",
+  });
+});
+
+test("fileView shows any other file as text, and a binary one by its size", () => {
+  const text = fileView(
+    opened("text", "security", { cut: "the first 256 KiB of 1.2 MiB" }),
+  );
+  const binary = fileView(opened("binary", "", { size: 2048 }));
+
+  assert.deepEqual(text, {
+    path: "f",
+    kind: "text",
+    text: "security",
+    note: "Shows the first 256 KiB of 1.2 MiB.",
+  });
+  assert.deepEqual(binary, {
+    path: "f",
+    kind: "binary",
+    note: "A binary file of 2 KiB.",
+  });
 });

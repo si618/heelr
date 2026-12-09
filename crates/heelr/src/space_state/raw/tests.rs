@@ -202,8 +202,8 @@ fn read_gives_a_small_file_whole_with_the_path_asked_for() {
 }
 
 #[test]
-fn read_says_a_file_with_a_nul_or_that_isnt_utf8_is_binary() {
-    let (_root, space) = space_with(&[("work.index", b"DIRC\0\0\x02"), ("odd.txt", b"\xff\xfe a")]);
+fn read_says_a_file_with_a_nul_or_not_in_utf8_is_binary() {
+    let (_root, space) = space_with(&[("work.index", b"head\0\0\x02"), ("odd.txt", b"\xff\xfe a")]);
 
     let index = read(&space, Path::new("work.index")).unwrap();
     let odd = read(&space, Path::new("odd.txt")).unwrap();
@@ -284,6 +284,7 @@ fn size_text_words_bytes_kib_and_mib() {
     assert_eq!(size_text(812), "812 B");
     assert_eq!(size_text(1024), "1 KiB");
     assert_eq!(size_text(MOST_BYTES), "256 KiB");
+    assert_eq!(size_text(1024 * 1024), "1.0 MiB");
     assert_eq!(size_text(1024 * 1024 * 5 / 4), "1.2 MiB");
 }
 
