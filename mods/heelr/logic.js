@@ -270,32 +270,36 @@ export function reviewTab(item, report, space, tabs = []) {
 }
 
 /**
- * The app commands that close the review tab of each run whose news says it's done, so a
- * review of a worktree the engineer might have removed doesn't stay open. A review's tab
- * is found by the name `reviewTab` gives it. `handled` holds a key for each piece of
- * `done` news already acted on, so a tab the engineer opens again stays open: the result
- * gives the key to add. A space's last tab is left, because the app asks to close the
- * space with it.
+ * What the panel does about each run whose news says it's done: it closes the run's review
+ * tab, so a review of a worktree the engineer might have removed doesn't stay open. A
+ * review's tab is found by the name `reviewTab` gives it. A piece of `done` news counts
+ * only while it's the newest news of its run, so a tab opened for a later run that reuses
+ * the name stays. `handled` holds a key for each piece of `done` news already seen, and
+ * `seen` gives the keys to add: every piece of `done` news is acted on the first time the
+ * panel sees it, with a tab open or not, so a tab the engineer opens later stays open. A
+ * space's last tab is left, because the app asks to close the space with it.
  * @param {StatusReport} report
  * @param {{ id: string, name: string }[]} [tabs] The space's tabs, as the app lists them.
  * @param {Set<string>} [handled]
- * @returns {{ key: string, command: { name: string, args: { id: string } } }[]}
+ * @returns {{ seen: string[], close: { name: string, args: { id: string } }[] }}
  */
 export function doneTabs(report, tabs = [], handled = new Set()) {
-  return (report.news ?? [])
-    .filter((item) => item.kind === "done")
-    .map((item) => ({
-      key: `${report.space}/${item.run}@${item.at}`,
-      tab: tabs.find((tab) => tab.name === `review ${item.run}`),
-    }))
-    .filter(({ key, tab }) => tab && !handled.has(key) && tabs.length > 1)
-    .map(({ key, tab }) => ({
-      key,
-      command: {
-        name: "tab.close",
-        args: { id: /** @type {{ id: string }} */ (tab).id },
-      },
-    }));
+  /** @type {Set<string>} */
+  const runs = new Set();
+  /** @type {{ seen: string[], close: { name: string, args: { id: string } }[] }} */
+  const result = { seen: [], close: [] };
+  // heelr gives the news the newest first.
+  for (const item of report.news ?? []) {
+    const newest = !runs.has(item.run);
+    runs.add(item.run);
+    const key = `${report.space}/${item.run}@${item.at}`;
+    if (item.kind !== "done" || !newest || handled.has(key)) continue;
+    result.seen.push(key);
+    const tab = tabs.find((tab) => tab.name === `review ${item.run}`);
+    if (tab && tabs.length > 1)
+      result.close.push({ name: "tab.close", args: { id: tab.id } });
+  }
+  return result;
 }
 
 /**

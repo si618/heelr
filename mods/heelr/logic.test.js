@@ -1163,6 +1163,8 @@ const doneNews = (run, at = 5) => ({
   label: "done",
 });
 
+const close = (id) => ({ name: "tab.close", args: { id } });
+
 test("doneTabs closes the review tab of a run whose news says it's done", () => {
   const withNews = {
     ...report(),
@@ -1174,51 +1176,64 @@ test("doneTabs closes the review tab of a run whose news says it's done", () => 
     { id: "tab-8", name: "review other" },
   ];
 
-  const closing = doneTabs(withNews, tabs);
+  const done = doneTabs(withNews, tabs);
 
-  assert.deepEqual(closing, [
-    { key: "sp1/fix@5", command: { name: "tab.close", args: { id: "tab-7" } } },
-  ]);
+  assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [close("tab-7")] });
 });
 
-test("doneTabs closes no tab it already closed for the same news", () => {
+test("doneTabs closes no tab for done news it has already seen", () => {
   const withNews = { ...report(), news: [doneNews("fix")] };
   const tabs = [
     { id: "tab-1", name: "1" },
     { id: "tab-9", name: "review fix" },
   ];
 
-  const closing = doneTabs(withNews, tabs, new Set(["sp1/fix@5"]));
+  const done = doneTabs(withNews, tabs, new Set(["sp1/fix@5"]));
 
-  assert.deepEqual(closing, []);
+  assert.deepEqual(done, { seen: [], close: [] });
 });
 
-test("doneTabs closes nothing when no tab holds the run's review", () => {
+test("doneTabs sees done news when no tab holds the run's review, so a tab opened later stays", () => {
   const withNews = { ...report(), news: [doneNews("fix")] };
 
-  const closing = doneTabs(withNews, [
+  const done = doneTabs(withNews, [
     { id: "tab-1", name: "1" },
     { id: "tab-2", name: "review fixes" },
   ]);
 
-  assert.deepEqual(closing, []);
+  assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [] });
+});
+
+test("doneTabs leaves a review tab when later news of the run follows done", () => {
+  const reused = {
+    ...report(),
+    news: [{ ...doneNews("fix", 9), kind: "reviewing" }, doneNews("fix")],
+  };
+  const tabs = [
+    { id: "tab-1", name: "1" },
+    { id: "tab-7", name: "review fix" },
+  ];
+
+  const done = doneTabs(reused, tabs);
+
+  assert.deepEqual(done, { seen: [], close: [] });
 });
 
 test("doneTabs leaves the space's last tab, which would close the space", () => {
   const withNews = { ...report(), news: [doneNews("fix")] };
 
-  const closing = doneTabs(withNews, [{ id: "tab-7", name: "review fix" }]);
+  const done = doneTabs(withNews, [{ id: "tab-7", name: "review fix" }]);
 
-  assert.deepEqual(closing, []);
+  assert.deepEqual(done, { seen: ["sp1/fix@5"], close: [] });
 });
 
-test("doneTabs closes nothing for a report with no news", () => {
-  const closing = doneTabs(report(), [
+test("doneTabs does nothing for a report with no news", () => {
+  const done = doneTabs(report(), [
     { id: "tab-1", name: "1" },
     { id: "tab-7", name: "review fix" },
   ]);
 
-  assert.deepEqual(closing, []);
+  assert.deepEqual(done, { seen: [], close: [] });
 });
 
 test("newsRows colours done news as a run that is finished", () => {

@@ -96,7 +96,7 @@ export default class Heelr extends View {
     // Whether the engineer opened `Logs`, which the app's storage keeps for the next start.
     /** @type {boolean} */
     this.logs = logsOpen(storedLogs());
-    // Each piece of `done` news whose run's review tab this copy already closed.
+    // Each piece of `done` news this copy has acted on.
     /** @type {Set<string>} */
     this.closedReviews = new Set();
     this.refresh(cx);
@@ -152,14 +152,9 @@ export default class Heelr extends View {
       // leaves it, so the two don't both close the same tab.
       if (this.report && props()?.line !== true) {
         const tabs = spaces().find((s) => s.id === space.id)?.tabs;
-        for (const { key, command } of doneTabs(
-          this.report,
-          tabs,
-          this.closedReviews,
-        )) {
-          this.closedReviews.add(key);
-          run(command.name, command.args);
-        }
+        const { seen, close } = doneTabs(this.report, tabs, this.closedReviews);
+        for (const key of seen) this.closedReviews.add(key);
+        for (const command of close) run(command.name, command.args);
       }
       cx.notify();
     });
