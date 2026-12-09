@@ -12,15 +12,15 @@ This is the first version. It records what's decided and what's built, and [Not 
 - **A busy view says so where the action was taken.** It shows a spinner there, and dims what can't be changed until the action is done.
 - **The foot holds what's read rarely or set once.** Each thing there needs a reason, recorded below.
 
-  | At the foot                     | Reason                                                                                              |
-  | ------------------------------- | --------------------------------------------------------------------------------------------------- |
-  | `Heelr Settings`, in the panel  | It's set once, and the app draws its own `Settings` under its spaces                                |
-  | The news, in the panel          | The inbox holds the news you act on, and the herd each live terminal, so the rest is history        |
-  | `Logs`, in the panel            | The inbox holds what you act on. The log answers why something did or didn't happen                 |
-  | The composer's bar, in a review | Only for a comment on a file, on the round, or on lines the page no longer shows, which have no row |
+  | At the foot                     | Reason                                                                                               |
+  | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+  | `Heelr Settings`, in the panel  | It's set once, and the app draws its own `Settings` under its spaces                                 |
+  | `Debug`, in the panel           | The inbox holds the news you act on. Its dialog's news, log, and state answer why something happened |
+  | `clean up`, in the panel        | It acts on runs that are over, which only the news in `Debug` tells of                               |
+  | The composer's bar, in a review | Only for a comment on a file, on the round, or on lines the page no longer shows, which have no row  |
 
 - **One click for each row of a list.** The app takes no click handler from an element inside a list, so a row is one target. A row that needs several actions puts them side by side and works out which was clicked from the pointer's place. Move them into the row's own elements when the app allows it.
-- **What waits on you comes first.** The panel shows the inbox, then the herd, and at its foot the news, then `Logs`. Within the inbox, the most urgent item is first.
+- **What waits on you comes first.** The panel shows the inbox, then the herd, and at its foot `Debug` and `Heelr Settings`. Within the inbox, the most urgent item is first.
 
 ## Colour
 
