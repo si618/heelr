@@ -375,9 +375,15 @@ pub fn note_waiting(items: &mut [Item], waiting: &[Waiting]) {
 /// tab is closed still shows what it holds. A run that's already in `items` gets the count
 /// on its item, and no second one. Any other run gets an item of its own, after everything
 /// that's more urgent, with the longest wait first. It names the run's live terminal in
-/// `live`, or the terminal the run's last news in `news` names once that's gone.
+/// `live`, or the terminal the run's last news in `news` names once that's gone. A run
+/// whose last news is `done` gets no item: its drafts stay in its review.
 pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], news: &[News]) {
     for review in unsent {
+        let told = news.iter().rfind(|told| told.run == review.run);
+        // A run that's done waits on nobody. Its drafts stay in its review.
+        if told.is_some_and(|told| told.kind == Kind::Done) {
+            continue;
+        }
         let note = review.drafts.to_note();
         let run = Some(&review.run);
         if let Some(item) = items.iter_mut().find(|item| item.run.as_ref() == run) {
@@ -388,7 +394,6 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
             continue;
         }
         let terminal = live.iter().find(|entry| entry.run.as_ref() == run);
-        let told = news.iter().rfind(|told| told.run == review.run);
         let why = Why::NotSubmitted;
         items.push(Item {
             why,
@@ -1465,6 +1470,32 @@ mod tests {
                 folder: Some(PathBuf::from("/work/fix-anchors")),
             }]
         );
+    }
+
+    #[test]
+    fn note_unsent_leaves_out_a_run_whose_last_news_is_done() {
+        let log = [
+            news(1, Kind::Approved, "fix-anchors", "t2", None),
+            news(2, Kind::Done, "fix-anchors", "t2", None),
+        ];
+        let mut items = items(&[], &log, &nowhere(), 9);
+
+        note_unsent(&mut items, &[unsent("fix-anchors", 2, 6)], &[], &log);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn note_unsent_lists_a_run_whose_done_news_was_followed_by_other_news() {
+        let log = [
+            news(2, Kind::Done, "fix-anchors", "t2", None),
+            news(3, Kind::WorkingAgain, "fix-anchors", "t5", None),
+        ];
+        let mut items = items(&[], &log, &nowhere(), 9);
+
+        note_unsent(&mut items, &[unsent("fix-anchors", 2, 6)], &[], &log);
+
+        assert_eq!(items.len(), 1, "{items:?}");
     }
 
     #[test]
