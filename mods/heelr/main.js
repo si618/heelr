@@ -25,6 +25,7 @@ import {
   cleanArgs,
   cleanLine,
   DONE_KEY,
+  doneMerged,
   doneRead,
   doneStored,
   doneTabs,
@@ -158,6 +159,8 @@ export default class Heelr extends View {
       // leaves it, so the two don't both close the same tab.
       if (this.report && props()?.line !== true) {
         const tabs = spaces().find((s) => s.id === space.id)?.tabs;
+        // Another copy might have acted since, so what it stored counts too.
+        this.closedReviews = doneMerged(this.closedReviews, stored(DONE_KEY));
         const { seen, close } = doneTabs(this.report, tabs, this.closedReviews);
         for (const key of seen) this.closedReviews.add(key);
         if (seen.length > 0) {

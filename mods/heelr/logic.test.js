@@ -13,6 +13,7 @@ import {
   cleanArgs,
   cleanLine,
   DONE_KEPT,
+  doneMerged,
   doneRead,
   doneStored,
   doneTabs,
@@ -1291,4 +1292,13 @@ test("doneTabs keeps one tab open when a batch of done news would close them all
 
   assert.deepEqual(done.close, [close("tab-1")]);
   assert.deepEqual(done.seen, ["sp1/alpha@6", "sp1/beta@5"]);
+});
+
+test("doneMerged adds what another copy of the panel stored to this copy's own", () => {
+  const own = new Set(["sp1/fix@5"]);
+
+  const merged = doneMerged(own, '["sp1/other@6"]');
+
+  assert.deepEqual(merged, new Set(["sp1/fix@5", "sp1/other@6"]));
+  assert.deepEqual(own, new Set(["sp1/fix@5"]), "this copy's own set changed");
 });

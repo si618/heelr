@@ -603,6 +603,18 @@ export function doneRead(stored) {
 }
 
 /**
+ * The `done` news acted on by this copy of the panel, `own`, and by any other copy, as
+ * the app's storage holds it in `stored`. Copies share the storage and nothing else, so a
+ * copy reads it again before it chooses what to act on, and writes what this gives.
+ * @param {Set<string>} own
+ * @param {string | null | undefined} stored
+ * @returns {Set<string>}
+ */
+export function doneMerged(own, stored) {
+  return new Set([...doneRead(stored), ...own]);
+}
+
+/**
  * What the app's storage holds for the `done` news in `handled`: its newest `DONE_KEPT`
  * keys, the ones added last.
  * @param {Set<string>} handled
