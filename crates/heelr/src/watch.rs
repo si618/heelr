@@ -27,6 +27,7 @@ pub(crate) mod fixture;
 mod journal;
 mod news;
 mod shown;
+mod taken;
 mod tracker;
 
 use journal::Journal;
@@ -63,17 +64,31 @@ impl tracker::Runs for Runs<'_> {
     }
 }
 
+/// `ms` milliseconds as a person reads a gap: in seconds under two minutes, in minutes
+/// under two hours, and in hours after that.
+fn gap(ms: u64) -> String {
+    let seconds = ms / 1000;
+    match seconds {
+        0..120 => format!("{seconds} seconds"),
+        120..7200 => format!("{} minutes", seconds / 60),
+        _ => format!("{} hours", seconds / 3600),
+    }
+}
+
 /// How long the watcher leaves between two looks for something to clean up on its own.
 /// Each look asks `hc` for the space's terminals, which a heartbeat every 15 seconds
 /// shouldn't.
 const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 
-/// Sends the drover the messages that wait for it, oldest first. `hc` refuses a blocked
-/// drover, so what it refuses stays in `pending` for the next try.
+/// Sends the drover the news that waits for it, oldest first, and records each piece it
+/// takes, at `at`, so a watcher that starts later sends only what it didn't. `hc` refuses a
+/// blocked drover, so what it refuses stays in `pending` for the next try.
 fn deliver(
     hc: &impl Hc,
+    space: &Space,
     drover: Option<&str>,
-    pending: &mut VecDeque<String>,
+    pending: &mut VecDeque<News>,
+    at: u64,
     journal: &mut Journal<'_, impl Write>,
 ) {
     let Some(drover) = drover else {
@@ -85,12 +100,17 @@ fn deliver(
         }
         return;
     };
-    while let Some(message) = pending.front() {
-        if let Err(error) = hc.send(drover, message) {
+    while let Some(news) = pending.front() {
+        let message = news.to_message();
+        if let Err(error) = hc.send(drover, &message) {
             journal.line(&format!("not sent to {drover} yet: {error}"));
             return;
         }
         journal.detail(&format!("  sent to {drover}: {message}"));
+        // A record that can't be written costs a second send after a restart, and no more.
+        if let Err(error) = taken::record(space, news, at) {
+            journal.line(&format!("couldn't record what {drover} took: {error}"));
+        }
         pending.pop_front();
     }
 }
@@ -529,7 +549,9 @@ fn ask_to_publish(
 /// then lists none with its `herdr.space` label. A space has one watcher, so one that `hc`
 /// started after another live one refuses to start. Each piece of news is added to the space's
 /// news log and written to `out`, and the drover is sent the news that needs its
-/// judgement. Each line written to `out` is also added to the space's `watch.jsonl`, with
+/// judgement. Each piece the drover takes is recorded, so a watcher that starts after
+/// another ended first sends the drover what it didn't take, says when the last watcher
+/// last wrote, and tries again at its first heartbeat what each review still open owes. Each line written to `out` is also added to the space's `watch.jsonl`, with
 /// the time: `now` is read once for each event, and once for each line written outside
 /// one. A run that's delivered gets a review round and its reviewer, and a reviewer
 /// that finishes gets its verifier. A review that ends is news of its run. A round the
@@ -563,13 +585,27 @@ pub fn watch(
             address,
         });
     }
-    let mut tracker = Tracker::new(&log.read::<News>()?.records);
+    let recorded = log.read::<News>()?.records;
+    let mut tracker = Tracker::new(&recorded);
     let mut pending = VecDeque::new();
     let mut shown = Shown::default();
     let mut agents = Agents::default();
     // What each review still owes, by worktree, with the last trouble it reported. Each is
-    // tried again when one of its reviewers ends a turn, and at each heartbeat.
+    // tried again when one of its reviewers ends a turn, and at each heartbeat. A watcher
+    // that ended kept it here, so each review still open owes it again.
     let mut owed: BTreeMap<String, (Owed, Complaint)> = BTreeMap::new();
+    let mut unread_owed = Vec::new();
+    for run in tracker.reviewing_runs() {
+        match reviewing::owed_at_start(&folder, &run) {
+            Ok(Some(owes)) => {
+                owed.insert(owes.worktree.clone(), (owes, Complaint::default()));
+            }
+            Ok(None) => {}
+            Err(error) => unread_owed.push(format!(
+                "couldn't read what the review of run `{run}` owes: {error}"
+            )),
+        }
+    }
     // Whether the page is out of date. It stays so until a render works.
     let mut stale = false;
     // Whether the page's copy is out of date. It stays so until a copy works.
@@ -598,10 +634,52 @@ pub fn watch(
     // How many heartbeats in a row found the space with no live terminal.
     let mut empty = 0;
 
+    // The log's last line is the last a watcher wrote, read before this one writes its first.
+    let last_wrote = latest(&folder, 1).map(|mut lines| lines.pop());
     let mut journal = Journal::new(out, debug).keeping(folder.watch_log(), &now);
     // The name is read once: the log names the space as it was called when the watcher started.
     let space_label = space_shown(&space_id, space_name(&terminals).as_deref());
+    // One time for every line the start writes, which is also the time the record of what
+    // the drover took starts from, in a space that has none.
+    let started = now();
+    journal.during(started);
     journal.line(&format!("{STARTED}{space_label}"));
+    match last_wrote {
+        Ok(Some(last)) => journal.line(&format!(
+            "the last watcher wrote its last line at {}, {} before this one started",
+            report::utc(last.at),
+            gap(started.saturating_sub(last.at))
+        )),
+        Ok(None) => {}
+        Err(error) => journal.line(&format!(
+            "couldn't read when the last watcher wrote: {error}"
+        )),
+    }
+    // The news an earlier watcher made that the drover didn't take goes first.
+    match taken::untaken(&folder, &recorded, started).as_mut() {
+        Ok(untaken) if !untaken.is_empty() => {
+            journal.line(&format!(
+                "{} of the news an earlier watcher made waits for the drover, which hasn't taken it",
+                untaken.len()
+            ));
+            pending.append(untaken);
+        }
+        Ok(_) => {}
+        Err(error) => journal.line(&format!(
+            "couldn't read what news the drover took, so none is sent again: {error}"
+        )),
+    }
+    for line in unread_owed {
+        journal.line(&line);
+    }
+    if !owed.is_empty() {
+        let names: Vec<&str> = owed.keys().map(String::as_str).collect();
+        journal.line(&format!(
+            "the review of {} is still open, so what it owes is tried again at the first heartbeat",
+            names.join(", ")
+        ));
+    }
+    journal.between();
     let mut attempt = 0;
     loop {
         let stream = match hc.events(&space_id) {
@@ -722,12 +800,19 @@ pub fn watch(
                 unwritten.write(&log, Some(item), &mut journal);
                 journal.line(&item.to_text());
                 if item.kind.needs_judgement() {
-                    pending.push_back(item.to_message());
+                    pending.push_back(item.clone());
                 }
             }
             // The drover hears its news first, because starting a reviewer can take a while.
             if !news.is_empty() || about_drover {
-                deliver(hc, tracker.drover(), &mut pending, &mut journal);
+                deliver(
+                    hc,
+                    &folder,
+                    tracker.drover(),
+                    &mut pending,
+                    at,
+                    &mut journal,
+                );
                 ask_refused = false;
             }
             let mut closed = Vec::new();
@@ -780,7 +865,7 @@ pub fn watch(
             for item in decided {
                 unwritten.write(&log, Some(&item), &mut journal);
                 journal.line(&item.to_text());
-                pending.push_back(item.to_message());
+                pending.push_back(item);
             }
             for Closed { run, close, detail } in closed {
                 let kind = match close {
@@ -798,12 +883,19 @@ pub fn watch(
                 if let Some(item) = reviewed {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
-                    pending.push_back(item.to_message());
+                    pending.push_back(item);
                     ended_reviews = true;
                 }
             }
             if ended_reviews {
-                deliver(hc, tracker.drover(), &mut pending, &mut journal);
+                deliver(
+                    hc,
+                    &folder,
+                    tracker.drover(),
+                    &mut pending,
+                    at,
+                    &mut journal,
+                );
                 ask_refused = false;
                 stale = true;
             }

@@ -219,6 +219,12 @@ impl Space {
         self.dir.join("watcher-down")
     }
 
+    /// The last piece of news the space's drover took from the watcher, which a watcher
+    /// that starts reads to send the drover what it hadn't taken.
+    pub fn drover_taken(&self) -> PathBuf {
+        self.dir.join("drover-taken.json")
+    }
+
     /// Each line the space's watcher wrote to its terminal.
     pub fn watch_log(&self) -> Log {
         Log::new(self.dir.join("watch.jsonl"))

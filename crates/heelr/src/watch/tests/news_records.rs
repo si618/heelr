@@ -954,3 +954,87 @@ fn watch_says_a_turn_after_run_deliver_that_changed_the_work_ended_its_turn() {
         Some("its work changed since it was delivered")
     );
 }
+
+/// A watcher of space `sp1`, under `root`, that sees its drover in `t1` and nothing else,
+/// and what it wrote.
+fn sees_its_drover(root: &Path) -> (FakeHc, String) {
+    let hc = FakeHc {
+        own_address: Some("t8".to_string()),
+        events: vec![Event::Snapshot(vec![drover("t1")])],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+    let _ = watch(
+        &hc,
+        root,
+        None,
+        Some("sp1"),
+        || 50,
+        &mut out,
+        false,
+        |_| false,
+    );
+    (hc, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn watch_sends_once_the_news_an_earlier_watcher_made_that_the_drover_did_not_take() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    // The earlier watcher started at 1, before it made the news.
+    taken::untaken(&space, &[], 1).unwrap();
+    let made = news(Kind::Ready, None);
+    space.news().append(&made).unwrap();
+
+    let (first, wrote) = sees_its_drover(folder.path());
+    let (second, _) = sees_its_drover(folder.path());
+
+    assert_eq!(
+        *first.sent.borrow(),
+        [("t1".to_string(), made.to_message())]
+    );
+    assert!(second.sent.borrow().is_empty(), "{:?}", second.sent);
+    assert_eq!(
+        wrote,
+        "watching space sp1\n\
+         1 of the news an earlier watcher made waits for the drover, which hasn't taken it\n"
+    );
+}
+
+#[test]
+fn watch_says_when_the_last_watcher_wrote_its_last_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    space
+        .watch_log()
+        .append(&Logged {
+            at: 20,
+            text: "watching space sp1".to_string(),
+        })
+        .unwrap();
+
+    let (_, wrote) = sees_its_drover(folder.path());
+
+    assert_eq!(
+        wrote.lines().nth(1),
+        Some(
+            "the last watcher wrote its last line at 1970-01-01 00:00 UTC, 0 seconds before this one started"
+        )
+    );
+}
+
+#[test]
+fn watch_says_nothing_of_a_last_watcher_in_a_space_that_never_had_one() {
+    let folder = tempfile::tempdir().unwrap();
+
+    let (_, wrote) = sees_its_drover(folder.path());
+
+    assert_eq!(wrote, "watching space sp1\n");
+}
+
+#[test]
+fn gap_reads_in_seconds_then_minutes_then_hours() {
+    let gaps = [119_999, 120_000, 7_199_999, 7_200_000].map(gap);
+
+    assert_eq!(gaps, ["119 seconds", "2 minutes", "119 minutes", "2 hours"]);
+}

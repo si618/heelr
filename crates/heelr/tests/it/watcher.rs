@@ -1,12 +1,14 @@
 //! Runs the built `heelr` against a real `hc` core: a space's watcher, which comes back on
 //! its own when it ends while the drover lives, and catches up on what it missed.
 
+use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::common::{Herd, PATIENCE, SPACE, with_role};
+use crate::common::{Herd, PATIENCE, SPACE, news_of, with_role};
+use crate::review::start_run_in;
 
 /// The address of the space's one live watcher, once the status lists exactly one.
 fn the_watcher(herd: &Herd) -> String {
@@ -197,4 +199,107 @@ fn two_watchers_started_together_leave_the_one_started_first() {
     let second = start_one();
 
     assert_eq!(settles_on_one_watcher(&herd), first, "{second} stayed");
+}
+
+#[test]
+fn watcher_started_again_sends_once_the_news_the_drover_had_not_taken() {
+    let herd = Herd::start();
+    let up = herd.json(&["up"]);
+    let drover = up["address"].as_str().unwrap().to_string();
+    let got = herd.home.path().join("drover-got.txt");
+    let heard = json!({ "append": { "path": got, "text": "heard\n" } });
+    // The drover asks the engineer, so `hc` refuses to send it anything, then notes each
+    // piece of news that `broken` failed.
+    let steps = json!([
+        { "status": { "state": "blocked", "kind": "question", "msg": "Which way?" } },
+        "wait_for_message",
+        { "wait_for_all": ["`broken` failed"] },
+        heard,
+        { "wait_for_all": ["`broken` failed"] },
+        heard,
+    ]);
+    herd.hc(&["send", &drover, &herd.scenario("drover", &steps)]);
+    herd.wait_for("the drover asking", |status| {
+        with_role(status, "drover")[0]["status"] == "blocked"
+    });
+    herd.start_run("broken", &json!([{ "run": ["git", "not-a-git-command"] }]));
+    herd.wait_for("the news that the run failed", |status| {
+        news_of(status, "broken") == ["failed"]
+    });
+    let first = the_watcher(&herd);
+    herd.hc(&["kill", &first]);
+    wait_ended(&herd, &first);
+    herd.hc(&["send", "--force", &drover, "the first way"]);
+
+    let status = herd.status();
+
+    assert!(!status["watcher"].is_null(), "{status:#}");
+    let start = Instant::now();
+    while !got.exists() {
+        assert!(
+            start.elapsed() < PATIENCE,
+            "the drover never heard the news"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    // Long enough for a second send, which a watcher makes at its next event.
+    thread::sleep(Duration::from_secs(3));
+    assert_eq!(fs::read_to_string(&got).unwrap(), "heard\n");
+    assert_eq!(news_of(&herd.status(), "broken"), ["failed"]);
+}
+
+#[test]
+fn watcher_started_again_retries_what_a_review_owed_at_its_first_heartbeat() {
+    let herd = Herd::start();
+    let work = herd.repository();
+    herd.heelr(&["up", "--space", SPACE]);
+    let template = herd
+        .home
+        .path()
+        .join("config/herdr-core/templates/heelr-reviewer.md");
+    let kept = fs::read_to_string(&template).unwrap();
+    // Without the template, no reviewer of the round starts, and the review owes them.
+    fs::remove_file(&template).unwrap();
+    let steps = json!([
+        { "write": { "path": "change.txt", "text": "one\n" } },
+        { "run": ["heelr", "run", "deliver"] },
+    ]);
+    start_run_in(&herd, &work, "deliver", &steps);
+    herd.wait_for("the review failing to start its reviewers", |status| {
+        status["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line["text"].as_str().unwrap().contains("heelr-reviewer"))
+    });
+    let first = the_watcher(&herd);
+    herd.hc(&["kill", &first]);
+    wait_ended(&herd, &first);
+    fs::write(&template, kept).unwrap();
+
+    herd.status();
+    let status = herd.wait_for("the new watcher starting the reviewers", |status| {
+        !with_role(status, "reviewer").is_empty()
+    });
+
+    assert_eq!(with_role(&status, "security").len(), 1, "{status:#}");
+    assert_eq!(with_role(&status, "adversary").len(), 1, "{status:#}");
+    let wrote: Vec<&str> = status["log"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap())
+        .collect();
+    assert!(
+        wrote
+            .iter()
+            .any(|text| text.starts_with("the review of work is still open")),
+        "{wrote:#?}"
+    );
+    assert!(
+        wrote
+            .iter()
+            .any(|text| text.starts_with("the last watcher wrote its last line at")),
+        "{wrote:#?}"
+    );
 }

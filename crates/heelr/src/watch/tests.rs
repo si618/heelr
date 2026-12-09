@@ -42,36 +42,106 @@ fn journal(out: &mut Vec<u8>) -> Journal<'_, Vec<u8>> {
     Journal::new(out, false)
 }
 
+/// The news that run `run` is ready, in terminal `t2`, at `at`.
+fn ready(run: &str, at: u64) -> News {
+    News {
+        at,
+        kind: Kind::Ready,
+        run: run.to_string(),
+        address: "t2".to_string(),
+        detail: None,
+    }
+}
+
+/// The runs of `pending`, in order.
+fn runs_of(pending: &VecDeque<News>) -> Vec<&str> {
+    pending.iter().map(|news| news.run.as_str()).collect()
+}
+
+/// A space of its own.
+fn a_space() -> (tempfile::TempDir, Space) {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    (state, space)
+}
+
 #[test]
 fn deliver_sends_the_oldest_message_first() {
+    let (_state, space) = a_space();
     let hc = FakeHc::default();
-    let mut pending = VecDeque::from(["first".to_string(), "second".to_string()]);
+    let mut pending = VecDeque::from([ready("first", 1), ready("second", 2)]);
 
-    deliver(&hc, Some("t1"), &mut pending, &mut journal(&mut Vec::new()));
+    deliver(
+        &hc,
+        &space,
+        Some("t1"),
+        &mut pending,
+        5,
+        &mut journal(&mut Vec::new()),
+    );
 
     assert_eq!(
         *hc.sent.borrow(),
         [
-            ("t1".to_string(), "first".to_string()),
-            ("t1".to_string(), "second".to_string()),
+            ("t1".to_string(), ready("first", 1).to_message()),
+            ("t1".to_string(), ready("second", 2).to_message()),
         ]
     );
     assert!(pending.is_empty());
 }
 
 #[test]
+fn deliver_records_the_last_news_the_drover_took() {
+    let (_state, space) = a_space();
+    let hc = FakeHc::default();
+    let log = [ready("first", 1), ready("second", 2)];
+    let mut pending = VecDeque::from([log[0].clone()]);
+
+    deliver(
+        &hc,
+        &space,
+        Some("t1"),
+        &mut pending,
+        5,
+        &mut journal(&mut Vec::new()),
+    );
+
+    let left = taken::untaken(&space, &log, 9).unwrap();
+    assert_eq!(runs_of(&left), ["second"]);
+}
+
+#[test]
 fn deliver_keeps_what_hc_refuses_and_says_so() {
+    let (_state, space) = a_space();
     let hc = FakeHc::default();
     hc.refuse_send.set(true);
-    let mut pending = VecDeque::from(["first".to_string(), "second".to_string()]);
+    let log = [ready("before", 0), ready("first", 1), ready("second", 2)];
+    taken::record(&space, &log[0], 0).unwrap();
+    let mut pending = VecDeque::from([log[1].clone(), log[2].clone()]);
     let mut out = Vec::new();
 
-    deliver(&hc, Some("t1"), &mut pending, &mut journal(&mut out));
+    deliver(
+        &hc,
+        &space,
+        Some("t1"),
+        &mut pending,
+        5,
+        &mut journal(&mut out),
+    );
     let refused = pending.clone();
+    let untaken = taken::untaken(&space, &log, 0).unwrap();
     hc.refuse_send.set(false);
-    deliver(&hc, Some("t1"), &mut pending, &mut journal(&mut out));
+    deliver(
+        &hc,
+        &space,
+        Some("t1"),
+        &mut pending,
+        6,
+        &mut journal(&mut out),
+    );
 
-    assert_eq!(refused, ["first", "second"]);
+    assert_eq!(runs_of(&refused), ["first", "second"]);
+    assert_eq!(runs_of(&untaken), ["first", "second"]);
     assert_eq!(
         String::from_utf8(out).unwrap(),
         "not sent to t1 yet: `hc send t1` failed: blocked\n"
@@ -82,13 +152,21 @@ fn deliver_keeps_what_hc_refuses_and_says_so() {
 
 #[test]
 fn deliver_waits_while_the_space_has_no_drover() {
+    let (_state, space) = a_space();
     let hc = FakeHc::default();
-    let mut pending = VecDeque::from(["first".to_string()]);
+    let mut pending = VecDeque::from([ready("first", 1)]);
 
-    deliver(&hc, None, &mut pending, &mut journal(&mut Vec::new()));
+    deliver(
+        &hc,
+        &space,
+        None,
+        &mut pending,
+        5,
+        &mut journal(&mut Vec::new()),
+    );
 
     assert!(hc.sent.borrow().is_empty());
-    assert_eq!(pending, ["first"]);
+    assert_eq!(runs_of(&pending), ["first"]);
 }
 
 /// Records what `heelr run deliver` records for `run` in space `sp1`, at `at`.

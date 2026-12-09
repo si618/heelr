@@ -224,6 +224,15 @@ impl Tracker {
         }
     }
 
+    /// The runs whose last news says their review started, and nothing since says it ended.
+    pub fn reviewing_runs(&self) -> Vec<String> {
+        self.recorded
+            .iter()
+            .filter(|(_, last)| last.kind == Kind::Reviewing)
+            .map(|(run, _)| run.clone())
+            .collect()
+    }
+
     /// The drover's terminal, while it's live.
     pub fn drover(&self) -> Option<&str> {
         self.drover.as_deref()
