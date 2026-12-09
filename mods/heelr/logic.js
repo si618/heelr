@@ -44,7 +44,8 @@ export function parseReport(stdout) {
 
 /**
  * The terminals as rows, the most urgent first. `sort` is stable, so terminals with the
- * same status keep the order heelr gave them.
+ * same status keep the order heelr gave them. The watcher has no row: the debug dialog's
+ * Logs shows it.
  * @param {StatusReport} report
  */
 export function rows(report) {
@@ -53,6 +54,7 @@ export function rows(report) {
     return index === -1 ? ORDER.length : index;
   };
   return report.terminals
+    .filter((terminal) => terminal.role !== "watch")
     .map((terminal) => {
       const role = [terminal.role, terminal.run].filter(Boolean).join(" ");
       const message = progressLine(terminal.progress) ?? terminal.message ?? "";
@@ -278,16 +280,20 @@ export function doneTabs(report, tabs = [], handled = new Set()) {
 }
 
 /**
- * One line that counts the terminals by status: "3 terminals: 1 blocked, 2 working".
+ * One line that counts the herd's terminals by status: "3 terminals: 1 blocked, 2
+ * working". It heads the rows, so it leaves out the watcher, as they do.
  * @param {StatusReport} report
  */
 export function headline(report) {
-  const total = report.terminals.length;
-  if (total === 0) return "No live terminals";
+  const herd = report.terminals.filter((terminal) => terminal.role !== "watch");
+  const total = herd.length;
+  if (total === 0)
+    return report.terminals.length === 0
+      ? "No live terminals"
+      : "No live terminals but the watcher";
   const counts = ORDER.map((status) => ({
     status,
-    count: report.terminals.filter((terminal) => terminal.status === status)
-      .length,
+    count: herd.filter((terminal) => terminal.status === status).length,
   })).filter(({ count }) => count > 0);
   const noun = total === 1 ? "terminal" : "terminals";
   if (counts.length === 0) return `${total} ${noun}`;

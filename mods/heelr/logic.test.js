@@ -101,6 +101,18 @@ test("rows puts what needs the engineer first and keeps heelr's order within a s
   assert.deepEqual(addresses, ["t4", "t6", "t2", "t5", "t1", "t3"]);
 });
 
+test("rows leaves out the watcher, which the debug dialog's Logs shows", () => {
+  const input = report(
+    terminal("t1", "idle", { role: "drover" }),
+    terminal("t2", null, { role: "watch" }),
+    terminal("t3", "working", { role: "worker", run: "fix-anchors" }),
+  );
+
+  const addresses = rows(input).map((row) => row.address);
+
+  assert.deepEqual(addresses, ["t3", "t1"]);
+});
+
 test("rows turns missing fields into empty text", () => {
   const [row] = rows(report(terminal("t1", null, { agent: null })));
 
@@ -179,6 +191,21 @@ test("headline leaves out the counts when nothing reports a status", () => {
     headline(report(terminal("t1", null), terminal("t2", null))),
     "2 terminals",
   );
+});
+
+test("headline leaves out the watcher, as the rows do", () => {
+  const input = report(
+    terminal("t1", "idle", { role: "drover" }),
+    terminal("t2", "idle", { role: "watch" }),
+  );
+
+  assert.equal(headline(input), "1 terminal: 1 idle");
+});
+
+test("headline says when the watcher is the only live terminal", () => {
+  const input = report(terminal("t2", null, { role: "watch" }));
+
+  assert.equal(headline(input), "No live terminals but the watcher");
 });
 
 test("headline says when a space has no terminals", () => {
