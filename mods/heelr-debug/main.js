@@ -106,8 +106,13 @@ export default class HeelrDebug extends View {
     // The records of a log the engineer opened, by key.
     /** @type {Set<string>} */
     this.records = new Set();
+    // Why heelr couldn't list the tree, which shows in the list under it, and why it couldn't
+    // print the picked file, which shows on the right. Each call sets its own, so a tree
+    // that lists clears no file's error.
     /** @type {string | null} */
-    this.rawError = null;
+    this.treeError = null;
+    /** @type {string | null} */
+    this.fileError = null;
     this.treeAsking = false;
     // Esc reaches the dialog once it has the keyboard, as the app's Settings takes it.
     /** @type {ReturnType<Context["focus_handle"]>} */
@@ -197,7 +202,7 @@ export default class HeelrDebug extends View {
           : { ok: false, error: ran.error };
       this.treeAsking = false;
       if (parsed.ok === true) this.tree = parsed.files;
-      this.rawError = parsed.ok === false ? parsed.error : null;
+      this.treeError = parsed.ok === false ? parsed.error : null;
       cx.notify();
     });
   }
@@ -214,7 +219,7 @@ export default class HeelrDebug extends View {
     this.picked = path;
     this.opened = null;
     this.records = new Set();
-    this.rawError = null;
+    this.fileError = null;
     cx.spawn(async (cx) => {
       const ran = await this.heelr(rawArgs(space, path));
       /** @type {ReturnType<typeof parseFile>} */
@@ -225,7 +230,7 @@ export default class HeelrDebug extends View {
       // The engineer picked another file while this one was asked for.
       if (this.picked !== path) return;
       this.opened = parsed.ok === true ? fileView(parsed.file) : null;
-      this.rawError = parsed.ok === false ? parsed.error : null;
+      this.fileError = parsed.ok === false ? parsed.error : null;
       cx.notify();
     });
     cx.notify();
@@ -238,6 +243,26 @@ export default class HeelrDebug extends View {
    */
   treeList(t) {
     if (!this.rawOpen) return [];
+    const failed = this.treeError
+      ? [
+          div()
+            .pl(36)
+            .pr(8)
+            .py(4)
+            .text_size(12)
+            .text_color(t.blocked)
+            .child(this.treeError),
+        ]
+      : [];
+    if (!this.tree && failed.length > 0) return failed;
+    return [...this.treeRowsShown(t), ...failed];
+  }
+
+  /**
+   * The tree's rows under `Raw`, or a line that stands in for them.
+   * @param {Theme} t
+   */
+  treeRowsShown(t) {
     if (!this.tree)
       return [
         div()
@@ -313,7 +338,7 @@ export default class HeelrDebug extends View {
       ];
     const view = this.opened;
     if (!view)
-      return this.rawError
+      return this.fileError
         ? []
         : [div().text_color(t.dim).child("Asking heelr")];
     const note = view.note
@@ -677,7 +702,7 @@ export default class HeelrDebug extends View {
       raw || this.report || this.state || this.error
         ? []
         : [div().text_size(13).text_color(t.dim).child("Asking heelr")];
-    const error = raw ? this.rawError : this.error;
+    const error = raw ? this.fileError : this.error;
     const content = v_flex()
       .w_full()
       .gap(section.id === "state" ? 16 : raw ? 6 : 8)
