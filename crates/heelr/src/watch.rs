@@ -660,13 +660,13 @@ pub fn watch(
         )),
     }
     // The news an earlier watcher made that the drover didn't take goes first.
-    match taken::untaken(&folder, &recorded, started).as_mut() {
-        Ok(untaken) if !untaken.is_empty() => {
+    match taken::not_taken(&folder, &recorded, started).as_mut() {
+        Ok(not_taken) if !not_taken.is_empty() => {
             journal.line(&format!(
                 "{} of the news an earlier watcher made waits for the drover, which hasn't taken it",
-                untaken.len()
+                not_taken.len()
             ));
-            pending.append(untaken);
+            pending.append(not_taken);
         }
         Ok(_) => {}
         Err(error) => journal.line(&format!(

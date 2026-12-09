@@ -44,7 +44,7 @@ fn write(space: &Space, taken: &Taken) -> Result<(), Error> {
 /// record, has none: its record starts now, at `at`, so a space's old news isn't sent
 /// again. When `heelr clean` removed the last news the drover took from the log, the news
 /// after its time is what it hasn't taken.
-pub(super) fn untaken(space: &Space, log: &[News], at: u64) -> Result<VecDeque<News>, Error> {
+pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque<News>, Error> {
     let path = space.drover_taken();
     let taken = match fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str::<Taken>(&text).map_err(|source| Error::State {
@@ -57,7 +57,7 @@ pub(super) fn untaken(space: &Space, log: &[News], at: u64) -> Result<VecDeque<N
         }
         Err(source) => return Err(Error::State { path, source }),
     };
-    // Where the drover's last news is in the log, or else the time the untaken news follows.
+    // Where the drover's last news is in the log, or else the time the news not taken follows.
     let (place, since) = match &taken.news {
         Some(last) => (
             log.iter().rposition(|news| news == last),
@@ -102,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn untaken_is_the_news_after_the_last_the_drover_took_that_needs_it() {
+    fn not_taken_is_the_news_after_the_last_the_drover_took_that_needs_it() {
         let (_state, space) = space();
         let log = [
             news(1, Kind::Ready, "a"),
@@ -112,54 +112,54 @@ mod tests {
         ];
         record(&space, &log[0], 1).unwrap();
 
-        let untaken = untaken(&space, &log, 9).unwrap();
+        let not_taken = not_taken(&space, &log, 9).unwrap();
 
-        assert_eq!(runs(&untaken), ["b", "d"]);
+        assert_eq!(runs(&not_taken), ["b", "d"]);
     }
 
     #[test]
-    fn untaken_counts_news_made_in_the_same_millisecond_by_its_place() {
+    fn not_taken_counts_news_made_in_the_same_millisecond_by_its_place() {
         let (_state, space) = space();
         let log = [news(5, Kind::Ready, "a"), news(5, Kind::Ready, "b")];
         record(&space, &log[0], 5).unwrap();
 
-        let untaken = untaken(&space, &log, 9).unwrap();
+        let not_taken = not_taken(&space, &log, 9).unwrap();
 
-        assert_eq!(runs(&untaken), ["b"]);
+        assert_eq!(runs(&not_taken), ["b"]);
     }
 
     #[test]
-    fn untaken_goes_by_time_when_the_last_news_taken_was_cleaned_away() {
+    fn not_taken_goes_by_time_when_the_last_news_taken_was_cleaned_away() {
         let (_state, space) = space();
         record(&space, &news(3, Kind::Ready, "gone"), 3).unwrap();
         let log = [news(2, Kind::Ready, "a"), news(4, Kind::Failed, "b")];
 
-        let untaken = untaken(&space, &log, 9).unwrap();
+        let not_taken = not_taken(&space, &log, 9).unwrap();
 
-        assert_eq!(runs(&untaken), ["b"]);
+        assert_eq!(runs(&not_taken), ["b"]);
     }
 
     #[test]
-    fn untaken_starts_a_record_and_sends_no_old_news_in_a_space_without_one() {
+    fn not_taken_starts_a_record_and_sends_no_old_news_in_a_space_without_one() {
         let (_state, space) = space();
         let log = [news(2, Kind::Ready, "old")];
 
-        let first = untaken(&space, &log, 7).unwrap();
+        let first = not_taken(&space, &log, 7).unwrap();
         let later = [news(2, Kind::Ready, "old"), news(7, Kind::Failed, "new")];
-        let second = untaken(&space, &later, 9).unwrap();
+        let second = not_taken(&space, &later, 9).unwrap();
 
         assert!(first.is_empty(), "{first:?}");
         assert_eq!(runs(&second), ["new"]);
     }
 
     #[test]
-    fn untaken_is_nothing_once_the_drover_took_the_last() {
+    fn not_taken_is_nothing_once_the_drover_took_the_last() {
         let (_state, space) = space();
         let log = [news(1, Kind::Ready, "a"), news(2, Kind::Failed, "b")];
         record(&space, &log[1], 2).unwrap();
 
-        let untaken = untaken(&space, &log, 9).unwrap();
+        let not_taken = not_taken(&space, &log, 9).unwrap();
 
-        assert!(untaken.is_empty(), "{untaken:?}");
+        assert!(not_taken.is_empty(), "{not_taken:?}");
     }
 }

@@ -106,7 +106,7 @@ fn deliver_records_the_last_news_the_drover_took() {
         &mut journal(&mut Vec::new()),
     );
 
-    let left = taken::untaken(&space, &log, 9).unwrap();
+    let left = taken::not_taken(&space, &log, 9).unwrap();
     assert_eq!(runs_of(&left), ["second"]);
 }
 
@@ -129,7 +129,7 @@ fn deliver_keeps_what_hc_refuses_and_says_so() {
         &mut journal(&mut out),
     );
     let refused = pending.clone();
-    let untaken = taken::untaken(&space, &log, 0).unwrap();
+    let not_taken = taken::not_taken(&space, &log, 0).unwrap();
     hc.refuse_send.set(false);
     deliver(
         &hc,
@@ -141,7 +141,7 @@ fn deliver_keeps_what_hc_refuses_and_says_so() {
     );
 
     assert_eq!(runs_of(&refused), ["first", "second"]);
-    assert_eq!(runs_of(&untaken), ["first", "second"]);
+    assert_eq!(runs_of(&not_taken), ["first", "second"]);
     assert_eq!(
         String::from_utf8(out).unwrap(),
         "not sent to t1 yet: `hc send t1` failed: blocked\n"

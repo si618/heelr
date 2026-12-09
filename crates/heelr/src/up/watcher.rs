@@ -299,7 +299,7 @@ mod tests {
 
         assert_eq!(name, "w684a33226482fe63fe67bd9074622ff");
         assert_eq!(name.len(), 32);
-        assert_eq!(watcher_name("Heelr-Demo"), "wheelr-demo");
+        assert_eq!(watcher_name("Demo-Space"), ["w", "demo-space"].concat());
     }
 
     #[test]

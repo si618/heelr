@@ -1007,7 +1007,7 @@ fn watch_sends_once_the_news_an_earlier_watcher_made_that_the_drover_did_not_tak
     let folder = tempfile::tempdir().unwrap();
     let space = Space::new(folder.path(), "sp1").unwrap();
     // The earlier watcher started at 1, before it made the news.
-    taken::untaken(&space, &[], 1).unwrap();
+    taken::not_taken(&space, &[], 1).unwrap();
     let made = news(Kind::Ready, None);
     space.news().append(&made).unwrap();
 
