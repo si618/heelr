@@ -292,6 +292,8 @@ fn done_ends_the_submissions_that_wait_for_the_runs_worker() {
     assert_eq!(crate::waiting::waiting(&space(state.path())).unwrap(), []);
 }
 
+/// Unix alone: Windows has no read-only mode a test can give the log this way.
+#[cfg(unix)]
 #[test]
 fn done_that_can_not_write_its_news_leaves_the_runs_submissions_waiting() {
     use std::os::unix::fs::PermissionsExt;
@@ -320,4 +322,38 @@ fn done_that_can_not_write_its_news_leaves_the_runs_submissions_waiting() {
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(crate::waiting::waiting(&space).unwrap(), [waiting]);
     assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+}
+
+/// Unix alone: Windows has no read-only mode a test can give the log this way.
+#[cfg(unix)]
+#[test]
+fn done_ends_the_worker_when_it_can_not_end_the_runs_submissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    delivered_in(state.path(), work.path());
+    let waiting = crate::waiting::Waiting {
+        worktree: "heelr".to_string(),
+        root: work.path().to_path_buf(),
+        submission: "S1".to_string(),
+        round: 1,
+        run: "fix-anchors".to_string(),
+        pointer: "read it".to_string(),
+        at: 3,
+    };
+    let space = space(state.path());
+    crate::waiting::keep(&space, &waiting).unwrap();
+    // An inbox that can be read and not written.
+    fs::set_permissions(space.inbox().path(), fs::Permissions::from_mode(0o444)).unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    let ended = done(&hc, state.path(), None, "fix-anchors", 4);
+
+    assert!(ended.is_ok(), "{ended:?}");
+    assert_eq!(*hc.killed.borrow(), ["t2"]);
+    assert_eq!(
+        news_in(state.path()).last().map(|news| news.kind),
+        Some(Kind::Done)
+    );
 }

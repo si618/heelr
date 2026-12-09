@@ -122,9 +122,9 @@ pub fn done(
     // A submission that waited for the worker waits no longer, so the watcher doesn't
     // start the worker again to take it, nor a new run that takes the name. It's ended
     // after the news, so a news log that can't be written leaves it waiting. One this
-    // misses, as when its record can't be written, the watcher ends, because the run is
-    // done.
-    crate::waiting::end(&space, run, at)?;
+    // misses, as when the inbox can't be read or written, the watcher ends, because the
+    // run is done, so the worker still ends.
+    let _ = crate::waiting::end(&space, run, at);
     if let Some(address) = &live {
         hc.kill(address)?;
     }
