@@ -378,14 +378,15 @@ export default class Heelr extends View {
 
     const demo = banner(this.report);
     // The inbox and the herd scroll, so the news, `Logs`, and `Heelr Settings` stay at the
-    // panel's foot. In a short window the body and the news and `Logs` open below it share
-    // what's left after the rows, each in proportion to its content, and the two below
-    // give way three times as fast. Nothing has a floor, so the rows stay in.
+    // panel's foot. The body starts at half the panel, whatever it holds, and the news and
+    // `Logs` open below it at their content, at most 220 px. When the panel has no room for
+    // all three, each gives up the same share of its height, so none of them reaches 0 px
+    // while the rows fit. Nothing has a floor, so the rows stay in.
     const body = v_flex()
       .id("heelr-body")
       .flex_grow(1)
       .flex_shrink(1)
-      .flex_basis("auto")
+      .flex_basis("50%")
       .min_h(0)
       .gap(6)
       .overflow_y_scroll();
@@ -535,10 +536,18 @@ export default class Heelr extends View {
             ),
         ]
       : [];
+    // A box under the body shrinks from its height as drawn, at most 220 px. Flex shares a
+    // shortfall by each item's content before its cap, so the scrolling box goes in a
+    // holder whose content is the capped box, or a long log would keep its 220 px and
+    // take the room from the inbox and the herd.
+    const capped = (
+      /** @type {string} */ id,
+      /** @type {ReturnType<typeof v_flex>} */ box,
+    ) => v_flex().id(id).flex_shrink(1).min_h(0).child(box);
     const newsBody = v_flex()
       .id("heelr-news-body")
-      // It shrinks, and scrolls, faster than the inbox and the herd.
-      .flex_shrink(3)
+      // It shrinks with its holder, and scrolls.
+      .flex_shrink(1)
       .min_h(0)
       .max_h(220)
       .px(8)
@@ -585,8 +594,8 @@ export default class Heelr extends View {
       .child(div().flex_none().text_color(t.dim).child(logs.action));
     const logsBody = v_flex()
       .id("heelr-logs-body")
-      // It shrinks, and scrolls, faster than the inbox and the herd.
-      .flex_shrink(3)
+      // It shrinks with its holder, and scrolls.
+      .flex_shrink(1)
       .min_h(0)
       .max_h(220)
       .px(8)
@@ -631,9 +640,9 @@ export default class Heelr extends View {
       .child(div().flex_none().border_t(1).border_color(t.border))
       .child(newsRow)
       .children(cleaned)
-      .children(news.open ? [newsBody] : [])
+      .children(news.open ? [capped("heelr-news-box", newsBody)] : [])
       .child(logsRow)
-      .children(logs.open ? [logsBody] : [])
+      .children(logs.open ? [capped("heelr-logs-box", logsBody)] : [])
       .child(foot);
   }
 }
