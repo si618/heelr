@@ -254,3 +254,18 @@ fn done_records_the_news_before_it_ends_the_terminal() {
 
     assert_eq!(*hc.seen.borrow(), [told(7, Kind::Done, "t2")]);
 }
+
+#[test]
+fn done_refuses_a_run_whose_changes_it_can_not_check() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    fs::write(work.path().join(".git/index"), "not an index").unwrap();
+    delivered_in(state.path(), work.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", 4);
+
+    assert!(matches!(refused, Err(Error::Git { .. })), "{refused:?}");
+    assert_eq!(news_in(state.path()), []);
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+}

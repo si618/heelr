@@ -115,10 +115,20 @@ pub fn head(root: &Path) -> Result<Option<String>, Error> {
 
 /// Whether the working tree that `folder` is in has a change no commit holds: a file
 /// that's changed, staged, or untracked and not left out by `.gitignore`. `None` when
-/// `folder` isn't in a repository.
+/// `folder` isn't in a repository: neither it nor a folder above it holds a `.git`. Git
+/// can't say that itself, because it fails the same way in a repository it won't read,
+/// such as one whose index is damaged or that another user owns. So in a repository, a
+/// `git status` that fails is an error, and no answer.
 pub fn uncommitted(folder: &Path) -> Result<Option<bool>, Error> {
-    let printed = try_git(folder, &["status", "--porcelain", "--untracked-files=all"])?;
-    Ok(printed.map(|listed| !listed.trim().is_empty()))
+    if !folder.ancestors().any(|above| above.join(".git").exists()) {
+        return Ok(None);
+    }
+    let listed = git(
+        folder,
+        &["status", "--porcelain", "--untracked-files=all"],
+        None,
+    )?;
+    Ok(Some(!listed.trim().is_empty()))
 }
 
 /// Where this branch left the others: the parent of the oldest commit that only this
