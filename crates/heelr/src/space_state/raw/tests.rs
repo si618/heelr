@@ -1,16 +1,5 @@
 use super::*;
-
-/// A space whose state folder holds `files`, each a path under it and its bytes.
-fn space_with(files: &[(&str, &[u8])]) -> (tempfile::TempDir, Space) {
-    let root = tempfile::tempdir().unwrap();
-    let space = Space::new(root.path(), "sp1").unwrap();
-    for (path, bytes) in files {
-        let place = space.dir().join(path);
-        fs::create_dir_all(place.parent().unwrap()).unwrap();
-        fs::write(place, bytes).unwrap();
-    }
-    (root, space)
-}
+use crate::space_state::fixture::space_with;
 
 fn refusal(space: &Space, asked: &str) -> &'static str {
     match read(space, Path::new(asked)) {

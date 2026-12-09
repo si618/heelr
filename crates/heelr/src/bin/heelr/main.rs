@@ -76,12 +76,20 @@ fn main() -> ExitCode {
             space,
             files,
             file,
+            search,
             json,
         } => state::root_from_env()
             .and_then(|root| {
-                if files || file.is_some() {
+                if files || file.is_some() || search.is_some() {
                     let id = heelr::hc::space_of(&hc, space.as_deref())?;
                     let folder = state::Space::new(&root, &id)?;
+                    if let Some(text) = search {
+                        return Ok(render(
+                            &space_state::search::search(&folder, &text)?,
+                            json,
+                            space_state::search::Search::to_text,
+                        ));
+                    }
                     return Ok(match file {
                         Some(file) => render(
                             &space_state::raw::read(&folder, &file)?,

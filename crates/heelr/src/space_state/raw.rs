@@ -145,7 +145,7 @@ pub(crate) fn size_text(bytes: u64) -> String {
     }
 }
 
-fn failed(path: &Path, source: io::Error) -> Error {
+pub(super) fn failed(path: &Path, source: io::Error) -> Error {
     Error::State {
         path: path.to_path_buf(),
         source,
@@ -155,7 +155,7 @@ fn failed(path: &Path, source: io::Error) -> Error {
 /// The entries in `folder`, whose path from the state folder is `prefix`: folders first,
 /// then files and links, each by name. A link isn't followed, so nothing outside the
 /// state folder is listed.
-fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, Error> {
+pub(super) fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, Error> {
     let listing = match fs::read_dir(folder) {
         Ok(listing) => listing,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -255,7 +255,7 @@ fn kind_of(name: &Path) -> FileKind {
 
 /// `bytes` as text, or `None` when they're binary: they hold a NUL, or aren't UTF-8. A
 /// character that the cap cut in two at the end is dropped.
-fn text_of(bytes: &[u8]) -> Option<String> {
+pub(super) fn text_of(bytes: &[u8]) -> Option<String> {
     if bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0) {
         return None;
     }

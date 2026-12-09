@@ -53,12 +53,16 @@ pub(crate) enum Command {
         #[arg(long)]
         space: Option<String>,
         /// List the files in the space's state folder instead
-        #[arg(long, conflicts_with = "file")]
+        #[arg(long, conflicts_with_all = ["file", "search"])]
         files: bool,
         /// Print one file of the space's state folder instead, named relative to it, as
         /// `--files` lists it. Prints the first 256 KiB, or a log's last 500 records
-        #[arg(long, value_name = "PATH")]
+        #[arg(long, value_name = "PATH", conflicts_with = "search")]
         file: Option<PathBuf>,
+        /// Find a text in the names and the lines of the files in the space's state folder
+        /// instead, ignoring case. Prints the first 200 matches
+        #[arg(long, value_name = "TEXT")]
+        search: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

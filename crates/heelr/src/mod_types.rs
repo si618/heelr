@@ -69,12 +69,16 @@ fn rendered() -> String {
         space_state::ReviewState,
         space_state::RoundState,
         space_state::Cleaning,
+        watch::Seen,
         // `heelr state --files --json` and `heelr state --file <path> --json`
         space_state::raw::Files,
         space_state::raw::Entry,
         space_state::raw::EntryKind,
         space_state::raw::Opened,
         space_state::raw::FileKind,
+        // `heelr state --search <text> --json`
+        space_state::search::Search,
+        space_state::search::Found,
         run::worktree::Worktree,
         // `heelr review diff --json`
         diff::Diff,

@@ -35,6 +35,8 @@ pub struct Shown {
     pub drover: Option<Seat>,
     /// The space's watcher. `None` when none is live.
     pub watcher: Option<Seat>,
+    /// When the watcher last started, and last wrote to its log, live or not.
+    pub watching: crate::watch::Seen,
     /// Each run the state names, by name.
     pub runs: Vec<RunState>,
     /// The live terminals that are neither the drover, the watcher, nor a run's worker,
@@ -383,6 +385,7 @@ pub fn show(
         },
         drover,
         watcher,
+        watching: crate::watch::seen(&folder)?,
         runs,
         others,
         cleaning: Cleaning {
@@ -392,7 +395,10 @@ pub fn show(
     })
 }
 
+#[cfg(test)]
+pub(crate) mod fixture;
 pub mod raw;
+pub mod search;
 
 #[cfg(test)]
 mod tests;

@@ -267,6 +267,10 @@ drover: Seat | null,
  */
 watcher: Seat | null, 
 /**
+ * When the watcher last started, and last wrote to its log, live or not.
+ */
+watching: WatcherSeen, 
+/**
  * Each run the state names, by name.
  */
 runs: Array<RunState>, 
@@ -404,6 +408,17 @@ auto: boolean,
  */
 briefs: Array<string>, };
 
+export type WatcherSeen = { 
+/**
+ * The time of the newest line that starts with [`STARTED`]. `None` when the log holds
+ * none, such as after `heelr clean` removed it.
+ */
+started: number | null, 
+/**
+ * The time of the newest line. `None` when the log is empty.
+ */
+last: number | null, };
+
 export type StateFiles = { schema: number, space: string, 
 /**
  * The space's state folder.
@@ -451,6 +466,39 @@ text: string,
 cut: string | null, };
 
 export type FileKind = "markdown" | "jsonl" | "json" | "text" | "binary";
+
+export type StateSearch = { schema: number, 
+/**
+ * The text searched for. Case is ignored.
+ */
+text: string, 
+/**
+ * Each match, in the order `heelr state --files` lists the entries, and by line in a
+ * file.
+ */
+matches: Array<StateFound>, 
+/**
+ * Why `matches` isn't all of them, such as "the first 200 matches". `None` when it is.
+ */
+cut: string | null, 
+/**
+ * The files too large for their lines to be searched, by path.
+ */
+unread: Array<string>, };
+
+export type StateFound = { 
+/**
+ * The path `heelr state --file` takes for the file, or the folder's.
+ */
+path: string, kind: EntryKind, 
+/**
+ * The line it's on, counted from 1. `None` when the name holds the text.
+ */
+line: number | null, 
+/**
+ * The name, or the part of the line around the text, with `…` where it was cut.
+ */
+text: string, };
 
 export type Worktree = { 
 /**
