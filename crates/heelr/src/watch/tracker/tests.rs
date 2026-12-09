@@ -7,6 +7,7 @@ use crate::hc::fake::{reported, status};
 use crate::watch::fixture::*;
 
 mod cleared;
+mod done;
 mod drover;
 mod ending;
 mod labels;
@@ -20,6 +21,8 @@ struct Space {
     ready_at: Option<u64>,
     /// What a comparison of each delivered run's work with what it is now says.
     unchanged: Option<bool>,
+    /// When `heelr run done` recorded that every run is over, if it did.
+    done_at: Option<u64>,
 }
 
 impl Runs for Space {
@@ -38,6 +41,10 @@ impl Runs for Space {
     fn unchanged(&mut self, _: &Progress) -> Option<bool> {
         self.unchanged
     }
+
+    fn done(&mut self, _: &str) -> Option<u64> {
+        self.done_at
+    }
 }
 
 impl Tracker {
@@ -46,6 +53,7 @@ impl Tracker {
         let mut space = Space {
             ready_at: None,
             unchanged: None,
+            done_at: None,
         };
         self.apply(event, at, &mut space)
     }
@@ -56,6 +64,7 @@ impl Tracker {
         let mut space = Space {
             ready_at: Some(ready_at),
             unchanged: None,
+            done_at: None,
         };
         self.apply(event, at, &mut space)
     }
@@ -72,6 +81,18 @@ impl Tracker {
         let mut space = Space {
             ready_at: Some(ready_at),
             unchanged: Some(unchanged),
+            done_at: None,
+        };
+        self.apply(event, at, &mut space)
+    }
+
+    /// Takes an event in a space where `heelr run done` recorded at `done_at` that every
+    /// run is over.
+    fn hear_after_done(&mut self, event: Event, at: u64, done_at: u64) -> Vec<News> {
+        let mut space = Space {
+            ready_at: None,
+            unchanged: None,
+            done_at: Some(done_at),
         };
         self.apply(event, at, &mut space)
     }

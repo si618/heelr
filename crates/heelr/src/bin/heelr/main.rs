@@ -16,7 +16,7 @@ use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
     inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, roles,
-    run, session, settings, state, status, submit, up, verifier, watch,
+    run, run_done, session, settings, state, status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
@@ -355,6 +355,7 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
     let agent = match &command {
         RunCommand::Status { .. } => Some(Checked::RunStatus),
         RunCommand::Deliver { .. } => Some(Checked::RunDeliver),
+        RunCommand::Done { .. } => Some(Checked::RunDone),
         RunCommand::Start { .. } | RunCommand::Session => None,
     };
     if let Some(agent) = agent {
@@ -414,6 +415,13 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
             )?;
             Ok((
                 render(&ready, json, run::Delivered::to_text),
+                ExitCode::SUCCESS,
+            ))
+        }
+        RunCommand::Done { name, space, json } => {
+            let done = run_done::done(hc, &root, space.as_deref(), &name, run::now())?;
+            Ok((
+                render(&done, json, run_done::Done::to_text),
                 ExitCode::SUCCESS,
             ))
         }

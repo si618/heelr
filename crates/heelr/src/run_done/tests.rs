@@ -1,0 +1,162 @@
+use std::fs;
+use std::path::Path;
+
+use super::*;
+use crate::git::fixture::repository;
+use crate::hc::fake::{FakeHc, terminal};
+use crate::hc::{ROLE_LABEL, Role, SPACE_LABEL};
+use crate::inbox;
+use crate::run::Progress;
+
+/// A drover in space `sp1`, running in terminal `t1`, beside `others`.
+fn drover_beside(others: Vec<crate::hc::Detail>) -> FakeHc {
+    let mut terminals = vec![terminal(
+        "t1",
+        &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Drover.as_str())],
+    )];
+    terminals.extend(others);
+    FakeHc {
+        own_address: Some("t1".to_string()),
+        terminals,
+        ..FakeHc::default()
+    }
+}
+
+/// The live worker on `fix-anchors` in terminal `t2`.
+fn live_worker() -> crate::hc::Detail {
+    terminal(
+        "t2",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, Role::Worker.as_str()),
+            (RUN_LABEL, "fix-anchors"),
+        ],
+    )
+}
+
+fn space(root: &Path) -> Space {
+    Space::new(root, "sp1").unwrap()
+}
+
+/// Records that `heelr run deliver` ran for `fix-anchors` in `folder` at 2.
+fn delivered_in(root: &Path, folder: &Path) {
+    space(root)
+        .progress()
+        .append(&Progress {
+            run: "fix-anchors".to_string(),
+            at: 2,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: Some(folder.to_path_buf()),
+            tree: None,
+        })
+        .unwrap();
+}
+
+fn news_in(root: &Path) -> Vec<News> {
+    space(root).news().read::<News>().unwrap().records
+}
+
+fn told(at: u64, kind: Kind, address: &str) -> News {
+    News {
+        at,
+        kind,
+        run: "fix-anchors".to_string(),
+        address: address.to_string(),
+        detail: None,
+    }
+}
+
+#[test]
+fn done_records_done_news_and_ends_the_live_workers_terminal() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    delivered_in(state.path(), work.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    assert_eq!(news_in(state.path()), [told(7, Kind::Done, "t2")]);
+    assert_eq!(*hc.killed.borrow(), ["t2"]);
+    assert_eq!(done.ended.as_deref(), Some("t2"));
+    assert_eq!(done.folder.as_deref(), Some(work.path()));
+    assert_eq!(
+        done.to_text(),
+        "run fix-anchors is done: it left the inbox, and its worker's terminal t2 has ended"
+    );
+}
+
+#[test]
+fn done_clears_a_run_already_in_the_inbox_as_failed() {
+    let state = tempfile::tempdir().unwrap();
+    let failed = News {
+        detail: Some("its terminal is gone".to_string()),
+        ..told(3, Kind::Failed, "t2")
+    };
+    space(state.path()).news().append(&failed).unwrap();
+    let hc = drover_beside(Vec::new());
+    let before = inbox::items(&[], &news_in(state.path()), &Default::default(), 4);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+
+    let after = inbox::items(&[], &news_in(state.path()), &Default::default(), 5);
+    assert_eq!(before.len(), 1, "{before:?}");
+    assert_eq!(after, []);
+    // The news names the terminal the failed news named, which is gone.
+    assert_eq!(news_in(state.path())[1], told(4, Kind::Done, "t2"));
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+    assert_eq!(
+        done.to_text(),
+        "run fix-anchors is done: it left the inbox, and it had no live terminal to end"
+    );
+}
+
+#[test]
+fn done_refuses_a_run_it_does_not_know() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = drover_beside(Vec::new());
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", 4).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "space sp1 has no run `fix-anchors`: no live terminal, news, or progress names it"
+    );
+    assert_eq!(news_in(state.path()), []);
+}
+
+#[test]
+fn done_refuses_a_run_with_uncommitted_changes_and_names_its_folder() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    fs::write(work.path().join("new.txt"), "not committed\n").unwrap();
+    delivered_in(state.path(), work.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", 4).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "the run `fix-anchors` has changes in {} that no commit holds, so it isn't done: ask the engineer what becomes of them",
+            work.path().display()
+        )
+    );
+    assert_eq!(news_in(state.path()), []);
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+}
+
+#[test]
+fn done_takes_a_run_whose_folder_is_gone() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    let gone = work.path().join("removed-worktree");
+    delivered_in(state.path(), &gone);
+    let hc = drover_beside(vec![live_worker()]);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+
+    assert_eq!(done.folder, None);
+    assert_eq!(news_in(state.path()), [told(4, Kind::Done, "t2")]);
+}

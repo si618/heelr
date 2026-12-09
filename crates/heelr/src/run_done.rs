@@ -1,0 +1,120 @@
+//! `heelr run done`: the drover ends a run once the engineer says its work was accepted,
+//! merged, or dropped. It records `done` news for the run, which takes the run out of the
+//! inbox, so `heelr clean` treats it as over. Then it ends the worker's terminal, if it's
+//! live. The order matters: the watcher reads the news when the terminal ends, and makes no
+//! `failed` news of it.
+//!
+//! It never touches the run's worktree, its branch, or anything on a remote. Removing those
+//! stays the engineer's.
+
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use crate::error::Error;
+use crate::git;
+use crate::hc::{Hc, RUN_LABEL, find_labelled, space_of};
+use crate::run::{check_name, latest_progress, work_folders};
+use crate::state::Space;
+use crate::watch::{Kind, News};
+
+/// What `heelr run done` did.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Done {
+    pub run: String,
+    pub space: String,
+    /// The worker's terminal that it ended. `None` when the run had no live terminal.
+    pub ended: Option<String>,
+    /// The folder of the run's work, which it found with every change committed. `None`
+    /// when Heelr recorded none, or it's gone.
+    pub folder: Option<PathBuf>,
+}
+
+impl Done {
+    /// The result as a person reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        match &self.ended {
+            Some(address) => format!(
+                "run {} is done: it left the inbox, and its worker's terminal {address} has ended",
+                self.run
+            ),
+            None => format!(
+                "run {} is done: it left the inbox, and it had no live terminal to end",
+                self.run
+            ),
+        }
+    }
+}
+
+/// Ends `run` in `space`, or in the space this runs in, at the time `at`. It refuses a run
+/// that no live terminal, news, or progress in the space names, and one whose work has
+/// changes that no commit holds, naming the folder. The work's folder is where Heelr
+/// recorded it: a folder that's gone, such as a worktree the engineer removed after the
+/// merge, has nothing to lose, and neither has one that isn't in a repository.
+///
+/// It records `done` news that names the run's live terminal, or the terminal its last
+/// news named, and then ends that live terminal. A run already marked `failed` is marked
+/// `done` the same way, which clears it from the inbox.
+pub fn done(
+    hc: &impl Hc,
+    root: &std::path::Path,
+    space: Option<&str>,
+    run: &str,
+    at: u64,
+) -> Result<Done, Error> {
+    check_name(run)?;
+    let space_id = space_of(hc, space)?;
+    let space = Space::new(root, &space_id)?;
+    let live = find_labelled(hc, &space_id, RUN_LABEL, run)?;
+    let last = space
+        .news()
+        .read::<News>()?
+        .records
+        .into_iter()
+        .rfind(|news| news.run == run);
+    let reported = latest_progress(&space)?.contains_key(run);
+    if live.is_none() && last.is_none() && !reported {
+        return Err(Error::UnknownRun {
+            run: run.to_string(),
+            space: space_id,
+        });
+    }
+
+    let folder = work_folders(&space)?
+        .remove(run)
+        .filter(|folder| folder.is_dir());
+    if let Some(folder) = &folder
+        && git::uncommitted(folder)? == Some(true)
+    {
+        return Err(Error::RunUncommitted {
+            run: run.to_string(),
+            folder: folder.clone(),
+        });
+    }
+
+    let address = live
+        .clone()
+        .or_else(|| last.map(|news| news.address))
+        .unwrap_or_default();
+    // The news goes first, so the watcher finds it when the terminal ends.
+    space.news().append(&News {
+        at,
+        kind: Kind::Done,
+        run: run.to_string(),
+        address,
+        detail: None,
+    })?;
+    if let Some(address) = &live {
+        hc.kill(address)?;
+    }
+
+    Ok(Done {
+        run: run.to_string(),
+        space: space_id,
+        ended: live,
+        folder,
+    })
+}
+
+#[cfg(test)]
+mod tests;

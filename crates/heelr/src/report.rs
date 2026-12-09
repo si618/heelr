@@ -478,6 +478,7 @@ pub(crate) const fn kind_label(kind: Kind) -> &'static str {
         Kind::WorkingAgain => "working again",
         Kind::Approved => "approved",
         Kind::ChangesRequested => "changes requested",
+        Kind::Done => "done",
     }
 }
 
@@ -496,6 +497,8 @@ fn news_html(news: &News) -> String {
         // worker's again.
         Kind::Approved => "ready",
         Kind::ChangesRequested => "working-again",
+        // A run that's done is over, as a ready run is for now.
+        Kind::Done => "ready",
     };
     let label = kind_label(news.kind);
     // The detail stays off the page: for a blocked or failed agent it quotes the line the

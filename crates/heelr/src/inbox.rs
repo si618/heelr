@@ -202,6 +202,8 @@ fn ended(entry: &Entry) -> Why {
 /// is one whose last news is the engineer's own verdict, until its worker makes other news.
 /// A run the engineer approved stays out, whatever terminal its worker has now and whatever
 /// turn it ends, until the worker reports progress, delivers again, blocks, or fails.
+/// A run whose last news is `done` is over, so it's out whether or not its terminal is
+/// live, and whatever news came before, such as `failed`.
 /// - every run with no live terminal that failed in the last day
 /// - every run with no live terminal whose review ended, and whose work is still where
 ///   `places` says: as `ready` when the review found nothing to fix, and as `needs you`
@@ -270,13 +272,13 @@ pub fn items(
             .zip(entry.progress.as_ref())
             .is_some_and(|(at, reported)| reported.ready && reported.at <= *at);
         // A run under review waits on its reviewers, and is ready when they finish. One
-        // the engineer approved waits on nobody, and one they asked for changes on waits
-        // on its worker.
+        // the engineer approved waits on nobody, and so does one that's done. One they
+        // asked for changes on waits on its worker.
         let elsewhere = approved
             || told.is_some_and(|news| {
                 matches!(
                     news.kind,
-                    Kind::Reviewing | Kind::Approved | Kind::ChangesRequested
+                    Kind::Reviewing | Kind::Approved | Kind::ChangesRequested | Kind::Done
                 )
             });
         let told = told.and_then(|news| {
@@ -290,7 +292,9 @@ pub fn items(
                 // The agent isn't blocked now, so the news is out of date.
                 Kind::NeedsYou | Kind::WorkingAgain => return None,
                 // What the run waits on isn't the engineer.
-                Kind::Reviewing | Kind::Approved | Kind::ChangesRequested => return None,
+                Kind::Reviewing | Kind::Approved | Kind::ChangesRequested | Kind::Done => {
+                    return None;
+                }
             };
             Some((why, news))
         });
@@ -714,6 +718,46 @@ mod tests {
             &nowhere(),
             9,
         );
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_failed_run_once_it_is_done() {
+        let log = [
+            news(
+                1,
+                Kind::Failed,
+                "fix-anchors",
+                "t2",
+                Some("its terminal is gone"),
+            ),
+            news(2, Kind::Done, "fix-anchors", "t2", None),
+        ];
+
+        let items = items(&[], &log, &nowhere(), 3);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_reviewed_run_with_no_terminal_once_it_is_done() {
+        let log = [
+            news(1, Kind::Reviewing, "fix-anchors", "t2", None),
+            news(2, Kind::Ready, "fix-anchors", "t2", None),
+            news(3, Kind::Done, "fix-anchors", "t2", None),
+        ];
+
+        let items = items(&[], &log, &place("fix-anchors", "/work"), 4);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn items_leaves_out_a_live_worker_whose_run_is_done_when_its_turn_ended() {
+        let log = [news(2, Kind::Done, "fix-anchors", "t2", None)];
+
+        let items = items(&[worker("t2", "done", "fix-anchors")], &log, &nowhere(), 3);
 
         assert_eq!(items, []);
     }
