@@ -30,7 +30,7 @@ mod shown;
 mod tracker;
 
 use journal::Journal;
-pub use journal::{LINES_KEPT, Logged, latest};
+pub use journal::{LINES_KEPT, Logged, STARTED, Seen, latest, seen};
 pub(crate) use journal::{old_lines, trim};
 pub use news::{Kind, News};
 use shown::Shown;
@@ -586,7 +586,7 @@ pub fn watch(
     let mut journal = Journal::new(out, debug).keeping(folder.watch_log(), &now);
     // The name is read once: the log names the space as it was called when the watcher started.
     let space_label = space_shown(&space_id, space_name(&terminals).as_deref());
-    journal.line(&format!("watching space {space_label}"));
+    journal.line(&format!("{STARTED}{space_label}"));
     let mut attempt = 0;
     loop {
         let stream = match hc.events(&space_id) {
