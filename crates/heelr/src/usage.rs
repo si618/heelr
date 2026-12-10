@@ -1,0 +1,245 @@
+//! What an agent session used: its tokens for each model, and its times, read from the
+//! record the agent keeps on this machine. Heelr counts no tokens itself. Each agent has a
+//! reader of its own that returns a [`Usage`], and Claude Code's is the first.
+
+use std::collections::BTreeMap;
+
+mod claude_code;
+
+pub use claude_code::{
+    config_folder as claude_code_config_folder,
+    config_folder_from_env as claude_code_config_folder_from_env,
+    project_folder as claude_code_project_folder, read as read_claude_code,
+};
+
+/// One session's usage, as its record gives it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// The session's tokens for each model, by the model's id. A subagent's tokens are
+    /// under its own model.
+    pub models: BTreeMap<String, ModelUsage>,
+    /// When the session's own record starts and ends. `None` when no line has a time.
+    pub span: Option<Span>,
+    /// The sum of the session's turns, in milliseconds. `None` when the record has no
+    /// turns, as a session the agent ran without a conversation has none.
+    pub working: Option<u64>,
+    /// How many lines of the record couldn't be read. A session that's still writing, or
+    /// that was killed while it wrote, ends with a line cut short.
+    pub skipped: usize,
+}
+
+/// The first and last times in a session's record, in milliseconds since the Unix epoch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub started: u64,
+    pub ended: u64,
+}
+
+impl Span {
+    /// The time from the first line to the last, in milliseconds.
+    pub fn elapsed(self) -> u64 {
+        self.ended - self.started
+    }
+
+    fn widen(span: Option<Self>, at: u64) -> Self {
+        match span {
+            Some(span) => Self {
+                started: span.started.min(at),
+                ended: span.ended.max(at),
+            },
+            None => Self {
+                started: at,
+                ended: at,
+            },
+        }
+    }
+}
+
+/// One model's part of a session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelUsage {
+    /// How many requests the session made to the model.
+    pub requests: u64,
+    /// The tokens of every request to the model, the ones in `not_priced` included.
+    pub tokens: Tokens,
+    /// The requests whose price the list price alone can't give.
+    pub not_priced: NotPriced,
+}
+
+/// The requests to one model that a price list of one price for each kind of token can't
+/// price, and why.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotPriced {
+    /// How many requests have one or more of the reasons below.
+    pub requests: u64,
+    /// The tokens of those requests.
+    pub tokens: Tokens,
+    /// Requests in fast mode, which has prices of its own.
+    pub fast: u64,
+    /// Requests run in the US alone, which cost more for each token.
+    pub us_only: u64,
+    /// Web searches, which are priced for each search.
+    pub web_searches: u64,
+}
+
+/// Tokens of each kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tokens {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    /// Tokens written to the cache, by how long the cache keeps them, such as `5m` and
+    /// `1h`. Tokens the record doesn't give a kind are under `unnamed`.
+    pub cache_write: BTreeMap<String, u64>,
+}
+
+impl Tokens {
+    fn add(&mut self, other: &Self) {
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_read += other.cache_read;
+        for (kind, tokens) in &other.cache_write {
+            *self.cache_write.entry(kind.clone()).or_default() += tokens;
+        }
+    }
+}
+
+/// A time written as `2026-12-09T23:42:58.390Z`, in milliseconds since the Unix epoch.
+/// `None` for any other form, or a time before 1970.
+fn parse_utc(time: &str) -> Option<u64> {
+    let bytes = time.as_bytes();
+    let number = |from: usize, to: usize| -> Option<u64> {
+        let digits = time.get(from..to)?;
+        digits
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| digits.parse().ok())?
+    };
+    let separators = [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')];
+    if bytes.len() < 20
+        || bytes.last() != Some(&b'Z')
+        || separators
+            .iter()
+            .any(|&(at, separator)| bytes[at] != separator)
+    {
+        return None;
+    }
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+    let millis = match &time[19..time.len() - 1] {
+        "" => 0,
+        fraction => {
+            let digits = fraction.strip_prefix('.')?;
+            if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            // Milliseconds are the first three digits, and any after them are dropped.
+            let padded = format!("{digits:0<3}");
+            padded[..3].parse::<u64>().ok()?
+        }
+    };
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    // Howard Hinnant's `days_from_civil`, for days on or after 1970-01-01.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year / 400;
+    let year_of_era = year - era * 400;
+    let shifted_month = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = (era * 146_097 + day_of_era).checked_sub(719_468)?;
+    Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000 + millis)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_utc_reads_a_record_time() {
+        let at = parse_utc("2026-12-09T23:42:58.390Z");
+
+        assert_eq!(at, Some(1_796_859_778_390));
+    }
+
+    #[test]
+    fn parse_utc_reads_the_epoch_and_a_leap_day() {
+        let epoch = parse_utc("1970-01-01T00:00:00Z");
+        let leap = parse_utc("2024-02-29T12:00:00.5Z");
+
+        assert_eq!(epoch, Some(0));
+        assert_eq!(leap, Some(1_709_208_000_500));
+    }
+
+    #[test]
+    fn parse_utc_refuses_other_forms() {
+        let refused = [
+            "",
+            "2026-12-09",
+            "2026-12-09 23:42:58Z",
+            "2026-12-09T23:42:58",
+            "2026-12-09T23:42:58+10:00",
+            "2026-13-09T23:42:58Z",
+            "2026-12-09T24:42:58Z",
+            "2026-12-09T23:42:58.Z",
+            "2026-12-09T23:42:58.3x0Z",
+            "1969-12-31T23:59:59Z",
+            "+026-12-09T23:42:58Z",
+        ];
+
+        let parsed: Vec<_> = refused.iter().map(|time| parse_utc(time)).collect();
+
+        assert_eq!(parsed, vec![None; refused.len()]);
+    }
+
+    #[test]
+    fn span_widens_to_an_earlier_and_a_later_time() {
+        let span = Span::widen(None, 50);
+        let span = Span::widen(Some(span), 20);
+        let span = Span::widen(Some(span), 90);
+        let span = Span::widen(Some(span), 60);
+
+        assert_eq!(
+            span,
+            Span {
+                started: 20,
+                ended: 90
+            }
+        );
+        assert_eq!(span.elapsed(), 70);
+    }
+
+    #[test]
+    fn tokens_add_sums_each_kind_and_keeps_each_cache_write_apart() {
+        let mut total = Tokens {
+            input: 1,
+            output: 2,
+            cache_read: 3,
+            cache_write: BTreeMap::from([("1h".to_string(), 4)]),
+        };
+        let more = Tokens {
+            input: 10,
+            output: 20,
+            cache_read: 30,
+            cache_write: BTreeMap::from([("1h".to_string(), 40), ("5m".to_string(), 50)]),
+        };
+
+        total.add(&more);
+
+        assert_eq!(
+            total,
+            Tokens {
+                input: 11,
+                output: 22,
+                cache_read: 33,
+                cache_write: BTreeMap::from([("1h".to_string(), 44), ("5m".to_string(), 50)]),
+            }
+        );
+    }
+}
