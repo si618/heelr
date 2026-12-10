@@ -40,6 +40,10 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.terminal(address))
     }
 
+    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
+        self.after(self.hc.run_terminals(run))
+    }
+
     fn own_address(&self) -> Option<&str> {
         self.hc.own_address()
     }

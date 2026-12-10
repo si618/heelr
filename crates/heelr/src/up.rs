@@ -1393,29 +1393,22 @@ mod tests {
     }
 
     /// [`up`] in `hc`'s space, with `prompt` as the engineer's first request.
-    fn up_with_prompt(hc: &FakeHc, prompt: &str) -> Up {
+    fn up_with_prompt(hc: &FakeHc, root: &Path, prompt: &str) -> Up {
         let options = Options {
             prompt: Some(prompt),
             ..Options::default()
         };
-        up_with_options(
-            hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-            &options,
-        )
-        .unwrap()
+        up_with_options(hc, root, None, Path::new("/bin/heelr"), false, &options).unwrap()
     }
 
     #[test]
     fn up_ends_the_drovers_task_with_the_engineers_request_marked_as_theirs() {
+        let state = tempfile::tempdir().unwrap();
         let hc = shell();
 
-        let result = up_with_prompt(&hc, "  Add a dark theme to the panel.\n");
+        let result = up_with_prompt(&hc, state.path(), "  Add a dark theme to the panel.\n");
 
-        let route = Space::new(Path::new("/state"), "sp1").unwrap().route();
+        let route = Space::new(state.path(), "sp1").unwrap().route();
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!(
@@ -1435,11 +1428,12 @@ mod tests {
 
     #[test]
     fn up_gives_no_request_for_a_prompt_of_blank_lines() {
+        let state = tempfile::tempdir().unwrap();
         let hc = shell();
 
-        let result = up_with_prompt(&hc, " \n\t");
+        let result = up_with_prompt(&hc, state.path(), " \n\t");
 
-        let route = Space::new(Path::new("/state"), "sp1").unwrap().route();
+        let route = Space::new(state.path(), "sp1").unwrap().route();
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!("Your space is `sp1`. Its route is in {}.", route.display())
@@ -1450,13 +1444,14 @@ mod tests {
 
     #[test]
     fn up_says_a_live_drover_did_not_get_the_prompt_and_where_to_type_it() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.extend([
             terminal("t4", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")]),
             terminal("t5", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "watch")]),
         ]);
 
-        let result = up_with_prompt(&hc, "Add a dark theme to the panel.");
+        let result = up_with_prompt(&hc, state.path(), "Add a dark theme to the panel.");
 
         assert!(hc.launched.borrow().is_empty());
         assert!(!result.prompt_sent);
@@ -1473,9 +1468,10 @@ mod tests {
 
     #[test]
     fn up_puts_the_prompt_and_whether_it_was_sent_in_its_json() {
+        let state = tempfile::tempdir().unwrap();
         let hc = shell();
 
-        let result = up_with_prompt(&hc, "Add a dark theme to the panel.");
+        let result = up_with_prompt(&hc, state.path(), "Add a dark theme to the panel.");
 
         let json = serde_json::to_value(&result).unwrap();
         assert_eq!(json["prompt"], "Add a dark theme to the panel.");
@@ -1484,20 +1480,14 @@ mod tests {
 
     #[test]
     fn up_without_a_prompt_says_nothing_of_one() {
+        let state = tempfile::tempdir().unwrap();
         let mut hc = shell();
         hc.terminals.push(terminal(
             "t4",
             &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
         ));
 
-        let result = up(
-            &hc,
-            Path::new("/state"),
-            None,
-            Path::new("/bin/heelr"),
-            false,
-        )
-        .unwrap();
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
 
         let json = serde_json::to_value(&result).unwrap();
         assert_eq!(json["prompt"], serde_json::Value::Null);
@@ -1507,6 +1497,7 @@ mod tests {
 
     #[test]
     fn up_says_the_prompt_was_not_sent_when_the_task_was_not() {
+        let state = tempfile::tempdir().unwrap();
         let hc = FakeHc {
             first_message: Some(FirstMessage {
                 sent: false,
@@ -1515,7 +1506,7 @@ mod tests {
             ..shell()
         };
 
-        let result = up_with_prompt(&hc, "Add a dark theme to the panel.");
+        let result = up_with_prompt(&hc, state.path(), "Add a dark theme to the panel.");
 
         assert!(!result.task_sent);
         assert!(
