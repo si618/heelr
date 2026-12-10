@@ -227,14 +227,19 @@ pub(crate) fn read(
     };
     if let Some(address) = left {
         // Whether the core typed the task before the start failed is unknown, so it's
-        // typed again. A reviewer that had it reads the same brief.
-        hc.send(&address, &launch.task).inspect_err(remove_brief)?;
+        // typed again. A reviewer that had it reads the same brief. One that starts no turn
+        // on it is said as a start whose task wasn't sent is, so someone looks at its screen.
+        let typed = hc.send(&address, &launch.task).inspect_err(remove_brief)?;
+        let task_sent = !typed.not_started();
         return Ok(Reading {
             address,
             round: round.n,
             brief: path,
-            task_sent: true,
-            reason: None,
+            task_sent,
+            reason: (!task_sent).then(|| {
+                "the reviewer started no turn on its task, which might wait in its prompt"
+                    .to_string()
+            }),
             adopted: true,
         });
     }

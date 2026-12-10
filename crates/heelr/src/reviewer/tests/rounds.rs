@@ -58,6 +58,32 @@ fn start_takes_on_a_reviewer_of_the_round_that_a_failed_start_left_without_its_b
 }
 
 #[test]
+fn start_says_the_task_was_not_sent_when_a_reviewer_it_takes_on_starts_no_turn() {
+    let (_state, repo, space) = reviewed();
+    let mut hc = shell();
+    let name = name_of(&repo);
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "reviewer"),
+            (REVIEW_LABEL, &name),
+            (ROUND_LABEL, "1"),
+        ],
+    ));
+    hc.not_started.set(true);
+
+    let reading = start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert!(reading.adopted);
+    assert!(!reading.task_sent);
+    assert_eq!(
+        reading.reason.as_deref(),
+        Some("the reviewer started no turn on its task, which might wait in its prompt")
+    );
+}
+
+#[test]
 fn start_refuses_while_a_reviewer_of_the_round_with_its_brief_reads_it() {
     let (_state, repo, space) = reviewed();
     let mut hc = shell();
