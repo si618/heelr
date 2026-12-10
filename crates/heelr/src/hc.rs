@@ -45,6 +45,8 @@ pub trait Hc {
     /// Every terminal that carries `heelr.run=<run>`, in any space, finished ones included,
     /// as `hc ls --all` lists them. `hc` keeps a finished terminal for a day.
     fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error>;
+    /// Every live terminal that carries `heelr.role=<role>`, in any space.
+    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error>;
     /// The address of the terminal this process runs in, if it runs in one.
     fn own_address(&self) -> Option<&str>;
     /// The names of the templates `hc run` can start.
@@ -57,13 +59,20 @@ pub trait Hc {
     /// Types `text` into a terminal and submits it, and says whether the agent started a
     /// turn on it. `hc` refuses a blocked program.
     fn send(&self, address: &str, text: &str) -> Result<Typed, Error>;
-    /// Sets one label on a terminal. Everything that follows `hc events` hears of it.
+    /// Sets one label on a terminal, or removes it when `value` is empty. Everything that
+    /// follows `hc events` hears of it.
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error>;
     /// Ends the program in a terminal, and comes back once it has ended.
     fn kill(&self, address: &str) -> Result<(), Error>;
     /// The space's terminals as they are now, then each change as it happens. The stream
     /// ends when `hc events` does.
     fn events(&self, space: &str) -> Result<Events, Error>;
+}
+
+/// Whether `error` is `hc` saying that no terminal has the address asked for, as after
+/// `hc rm` removed it. Any other failure says nothing about the terminal.
+pub fn is_not_found(error: &Error) -> bool {
+    matches!(error, Error::HcFailed { stderr, .. } if stderr.contains(r#""kind":"not_found""#))
 }
 
 /// The lines that tell a person a task wasn't sent, and how to look at the terminal.
@@ -217,5 +226,19 @@ mod tests {
         let found = find_labelled(&hc, "sp1", RUN_LABEL, "fix-anchors").unwrap();
 
         assert_eq!(found, None);
+    }
+
+    #[test]
+    fn is_not_found_reads_the_kind_of_the_error_hc_prints() {
+        let failed = |stderr: &str| Error::HcFailed {
+            args: vec![],
+            stderr: stderr.to_string(),
+        };
+        let gone = r#"{"error":{"hint":"see `hc ls --all`","kind":"not_found","message":"no terminal \"t9\""}}"#;
+        let other = r#"{"error":{"kind":"invalid_params","message":"not_found"}}"#;
+
+        assert!(is_not_found(&failed(gone)));
+        assert!(!is_not_found(&failed(other)));
+        assert!(!is_not_found(&Error::NoSpace));
     }
 }

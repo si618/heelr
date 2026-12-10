@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use super::{
     AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, RUN_LABEL,
-    Reported, SPACE_LABEL, Started, Typed, WATCHED_LABEL,
+    Reported, Role, SPACE_LABEL, Started, Typed, WATCHED_LABEL,
 };
 use crate::error::Error;
 
@@ -46,6 +46,19 @@ pub(crate) fn reporting(
             ..reported(state)
         }),
         ..terminal(address, labels)
+    }
+}
+
+/// `detail` as `hc` lists a terminal started with `hc run --keep` while herdr-core
+/// recovers it after `reason`, such as `server_stop`: still `live`, with no program and no
+/// status. It comes back with its labels.
+pub(crate) fn recovering(detail: Detail, reason: &str) -> Detail {
+    Detail {
+        state: Some("live".to_string()),
+        status: None,
+        exit_code: None,
+        reason: Some(reason.to_string()),
+        ..detail
     }
 }
 
@@ -110,6 +123,11 @@ pub(crate) struct FakeHc {
     pub refuse_kill: Cell<bool>,
     /// Whether `terminals_in_space` fails, as it does when the core answers nothing.
     pub refuse_list: Cell<bool>,
+    /// The terminals a listing still names and `terminal` no longer finds, as when `hc rm`
+    /// removes one between the two calls.
+    pub removed_after_listing: Vec<String>,
+    /// Whether `terminal` fails for a reason other than a removed terminal.
+    pub refuse_get: Cell<bool>,
     /// A file whose lock `watched` checks at each call it records.
     pub lock_file: Option<PathBuf>,
     /// With `lock_file`, each listing, start, run, and kill, in order, with whether another
@@ -180,6 +198,16 @@ impl Hc for FakeHc {
         Ok(self.listed(|detail| detail.has_label(RUN_LABEL, run)))
     }
 
+    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error> {
+        if self.refuse_list.get() {
+            return Err(Error::HcFailed {
+                args: vec!["ls".to_string()],
+                stderr: "no answer in 4 seconds".to_string(),
+            });
+        }
+        Ok(self.listed(|detail| detail.has_role(role)))
+    }
+
     fn terminal(&self, address: &str) -> Result<Detail, Error> {
         if address == "t99" && !self.started_status.borrow().is_empty() {
             let mut statuses = self.started_status.borrow_mut();
@@ -193,6 +221,24 @@ impl Hc for FakeHc {
                 status,
                 state: Some("live".to_string()),
                 ..Detail::default()
+            });
+        }
+        if self
+            .removed_after_listing
+            .iter()
+            .any(|gone| gone == address)
+        {
+            return Err(Error::HcFailed {
+                args: vec!["get".to_string(), address.to_string()],
+                stderr: format!(
+                    r#"{{"error":{{"kind":"not_found","message":"no terminal {address}"}}}}"#
+                ),
+            });
+        }
+        if self.refuse_get.get() {
+            return Err(Error::HcFailed {
+                args: vec!["get".to_string(), address.to_string()],
+                stderr: "the core stopped".to_string(),
             });
         }
         // `hc` takes a terminal's name in place of its address.

@@ -130,10 +130,14 @@ fn main() -> ExitCode {
                 .flatten();
             let mut report = doctor::report(&hc);
             // The space check needs a space, so it runs in a terminal that belongs to one.
-            if let Ok(space) = heelr::hc::space_of(&hc, None) {
-                let live = status::live(&hc, &space);
-                report = doctor::with_space(report, &space, live.as_deref());
+            let here = heelr::hc::space_of(&hc, None).ok();
+            if let Some(space) = &here {
+                let live = status::live(&hc, space);
+                report = doctor::with_space(report, space, live.as_deref());
             }
+            // A herd whose drover is lost is found from any terminal.
+            let lost = doctor::lost(&hc);
+            report = doctor::with_herds(report, here.as_deref(), lost.as_deref());
             let report = doctor::with_demo(report, notice.as_ref());
             // A failed check is the command's answer, so it goes to stdout with the rest.
             let code = if report.ok {
@@ -396,8 +400,8 @@ fn heelr_program() -> PathBuf {
     env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"))
 }
 
-/// `output`, with a line after it when the space this runs in has a live drover and no
-/// watcher, and this started one or failed to.
+/// `output`, with a line after it when the space this runs in has a live drover or herd
+/// and no watcher, and this started one or failed to.
 fn with_revived(root: &Path, output: String) -> String {
     let limited = HcCli::from_env().within(CLI_LIMIT);
     match up::revive(&limited, root, None, &heelr_program(), run::now()) {

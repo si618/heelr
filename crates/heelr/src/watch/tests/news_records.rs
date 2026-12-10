@@ -1219,3 +1219,58 @@ fn watch_records_that_it_works_after_a_follow_that_failed() {
 
     assert_eq!(*seen.borrow(), [true]);
 }
+
+#[test]
+fn watch_writes_the_drovers_end_and_sends_it_to_the_next_drover() {
+    let folder = tempfile::tempdir().unwrap();
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "fix-anchors", Some("working"), 0),
+            ]),
+            finished("t1", Some(0)),
+            Event::Created(drover("t9")),
+        ],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let written = String::from_utf8(out).unwrap();
+    assert!(
+        written.contains("\nthe drover in terminal t1 ended: exited with code 0\n"),
+        "{written}"
+    );
+    let logged = Space::new(folder.path(), "sp1")
+        .unwrap()
+        .news()
+        .read::<News>()
+        .unwrap()
+        .records;
+    assert_eq!(
+        logged,
+        [News::drover_ended(
+            5,
+            "t1",
+            "exited with code 0".to_string()
+        )]
+    );
+    assert_eq!(
+        *hc.sent.borrow(),
+        [(
+            "t9".to_string(),
+            "heelr news: the drover in terminal t1 ended: exited with code 0".to_string()
+        )]
+    );
+}
