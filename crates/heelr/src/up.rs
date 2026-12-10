@@ -43,9 +43,9 @@ pub struct Up {
     pub task_sent: bool,
     /// The engineer's first request to the drover, from `--prompt`, as the task gives it.
     pub prompt: Option<String>,
-    /// Whether the prompt is in the task of a drover started now. False for a drover that was
-    /// already running, which has its task, so the engineer types the request to it instead.
-    /// False without a prompt.
+    /// Whether the prompt reached a drover started now, in its task. False when the task
+    /// wasn't sent, and for a drover that was already running, which has its task, so the
+    /// engineer types the request to it instead. False without a prompt.
     pub prompt_sent: bool,
     pub reason: Option<String>,
     /// The watcher's terminal.
@@ -428,7 +428,7 @@ pub(crate) fn up_with(
         space_name,
         task: Some(task),
         task_sent,
-        prompt_sent: prompt.is_some(),
+        prompt_sent: task_sent && prompt.is_some(),
         prompt,
         reason,
         address,
@@ -1552,5 +1552,24 @@ mod tests {
         assert_eq!(json["prompt"], serde_json::Value::Null);
         assert_eq!(json["prompt_sent"], false);
         assert!(!result.to_text().contains("prompt"), "{}", result.to_text());
+    }
+
+    #[test]
+    fn up_says_the_prompt_was_not_sent_when_the_task_was_not() {
+        let hc = FakeHc {
+            first_message: Some(FirstMessage {
+                sent: false,
+                reason: Some("a trust dialogue is waiting".to_string()),
+            }),
+            ..shell()
+        };
+
+        let result = up_with_prompt(&hc, "Add a dark theme to the panel.");
+
+        assert!(!result.task_sent);
+        assert!(
+            !result.prompt_sent,
+            "the request is in a task that wasn't sent"
+        );
     }
 }
