@@ -1072,7 +1072,7 @@ mod tests {
             entry("t1", Some("idle"), Some("drover"), None),
             worker("t2", "working", "fix-anchors"),
         ];
-        let unherded = [
+        let no_herd = [
             entry("t5", None, Some("watch"), None),
             entry("t6", None, None, None),
         ];
@@ -1080,7 +1080,7 @@ mod tests {
         let mut without_a_herd = Vec::new();
 
         note_no_drover(&mut beside_a_drover, &led);
-        note_no_drover(&mut without_a_herd, &unherded);
+        note_no_drover(&mut without_a_herd, &no_herd);
 
         assert_eq!(beside_a_drover, []);
         assert_eq!(without_a_herd, []);
