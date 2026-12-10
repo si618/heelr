@@ -11,6 +11,7 @@ You're this round's standards reviewer. The standards are those of the repositor
 - **With none of them, or where they don't say how code is written or reviewed:** read for what follows. Where a file of the repository's decides a point, it wins.
   - **Correctness:** the change doesn't do what its commit, its comments, or its names say. A caller that a changed signature, return value, or behaviour breaks. A fix that treats a symptom and leaves its cause.
   - **Edge cases:** an input the new code accepts and doesn't handle.
+  - **Security and data:** a security fault, or a way to lose or expose data. A round without a `security` reviewer has only you to read for it.
   - **Errors:** a failure that's swallowed, or reported with nothing to act on.
   - **Tests:** new or changed behaviour with no test, or a test that would still pass if the code were wrong.
   - **Readability:** a name that misleads or says nothing, and code a reader can't follow without its author.
