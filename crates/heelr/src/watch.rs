@@ -466,10 +466,29 @@ fn demo_only(event: Event, demo: &Demo) -> Event {
 
 /// How long each of the watcher's calls to `hc` can take before it's ended and reported as
 /// failed. `hc send` waits up to 5 seconds for an agent to start a turn, and the other calls
-/// answer at once, so a call that takes this long has hung. It's under the minute after
-/// which a command takes the watcher as stuck, so a hung call costs one event, not the
-/// watcher.
+/// answer at once, so a call that takes this long has hung. Two of them fit in the
+/// [`STUCK_MS`](crate::up::STUCK_MS) after which a command takes the watcher as stuck, so an
+/// event whose calls hang costs that event, not the watcher.
 pub const HC_LIMIT: Duration = Duration::from_secs(30);
+
+/// Records that the watcher is working at `at`, in `watcher-heartbeat`. It runs at each
+/// event, heartbeats included, and before each wait to follow the space again, so a working
+/// watcher writes it at least every [`SILENCE`] or every wait, whichever is longer. A
+/// command that finds it old takes the watcher as stuck, and replaces it.
+fn record_alive(
+    folder: &Space,
+    at: u64,
+    trouble: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+) {
+    match write_whole(&folder.watcher_heartbeat(), &at.to_string()) {
+        Ok(()) => trouble.clear(),
+        Err(error) => trouble.say(
+            journal,
+            format!("couldn't record that it's working: {error}"),
+        ),
+    }
+}
 
 /// How many heartbeats in a row find the space with no live terminal before the watcher
 /// asks `hc` whether the space has closed. A core that restarts brings its terminals back.
@@ -700,6 +719,7 @@ pub fn watch(
             Err(error) => {
                 attempt += 1;
                 journal.line(&format!("couldn't follow space {space_label}: {error}"));
+                record_alive(&folder, now(), &mut beat_trouble, &mut journal);
                 if !again(attempt) {
                     unwritten.write(&log, None, &mut journal);
                     return Err(error);
@@ -728,6 +748,7 @@ pub fn watch(
             attempt = 0;
             let at = now();
             journal.during(at);
+            record_alive(&folder, at, &mut beat_trouble, &mut journal);
             let quiet = match &event {
                 // A heartbeat every 15 seconds would bury the rest, so it isn't written. It
                 // still goes to the tracker, which counts heartbeats to settle a cleared
@@ -774,14 +795,6 @@ pub fn watch(
             // The watcher carries no `herdr.space`, so the app doesn't end it with its
             // space. It ends itself once the space has no terminal left but its own.
             if heartbeat {
-                // A command that finds this old takes the watcher as stuck, and replaces it.
-                match write_whole(&folder.watcher_heartbeat(), &at.to_string()) {
-                    Ok(()) => beat_trouble.clear(),
-                    Err(error) => beat_trouble.say(
-                        &mut journal,
-                        format!("couldn't record the heartbeat: {error}"),
-                    ),
-                }
                 empty = if shown.is_empty_but(hc.own_address()) {
                     empty + 1
                 } else {
@@ -984,6 +997,7 @@ pub fn watch(
         // The core closes every connection when it stops, restarts, or updates.
         journal.between();
         attempt += 1;
+        record_alive(&folder, now(), &mut beat_trouble, &mut journal);
         if !again(attempt) {
             unwritten.write(&log, None, &mut journal);
             break;

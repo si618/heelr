@@ -1064,15 +1064,64 @@ fn gap_reads_in_seconds_then_minutes_then_hours() {
     assert_eq!(gaps, ["119 seconds", "2 minutes", "119 minutes", "2 hours"]);
 }
 
+/// What the space's `watcher-heartbeat` holds, if anything.
+fn recorded_alive(folder: &Space) -> Option<String> {
+    std::fs::read_to_string(folder.watcher_heartbeat()).ok()
+}
+
 #[test]
-fn watch_records_the_time_of_each_heartbeat() {
+fn watch_records_that_it_works_at_each_event_and_before_it_follows_again() {
     let state = tempfile::tempdir().unwrap();
+    let folder = Space::new(state.path(), "sp1").unwrap();
     let hc = FakeHc {
-        events: vec![Event::Snapshot(vec![drover("t1")]), Event::Heartbeat],
+        events: vec![Event::Snapshot(vec![drover("t1")]), Event::Other],
         ..FakeHc::default()
     };
     let times = std::cell::Cell::new(40);
+    // What the file held at each reading of the clock, and when the watcher asked to
+    // follow again.
+    let seen = std::cell::RefCell::new(Vec::new());
+
+    let _ = watch(
+        &hc,
+        state.path(),
+        None,
+        Some("sp1"),
+        || {
+            seen.borrow_mut().push(recorded_alive(&folder));
+            times.set(times.get() + 10);
+            times.get()
+        },
+        &mut Vec::new(),
+        false,
+        |_| {
+            seen.borrow_mut().push(recorded_alive(&folder));
+            false
+        },
+    );
+
+    // The clock reads 50 at the start, 60 and 70 at the two events, and 80 when the stream
+    // ends, before the watcher waits to follow again.
+    assert_eq!(
+        *seen.borrow(),
+        [
+            None,
+            None,
+            Some("60".to_string()),
+            Some("70".to_string()),
+            Some("80".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn watch_records_that_it_works_before_it_waits_after_a_failed_follow() {
+    let state = tempfile::tempdir().unwrap();
     let folder = Space::new(state.path(), "sp1").unwrap();
+    let hc = FakeHc::default();
+    hc.refuse_events.set(true);
+    let times = std::cell::Cell::new(40);
+    let seen = std::cell::RefCell::new(Vec::new());
 
     let _ = watch(
         &hc,
@@ -1085,14 +1134,15 @@ fn watch_records_the_time_of_each_heartbeat() {
         },
         &mut Vec::new(),
         false,
-        |_| false,
+        |_| {
+            seen.borrow_mut().push(recorded_alive(&folder));
+            false
+        },
     );
 
-    // The start reads the clock once, and each event once more: the heartbeat is third.
-    assert_eq!(
-        std::fs::read_to_string(folder.watcher_heartbeat()).unwrap(),
-        "70"
-    );
+    // The start reads 50, the line that says the follow failed 60, and the record before
+    // the wait 70.
+    assert_eq!(*seen.borrow(), [Some("70".to_string())]);
 }
 
 #[test]

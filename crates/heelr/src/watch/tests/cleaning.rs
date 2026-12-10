@@ -51,8 +51,15 @@ fn follow(state: &TempDir, settings: Option<&Path>, later: &[u64], before: impl 
         if n < 2 {
             return NOW;
         }
-        before();
-        later[n - 2]
+        // A reading after the last heartbeat, before the watcher follows again, gives
+        // the last time, and is no event.
+        match later.get(n - 2) {
+            Some(at) => {
+                before();
+                *at
+            }
+            None => later.last().copied().unwrap_or(NOW),
+        }
     };
     let mut out = Vec::new();
 

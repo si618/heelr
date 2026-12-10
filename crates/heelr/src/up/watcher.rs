@@ -94,10 +94,13 @@ pub struct Revived {
     pub line: String,
 }
 
-/// How long a live watcher can go without a heartbeat before a command takes it as stuck,
-/// in milliseconds. `hc events` sends one every 15 seconds, and the watcher follows a stream
-/// that has said nothing for 45 seconds again, so a working watcher records one well within it.
-pub const STUCK_MS: u64 = 60_000;
+/// How long a live watcher can go without recording that it's working before a command
+/// takes it as stuck, in milliseconds. A working watcher records it at each event, and `hc
+/// events` sends a heartbeat every 15 seconds. It also records it before each wait to follow
+/// its space again, which is at most 30 seconds, and a stream that says nothing for 45
+/// seconds ends. So the longest a working watcher goes without it is one event's work,
+/// which two `hc` calls that each reach the watcher's 30-second limit fit within.
+pub const STUCK_MS: u64 = 90_000;
 
 /// What a space with a live drover needs from a command.
 enum Need {

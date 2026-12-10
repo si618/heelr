@@ -183,7 +183,7 @@ fn status_replaces_once_a_watcher_that_stopped_answering() {
     assert!(stopped.success());
     let start = Instant::now();
 
-    // A minute passes from the watcher's start before it counts as stuck.
+    // 90 seconds pass from the watcher's last record before it counts as stuck.
     let mut lines = Vec::new();
     while lines.is_empty() {
         assert!(start.elapsed() < PATIENCE, "no status replaced the watcher");
@@ -199,7 +199,7 @@ fn status_replaces_once_a_watcher_that_stopped_answering() {
 
     let (waited, line) = &lines[0];
     assert!(
-        *waited > Duration::from_secs(40),
+        *waited > Duration::from_secs(60),
         "replaced after {waited:?}"
     );
     assert_ne!(replacement, stuck);

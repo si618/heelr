@@ -81,6 +81,8 @@ pub(crate) struct FakeHc {
     /// Whether `run_program` refuses a program with a name, as `hc` does when a live
     /// terminal holds the name.
     pub name_taken: Cell<bool>,
+    /// Whether `events` fails, as it does while the core is down.
+    pub refuse_events: Cell<bool>,
     /// What `events` replays the first time. Each one's raw line is `line 1`, `line 2`,
     /// and so on.
     pub events: Vec<Event>,
@@ -257,6 +259,12 @@ impl Hc for FakeHc {
     fn events(&self, _space: &str) -> Result<Events, Error> {
         let times = self.followed.get();
         self.followed.set(times + 1);
+        if self.refuse_events.get() {
+            return Err(Error::HcFailed {
+                args: vec!["events".to_string()],
+                stderr: "the core stopped".to_string(),
+            });
+        }
         let events = if times == 0 {
             self.events.clone()
         } else {
