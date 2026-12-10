@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -600,14 +600,23 @@ fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat
     });
     thread::sleep(Duration::from_secs(10));
     let submit = ["review", "submit", "--verdict", "approve", "--space", SPACE];
+    let submitting = Instant::now();
     let submitted = herd.in_folder(&work, HEELR, &submit);
     let status = herd.wait_for("the news that the run is approved", |status| {
         news_of(status, "fix")
             .last()
             .is_some_and(|kind| kind == "approved")
     });
+    let took = submitting.elapsed();
 
     assert!(submitted.status.success(), "{submitted:?}");
+    // A stream that says nothing for 45 seconds is taken as dead, and the snapshot the
+    // watcher reads when it follows the space again also tells the verdict. So the news
+    // has to come well before that to show the label brought it.
+    assert!(
+        took < Duration::from_secs(10),
+        "the approval took {took:?}, so the label didn't bring it"
+    );
     let drover = with_role(&status, "drover")[0]["address"]
         .as_str()
         .unwrap()
