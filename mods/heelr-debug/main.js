@@ -1,5 +1,5 @@
 // The Heelr Debug dialog. It shows the shown space's news and what its watcher wrote, from
-// `heelr status --json`, what its state holds, from `heelr state --json`, and under `Raw`
+// `heelr status --json`, an overview of its state, from `heelr state --json`, and under `State`
 // each file of its state folder, from `heelr state --files` and `--file`. A search finds a
 // text in all four, with `heelr state --search` for the files. It's laid out as the Heelr
 // Settings dialog is: the sections on the left, and the shown one on the right, with a
@@ -27,7 +27,7 @@ import {
 } from "herdr";
 import {
   SEARCH_PAUSE_MS,
-  SECTION_LINES,
+  SECTIONS,
   WIDTH_KEY,
   askArgs,
   candidates,
@@ -124,7 +124,7 @@ export default class HeelrDebug extends View {
     this.program = undefined;
     // Whether a call is still running, so a slow one isn't joined by another.
     this.asking = false;
-    // `Raw`: whether its tree is open in the list, the tree heelr last gave, the folders
+    // `State`: whether its tree is open in the list, the tree heelr last gave, the folders
     // the engineer opened, the file they picked, and that file as the dialog shows it.
     this.rawOpen = false;
     /** @type {import("../types/heelr").StateFiles | null} */
@@ -264,7 +264,7 @@ export default class HeelrDebug extends View {
   }
 
   /**
-   * Asks heelr for the files in the space's state folder, for the tree under `Raw`.
+   * Asks heelr for the files in the space's state folder, for the tree under `State`.
    * @param {Context} cx
    */
   askTree(cx) {
@@ -361,7 +361,7 @@ export default class HeelrDebug extends View {
 
   /**
    * Opens what a match found: its section, scrolled to it and marked. A file opens under
-   * `Raw`, with the folders above it open, and scrolls once heelr has printed it.
+   * `State`, with the folders above it open, and scrolls once heelr has printed it.
    * @param {Context} cx
    * @param {Match} match
    */
@@ -401,7 +401,7 @@ export default class HeelrDebug extends View {
   }
 
   /**
-   * The rows under `Raw` in the list: the state folder's tree, folders first, each folder
+   * The rows under `State` in the list: the state folder's tree, folders first, each folder
    * opening on a click, and each file showing on the right on a click.
    * @param {Theme} t
    */
@@ -423,7 +423,7 @@ export default class HeelrDebug extends View {
   }
 
   /**
-   * The tree's rows under `Raw`, or a line that stands in for them.
+   * The tree's rows under `State`, or a line that stands in for them.
    * @param {Theme} t
    */
   treeRowsShown(t) {
@@ -492,7 +492,7 @@ export default class HeelrDebug extends View {
   }
 
   /**
-   * The Raw section: the file the engineer picked under `Raw`, drawn by its kind.
+   * The State section: the file the engineer picked under `State`, drawn by its kind.
    * @param {Theme} t
    */
   raw(t) {
@@ -500,7 +500,7 @@ export default class HeelrDebug extends View {
       return [
         div()
           .text_color(t.dim)
-          .child("Pick a file under Raw, in the list, to see it here."),
+          .child("Pick a file under State, in the list, to see it here."),
       ];
     const view = this.opened;
     if (!view)
@@ -994,7 +994,7 @@ export default class HeelrDebug extends View {
     const query = this.search.value().trim();
     const searching = query !== "" && !this.leftMatches;
 
-    /** @param {typeof SECTION_LINES[number][number]} one */
+    /** @param {typeof SECTIONS[number]} one */
     const item = (one) => {
       const on = !searching && one.id === section.id;
       return h_flex()
@@ -1010,7 +1010,7 @@ export default class HeelrDebug extends View {
         .bg(on ? t.raised : CLEAR)
         .hover((el) => el.bg(t.hover))
         .on_click((_event, cx) => {
-          // `Raw` opens its tree in the list on a click, and a second click closes it.
+          // `State` opens its tree in the list on a click, and a second click closes it.
           if (one.id === "raw") {
             this.rawOpen = !(this.rawOpen && this.section === "raw");
             if (this.rawOpen) this.askTree(cx);
@@ -1069,11 +1069,7 @@ export default class HeelrDebug extends View {
               .text_color(t.foreground),
           ),
       )
-      .children(
-        SECTION_LINES.map((line, at) =>
-          h_flex().id(`section-line-${at}`).gap(2).children(line.map(item)),
-        ),
-      )
+      .children(SECTIONS.map(item))
       .children(this.treeList(t));
 
     const where = this.name

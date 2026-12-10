@@ -4,7 +4,6 @@ import { test } from "node:test";
 import {
   JSON_LINES,
   LIST_WIDTH,
-  SECTION_LINES,
   TEXT_LINES,
   dragWidth,
   fileTarget,
@@ -126,22 +125,22 @@ test("askArgs asks for the space's status and its state", () => {
   });
 });
 
-test("the sections are the news, the log, the state, and its raw files, in that order", () => {
+test("the sections are the overview, the news, the log, and the state's files, in that order", () => {
   assert.deepEqual(
     SECTIONS.map((section) => [section.id, section.title, section.icon]),
     [
+      ["state", "Overview", "mods/heelr-debug/state.svg"],
       ["news", "News", "mods/heelr-debug/news.svg"],
       ["logs", "Logs", "mods/heelr-debug/logs.svg"],
-      ["state", "State", "mods/heelr-debug/state.svg"],
-      ["raw", "Raw", "mods/heelr-debug/raw.svg"],
+      ["raw", "State", "mods/heelr-debug/raw.svg"],
     ],
   );
 });
 
 test("current shows the section picked, or the first until one is", () => {
-  assert.equal(current("state").id, "state");
-  assert.equal(current(null).id, "news");
-  assert.equal(current("gone").id, "news");
+  assert.equal(current("news").id, "news");
+  assert.equal(current(null).id, "state");
+  assert.equal(current("gone").id, "state");
 });
 
 test("parseReport and parseState read the schema each mod reads", () => {
@@ -902,13 +901,6 @@ test("fileView draws a long text file's first lines one by one, then the rest as
   assert.equal(whole.rows.length, TEXT_LINES);
 });
 
-test("SECTION_LINES puts Raw on State's line, after it", () => {
-  const ids = SECTION_LINES.map((line) => line.map((one) => one.id));
-
-  assert.deepEqual(ids, [["news"], ["logs"], ["state", "raw"]]);
-  assert.equal(SECTION_LINES[2][1], SECTIONS[3]);
-});
-
 test("listWidth reads the stored width, keeps it in bounds, and starts at 190", () => {
   assert.equal(listWidth(null), LIST_WIDTH.first);
   assert.equal(listWidth("oops"), 190);
@@ -1055,8 +1047,8 @@ test("searchGroups finds the text in the news, the logs, and the state, ignoring
     [
       ["news", "News", "1"],
       ["logs", "Logs", "1"],
-      ["state", "State", String(groups[2].matches.length)],
-      ["files", "Files", "0"],
+      ["state", "Overview", String(groups[2].matches.length)],
+      ["files", "State", "0"],
     ],
   );
   assert.deepEqual(groups[0].matches, [

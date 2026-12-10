@@ -28,21 +28,18 @@ export const LOG_DRAWN = 40;
 /** How many lines the section draws of one thing the watcher wrote. */
 export const LOG_LINES = 8;
 
-/** The dialog's sections, in the order it lists them, each with its icon. */
+/**
+ * The dialog's sections, in the order it lists them, each on a line of its own with its
+ * icon. The dialog opens on the first, `Overview`, which shows what `heelr state` makes of the state folder, and `State` its
+ * files as they are, with their tree under it in the list. The ids are older than the
+ * titles: `state` is `Overview`, and `raw` is `State`.
+ */
 export const SECTIONS = [
+  { id: "state", title: "Overview", icon: "mods/heelr-debug/state.svg" },
   { id: "news", title: "News", icon: "mods/heelr-debug/news.svg" },
   { id: "logs", title: "Logs", icon: "mods/heelr-debug/logs.svg" },
-  { id: "state", title: "State", icon: "mods/heelr-debug/state.svg" },
-  { id: "raw", title: "Raw", icon: "mods/heelr-debug/raw.svg" },
+  { id: "raw", title: "State", icon: "mods/heelr-debug/raw.svg" },
 ];
-
-/**
- * The lines of the dialog's list of sections, each with the sections on it. `Raw` shares
- * `State`'s line, and its tree opens under that line.
- */
-export const SECTION_LINES = [["news"], ["logs"], ["state", "raw"]].map((ids) =>
-  ids.map((id) => SECTIONS.filter((section) => section.id === id)[0]),
-);
 
 /** How wide the list of sections can be dragged, and how wide it is until it is. */
 export const LIST_WIDTH = { least: 140, most: 360, first: 190 };
@@ -537,7 +534,7 @@ export function dialogHeight(viewport, zoom) {
 }
 
 /**
- * The state folder's tree as the rows under `Raw` in the dialog's list: each entry with
+ * The state folder's tree as the rows under `State` in the dialog's list: each entry with
  * its depth, and what an open folder holds under it. heelr gives folders first, then
  * files, each by name, and the rows keep that order.
  * @param {StateEntry[]} entries
@@ -821,11 +818,11 @@ export function marked(text, query) {
  */
 
 /**
- * What a search finds, grouped as the dialog shows it: News, Logs, State, and Files, each
- * with how many it found and what it found. The first three are searched here, in what the
- * dialog already holds, and Files is what `heelr state --search` found. A match's `item`
- * is the place in its section of what it opens: the news row, the log record after the
- * watcher's line, or the state card.
+ * What a search finds, grouped by the section it opens: News, Logs, Overview, and State,
+ * each with how many it found and what it found. The first three are searched here, in
+ * what the dialog already holds, and State is what `heelr state --search` found in the
+ * state folder's files. A match's `item` is the place in its section of what it opens:
+ * the news row, the log record after the watcher's line, or the Overview card.
  * @param {string} query
  * @param {StatusReport | null} report
  * @param {SpaceState | null} state
@@ -904,8 +901,8 @@ export function searchGroups(query, report, state, found, now) {
   return [
     group("news", "News", news),
     group("logs", "Logs", logs),
-    group("state", "State", cards),
-    group("files", "Files", files, notes.join(" ")),
+    group("state", "Overview", cards),
+    group("files", "State", files, notes.join(" ")),
   ];
 }
 
