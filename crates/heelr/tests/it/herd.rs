@@ -15,13 +15,17 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     let herd = Herd::start();
 
     herd.heelr(&["demo", "--fake"]);
-    // The drover ends `alpha` with `heelr run done` once both are approved.
+    // The drover ends `alpha` with `heelr run done` once both are approved. That command
+    // writes the `done` news before it ends the worker, so the wait is for both.
     let status = herd.wait_for_in(
         FAKE_DEMO_SPACE,
-        "beta being approved and alpha being done",
+        "beta being approved, and alpha being done with its worker ended",
         |status| {
             let last = |run| news_of(status, run).last().cloned().unwrap_or_default();
-            last("alpha") == "done" && last("beta") == "approved"
+            let alpha_live = with_role(status, "worker")
+                .iter()
+                .any(|worker| worker["run"] == "alpha");
+            last("alpha") == "done" && !alpha_live && last("beta") == "approved"
         },
     );
     let cleanable = herd.json_in(FAKE_DEMO_SPACE, &["clean"]);
