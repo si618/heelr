@@ -2150,12 +2150,13 @@ test("receiptLine says the watcher sends a blocked worker's submission later", (
   );
 });
 
-test("receiptLine says a blocked worker was sent the submission once the diff no longer lists it as waiting", () => {
+test("receiptLine says a blocked worker's submission no longer waits once the diff stops listing it, and claims no delivery", () => {
   const listed = { ...diff(), submissions: [submission("S2")], waiting: [] };
 
   assert.equal(
     said(blocked(true), listed),
-    "Sent S2 to alpha (t177) · waiting for its reply",
+    "S2 no longer waits for alpha · the watcher sent it, or its run ended: Logs in the panel says which",
+    "the diff doesn't say whether the line reached the worker, or which terminal took it",
   );
   assert.equal(
     said(blocked(true), { ...listed, waiting: ["S2"] }),
@@ -2304,6 +2305,49 @@ test("receiptLine waits for a reply only when the submission carried something t
     next({ verdict: "request-changes", agreed: ["F2"] }),
     "Sent S2 to alpha (t177) · waiting for its reply",
     "a request has the worker reply on each held change it makes",
+  );
+});
+
+test("receiptLine goes once the worker answers a thread through a finding it stands for", () => {
+  const line = receipt(
+    printed({ ...sentTo(), comments: [], agreed: ["F1"] }),
+    2,
+  );
+  const answered = (on, merged, at = 4) => ({
+    ...diff(),
+    threads: [
+      thread("F1", {
+        merged,
+        replies: [{ on, at, proposes: "fixed", note: "made it" }],
+      }),
+    ],
+  });
+
+  assert.equal(receiptLine(line, answered("F3", ["F3"])), null);
+  assert.notEqual(
+    receiptLine(line, answered("F3", ["F3"], 3)),
+    null,
+    "an answer from before the submission isn't its reply",
+  );
+  assert.equal(
+    receiptLine(
+      receipt(printed({ ...sentTo(), comments: [], marks: ["F3"] }), 2),
+      answered("F1", ["F3"]),
+    ),
+    null,
+    "a mark on a merged finding is answered on the thread's main id",
+  );
+  assert.notEqual(
+    receiptLine(line, {
+      ...answered("F3", []),
+      threads: [
+        thread("F3", {
+          replies: [{ on: "F3", at: 4, proposes: "fixed", note: "x" }],
+        }),
+      ],
+    }),
+    null,
+    "another thread's answer isn't the submission's",
   );
 });
 

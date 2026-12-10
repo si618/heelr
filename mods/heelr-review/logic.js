@@ -1307,25 +1307,31 @@ export function receiptLine({ round, result }, diff) {
   const here = diff.round === result.round;
   // A comment's answers are the diff's own, and a finding's are on its thread. Only an
   // answer on what the submission carried counts: the watcher sends a round's findings
-  // to the worker without one.
+  // to the worker without one. A thread stands for the findings merged into it, so an
+  // answer on any of them answers each.
   const carried = carriedBy(result);
-  const answers = [
-    ...(diff.replies ?? []),
-    ...(diff.threads ?? []).flatMap((thread) => thread.replies ?? []),
-  ];
-  const answered = answers.some(
-    (reply) => carried.has(reply.on) && reply.at > result.at,
-  );
+  const later = (/** @type {{ at: number }} */ reply) => reply.at > result.at;
+  const answered =
+    (diff.replies ?? []).some(
+      (reply) => carried.has(reply.on) && later(reply),
+    ) ||
+    (diff.threads ?? []).some(
+      (thread) =>
+        [thread.finding.id, ...(thread.merged ?? [])].some((id) =>
+          carried.has(id),
+        ) && (thread.replies ?? []).some(later),
+    );
   if (here && answered) return null;
-  // A blocked worker's submission is sent by the watcher, and the diff says so once it
-  // lists the submission and no longer lists it as waiting.
-  const went =
+  // The diff stops listing a blocked worker's submission as waiting once the watcher
+  // sent it or its run ended, and doesn't say which, whether its line reached the
+  // worker, or which terminal took it. So the line claims none of them.
+  const left =
     here &&
     (diff.submissions ?? []).some((each) => each.id === result.id) &&
     !(diff.waiting ?? []).includes(result.id);
-  if (result.waits && went)
+  if (result.waits && left)
     return {
-      said: `Sent ${result.id} to ${worker(result.waits)} · ${next(result)}`,
+      said: `${result.id} no longer waits for ${result.waits.run} · the watcher sent it, or its run ended: Logs in the panel says which`,
       did,
     };
   if (result.waits) {
