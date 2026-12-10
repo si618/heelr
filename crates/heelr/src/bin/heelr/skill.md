@@ -34,6 +34,7 @@ The line `heelr status` marks `(this terminal)` is you. A status is the one `hc`
 ```sh
 heelr up                      # start the drover and its watcher, unless they're live
 heelr up --playbook <name>    # give the drover a playbook: heelr playbook list
+heelr up --prompt "<request>" # end a new drover's task with the engineer's first request
 heelr down                    # end the watcher, and keep the drover
 ```
 
