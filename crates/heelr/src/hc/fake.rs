@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use super::{
     AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, RUN_LABEL,
-    Reported, SPACE_LABEL, Started, Typed, WATCHED_LABEL,
+    Reported, Role, SPACE_LABEL, Started, Typed, WATCHED_LABEL,
 };
 use crate::error::Error;
 
@@ -46,6 +46,19 @@ pub(crate) fn reporting(
             ..reported(state)
         }),
         ..terminal(address, labels)
+    }
+}
+
+/// `detail` as `hc` lists a terminal started with `hc run --keep` while herdr-core
+/// recovers it after `reason`, such as `server_stop`: still `live`, with no program and no
+/// status. It comes back with its labels.
+pub(crate) fn recovering(detail: Detail, reason: &str) -> Detail {
+    Detail {
+        state: Some("live".to_string()),
+        status: None,
+        exit_code: None,
+        reason: Some(reason.to_string()),
+        ..detail
     }
 }
 
@@ -178,6 +191,16 @@ impl Hc for FakeHc {
 
     fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
         Ok(self.listed(|detail| detail.has_label(RUN_LABEL, run)))
+    }
+
+    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error> {
+        if self.refuse_list.get() {
+            return Err(Error::HcFailed {
+                args: vec!["ls".to_string()],
+                stderr: "no answer in 4 seconds".to_string(),
+            });
+        }
+        Ok(self.listed(|detail| detail.has_role(role)))
     }
 
     fn terminal(&self, address: &str) -> Result<Detail, Error> {

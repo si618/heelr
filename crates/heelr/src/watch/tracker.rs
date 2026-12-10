@@ -47,7 +47,8 @@ impl From<Kind> for Phase {
             Kind::NeedsYou => Self::NeedsYou,
             Kind::Failed => Self::Failed,
             Kind::WorkingAgain => Self::Working,
-            Kind::Done => Self::Done,
+            // The drover's end is recorded under an empty run, which no worker has.
+            Kind::Done | Kind::DroverEnded => Self::Done,
         }
     }
 }
@@ -310,7 +311,8 @@ impl Tracker {
             | Kind::Failed
             | Kind::WorkingAgain
             | Kind::Approved
-            | Kind::ChangesRequested => false,
+            | Kind::ChangesRequested
+            | Kind::DroverEnded => false,
         };
         if !ends_anew {
             return None;
@@ -417,6 +419,18 @@ impl Tracker {
                 address,
                 exit_code,
                 reason,
+            } if self.is_drover(&address) => {
+                self.forget(&address);
+                vec![News::drover_ended(at, &address, ended(exit_code, reason))]
+            }
+            Event::Removed { address } if self.is_drover(&address) => {
+                self.forget(&address);
+                vec![News::drover_ended(at, &address, TERMINAL_GONE.to_string())]
+            }
+            Event::Finished {
+                address,
+                exit_code,
+                reason,
             } => self
                 .forget(&address)
                 .and_then(|tracked| {
@@ -466,7 +480,14 @@ impl Tracker {
     fn take_snapshot(&mut self, terminals: Vec<Detail>, at: u64, latest: Latest<'_>) -> Vec<News> {
         let mut before = std::mem::take(&mut self.workers);
         let waiting = std::mem::take(&mut self.cleared);
-        self.drover = None;
+        let drover_before = self.drover.take();
+        // How the drover's program ended, when the snapshot lists its terminal as finished.
+        let drover_ended = drover_before.as_ref().and_then(|drover| {
+            terminals
+                .iter()
+                .find(|detail| detail.address == *drover && detail.is_finished())
+                .map(|detail| ended(detail.exit_code, detail.reason.clone()))
+        });
         // A finished terminal can share its run's name with the live one that
         // replaced it, and then it says nothing about the run.
         let live_runs: Vec<String> = terminals
@@ -494,6 +515,11 @@ impl Tracker {
                 }
             })
             .collect();
+        // `hc` dropped events, and the drover's end was among them.
+        if let Some(drover) = drover_before.filter(|drover| !self.is_drover(drover)) {
+            let detail = drover_ended.unwrap_or_else(|| TERMINAL_GONE.to_string());
+            news.push(News::drover_ended(at, &drover, detail));
+        }
         // `hc` dropped events, and a worker's end was among them.
         for (address, tracked) in before {
             news.extend(self.end(
@@ -519,6 +545,11 @@ impl Tracker {
             }
         }
         news
+    }
+
+    /// Whether `address` is the drover's terminal.
+    fn is_drover(&self, address: &str) -> bool {
+        self.drover.as_deref() == Some(address)
     }
 
     /// Stops following a terminal, and returns the worker it held.
@@ -881,7 +912,8 @@ fn report(
         | Kind::ReviewStopped
         | Kind::Approved
         | Kind::ChangesRequested
-        | Kind::Done => None,
+        | Kind::Done
+        | Kind::DroverEnded => None,
     };
     made.push(news(kind, at, detail));
     made

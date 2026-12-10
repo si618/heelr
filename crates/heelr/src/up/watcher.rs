@@ -1,5 +1,5 @@
 //! The space's watcher: starting it beside the drover, and starting it again when it has
-//! ended while the drover lives.
+//! ended while the drover or any of its herd lives.
 
 use std::fs::File;
 use std::io;
@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{Extras, with_role};
+use super::Extras;
 use crate::error::Error;
 use crate::hc::{
     DEMO_LABEL, Detail, Hc, Program, ROLE_LABEL, Role, WATCHED_LABEL, is_name_taken,
@@ -83,8 +83,8 @@ pub(super) fn start_watcher(
     }
 }
 
-/// What a command did about a space whose drover is live and whose watcher isn't. The
-/// CLI owns the wording, so a panel shows `line` as it is.
+/// What a command did about a space whose drover or herd is live and whose watcher isn't.
+/// The CLI owns the wording, so a panel shows `line` as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Revived {
@@ -102,7 +102,7 @@ pub struct Revived {
 /// without a record is about 75 seconds, unless one of its `git` calls takes longer.
 pub const STUCK_MS: u64 = 90_000;
 
-/// What a space with a live drover needs from a command.
+/// What a space with a live drover or herd needs from a command.
 enum Need {
     /// It has no live watcher.
     Start,
@@ -110,11 +110,15 @@ enum Need {
     Replace(Vec<String>),
 }
 
-/// What `space` needs at `at`. `None` when it has no live drover, or a watcher that isn't
-/// stuck.
+/// What `space` needs at `at`. `None` when it has no live terminal with a `heelr.role`
+/// but a watcher, or a watcher that isn't stuck. A herd whose drover is lost still makes
+/// news, which waits for the next drover.
 fn need(hc: &impl Hc, space: &str, folder: &Space, at: u64) -> Result<Option<Need>, Error> {
     let terminals = live_terminals(hc, space)?;
-    if with_role(&terminals, &Role::Drover).is_none() {
+    let followed = terminals
+        .iter()
+        .any(|detail| Role::of(&detail.labels).is_some_and(|role| role != Role::Watch));
+    if !followed {
         return Ok(None);
     }
     let watchers: Vec<&Detail> = terminals
@@ -154,7 +158,7 @@ fn stuck(watcher: &Detail, beat: Option<u64>, at: u64) -> bool {
 }
 
 /// Starts a watcher for `space`, or for the space this runs in, when the space has a live
-/// drover and no live watcher, and returns what it did. When each live watcher has gone
+/// drover or one of its herd, and no live watcher, and returns what it did. When each live watcher has gone
 /// [`STUCK_MS`] without a heartbeat at `at`, it ends them through `hc` and starts another.
 /// `None` when the space needs neither, when `heelr down` ended the last watcher, or when
 /// this runs in no space. `heelr` is the program the watcher runs. A start that fails is
@@ -381,7 +385,70 @@ mod tests {
     }
 
     #[test]
-    fn revive_starts_nothing_in_a_space_without_a_drover() {
+    fn revive_starts_a_watcher_beside_a_live_worker_when_the_space_has_no_drover() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = FakeHc {
+            terminals: vec![terminal(
+                "t3",
+                &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "worker")],
+            )],
+            ..FakeHc::default()
+        };
+
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
+
+        assert_eq!(
+            revived.and_then(|revived| revived.address),
+            Some("t98".to_string())
+        );
+        assert_eq!(hc.programs.borrow().len(), 1);
+    }
+
+    #[test]
+    fn revive_takes_a_kept_drover_that_herdr_core_recovers_as_live() {
+        let state = tempfile::tempdir().unwrap();
+        let drover = terminal("t1", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")]);
+        let hc = FakeHc {
+            terminals: vec![crate::hc::fake::recovering(drover, "stopped_by_restart")],
+            ..FakeHc::default()
+        };
+
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
+
+        assert_eq!(
+            revived.and_then(|revived| revived.address),
+            Some("t98".to_string())
+        );
+    }
+
+    #[test]
+    fn revive_starts_nothing_in_a_space_whose_only_heelr_terminal_is_a_watcher() {
+        let state = tempfile::tempdir().unwrap();
+        // A watcher that's stuck, which a space with a herd would replace.
+        let watcher = Detail {
+            created_ms: Some(0),
+            ..terminal("t2", &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")])
+        };
+        let hc = FakeHc {
+            terminals: vec![terminal("t1", &[(SPACE_LABEL, "sp1")]), watcher],
+            ..FakeHc::default()
+        };
+
+        let revived = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            9_999_999,
+        );
+
+        assert_eq!(revived, None);
+        assert!(hc.killed.borrow().is_empty());
+        assert!(hc.programs.borrow().is_empty());
+    }
+
+    #[test]
+    fn revive_starts_nothing_in_a_space_without_a_heelr_terminal() {
         let state = tempfile::tempdir().unwrap();
         let hc = FakeHc {
             terminals: vec![terminal("t1", &[(SPACE_LABEL, "sp1")])],

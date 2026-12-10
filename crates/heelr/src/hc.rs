@@ -45,6 +45,8 @@ pub trait Hc {
     /// Every terminal that carries `heelr.run=<run>`, in any space, finished ones included,
     /// as `hc ls --all` lists them. `hc` keeps a finished terminal for a day.
     fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error>;
+    /// Every live terminal that carries `heelr.role=<role>`, in any space.
+    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error>;
     /// The address of the terminal this process runs in, if it runs in one.
     fn own_address(&self) -> Option<&str>;
     /// The names of the templates `hc run` can start.
