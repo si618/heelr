@@ -16,8 +16,9 @@ use crate::findings::{self, Reviewer, Thread};
 use crate::fixes;
 use crate::git::{self, Change};
 use crate::hc::{
-    DEMO_LABEL, Hc, Launch, Parent, REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, ROUND_LABEL, Role,
-    SPACE_LABEL, live_terminals, require_template, reviewer_template, task_not_sent, terminal_name,
+    DEMO_LABEL, Detail, Hc, Launch, Parent, REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, ROUND_LABEL,
+    Role, SPACE_LABEL, live_terminals, require_template, reviewer_template, task_not_sent,
+    terminal_name,
 };
 use crate::review::{self, Review, Round};
 use crate::reviewers;
@@ -123,14 +124,16 @@ pub(crate) fn read(
     require_template(hc, template)?;
     // A start can fail after the core has started the reviewer, as one `hc` took too long
     // over does. That reviewer reads this round and has no brief, because a start that
-    // fails removes it, so it's taken on in place of a second one.
+    // fails removes it, so it's taken on in place of a second one. One listing answers
+    // that, whether another reviewer reads, and which drover the reviewer starts under.
+    let live = live_terminals(hc, space_id)?;
     let left = if space.started(&worktree, round.n, reviewer) {
         None
     } else {
-        left_by_a_start(hc, space_id, reviewer, &worktree, round.n)?
+        left_by_a_start(&live, reviewer, &worktree, round.n)
     };
     if left.is_none()
-        && let Some(address) = reading(hc, space_id, reviewer, &worktree)?
+        && let Some(address) = reading_in(&live, reviewer, &worktree)
     {
         return Err(Error::ReviewerRunning { worktree, address });
     }
@@ -216,7 +219,7 @@ pub(crate) fn read(
         })
         .chain(demo_label(space))
         .collect(),
-        parent: parent(hc, space_id),
+        parent: parent_in(&live),
         name: Some(terminal_name(reviewer.name(), &name)),
         cwd: Some(root.clone()),
     };
@@ -279,13 +282,16 @@ pub(crate) fn demo_label(space: &Space) -> Option<(String, String)> {
 /// there, so its children would each be listed alone. With no drover, or when `hc` can't
 /// say, the agent is a child of the terminal this runs in.
 pub(crate) fn parent(hc: &impl Hc, space_id: &str) -> Parent {
-    live_terminals(hc, space_id)
-        .ok()
-        .and_then(|live| {
-            let drover = live.into_iter().find(|it| it.has_role(&Role::Drover))?;
-            Some(Parent::Under(drover.address))
+    live_terminals(hc, space_id).map_or(Parent::Outliving, |live| parent_in(&live))
+}
+
+/// [`parent`], from the space's `live` terminals.
+fn parent_in(live: &[Detail]) -> Parent {
+    live.iter()
+        .find(|it| it.has_role(&Role::Drover))
+        .map_or(Parent::Outliving, |drover| {
+            Parent::Under(drover.address.clone())
         })
-        .unwrap_or(Parent::Outliving)
 }
 
 /// Refuses what [`start`] would refuse before a round opens: a template that isn't
@@ -312,29 +318,34 @@ pub(crate) fn reading(
     reviewer: Reviewer,
     worktree: &str,
 ) -> Result<Option<String>, Error> {
-    let reading = live_terminals(hc, space_id)?.into_iter().find(|terminal| {
-        reviewer.is(&terminal.labels) && terminal.has_label(REVIEW_LABEL, worktree)
-    });
-    Ok(reading.map(|terminal| terminal.address))
+    Ok(reading_in(
+        &live_terminals(hc, space_id)?,
+        reviewer,
+        worktree,
+    ))
 }
 
-/// The live terminal in the space that reads round `n` of the review of `worktree` as
-/// `reviewer`, which only a start that failed after the core started it leaves when the
+/// [`reading`], from the space's `live` terminals.
+fn reading_in(live: &[Detail], reviewer: Reviewer, worktree: &str) -> Option<String> {
+    live.iter()
+        .find(|terminal| {
+            reviewer.is(&terminal.labels) && terminal.has_label(REVIEW_LABEL, worktree)
+        })
+        .map(|terminal| terminal.address.clone())
+}
+
+/// The terminal of the space's `live` ones that reads round `n` of the review of `worktree`
+/// as `reviewer`, which only a start that failed after the core started it leaves when the
 /// round has no brief for `reviewer`.
-fn left_by_a_start(
-    hc: &impl Hc,
-    space_id: &str,
-    reviewer: Reviewer,
-    worktree: &str,
-    n: u32,
-) -> Result<Option<String>, Error> {
+fn left_by_a_start(live: &[Detail], reviewer: Reviewer, worktree: &str, n: u32) -> Option<String> {
     let round = n.to_string();
-    let left = live_terminals(hc, space_id)?.into_iter().find(|terminal| {
-        reviewer.is(&terminal.labels)
-            && terminal.has_label(REVIEW_LABEL, worktree)
-            && terminal.has_label(ROUND_LABEL, &round)
-    });
-    Ok(left.map(|terminal| terminal.address))
+    live.iter()
+        .find(|terminal| {
+            reviewer.is(&terminal.labels)
+                && terminal.has_label(REVIEW_LABEL, worktree)
+                && terminal.has_label(ROUND_LABEL, &round)
+        })
+        .map(|terminal| terminal.address.clone())
 }
 
 /// The live terminal in the space that judges the findings of the review of `worktree`.

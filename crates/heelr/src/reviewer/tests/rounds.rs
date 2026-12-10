@@ -84,6 +84,25 @@ fn start_says_the_task_was_not_sent_when_a_reviewer_it_takes_on_starts_no_turn()
 }
 
 #[test]
+fn start_lists_the_space_once_to_find_a_reviewer_already_there() {
+    let (state, repo, space) = reviewed();
+    let lock = state.path().join("listed.lock");
+    std::fs::write(&lock, "").unwrap();
+    let mut hc = shell();
+    hc.lock_file = Some(lock);
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let listings = hc
+        .watched
+        .borrow()
+        .iter()
+        .filter(|(call, _)| *call == "ls")
+        .count();
+    assert_eq!(listings, 1);
+}
+
+#[test]
 fn start_refuses_while_a_reviewer_of_the_round_with_its_brief_reads_it() {
     let (_state, repo, space) = reviewed();
     let mut hc = shell();

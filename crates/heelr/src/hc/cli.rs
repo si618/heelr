@@ -247,9 +247,11 @@ impl HcCli {
 }
 
 /// How long each `hc` call of `heelr status`, and of a command that starts a missing or
-/// stuck watcher, can take. The `heelr` panel ends a `heelr status` after 10 seconds, and a
-/// core that answers nothing costs the start's check and the status's first listing one
-/// limit each, so two fit.
+/// stuck watcher, can take. It's for a core that answers nothing, which the `heelr` panel
+/// would otherwise wait on until it ends the `heelr status` at 10 seconds: the watcher's
+/// check fails at its first call, and the status at its first listing, so the two limits
+/// fit. A core that answers each call just inside the limit can still take longer over the
+/// several calls a status makes.
 pub const CLI_LIMIT: Duration = Duration::from_secs(4);
 
 /// The least a limited `hc` gives a template's start. herdr-core waits up to 60 seconds,
