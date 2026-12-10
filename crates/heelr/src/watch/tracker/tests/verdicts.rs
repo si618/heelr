@@ -47,7 +47,11 @@ fn take_new_verdict_ignores_the_labels_the_herdr_app_sets() {
     tracker.hear(
         drover_relabelled(
             "t1",
-            &[(VERDICT_LABEL, "2"), ("herdr.seen", "3"), (WHERE_LABEL, "Heelr / 1")],
+            &[
+                (VERDICT_LABEL, "2"),
+                ("herdr.seen", "3"),
+                (WHERE_LABEL, "Heelr / 1"),
+            ],
         ),
         4,
     );
@@ -68,7 +72,10 @@ fn take_new_verdict_ignores_a_verdict_the_snapshot_already_showed() {
     tracker.hear(drover_relabelled("t1", &[(VERDICT_LABEL, "2")]), 2);
     let after = tracker.take_new_verdict();
 
-    assert!(!at_the_snapshot, "the watcher reads verdicts at a snapshot anyway");
+    assert!(
+        !at_the_snapshot,
+        "the watcher reads verdicts at a snapshot anyway"
+    );
     assert!(!after, "the label is as the snapshot showed it");
 }
 

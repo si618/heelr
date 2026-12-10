@@ -4,8 +4,8 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::fixes::fixture::{deliver, with_worker};
-use crate::reviewer::fixture::{name_of, reviewed};
 use crate::hc::{VERDICT_LABEL, WHERE_LABEL};
+use crate::reviewer::fixture::{name_of, reviewed};
 use crate::submit::{self, Said, Verdict};
 
 /// A space where the engineer gave `verdict` on round 1 of the review of the run

@@ -613,8 +613,5 @@ fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat
         .unwrap()
         .to_string();
     let labels: Value = serde_json::from_str(&herd.hc(&["get", &drover, "--json"])).unwrap();
-    assert!(
-        labels["labels"]["heelr.verdict"].is_string(),
-        "{labels:#}"
-    );
+    assert!(labels["labels"]["heelr.verdict"].is_string(), "{labels:#}");
 }

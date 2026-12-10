@@ -35,6 +35,29 @@ fn submit_labels_the_drover_with_the_time_of_a_verdict_it_records() {
 }
 
 #[test]
+fn submit_labels_the_drover_of_an_approval_that_sends_nobody_a_line() {
+    let (_state, repo, space) = reviewed();
+    deliver(&space, "fix-anchors", repo.path(), 0);
+    let hc = with_drover();
+
+    submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
+
+    assert_eq!(hc.sent.borrow().len(), 0);
+    assert_eq!(verdict_labels(&hc), [("t2".to_string(), "9".to_string())]);
+}
+
+#[test]
+fn submit_finds_the_drover_in_the_listing_that_reached_the_worker() {
+    let (_state, repo, space) = commented();
+    let hc = with_drover();
+
+    submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+
+    assert_eq!(hc.listings.get(), 1);
+    assert_eq!(verdict_labels(&hc), [("t2".to_string(), "9".to_string())]);
+}
+
+#[test]
 fn submit_labels_no_drover_for_a_submission_that_only_comments() {
     let (_state, repo, space) = commented();
     let hc = with_drover();
@@ -66,7 +89,11 @@ fn submit_keeps_a_verdict_and_labels_nothing_in_a_space_with_no_drover() {
     assert_eq!(verdict_labels(&hc), []);
     assert_eq!(submitted.to_text(), submit_as_text(Verdict::Approve));
     let untold = verdicts::untold(&space).unwrap();
-    assert_eq!(untold.len(), 1, "the watcher reads it at its next heartbeat");
+    assert_eq!(
+        untold.len(),
+        1,
+        "the watcher reads it at its next heartbeat"
+    );
 }
 
 #[test]
@@ -79,7 +106,11 @@ fn submit_keeps_a_verdict_when_the_drover_cannot_be_labelled() {
 
     assert!(submitted.is_ok(), "{submitted:?}");
     let untold = verdicts::untold(&space).unwrap();
-    assert_eq!(untold.len(), 1, "the watcher reads it at its next heartbeat");
+    assert_eq!(
+        untold.len(),
+        1,
+        "the watcher reads it at its next heartbeat"
+    );
 }
 
 /// What a submission of `verdict` on round 1 with C1 says, as a space with a drover has
