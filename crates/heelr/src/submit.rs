@@ -569,9 +569,19 @@ pub fn submit(
     // The label is set once the submission stands, outside the log's lock, because an
     // `hc` call can take a while when a machine can't be reached.
     if kept {
-        tell_drover(hc, space_id, listed, at);
+        let value = verdict_label(&submitted.worktree, &submitted.submission.id, at);
+        tell_drover(hc, space_id, listed, &value);
     }
     Ok(submitted)
+}
+
+/// The value of `heelr.verdict` for the submission `id` of the review of `worktree`, made
+/// at `at`. The watcher reads verdicts when the value changes, so each submission gets its
+/// own: a review counts its ids, and two reviews in a space differ by worktree. The time
+/// tells a submission from one with the same id in a review that was removed and started
+/// again.
+fn verdict_label(worktree: &str, id: &str, at: u64) -> String {
+    format!("{at}/{worktree}/{id}")
 }
 
 /// The address of the drover among `live`, if one is.
@@ -581,12 +591,12 @@ fn drover_in(live: &[Detail]) -> Option<String> {
         .map(|terminal| terminal.address.clone())
 }
 
-/// Sets `heelr.verdict` on the space's live drover to `at`, so the watcher hears of the
+/// Sets `heelr.verdict` on the space's live drover to `value`, so the watcher hears of the
 /// verdict just recorded at once. `listed` is the drover a listing of the space already
 /// found, if the command made one. The verdict is already kept, and the watcher reads it
 /// at its next heartbeat anyway, so a space with no drover, or a label `hc` refuses,
 /// changes nothing the engineer needs to know about.
-fn tell_drover(hc: &impl Hc, space_id: &str, listed: Option<Option<String>>, at: u64) {
+fn tell_drover(hc: &impl Hc, space_id: &str, listed: Option<Option<String>>, value: &str) {
     let drover = match listed {
         Some(listed) => listed,
         None => find_labelled(hc, space_id, ROLE_LABEL, Role::Drover.as_str())
@@ -594,7 +604,7 @@ fn tell_drover(hc: &impl Hc, space_id: &str, listed: Option<Option<String>>, at:
             .flatten(),
     };
     if let Some(drover) = drover {
-        let _ = hc.label(&drover, VERDICT_LABEL, &at.to_string());
+        let _ = hc.label(&drover, VERDICT_LABEL, value);
     }
 }
 
