@@ -445,13 +445,17 @@ export default class Heelr extends View {
       );
     const cleaned = cleaning
       ? [
+          // The text wraps beside the links, which keep their width. Without `min_w(0)`
+          // the text is as wide as its one line, and the panel cuts it and the links off.
           h_flex()
             .flex_none()
+            .items_start()
             .px(8)
             .gap(8)
             .child(
               div()
                 .flex_1()
+                .min_w(0)
                 .text_color(cleaning.error ? t.blocked : t.muted)
                 .child(cleaning.error ?? cleaning.line?.text ?? ""),
             )
@@ -493,12 +497,14 @@ export default class Heelr extends View {
         .child(svg(icon).size(14))
         .child(text);
     // `Heelr Settings` and `Debug` each open their dialog on a click, as the app's
-    // `Settings` does, and close it on another. `Clean up` is at the line's end, because
-    // what it removes is what the news tells of runs that are over, which `Debug` shows.
-    // heelr lists what the space's finished runs left, and removes it on a second click.
+    // `Settings` does, and close it on another. `Clean up` comes straight after `Debug`,
+    // because what it removes is what the news tells of runs that are over, which `Debug`
+    // shows. heelr lists what the space's finished runs left, and removes it on a second
+    // click. In a narrow panel the items wrap, so `Clean up` goes under the others whole.
     const foot = h_flex()
       .id("heelr-foot")
       .flex_none()
+      .flex_wrap()
       .gap(4)
       .items_center()
       .text_color(t.muted)
@@ -509,7 +515,6 @@ export default class Heelr extends View {
           ),
         ),
       )
-      .child(div().flex_1())
       .children(
         space && canClean(report)
           ? [
