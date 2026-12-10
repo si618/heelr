@@ -301,6 +301,10 @@ pub(crate) fn up_with(
     let space_id = space_id.to_string();
     let folder = Space::new(root, &space_id)?;
     let route = folder.route();
+    // Held until this returns, after the drover has started, so `heelr down` and a command
+    // that starts the watcher run wholly before or after it, and the terminals it lists
+    // decide both the drover and the watcher.
+    let _held = lock(&folder)?;
     // Everything is read before anything starts, so a failure leaves the space as it was.
     let terminals = live_terminals(hc, &space_id)?;
     // The engineer's own terminal is in one of the app's tabs, so the space's name is known
@@ -373,22 +377,16 @@ pub(crate) fn up_with(
         .map(str::trim)
         .filter(|prompt| !prompt.is_empty())
         .map(String::from);
-    // Held until the watcher has started, so `heelr down` either ends the watcher this
-    // finds or holds it down before this releases it, and never leaves it in between.
-    let held = lock(&folder)?;
     // `heelr up` undoes `heelr down`, so a watcher that ends from now on is started again.
     release(&folder)?;
-    // Listed again under the lock, because `heelr down` can have ended the watcher since.
     // The watcher starts first, so it sees the drover start.
-    let (watcher, watcher_started) = match with_role(&live_terminals(hc, &space_id)?, &Role::Watch)
-    {
+    let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
         Some(address) => (address, false),
         None => {
             let watcher = start_watcher(hc, &space_id, heelr, debug, extras)?;
             (watcher.address, watcher.started)
         }
     };
-    drop(held);
     if let Some(address) = drover {
         return Ok(Up {
             space: space_id,

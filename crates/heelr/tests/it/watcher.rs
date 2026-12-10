@@ -2,12 +2,15 @@
 //! its own when it ends while the drover lives, and catches up on what it missed.
 
 use std::fs;
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::common::{Herd, PATIENCE, SPACE, news_of, with_role};
+use heelr::state::Space;
+
+use crate::common::{HEELR, Herd, PATIENCE, SPACE, news_of, with_role};
 use crate::review::start_run_in;
 
 /// The address of the space's one live watcher, once the status lists exactly one.
@@ -130,11 +133,50 @@ fn run_deliver_as_json_starts_the_watcher_again() {
     }
 }
 
+#[test]
+fn up_starts_a_drover_when_down_ended_the_drover_while_up_waited() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+    let watcher = the_watcher(&herd);
+    let drover = live_with_role(&herd, "drover")[0].clone();
+    let folder = Space::new(&herd.state(), SPACE).unwrap();
+    let held = fs::File::create(folder.watcher_lock()).unwrap();
+    held.lock().unwrap();
+    let up = herd
+        .command(HEELR)
+        .args(["up", "--space", SPACE])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Long enough for `heelr up` to list the terminals, if it did so before the lock.
+    thread::sleep(Duration::from_secs(2));
+    // As `heelr down --drover` does under the lock.
+    herd.hc(&["kill", &watcher]);
+    herd.hc(&["kill", &drover]);
+    wait_ended(&herd, &watcher);
+    wait_ended(&herd, &drover);
+
+    drop(held);
+    let up = up.wait_with_output().unwrap();
+
+    assert!(up.status.success(), "{up:?}");
+    let drovers = live_with_role(&herd, "drover");
+    assert_eq!(drovers.len(), 1, "{up:?}");
+    assert_ne!(drovers[0], drover);
+}
+
 /// The addresses of the live terminals whose `heelr.role` is `watch`, as `hc` lists them.
 /// It asks `hc` directly, because `heelr status` would start a watcher beside a drover.
 fn live_watchers(herd: &Herd) -> Vec<String> {
+    live_with_role(herd, "watch")
+}
+
+/// The addresses of the live terminals whose `heelr.role` is `role`, as `hc` lists them.
+fn live_with_role(herd: &Herd, role: &str) -> Vec<String> {
+    let label = format!("heelr.role={role}");
     let listed: Value =
-        serde_json::from_str(&herd.hc(&["ls", "--json", "--label", "heelr.role=watch"])).unwrap();
+        serde_json::from_str(&herd.hc(&["ls", "--json", "--label", &label])).unwrap();
     listed["terminals"]
         .as_array()
         .unwrap()
