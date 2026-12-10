@@ -184,6 +184,24 @@ pub struct Submitted {
     /// The submission that already gave this verdict on the round, such as `S1`, when one
     /// did. The verdict was news of the run then, so this one is no news.
     pub repeats: Option<String>,
+    /// Whether the space's drover was labelled with the verdict, so the watcher tells it at
+    /// once. `None` when the submission recorded no verdict for the watcher.
+    pub drover_label: Option<DroverLabel>,
+}
+
+/// What came of labelling the space's drover with a verdict that `heelr review submit`
+/// recorded. The submission stands whatever it is, and the watcher tells the verdict at its
+/// next heartbeat when the drover wasn't labelled.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum DroverLabel {
+    /// The drover in `address` carries the verdict's label.
+    Labelled { address: String },
+    /// The space has no live drover to label.
+    NoDrover,
+    /// `hc` couldn't list the space or set the label, for `reason`.
+    Failed { reason: String },
 }
 
 /// A blocked worker that a submission waits for.
@@ -202,6 +220,12 @@ impl Submitted {
     /// The result as the engineer reads it in a terminal.
     pub fn to_text(&self) -> String {
         let mut text = format!("submitted {}", self.submission.to_line());
+        if let Some(DroverLabel::Failed { reason }) = &self.drover_label {
+            let _ = write!(
+                text,
+                "\nthe drover wasn't told at once, so the watcher tells it at its next heartbeat: {reason}"
+            );
+        }
         if let Some(first) = &self.repeats {
             let _ = write!(
                 text,
@@ -562,14 +586,17 @@ pub fn submit(
                 sent,
                 waits,
                 repeats,
+                drover_label: None,
             };
             Ok((submitted, kept, listed))
         },
     )?;
     // The label is set once the submission stands, outside the log's lock, because an
     // `hc` call can take a while when a machine can't be reached.
+    let mut submitted = submitted;
     if kept {
-        tell_drover(hc, space_id, listed, at);
+        let value = verdict_value(&submitted.worktree, &submitted.submission);
+        submitted.drover_label = Some(tell_drover(hc, space_id, listed, &value));
     }
     Ok(submitted)
 }
@@ -581,20 +608,44 @@ fn drover_in(live: &[Detail]) -> Option<String> {
         .map(|terminal| terminal.address.clone())
 }
 
-/// Sets `heelr.verdict` on the space's live drover to `at`, so the watcher hears of the
-/// verdict just recorded at once. `listed` is the drover a listing of the space already
-/// found, if the command made one. The verdict is already kept, and the watcher reads it
-/// at its next heartbeat anyway, so a space with no drover, or a label `hc` refuses,
-/// changes nothing the engineer needs to know about.
-fn tell_drover(hc: &impl Hc, space_id: &str, listed: Option<Option<String>>, at: u64) {
+/// The value of the `heelr.verdict` label for `submission` in the review of `worktree`:
+/// the review, the submission's id, and when it was made, such as `fix-anchors:S2:1765`.
+/// Each verdict the watcher is told of has its own, so two in the same millisecond still
+/// change the label.
+fn verdict_value(worktree: &str, submission: &Submission) -> String {
+    format!("{worktree}:{}:{}", submission.id, submission.at)
+}
+
+/// Sets `heelr.verdict` on the space's live drover to `value`, so the watcher hears of the
+/// verdict just recorded at once, and says what came of it. `listed` is the drover a
+/// listing of the space already found, if the command made one. The verdict is already
+/// kept, and the watcher reads it at its next heartbeat anyway, so neither a space with no
+/// drover nor a label `hc` refuses fails the command.
+fn tell_drover(
+    hc: &impl Hc,
+    space_id: &str,
+    listed: Option<Option<String>>,
+    value: &str,
+) -> DroverLabel {
     let drover = match listed {
         Some(listed) => listed,
-        None => find_labelled(hc, space_id, ROLE_LABEL, Role::Drover.as_str())
-            .ok()
-            .flatten(),
+        None => match find_labelled(hc, space_id, ROLE_LABEL, Role::Drover.as_str()) {
+            Ok(found) => found,
+            Err(error) => {
+                return DroverLabel::Failed {
+                    reason: error.to_string(),
+                };
+            }
+        },
     };
-    if let Some(drover) = drover {
-        let _ = hc.label(&drover, VERDICT_LABEL, &at.to_string());
+    let Some(address) = drover else {
+        return DroverLabel::NoDrover;
+    };
+    match hc.label(&address, VERDICT_LABEL, value) {
+        Ok(()) => DroverLabel::Labelled { address },
+        Err(error) => DroverLabel::Failed {
+            reason: error.to_string(),
+        },
     }
 }
 

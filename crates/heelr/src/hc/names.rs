@@ -51,8 +51,9 @@ pub const DONE_LABEL: &str = "heelr.done";
 /// The label `heelr run status` sets on a worker to the time of its last report. Setting
 /// it makes `hc` send the watcher a `labels` event, so nothing polls the progress log.
 pub const PROGRESS_LABEL: &str = "heelr.progress";
-/// The label `heelr review submit` sets on the space's drover to the time of a verdict it
-/// recorded for the watcher. Setting it makes `hc` send the watcher a `labels` event, so
+/// The label `heelr review submit` sets on the space's drover when it records a verdict
+/// for the watcher: the review, the submission's id, and its time, so each verdict has a
+/// value of its own. Setting it makes `hc` send the watcher a `labels` event, so
 /// the drover hears of the verdict without waiting for a heartbeat.
 pub const VERDICT_LABEL: &str = "heelr.verdict";
 

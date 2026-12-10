@@ -24,14 +24,51 @@ fn verdict_labels(hc: &FakeHc) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The `heelr.verdict` label `t2` gets for submission S1, made at 9, in the review of `repo`.
+fn labelled_s1(repo: &TempDir) -> Vec<(String, String)> {
+    vec![("t2".to_string(), format!("{}:S1:9", name_of(repo)))]
+}
+
 #[test]
-fn submit_labels_the_drover_with_the_time_of_a_verdict_it_records() {
+fn submit_labels_the_drover_with_the_review_the_submission_and_its_time() {
     let (_state, repo, space) = commented();
     let hc = with_drover();
 
     submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
 
-    assert_eq!(verdict_labels(&hc), [("t2".to_string(), "9".to_string())]);
+    assert_eq!(verdict_labels(&hc), labelled_s1(&repo));
+}
+
+#[test]
+fn verdict_value_differs_for_two_submissions_made_in_the_same_millisecond() {
+    let (_state, repo, space) = commented();
+    let first = submit_as(&with_drover(), &space, &repo, Verdict::RequestChanges).unwrap();
+    let second = Submission {
+        id: "S2".to_string(),
+        ..first.submission.clone()
+    };
+
+    let values = [
+        verdict_value("work", &first.submission),
+        verdict_value("work", &second),
+        verdict_value("other", &first.submission),
+    ];
+
+    assert_eq!(values, ["work:S1:9", "work:S2:9", "other:S1:9"]);
+}
+
+#[test]
+fn submit_says_which_drover_it_labelled() {
+    let (_state, repo, space) = commented();
+
+    let submitted = submit_as(&with_drover(), &space, &repo, Verdict::Approve).unwrap();
+
+    assert_eq!(
+        submitted.drover_label,
+        Some(DroverLabel::Labelled {
+            address: "t2".to_string()
+        })
+    );
 }
 
 #[test]
@@ -43,7 +80,7 @@ fn submit_labels_the_drover_of_an_approval_that_sends_nobody_a_line() {
     submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
 
     assert_eq!(hc.sent.borrow().len(), 0);
-    assert_eq!(verdict_labels(&hc), [("t2".to_string(), "9".to_string())]);
+    assert_eq!(verdict_labels(&hc), labelled_s1(&repo));
 }
 
 #[test]
@@ -54,7 +91,7 @@ fn submit_finds_the_drover_in_the_listing_that_reached_the_worker() {
     submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
 
     assert_eq!(hc.listings.get(), 1);
-    assert_eq!(verdict_labels(&hc), [("t2".to_string(), "9".to_string())]);
+    assert_eq!(verdict_labels(&hc), labelled_s1(&repo));
 }
 
 #[test]
@@ -62,9 +99,10 @@ fn submit_labels_no_drover_for_a_submission_that_only_comments() {
     let (_state, repo, space) = commented();
     let hc = with_drover();
 
-    submit_as(&hc, &space, &repo, Verdict::Comment).unwrap();
+    let submitted = submit_as(&hc, &space, &repo, Verdict::Comment).unwrap();
 
     assert_eq!(verdict_labels(&hc), []);
+    assert_eq!(submitted.drover_label, None);
 }
 
 #[test]
@@ -80,14 +118,39 @@ fn submit_labels_no_drover_for_a_verdict_the_round_already_has() {
 }
 
 #[test]
-fn submit_keeps_a_verdict_and_labels_nothing_in_a_space_with_no_drover() {
+fn submit_labels_nothing_in_a_space_with_no_drover() {
     let (_state, repo, space) = commented();
     let hc = with_worker();
 
-    let submitted = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
+    submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
 
     assert_eq!(verdict_labels(&hc), []);
+}
+
+#[test]
+fn submit_says_a_space_had_no_drover_to_label() {
+    let (_state, repo, space) = commented();
+
+    let submitted = submit_as(&with_worker(), &space, &repo, Verdict::Approve).unwrap();
+
+    assert_eq!(submitted.drover_label, Some(DroverLabel::NoDrover));
+}
+
+#[test]
+fn submit_says_nothing_more_in_a_space_with_no_drover() {
+    let (_state, repo, space) = commented();
+
+    let submitted = submit_as(&with_worker(), &space, &repo, Verdict::Approve).unwrap();
+
     assert_eq!(submitted.to_text(), submit_as_text(Verdict::Approve));
+}
+
+#[test]
+fn submit_keeps_the_verdict_for_the_heartbeat_in_a_space_with_no_drover() {
+    let (_state, repo, space) = commented();
+
+    submit_as(&with_worker(), &space, &repo, Verdict::Approve).unwrap();
+
     let untold = verdicts::untold(&space).unwrap();
     assert_eq!(
         untold.len(),
@@ -110,6 +173,31 @@ fn submit_keeps_a_verdict_when_the_drover_cannot_be_labelled() {
         untold.len(),
         1,
         "the watcher reads it at its next heartbeat"
+    );
+}
+
+#[test]
+fn submit_says_why_the_drover_could_not_be_labelled() {
+    let (_state, repo, space) = commented();
+    let hc = with_drover();
+    hc.refuse_label.set(true);
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
+
+    let Some(DroverLabel::Failed { reason }) = &submitted.drover_label else {
+        panic!("{:?}", submitted.drover_label);
+    };
+    let second_line = submitted
+        .to_text()
+        .lines()
+        .nth(1)
+        .unwrap_or_default()
+        .to_string();
+    assert_eq!(
+        second_line,
+        format!(
+            "the drover wasn't told at once, so the watcher tells it at its next heartbeat: {reason}"
+        )
     );
 }
 
