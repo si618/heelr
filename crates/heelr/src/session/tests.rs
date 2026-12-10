@@ -90,7 +90,7 @@ fn round_line(role: Role) -> Session {
 fn start_gives_a_new_worker_a_session_and_records_its_run() {
     let (arguments, lines) = started(&worker());
 
-    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(arguments, format!("--session-id {SESSION} -n fix-anchors"));
     let expected = Session {
         run: Some("fix-anchors".to_string()),
         ..line(Role::Worker)
@@ -104,7 +104,7 @@ fn start_records_the_drover_without_a_run_or_a_review() {
 
     let (arguments, lines) = started(&hc);
 
-    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(arguments, format!("--session-id {SESSION} -n drover"));
     assert_eq!(lines, [line(Role::Drover)]);
 }
 
@@ -112,7 +112,10 @@ fn start_records_the_drover_without_a_run_or_a_review() {
 fn start_records_the_review_and_round_of_a_reviewer() {
     let (arguments, lines) = started(&of_round("reviewer"));
 
-    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(
+        arguments,
+        format!("--session-id {SESSION} -n fix-anchors\u{a0}standards")
+    );
     assert_eq!(lines, [round_line(Role::Reviewer)]);
 }
 
@@ -146,8 +149,95 @@ fn start_records_the_adversary_by_its_role() {
 fn start_records_the_review_and_round_of_a_verifier() {
     let (arguments, lines) = started(&of_round("verifier"));
 
-    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(
+        arguments,
+        format!("--session-id {SESSION} -n fix-anchors\u{a0}verifier")
+    );
     assert_eq!(lines, [round_line(Role::Verifier)]);
+}
+
+/// The title `heelr session` gives the terminal of round 2 of `fix-anchors` with `role`,
+/// and with `heelr.reviewer=<reviewer>` when there's one.
+fn round_title_of(role: &str, reviewer: Option<&str>) -> Option<String> {
+    let mut hc = of_round(role);
+    if let Some(reviewer) = reviewer {
+        hc.terminals[0]
+            .labels
+            .insert(REVIEWER_LABEL.to_string(), reviewer.to_string());
+    }
+    let (arguments, _) = started(&hc);
+    arguments
+        .split_once(" -n ")
+        .map(|(_, title)| title.to_string())
+}
+
+#[test]
+fn start_titles_each_reviewer_with_its_review_and_then_its_name() {
+    let standards = round_title_of("reviewer", None);
+    let named = round_title_of("reviewer", Some("sceptic"));
+    let security = round_title_of("security", None);
+    let adversary = round_title_of("adversary", None);
+
+    assert_eq!(standards.as_deref(), Some("fix-anchors\u{a0}standards"));
+    assert_eq!(named.as_deref(), Some("fix-anchors\u{a0}sceptic"));
+    assert_eq!(security.as_deref(), Some("fix-anchors\u{a0}security"));
+    assert_eq!(adversary.as_deref(), Some("fix-anchors\u{a0}adversary"));
+}
+
+#[test]
+fn start_gives_a_title_that_a_shell_keeps_as_one_word() {
+    let (arguments, _) = started(&of_round("security"));
+
+    let words: Vec<&str> = arguments.split_ascii_whitespace().collect();
+
+    assert_eq!(
+        words,
+        ["--session-id", SESSION, "-n", "fix-anchors\u{a0}security"]
+    );
+}
+
+#[test]
+fn start_gives_no_title_for_a_run_a_command_line_would_not_keep_whole() {
+    let refused = [
+        "",
+        "fix anchors",
+        "fix*",
+        "fix?",
+        "-fix",
+        "$(fix)",
+        "fix;ls",
+    ];
+
+    for run in refused {
+        let hc = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, run)]);
+        let (arguments, _) = started(&hc);
+        assert_eq!(arguments, format!("--session-id {SESSION}"), "{run:?}");
+    }
+}
+
+#[test]
+fn start_titles_a_run_named_as_a_branch_is() {
+    let hc = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "feat/Fix_anchors.2")]);
+
+    let (arguments, _) = started(&hc);
+
+    assert_eq!(
+        arguments,
+        format!("--session-id {SESSION} -n feat/Fix_anchors.2")
+    );
+}
+
+#[test]
+fn start_gives_no_title_to_a_role_that_has_none() {
+    let (watch, _) = started(&in_terminal(&[(ROLE_LABEL, "watch")]));
+    let (other, _) = started(&in_terminal(&[(ROLE_LABEL, "scribe")]));
+    let (worker, _) = started(&in_terminal(&[(ROLE_LABEL, "worker")]));
+    let (verifier, _) = started(&in_terminal(&[(ROLE_LABEL, "verifier")]));
+
+    assert_eq!(watch, format!("--session-id {SESSION}"));
+    assert_eq!(other, format!("--session-id {SESSION}"));
+    assert_eq!(worker, format!("--session-id {SESSION}"));
+    assert_eq!(verifier, format!("--session-id {SESSION}"));
 }
 
 #[test]
@@ -156,7 +246,10 @@ fn start_resumes_the_session_its_terminal_is_labelled_with_and_records_the_termi
 
     let (arguments, lines) = started(&hc);
 
-    assert_eq!(arguments, format!("--resume {OTHER_SESSION}"));
+    assert_eq!(
+        arguments,
+        format!("--resume {OTHER_SESSION} -n fix-anchors")
+    );
     let expected = Session {
         run: Some("fix-anchors".to_string()),
         session: OTHER_SESSION.to_string(),
@@ -171,7 +264,7 @@ fn start_starts_a_new_session_for_a_label_that_is_not_a_session() {
 
     let (arguments, lines) = started(&hc);
 
-    assert_eq!(arguments, format!("--session-id {SESSION}"));
+    assert_eq!(arguments, format!("--session-id {SESSION} -n fix-anchors"));
     assert_eq!(
         lines.iter().map(|line| &line.session).collect::<Vec<_>>(),
         [SESSION]

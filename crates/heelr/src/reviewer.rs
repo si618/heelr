@@ -173,7 +173,7 @@ pub(crate) fn read(
     };
     let files = git::changes(root, from, &round.snapshot)?;
     let text = if is_fake(space) {
-        demo::fake_reading(reviewer, &files, known.is_empty())
+        demo::fake_reading(&worktree, reviewer, &files, known.is_empty())
     } else {
         brief(&Slice {
             reviewer,

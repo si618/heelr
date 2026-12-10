@@ -146,7 +146,7 @@ pub(crate) fn judge(
         .map(|thread| thread.finding.id.clone())
         .collect();
     let text = if fake {
-        demo::fake_verifying(&ids)
+        demo::fake_verifying(&worktree, &ids)
     } else {
         brief(&worktree, round, &waiting)
     };
