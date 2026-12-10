@@ -59,6 +59,8 @@ pub(crate) fn status(address: &str, state: &str) -> Event {
 pub(crate) struct FakeHc {
     pub own_address: Option<String>,
     pub terminals: Vec<Detail>,
+    /// How many times `terminals_in_space` listed a space.
+    pub listings: Cell<u32>,
     pub templates: Vec<String>,
     /// Every launch `start` was asked for, in order.
     pub launched: RefCell<Vec<Launch>>,
@@ -118,6 +120,7 @@ impl FakeHc {
 
 impl Hc for FakeHc {
     fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error> {
+        self.listings.set(self.listings.get() + 1);
         let either = |detail: &Detail| {
             detail.has_label(SPACE_LABEL, space) || detail.has_label(WATCHED_LABEL, space)
         };

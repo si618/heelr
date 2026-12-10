@@ -33,6 +33,7 @@ pub mod run;
 pub mod run_done;
 pub mod session;
 pub mod settings;
+pub mod space_state;
 pub mod state;
 pub mod status;
 mod subjects;

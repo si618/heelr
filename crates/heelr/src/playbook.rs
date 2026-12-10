@@ -297,6 +297,18 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
     })
 }
 
+/// The playbooks in `folder` whose names start with `typed`, by name, as a shell completes
+/// `--playbook`. A folder that can't be read offers none, because a completion has nowhere
+/// to say why.
+pub fn starting_with(folder: &Path, typed: &str) -> Vec<Playbook> {
+    list(folder)
+        .map(|listed| listed.playbooks)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|playbook| playbook.name.starts_with(typed))
+        .collect()
+}
+
 /// The playbook named `name` in `folder`. The error for one that isn't there names those
 /// that are.
 pub fn find(folder: &Path, name: &str) -> Result<Playbook, Error> {
@@ -516,6 +528,50 @@ mod tests {
 
         assert!(text.starts_with("a     One\nlong  Two\n"), "{text}");
         assert!(text.ends_with("`heelr up --playbook <name>`"), "{text}");
+    }
+
+    #[test]
+    fn starting_with_offers_the_playbooks_whose_names_start_with_what_was_typed() {
+        let folder = folder_with(&[
+            ("lean.md", "---\ndescription: Lean\n---\n"),
+            ("lab.md", "# Lab\n"),
+            ("spec.md", "# Spec\n"),
+        ]);
+
+        let offered: Vec<String> = starting_with(folder.path(), "l")
+            .into_iter()
+            .map(|playbook| playbook.name)
+            .collect();
+
+        assert_eq!(offered, ["lab", "lean"]);
+    }
+
+    #[test]
+    fn starting_with_nothing_typed_offers_every_playbook_and_the_default() {
+        let folder = folder_with(&[("lean.md", "---\ndescription: Lean\n---\n")]);
+
+        let offered: Vec<(String, String)> = starting_with(folder.path(), "")
+            .into_iter()
+            .map(|playbook| (playbook.name, playbook.description))
+            .collect();
+
+        assert_eq!(
+            offered,
+            [
+                (DEFAULT.to_string(), built_in().description),
+                ("lean".to_string(), "Lean".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn starting_with_a_folder_that_cannot_be_read_offers_none() {
+        let folder = folder_with(&[("lean.md", "# Lean\n")]);
+        let not_a_folder = folder.path().join("lean.md");
+
+        let offered = starting_with(&not_a_folder, "");
+
+        assert_eq!(offered, []);
     }
 
     #[test]

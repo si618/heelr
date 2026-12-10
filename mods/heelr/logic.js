@@ -44,7 +44,8 @@ export function parseReport(stdout) {
 
 /**
  * The terminals as rows, the most urgent first. `sort` is stable, so terminals with the
- * same status keep the order heelr gave them.
+ * same status keep the order heelr gave them. The watcher has no row: the debug dialog's
+ * Logs shows it.
  * @param {StatusReport} report
  */
 export function rows(report) {
@@ -53,6 +54,7 @@ export function rows(report) {
     return index === -1 ? ORDER.length : index;
   };
   return report.terminals
+    .filter((terminal) => terminal.role !== "watch")
     .map((terminal) => {
       const role = [terminal.role, terminal.run].filter(Boolean).join(" ");
       const message = progressLine(terminal.progress) ?? terminal.message ?? "";
@@ -102,20 +104,14 @@ export function age(since, now) {
   return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
 }
 
-// The theme colour for each reason something waits, and each kind of news. heelr gives the
-// words for each, so this mod keeps no copy of them.
+// The theme colour for each reason something waits. heelr gives the words for each, so
+// this mod keeps no copy of them.
 /** @type {Record<string, string>} */
 const COLOURS = {
   "needs-you": "blocked",
   failed: "blocked",
   "turn-ended": "idle",
   ready: "done",
-  "working-again": "working",
-  reviewing: "working",
-  "review-stopped": "blocked",
-  approved: "done",
-  "changes-requested": "working",
-  done: "done",
 };
 
 // A kind this mod doesn't know is dimmed, and shown by the words heelr gives for it.
@@ -175,27 +171,6 @@ export function inboxRows(report, now, space, tabs = []) {
 }
 
 /**
- * The latest news, as rows, in the order heelr gave: the newest first. The detail says how
- * a failed run ended, which the inbox stops showing after a day. `live` says whether the
- * terminal the news names is still there, so a click can show it. News outlives its
- * terminal, and a worker that's started again has a new one.
- * @param {StatusReport} report
- * @param {number} now
- */
-export function newsRows(report, now) {
-  const live = new Set(report.terminals.map((terminal) => terminal.address));
-  return (report.news ?? []).map((item) => ({
-    address: item.address,
-    live: live.has(item.address),
-    label: labelOf(item, item.kind),
-    colour: colourOf(item.kind),
-    who: item.run ?? "",
-    age: age(item.at, now),
-    detail: item.detail ?? "",
-  }));
-}
-
-/**
  * The app command that shows a terminal, for a click on its row. A terminal with a pane
  * takes the focus. One without, such as a worker whose tab was closed, opens as a peek.
  * heelr gives an address as its own machine knows it, `t7`. The app puts the machine in
@@ -238,13 +213,32 @@ export function rowIcon(row, panes, agents, machine) {
 }
 
 /**
+ * The name of a run's review tab: the magnifier, then the run, so a long run's name fits
+ * the tab bar.
+ * @param {string} run
+ */
+export function reviewTabName(run) {
+  return `\u{1F50D} ${run}`;
+}
+
+/**
+ * Whether a tab holds the review of `run`. A tab opened before the name took the magnifier
+ * is named `review <run>`, and is still found, so it's shown and closed as a new one is.
+ * @param {{ name: string }} tab
+ * @param {string} run
+ */
+export function isReviewTab(tab, run) {
+  return tab.name === reviewTabName(run) || tab.name === `review ${run}`;
+}
+
+/**
  * The app command that opens a run's review, as a tab of the `heelr-review` mod. The
  * review is of the folder heelr gives for the run's work, which it still knows once the
  * run's terminal is gone. A CLI too old to give one leaves the folder the run's live
  * terminal is in. `null` for an item that names no run, and for a run with neither. The
  * inbox doesn't say whether a run has a review, so the mod says when it has none. A run
  * whose review already has a tab in the space gets the command that shows that tab, so a
- * second click opens no second review. The tab is found by the name this function gave it.
+ * second click opens no second review. The tab is found by `isReviewTab`.
  * @param {{ run?: string | null, address: string, folder?: string | null }} item
  * @param {StatusReport} report
  * @param {string} space The space's id as the app gives it.
@@ -252,8 +246,8 @@ export function rowIcon(row, panes, agents, machine) {
  */
 export function reviewTab(item, report, space, tabs = []) {
   if (!item.run) return null;
-  const name = `review ${item.run}`;
-  const open = tabs.find((tab) => tab.name === name);
+  const run = item.run;
+  const open = tabs.find((tab) => isReviewTab(tab, run));
   if (open) return { name: "tab.select", args: { id: open.id } };
   const folder =
     item.folder ||
@@ -263,7 +257,7 @@ export function reviewTab(item, report, space, tabs = []) {
     name: "tab.new",
     args: {
       mod: "heelr-review",
-      name,
+      name: reviewTabName(run),
       props: { folder, space },
     },
   };
@@ -272,7 +266,7 @@ export function reviewTab(item, report, space, tabs = []) {
 /**
  * What the panel does about each run whose news says it's done: it closes the run's review
  * tab, so a review of a worktree the engineer might have removed doesn't stay open. A
- * review's tab is found by the name `reviewTab` gives it. A piece of `done` news counts
+ * review's tab is found by `isReviewTab`. A piece of `done` news counts
  * only while it's the newest news of its run, so a tab opened for a later run that reuses
  * the name stays. `handled` holds a key for each piece of `done` news already seen, and
  * `seen` gives the keys to add: every piece of `done` news is acted on the first time the
@@ -296,7 +290,7 @@ export function doneTabs(report, tabs = [], handled = new Set()) {
     const key = `${report.space}/${item.run}@${item.at}`;
     if (item.kind !== "done" || !newest || handled.has(key)) continue;
     result.seen.push(key);
-    const tab = tabs.find((tab) => tab.name === `review ${item.run}`);
+    const tab = tabs.find((tab) => isReviewTab(tab, item.run));
     // Each close leaves one tab fewer, and one stays, however many runs are done.
     if (tab && tabs.length - result.close.length > 1)
       result.close.push({ name: "tab.close", args: { id: tab.id } });
@@ -305,16 +299,20 @@ export function doneTabs(report, tabs = [], handled = new Set()) {
 }
 
 /**
- * One line that counts the terminals by status: "3 terminals: 1 blocked, 2 working".
+ * One line that counts the herd's terminals by status: "3 terminals: 1 blocked, 2
+ * working". It heads the rows, so it leaves out the watcher, as they do.
  * @param {StatusReport} report
  */
 export function headline(report) {
-  const total = report.terminals.length;
-  if (total === 0) return "No live terminals";
+  const herd = report.terminals.filter((terminal) => terminal.role !== "watch");
+  const total = herd.length;
+  if (total === 0)
+    return report.terminals.length === 0
+      ? "No live terminals"
+      : "No live terminals but the watcher";
   const counts = ORDER.map((status) => ({
     status,
-    count: report.terminals.filter((terminal) => terminal.status === status)
-      .length,
+    count: herd.filter((terminal) => terminal.status === status).length,
   })).filter(({ count }) => count > 0);
   const noun = total === 1 ? "terminal" : "terminals";
   if (counts.length === 0) return `${total} ${noun}`;
@@ -519,64 +517,6 @@ export function cleanLine(cleaned) {
     : { text: `${what} to clean up`, ask: true };
 }
 
-/**
- * How many of the things the watcher wrote the `Logs` section draws. A mod has 50 ms to
- * render, so the section never draws all that a CLI might send.
- */
-export const LOG_DRAWN = 40;
-
-/** How many lines the section draws of one thing the watcher wrote. */
-export const LOG_LINES = 8;
-
-/**
- * The `Logs` section at the panel's foot: what the space's watcher wrote to its terminal,
- * the newest first, as heelr gives it. Closed, it has no rows, so nothing of the log is
- * drawn. Each row has how long ago it was written and its text as lines, because what a
- * clean-up removed takes several. `note` stands in for the rows of a space whose watcher
- * wrote nothing, and for a CLI too old to say.
- * @param {StatusReport} report
- * @param {boolean} open Whether the engineer opened the section.
- * @param {number} now
- */
-export function logSection(report, open, now) {
-  if (!open) return { open, action: "show", rows: [], note: "" };
-  const rows = (report.log ?? []).slice(0, LOG_DRAWN).map((item) => {
-    const lines = String(item.text ?? "").split("\n");
-    const more = lines.length - LOG_LINES;
-    return {
-      age: age(item.at, now),
-      lines:
-        more > 0 ? [...lines.slice(0, LOG_LINES), `and ${more} more`] : lines,
-    };
-  });
-  return {
-    open,
-    action: "hide",
-    rows,
-    note: rows.length === 0 ? "The watcher has written nothing" : "",
-  };
-}
-
-/** Where the app's storage for the panel holds whether `Logs` is open. */
-export const LOGS_KEY = "logs";
-
-/**
- * Whether `Logs` is open, from what the app's storage holds. It's closed until the
- * engineer opens it, and for a mod the app gives no storage.
- * @param {string | null | undefined} stored
- */
-export function logsOpen(stored) {
-  return stored === "open";
-}
-
-/**
- * What the app's storage holds for a `Logs` section that's open, or closed.
- * @param {boolean} open
- */
-export function logsStored(open) {
-  return open ? "open" : "closed";
-}
-
 // The key the app's storage keeps the `done` news under that the panel has acted on.
 export const DONE_KEY = "done-news";
 
@@ -708,4 +648,42 @@ export function endCall(calls, ticket) {
 export const OPEN_SETTINGS = {
   name: "mod.open",
   args: { name: "heelr-settings" },
+};
+
+/**
+ * The app's command that opens the debug dialog: the `heelr-debug` mod, as the dialog its
+ * `mod.json` asks for. The app closes it when the command runs again.
+ */
+export const OPEN_DEBUG = {
+  name: "mod.open",
+  args: { name: "heelr-debug" },
+};
+
+/**
+ * The two at the panel's foot, in order: `Heelr Settings`, then `Debug`. Each opens its
+ * dialog on a click, as the app's `Settings` does, and closes it on a second.
+ */
+export const FOOT = [
+  {
+    id: "heelr-settings",
+    icon: "mods/workspace-chrome/settings.svg",
+    text: "Heelr Settings",
+    command: OPEN_SETTINGS,
+  },
+  {
+    id: "heelr-debug",
+    icon: "mods/heelr/bug.svg",
+    text: "Debug",
+    command: OPEN_DEBUG,
+  },
+];
+
+/**
+ * `Clean up`, at the end of the foot's line, drawn as the two before it are, with a broom.
+ * It shows only while `canClean` says there's something to clean up.
+ */
+export const CLEAN = {
+  id: "heelr-clean",
+  icon: "mods/heelr/brush-cleaning.svg",
+  text: "Clean up",
 };

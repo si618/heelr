@@ -411,7 +411,7 @@ pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
     work_tree(space, folder).map(|now| now == *tree)
 }
 
-/// A line of `news.jsonl`, with only what [`done_at`] reads of it. The watcher's own type
+/// A line of `news.jsonl`, with only what [`done_times`] reads of it. The watcher's own type
 /// for it is in a module that depends on this one.
 #[derive(Deserialize)]
 struct Told {
@@ -427,13 +427,9 @@ struct Told {
 /// submission that waits for a worker each ask it, so none of them starts a run that's
 /// over again.
 pub(crate) fn done_at(space: &Space, run: &str) -> Result<Option<u64>, Error> {
-    let Some(last) = space
-        .news()
-        .read::<Told>()?
-        .records
-        .into_iter()
-        .rfind(|told| told.run == run)
-    else {
+    // Only this run's news decides whether `progress.jsonl` is read, so a log that can't be
+    // read fails only a run that might be done.
+    let Some(last) = last_news(space)?.remove(run) else {
         return Ok(None);
     };
     if last.kind != "done" {
@@ -443,6 +439,36 @@ pub(crate) fn done_at(space: &Space, run: &str) -> Result<Option<u64>, Error> {
         .get(run)
         .is_some_and(|progress| progress.at > last.at);
     Ok((!reported_since).then_some(last.at))
+}
+
+/// The last news of each run in `space`, by run name, from one read of `news.jsonl`.
+fn last_news(space: &Space) -> Result<BTreeMap<String, Told>, Error> {
+    let mut last = BTreeMap::new();
+    for told in space.news().read::<Told>()?.records {
+        last.insert(told.run.clone(), told);
+    }
+    Ok(last)
+}
+
+/// When `heelr run done` recorded that each run in `space` is over, by run name, as
+/// [`done_at`] gives it for one, from `progress`, the last progress of each run as
+/// [`latest_progress`] gives it. It reads `news.jsonl` once, so `heelr state` asks it once
+/// for every run, with the progress it read already.
+pub(crate) fn done_times(
+    space: &Space,
+    progress: &BTreeMap<String, Progress>,
+) -> Result<BTreeMap<String, u64>, Error> {
+    let mut last = last_news(space)?;
+    last.retain(|_, told| told.kind == "done");
+    Ok(last
+        .into_iter()
+        .filter(|(run, told)| {
+            !progress
+                .get(run)
+                .is_some_and(|reported| reported.at > told.at)
+        })
+        .map(|(run, told)| (run, told.at))
+        .collect())
 }
 
 /// The last progress each run in the space reported, by run name.

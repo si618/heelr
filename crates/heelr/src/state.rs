@@ -390,6 +390,9 @@ pub struct Log {
     path: PathBuf,
 }
 
+/// How much of a log [`Log::back`] reads at a time, from its end, in bytes.
+const BACK_BYTES: u64 = 8 * 1024;
+
 /// How much of a log's end [`Log::tail`] reads, in bytes.
 pub const TAIL_BYTES: u64 = 64 * 1024;
 
@@ -686,6 +689,63 @@ impl Log {
     /// when those bytes hold fewer. A log that doesn't exist yet holds none.
     pub fn tail<T: DeserializeOwned>(&self, most: usize) -> Result<Vec<T>, Error> {
         self.try_tail(most).map_err(|source| self.failed(source))
+    }
+
+    /// Gives `each` the log's records, the newest first, until it returns `false`. It reads
+    /// the log from its end, [`BACK_BYTES`] at a time, so a caller that stops early reads no
+    /// more of a long log than of a short one. A line that isn't a record is skipped, and a
+    /// log that doesn't exist yet holds none.
+    pub fn back<T: DeserializeOwned>(&self, mut each: impl FnMut(T) -> bool) -> Result<(), Error> {
+        self.try_back(BACK_BYTES, &mut each)
+            .map_err(|source| self.failed(source))
+    }
+
+    fn try_back<T: DeserializeOwned>(
+        &self,
+        chunk: u64,
+        each: &mut dyn FnMut(T) -> bool,
+    ) -> io::Result<()> {
+        let mut file = match File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        file.lock_shared()?;
+        let mut end = file.metadata()?.len();
+        // The start of the oldest line read so far, whose beginning is still to be read.
+        let mut cut = Vec::new();
+        while end > 0 {
+            let from = end.saturating_sub(chunk);
+            let mut bytes = vec![0; usize::try_from(end - from).unwrap_or(usize::MAX)];
+            file.seek(SeekFrom::Start(from))?;
+            file.read_exact(&mut bytes)?;
+            bytes.append(&mut cut);
+            end = from;
+            // Until the read reaches the log's start, its first line might begin earlier.
+            let whole = if from == 0 {
+                0
+            } else {
+                match bytes.iter().position(|byte| *byte == b'\n') {
+                    Some(newline) => newline + 1,
+                    None => {
+                        cut = bytes;
+                        continue;
+                    }
+                }
+            };
+            cut = bytes[..whole].to_vec();
+            for line in bytes[whole..].rsplit(|byte| *byte == b'\n') {
+                if line.iter().all(u8::is_ascii_whitespace) {
+                    continue;
+                }
+                if let Ok(record) = serde_json::from_slice(line)
+                    && !each(record)
+                {
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
     }
 
     fn failed(&self, source: io::Error) -> Error {
