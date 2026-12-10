@@ -2193,6 +2193,32 @@ test("receiptLine says a blocked worker's submission went to nobody when its run
   );
 });
 
+test("receiptLine says what became of a waiting submission on an earlier round's diff too", () => {
+  const sent = {
+    run: "alpha",
+    address: "t178",
+    reached: "live",
+    line_sent: true,
+    reason: null,
+  };
+  const earlier = (waited) => ({
+    ...diff(),
+    round: 1,
+    waiting: [],
+    waited: [{ submission: "S2", ...waited }],
+  });
+
+  assert.equal(
+    said(blocked(true), earlier({ sent, ended: null })),
+    "Sent S2 to alpha (t178) · waiting for its reply",
+    "waited is the worktree's, whichever round the pane shows",
+  );
+  assert.equal(
+    said(blocked(true), earlier({ sent: null, ended: "alpha" })),
+    "S2 went to nobody · heelr run done ended alpha while it waited",
+  );
+});
+
 test("receiptLine claims no delivery for a submission a log from before says only went", () => {
   const old = {
     ...diff(),
@@ -2228,13 +2254,9 @@ test("receiptLine keeps a blocked worker's submission waiting until the diff say
     "another submission's end isn't this one's",
   );
   assert.equal(
-    said(blocked(true), {
-      ...diff(),
-      round: 1,
-      waited: [{ submission: "S2", sent: null, ended: "alpha" }],
-    }),
+    said(blocked(true), { ...diff(), round: 1, waiting: ["S2"] }),
     waits,
-    "an earlier round's diff isn't read for it",
+    "an earlier round's diff lists the review's waiting submissions too",
   );
 });
 

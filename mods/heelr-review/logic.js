@@ -1341,11 +1341,11 @@ export function receiptLine({ space, worktree, round, result }, diff) {
   // it: the worker the watcher sent it to, or the run that ended. A log from before the
   // watcher recorded the worker says neither. An id the diff lists as waiting still
   // waits, because a new review under the same name counts its submissions from S1 again.
+  // Both lists are the worktree's, so any round's diff says it.
   const waits = (diff.waiting ?? []).includes(result.id);
-  const waited =
-    here && !waits
-      ? (diff.waited ?? []).find((each) => each.submission === result.id)
-      : undefined;
+  const waited = !waits
+    ? (diff.waited ?? []).find((each) => each.submission === result.id)
+    : undefined;
   if (result.waits && waited?.sent)
     return { said: sentLine(result, waited.sent), did };
   if (result.waits && waited?.ended)
