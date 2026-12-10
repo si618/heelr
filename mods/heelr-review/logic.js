@@ -1330,10 +1330,13 @@ export function receiptLine({ round, result }, diff) {
   if (here && answered) return null;
   // Once a blocked worker's submission waits no longer, the diff says what became of
   // it: the worker the watcher sent it to, or the run that ended. A log from before the
-  // watcher recorded the worker says neither.
-  const waited = here
-    ? (diff.waited ?? []).find((each) => each.submission === result.id)
-    : undefined;
+  // watcher recorded the worker says neither. An id the diff lists as waiting still
+  // waits, because a new review under the same name counts its submissions from S1 again.
+  const waits = (diff.waiting ?? []).includes(result.id);
+  const waited =
+    here && !waits
+      ? (diff.waited ?? []).find((each) => each.submission === result.id)
+      : undefined;
   if (result.waits && waited?.sent)
     return { said: sentLine(result, waited.sent), did };
   if (result.waits && waited?.ended)

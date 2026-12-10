@@ -2210,6 +2210,15 @@ test("receiptLine keeps a blocked worker's submission waiting until the diff say
 
   assert.equal(said(blocked(true), { ...diff(), waiting: ["S2"] }), waits);
   assert.equal(
+    said(blocked(true), {
+      ...diff(),
+      waiting: ["S2"],
+      waited: [{ submission: "S2", sent: null, ended: "alpha" }],
+    }),
+    waits,
+    "an id the diff lists as waiting still waits, whatever an earlier review's S2 did",
+  );
+  assert.equal(
     said(blocked(true), { ...diff(), waiting: [], waited: [other] }),
     waits,
     "another submission's end isn't this one's",

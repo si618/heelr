@@ -127,9 +127,14 @@ pub struct Waited {
 /// What became of each submission of the review of `worktree` that waited for a worker
 /// and waits no longer, the earliest first.
 pub fn waited(space: &Space, worktree: &str) -> Result<Vec<Waited>, Error> {
-    let mut waited = Vec::new();
+    // A new review under the same name counts its submissions from S1 again, so a
+    // submission that starts to wait forgets what became of an earlier one with its id.
+    let mut waited: Vec<Waited> = Vec::new();
     for record in space.inbox().read::<Record>()?.records {
         match record {
+            Record::Waiting(new) if new.worktree == worktree => {
+                waited.retain(|each| each.submission != new.submission);
+            }
             Record::Sent {
                 worktree: of,
                 submission,
@@ -655,6 +660,40 @@ mod tests {
                 sent: None,
                 ended: None,
             }]
+        );
+    }
+
+    #[test]
+    fn waited_forgets_a_submission_whose_id_a_new_review_reuses_while_it_waits() {
+        let (_state, repo, space) = kept();
+        deliver(&with_worker(), &space, "sp1", 12).unwrap();
+        end(&space, "fix-anchors", 13).unwrap();
+        // `heelr clean` removed the review, and a new one under the same name counts its
+        // submissions from S1 again. `inbox.jsonl` keeps the old records.
+        let again = Waiting {
+            worktree: name_of(&repo),
+            root: PathBuf::from("work"),
+            submission: "S1".to_string(),
+            round: 1,
+            run: "fix-anchors".to_string(),
+            pointer: "read it".to_string(),
+            at: 20,
+        };
+        keep(&space, &again).unwrap();
+
+        let still = waited(&space, &name_of(&repo)).unwrap();
+        end(&space, "fix-anchors", 21).unwrap();
+        let ended = waited(&space, &name_of(&repo)).unwrap();
+
+        assert_eq!(still, [], "the new S1 still waits");
+        assert_eq!(
+            ended,
+            [Waited {
+                submission: "S1".to_string(),
+                sent: None,
+                ended: Some("fix-anchors".to_string()),
+            }],
+            "only the new S1's end"
         );
     }
 }
