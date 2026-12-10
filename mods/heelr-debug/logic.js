@@ -762,47 +762,55 @@ export function jsonRuns(line) {
 }
 
 /**
- * How many pieces the lines of a JSON file are cut into, by word, so they wrap. Past it, a
- * line's runs stay whole, because more would take too long to draw.
+ * How many pieces a JSON file's lines are cut into by word, so they wrap. Past it, the
+ * rest of a string and each later run stay whole, because more would take too long to
+ * draw.
  */
 export const JSON_PIECES = 12000;
 
 /**
  * A line of JSON's runs as the dialog wraps them: the spaces it starts with, which every
  * line it wraps onto is indented by, and the rest in pieces a line can break between.
- * With `words`, a piece is a word and the spaces after it, so a long string breaks between
- * its words. Without, it's a run. Spaces between two runs join the piece before them, so
- * no line starts with one.
+ * A piece is a word and the spaces after it, so a long string breaks between its words.
+ * Once the line has `room` pieces, the rest of the run it's in is one piece, and so is
+ * each run after it. Spaces between two runs join the piece before them, so no line
+ * starts with one.
  * @param {{ text: string, kind: JsonKind }[]} runs
- * @param {boolean} words
+ * @param {number} room How many pieces the line can be cut into by word.
  * @returns {{ indent: string, pieces: { text: string, kind: JsonKind }[] }}
  */
-export function wrapPieces(runs, words) {
+export function wrapPieces(runs, room) {
   const indented = runs[0]?.kind === "space";
   /** @type {{ text: string, kind: JsonKind }[]} */
   const pieces = [];
   for (const run of runs.slice(indented ? 1 : 0)) {
     const last = pieces.at(-1);
-    if (run.kind === "space" && last) last.text += run.text;
-    else if (words)
-      for (const [text] of run.text.matchAll(/\S+\s*|\s+/g))
-        pieces.push({ text, kind: run.kind });
-    else pieces.push({ ...run });
+    if (run.kind === "space" && last) {
+      last.text += run.text;
+      continue;
+    }
+    for (const word of run.text.matchAll(/\S+\s*|\s+/g)) {
+      if (pieces.length >= room) {
+        pieces.push({ text: run.text.slice(word.index), kind: run.kind });
+        break;
+      }
+      pieces.push({ text: word[0], kind: run.kind });
+    }
   }
   return { indent: indented ? runs[0].text : "", pieces };
 }
 
 /**
- * Each line of a JSON file as the dialog wraps it. Lines are cut by word until the file
- * has `most` pieces, and by run after that.
+ * Each line of a JSON file as the dialog wraps it. The file's lines are cut by word into
+ * `most` pieces between them, and by run after that.
  * @param {{ text: string, kind: JsonKind }[][]} lines
  * @param {number} [most]
  */
 export function wrapLines(lines, most = JSON_PIECES) {
-  let drawn = 0;
+  let room = most;
   return lines.map((runs) => {
-    const line = wrapPieces(runs, drawn < most);
-    drawn += line.pieces.length;
+    const line = wrapPieces(runs, room);
+    room = Math.max(0, room - line.pieces.length);
     return line;
   });
 }
