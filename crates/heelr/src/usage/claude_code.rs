@@ -114,8 +114,9 @@ fn find(projects: &Path, expected: &Path, file_name: &str) -> Result<Option<Path
     Ok(found.into_iter().next())
 }
 
-/// Whether `path` is a file. `false` when nothing is there, or when what's above it isn't
-/// a folder. Any other failure to look, such as a folder that can't be searched, is an
+/// Whether `path` is a file. `false` when nothing is there, when what's above it isn't a
+/// folder, or when a name in it is too long to be there, as a long folder's name is
+/// before Claude Code shortens it. Any other failure to look, such as a folder that can't be searched, is an
 /// error.
 fn is_record(path: &Path) -> Result<bool, Error> {
     match fs::metadata(path) {
@@ -123,7 +124,9 @@ fn is_record(path: &Path) -> Result<bool, Error> {
         Err(source)
             if matches!(
                 source.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                io::ErrorKind::NotFound
+                    | io::ErrorKind::NotADirectory
+                    | io::ErrorKind::InvalidFilename
             ) =>
         {
             Ok(false)

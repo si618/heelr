@@ -422,3 +422,13 @@ fn read_reports_a_project_folder_it_cant_search() {
         "{result:?}"
     );
 }
+
+#[test]
+fn read_finds_the_record_of_a_folder_whose_name_is_too_long() {
+    let long = Path::new("/home/me").join("a".repeat(300));
+    let config = config_with("-home-me-aaaa-1a2b3c", NO_TURNS, &[]);
+
+    let usage = read(config.path(), &long, SESSION).unwrap();
+
+    assert_eq!(usage.map(|usage| usage.models.len()), Some(1));
+}
