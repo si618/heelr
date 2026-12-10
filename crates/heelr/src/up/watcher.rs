@@ -158,8 +158,9 @@ fn stuck(watcher: &Detail, beat: Option<u64>, at: u64) -> bool {
 }
 
 /// Starts a watcher for `space`, or for the space this runs in, when the space has a live
-/// drover or one of its herd, and no live watcher, and returns what it did. When each live watcher has gone
-/// [`STUCK_MS`] without a heartbeat at `at`, it ends them through `hc` and starts another.
+/// drover or one of its herd, and no live watcher, and returns what it did. When each live
+/// watcher has gone [`STUCK_MS`] without a heartbeat at `at`, it ends them through `hc` and
+/// starts another.
 /// `None` when the space needs neither, when `heelr down` ended the last watcher, or when
 /// this runs in no space. `heelr` is the program the watcher runs. A start that fails is
 /// returned with the reason, and the next command that calls this tries again.
