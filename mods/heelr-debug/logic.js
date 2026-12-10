@@ -324,6 +324,24 @@ export function watcherHead(state, now) {
 }
 
 /**
+ * What `heelr status` said about the space's watcher: that the dialog's poll started one,
+ * or why it couldn't, with `failed` set. `null` when it started none, and for a CLI too old
+ * to say. The panel says the same of its own poll.
+ * @param {StatusReport} report
+ * @returns {{ line: string, failed: boolean } | null}
+ */
+export function watcherNote(report) {
+  const watcher = report.watcher;
+  if (!watcher || typeof watcher.line !== "string" || watcher.line === "") {
+    return null;
+  }
+  return {
+    line: watcher.line,
+    failed: watcher.address === null || watcher.address === undefined,
+  };
+}
+
+/**
  * What the space's watcher wrote to its terminal, the newest first, as heelr gives it. Each
  * row has how long ago it was written and its text as lines, because what a clean-up
  * removed takes several. `note` stands in for the rows of a space whose watcher wrote

@@ -5,12 +5,13 @@ use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::io::Write;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::clean;
 use crate::error::Error;
 use crate::hc::{
-    DEMO_LABEL, Detail, Event, Hc, Line, Role, SPACE_LABEL, live_terminals, space_name, space_of,
-    space_shown,
+    DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
+    space_of, space_shown,
 };
 use crate::publish_artifact::Asker;
 use crate::publish_file;
@@ -22,11 +23,13 @@ use crate::state::{Demo, Space};
 use crate::verdicts::{self, Announced};
 use crate::waiting::{self, Tried};
 
+mod alive;
 #[cfg(test)]
 pub(crate) mod fixture;
 mod journal;
 mod news;
 mod shown;
+mod taken;
 mod tracker;
 
 use journal::Journal;
@@ -63,17 +66,31 @@ impl tracker::Runs for Runs<'_> {
     }
 }
 
+/// `ms` milliseconds as a person reads a gap: in seconds under two minutes, in minutes
+/// under two hours, and in hours after that.
+fn gap(ms: u64) -> String {
+    let seconds = ms / 1000;
+    match seconds {
+        0..120 => format!("{seconds} seconds"),
+        120..7200 => format!("{} minutes", seconds / 60),
+        _ => format!("{} hours", seconds / 3600),
+    }
+}
+
 /// How long the watcher leaves between two looks for something to clean up on its own.
 /// Each look asks `hc` for the space's terminals, which a heartbeat every 15 seconds
 /// shouldn't.
 const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 
-/// Sends the drover the messages that wait for it, oldest first. `hc` refuses a blocked
-/// drover, so what it refuses stays in `pending` for the next try.
+/// Sends the drover the news that waits for it, oldest first, and records each piece it
+/// takes, at `at`, so a watcher that starts later sends only what it didn't. `hc` refuses a
+/// blocked drover, so what it refuses stays in `pending` for the next try.
 fn deliver(
     hc: &impl Hc,
+    space: &Space,
     drover: Option<&str>,
-    pending: &mut VecDeque<String>,
+    pending: &mut VecDeque<News>,
+    at: u64,
     journal: &mut Journal<'_, impl Write>,
 ) {
     let Some(drover) = drover else {
@@ -85,12 +102,17 @@ fn deliver(
         }
         return;
     };
-    while let Some(message) = pending.front() {
-        if let Err(error) = hc.send(drover, message) {
+    while let Some(news) = pending.front() {
+        let message = news.to_message();
+        if let Err(error) = hc.send(drover, &message) {
             journal.line(&format!("not sent to {drover} yet: {error}"));
             return;
         }
         journal.detail(&format!("  sent to {drover}: {message}"));
+        // A record that can't be written costs a second send after a restart, and no more.
+        if let Err(error) = taken::record(space, news, at) {
+            journal.line(&format!("couldn't record what {drover} took: {error}"));
+        }
         pending.pop_front();
     }
 }
@@ -443,27 +465,68 @@ fn demo_only(event: Event, demo: &Demo) -> Event {
     }
 }
 
+/// How long each of the watcher's calls to `hc` can take before it's ended and reported as
+/// failed, except a template's start, which gets [`START_LIMIT`](crate::hc::START_LIMIT)
+/// because `hc` waits for the agent to be ready. `hc send` waits up to 5 seconds for an
+/// agent to start a turn, and the other calls answer at once, so a call that takes this long
+/// has hung. The watcher records that it works after each call, so a hung call costs that
+/// call, however many an event makes.
+pub const HC_LIMIT: Duration = Duration::from_secs(30);
+
+/// Records in `watcher-heartbeat` that the watcher works, at each event, heartbeats
+/// included, for an event that makes no call to `hc`. Its `hc` records after each call,
+/// which covers each try to follow the space again. A command that finds the record old
+/// takes the watcher as stuck, and replaces it.
+fn record_alive(folder: &Space, trouble: &mut Complaint, journal: &mut Journal<'_, impl Write>) {
+    match alive::record(folder) {
+        Ok(()) => trouble.clear(),
+        Err(error) => trouble.say(
+            journal,
+            format!("couldn't record that it's working: {error}"),
+        ),
+    }
+}
+
 /// How many heartbeats in a row find the space with no live terminal before the watcher
 /// asks `hc` whether the space has closed. A core that restarts brings its terminals back.
 const EMPTY_HEARTBEATS: u32 = 2;
 
 /// Whether no live terminal carries the space's `herdr.space` label, by `hc`'s own count.
-/// The watcher's terminal carries none. A count that fails says the space is open.
+/// The watcher's own terminal doesn't count: it carries none, unless the app gave it a tab.
+/// A count that fails says the space is open.
 fn has_closed(hc: &impl Hc, space: &str) -> bool {
+    let own = hc.own_address();
     let live = |listed: crate::hc::Listed| {
-        hc.terminal(&listed.address)
-            .map_or(true, |detail| !detail.is_finished())
+        own != Some(listed.address.as_str())
+            && hc
+                .terminal(&listed.address)
+                .map_or(true, |detail| !detail.is_finished())
     };
     hc.app_terminals(space)
         .is_ok_and(|terminals| !terminals.into_iter().any(live))
 }
 
-/// The address of a live watcher among `terminals`, other than the terminal this runs in.
-fn other_watcher(hc: &impl Hc, terminals: &[Detail]) -> Option<String> {
+/// The address of a live watcher among `terminals` that `hc` started before the terminal
+/// this runs in. Two watchers started together each see the other, so the one `hc` started
+/// first stays, and the later one ends. Two started in the same millisecond go by their
+/// addresses. A watcher whose own terminal isn't among `terminals` yields to any other.
+fn earlier_watcher(hc: &impl Hc, terminals: &[Detail]) -> Option<String> {
     let own = hc.own_address();
+    let started = |detail: &Detail| {
+        (
+            detail.created_ms.unwrap_or(u64::MAX),
+            detail.address.clone(),
+        )
+    };
+    let mine = terminals
+        .iter()
+        .find(|detail| own == Some(detail.address.as_str()))
+        .map(started);
     terminals
         .iter()
-        .find(|detail| own != Some(detail.address.as_str()) && detail.has_role(&Role::Watch))
+        .filter(|detail| own != Some(detail.address.as_str()) && detail.has_role(&Role::Watch))
+        .filter(|detail| mine.as_ref().is_none_or(|mine| started(detail) < *mine))
+        .min_by_key(|detail| started(detail))
         .map(|detail| detail.address.clone())
 }
 
@@ -511,10 +574,12 @@ fn ask_to_publish(
 /// whether to follow the space again, with how many times in a row following has failed.
 /// It waits before it answers. The watcher ends when `again` says no. It also ends once
 /// the space has closed: two heartbeats in a row find it with no live terminal, and `hc`
-/// then lists none with its `herdr.space` label. A space has one watcher, so a second one
-/// refuses to start. Each piece of news is added to the space's
+/// then lists none with its `herdr.space` label. A space has one watcher, so one that `hc`
+/// started after another live one refuses to start. Each piece of news is added to the space's
 /// news log and written to `out`, and the drover is sent the news that needs its
-/// judgement. Each line written to `out` is also added to the space's `watch.jsonl`, with
+/// judgement. Each piece the drover takes is recorded, so a watcher that starts after
+/// another ended first sends the drover what it didn't take, says when the last watcher
+/// last wrote, and tries again at its first heartbeat what each review still open owes. Each line written to `out` is also added to the space's `watch.jsonl`, with
 /// the time: `now` is read once for each event, and once for each line written outside
 /// one. A run that's delivered gets a review round and its reviewer, and a reviewer
 /// that finishes gets its verifier. A review that ends is news of its run. A round the
@@ -542,19 +607,33 @@ pub fn watch(
     let folder = Space::new(root, &space_id)?.with_settings(settings.map(Path::to_path_buf));
     let log = folder.news();
     let terminals = live_terminals(hc, &space_id)?;
-    if let Some(address) = other_watcher(hc, &terminals) {
+    if let Some(address) = earlier_watcher(hc, &terminals) {
         return Err(Error::WatcherExists {
             space: space_id,
             address,
         });
     }
-    let mut tracker = Tracker::new(&log.read::<News>()?.records);
+    let recorded = log.read::<News>()?.records;
+    let mut tracker = Tracker::new(&recorded);
     let mut pending = VecDeque::new();
     let mut shown = Shown::default();
     let mut agents = Agents::default();
     // What each review still owes, by worktree, with the last trouble it reported. Each is
-    // tried again when one of its reviewers ends a turn, and at each heartbeat.
+    // tried again when one of its reviewers ends a turn, and at each heartbeat. A watcher
+    // that ended kept it here, so each review still open owes it again.
     let mut owed: BTreeMap<String, (Owed, Complaint)> = BTreeMap::new();
+    let mut unread_owed = Vec::new();
+    for run in tracker.reviewing_runs() {
+        match reviewing::owed_at_start(&folder, &run) {
+            Ok(Some(owes)) => {
+                owed.insert(owes.worktree.clone(), (owes, Complaint::default()));
+            }
+            Ok(None) => {}
+            Err(error) => unread_owed.push(format!(
+                "couldn't read what the review of run `{run}` owes: {error}"
+            )),
+        }
+    }
     // Whether the page is out of date. It stays so until a render works.
     let mut stale = false;
     // Whether the page's copy is out of date. It stays so until a copy works.
@@ -579,14 +658,63 @@ pub fn watch(
     // When the watcher next looks for something to clean up on its own.
     let mut clean_due = 0;
     let mut clean_trouble = Complaint::default();
+    let mut beat_trouble = Complaint::default();
 
     // How many heartbeats in a row found the space with no live terminal.
     let mut empty = 0;
 
+    // The log's last line is the last a watcher wrote, read before this one writes its first.
+    let last_wrote = latest(&folder, 1).map(|mut lines| lines.pop());
     let mut journal = Journal::new(out, debug).keeping(folder.watch_log(), &now);
     // The name is read once: the log names the space as it was called when the watcher started.
     let space_label = space_shown(&space_id, space_name(&terminals).as_deref());
+    // One time for every line the start writes, which is also the time the record of what
+    // the drover took starts from, in a space that has none.
+    let started = now();
+    journal.during(started);
     journal.line(&format!("{STARTED}{space_label}"));
+    match last_wrote {
+        Ok(Some(last)) => journal.line(&format!(
+            "the last watcher wrote its last line at {}, {} before this one started",
+            report::utc(last.at),
+            gap(started.saturating_sub(last.at))
+        )),
+        Ok(None) => {}
+        Err(error) => journal.line(&format!(
+            "couldn't read when the last watcher wrote: {error}"
+        )),
+    }
+    // The news an earlier watcher made that the drover didn't take goes first.
+    match taken::not_taken(&folder, &recorded, started).as_mut() {
+        Ok(not_taken) if !not_taken.is_empty() => {
+            journal.line(&format!(
+                "{} of the news an earlier watcher made waits for the drover, which hasn't taken it",
+                not_taken.len()
+            ));
+            pending.append(not_taken);
+        }
+        Ok(_) => {}
+        Err(error) => journal.line(&format!(
+            "couldn't read what news the drover took, so none is sent again: {error}"
+        )),
+    }
+    for line in unread_owed {
+        journal.line(&line);
+    }
+    if !owed.is_empty() {
+        let names: Vec<&str> = owed.keys().map(String::as_str).collect();
+        journal.line(&format!(
+            "the review of {} is still open, so what it owes is tried again at the first heartbeat",
+            names.join(", ")
+        ));
+    }
+    journal.between();
+    // From here each call to `hc` records that the watcher works.
+    let alive = alive::Alive {
+        hc,
+        folder: &folder,
+    };
+    let hc = &alive;
     let mut attempt = 0;
     loop {
         let stream = match hc.events(&space_id) {
@@ -601,7 +729,18 @@ pub fn watch(
                 continue;
             }
         };
+        // Whether the stream ended because it said nothing for too long.
+        let mut silent = false;
         for Line { raw, event } in stream {
+            if matches!(event, Event::Silent) {
+                journal.during(now());
+                journal.line(&format!(
+                    "`hc events` said nothing for {} seconds, so the watcher follows space {space_label} again",
+                    SILENCE.as_secs()
+                ));
+                silent = true;
+                break;
+            }
             let event = in_space(event, &space_id);
             let event = match folder.demo() {
                 Some(demo) => demo_only(event, demo),
@@ -611,6 +750,7 @@ pub fn watch(
             attempt = 0;
             let at = now();
             journal.during(at);
+            record_alive(&folder, &mut beat_trouble, &mut journal);
             let quiet = match &event {
                 // A heartbeat every 15 seconds would bury the rest, so it isn't written. It
                 // still goes to the tracker, which counts heartbeats to settle a cleared
@@ -655,9 +795,13 @@ pub fn watch(
             let turns_ended = agents.apply(&event, hc);
             let heartbeat = matches!(&event, Event::Heartbeat);
             // The watcher carries no `herdr.space`, so the app doesn't end it with its
-            // space. It ends itself once the space has no terminal left.
+            // space. It ends itself once the space has no terminal left but its own.
             if heartbeat {
-                empty = if shown.is_empty() { empty + 1 } else { 0 };
+                empty = if shown.is_empty_but(hc.own_address()) {
+                    empty + 1
+                } else {
+                    0
+                };
                 if empty >= EMPTY_HEARTBEATS {
                     if has_closed(hc, &space_id) {
                         let closed = Error::SpaceClosed { space: space_id };
@@ -707,12 +851,19 @@ pub fn watch(
                 unwritten.write(&log, Some(item), &mut journal);
                 journal.line(&item.to_text());
                 if item.kind.needs_judgement() {
-                    pending.push_back(item.to_message());
+                    pending.push_back(item.clone());
                 }
             }
             // The drover hears its news first, because starting a reviewer can take a while.
             if !news.is_empty() || about_drover {
-                deliver(hc, tracker.drover(), &mut pending, &mut journal);
+                deliver(
+                    hc,
+                    &folder,
+                    tracker.drover(),
+                    &mut pending,
+                    at,
+                    &mut journal,
+                );
                 ask_refused = false;
             }
             let mut closed = Vec::new();
@@ -765,7 +916,7 @@ pub fn watch(
             for item in decided {
                 unwritten.write(&log, Some(&item), &mut journal);
                 journal.line(&item.to_text());
-                pending.push_back(item.to_message());
+                pending.push_back(item);
             }
             for Closed { run, close, detail } in closed {
                 let kind = match close {
@@ -783,12 +934,19 @@ pub fn watch(
                 if let Some(item) = reviewed {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
-                    pending.push_back(item.to_message());
+                    pending.push_back(item);
                     ended_reviews = true;
                 }
             }
             if ended_reviews {
-                deliver(hc, tracker.drover(), &mut pending, &mut journal);
+                deliver(
+                    hc,
+                    &folder,
+                    tracker.drover(),
+                    &mut pending,
+                    at,
+                    &mut journal,
+                );
                 ask_refused = false;
                 stale = true;
             }
@@ -845,9 +1003,11 @@ pub fn watch(
             unwritten.write(&log, None, &mut journal);
             break;
         }
-        journal.line(&format!(
-            "`hc events` stopped for space {space_label}: following it again"
-        ));
+        if !silent {
+            journal.line(&format!(
+                "`hc events` stopped for space {space_label}: following it again"
+            ));
+        }
     }
     Err(Error::EventsEnded { space: space_id })
 }

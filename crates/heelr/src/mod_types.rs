@@ -12,7 +12,7 @@ use ts_rs::{Config, TS};
 use crate::doctor::mod_schema;
 use crate::{
     ask, clean, comments, demo, diff, findings, fixes, follow_ups, hc, inbox, marks, review, run,
-    settings, space_state, status, submit, waiting, watch,
+    settings, space_state, status, submit, up, waiting, watch,
 };
 
 const HEADER: &str = "\
@@ -51,6 +51,7 @@ fn rendered() -> String {
         hc::Role,
         run::Progress,
         demo::Notice,
+        up::Revived,
         inbox::Item,
         inbox::Why,
         watch::Kind,

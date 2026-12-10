@@ -213,6 +213,37 @@ impl Space {
         Log::new(self.dir.join("news.jsonl"))
     }
 
+    /// The file `heelr down` writes when it ends the space's watcher, and `heelr up`
+    /// removes. While it's there, no command starts the watcher on its own.
+    pub fn watcher_down(&self) -> PathBuf {
+        self.dir.join("watcher-down")
+    }
+
+    /// When the space's watcher last read a heartbeat from `hc events`, in milliseconds
+    /// since the Unix epoch. A command that finds it old ends the watcher as stuck and
+    /// starts another.
+    pub fn watcher_heartbeat(&self) -> PathBuf {
+        self.dir.join("watcher-heartbeat")
+    }
+
+    /// The file `heelr up --debug` writes, and `heelr up` without it removes. While it's
+    /// there, a command that starts the watcher again starts it with `--debug`.
+    pub fn watcher_debug(&self) -> PathBuf {
+        self.dir.join("watcher-debug")
+    }
+
+    /// The file a command locks while it decides whether to start or end the space's
+    /// watcher, so `heelr down` and a command that starts the watcher take turns.
+    pub fn watcher_lock(&self) -> PathBuf {
+        self.dir.join("watcher.lock")
+    }
+
+    /// The last piece of news the space's drover took from the watcher, which a watcher
+    /// that starts reads to send the drover what it hadn't taken.
+    pub fn drover_taken(&self) -> PathBuf {
+        self.dir.join("drover-taken.json")
+    }
+
     /// Each line the space's watcher wrote to its terminal.
     pub fn watch_log(&self) -> Log {
         Log::new(self.dir.join("watch.jsonl"))

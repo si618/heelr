@@ -30,6 +30,7 @@ fn read(task_sent: bool) -> Read {
             brief: PathBuf::from("brief.md"),
             task_sent,
             reason: (!task_sent).then(|| "a trust dialogue is open".to_string()),
+            adopted: false,
         },
     }
 }

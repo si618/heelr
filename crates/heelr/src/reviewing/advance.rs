@@ -246,11 +246,7 @@ pub(super) fn advance(
                             lines.push(format!("{heading}: opened"));
                         }
                     })?;
-                let mut line = format!(
-                    "{heading}: started the {} in terminal {}",
-                    reviewer.title(),
-                    reading.address
-                );
+                let mut line = format!("{heading}: {}", reading.started_line(&reviewer.title()));
                 if !reading.task_sent {
                     let _ = write!(
                         line,

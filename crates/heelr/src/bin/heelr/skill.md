@@ -35,7 +35,7 @@ The line `heelr status` marks `(this terminal)` is you. A status is the one `hc`
 heelr up                      # start the drover and its watcher, unless they're live
 heelr up --playbook <name>    # give the drover a playbook: heelr playbook list
 heelr up --prompt "<request>" # end a new drover's task with the engineer's first request
-heelr down                    # end the watcher, and keep the drover
+heelr down                    # end the watcher until heelr up, and keep the drover
 ```
 
 `heelr down --drover` ends the drover too and loses its conversation, so run it only when the engineer asks. The engineer talks to the drover in its terminal. Don't start a second drover in a space.
@@ -86,5 +86,5 @@ heelr review more    # grant one more round to a review that stopped, when the e
 - **`heelr clean`:** lists what a space still holds about runs that are over. It keeps a run for an hour after `heelr run done`. It removes nothing without `--yes`, which is the engineer's to ask for.
 - **`heelr dock` and `heelr undock`:** put Heelr's panel and its sidebar line into a layout of the Herdr app, and take them out. They change what the engineer sees, so run one only when they ask.
 - **`heelr demo --fake`:** shows the features in a space of the demo's own, `heelr-demo-fake`, with no model. `heelr demo end` removes it.
-- **`heelr watch`:** the watcher itself. It runs only in the terminal `heelr up` starts it in.
+- **`heelr watch`:** the watcher itself. It runs only in the terminal Heelr starts it in. `heelr status`, `heelr run status`, and `heelr run deliver` start it again when the space's drover is live and its watcher isn't.
 - **`heelr session`:** prints an agent's session arguments and records the session. A template's command runs it before the agent starts, so don't run it.

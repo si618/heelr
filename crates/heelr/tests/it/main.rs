@@ -12,3 +12,4 @@ mod herd;
 mod review;
 mod roles;
 mod skill;
+mod watcher;

@@ -10,7 +10,7 @@ use std::time::Duration;
 use clap::{CommandFactory, Parser};
 use clap_complete::CompleteEnv;
 use heelr::error::Error;
-use heelr::hc::HcCli;
+use heelr::hc::{CLI_LIMIT, HcCli};
 use heelr::publish_artifact::{self, Change};
 use heelr::roles::Command as Checked;
 use heelr::{
@@ -57,7 +57,15 @@ fn main() -> ExitCode {
             .and_then(|root| {
                 let engineer = settings::read(settings::file_from_env().as_deref())?;
                 let days = settings::news_days(news_days, &engineer);
-                status::report(&hc, &root, space.as_deref(), days, run::now())
+                // The panel ends a `heelr status` that takes 10 seconds, so each call to a
+                // core that answers nothing ends sooner, and says so.
+                let hc = HcCli::from_env().within(CLI_LIMIT);
+                // The watcher starts first, so the report lists it.
+                let watcher =
+                    up::revive(&hc, &root, space.as_deref(), &heelr_program(), run::now());
+                let mut report = status::report(&hc, &root, space.as_deref(), days, run::now())?;
+                report.watcher = watcher;
+                Ok(report)
             })
             .map(|report| {
                 (
@@ -186,9 +194,6 @@ fn main() -> ExitCode {
                     Ok((default, reviewers))
                 };
                 let has_config = playbooks().is_ok() && reviewer_files().is_ok();
-                // herdr-core doesn't search this terminal's `PATH`, so the watcher starts
-                // from the full path of this program.
-                let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
                 let options = up::Options {
                     named: playbook
                         .as_ref()
@@ -196,19 +201,28 @@ fn main() -> ExitCode {
                     default: has_config.then_some(&default as up::ReadDefault<'_>),
                     prompt: prompt.as_deref(),
                 };
-                up::up_with_options(&hc, &root, space.as_deref(), &heelr, debug, &options)
+                up::up_with_options(
+                    &hc,
+                    &root,
+                    space.as_deref(),
+                    &heelr_program(),
+                    debug,
+                    &options,
+                )
             })
             .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),
         Command::Down {
             space,
             drover,
             json,
-        } => down::down(&hc, space.as_deref(), drover).map(|result| {
-            (
-                render(&result, json, down::Down::to_text),
-                ExitCode::SUCCESS,
-            )
-        }),
+        } => state::root_from_env()
+            .and_then(|root| down::down(&hc, &root, space.as_deref(), drover, run::now()))
+            .map(|result| {
+                (
+                    render(&result, json, down::Down::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
         Command::Run { command } => run_command(&hc, command),
         Command::Session => session_command(&hc),
         Command::Report { command } => report_command(&hc, command),
@@ -320,7 +334,7 @@ fn main() -> ExitCode {
             .and_then(|_| state::root_from_env())
             .and_then(|root| {
                 watch::watch(
-                    &hc,
+                    &HcCli::from_env().within(watch::HC_LIMIT),
                     &root,
                     settings::file_from_env().as_deref(),
                     space.as_deref(),
@@ -373,6 +387,22 @@ fn with_notice(hc: &HcCli, root: &Path, space: Option<&str>, json: bool, output:
     match demo::notice(hc, root, space) {
         Ok(Some(notice)) => format!("{}\n{output}", notice.line),
         _ => output,
+    }
+}
+
+/// This program's full path, which the watcher it starts runs. herdr-core doesn't search
+/// this terminal's `PATH`.
+fn heelr_program() -> PathBuf {
+    env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"))
+}
+
+/// `output`, with a line after it when the space this runs in has a live drover and no
+/// watcher, and this started one or failed to.
+fn with_revived(root: &Path, output: String) -> String {
+    let limited = HcCli::from_env().within(CLI_LIMIT);
+    match up::revive(&limited, root, None, &heelr_program(), run::now()) {
+        Some(revived) => format!("{output}\n{}", revived.line),
+        None => output,
     }
 }
 
@@ -432,10 +462,8 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
         RunCommand::Session => session_command(hc),
         RunCommand::Status { text, done } => {
             let progress = run::report_progress(hc, &root, &text, done, run::now())?;
-            Ok((
-                format!("recorded for run {}", progress.run),
-                ExitCode::SUCCESS,
-            ))
+            let recorded = format!("recorded for run {}", progress.run);
+            Ok((with_revived(&root, recorded), ExitCode::SUCCESS))
         }
         RunCommand::Deliver { text, json } => {
             let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
@@ -447,10 +475,10 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
                 run::now,
                 checks::run_one,
             )?;
-            Ok((
-                render(&ready, json, run::Delivered::to_text),
-                ExitCode::SUCCESS,
-            ))
+            let text = render(&ready, json, run::Delivered::to_text);
+            let revived = with_revived(&root, text.clone());
+            // A program reads the JSON, so it stays as it is, and the watcher starts anyway.
+            Ok((if json { text } else { revived }, ExitCode::SUCCESS))
         }
         RunCommand::Done { name, space, json } => {
             let done = run_done::done(hc, &root, space.as_deref(), &name, run::now())?;

@@ -380,3 +380,53 @@ fn watch_records_that_a_review_stopped_when_its_reviewer_could_not_read_the_roun
 
     assert_eq!(kinds, [Kind::Reviewing, Kind::ReviewStopped]);
 }
+
+#[test]
+fn watch_tries_again_at_its_first_heartbeat_what_an_open_review_owed_an_earlier_watcher() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = work();
+    say_delivered(folder.path(), repo.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    // The earlier watcher opened round 1, and none of its reviewers started.
+    let refusing = reviewing(Vec::new());
+    refusing.refuse_start.set(true);
+    crate::reviewing::of_run(&refusing, &space, "sp1", "fix-anchors", 6);
+    space
+        .news()
+        .append(&News {
+            at: 6,
+            kind: Kind::Reviewing,
+            run: "fix-anchors".to_string(),
+            address: "t2".to_string(),
+            detail: None,
+        })
+        .unwrap();
+    let hc = reviewing(vec![
+        Event::Snapshot(vec![worker("t2", "fix-anchors", Some("done"), 1)]),
+        Event::Heartbeat,
+    ]);
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 9,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let name = crate::reviewer::fixture::name_of(&repo);
+    assert_eq!(hc.launched.borrow().len(), 3);
+    let wrote = String::from_utf8(out).unwrap();
+    assert!(
+        wrote.starts_with(&format!(
+            "watching space sp1\n\
+             the review of {name} is still open, so what it owes is tried again at the first heartbeat\n\
+             review of {name}, round 1: started"
+        )),
+        "{wrote}"
+    );
+}
