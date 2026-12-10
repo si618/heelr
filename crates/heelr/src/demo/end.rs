@@ -47,7 +47,8 @@ impl Ended {
 
 /// Ends the demo this machine runs, whatever space this runs in: stops the terminals a
 /// demo started in either demo space, and removes the demo's folder and the file that
-/// points each demo space at it. It finds the demo without its record or either file,
+/// points each demo space at it, and in the space its record names when that's another.
+/// It finds the demo without its record or either file,
 /// from its live terminals, so it always clears one. The Herdr app closes the demo's
 /// space with its last terminal. The terminal this runs in is left alone, even when the
 /// demo started it. A terminal that can't be stopped leaves the demo's state where it
@@ -70,18 +71,28 @@ pub fn end(hc: &impl Hc, root: &Path) -> Result<Ended, Error> {
         .or_else(|| live.map(|(space, _)| space.to_string()))
         .unwrap_or_else(|| DEMO_SPACE.to_string());
 
-    let artifact = pointed
-        .contains(&space_id.as_str())
+    // A record can name a space that isn't a demo space, so that space is cleared too.
+    let spaces: Vec<&str> = Some(space_id.as_str())
+        .filter(|space| !DEMO_SPACES.contains(space))
+        .into_iter()
+        .chain(DEMO_SPACES)
+        .collect();
+
+    let artifact = Space::own(root, &space_id)?
+        .demo_pointer()
+        .is_file()
         .then(|| Space::new(root, &space_id))
         .and_then(Result::ok)
         .and_then(|space| publish_artifact::setting(&space).ok())
         .and_then(|setting| setting.url);
 
+    // A terminal that can't be stopped returns before the next space is tried and before
+    // anything is removed, on purpose: the state stays, so running `end` again recovers.
     let mut stopped = Vec::new();
-    for space in DEMO_SPACES {
+    for space in &spaces {
         stopped.extend(stop(hc, space, None)?);
     }
-    for space in DEMO_SPACES {
+    for space in &spaces {
         remove(root, &Space::own(root, space)?)?;
     }
 
@@ -231,20 +242,36 @@ mod tests {
     }
 
     #[test]
-    fn end_names_the_space_its_record_names_and_stops_only_the_demo_spaces() {
+    fn end_ends_a_demo_in_the_space_its_record_names_and_in_both_demo_spaces() {
         let root = tempfile::tempdir().unwrap();
         start_in(&hc(), root.path(), options()).unwrap();
         let record = root.path().join("demo").join("demo.json");
         let moved = fs::read_to_string(&record)
             .unwrap()
             .replace("heelr-demo", "sp2");
-        fs::write(&record, moved).unwrap();
+        fs::write(&record, &moved).unwrap();
+        let pointer = Space::own(root.path(), "sp2").unwrap().demo_pointer();
+        write_whole(&pointer, &moved).unwrap();
+        Space::new(root.path(), "sp2")
+            .unwrap()
+            .report_artifact()
+            .append(&Setting {
+                at: 1,
+                on: true,
+                url: Some("https://claude.ai/artifact/sp2".to_string()),
+            })
+            .unwrap();
         let hc = hc_in_a_demo();
 
         let ended = end(&hc, root.path()).unwrap();
 
         assert_eq!(ended.space, "sp2");
-        assert_eq!(*hc.killed.borrow(), ["t5", "t6"]);
+        assert_eq!(*hc.killed.borrow(), ["t7", "t5", "t6"]);
+        assert!(!pointer.exists());
+        assert_eq!(
+            ended.artifact.as_deref(),
+            Some("https://claude.ai/artifact/sp2")
+        );
     }
 
     #[test]
