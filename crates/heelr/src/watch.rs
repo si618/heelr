@@ -82,6 +82,29 @@ fn gap(ms: u64) -> String {
 /// shouldn't.
 const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 
+/// Sends the news that waits to the drover once it has its task, as [`deliver`] does.
+/// News sent to a drover that waits for its task would arrive in the same prompt as the
+/// task, so it waits until the drover settles, and the event that settles it sends it.
+fn deliver_to_settled(
+    hc: &impl Hc,
+    space: &Space,
+    tracker: &Tracker,
+    pending: &mut VecDeque<News>,
+    at: u64,
+    journal: &mut Journal<'_, impl Write>,
+) {
+    if let (None, Some(drover)) = (tracker.settled_drover(), tracker.drover()) {
+        if !pending.is_empty() {
+            journal.detail(&format!(
+                "  holding {} for drover {drover}: it doesn't have its task yet",
+                pending.len()
+            ));
+        }
+        return;
+    }
+    deliver(hc, space, tracker.settled_drover(), pending, at, journal);
+}
+
 /// Sends the drover the news that waits for it, oldest first, and records each piece it
 /// takes, at `at`, so a watcher that starts later sends only what it didn't. `hc` refuses a
 /// blocked drover, so what it refuses stays in `pending` for the next try.
@@ -856,14 +879,7 @@ pub fn watch(
             }
             // The drover hears its news first, because starting a reviewer can take a while.
             if !news.is_empty() || about_drover {
-                deliver(
-                    hc,
-                    &folder,
-                    tracker.drover(),
-                    &mut pending,
-                    at,
-                    &mut journal,
-                );
+                deliver_to_settled(hc, &folder, &tracker, &mut pending, at, &mut journal);
                 ask_refused = false;
             }
             let mut closed = Vec::new();
@@ -939,14 +955,7 @@ pub fn watch(
                 }
             }
             if ended_reviews {
-                deliver(
-                    hc,
-                    &folder,
-                    tracker.drover(),
-                    &mut pending,
-                    at,
-                    &mut journal,
-                );
+                deliver_to_settled(hc, &folder, &tracker, &mut pending, at, &mut journal);
                 ask_refused = false;
                 stale = true;
             }

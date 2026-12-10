@@ -300,6 +300,73 @@ fn watch_holds_the_news_until_a_drover_starts() {
     );
 }
 
+/// A space whose worker is ready while it has no drover, then gets a new drover in `t9`,
+/// whose agent has just started, and then the events in `after`.
+fn a_new_drover_then(after: Vec<Event>) -> FakeHc {
+    let mut events = vec![
+        Event::Snapshot(vec![worker("t2", "fix-anchors", Some("working"), 0)]),
+        status("t2", "done"),
+        Event::Created(new_drover("t9")),
+    ];
+    events.extend(after);
+    FakeHc {
+        events,
+        ..FakeHc::default()
+    }
+}
+
+#[test]
+fn watch_holds_the_news_while_a_new_drover_waits_for_its_task() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_new_drover_then(Vec::new());
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        true,
+        |_| false,
+    );
+
+    assert!(hc.sent.borrow().is_empty(), "{:?}", hc.sent);
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("holding 1 for drover t9: it doesn't have its task yet\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn watch_sends_the_held_news_once_a_new_drover_has_its_task() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_new_drover_then(vec![status("t9", "working")]);
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    assert_eq!(
+        *hc.sent.borrow(),
+        [(
+            "t9".to_string(),
+            "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
+        )]
+    );
+}
+
 #[test]
 fn watch_does_not_repeat_the_news_a_watcher_before_it_recorded() {
     let folder = tempfile::tempdir().unwrap();
