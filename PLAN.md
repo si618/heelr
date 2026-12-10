@@ -39,17 +39,28 @@ The plan holds the design and the decisions. What each part does as built, with 
 
 ## Vocabulary
 
-| Term         | Meaning                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------- |
-| **Drover**   | The lead agent for a space                                                              |
-| **Herd**     | The worker and reviewer agents the drover started in that space                         |
-| **Route**    | The space's plan: an ordered list of steps with a marker each and one `next` pointer    |
-| **Playbook** | A file that says which stages a drover moves a space's work through                     |
-| **Reviewer** | An agent that reads a review's round for one thing, named for the file that says what   |
-| **Inbox**    | Everything in the space that is waiting on the engineer                                 |
-| **News**     | A status change the watcher pushes to the drover                                        |
-| **Report**   | A read-only progress page for a space, kept current as the herd moves                   |
-| **Pending**  | A comment or follow-up the engineer wrote that no submission has sent to the worker yet |
+| Term           | Meaning                                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Drover**     | The lead agent for a space                                                                                                                    |
+| **Herd**       | The worker and reviewer agents the drover started in that space                                                                               |
+| **Route**      | The space's plan: an ordered list of steps with a marker each and one `next` pointer                                                          |
+| **Playbook**   | A file that says which stages a drover moves a space's work through                                                                           |
+| **Reviewer**   | An agent that reads a review's round for one thing, named for the file that says what                                                         |
+| **Inbox**      | Everything in the space that is waiting on the engineer                                                                                       |
+| **News**       | A status change the watcher pushes to the drover                                                                                              |
+| **Report**     | A read-only progress page for a space, kept current as the herd moves                                                                         |
+| **Pending**    | A comment or follow-up the engineer wrote that no submission has sent to the worker yet                                                       |
+| **Submission** | One review the engineer submits on a round: a verdict, with what they say and the pending comments, marks, and follow-ups it sends the worker |
+
+A review gives each of three things an id: a letter that says what it is, and a number that counts across the review, whatever the round.
+
+| Id   | Names                                                         |
+| ---- | ------------------------------------------------------------- |
+| `S1` | A submission                                                  |
+| `C1` | A comment of the engineer's, or a question they asked at once |
+| `F1` | A finding a reviewer recorded                                 |
+
+A line that names a submission writes the word before the id, such as `in submission S1`. Decided on 2026-12-10, after the engineer read "the engineer approved round 3 of its review, in S1" and had to ask what `S1` was.
 
 ## Architecture
 

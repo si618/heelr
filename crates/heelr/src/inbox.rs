@@ -1188,7 +1188,7 @@ mod tests {
             .map(|verdict| {
                 let log = [
                     news(3, Kind::ReviewStopped, "fix-anchors", "t2", Some("out")),
-                    news(4, verdict, "fix-anchors", "t2", Some("in S1")),
+                    news(4, verdict, "fix-anchors", "t2", Some("in submission S1")),
                 ];
                 items(&[delivered("t2", "fix-anchors")], &log, &nowhere(), 9)
             })
@@ -1208,7 +1208,13 @@ mod tests {
     fn items_leaves_out_an_approved_run_whose_worker_was_started_again_in_another_terminal() {
         let log = [
             news(3, Kind::Ready, "fix-anchors", "t2", Some("nothing to fix")),
-            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(
+                4,
+                Kind::Approved,
+                "fix-anchors",
+                "t2",
+                Some("in submission S1"),
+            ),
         ];
 
         let items = items(&[delivered_at("t9", "fix-anchors", 2)], &log, &nowhere(), 9);
@@ -1219,7 +1225,13 @@ mod tests {
     #[test]
     fn items_leaves_out_an_approved_run_whose_worker_then_ended_a_turn_without_delivering() {
         let log = [
-            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(
+                4,
+                Kind::Approved,
+                "fix-anchors",
+                "t2",
+                Some("in submission S1"),
+            ),
             news(5, Kind::WorkingAgain, "fix-anchors", "t9", None),
             news(6, Kind::TurnEnded, "fix-anchors", "t9", None),
         ];
@@ -1232,7 +1244,13 @@ mod tests {
     #[test]
     fn items_lists_an_approved_run_again_once_its_worker_delivers_again() {
         let log = [
-            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(
+                4,
+                Kind::Approved,
+                "fix-anchors",
+                "t2",
+                Some("in submission S1"),
+            ),
             news(7, Kind::Ready, "fix-anchors", "t9", Some("nothing to fix")),
         ];
 
@@ -1245,7 +1263,13 @@ mod tests {
     #[test]
     fn items_lists_an_approved_run_whose_worker_reported_progress_since_and_ended_its_turn() {
         let log = [
-            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(
+                4,
+                Kind::Approved,
+                "fix-anchors",
+                "t2",
+                Some("in submission S1"),
+            ),
             news(6, Kind::TurnEnded, "fix-anchors", "t9", None),
         ];
         let mut entry = delivered_at("t9", "fix-anchors", 5);
@@ -1258,7 +1282,13 @@ mod tests {
 
     #[test]
     fn items_takes_no_approval_from_an_earlier_run_of_the_same_name() {
-        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+        let log = [news(
+            4,
+            Kind::Approved,
+            "fix-anchors",
+            "t2",
+            Some("in submission S1"),
+        )];
         let mut started = worker("t9", "done", "fix-anchors");
         started.turns = 1;
         started.progress = Some(crate::run::Progress {
@@ -1278,7 +1308,13 @@ mod tests {
 
     #[test]
     fn items_lists_an_approved_run_whose_restarted_worker_is_blocked_or_failed() {
-        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+        let log = [news(
+            4,
+            Kind::Approved,
+            "fix-anchors",
+            "t2",
+            Some("in submission S1"),
+        )];
         let reporting = |status: &str| {
             let mut entry = delivered_at("t9", "fix-anchors", 2);
             entry.status = Some(AgentState::from(status));
@@ -1294,7 +1330,13 @@ mod tests {
 
     #[test]
     fn items_lists_a_worker_that_reports_an_error_after_the_engineer_approved_its_run() {
-        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+        let log = [news(
+            4,
+            Kind::Approved,
+            "fix-anchors",
+            "t2",
+            Some("in submission S1"),
+        )];
 
         let items = items(&[worker("t2", "error", "fix-anchors")], &log, &nowhere(), 9);
 

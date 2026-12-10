@@ -116,7 +116,7 @@ fn announce_makes_an_approval_of_the_latest_round_news_that_the_run_is_approved(
         announced,
         Announced::News {
             kind: Kind::Approved,
-            detail: "the engineer approved round 1 of its review, in S1".to_string(),
+            detail: "the engineer approved round 1 of its review, in submission S1".to_string(),
         }
     );
 }
@@ -132,7 +132,8 @@ fn announce_makes_a_request_for_changes_news_that_the_run_has_changes_to_make() 
         announced,
         Announced::News {
             kind: Kind::ChangesRequested,
-            detail: "the engineer asked for changes on round 1 of its review, in S1".to_string(),
+            detail: "the engineer asked for changes on round 1 of its review, in submission S1"
+                .to_string(),
         }
     );
 }
@@ -149,7 +150,31 @@ fn announce_makes_no_news_of_an_approval_once_a_later_round_has_opened() {
     assert_eq!(
         announced,
         Announced::Nothing(format!(
-            "review of {}: S1 approved round 1, and round 2 has opened since, so run `fix-anchors` isn't approved",
+            "review of {}: submission S1 approved round 1, and round 2 has opened since, so run `fix-anchors` isn't approved",
+            name_of(&repo)
+        ))
+    );
+}
+
+#[test]
+fn announce_makes_no_news_of_a_submission_that_only_comments() {
+    let (_state, repo, space) = delivered();
+    submit_as(&with_worker(), &space, &repo, Verdict::Comment);
+    let decided = Decided {
+        worktree: name_of(&repo),
+        submission: "S1".to_string(),
+        round: 1,
+        run: "fix-anchors".to_string(),
+        verdict: Verdict::Comment,
+        at: 9,
+    };
+
+    let announced = announce(&space, &decided).unwrap();
+
+    assert_eq!(
+        announced,
+        Announced::Nothing(format!(
+            "review of {}: submission S1 gives no verdict, so it's no news of run `fix-anchors`",
             name_of(&repo)
         ))
     );
@@ -188,7 +213,7 @@ fn announce_makes_no_news_of_a_verdict_whose_submission_was_taken_out_again() {
     assert_eq!(
         announced,
         Announced::Nothing(format!(
-            "review of {}: S1 isn't in the review's log, so it's no news of run `fix-anchors`",
+            "review of {}: submission S1 isn't in the review's log, so it's no news of run `fix-anchors`",
             name_of(&repo)
         ))
     );
@@ -229,12 +254,12 @@ fn announce_makes_no_news_of_a_verdict_taken_out_again_whose_id_a_later_submissi
         announced,
         [
             Announced::Nothing(format!(
-                "review of {}: S1 isn't in the review's log, so it's no news of run `fix-anchors`",
+                "review of {}: submission S1 isn't in the review's log, so it's no news of run `fix-anchors`",
                 name_of(&repo)
             )),
             Announced::News {
                 kind: Kind::ChangesRequested,
-                detail: "the engineer asked for changes on round 1 of its review, in S1"
+                detail: "the engineer asked for changes on round 1 of its review, in submission S1"
                     .to_string(),
             },
         ]

@@ -231,7 +231,7 @@ pub(crate) fn deliver(
                     to: Some(sent.clone()),
                 })?;
                 let mut line = format!(
-                    "sent {id}, which waited while run `{}` was blocked, to terminal {}{}",
+                    "sent submission {id}, which waited while run `{}` was blocked, to terminal {}{}",
                     sent.run,
                     sent.address,
                     started_again(sent.reached)
@@ -244,10 +244,10 @@ pub(crate) fn deliver(
             }
             Err(Error::WorkerStarting { .. }) => continue,
             Err(Error::WorkerLeft { run, address }) => Err(format!(
-                "the agent of run `{run}` left terminal {address} for a shell: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take {id}"
+                "the agent of run `{run}` left terminal {address} for a shell: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take submission {id}"
             )),
             Err(error) => Err(format!(
-                "couldn't send {id} to run `{}` yet: {error}",
+                "couldn't send submission {id} to run `{}` yet: {error}",
                 kept.run
             )),
         };
@@ -408,7 +408,7 @@ mod tests {
             [Tried {
                 key: format!("{} S1", name_of(&repo)),
                 line: Ok(
-                    "sent S1, which waited while run `fix-anchors` was blocked, to terminal t3"
+                    "sent submission S1, which waited while run `fix-anchors` was blocked, to terminal t3"
                         .to_string()
                 ),
             }]
@@ -497,7 +497,7 @@ mod tests {
         assert_eq!(
             tried[0].line.as_deref(),
             Ok(
-                "sent S1, which waited while run `fix-anchors` was blocked, to terminal t99, which Heelr started again with a new session"
+                "sent submission S1, which waited while run `fix-anchors` was blocked, to terminal t99, which Heelr started again with a new session"
             )
         );
         let launched = hc.launched.borrow();
@@ -519,7 +519,7 @@ mod tests {
             [Tried {
                 key: format!("{} S1", name_of(&repo)),
                 line: Err(
-                    "couldn't send S1 to run `fix-anchors` yet: `hc send t3` failed: blocked"
+                    "couldn't send submission S1 to run `fix-anchors` yet: `hc send t3` failed: blocked"
                         .to_string()
                 ),
             }]
@@ -555,7 +555,7 @@ mod tests {
 
         assert_eq!(
             first[0].line.as_ref().unwrap_err(),
-            "the agent of run `fix-anchors` left terminal t3 for a shell: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take S1"
+            "the agent of run `fix-anchors` left terminal t3 for a shell: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take submission S1"
         );
         assert_eq!(waited, ["S1"]);
         assert!(second[0].line.is_ok(), "{second:?}");
