@@ -123,16 +123,21 @@ pub struct Seen {
     pub last: Option<u64>,
 }
 
-/// When the watcher of `space` last started, and last wrote anything.
+/// When the watcher of `space` last started, and last wrote anything. It reads the log
+/// from its end back to the newest start alone, so a long log costs no more.
 pub fn seen(space: &Space) -> Result<Seen, Error> {
-    let lines = space.watch_log().read::<Logged>()?.records;
-    Ok(Seen {
-        started: lines
-            .iter()
-            .rfind(|line| line.text.starts_with(STARTED))
-            .map(|line| line.at),
-        last: lines.last().map(|line| line.at),
-    })
+    let mut seen = Seen {
+        started: None,
+        last: None,
+    };
+    space.watch_log().back(|line: Logged| {
+        seen.last.get_or_insert(line.at);
+        if line.text.starts_with(STARTED) {
+            seen.started = Some(line.at);
+        }
+        seen.started.is_none()
+    })?;
+    Ok(seen)
 }
 
 /// The last `most` things the watcher of `space` wrote, the newest first.
@@ -247,6 +252,35 @@ mod tests {
             Seen {
                 started: Some(3),
                 last: Some(4),
+            }
+        );
+    }
+
+    #[test]
+    fn seen_finds_a_start_far_back_in_a_long_log() {
+        let (_state, space) = space();
+        logged(&space, [1]);
+        let log = space.watch_log();
+        log.append(&Logged {
+            at: 2,
+            text: "watching space a".to_string(),
+        })
+        .unwrap();
+        for at in 3..=2_000 {
+            log.append(&Logged {
+                at,
+                text: format!("line {at}"),
+            })
+            .unwrap();
+        }
+
+        let seen = seen(&space).unwrap();
+
+        assert_eq!(
+            seen,
+            Seen {
+                started: Some(2),
+                last: Some(2_000),
             }
         );
     }
