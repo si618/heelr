@@ -449,3 +449,142 @@ fn done_ends_the_worker_when_it_can_not_end_the_runs_submissions() {
     assert_eq!(again.still_waiting, None);
     assert_eq!(crate::waiting::waiting(&space).unwrap(), []);
 }
+
+/// A fake `hc` with the trouble a test gives it. A terminal it ended reads as finished, as
+/// it does in `hc`.
+#[derive(Default)]
+struct Troubled {
+    hc: FakeHc,
+    /// Whether `hc ls --all` fails.
+    unlisted: bool,
+    /// The terminal whose label `hc` refuses.
+    refused: Option<&'static str>,
+}
+
+impl Hc for Troubled {
+    fn terminals_in_space(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.terminals_in_space(space)
+    }
+    fn app_terminals(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.app_terminals(space)
+    }
+    fn run_terminals(&self, run: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        if self.unlisted {
+            return Err(Error::HcFailed {
+                args: vec!["ls".to_string(), "--all".to_string()],
+                stderr: "the core isn't running".to_string(),
+            });
+        }
+        self.hc.run_terminals(run)
+    }
+    fn terminal(&self, address: &str) -> Result<crate::hc::Detail, Error> {
+        let mut detail = self.hc.terminal(address)?;
+        if self
+            .hc
+            .killed
+            .borrow()
+            .iter()
+            .any(|killed| killed == address)
+        {
+            detail.state = Some("finished".to_string());
+        }
+        Ok(detail)
+    }
+    fn own_address(&self) -> Option<&str> {
+        self.hc.own_address()
+    }
+    fn templates(&self) -> Result<Vec<String>, Error> {
+        self.hc.templates()
+    }
+    fn start(&self, launch: &crate::hc::Launch) -> Result<crate::hc::Started, Error> {
+        self.hc.start(launch)
+    }
+    fn run_program(&self, program: &crate::hc::Program) -> Result<crate::hc::Started, Error> {
+        self.hc.run_program(program)
+    }
+    fn send(&self, address: &str, text: &str) -> Result<crate::hc::Typed, Error> {
+        self.hc.send(address, text)
+    }
+    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+        if self.refused == Some(address) {
+            return Err(Error::HcFailed {
+                args: vec!["label".to_string(), address.to_string()],
+                stderr: "no such terminal".to_string(),
+            });
+        }
+        self.hc.label(address, key, value)
+    }
+    fn kill(&self, address: &str) -> Result<(), Error> {
+        self.hc.kill(address)
+    }
+    fn events(&self, space: &str) -> Result<crate::hc::Events, Error> {
+        self.hc.events(space)
+    }
+}
+
+/// The worker that ended on `fix-anchors` in terminal `t3`, in space `sp1`, beside the live
+/// one that replaced it in `t2`.
+fn restarted_worker() -> FakeHc {
+    let mut ended = ended_worker_in("sp1");
+    ended.address = "t3".to_string();
+    drover_beside(vec![live_worker(), ended])
+}
+
+#[test]
+fn done_labels_the_live_worker_once_and_the_ended_one_beside_it() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = Troubled {
+        hc: restarted_worker(),
+        ..Troubled::default()
+    };
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    let labelled: Vec<String> = hc
+        .hc
+        .labelled
+        .borrow()
+        .iter()
+        .map(|(address, _, _)| address.clone())
+        .collect();
+    assert_eq!(labelled, ["t2", "t3"]);
+    assert_eq!(done.unlabelled, None);
+}
+
+#[test]
+fn done_ends_the_live_worker_when_it_can_not_list_the_ended_ones_and_says_so() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = Troubled {
+        hc: restarted_worker(),
+        unlisted: true,
+        ..Troubled::default()
+    };
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    assert_eq!(*hc.hc.killed.borrow(), ["t2"]);
+    assert_eq!(
+        done.unlabelled.as_deref(),
+        Some("`hc ls --all` failed: the core isn't running")
+    );
+}
+
+#[test]
+fn done_ends_the_live_worker_when_hc_refuses_to_label_an_ended_one_and_says_so() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = Troubled {
+        hc: restarted_worker(),
+        refused: Some("t3"),
+        ..Troubled::default()
+    };
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    assert_eq!(*hc.hc.killed.borrow(), ["t2"]);
+    assert!(
+        done.to_text()
+            .contains("couldn't label a terminal of its worker's that had already ended: "),
+        "{}",
+        done.to_text()
+    );
+}
