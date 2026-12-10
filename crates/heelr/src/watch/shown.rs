@@ -104,7 +104,7 @@ impl Shown {
                 *seen = now;
                 changed
             }
-            Event::Heartbeat | Event::Other | Event::Unreadable => false,
+            Event::Heartbeat | Event::Other | Event::Unreadable | Event::Silent => false,
         }
     }
 

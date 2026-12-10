@@ -2,36 +2,76 @@
 
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::io::{BufRead, BufReader, Lines, Read};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{
-    APP_HOME, Core, Detail, Events, Found, Hc, Install, Launch, Line, Listed, Location, Machine,
-    Program, RUN_LABEL, SPACE_LABEL, Started, Typed, WATCHED_LABEL, is_name_taken, mod_logic_path,
-    parse_core, parse_detail, parse_event, parse_listing, parse_machines, parse_started,
-    parse_templates, parse_typed, parse_version,
+    APP_HOME, Core, Detail, Event, Events, Found, Hc, Install, Launch, Line, Listed, Location,
+    Machine, Program, RUN_LABEL, SILENCE, SPACE_LABEL, Started, Typed, WATCHED_LABEL,
+    is_name_taken, mod_logic_path, parse_core, parse_detail, parse_event, parse_listing,
+    parse_machines, parse_started, parse_templates, parse_typed, parse_version,
 };
 use crate::error::Error;
 
-/// The lines of a running `hc events`, which ends when the stream is dropped.
+/// The lines of a running `hc events`, which ends when the stream is dropped. A stream that
+/// says nothing for `silence` gives [`Event::Silent`] and ends, so a watcher whose `hc`
+/// stopped answering follows the space again.
 struct EventStream {
     child: Child,
-    lines: Lines<BufReader<ChildStdout>>,
+    /// Each line, read on a thread of its own, so a wait for the next has a time limit.
+    lines: Receiver<String>,
+    silence: Duration,
+    ended: bool,
+}
+
+impl EventStream {
+    fn new(mut child: Child, silence: Duration) -> Self {
+        let stdout = child.stdout.take().expect("stdout was piped");
+        let (sender, lines) = mpsc::channel();
+        // The thread ends when the program does, which dropping the stream sees to.
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            child,
+            lines,
+            silence,
+            ended: false,
+        }
+    }
 }
 
 impl Iterator for EventStream {
     type Item = Line;
 
     fn next(&mut self) -> Option<Line> {
-        // A line that can't be read means `hc events` is gone, which ends the stream.
-        let raw = self.lines.next()?.ok()?;
-        Some(Line {
-            event: parse_event(&raw),
-            raw,
-        })
+        if self.ended {
+            return None;
+        }
+        match self.lines.recv_timeout(self.silence) {
+            Ok(raw) => Some(Line {
+                event: parse_event(&raw),
+                raw,
+            }),
+            Err(RecvTimeoutError::Timeout) => {
+                self.ended = true;
+                Some(Line {
+                    raw: String::new(),
+                    event: Event::Silent,
+                })
+            }
+            // A line that can't be read means `hc events` is gone, which ends the stream.
+            Err(RecvTimeoutError::Disconnected) => None,
+        }
     }
 }
 
@@ -99,6 +139,9 @@ pub struct HcCli {
     heelr_in_local_bin: bool,
     heelr_folder: Option<String>,
     own_address: Option<String>,
+    /// How long each call can take before it's ended and reported as failed. `None` waits
+    /// as long as `hc` takes, except where a call has a limit of its own.
+    limit: Option<Duration>,
 }
 
 impl HcCli {
@@ -125,10 +168,24 @@ impl HcCli {
             heelr_in_local_bin,
             heelr_folder,
             own_address: env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty()),
+            limit: None,
+        }
+    }
+
+    /// The same `hc`, with each call ended after `limit` and reported as failed. `hc events`
+    /// keeps its own limit, [`SILENCE`].
+    #[must_use]
+    pub fn within(self, limit: Duration) -> Self {
+        Self {
+            limit: Some(limit),
+            ..self
         }
     }
 
     fn run(&self, args: &[&str]) -> Result<String, Error> {
+        if let Some(limit) = self.limit {
+            return self.run_within(args, limit);
+        }
         let owned = || args.iter().map(ToString::to_string).collect();
         let output = Command::new(&self.program)
             .args(args)
@@ -407,7 +464,7 @@ impl Hc for HcCli {
     }
 
     fn events(&self, space: &str) -> Result<Events, Error> {
-        let mut child = Command::new(&self.program)
+        let child = Command::new(&self.program)
             .args(["events", "--json", "--label"])
             .arg(format!("{SPACE_LABEL}={space}"))
             .stdin(Stdio::null())
@@ -417,11 +474,7 @@ impl Hc for HcCli {
                 program: self.program.to_string_lossy().into_owned(),
                 source,
             })?;
-        let stdout = child.stdout.take().expect("stdout was piped");
-        Ok(Box::new(EventStream {
-            child,
-            lines: BufReader::new(stdout).lines(),
-        }))
+        Ok(Box::new(EventStream::new(child, SILENCE)))
     }
 }
 
@@ -549,9 +602,13 @@ mod tests {
     }
 
     fn this_test_program(args: &[&str]) -> Child {
+        this_test_program_to(args, Stdio::null())
+    }
+
+    fn this_test_program_to(args: &[&str], stdout: Stdio) -> Child {
         Command::new(env::current_exe().unwrap())
             .args(args)
-            .stdout(Stdio::null())
+            .stdout(stdout)
             .stderr(Stdio::null())
             .spawn()
             .unwrap()
@@ -559,10 +616,7 @@ mod tests {
 
     #[test]
     fn wait_within_kills_a_child_that_outlasts_the_limit() {
-        let module = module_path!();
-        let (_, module) = module.split_once("::").unwrap();
-        let sleeper = format!("{module}::sleeps_as_the_child_of_another_test");
-        let mut child = this_test_program(&["--ignored", "--exact", &sleeper]);
+        let mut child = sleeper(Stdio::null());
         let started = Instant::now();
 
         let status = wait_within(&mut child, Duration::from_millis(200));
@@ -582,5 +636,74 @@ mod tests {
         let status = wait_within(&mut child, Duration::from_secs(20));
 
         assert_eq!(status.map(|status| status.success()), Some(true));
+    }
+
+    /// A child that prints the test harness's first lines, then sleeps.
+    fn sleeper(stdout: Stdio) -> Child {
+        let module = module_path!();
+        let (_, module) = module.split_once("::").unwrap();
+        let sleeper = format!("{module}::sleeps_as_the_child_of_another_test");
+        this_test_program_to(&["--ignored", "--exact", &sleeper], stdout)
+    }
+
+    #[test]
+    fn event_stream_says_it_went_silent_and_ends() {
+        let mut stream = EventStream::new(sleeper(Stdio::piped()), Duration::from_millis(300));
+        let started = Instant::now();
+
+        let events: Vec<Event> = stream.by_ref().map(|line| line.event).collect();
+
+        assert_eq!(events.last(), Some(&Event::Silent), "{events:?}");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| **event == Event::Silent)
+                .count(),
+            1
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "waited {:?}",
+            started.elapsed()
+        );
+        assert!(stream.next().is_none());
+    }
+
+    #[test]
+    fn event_stream_ends_without_silence_when_its_program_does() {
+        let stream = EventStream::new(
+            this_test_program_to(&["--list"], Stdio::piped()),
+            Duration::from_secs(20),
+        );
+
+        let events: Vec<Event> = stream.map(|line| line.event).collect();
+
+        assert!(!events.is_empty());
+        assert!(!events.contains(&Event::Silent), "{events:?}");
+    }
+
+    #[test]
+    fn run_ends_a_call_that_outlasts_the_limit() {
+        let module = module_path!();
+        let (_, module) = module.split_once("::").unwrap();
+        let sleeper = format!("{module}::sleeps_as_the_child_of_another_test");
+        let hc = HcCli {
+            program: env::current_exe().unwrap().into_os_string(),
+            ..HcCli::from_env()
+        }
+        .within(Duration::from_millis(300));
+        let started = Instant::now();
+
+        let result = hc.run(&["--ignored", "--exact", &sleeper]);
+
+        assert!(
+            matches!(&result, Err(Error::HcFailed { stderr, .. }) if stderr.starts_with("no answer")),
+            "{result:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "waited {:?}",
+            started.elapsed()
+        );
     }
 }

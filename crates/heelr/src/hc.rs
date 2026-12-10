@@ -13,7 +13,7 @@ mod names;
 mod terminal;
 
 pub use cli::HcCli;
-pub use event::{Event, Events, Line, parse_event};
+pub use event::{Event, Events, Line, SILENCE, parse_event};
 pub use install::{
     APP_HOME, Core, Found, Install, Location, Machine, TESTED_VERSIONS, mod_logic_path, parse_core,
     parse_machines, parse_version,

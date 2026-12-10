@@ -5,12 +5,13 @@ use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::io::Write;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::clean;
 use crate::error::Error;
 use crate::hc::{
-    DEMO_LABEL, Detail, Event, Hc, Line, Role, SPACE_LABEL, live_terminals, space_name, space_of,
-    space_shown,
+    DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
+    space_of, space_shown,
 };
 use crate::publish_artifact::Asker;
 use crate::publish_file;
@@ -18,7 +19,7 @@ use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
 use crate::run::{self, Progress, latest_progress};
 use crate::settings;
-use crate::state::{Demo, Space};
+use crate::state::{Demo, Space, write_whole};
 use crate::verdicts::{self, Announced};
 use crate::waiting::{self, Tried};
 
@@ -463,6 +464,13 @@ fn demo_only(event: Event, demo: &Demo) -> Event {
     }
 }
 
+/// How long each of the watcher's calls to `hc` can take before it's ended and reported as
+/// failed. `hc send` waits up to 5 seconds for an agent to start a turn, and the other calls
+/// answer at once, so a call that takes this long has hung. It's under the minute after
+/// which a command takes the watcher as stuck, so a hung call costs one event, not the
+/// watcher.
+pub const HC_LIMIT: Duration = Duration::from_secs(30);
+
 /// How many heartbeats in a row find the space with no live terminal before the watcher
 /// asks `hc` whether the space has closed. A core that restarts brings its terminals back.
 const EMPTY_HEARTBEATS: u32 = 2;
@@ -634,6 +642,7 @@ pub fn watch(
     // When the watcher next looks for something to clean up on its own.
     let mut clean_due = 0;
     let mut clean_trouble = Complaint::default();
+    let mut beat_trouble = Complaint::default();
 
     // How many heartbeats in a row found the space with no live terminal.
     let mut empty = 0;
@@ -698,7 +707,18 @@ pub fn watch(
                 continue;
             }
         };
+        // Whether the stream ended because it said nothing for too long.
+        let mut silent = false;
         for Line { raw, event } in stream {
+            if matches!(event, Event::Silent) {
+                journal.during(now());
+                journal.line(&format!(
+                    "`hc events` said nothing for {} seconds, so the watcher follows space {space_label} again",
+                    SILENCE.as_secs()
+                ));
+                silent = true;
+                break;
+            }
             let event = in_space(event, &space_id);
             let event = match folder.demo() {
                 Some(demo) => demo_only(event, demo),
@@ -754,6 +774,14 @@ pub fn watch(
             // The watcher carries no `herdr.space`, so the app doesn't end it with its
             // space. It ends itself once the space has no terminal left but its own.
             if heartbeat {
+                // A command that finds this old takes the watcher as stuck, and replaces it.
+                match write_whole(&folder.watcher_heartbeat(), &at.to_string()) {
+                    Ok(()) => beat_trouble.clear(),
+                    Err(error) => beat_trouble.say(
+                        &mut journal,
+                        format!("couldn't record the heartbeat: {error}"),
+                    ),
+                }
                 empty = if shown.is_empty_but(hc.own_address()) {
                     empty + 1
                 } else {
@@ -960,9 +988,11 @@ pub fn watch(
             unwritten.write(&log, None, &mut journal);
             break;
         }
-        journal.line(&format!(
-            "`hc events` stopped for space {space_label}: following it again"
-        ));
+        if !silent {
+            journal.line(&format!(
+                "`hc events` stopped for space {space_label}: following it again"
+            ));
+        }
     }
     Err(Error::EventsEnded { space: space_id })
 }

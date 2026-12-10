@@ -457,7 +457,7 @@ impl Tracker {
                 Vec::new()
             }
             Event::Heartbeat => self.settle(at),
-            Event::Other | Event::Unreadable => Vec::new(),
+            Event::Other | Event::Unreadable | Event::Silent => Vec::new(),
         }
     }
 

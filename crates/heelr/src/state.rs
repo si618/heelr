@@ -219,6 +219,13 @@ impl Space {
         self.dir.join("watcher-down")
     }
 
+    /// When the space's watcher last read a heartbeat from `hc events`, in milliseconds
+    /// since the Unix epoch. A command that finds it old ends the watcher as stuck and
+    /// starts another.
+    pub fn watcher_heartbeat(&self) -> PathBuf {
+        self.dir.join("watcher-heartbeat")
+    }
+
     /// The file a command locks while it decides whether to start or end the space's
     /// watcher, so `heelr down` and a command that starts the watcher take turns.
     pub fn watcher_lock(&self) -> PathBuf {

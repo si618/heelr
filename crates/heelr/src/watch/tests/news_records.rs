@@ -1063,3 +1063,75 @@ fn gap_reads_in_seconds_then_minutes_then_hours() {
 
     assert_eq!(gaps, ["119 seconds", "2 minutes", "119 minutes", "2 hours"]);
 }
+
+#[test]
+fn watch_records_the_time_of_each_heartbeat() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = FakeHc {
+        events: vec![Event::Snapshot(vec![drover("t1")]), Event::Heartbeat],
+        ..FakeHc::default()
+    };
+    let times = std::cell::Cell::new(40);
+    let folder = Space::new(state.path(), "sp1").unwrap();
+
+    let _ = watch(
+        &hc,
+        state.path(),
+        None,
+        Some("sp1"),
+        || {
+            times.set(times.get() + 10);
+            times.get()
+        },
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    // The start reads the clock once, and each event once more: the heartbeat is third.
+    assert_eq!(
+        std::fs::read_to_string(folder.watcher_heartbeat()).unwrap(),
+        "70"
+    );
+}
+
+#[test]
+fn watch_follows_a_silent_stream_again_and_says_so_once() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = FakeHc {
+        events: vec![Event::Snapshot(vec![drover("t1")]), Event::Silent],
+        later_events: std::cell::RefCell::new(VecDeque::from([vec![Event::Heartbeat]])),
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+    let asked = std::cell::Cell::new(0);
+
+    let _ = watch(
+        &hc,
+        state.path(),
+        None,
+        Some("sp1"),
+        || 50,
+        &mut out,
+        false,
+        |_| {
+            asked.set(asked.get() + 1);
+            asked.get() == 1
+        },
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(hc.followed.get(), 2, "{out}");
+    assert_eq!(
+        out.matches(
+            "`hc events` said nothing for 45 seconds, so the watcher follows space sp1 again"
+        )
+        .count(),
+        1,
+        "{out}"
+    );
+    assert!(!out.contains("`hc events` stopped"), "{out}");
+    // The heartbeat came from the stream it followed again.
+    let folder = Space::new(state.path(), "sp1").unwrap();
+    assert!(folder.watcher_heartbeat().exists());
+}

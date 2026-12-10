@@ -2,7 +2,7 @@
 //! its own when it ends while the drover lives, and catches up on what it missed.
 
 use std::fs;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -164,6 +164,64 @@ fn up_starts_a_drover_when_down_ended_the_drover_while_up_waited() {
     let drovers = live_with_role(&herd, "drover");
     assert_eq!(drovers.len(), 1, "{up:?}");
     assert_ne!(drovers[0], drover);
+}
+
+#[test]
+fn status_replaces_once_a_watcher_that_stopped_answering() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+    let stuck = the_watcher(&herd);
+    let detail: Value = serde_json::from_str(&herd.hc(&["get", "--json", &stuck])).unwrap();
+    let pid = detail["pid"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{detail:#}"));
+    // Live to `hc`, and silent: it reads no heartbeat, and records none.
+    let stopped = Command::new("kill")
+        .args(["-STOP", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(stopped.success());
+    let start = Instant::now();
+
+    // A minute passes from the watcher's start before it counts as stuck.
+    let mut lines = Vec::new();
+    while lines.is_empty() {
+        assert!(start.elapsed() < PATIENCE, "no status replaced the watcher");
+        let status = herd.status();
+        if let Some(line) = status["watcher"]["line"].as_str() {
+            lines.push((start.elapsed(), line.to_string()));
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+    wait_ended(&herd, &stuck);
+    let replacement = settles_on_one_watcher(&herd);
+    let again = herd.status();
+
+    let (waited, line) = &lines[0];
+    assert!(
+        *waited > Duration::from_secs(40),
+        "replaced after {waited:?}"
+    );
+    assert_ne!(replacement, stuck);
+    assert_eq!(
+        *line,
+        format!(
+            "the space's watcher stopped answering, so heelr started another in terminal {replacement}"
+        )
+    );
+    assert!(again["watcher"].is_null(), "{again:#}");
+    // The replacement catches up, as a watcher started again after one ended does.
+    herd.wait_for(
+        "the replacement writing when the last watcher wrote",
+        |status| {
+            status["log"].as_array().unwrap().iter().any(|line| {
+                line["text"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("the last watcher wrote its last line at")
+            })
+        },
+    );
 }
 
 /// The addresses of the live terminals whose `heelr.role` is `watch`, as `hc` lists them.

@@ -10,8 +10,8 @@ use serde::Serialize;
 use super::{Extras, with_role};
 use crate::error::Error;
 use crate::hc::{
-    DEMO_LABEL, Hc, Program, ROLE_LABEL, Role, WATCHED_LABEL, is_name_taken, live_terminals,
-    space_of,
+    DEMO_LABEL, Detail, Hc, Program, ROLE_LABEL, Role, WATCHED_LABEL, is_name_taken,
+    live_terminals, space_of,
 };
 use crate::state::{Space, write_whole};
 
@@ -94,29 +94,101 @@ pub struct Revived {
     pub line: String,
 }
 
+/// How long a live watcher can go without a heartbeat before a command takes it as stuck,
+/// in milliseconds. `hc events` sends one every 15 seconds, and the watcher follows a stream
+/// that has said nothing for 45 seconds again, so a working watcher records one well within it.
+pub const STUCK_MS: u64 = 60_000;
+
+/// What a space with a live drover needs from a command.
+enum Need {
+    /// It has no live watcher.
+    Start,
+    /// Each of its live watchers, by address, has recorded no heartbeat for [`STUCK_MS`].
+    Replace(Vec<String>),
+}
+
+/// What `space` needs at `at`. `None` when it has no live drover, or a watcher that isn't
+/// stuck.
+fn need(hc: &impl Hc, space: &str, folder: &Space, at: u64) -> Result<Option<Need>, Error> {
+    let terminals = live_terminals(hc, space)?;
+    if with_role(&terminals, &Role::Drover).is_none() {
+        return Ok(None);
+    }
+    let watchers: Vec<&Detail> = terminals
+        .iter()
+        .filter(|detail| detail.has_role(&Role::Watch))
+        .collect();
+    if watchers.is_empty() {
+        return Ok(Some(Need::Start));
+    }
+    let beat = last_heartbeat(folder);
+    if watchers.iter().all(|watcher| stuck(watcher, beat, at)) {
+        let addresses = watchers.iter().map(|watcher| watcher.address.clone());
+        return Ok(Some(Need::Replace(addresses.collect())));
+    }
+    Ok(None)
+}
+
+/// When the space's watcher last recorded a heartbeat. `None` when none has.
+fn last_heartbeat(folder: &Space) -> Option<u64> {
+    std::fs::read_to_string(folder.watcher_heartbeat())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Whether `watcher` has gone [`STUCK_MS`] without a heartbeat at `at`, where `beat` is the
+/// last one any watcher of the space recorded. A watcher that has just started has none of
+/// its own yet, so the time counts from its start, and an `hc` that doesn't say when it
+/// started the watcher leaves it taken as working.
+fn stuck(watcher: &Detail, beat: Option<u64>, at: u64) -> bool {
+    let Some(started) = watcher.created_ms else {
+        return false;
+    };
+    let since = beat.map_or(started, |beat| beat.max(started));
+    at.saturating_sub(since) > STUCK_MS
+}
+
 /// Starts a watcher for `space`, or for the space this runs in, when the space has a live
-/// drover and no live watcher, and returns what it did. `None` when the space needs no
-/// watcher, when `heelr down` ended the last one, or when this runs in no space. `heelr`
-/// is the program the watcher runs. A start that fails is returned with the reason, and
-/// the next command that calls this tries again.
-pub fn revive(hc: &impl Hc, root: &Path, space: Option<&str>, heelr: &Path) -> Option<Revived> {
+/// drover and no live watcher, and returns what it did. When each live watcher has gone
+/// [`STUCK_MS`] without a heartbeat at `at`, it ends them through `hc` and starts another.
+/// `None` when the space needs neither, when `heelr down` ended the last watcher, or when
+/// this runs in no space. `heelr` is the program the watcher runs. A start that fails is
+/// returned with the reason, and the next command that calls this tries again.
+pub fn revive(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    heelr: &Path,
+    at: u64,
+) -> Option<Revived> {
     let space = space_of(hc, space).ok()?;
+    let mut replacing = false;
     let started = (|| {
         let folder = Space::new(root, &space)?;
-        let needed = || -> Result<bool, Error> {
-            let terminals = live_terminals(hc, &space)?;
-            Ok(with_role(&terminals, &Role::Drover).is_some()
-                && with_role(&terminals, &Role::Watch).is_none())
-        };
-        // Most calls find the watcher live, and take no lock.
-        if !needed()? {
+        // Most calls find the watcher working, and take no lock.
+        if need(hc, &space, &folder, at)?.is_none() {
             return Ok(None);
         }
         // Held until the watcher has started, so `heelr down` can't end the watchers it
         // finds between this check and the start, and leave this one running.
         let _lock = lock(&folder)?;
-        if folder.watcher_down().exists() || !needed()? {
+        if folder.watcher_down().exists() {
             return Ok(None);
+        }
+        // Asked again, because another command can have started or replaced it meanwhile.
+        match need(hc, &space, &folder, at)? {
+            None => return Ok(None),
+            Some(Need::Start) => {}
+            Some(Need::Replace(stuck)) => {
+                replacing = true;
+                // `hc kill` returns once the program has ended, which frees the name the
+                // new watcher takes.
+                for address in &stuck {
+                    hc.kill(address)?;
+                }
+            }
         }
         // The command that got here can run in a worker's worktree, which the engineer
         // removes later, and a live process's folder can't be removed on Windows. So the
@@ -134,16 +206,25 @@ pub fn revive(hc: &impl Hc, root: &Path, space: Option<&str>, heelr: &Path) -> O
         };
         start_watcher(hc, &space, heelr, false, &extras).map(Some)
     })();
+    let stopped = "the space's watcher stopped answering";
     match started {
         // Another command started it first, and says so itself.
         Ok(None | Some(Watcher { started: false, .. })) => None,
         Ok(Some(Watcher { address, .. })) => Some(Revived {
-            line: format!("started the space's watcher in terminal {address}"),
+            line: if replacing {
+                format!("{stopped}, so heelr started another in terminal {address}")
+            } else {
+                format!("started the space's watcher in terminal {address}")
+            },
             address: Some(address),
         }),
         Err(error) => Some(Revived {
             address: None,
-            line: format!("couldn't start the space's watcher: {error}"),
+            line: if replacing {
+                format!("{stopped}, and heelr couldn't start another: {error}")
+            } else {
+                format!("couldn't start the space's watcher: {error}")
+            },
         }),
     }
 }
@@ -206,7 +287,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let hc = without_watcher();
 
-        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
 
         assert_eq!(
             revived,
@@ -235,7 +316,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let hc = without_watcher();
 
-        revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
 
         let folder = Space::new(state.path(), "sp1").unwrap();
         assert_eq!(hc.programs.borrow()[0].cwd.as_deref(), Some(folder.dir()));
@@ -251,7 +332,7 @@ mod tests {
 
         let reviving = std::thread::spawn(move || {
             let hc = without_watcher();
-            let revived = revive(&hc, &root, Some("sp1"), Path::new("/bin/heelr"));
+            let revived = revive(&hc, &root, Some("sp1"), Path::new("/bin/heelr"), 0);
             (revived, hc.programs.into_inner().len())
         });
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -270,7 +351,7 @@ mod tests {
             &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")],
         ));
 
-        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
 
         assert_eq!(revived, None);
         assert!(hc.programs.borrow().is_empty());
@@ -284,7 +365,7 @@ mod tests {
             ..FakeHc::default()
         };
 
-        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
 
         assert_eq!(revived, None);
         assert!(hc.programs.borrow().is_empty());
@@ -297,9 +378,9 @@ mod tests {
         let hc = without_watcher();
         hold(&space, 5).unwrap();
 
-        let held = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        let held = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
         release(&space).unwrap();
-        let released = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        let released = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
 
         assert_eq!(held, None);
         assert_eq!(
@@ -327,7 +408,13 @@ mod tests {
             ..FakeHc::default()
         };
 
-        revive(&hc, state.path(), Some(DEMO_SPACE), Path::new("/bin/heelr"));
+        revive(
+            &hc,
+            state.path(),
+            Some(DEMO_SPACE),
+            Path::new("/bin/heelr"),
+            0,
+        );
 
         assert!(
             hc.programs.borrow()[0]
@@ -346,12 +433,167 @@ mod tests {
             ..without_watcher()
         };
 
-        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr")).unwrap();
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0).unwrap();
 
         assert_eq!(revived.address, None);
         assert_eq!(
             revived.line,
             "couldn't start the space's watcher: `hc run` failed: the core stopped"
+        );
+    }
+
+    /// When the space's watcher in `stuck_with_a_watcher` started.
+    const STARTED: u64 = 1_000;
+
+    /// Space `sp1`, under `root`, with a live drover, and a watcher in `t2` that started at
+    /// [`STARTED`] and last recorded a heartbeat at `beat`.
+    fn stuck_with_a_watcher(root: &Path, beat: Option<u64>) -> FakeHc {
+        let mut hc = without_watcher();
+        let mut watcher = terminal("t2", &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")]);
+        watcher.created_ms = Some(STARTED);
+        hc.terminals.push(watcher);
+        if let Some(beat) = beat {
+            let folder = Space::new(root, "sp1").unwrap();
+            write_whole(&folder.watcher_heartbeat(), &beat.to_string()).unwrap();
+        }
+        hc
+    }
+
+    #[test]
+    fn revive_replaces_a_watcher_whose_last_heartbeat_is_old() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = stuck_with_a_watcher(state.path(), Some(5_000));
+
+        let revived = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            5_000 + STUCK_MS + 1,
+        );
+
+        assert_eq!(*hc.killed.borrow(), ["t2"]);
+        assert_eq!(hc.programs.borrow().len(), 1);
+        assert_eq!(
+            revived,
+            Some(Revived {
+                address: Some("t98".to_string()),
+                line: "the space's watcher stopped answering, so heelr started another in terminal t98"
+                    .to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn revive_leaves_a_watcher_whose_last_heartbeat_is_within_the_limit() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = stuck_with_a_watcher(state.path(), Some(5_000));
+
+        let revived = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            5_000 + STUCK_MS,
+        );
+
+        assert_eq!(revived, None);
+        assert!(hc.killed.borrow().is_empty());
+        assert!(hc.programs.borrow().is_empty());
+    }
+
+    #[test]
+    fn revive_counts_from_its_start_for_a_watcher_with_no_heartbeat_of_its_own() {
+        let state = tempfile::tempdir().unwrap();
+        // The last heartbeat is an earlier watcher's, from before this one started.
+        let hc = stuck_with_a_watcher(state.path(), Some(0));
+
+        let in_time = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            STARTED + STUCK_MS,
+        );
+        let late = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            STARTED + STUCK_MS + 1,
+        );
+
+        assert_eq!(in_time, None);
+        assert_eq!(
+            late.and_then(|revived| revived.address),
+            Some("t98".to_string())
+        );
+    }
+
+    #[test]
+    fn revive_counts_from_its_start_for_a_watcher_in_a_space_with_no_heartbeat() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = stuck_with_a_watcher(state.path(), None);
+
+        let in_time = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            STARTED + STUCK_MS,
+        );
+        let late = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            STARTED + STUCK_MS + 1,
+        );
+
+        assert_eq!(in_time, None);
+        assert_eq!(
+            late.and_then(|revived| revived.address),
+            Some("t98".to_string())
+        );
+    }
+
+    #[test]
+    fn revive_leaves_a_watcher_whose_start_hc_does_not_say() {
+        let state = tempfile::tempdir().unwrap();
+        let mut hc = stuck_with_a_watcher(state.path(), Some(0));
+        hc.terminals[1].created_ms = None;
+
+        let revived = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            STARTED + STUCK_MS * 10,
+        );
+
+        assert_eq!(revived, None);
+        assert!(hc.killed.borrow().is_empty());
+    }
+
+    #[test]
+    fn revive_says_why_it_could_not_replace_a_stuck_watcher() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = stuck_with_a_watcher(state.path(), Some(0));
+        hc.refuse_run.set(true);
+
+        let revived = revive(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            STARTED + STUCK_MS + 1,
+        )
+        .unwrap();
+
+        assert_eq!(revived.address, None);
+        assert_eq!(
+            revived.line,
+            "the space's watcher stopped answering, and heelr couldn't start another: `hc run` failed: the core stopped"
         );
     }
 
@@ -369,7 +611,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let hc = without_watcher();
 
-        revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
 
         assert_eq!(hc.programs.borrow()[0].name.as_deref(), Some("wsp1"));
     }
@@ -387,7 +629,7 @@ mod tests {
             ..terminal("t5", &[(ROLE_LABEL, "watch")])
         });
 
-        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"));
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
         let found = start_watcher(
             &hc,
             "sp1",

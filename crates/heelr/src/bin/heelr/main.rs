@@ -58,7 +58,8 @@ fn main() -> ExitCode {
                 let engineer = settings::read(settings::file_from_env().as_deref())?;
                 let days = settings::news_days(news_days, &engineer);
                 // The watcher starts first, so the report lists it.
-                let watcher = up::revive(&hc, &root, space.as_deref(), &heelr_program());
+                let watcher =
+                    up::revive(&hc, &root, space.as_deref(), &heelr_program(), run::now());
                 let mut report = status::report(&hc, &root, space.as_deref(), days, run::now())?;
                 report.watcher = watcher;
                 Ok(report)
@@ -330,7 +331,7 @@ fn main() -> ExitCode {
             .and_then(|_| state::root_from_env())
             .and_then(|root| {
                 watch::watch(
-                    &hc,
+                    &HcCli::from_env().within(watch::HC_LIMIT),
                     &root,
                     settings::file_from_env().as_deref(),
                     space.as_deref(),
@@ -395,7 +396,7 @@ fn heelr_program() -> PathBuf {
 /// `output`, with a line after it when the space this runs in has a live drover and no
 /// watcher, and this started one or failed to.
 fn with_revived(hc: &HcCli, root: &Path, output: String) -> String {
-    match up::revive(hc, root, None, &heelr_program()) {
+    match up::revive(hc, root, None, &heelr_program(), run::now()) {
         Some(revived) => format!("{output}\n{}", revived.line),
         None => output,
     }
