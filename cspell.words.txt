@@ -54,6 +54,7 @@ natively
 numstat
 Osmani
 pathspecs
+peekable
 Pocock
 prolog
 pypi

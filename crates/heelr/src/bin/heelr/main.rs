@@ -16,7 +16,7 @@ use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
     inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, roles,
-    run, run_done, session, settings, state, status, submit, up, verifier, watch,
+    run, run_done, session, settings, space_state, state, status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
@@ -72,6 +72,42 @@ fn main() -> ExitCode {
                 Ok(with_notice(&hc, &root, space.as_deref(), json, text))
             })
             .map(|output| (output, ExitCode::SUCCESS)),
+        Command::State {
+            space,
+            files,
+            file,
+            search,
+            json,
+        } => state::root_from_env()
+            .and_then(|root| {
+                if files || file.is_some() || search.is_some() {
+                    let id = heelr::hc::space_of(&hc, space.as_deref())?;
+                    let folder = state::Space::new(&root, &id)?;
+                    if let Some(text) = search {
+                        return Ok(render(
+                            &space_state::search::search(&folder, &text)?,
+                            json,
+                            space_state::search::Search::to_text,
+                        ));
+                    }
+                    return Ok(match file {
+                        Some(file) => render(
+                            &space_state::raw::read(&folder, &file)?,
+                            json,
+                            space_state::raw::Opened::to_text,
+                        ),
+                        None => render(
+                            &space_state::raw::files(&folder, &id)?,
+                            json,
+                            space_state::raw::Files::to_text,
+                        ),
+                    });
+                }
+                let engineer = settings::read(settings::file_from_env().as_deref())?;
+                let shown = space_state::show(&hc, &root, space.as_deref(), &engineer)?;
+                Ok(render(&shown, json, space_state::Shown::to_text))
+            })
+            .map(|text| (text, ExitCode::SUCCESS)),
         Command::Clean { space, yes, json } => state::root_from_env()
             .and_then(|root| {
                 let cleaned = clean::clean(&hc, &root, space.as_deref(), yes, run::now())?;
@@ -1038,8 +1074,9 @@ mod tests {
 
     /// The commands the diagram leaves out, because they don't explain the architecture.
     /// `heelr --help` lists them. A new command gets a chip in the diagram or a place here.
-    const NOT_DRAWN: [&str; 9] = [
-        "clean", "doctor", "undock", "session", "settings", "playbook", "reviewer", "demo", "watch",
+    const NOT_DRAWN: [&str; 10] = [
+        "state", "clean", "doctor", "undock", "session", "settings", "playbook", "reviewer",
+        "demo", "watch",
     ];
 
     /// The diagram from the heading of its `heelr CLI` box on, where the chips are. A word

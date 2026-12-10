@@ -57,6 +57,55 @@ fn tail_reads_only_the_end_of_a_long_log() {
 }
 
 #[test]
+fn back_gives_the_records_newest_first_until_told_to_stop() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = Log::new(folder.path().join("watch.jsonl"));
+    for n in 1..=5 {
+        log.append(&Note { n }).unwrap();
+    }
+    let mut given = Vec::new();
+    let mut all = Vec::new();
+
+    log.back(|note: Note| {
+        given.push(note.n);
+        note.n != 3
+    })
+    .unwrap();
+    log.back(|note: Note| {
+        all.push(note.n);
+        true
+    })
+    .unwrap();
+    let missing = Log::new(folder.path().join("none.jsonl")).back(|_: Note| true);
+
+    assert_eq!(given, [5, 4, 3]);
+    assert_eq!(all, [5, 4, 3, 2, 1]);
+    assert!(missing.is_ok());
+}
+
+#[test]
+fn back_reads_whole_lines_across_its_reads() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = Log::new(folder.path().join("watch.jsonl"));
+    // Read 5 bytes at a time: a line that isn't a record, a record longer than a read, and a
+    // last line with no newline, as a write a crash cut short leaves.
+    fs::write(
+        log.path(),
+        "{\"n\":1}\nnot json\n{\"n\":2}\n{\"n\":        3}\n\n{\"n\":4}\n{\"n\":       5}",
+    )
+    .unwrap();
+    let mut given = Vec::new();
+
+    log.try_back(5, &mut |note: Note| {
+        given.push(note.n);
+        true
+    })
+    .unwrap();
+
+    assert_eq!(given, [5, 4, 3, 2, 1]);
+}
+
+#[test]
 fn append_writes_one_json_line_for_each_record_in_order() {
     let folder = tempfile::tempdir().unwrap();
     let log = Log::new(folder.path().join("news.jsonl"));

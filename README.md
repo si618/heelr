@@ -45,7 +45,7 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 - **`heelr status`** lists the space's terminals and what each last reported.
 - **`heelr --skill`** prints the manual an agent reads to use `heelr`, as `hc --skill` does for `hc`. Point an agent that Heelr didn't start at it.
 
-The `heelr` panel shows what waits on you, then the herd, then the news of the last 7 days. A click on a row goes to its terminal. `Logs` at its foot shows what the watcher did.
+The `heelr` panel shows what waits on you, then the herd. A click on a row goes to its terminal. `Debug` at its foot opens a dialog with the news of the last 7 days, what the watcher did, and what the space's state holds.
 
 To dock the panel, run `heelr dock`. It adds the panel and one line under the list of spaces to the layout the app shows, and leaves the rest of that layout as it is. `heelr undock` takes them out again. A click on the line hides and shows the panel, and so does `Heelr: show or hide the panel` in the command palette. In a layout without them, `herdr-app do mod.open --name heelr` opens the panel as a dialog. For the details, see [docs/dock.md](docs/dock.md).
 
@@ -153,7 +153,7 @@ To change one, click `Heelr Settings` at the foot of the panel, or run `heelr se
 
 ### Cleaning up
 
-A space keeps what every run and review left. `heelr clean` lists what's left of runs that are over, and of spaces that have closed, and removes nothing. `heelr clean --yes` removes it, and so does `clean up` in the panel. With `clean.auto` on, the watcher does it for you.
+A space keeps what every run and review left. `heelr clean` lists what's left of runs that are over, and of spaces that have closed, and removes nothing. `heelr clean --yes` removes it, and so does `Clean up` in the panel. With `clean.auto` on, the watcher does it for you.
 
 ### The demo
 
