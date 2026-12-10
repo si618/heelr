@@ -2,10 +2,12 @@
 //! Only the `heelr` program reads this file. The program's files are the ones in this
 //! folder, and the library's are in `src/`.
 
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use heelr::{findings, settings, submit};
+use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
+use heelr::{findings, playbook, settings, submit};
 
 #[derive(Parser)]
 #[command(
@@ -122,8 +124,12 @@ pub(crate) enum Command {
         debug: bool,
         /// The playbook the drover moves the work by. `heelr playbook list` names them. The
         /// space keeps a copy, which a later drover reads without the flag
-        #[arg(long, value_name = "NAME")]
+        #[arg(long, value_name = "NAME", add = ArgValueCompleter::new(playbook_names))]
         playbook: Option<String>,
+        /// The engineer's first request to the drover, which its task ends with. A drover
+        /// that's already running has its task, so it isn't sent
+        #[arg(long)]
+        prompt: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
@@ -677,10 +683,41 @@ pub(crate) enum RunCommand {
     },
 }
 
+/// The names of the playbooks in Heelr's config folder that start with what was typed, each
+/// with what it's for, as `heelr playbook list` lists them.
+fn playbook_names(typed: &OsStr) -> Vec<CompletionCandidate> {
+    let (Some(typed), Ok(folder)) = (
+        typed.to_str(),
+        playbook::folder(settings::file_from_env().as_deref()),
+    ) else {
+        return Vec::new();
+    };
+    playbook::starting_with(&folder, typed)
+        .into_iter()
+        .map(|playbook| {
+            CompletionCandidate::new(playbook.name).help(
+                Some(playbook.description)
+                    .filter(|it| !it.is_empty())
+                    .map(Into::into),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use clap::CommandFactory;
+
+    #[test]
+    fn up_takes_a_prompt() {
+        let cli = Cli::try_parse_from(["heelr", "up", "--prompt", "Add a dark theme."]).unwrap();
+
+        let Some(Command::Up { prompt, .. }) = cli.command else {
+            panic!("not `heelr up`");
+        };
+        assert_eq!(prompt.as_deref(), Some("Add a dark theme."));
+    }
 
     #[test]
     fn cli_takes_skill_with_no_command() {

@@ -149,7 +149,7 @@ Not built yet:
 
 ## The drover
 
-`heelr up`, built in Phase 1, starts a space's drover and its watcher. The drover starts each worker with `heelr run start`. A worker reports with `heelr run status` and hands in its run with `heelr run deliver`, which runs the repository's checks. The watcher turns status changes into news for the drover, and `heelr inbox` lists what waits on the engineer.
+`heelr up`, built in Phase 1, starts a space's drover and its watcher. `heelr up --prompt` ends a new drover's task with the engineer's first request, and a drover that's already running doesn't get it. The drover starts each worker with `heelr run start`. A worker reports with `heelr run status` and hands in its run with `heelr run deliver`, which runs the repository's checks. The watcher turns status changes into news for the drover, and `heelr inbox` lists what waits on the engineer.
 
 For each part as built, see [docs/drover.md](docs/drover.md): starting, delegating, progress, news, the inbox, checks, and worktrees.
 
