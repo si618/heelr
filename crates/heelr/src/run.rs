@@ -427,17 +427,34 @@ struct Told {
 /// submission that waits for a worker each ask it, so none of them starts a run that's
 /// over again.
 pub(crate) fn done_at(space: &Space, run: &str) -> Result<Option<u64>, Error> {
-    Ok(done_times(space)?.remove(run))
+    // Only this run's news decides whether `progress.jsonl` is read, so a log that can't be
+    // read fails only a run that might be done.
+    let Some(last) = last_news(space)?.remove(run) else {
+        return Ok(None);
+    };
+    if last.kind != "done" {
+        return Ok(None);
+    }
+    let reported_since = latest_progress(space)?
+        .get(run)
+        .is_some_and(|progress| progress.at > last.at);
+    Ok((!reported_since).then_some(last.at))
+}
+
+/// The last news of each run in `space`, by run name, from one read of `news.jsonl`.
+fn last_news(space: &Space) -> Result<BTreeMap<String, Told>, Error> {
+    let mut last = BTreeMap::new();
+    for told in space.news().read::<Told>()?.records {
+        last.insert(told.run.clone(), told);
+    }
+    Ok(last)
 }
 
 /// When `heelr run done` recorded that each run in `space` is over, by run name, as
 /// [`done_at`] gives it for one. It reads `news.jsonl` once, and `progress.jsonl` once when
 /// a run's last news is `done`, so `heelr state` asks it once for every run.
 pub(crate) fn done_times(space: &Space) -> Result<BTreeMap<String, u64>, Error> {
-    let mut last: BTreeMap<String, Told> = BTreeMap::new();
-    for told in space.news().read::<Told>()?.records {
-        last.insert(told.run.clone(), told);
-    }
+    let mut last = last_news(space)?;
     last.retain(|_, told| told.kind == "done");
     if last.is_empty() {
         return Ok(BTreeMap::new());

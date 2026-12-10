@@ -217,3 +217,22 @@ fn done_times_reads_no_progress_when_no_run_is_done() {
 
     assert_eq!(done, BTreeMap::new());
 }
+
+#[test]
+fn done_at_reads_no_progress_for_a_run_that_is_not_done() {
+    let state = tempfile::tempdir().unwrap();
+    let log = space(state.path()).news();
+    log.append(&News {
+        at: 3,
+        run: "add-tests".to_string(),
+        ..news(Kind::Done, None)
+    })
+    .unwrap();
+    log.append(&news(Kind::Ready, None)).unwrap();
+    // A progress log that can't be read fails any read of it.
+    std::fs::create_dir_all(space(state.path()).progress().path()).unwrap();
+
+    let at = done_at(&space(state.path()), "fix-anchors").unwrap();
+
+    assert_eq!(at, None);
+}
