@@ -89,7 +89,7 @@ impl News {
 
     /// The text typed into the drover's terminal.
     pub fn to_message(&self) -> String {
-        format!("heelr news, no reply needed: {}", self.to_text())
+        format!("heelr news: {}", self.to_text())
     }
 }
 
@@ -109,17 +109,17 @@ mod tests {
     }
 
     #[test]
-    fn to_message_names_the_run_and_asks_for_no_reply() {
+    fn to_message_names_the_run_after_the_news_prefix() {
         let ready = news(Kind::Ready, None).to_message();
         let failed = news(Kind::Failed, Some("exited with code 3")).to_message();
 
         assert_eq!(
             ready,
-            "heelr news, no reply needed: run `fix-anchors` is ready in terminal t2"
+            "heelr news: run `fix-anchors` is ready in terminal t2"
         );
         assert_eq!(
             failed,
-            "heelr news, no reply needed: run `fix-anchors` failed in terminal t2: exited with code 3"
+            "heelr news: run `fix-anchors` failed in terminal t2: exited with code 3"
         );
     }
 
@@ -214,7 +214,7 @@ mod tests {
 
         assert_eq!(
             approved,
-            "heelr news, no reply needed: run `fix-anchors` was approved in terminal t2: the engineer approved round 2"
+            "heelr news: run `fix-anchors` was approved in terminal t2: the engineer approved round 2"
         );
         assert_eq!(
             changes,

@@ -29,7 +29,7 @@ fn watch_calls_a_turn_that_ends_without_run_deliver_a_turn_ended() {
         *hc.sent.borrow(),
         [(
             "t1".to_string(),
-            "heelr news, no reply needed: run `fix-anchors` ended its turn in terminal t2 \
+            "heelr news: run `fix-anchors` ended its turn in terminal t2 \
              without `heelr run deliver`"
                 .to_string()
         )]
@@ -158,13 +158,11 @@ fn watch_sends_the_drover_only_the_news_that_needs_judgement() {
         [
             (
                 "t1".to_string(),
-                "heelr news, no reply needed: run `fix-anchors` needs you in terminal t2"
-                    .to_string()
+                "heelr news: run `fix-anchors` needs you in terminal t2".to_string()
             ),
             (
                 "t1".to_string(),
-                "heelr news, no reply needed: run `fix-anchors` is ready in terminal t2"
-                    .to_string()
+                "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
             ),
         ]
     );
@@ -238,7 +236,7 @@ fn watch_with_debug_writes_each_event_and_what_came_of_it() {
          no review of run `fix-anchors`: its delivery doesn't say where the work is\n\
          event: line 5\n  \
            no news: nothing changed for a run\n  \
-           sent to t1: heelr news, no reply needed: run `fix-anchors` is ready in terminal t2\n"
+           sent to t1: heelr news: run `fix-anchors` is ready in terminal t2\n"
     );
 }
 
@@ -297,7 +295,7 @@ fn watch_holds_the_news_until_a_drover_starts() {
         *hc.sent.borrow(),
         [(
             "t9".to_string(),
-            "heelr news, no reply needed: run `fix-anchors` is ready in terminal t2".to_string()
+            "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
         )]
     );
 }

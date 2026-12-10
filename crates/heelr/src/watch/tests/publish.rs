@@ -18,7 +18,7 @@ fn asks(hc: &FakeHc) -> Vec<(String, String)> {
     hc.sent
         .borrow()
         .iter()
-        .filter(|(_, message)| message.starts_with("heelr report, "))
+        .filter(|(_, message)| message.starts_with("heelr report: "))
         .cloned()
         .collect()
 }
@@ -45,7 +45,7 @@ fn watch_asks_the_drover_once_to_publish_a_report_that_changes_often() {
         [(
             "t1".to_string(),
             format!(
-                "heelr report, no reply needed: publish \"{}\" and record its URL",
+                "heelr report: publish \"{}\" and record its URL",
                 space.report().display()
             )
         )]
