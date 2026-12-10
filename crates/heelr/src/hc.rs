@@ -69,6 +69,12 @@ pub trait Hc {
     fn events(&self, space: &str) -> Result<Events, Error>;
 }
 
+/// Whether `error` is `hc` saying that no terminal has the address asked for, as after
+/// `hc rm` removed it. Any other failure says nothing about the terminal.
+pub fn is_not_found(error: &Error) -> bool {
+    matches!(error, Error::HcFailed { stderr, .. } if stderr.contains(r#""kind":"not_found""#))
+}
+
 /// The lines that tell a person a task wasn't sent, and how to look at the terminal.
 pub fn task_not_sent(address: &str, reason: Option<&str>) -> String {
     let reason = reason.unwrap_or("hc gave no reason");
@@ -220,5 +226,19 @@ mod tests {
         let found = find_labelled(&hc, "sp1", RUN_LABEL, "fix-anchors").unwrap();
 
         assert_eq!(found, None);
+    }
+
+    #[test]
+    fn is_not_found_reads_the_kind_of_the_error_hc_prints() {
+        let failed = |stderr: &str| Error::HcFailed {
+            args: vec![],
+            stderr: stderr.to_string(),
+        };
+        let gone = r#"{"error":{"hint":"see `hc ls --all`","kind":"not_found","message":"no terminal \"t9\""}}"#;
+        let other = r#"{"error":{"kind":"invalid_params","message":"not_found"}}"#;
+
+        assert!(is_not_found(&failed(gone)));
+        assert!(!is_not_found(&failed(other)));
+        assert!(!is_not_found(&Error::NoSpace));
     }
 }

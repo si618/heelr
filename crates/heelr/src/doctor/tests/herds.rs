@@ -63,6 +63,19 @@ fn lost_passes_over_a_terminal_removed_after_the_listing() {
 }
 
 #[test]
+fn lost_fails_when_hc_cannot_read_a_listed_terminal() {
+    let hc = FakeHc {
+        terminals: vec![of("t1", "sp1", "drover"), of("t2", "sp1", "worker")],
+        ..FakeHc::default()
+    };
+    hc.refuse_get.set(true);
+
+    let lost = lost(&hc);
+
+    assert!(matches!(lost, Err(Error::HcFailed { .. })), "{lost:?}");
+}
+
+#[test]
 fn lost_takes_a_kept_drover_that_herdr_core_recovers_as_the_drover() {
     let hc = FakeHc {
         terminals: vec![

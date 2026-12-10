@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Check, Outcome, Report};
 use crate::error::Error;
-use crate::hc::{Hc, Role, SPACE_LABEL, space_shown};
+use crate::hc::{Hc, Role, SPACE_LABEL, is_not_found, space_shown};
 
 /// A space whose herd lives and whose drover doesn't.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,10 +31,12 @@ const HERD: [Role; 5] = [
 /// Every space on the machine whose herd lives and whose drover doesn't, by id.
 pub fn lost(hc: &impl Hc) -> Result<Vec<Lost>, Error> {
     // The space of a live terminal, and the name the app shows for it. A terminal that `hc
-    // rm` removed after the listing is gone, as a finished one is.
+    // rm` removed after the listing is gone, as a finished one is. Any other failure means
+    // the terminal wasn't read, and the check says so.
     let space_of = |address: &str| -> Result<Option<(String, Option<String>)>, Error> {
-        let Ok(detail) = hc.terminal(address) else {
-            return Ok(None);
+        let detail = match hc.terminal(address) {
+            Err(error) if is_not_found(&error) => return Ok(None),
+            read => read?,
         };
         if detail.is_finished() {
             return Ok(None);

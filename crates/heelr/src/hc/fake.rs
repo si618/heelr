@@ -126,6 +126,8 @@ pub(crate) struct FakeHc {
     /// The terminals a listing still names and `terminal` no longer finds, as when `hc rm`
     /// removes one between the two calls.
     pub removed_after_listing: Vec<String>,
+    /// Whether `terminal` fails for a reason other than a removed terminal.
+    pub refuse_get: Cell<bool>,
     /// A file whose lock `watched` checks at each call it records.
     pub lock_file: Option<PathBuf>,
     /// With `lock_file`, each listing, start, run, and kill, in order, with whether another
@@ -228,7 +230,15 @@ impl Hc for FakeHc {
         {
             return Err(Error::HcFailed {
                 args: vec!["get".to_string(), address.to_string()],
-                stderr: "no such terminal".to_string(),
+                stderr: format!(
+                    r#"{{"error":{{"kind":"not_found","message":"no terminal {address}"}}}}"#
+                ),
+            });
+        }
+        if self.refuse_get.get() {
+            return Err(Error::HcFailed {
+                args: vec!["get".to_string(), address.to_string()],
+                stderr: "the core stopped".to_string(),
             });
         }
         // `hc` takes a terminal's name in place of its address.
