@@ -129,6 +129,7 @@ fn main() -> ExitCode {
             space,
             debug,
             playbook,
+            prompt,
             json,
         } => state::root_from_env()
             .and_then(|root| {
@@ -152,17 +153,14 @@ fn main() -> ExitCode {
                 // herdr-core doesn't search this terminal's `PATH`, so the watcher starts
                 // from the full path of this program.
                 let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
-                up::up_with_playbooks(
-                    &hc,
-                    &root,
-                    space.as_deref(),
-                    &heelr,
-                    debug,
-                    playbook
+                let options = up::Options {
+                    named: playbook
                         .as_ref()
                         .map(|playbook| (playbook, named.as_slice())),
-                    has_config.then_some(&default as up::ReadDefault<'_>),
-                )
+                    default: has_config.then_some(&default as up::ReadDefault<'_>),
+                    prompt: prompt.as_deref(),
+                };
+                up::up_with_options(&hc, &root, space.as_deref(), &heelr, debug, &options)
             })
             .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),
         Command::Down {

@@ -41,6 +41,12 @@ pub struct Up {
     pub task: Option<String>,
     /// Whether the task reached a drover started now. Always true for one already running.
     pub task_sent: bool,
+    /// The engineer's first request to the drover, from `--prompt`, as the task gives it.
+    pub prompt: Option<String>,
+    /// Whether the prompt is in the task of a drover started now. False for a drover that was
+    /// already running, which has its task, so the engineer types the request to it instead.
+    /// False without a prompt.
+    pub prompt_sent: bool,
     pub reason: Option<String>,
     /// The watcher's terminal.
     pub watcher: String,
@@ -80,6 +86,13 @@ impl Up {
         if self.watcher_started {
             let _ = write!(text, "\nstarted its watcher in terminal {}", self.watcher);
         }
+        if self.prompt.is_some() && !self.started {
+            let _ = write!(
+                text,
+                "\nthe prompt wasn't sent: the drover already has its task, so type the request in terminal {}",
+                self.address
+            );
+        }
         if !self.task_sent {
             text.push('\n');
             text.push_str(&task_not_sent(&self.address, self.reason.as_deref()));
@@ -100,7 +113,7 @@ pub fn up(
     heelr: &Path,
     debug: bool,
 ) -> Result<Up, Error> {
-    up_with_playbook(hc, root, space, heelr, debug, None, &[])
+    up_with_options(hc, root, space, heelr, debug, &Options::default())
 }
 
 /// A playbook and the reviewers it names, which [`reviewers::of_playbook`] reads.
@@ -110,18 +123,29 @@ pub type Named<'a> = (&'a Playbook, &'a [ReviewerFile]);
 /// that gets the default, so a default that can't be read stops no other space.
 pub type ReadDefault<'a> = &'a dyn Fn() -> Result<(Playbook, Vec<ReviewerFile>), Error>;
 
-/// [`up`], with `named` as the space's playbook from now on, or `default` when the
-/// engineer named none and the space has none: the default playbook, which a space gets
-/// when its drover starts. A space with a live drover refuses a named playbook.
-pub fn up_with_playbooks(
+/// What the engineer gave `heelr up` beyond the space.
+#[derive(Default)]
+pub struct Options<'a> {
+    /// The space's playbook from now on. A space with a live drover refuses one.
+    pub named: Option<Named<'a>>,
+    /// Reads the default playbook, which a space gets when its drover starts, when the
+    /// engineer named none and the space has none.
+    pub default: Option<ReadDefault<'a>>,
+    /// The engineer's first request, which the task of a drover started now ends with. A
+    /// drover that's already running has its task, so it doesn't get it.
+    pub prompt: Option<&'a str>,
+}
+
+/// [`up`], with the playbook and the first request in `options`.
+pub fn up_with_options(
     hc: &impl Hc,
     root: &Path,
     space: Option<&str>,
     heelr: &Path,
     debug: bool,
-    named: Option<Named<'_>>,
-    default: Option<ReadDefault<'_>>,
+    options: &Options<'_>,
 ) -> Result<Up, Error> {
+    let named = options.named;
     let space_id = space_of(hc, space)?;
     if let Some(demo) = Space::new(root, &space_id)?.demo() {
         return Err(Error::DemoRunning {
@@ -132,7 +156,8 @@ pub fn up_with_playbooks(
     let extras = Extras {
         playbook: named.map(|(playbook, _)| playbook),
         reviewers: named.map_or(&[], |(_, reviewers)| reviewers),
-        default,
+        default: options.default,
+        prompt: options.prompt,
         ..Extras::default()
     };
     up_with(hc, root, &space_id, heelr, debug, &extras)
@@ -150,8 +175,11 @@ pub fn up_with_playbook(
     playbook: Option<&Playbook>,
     reviewers: &[ReviewerFile],
 ) -> Result<Up, Error> {
-    let named = playbook.map(|playbook| (playbook, reviewers));
-    up_with_playbooks(hc, root, space, heelr, debug, named, None)
+    let options = Options {
+        named: playbook.map(|playbook| (playbook, reviewers)),
+        ..Options::default()
+    };
+    up_with_options(hc, root, space, heelr, debug, &options)
 }
 
 /// What a demo changes about the terminals `up` starts.
@@ -171,6 +199,8 @@ pub(crate) struct Extras<'a> {
     pub cwd: Option<PathBuf>,
     /// What the drover's task opens with.
     pub opening: &'static str,
+    /// The engineer's first request, which the drover's task ends with. A demo has none.
+    pub prompt: Option<&'a str>,
     /// Whether the drover's agent is a fake agent, which needs no model.
     pub fake: bool,
 }
@@ -179,7 +209,9 @@ pub(crate) struct Extras<'a> {
 /// Two spaces can share a name, so the task tells the drover to pass the id to `--space` and
 /// to give the id with the name when it names the space to the engineer. `playbook` is the space's copy of its playbook. `runs` are the space's live
 /// runs, each with its worker's terminal. A space that has some had a drover before, so the
-/// task says where the new one finds what the last one planned.
+/// task says where the new one finds what the last one planned. `prompt` is the engineer's
+/// first request, which the task ends with, after a line that marks it as theirs.
+#[expect(clippy::too_many_arguments, reason = "each is a part of the task")]
 fn drover_task(
     opening: &str,
     space_id: &str,
@@ -188,6 +220,7 @@ fn drover_task(
     playbook: Option<&Path>,
     runs: &[(String, String)],
     briefs: &Path,
+    prompt: Option<&str>,
 ) -> String {
     let space = match space_name {
         Some(name) => format!("{name} (`{space_id}`)"),
@@ -220,6 +253,12 @@ fn drover_task(
             " You take over from a drover that ended, and its runs are live: {}. Each run's brief is in {}, named after the run. Read them before you ask the engineer anything, and don't start those runs again.",
             listed.join(", "),
             briefs.display()
+        );
+    }
+    if let Some(prompt) = prompt {
+        let _ = write!(
+            task,
+            "\n\nThe engineer's first request follows, from `heelr up --prompt`. Start on it as you would on a message they type to you.\n\n{prompt}"
         );
     }
     task
@@ -323,6 +362,12 @@ pub(crate) fn up_with(
     } else {
         Vec::new()
     };
+    // A request of blank lines asks nothing.
+    let prompt = extras
+        .prompt
+        .map(str::trim)
+        .filter(|prompt| !prompt.is_empty())
+        .map(String::from);
     // The watcher starts first, so it sees the drover start.
     let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
         Some(address) => (address, false),
@@ -339,6 +384,8 @@ pub(crate) fn up_with(
             reviewers: Vec::new(),
             task: None,
             task_sent: true,
+            prompt,
+            prompt_sent: false,
             reason: None,
             watcher,
             watcher_started,
@@ -358,6 +405,7 @@ pub(crate) fn up_with(
         playbook.as_deref(),
         &live_runs(&terminals, &folder),
         &folder.briefs(),
+        prompt.as_deref(),
     );
     let started = hc.start(&Launch {
         template: template.to_string(),
@@ -380,6 +428,8 @@ pub(crate) fn up_with(
         space_name,
         task: Some(task),
         task_sent,
+        prompt_sent: prompt.is_some(),
+        prompt,
         reason,
         address,
         started: true,
@@ -798,14 +848,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let heelr = Path::new("/bin/heelr");
 
-        let result = up_with_playbooks(
+        let result = up_with_options(
             &hc,
             root.path(),
             None,
             heelr,
             false,
-            None,
-            Some(&|| Ok((default(), vec![reviewer("lean")]))),
+            &Options {
+                default: Some(&|| Ok((default(), vec![reviewer("lean")]))),
+                ..Options::default()
+            },
         )
         .unwrap();
 
@@ -835,14 +887,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let heelr = Path::new("/bin/heelr");
 
-        let error = up_with_playbooks(
+        let error = up_with_options(
             &hc,
             root.path(),
             None,
             heelr,
             false,
-            None,
-            Some(&|| Err(Error::NoConfigFolder)),
+            &Options {
+                default: Some(&|| Err(Error::NoConfigFolder)),
+                ..Options::default()
+            },
         )
         .unwrap_err();
 
@@ -866,15 +920,17 @@ mod tests {
         )
         .unwrap();
 
-        up_with_playbooks(
+        up_with_options(
             &shell(),
             root.path(),
             None,
             heelr,
             false,
-            None,
-            // One that can't be read, which this space never reads.
-            Some(&|| Err(Error::NoConfigFolder)),
+            &Options {
+                // One that can't be read, which this space never reads.
+                default: Some(&|| Err(Error::NoConfigFolder)),
+                ..Options::default()
+            },
         )
         .unwrap();
 
@@ -897,15 +953,17 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let heelr = Path::new("/bin/heelr");
 
-        let result = up_with_playbooks(
+        let result = up_with_options(
             &hc,
             root.path(),
             None,
             heelr,
             false,
-            None,
-            // One that can't be read, which this space never reads.
-            Some(&|| Err(Error::NoConfigFolder)),
+            &Options {
+                // One that can't be read, which this space never reads.
+                default: Some(&|| Err(Error::NoConfigFolder)),
+                ..Options::default()
+            },
         )
         .unwrap();
 
@@ -1381,5 +1439,118 @@ mod tests {
         .unwrap();
 
         assert_eq!(result.task, Some(hc.launched.borrow()[0].task.clone()));
+    }
+
+    /// [`up`] in `hc`'s space, with `prompt` as the engineer's first request.
+    fn up_with_prompt(hc: &FakeHc, prompt: &str) -> Up {
+        let options = Options {
+            prompt: Some(prompt),
+            ..Options::default()
+        };
+        up_with_options(
+            hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+            &options,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn up_ends_the_drovers_task_with_the_engineers_request_marked_as_theirs() {
+        let hc = shell();
+
+        let result = up_with_prompt(&hc, "  Add a dark theme to the panel.\n");
+
+        let route = Space::new(Path::new("/state"), "sp1").unwrap().route();
+        assert_eq!(
+            hc.launched.borrow()[0].task,
+            format!(
+                "Your space is `sp1`. Its route is in {}.\n\n\
+                 The engineer's first request follows, from `heelr up --prompt`. Start on it \
+                 as you would on a message they type to you.\n\n\
+                 Add a dark theme to the panel.",
+                route.display()
+            )
+        );
+        assert_eq!(
+            result.prompt.as_deref(),
+            Some("Add a dark theme to the panel.")
+        );
+        assert!(result.prompt_sent);
+    }
+
+    #[test]
+    fn up_gives_no_request_for_a_prompt_of_blank_lines() {
+        let hc = shell();
+
+        let result = up_with_prompt(&hc, " \n\t");
+
+        let route = Space::new(Path::new("/state"), "sp1").unwrap().route();
+        assert_eq!(
+            hc.launched.borrow()[0].task,
+            format!("Your space is `sp1`. Its route is in {}.", route.display())
+        );
+        assert_eq!(result.prompt, None);
+        assert!(!result.prompt_sent);
+    }
+
+    #[test]
+    fn up_says_a_live_drover_did_not_get_the_prompt_and_where_to_type_it() {
+        let mut hc = shell();
+        hc.terminals.extend([
+            terminal("t4", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")]),
+            terminal("t5", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "watch")]),
+        ]);
+
+        let result = up_with_prompt(&hc, "Add a dark theme to the panel.");
+
+        assert!(hc.launched.borrow().is_empty());
+        assert!(!result.prompt_sent);
+        assert_eq!(
+            result.prompt.as_deref(),
+            Some("Add a dark theme to the panel.")
+        );
+        assert_eq!(
+            result.to_text(),
+            "space sp1 already has a drover, in terminal t4\n\
+             the prompt wasn't sent: the drover already has its task, so type the request in terminal t4"
+        );
+    }
+
+    #[test]
+    fn up_puts_the_prompt_and_whether_it_was_sent_in_its_json() {
+        let hc = shell();
+
+        let result = up_with_prompt(&hc, "Add a dark theme to the panel.");
+
+        let json = serde_json::to_value(&result).unwrap();
+        assert_eq!(json["prompt"], "Add a dark theme to the panel.");
+        assert_eq!(json["prompt_sent"], true);
+    }
+
+    #[test]
+    fn up_without_a_prompt_says_nothing_of_one() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t4",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+
+        let result = up(
+            &hc,
+            Path::new("/state"),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        let json = serde_json::to_value(&result).unwrap();
+        assert_eq!(json["prompt"], serde_json::Value::Null);
+        assert_eq!(json["prompt_sent"], false);
+        assert!(!result.to_text().contains("prompt"), "{}", result.to_text());
     }
 }
