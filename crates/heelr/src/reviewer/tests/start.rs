@@ -436,6 +436,36 @@ fn start_gives_its_own_rule_when_the_round_holds_no_rules_file() {
 }
 
 #[test]
+fn start_names_the_reviewers_that_already_read_the_round() {
+    let (_state, repo, space) = reviewed();
+    let brief_of = |reviewer| space.reviewer_brief(&name_of(&repo), 1, reviewer);
+    write_whole(&brief_of(Reviewer::Security), "brief").unwrap();
+    write_whole(&brief_of(Reviewer::Standards), "an earlier start's brief").unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(
+        brief.contains("- **This round's other reviewers:** `security`.\n"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn start_names_a_reviewer_that_said_it_is_done_with_no_brief_left() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 7).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(
+        brief.contains("- **This round's other reviewers:** `adversary`.\n"),
+        "{brief}"
+    );
+}
+
+#[test]
 fn start_reads_the_rules_from_the_round_and_not_the_folder() {
     let (_state, repo, space) = reviewed();
     fs::write(repo.path().join("REVIEW.md"), "Added after the round.\n").unwrap();

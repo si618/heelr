@@ -95,11 +95,11 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
     let rounds = review::rounds(space, &worktree, &root)?;
     // The round's playbook might not name `standards`, and a round waits only for the
     // reviewers it kept.
+    let mut others = Vec::new();
     if let Some(latest) = rounds.last() {
         reviewers::add(space, &worktree, latest.n, Reviewer::Standards)?;
+        others = read_by(space, &worktree, latest.n)?;
     }
-    // It starts `standards` alone, so the brief names no other reviewer, and `standards`
-    // reads for security itself.
     read(
         hc,
         space,
@@ -107,8 +107,22 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
         &worktree,
         &rounds,
         Reviewer::Standards,
-        &[],
+        &others,
     )
+}
+
+/// The reviewers of round `n` of the review of `worktree`, other than `standards`, that
+/// started on it or said they're done. One the base's `heelr.json` turns off never starts,
+/// so it isn't among them.
+fn read_by(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
+    let (_, done) = findings::threads(space, worktree, n)?;
+    Ok(reviewers::of_round(space, worktree, n)?
+        .into_iter()
+        .filter(|reviewer| *reviewer != Reviewer::Standards)
+        .filter(|reviewer| {
+            space.started(worktree, n, *reviewer) || done.iter().any(|it| it.reviewer == *reviewer)
+        })
+        .collect())
 }
 
 /// Starts `reviewer` for the last of `rounds`, the rounds of the review of `worktree`, which
