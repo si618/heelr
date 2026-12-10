@@ -346,6 +346,7 @@ fn watch_sends_the_held_news_once_a_new_drover_has_its_task() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 5);
     let hc = a_new_drover_then(vec![status("t9", "working")]);
+    let mut out = Vec::new();
 
     let _ = watch(
         &hc,
@@ -353,8 +354,8 @@ fn watch_sends_the_held_news_once_a_new_drover_has_its_task() {
         None,
         Some("sp1"),
         || 5,
-        &mut Vec::new(),
-        false,
+        &mut out,
+        true,
         |_| false,
     );
 
@@ -365,6 +366,12 @@ fn watch_sends_the_held_news_once_a_new_drover_has_its_task() {
             "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
         )]
     );
+    // The fourth event is the drover's `working`. Fails if the news went out when its
+    // terminal appeared, before its task.
+    let out = String::from_utf8(out).unwrap();
+    let (before, after) = out.split_once("event: line 4\n").unwrap();
+    assert!(!before.contains("sent to t9:"), "{out}");
+    assert!(after.contains("sent to t9:"), "{out}");
 }
 
 #[test]
