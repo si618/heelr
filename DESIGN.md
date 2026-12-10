@@ -21,7 +21,7 @@ This is the first version. It records what's decided and what's built, and [Not 
   | The composer's bar, in a review | Only for a comment on a file, on the round, or on lines the page no longer shows, which have no row  |
 
 - **One click for each row of a list.** The app takes no click handler from an element inside a list, so a row is one target. A row that needs several actions puts them side by side and works out which was clicked from the pointer's place. Move them into the row's own elements when the app allows it.
-- **What waits on you comes first.** The panel shows the inbox, then the herd, and at its foot `Heelr Settings`, then `Debug`. Within the inbox, the most urgent item is first.
+- **What waits on you comes first.** The panel shows the inbox, then the herd, and at its foot `Heelr Settings`, then `Debug`, then `Clean up` when there's something to clean up. Within the inbox, the most urgent item is first.
 
 ## Colour
 

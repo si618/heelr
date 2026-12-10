@@ -696,7 +696,8 @@ export const FOOT = [
 ];
 
 /**
- * `Clean up`, at the end of the foot's line, drawn as the two before it are, with a broom.
+ * `Clean up`, straight after `Debug` at the foot, drawn as the two before it are, with a
+ * broom.
  * It shows only while `canClean` says there's something to clean up.
  */
 export const CLEAN = {
