@@ -411,7 +411,7 @@ pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
     work_tree(space, folder).map(|now| now == *tree)
 }
 
-/// A line of `news.jsonl`, with only what [`done_at`] reads of it. The watcher's own type
+/// A line of `news.jsonl`, with only what [`done_times`] reads of it. The watcher's own type
 /// for it is in a module that depends on this one.
 #[derive(Deserialize)]
 struct Told {
@@ -427,22 +427,31 @@ struct Told {
 /// submission that waits for a worker each ask it, so none of them starts a run that's
 /// over again.
 pub(crate) fn done_at(space: &Space, run: &str) -> Result<Option<u64>, Error> {
-    let Some(last) = space
-        .news()
-        .read::<Told>()?
-        .records
-        .into_iter()
-        .rfind(|told| told.run == run)
-    else {
-        return Ok(None);
-    };
-    if last.kind != "done" {
-        return Ok(None);
+    Ok(done_times(space)?.remove(run))
+}
+
+/// When `heelr run done` recorded that each run in `space` is over, by run name, as
+/// [`done_at`] gives it for one. It reads `news.jsonl` once, and `progress.jsonl` once when
+/// a run's last news is `done`, so `heelr state` asks it once for every run.
+pub(crate) fn done_times(space: &Space) -> Result<BTreeMap<String, u64>, Error> {
+    let mut last: BTreeMap<String, Told> = BTreeMap::new();
+    for told in space.news().read::<Told>()?.records {
+        last.insert(told.run.clone(), told);
     }
-    let reported_since = latest_progress(space)?
-        .get(run)
-        .is_some_and(|progress| progress.at > last.at);
-    Ok((!reported_since).then_some(last.at))
+    last.retain(|_, told| told.kind == "done");
+    if last.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let progress = latest_progress(space)?;
+    Ok(last
+        .into_iter()
+        .filter(|(run, told)| {
+            !progress
+                .get(run)
+                .is_some_and(|reported| reported.at > told.at)
+        })
+        .map(|(run, told)| (run, told.at))
+        .collect())
 }
 
 /// The last progress each run in the space reported, by run name.

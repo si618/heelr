@@ -15,7 +15,7 @@ use crate::playbook;
 use crate::review::{self, Round};
 use crate::reviewers;
 use crate::run::worktree::{self, Worktree};
-use crate::run::{Progress, done_at, latest_progress, work_folders};
+use crate::run::{Progress, done_times, latest_progress, work_folders};
 use crate::session::Session;
 use crate::settings::{self, Set};
 use crate::state::Space;
@@ -288,6 +288,7 @@ pub fn show(
     let worktrees = worktree::recorded(&folder)?;
     let reviews = review::all(&folder)?;
     let briefs = briefs(&folder)?;
+    let done = done_times(&folder)?;
 
     let live_of = |role: &Role| {
         terminals
@@ -339,7 +340,7 @@ pub fn show(
             folder: folder_of_run,
             progress: progress.remove(&name),
             brief: briefs.contains(&name).then(|| folder.brief(&name)),
-            done: done_at(&folder, &name)?,
+            done: done.get(&name).copied(),
             review,
             name,
         });

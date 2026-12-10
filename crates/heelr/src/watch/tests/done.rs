@@ -1,7 +1,7 @@
 //! A run that `heelr run done` ended: the watcher reads its news when the terminal ends.
 
 use super::*;
-use crate::run::done_at;
+use crate::run::{done_at, done_times};
 use crate::run_done;
 
 /// A drover in `t1` and the worker on `fix-anchors` in `t2`, which works.
@@ -175,4 +175,45 @@ fn review_ended_writes_once_to_the_journal_when_it_cannot_read_the_news_log() {
         "{written}"
     );
     assert_eq!(written.lines().count(), 1, "{written}");
+}
+
+#[test]
+fn done_times_gives_every_run_that_is_done_from_one_read_of_each_log() {
+    let state = tempfile::tempdir().unwrap();
+    let log = space(state.path()).news();
+    for (run, kind, at) in [
+        ("fix-anchors", Kind::Done, 3),
+        ("add-tests", Kind::Done, 4),
+        ("add-tests", Kind::Failed, 5),
+        ("tidy", Kind::Done, 6),
+        ("ready-run", Kind::Ready, 7),
+    ] {
+        log.append(&News {
+            at,
+            run: run.to_string(),
+            ..news(kind, None)
+        })
+        .unwrap();
+    }
+    // `fix-anchors` started again after its `done`.
+    progress_at(state.path(), 8);
+
+    let done = done_times(&space(state.path())).unwrap();
+
+    assert_eq!(done, BTreeMap::from([("tidy".to_string(), 6)]));
+}
+
+#[test]
+fn done_times_reads_no_progress_when_no_run_is_done() {
+    let state = tempfile::tempdir().unwrap();
+    space(state.path())
+        .news()
+        .append(&news(Kind::Ready, None))
+        .unwrap();
+    // A progress log that can't be read fails any read of it.
+    std::fs::create_dir_all(space(state.path()).progress().path()).unwrap();
+
+    let done = done_times(&space(state.path())).unwrap();
+
+    assert_eq!(done, BTreeMap::new());
 }
