@@ -329,10 +329,12 @@ fn the_shipped_playbooks_name_shipped_reviewers_that_say_what_they_read_for() {
     );
     for reviewer in &reviewers.reviewers {
         assert_ne!(reviewer.description, "", "{}", reviewer.name);
-        let built_in = ["adversary", "security", "standards"].contains(&reviewer.name.as_str());
+        // `standards` is built in, and names the sources its list for a repository with no
+        // standards was drawn from.
+        let names_no_source = ["adversary", "security"].contains(&reviewer.name.as_str());
         assert_eq!(
             reviewer.text.contains("\nsource: https://github.com/"),
-            !built_in,
+            !names_no_source,
             "{}",
             reviewer.name
         );
