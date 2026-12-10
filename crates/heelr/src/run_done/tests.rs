@@ -337,6 +337,24 @@ fn done_that_can_not_label_the_workers_terminal_still_ends_it_and_says_so() {
 }
 
 #[test]
+fn done_that_can_neither_label_nor_end_the_worker_says_both() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+    hc.refuse_label.set(true);
+    hc.refuse_kill.set(true);
+
+    let error = done(&hc, state.path(), None, "fix-anchors", 7)
+        .unwrap_err()
+        .to_string();
+
+    assert!(error.contains("`hc kill` failed"), "{error}");
+    assert!(
+        error.contains("couldn't label terminal t2 `heelr.done`"),
+        "{error}"
+    );
+}
+
+#[test]
 fn done_refuses_a_run_whose_changes_it_can_not_check() {
     let state = tempfile::tempdir().unwrap();
     let work = repository();

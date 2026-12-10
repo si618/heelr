@@ -274,6 +274,12 @@ pub enum Error {
     UnknownSpace { space: String },
     /// `heelr down` recorded that the engineer ended the space's watcher, and then failed.
     DownHeld { space: String, source: Box<Error> },
+    /// `heelr run done` couldn't end the run's worker, whose `heelr.done` label `hc` had
+    /// refused too: `unlabelled` says why.
+    NotEndedNorLabelled {
+        source: Box<Error>,
+        unlabelled: String,
+    },
     /// A URL isn't one an artifact has.
     ArtifactUrl { url: String },
 }
@@ -723,6 +729,9 @@ impl fmt::Display for Error {
                 f,
                 "space {space} has no live terminal and no state, so there's nothing to end: check the space's id"
             ),
+            Self::NotEndedNorLabelled { source, unlabelled } => {
+                write!(f, "{source}\n{unlabelled}")
+            }
             Self::DownHeld { space, source } => write!(
                 f,
                 "{source}. The hold is in place, so no command starts the watcher of space {space} again until `heelr up`"
@@ -758,7 +767,9 @@ impl std::error::Error for Error {
             | Self::NoFolder { source }
             | Self::GitNotStarted { source }
             | Self::CheckNotStarted { source, .. } => Some(source),
-            Self::DownHeld { source, .. } => Some(source.as_ref()),
+            Self::DownHeld { source, .. } | Self::NotEndedNorLabelled { source, .. } => {
+                Some(source.as_ref())
+            }
             Self::HcFailed { .. }
             | Self::UnknownSpace { .. }
             | Self::HcVersion { .. }

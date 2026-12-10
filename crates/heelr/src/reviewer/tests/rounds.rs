@@ -86,6 +86,7 @@ fn start_says_the_task_was_not_sent_when_a_reviewer_it_takes_on_starts_no_turn()
 #[test]
 fn start_lists_the_space_once_to_find_a_reviewer_already_there() {
     let (state, repo, space) = reviewed();
+    // The fake records its calls only with a lock file, which this test never locks.
     let lock = state.path().join("listed.lock");
     std::fs::write(&lock, "").unwrap();
     let mut hc = shell();

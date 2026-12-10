@@ -164,7 +164,16 @@ pub fn done(
                 "couldn't label terminal {address} `heelr.done`: {error}"
             ));
         }
-        hc.kill(address)?;
+        if let Err(error) = hc.kill(address) {
+            // The label's failure is said too, so running this again isn't the first sign.
+            return Err(match unlabelled.pop() {
+                Some(unlabelled) => Error::NotEndedNorLabelled {
+                    source: Box::new(error),
+                    unlabelled,
+                },
+                None => error,
+            });
+        }
     }
     // A worker's terminal that had already ended gets the label too: `hc` lists it for a
     // day, and a watcher that starts after `heelr clean` would read it as a failed worker.
