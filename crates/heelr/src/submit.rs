@@ -17,7 +17,9 @@ use crate::error::Error;
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Reached, Sent};
 use crate::follow_ups;
-use crate::hc::{Hc, Role, live_terminals, task_not_sent};
+use crate::hc::{
+    Hc, ROLE_LABEL, Role, VERDICT_LABEL, find_labelled, live_terminals, task_not_sent,
+};
 use crate::marks::{self, Mark, On};
 use crate::review::{self, Round};
 use crate::reviewing;
@@ -367,7 +369,7 @@ pub fn submit(
     // reads an id the log doesn't hold, even when this process is stopped in between. A
     // line that can't go takes the submission out again. Nothing in here reads the threads
     // log again: that would wait on this lock for ever.
-    space.threads(&worktree).move_then(
+    let (submitted, kept) = space.threads(&worktree).move_then(
         |entries: &[Entry]| {
             let comments: Vec<Comment> = pending(entries, round.n).into_iter().cloned().collect();
             let marks_to_send = marks::to_send(entries, &handed);
@@ -496,9 +498,10 @@ pub fn submit(
             // that can't be written leaves nothing sent. The watcher makes no news of a
             // submission that a line that can't go takes out again. A verdict the round
             // already had was news when it was first given.
-            if let (Some(run), None) = (&run, &repeats) {
-                verdicts::keep(space, &worktree, &submission, run)?;
-            }
+            let kept = match (&run, &repeats) {
+                (Some(run), None) => verdicts::keep(space, &worktree, &submission, run)?,
+                _ => false,
+            };
             let sent = match (&path, run) {
                 (Some(path), Some(run)) => {
                     let text = text(&worktree, round, &submission, &said);
@@ -547,7 +550,7 @@ pub fn submit(
                 }
                 (None, _) => None,
             };
-            Ok(Submitted {
+            let submitted = Submitted {
                 schema: review::SCHEMA,
                 worktree: worktree.clone(),
                 submission,
@@ -555,9 +558,26 @@ pub fn submit(
                 sent,
                 waits,
                 repeats,
-            })
+            };
+            Ok((submitted, kept))
         },
-    )
+    )?;
+    // The label is set once the submission stands, outside the log's lock, because an
+    // `hc` call can take a while when a machine can't be reached.
+    if kept {
+        tell_drover(hc, space_id, at);
+    }
+    Ok(submitted)
+}
+
+/// Sets `heelr.verdict` on the space's live drover to `at`, so the watcher hears of the
+/// verdict just recorded at once. The verdict is already kept, and the watcher reads it at
+/// its next heartbeat anyway, so a space with no drover, or a label `hc` refuses, changes
+/// nothing the engineer needs to know about.
+fn tell_drover(hc: &impl Hc, space_id: &str, at: u64) {
+    if let Ok(Some(drover)) = find_labelled(hc, space_id, ROLE_LABEL, Role::Drover.as_str()) {
+        let _ = hc.label(&drover, VERDICT_LABEL, &at.to_string());
+    }
 }
 
 /// An error of [`fixes::send`] as the engineer who ran `command` reads it. The watcher

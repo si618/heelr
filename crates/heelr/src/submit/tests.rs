@@ -16,6 +16,7 @@ mod reading;
 mod records;
 mod sending;
 mod written;
+mod drover;
 
 fn comment_on(space: &Space, repo: &TempDir, line: u32, body: &str) {
     let said = comments::Said {

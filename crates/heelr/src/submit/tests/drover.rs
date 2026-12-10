@@ -1,0 +1,92 @@
+//! The `heelr.verdict` label a submission sets on the space's drover, so the watcher tells
+//! the drover of the verdict without waiting for a heartbeat.
+
+use super::*;
+use crate::hc::fake::terminal;
+use crate::hc::{ROLE_LABEL, SPACE_LABEL, VERDICT_LABEL};
+use crate::verdicts;
+
+/// The engineer's shell, the worker of `fix-anchors` in `t3`, and the drover in `t2`.
+fn with_drover() -> FakeHc {
+    let mut hc = with_worker();
+    let drover = [(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Drover.as_str())];
+    hc.terminals.push(terminal("t2", &drover));
+    hc
+}
+
+/// The `heelr.verdict` labels `hc` was asked to set, by address and value.
+fn verdict_labels(hc: &FakeHc) -> Vec<(String, String)> {
+    hc.labelled
+        .borrow()
+        .iter()
+        .filter(|(_, key, _)| key == VERDICT_LABEL)
+        .map(|(address, _, value)| (address.clone(), value.clone()))
+        .collect()
+}
+
+#[test]
+fn submit_labels_the_drover_with_the_time_of_a_verdict_it_records() {
+    let (_state, repo, space) = commented();
+    let hc = with_drover();
+
+    submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
+
+    assert_eq!(verdict_labels(&hc), [("t2".to_string(), "9".to_string())]);
+}
+
+#[test]
+fn submit_labels_no_drover_for_a_submission_that_only_comments() {
+    let (_state, repo, space) = commented();
+    let hc = with_drover();
+
+    submit_as(&hc, &space, &repo, Verdict::Comment).unwrap();
+
+    assert_eq!(verdict_labels(&hc), []);
+}
+
+#[test]
+fn submit_labels_no_drover_for_a_verdict_the_round_already_has() {
+    let (_state, repo, space) = commented();
+    submit_as(&with_drover(), &space, &repo, Verdict::RequestChanges).unwrap();
+    comment_on(&space, &repo, 1, "and this");
+    let hc = with_drover();
+
+    submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+
+    assert_eq!(verdict_labels(&hc), []);
+}
+
+#[test]
+fn submit_keeps_a_verdict_and_labels_nothing_in_a_space_with_no_drover() {
+    let (_state, repo, space) = commented();
+    let hc = with_worker();
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
+
+    assert_eq!(verdict_labels(&hc), []);
+    assert_eq!(submitted.to_text(), submit_as_text(Verdict::Approve));
+    let untold = verdicts::untold(&space).unwrap();
+    assert_eq!(untold.len(), 1, "the watcher reads it at its next heartbeat");
+}
+
+#[test]
+fn submit_keeps_a_verdict_when_the_drover_cannot_be_labelled() {
+    let (_state, repo, space) = commented();
+    let hc = with_drover();
+    hc.refuse_label.set(true);
+
+    let submitted = submit_as(&hc, &space, &repo, Verdict::Approve);
+
+    assert!(submitted.is_ok(), "{submitted:?}");
+    let untold = verdicts::untold(&space).unwrap();
+    assert_eq!(untold.len(), 1, "the watcher reads it at its next heartbeat");
+}
+
+/// What a submission of `verdict` on round 1 with C1 says, as a space with a drover has
+/// it said, so a space without one can be shown to say the same.
+fn submit_as_text(verdict: Verdict) -> String {
+    let (_state, repo, space) = commented();
+    submit_as(&with_drover(), &space, &repo, verdict)
+        .unwrap()
+        .to_text()
+}

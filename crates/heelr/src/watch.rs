@@ -691,6 +691,9 @@ pub fn watch(
             if tracker.take_new_drover() {
                 asker.new_drover();
             }
+            // `heelr review submit` labels the drover when it records a verdict, so the
+            // drover hears of it now and not at the next heartbeat.
+            let verdict_given = tracker.take_new_verdict();
             // A run that gets a review is ready when the review ends, and the drover hears
             // of it then.
             for item in news.iter_mut().filter(|item| item.kind == Kind::Ready) {
@@ -751,7 +754,7 @@ pub fn watch(
                 );
             }
             let mut decided = Vec::new();
-            if may_unblock {
+            if may_unblock || verdict_given {
                 decided = tell_verdicts(
                     &folder,
                     &mut tracker,

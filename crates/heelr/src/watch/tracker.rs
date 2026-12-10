@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use super::news::{Kind, News};
-use crate::hc::{AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role};
+use crate::hc::{
+    AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
+};
 use crate::run::Progress;
 
 /// How far a run has got, as the watcher last saw it.
@@ -158,6 +160,17 @@ pub struct Tracker {
     /// The workers whose status went while they had work in hand, with how many
     /// heartbeats have passed since.
     cleared: BTreeMap<String, u8>,
+    /// The last `heelr.verdict` label of each terminal that carries one.
+    verdicts: BTreeMap<String, String>,
+    /// Whether a terminal's `heelr.verdict` label changed since this was last asked.
+    new_verdict: bool,
+}
+
+/// Whether a terminal's `heelr.verdict` label says `heelr review submit` recorded a verdict
+/// since the label was `last`. A `labels` event carries every label the terminal has, and
+/// the Herdr app sets its own often, so only a new value of this one counts.
+fn verdict_changed(last: Option<&String>, now: Option<&String>) -> bool {
+    now.is_some() && now != last
 }
 
 /// What a failed run's news says when its agent stopped reporting and its terminal lives
@@ -240,10 +253,55 @@ impl Tracker {
         std::mem::replace(&mut self.new_drover, false)
     }
 
+    /// Whether a terminal's `heelr.verdict` label changed since this was last asked, so the
+    /// engineer has given a verdict the watcher hasn't read.
+    pub const fn take_new_verdict(&mut self) -> bool {
+        std::mem::replace(&mut self.new_verdict, false)
+    }
+
+    /// Notes each terminal's `heelr.verdict` label. A snapshot or a new terminal only sets
+    /// what the labels were, because the watcher reads the verdicts at a snapshot anyway.
+    fn note_verdicts(&mut self, event: &Event) {
+        match event {
+            Event::Snapshot(terminals) => {
+                self.verdicts = terminals
+                    .iter()
+                    .filter_map(|detail| {
+                        let verdict = detail.labels.get(VERDICT_LABEL)?;
+                        Some((detail.address.clone(), verdict.clone()))
+                    })
+                    .collect();
+            }
+            Event::Created(detail) => {
+                if let Some(verdict) = detail.labels.get(VERDICT_LABEL) {
+                    self.verdicts
+                        .insert(detail.address.clone(), verdict.clone());
+                }
+            }
+            Event::Labels { address, labels } => {
+                let now = labels.get(VERDICT_LABEL);
+                self.new_verdict |= verdict_changed(self.verdicts.get(address), now);
+                match now {
+                    Some(verdict) => {
+                        self.verdicts.insert(address.clone(), verdict.clone());
+                    }
+                    None => {
+                        self.verdicts.remove(address);
+                    }
+                }
+            }
+            Event::Removed { address } | Event::Left { address } => {
+                self.verdicts.remove(address);
+            }
+            _ => {}
+        }
+    }
+
     /// Takes one event, and returns the news it makes. `latest` looks up a run's last
     /// progress record, which says whether a turn that ended followed `heelr run deliver`,
     /// and whether the work is still as that delivery left it.
     pub fn apply(&mut self, event: Event, at: u64, latest: Latest<'_>) -> Vec<News> {
+        self.note_verdicts(&event);
         let news = self.take(event, at, latest);
         for item in &news {
             self.record(item);
