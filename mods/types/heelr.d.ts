@@ -352,7 +352,18 @@ follow_ups_to_send: Array<string>,
  * The submissions that wait for a blocked worker, by id. The space's watcher sends
  * each once the worker isn't blocked.
  */
-waiting: Array<string>, };
+waiting: Array<string>, 
+/**
+ * What became of each submission of the review that waited for a blocked worker and
+ * waits no longer: the worker the watcher sent it to, or the run that ended.
+ */
+waited: Array<Waited>, 
+/**
+ * The worker's answers in each thread of an earlier round that a submission of this
+ * round carried a comment, a mark, a follow-up, or a held change on. This round's
+ * own answers are in `replies` and `threads`.
+ */
+replies_before: Array<RepliesBefore>, };
 
 export type DiffFile = { status: FileStatus, 
 /**
@@ -625,6 +636,33 @@ follow_ups: Array<string>,
 agreed: Array<string>, };
 
 export type SubmitVerdict = "request-changes" | "comment" | "approve";
+
+export type Waited = { 
+/**
+ * The submission's id, such as `S1`.
+ */
+submission: string, 
+/**
+ * The worker the watcher sent it to, and whether its line reached it. `None` when
+ * its run ended first, and in a log written before the watcher recorded the worker.
+ */
+sent: Sent | null, 
+/**
+ * The run that `heelr run done` ended while the submission waited, so nobody was
+ * sent it.
+ */
+ended: string | null, };
+
+export type RepliesBefore = { 
+/**
+ * The thread's ids: a comment's, or a finding's and those of the findings merged
+ * into it.
+ */
+ids: Array<string>, 
+/**
+ * What the worker answered in the thread, the earliest first.
+ */
+replies: Array<Reply>, };
 
 export type Commented = { schema: number, 
 /**

@@ -45,6 +45,10 @@ enum Record {
         worktree: String,
         submission: String,
         at: u64,
+        /// The worker it went to, and whether its line reached it. A log written before
+        /// the watcher recorded them has none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<Sent>,
     },
     /// `heelr run done` ended the run a submission waited for, so it waits no longer.
     Ended {
@@ -104,6 +108,52 @@ pub(crate) fn end(space: &Space, run: &str, at: u64) -> Result<Vec<String>, Erro
         ended.push(kept.submission);
     }
     Ok(ended)
+}
+
+/// What became of a submission that waited for a blocked worker, and waits no longer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Waited {
+    /// The submission's id, such as `S1`.
+    pub submission: String,
+    /// The worker the watcher sent it to, and whether its line reached it. `None` when
+    /// its run ended first, and in a log written before the watcher recorded the worker.
+    pub sent: Option<Sent>,
+    /// The run that `heelr run done` ended while the submission waited, so nobody was
+    /// sent it.
+    pub ended: Option<String>,
+}
+
+/// What became of each submission of the review of `worktree` that waited for a worker
+/// and waits no longer, the earliest first.
+pub fn waited(space: &Space, worktree: &str) -> Result<Vec<Waited>, Error> {
+    let mut waited = Vec::new();
+    for record in space.inbox().read::<Record>()?.records {
+        match record {
+            Record::Sent {
+                worktree: of,
+                submission,
+                to,
+                ..
+            } if of == worktree => waited.push(Waited {
+                submission,
+                sent: to,
+                ended: None,
+            }),
+            Record::Ended {
+                worktree: of,
+                submission,
+                run,
+                ..
+            } if of == worktree => waited.push(Waited {
+                submission,
+                sent: None,
+                ended: Some(run),
+            }),
+            _ => {}
+        }
+    }
+    Ok(waited)
 }
 
 /// The submissions of the review of `worktree` that still wait for a worker.
@@ -173,6 +223,7 @@ pub(crate) fn deliver(
                     worktree: kept.worktree.clone(),
                     submission: id.clone(),
                     at,
+                    to: Some(sent.clone()),
                 })?;
                 let mut line = format!(
                     "sent {id}, which waited while run `{}` was blocked, to terminal {}{}",
@@ -279,6 +330,7 @@ mod tests {
             worktree: "heelr".to_string(),
             submission: "S1".to_string(),
             at: 10,
+            to: None,
         };
         space.inbox().append(&sent).unwrap();
 
@@ -505,5 +557,104 @@ mod tests {
         assert_eq!(*hc.killed.borrow(), ["t3"]);
         assert_eq!(first[0].key, format!("{} S1", name_of(&repo)));
         assert_eq!(ids(&space), Vec::<String>::new());
+    }
+
+    #[test]
+    fn waited_says_which_worker_the_watcher_sent_a_submission_and_whether_its_line_went() {
+        let (_state, repo, space) = kept();
+        let hc = with_worker();
+        deliver(&hc, &space, "sp1", 12).unwrap();
+
+        let waited = waited(&space, &name_of(&repo)).unwrap();
+
+        assert_eq!(waited.len(), 1, "{waited:?}");
+        assert_eq!(waited[0].submission, "S1");
+        assert_eq!(waited[0].ended, None);
+        let sent = waited[0]
+            .sent
+            .as_ref()
+            .expect("the watcher recorded the worker");
+        assert_eq!(sent.run, "fix-anchors");
+        assert_eq!(sent.address, "t3");
+        assert_eq!(sent.reached, crate::fixes::Reached::Live);
+        assert!(sent.line_sent);
+        assert_eq!(sent.reason, None);
+    }
+
+    #[test]
+    fn waited_names_the_worker_started_again_to_take_a_submission() {
+        let (_state, repo, space) = kept();
+        let hc = without_worker();
+        deliver(&hc, &space, "sp1", 12).unwrap();
+
+        let waited = waited(&space, &name_of(&repo)).unwrap();
+
+        let sent = waited[0]
+            .sent
+            .as_ref()
+            .expect("the watcher recorded the worker");
+        assert_eq!(sent.address, "t99");
+        assert_eq!(sent.reached, crate::fixes::Reached::Fresh);
+    }
+
+    #[test]
+    fn waited_names_the_run_that_ended_while_a_submission_waited() {
+        let (_state, repo, space) = kept();
+
+        end(&space, "fix-anchors", 11).unwrap();
+        let waited = waited(&space, &name_of(&repo)).unwrap();
+
+        assert_eq!(
+            waited,
+            [Waited {
+                submission: "S1".to_string(),
+                sent: None,
+                ended: Some("fix-anchors".to_string()),
+            }]
+        );
+    }
+
+    #[test]
+    fn waited_lists_neither_a_submission_that_still_waits_nor_another_reviews() {
+        let (_state, repo, space) = kept();
+        space
+            .inbox()
+            .append(&Record::Ended {
+                worktree: "other".to_string(),
+                submission: "S1".to_string(),
+                run: "fix-anchors".to_string(),
+                at: 11,
+            })
+            .unwrap();
+
+        let waited = waited(&space, &name_of(&repo)).unwrap();
+
+        assert_eq!(waited, []);
+    }
+
+    #[test]
+    fn waited_has_no_worker_for_a_send_logged_before_the_watcher_recorded_one() {
+        let (_state, repo, space) = kept();
+        // A record with no worker is written as the watcher wrote it before.
+        space
+            .inbox()
+            .append(&Record::Sent {
+                worktree: name_of(&repo),
+                submission: "S1".to_string(),
+                at: 10,
+                to: None,
+            })
+            .unwrap();
+
+        let waited = waited(&space, &name_of(&repo)).unwrap();
+
+        assert_eq!(
+            waited,
+            [Waited {
+                submission: "S1".to_string(),
+                sent: None,
+                ended: None,
+            }]
+        );
     }
 }

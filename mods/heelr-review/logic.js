@@ -1305,33 +1305,45 @@ export function receiptLine({ round, result }, diff) {
     };
   const did = submissionLine(result);
   const here = diff.round === result.round;
-  // A comment's answers are the diff's own, and a finding's are on its thread. Only an
-  // answer on what the submission carried counts: the watcher sends a round's findings
-  // to the worker without one. A thread stands for the findings merged into it, so an
-  // answer on any of them answers each.
+  // A comment's answers are the diff's own, a finding's are on its thread, and those on
+  // an earlier round's threads are in `replies_before`. Only an answer on what the
+  // submission carried counts: the watcher sends a round's findings to the worker
+  // without one. A thread stands for the findings merged into it, so an answer on any
+  // of them answers each.
   const carried = carriedBy(result);
   const later = (/** @type {{ at: number }} */ reply) => reply.at > result.at;
+  const threads = [
+    ...(diff.threads ?? []).map((thread) => ({
+      ids: [thread.finding.id, ...(thread.merged ?? [])],
+      replies: thread.replies ?? [],
+    })),
+    ...(diff.replies_before ?? []),
+  ];
   const answered =
     (diff.replies ?? []).some(
       (reply) => carried.has(reply.on) && later(reply),
     ) ||
-    (diff.threads ?? []).some(
+    threads.some(
       (thread) =>
-        [thread.finding.id, ...(thread.merged ?? [])].some((id) =>
-          carried.has(id),
-        ) && (thread.replies ?? []).some(later),
+        thread.ids.some((id) => carried.has(id)) && thread.replies.some(later),
     );
   if (here && answered) return null;
-  // The diff stops listing a blocked worker's submission as waiting once the watcher
-  // sent it or its run ended, and doesn't say which, whether its line reached the
-  // worker, or which terminal took it. So the line claims none of them.
-  const left =
-    here &&
-    (diff.submissions ?? []).some((each) => each.id === result.id) &&
-    !(diff.waiting ?? []).includes(result.id);
-  if (result.waits && left)
+  // Once a blocked worker's submission waits no longer, the diff says what became of
+  // it: the worker the watcher sent it to, or the run that ended. A log from before the
+  // watcher recorded the worker says neither.
+  const waited = here
+    ? (diff.waited ?? []).find((each) => each.submission === result.id)
+    : undefined;
+  if (result.waits && waited?.sent)
+    return { said: sentLine(result, waited.sent), did };
+  if (result.waits && waited?.ended)
     return {
-      said: `${result.id} no longer waits for ${result.waits.run} · the watcher sent it, or its run ended: Logs in the panel says which`,
+      said: `${result.id} went to nobody · heelr run done ended ${waited.ended} while it waited`,
+      did,
+    };
+  if (result.waits && waited)
+    return {
+      said: `${result.id} no longer waits for ${result.waits.run} · it was sent, or its run ended`,
       did,
     };
   if (result.waits) {
@@ -1343,22 +1355,26 @@ export function receiptLine({ round, result }, diff) {
       did,
     };
   }
-  if (result.sent) {
-    const sent = result.sent;
-    const then = sent.line_sent
-      ? next(result)
-      : `its line didn't reach the worker: ${why(sent)}`;
-    return {
-      said: `Sent ${result.id} to ${worker(sent)}${again(sent)} · ${then}`,
-      did,
-    };
-  }
+  if (result.sent) return { said: sentLine(result, result.sent), did };
   return {
     said: result.path
       ? `Recorded ${result.id} · no run was delivered in ${result.worktree}, so no worker was sent it`
       : `Recorded ${result.id} · it had nothing for a worker to read, so it went to nobody`,
     did,
   };
+}
+
+/**
+ * What the line says of a submission sent to a worker: the worker, whether heelr started
+ * it again, and what happens next, or why its line didn't reach it.
+ * @param {Submitted} result
+ * @param {Sent} sent
+ */
+function sentLine(result, sent) {
+  const then = sent.line_sent
+    ? next(result)
+    : `its line didn't reach the worker: ${why(sent)}`;
+  return `Sent ${result.id} to ${worker(sent)}${again(sent)} · ${then}`;
 }
 
 /**

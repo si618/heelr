@@ -450,3 +450,105 @@ fn of_round_names_the_findings_the_worker_was_handed_and_sends_no_thumb_up_on_on
         (false, &Vec::new())
     );
 }
+
+#[test]
+fn of_round_says_which_worker_the_watcher_sent_a_submission_that_waited() {
+    let (_state, repo, space) = crate::waiting::fixture::kept();
+
+    let waits = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+    crate::waiting::deliver(&crate::fixes::fixture::with_worker(), &space, "sp1", 12).unwrap();
+    let sent = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+
+    assert_eq!(waits.waited, []);
+    assert_eq!(
+        serde_json::to_value(&sent).unwrap()["waited"],
+        serde_json::json!([{
+            "submission": "S1",
+            "sent": {
+                "run": "fix-anchors", "address": "t3", "reached": "live",
+                "line_sent": true, "reason": null
+            },
+            "ended": null
+        }])
+    );
+}
+
+#[test]
+fn of_round_says_which_run_ended_while_a_submission_waited() {
+    let (_state, repo, space) = crate::waiting::fixture::kept();
+
+    crate::waiting::end(&space, "fix-anchors", 11).unwrap();
+    let ended = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+
+    assert_eq!(
+        serde_json::to_value(&ended).unwrap()["waited"],
+        serde_json::json!([{ "submission": "S1", "sent": null, "ended": "fix-anchors" }])
+    );
+}
+
+#[test]
+fn of_round_gives_the_answers_on_an_earlier_rounds_threads_that_a_submission_of_the_round_carried()
+{
+    let (_state, repo, space) = reviewed();
+    findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+    let elsewhere = Report {
+        line: 1,
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, elsewhere, 2).unwrap();
+    say(&space, &repo, Some("work.txt"), Some(2), "name this");
+    say(&space, &repo, Some("work.txt"), Some(1), "and this");
+    say(&space, &repo, Some("work.txt"), None, "not carried");
+    let hc = crate::reviewer::fixture::shell();
+    let comment = |round| submit::Said {
+        round,
+        verdict: submit::Verdict::Comment,
+        body: None,
+    };
+    submit::submit(&hc, &space, "sp1", repo.path(), comment(Some(1)), 4).unwrap();
+    let answered = findings::Proposal::Answered;
+    for id in ["F1", "F2", "C1", "C2", "C3"] {
+        findings::reply(&space, repo.path(), id, answered, "done", 5).unwrap();
+    }
+    crate::follow_ups::add(&space, repo.path(), "C1", "which name?", 6).unwrap();
+    crate::marks::give(&space, repo.path(), "C2", Some(crate::marks::Mark::Down), 6).unwrap();
+    crate::marks::give(&space, repo.path(), "F1", Some(crate::marks::Mark::Down), 6).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 7).unwrap();
+    // Round 2's submission sends the follow-up on C1 and the marks on C2 and F1, and
+    // nothing on C3 or F2.
+    submit::submit(&hc, &space, "sp1", repo.path(), comment(None), 9).unwrap();
+    findings::reply(&space, repo.path(), "C1", answered, "this name", 10).unwrap();
+
+    let latest = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+    let first = of_round(&space, "sp1", repo.path(), Some(1), &[]).unwrap();
+
+    let ids: Vec<&[String]> = latest
+        .replies_before
+        .iter()
+        .map(|thread| thread.ids.as_slice())
+        .collect();
+    let notes: Vec<Vec<&str>> = latest
+        .replies_before
+        .iter()
+        .map(|thread| {
+            thread
+                .replies
+                .iter()
+                .map(|reply| reply.note.as_str())
+                .collect()
+        })
+        .collect();
+    assert_eq!(latest.submissions.len(), 1, "{:?}", latest.submissions);
+    assert_eq!(
+        ids,
+        [["C1"], ["C2"], ["F1"]]
+            .map(|id| id.map(String::from))
+            .as_slice()
+    );
+    assert_eq!(
+        notes,
+        [vec!["done", "this name"], vec!["done"], vec!["done"]]
+    );
+    assert_eq!(first.replies_before, [], "round 1 has no round before it");
+}

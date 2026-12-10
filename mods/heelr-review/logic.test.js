@@ -2150,27 +2150,108 @@ test("receiptLine says the watcher sends a blocked worker's submission later", (
   );
 });
 
-test("receiptLine says a blocked worker's submission no longer waits once the diff stops listing it, and claims no delivery", () => {
-  const listed = { ...diff(), submissions: [submission("S2")], waiting: [] };
+test("receiptLine says which worker the watcher sent a blocked worker's submission", () => {
+  const went = (sent) => ({
+    ...diff(),
+    waiting: [],
+    waited: [{ submission: "S2", sent, ended: null }],
+  });
+  const to = (extra = {}) => ({
+    run: "alpha",
+    address: "t178",
+    reached: "fresh",
+    line_sent: true,
+    reason: null,
+    ...extra,
+  });
 
   assert.equal(
-    said(blocked(true), listed),
-    "S2 no longer waits for alpha · the watcher sent it, or its run ended: Logs in the panel says which",
-    "the diff doesn't say whether the line reached the worker, or which terminal took it",
+    said(blocked(true), went(to())),
+    "Sent S2 to alpha (t178), which heelr started again with a new session · waiting for its reply",
+    "the terminal is the one the watcher sent it to",
   );
   assert.equal(
-    said(blocked(true), { ...listed, waiting: ["S2"] }),
-    "S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't",
+    said(blocked(true), went(to({ line_sent: false, reason: "busy" }))),
+    "Sent S2 to alpha (t178), which heelr started again with a new session · its line didn't reach the worker: busy",
+  );
+});
+
+test("receiptLine says a blocked worker's submission went to nobody when its run ended", () => {
+  const ended = {
+    ...diff(),
+    waiting: [],
+    waited: [{ submission: "S2", sent: null, ended: "alpha" }],
+  };
+
+  assert.equal(
+    said(blocked(true), ended),
+    "S2 went to nobody · heelr run done ended alpha while it waited",
+  );
+});
+
+test("receiptLine claims no delivery for a submission a log from before says only went", () => {
+  const old = {
+    ...diff(),
+    waiting: [],
+    waited: [{ submission: "S2", sent: null, ended: null }],
+  };
+
+  assert.equal(
+    said(blocked(false), old),
+    "S2 no longer waits for alpha · it was sent, or its run ended",
+    "it names no watcher, which the space might not have",
+  );
+});
+
+test("receiptLine keeps a blocked worker's submission waiting until the diff says what became of it", () => {
+  const waits =
+    "S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't";
+  const other = { submission: "S1", sent: null, ended: "alpha" };
+
+  assert.equal(said(blocked(true), { ...diff(), waiting: ["S2"] }), waits);
+  assert.equal(
+    said(blocked(true), { ...diff(), waiting: [], waited: [other] }),
+    waits,
+    "another submission's end isn't this one's",
   );
   assert.equal(
-    said(blocked(true), { ...diff(), submissions: [], waiting: [] }),
-    "S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't",
-    "a diff read before the submission doesn't know it went",
+    said(blocked(true), {
+      ...diff(),
+      round: 1,
+      waited: [{ submission: "S2", sent: null, ended: "alpha" }],
+    }),
+    waits,
+    "an earlier round's diff isn't read for it",
+  );
+});
+
+test("receiptLine goes once the worker answers on an earlier round's thread the submission carried", () => {
+  const line = receipt(
+    printed({ ...sentTo(), comments: [], follow_ups: ["C1"] }),
+    2,
+  );
+  const before = (ids, at) => ({
+    ...diff(),
+    replies_before: [
+      { ids, replies: [{ on: ids[0], at, proposes: "answered", note: "x" }] },
+    ],
+  });
+
+  assert.equal(receiptLine(line, before(["C1"], 4)), null);
+  assert.notEqual(
+    receiptLine(line, before(["C1"], 3)),
+    null,
+    "an answer from before the submission isn't its reply",
+  );
+  assert.notEqual(
+    receiptLine(line, before(["C7"], 4)),
+    null,
+    "a thread it didn't carry",
   );
   assert.equal(
-    said(blocked(true), { ...listed, round: 1 }),
-    "S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't",
-    "an earlier round's diff doesn't list the submission",
+    receiptLine(line, before(["F1", "C1"], 4)),
+    null,
+    "a thread is matched on any of its ids",
   );
 });
 
