@@ -12,15 +12,15 @@ mod launch;
 mod names;
 mod terminal;
 
-pub use cli::HcCli;
-pub use event::{Event, Events, Line, parse_event};
+pub use cli::{CLI_LIMIT, HcCli, START_LIMIT};
+pub use event::{Event, Events, Line, SILENCE, parse_event};
 pub use install::{
     APP_HOME, Core, Found, Install, Location, Machine, TESTED_VERSIONS, mod_logic_path, parse_core,
     parse_machines, parse_version,
 };
 pub use launch::{
-    FirstMessage, Launch, Parent, Program, Started, Typed, parse_started, parse_templates,
-    parse_typed, terminal_name,
+    FirstMessage, Launch, Parent, Program, Started, Typed, is_name_taken, parse_started,
+    parse_templates, parse_typed, terminal_name,
 };
 pub use names::{
     DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, DONE_LABEL, DROVER_TEMPLATE, FAKE_DEMO_SPACE,

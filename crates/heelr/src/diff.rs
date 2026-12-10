@@ -3,6 +3,7 @@
 //! puts each of the round's findings on the row it's about. A mod draws the rows and
 //! decides nothing.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -19,7 +20,7 @@ use crate::reviewers;
 use crate::reviewing;
 use crate::state::Space;
 use crate::submit::{self, Submission};
-use crate::waiting;
+use crate::waiting::{self, Waited};
 
 /// What a row of a diff is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -173,6 +174,24 @@ pub struct Diff {
     /// The submissions that wait for a blocked worker, by id. The space's watcher sends
     /// each once the worker isn't blocked.
     pub waiting: Vec<String>,
+    /// What became of each submission of the review that waited for a blocked worker and
+    /// waits no longer: the worker the watcher sent it to, or the run that ended.
+    pub waited: Vec<Waited>,
+    /// The worker's answers in each thread of an earlier round that a submission of this
+    /// round carried a comment, a mark, a follow-up, or a held change on. This round's
+    /// own answers are in `replies` and `threads`.
+    pub replies_before: Vec<RepliesBefore>,
+}
+
+/// The worker's answers in one thread of an earlier round.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RepliesBefore {
+    /// The thread's ids: a comment's, or a finding's and those of the findings merged
+    /// into it.
+    pub ids: Vec<String>,
+    /// What the worker answered in the thread, the earliest first.
+    pub replies: Vec<Reply>,
 }
 
 /// The diff of round `round` of the review of the worktree `folder` is in, or of its
@@ -311,6 +330,8 @@ fn read(
         .map(|mark| mark.on)
         .collect();
     let follow_ups_to_send = follow_ups::to_send(&entries);
+    let waited = waiting::waited(space, &worktree)?;
+    let replies_before = replies_before(&entries, found.n, &submissions);
     let waiting = waiting::of_worktree(space, &worktree)?
         .into_iter()
         .map(|kept| kept.submission)
@@ -339,7 +360,66 @@ fn read(
         marks_to_send,
         follow_ups_to_send,
         waiting,
+        waited,
+        replies_before,
     })
+}
+
+/// The worker's answers in each thread of a round before `n` that `submissions` carried a
+/// comment, a mark, a follow-up, or a held change on, by round, each round's comments
+/// first. A thread the worker hasn't answered isn't listed. It reads `entries`, the
+/// review's log, and nothing else, so a refresh reads the log once.
+fn replies_before(entries: &[Entry], n: u32, submissions: &[Submission]) -> Vec<RepliesBefore> {
+    let carried: BTreeSet<&String> = submissions
+        .iter()
+        .flat_map(|submission| {
+            submission
+                .comments
+                .iter()
+                .chain(&submission.marks)
+                .chain(&submission.follow_ups)
+                .chain(&submission.agreed)
+        })
+        .collect();
+    let mut before = Vec::new();
+    if carried.is_empty() {
+        return before;
+    }
+    for earlier in 1..n {
+        for entry in entries {
+            let Entry::Comment(comment) = entry else {
+                continue;
+            };
+            if comment.round != earlier || !carried.contains(&comment.id) {
+                continue;
+            }
+            let replies: Vec<Reply> = entries
+                .iter()
+                .filter_map(|entry| match entry {
+                    Entry::Reply(reply) if reply.on == comment.id => Some(reply.clone()),
+                    _ => None,
+                })
+                .collect();
+            if !replies.is_empty() {
+                before.push(RepliesBefore {
+                    ids: vec![comment.id.clone()],
+                    replies,
+                });
+            }
+        }
+        for thread in findings::threads_in(entries, earlier) {
+            let ids: Vec<String> = std::iter::once(thread.finding.id)
+                .chain(thread.merged)
+                .collect();
+            if ids.iter().any(|id| carried.contains(id)) && !thread.replies.is_empty() {
+                before.push(RepliesBefore {
+                    ids,
+                    replies: thread.replies,
+                });
+            }
+        }
+    }
+    before
 }
 
 /// What a file's rows add to the printed JSON, near enough to compare files and to keep a

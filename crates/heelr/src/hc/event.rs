@@ -52,7 +52,14 @@ pub enum Event {
     Other,
     /// A line this version of Heelr can't read, which means `hc` changed what it prints.
     Unreadable,
+    /// No line came for [`SILENCE`], heartbeats included. `hc` doesn't print this: the
+    /// stream makes it, and ends after it.
+    Silent,
 }
+
+/// How long a stream of `hc events` can say nothing before it's taken as dead. `hc` sends a
+/// heartbeat every 15 seconds, so a working stream has sent two by then.
+pub const SILENCE: std::time::Duration = std::time::Duration::from_secs(45);
 
 impl Event {
     /// The terminal the event is about. A snapshot is about all of them.
@@ -64,7 +71,9 @@ impl Event {
             | Self::Removed { address }
             | Self::Left { address }
             | Self::Labels { address, .. } => Some(address),
-            Self::Snapshot(_) | Self::Heartbeat | Self::Other | Self::Unreadable => None,
+            Self::Snapshot(_) | Self::Heartbeat | Self::Other | Self::Unreadable | Self::Silent => {
+                None
+            }
         }
     }
 }

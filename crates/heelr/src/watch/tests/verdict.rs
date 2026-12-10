@@ -71,7 +71,7 @@ fn watch_makes_an_approval_news_of_its_run_and_tells_the_drover_once() {
     let (out, sent) = follow(&state, events);
 
     assert_eq!(out, format!("watching space sp1\n{APPROVED}\n"));
-    let message = format!("heelr news, no reply needed: {APPROVED}");
+    let message = format!("heelr news: {APPROVED}");
     assert_eq!(sent, [("t1".to_string(), message)]);
     let recorded = recorded(&space);
     let kinds: Vec<Kind> = recorded.iter().map(|news| news.kind).collect();
@@ -209,7 +209,7 @@ fn watch_tells_the_drover_of_a_verdict_when_submit_labels_the_drover() {
     );
 
     assert_eq!(out, format!("watching space sp1\n{APPROVED}\n"));
-    let message = format!("heelr news, no reply needed: {APPROVED}");
+    let message = format!("heelr news: {APPROVED}");
     assert_eq!(sent, [("t1".to_string(), message)]);
     assert_eq!(recorded(&space).len(), 2);
 }

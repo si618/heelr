@@ -29,7 +29,7 @@ fn watch_calls_a_turn_that_ends_without_run_deliver_a_turn_ended() {
         *hc.sent.borrow(),
         [(
             "t1".to_string(),
-            "heelr news, no reply needed: run `fix-anchors` ended its turn in terminal t2 \
+            "heelr news: run `fix-anchors` ended its turn in terminal t2 \
              without `heelr run deliver`"
                 .to_string()
         )]
@@ -158,13 +158,11 @@ fn watch_sends_the_drover_only_the_news_that_needs_judgement() {
         [
             (
                 "t1".to_string(),
-                "heelr news, no reply needed: run `fix-anchors` needs you in terminal t2"
-                    .to_string()
+                "heelr news: run `fix-anchors` needs you in terminal t2".to_string()
             ),
             (
                 "t1".to_string(),
-                "heelr news, no reply needed: run `fix-anchors` is ready in terminal t2"
-                    .to_string()
+                "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
             ),
         ]
     );
@@ -238,7 +236,7 @@ fn watch_with_debug_writes_each_event_and_what_came_of_it() {
          no review of run `fix-anchors`: its delivery doesn't say where the work is\n\
          event: line 5\n  \
            no news: nothing changed for a run\n  \
-           sent to t1: heelr news, no reply needed: run `fix-anchors` is ready in terminal t2\n"
+           sent to t1: heelr news: run `fix-anchors` is ready in terminal t2\n"
     );
 }
 
@@ -297,7 +295,7 @@ fn watch_holds_the_news_until_a_drover_starts() {
         *hc.sent.borrow(),
         [(
             "t9".to_string(),
-            "heelr news, no reply needed: run `fix-anchors` is ready in terminal t2".to_string()
+            "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
         )]
     );
 }
@@ -548,6 +546,65 @@ fn watch_refuses_to_start_beside_a_watcher_that_has_no_tab() {
     );
 }
 
+/// The watcher in `t8` of [`a_run_from_start_to_ready`], started at `own`, beside one in `t7`
+/// started at `other`, and how the one in `t8` ended.
+fn beside_a_watcher_started_at(own: u64, other: u64) -> Result<Infallible, Error> {
+    let folder = tempfile::tempdir().unwrap();
+    let mut hc = a_run_from_start_to_ready();
+    hc.terminals[0].created_ms = Some(own);
+    hc.terminals.push(Detail {
+        created_ms: Some(other),
+        ..terminal(
+            "t7",
+            &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, Role::Watch.as_str())],
+            None,
+            0,
+        )
+    });
+
+    watch(
+        &hc,
+        folder.path(),
+        None,
+        None,
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    )
+}
+
+#[test]
+fn watch_stays_beside_a_watcher_hc_started_after_it() {
+    let result = beside_a_watcher_started_at(100, 200);
+
+    assert!(
+        matches!(&result, Err(Error::EventsEnded { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn watch_ends_beside_a_watcher_hc_started_before_it() {
+    let result = beside_a_watcher_started_at(200, 100);
+
+    assert!(
+        matches!(&result, Err(Error::WatcherExists { address, .. }) if address == "t7"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn watch_started_in_the_same_millisecond_as_another_goes_by_address() {
+    let result = beside_a_watcher_started_at(100, 100);
+
+    // `t7` comes before `t8`.
+    assert!(
+        matches!(&result, Err(Error::WatcherExists { address, .. }) if address == "t7"),
+        "{result:?}"
+    );
+}
+
 #[test]
 fn watch_starts_beside_a_watcher_whose_program_has_ended() {
     let folder = tempfile::tempdir().unwrap();
@@ -628,6 +685,31 @@ fn watch_ends_once_its_space_has_no_terminal_at_two_heartbeats_in_a_row() {
     let done = finished_terminal(shell("t9"), Some(0));
 
     let (out, result) = ending(events, vec![own, done]);
+
+    assert!(
+        matches!(&result, Err(Error::SpaceClosed { space }) if space == "sp1"),
+        "{result:?}"
+    );
+    assert_eq!(out, format!("watching space sp1\n{CLOSED}\n"));
+}
+
+#[test]
+fn watch_in_a_tab_of_its_space_does_not_keep_the_space_open() {
+    // The app gave the watcher a tab, so it carries `herdr.space`, and the events list it.
+    let own = terminal(
+        "t8",
+        &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Watch.as_str())],
+        None,
+        0,
+    );
+    let events = vec![
+        Event::Snapshot(vec![own.clone(), shell("t9")]),
+        removed("t9"),
+        Event::Heartbeat,
+        Event::Heartbeat,
+    ];
+
+    let (out, result) = ending(events, vec![own]);
 
     assert!(
         matches!(&result, Err(Error::SpaceClosed { space }) if space == "sp1"),
@@ -894,4 +976,149 @@ fn watch_says_a_turn_after_run_deliver_that_changed_the_work_ended_its_turn() {
         last.detail.as_deref(),
         Some("its work changed since it was delivered")
     );
+}
+
+/// A watcher of space `sp1`, under `root`, that sees its drover in `t1` and nothing else,
+/// and what it wrote.
+fn sees_its_drover(root: &Path) -> (FakeHc, String) {
+    let hc = FakeHc {
+        own_address: Some("t8".to_string()),
+        events: vec![Event::Snapshot(vec![drover("t1")])],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+    let _ = watch(
+        &hc,
+        root,
+        None,
+        Some("sp1"),
+        || 50,
+        &mut out,
+        false,
+        |_| false,
+    );
+    (hc, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn watch_sends_once_the_news_an_earlier_watcher_made_that_the_drover_did_not_take() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    // The earlier watcher started at 1, before it made the news.
+    taken::not_taken(&space, &[], 1).unwrap();
+    let made = news(Kind::Ready, None);
+    space.news().append(&made).unwrap();
+
+    let (first, wrote) = sees_its_drover(folder.path());
+    let (second, _) = sees_its_drover(folder.path());
+
+    assert_eq!(
+        *first.sent.borrow(),
+        [("t1".to_string(), made.to_message())]
+    );
+    assert!(second.sent.borrow().is_empty(), "{:?}", second.sent);
+    assert_eq!(
+        wrote,
+        "watching space sp1\n\
+         1 of the news an earlier watcher made waits for the drover, which hasn't taken it\n"
+    );
+}
+
+#[test]
+fn watch_says_when_the_last_watcher_wrote_its_last_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    space
+        .watch_log()
+        .append(&Logged {
+            at: 20,
+            text: "watching space sp1".to_string(),
+        })
+        .unwrap();
+
+    let (_, wrote) = sees_its_drover(folder.path());
+
+    assert_eq!(
+        wrote.lines().nth(1),
+        Some(
+            "the last watcher wrote its last line at 1970-01-01 00:00 UTC, 0 seconds before this one started"
+        )
+    );
+}
+
+#[test]
+fn watch_says_nothing_of_a_last_watcher_in_a_space_that_never_had_one() {
+    let folder = tempfile::tempdir().unwrap();
+
+    let (_, wrote) = sees_its_drover(folder.path());
+
+    assert_eq!(wrote, "watching space sp1\n");
+}
+
+#[test]
+fn gap_reads_in_seconds_then_minutes_then_hours() {
+    let gaps = [119_999, 120_000, 7_199_999, 7_200_000].map(gap);
+
+    assert_eq!(gaps, ["119 seconds", "2 minutes", "119 minutes", "2 hours"]);
+}
+
+/// Whether the space's `watcher-heartbeat` was written since it was last taken, taking it
+/// so the next write shows.
+fn taken(folder: &Space) -> bool {
+    std::fs::remove_file(folder.watcher_heartbeat()).is_ok()
+}
+
+#[test]
+fn watch_records_that_it_works_at_an_event_that_makes_no_call() {
+    let state = tempfile::tempdir().unwrap();
+    let folder = Space::new(state.path(), "sp1").unwrap();
+    let hc = FakeHc {
+        events: vec![Event::Other, Event::Other, Event::Other],
+        ..FakeHc::default()
+    };
+    // Whether the record was written before each reading of the clock.
+    let seen = std::cell::RefCell::new(Vec::new());
+
+    let _ = watch(
+        &hc,
+        state.path(),
+        None,
+        Some("sp1"),
+        || {
+            seen.borrow_mut().push(taken(&folder));
+            50
+        },
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    // Nothing before the start. The first event follows the call to `hc events`, and the
+    // two after it follow an event that cleaned nothing up and called nothing.
+    assert_eq!(*seen.borrow(), [false, true, true, true]);
+}
+
+#[test]
+fn watch_records_that_it_works_after_a_follow_that_failed() {
+    let state = tempfile::tempdir().unwrap();
+    let folder = Space::new(state.path(), "sp1").unwrap();
+    let hc = FakeHc::default();
+    hc.refuse_events.set(true);
+    let seen = std::cell::RefCell::new(Vec::new());
+
+    let _ = watch(
+        &hc,
+        state.path(),
+        None,
+        Some("sp1"),
+        || 50,
+        &mut Vec::new(),
+        false,
+        |_| {
+            seen.borrow_mut().push(taken(&folder));
+            false
+        },
+    );
+
+    assert_eq!(*seen.borrow(), [true]);
 }

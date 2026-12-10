@@ -9,6 +9,9 @@ use serde::Deserialize;
 pub struct Program {
     pub argv: Vec<String>,
     pub labels: Vec<(String, String)>,
+    /// The terminal's name. `hc` allows one live terminal for each name, and refuses a
+    /// second with `name_taken`, which [`is_name_taken`] reads.
+    pub name: Option<String>,
     /// The folder the program starts in. `None` is the folder this program runs in.
     pub cwd: Option<PathBuf>,
 }
@@ -20,6 +23,10 @@ impl Program {
             .into_iter()
             .map(String::from)
             .collect::<Vec<_>>();
+        if let Some(name) = &self.name {
+            args.push("--name".to_string());
+            args.push(name.clone());
+        }
         if let Some(cwd) = &self.cwd {
             args.push("--cwd".to_string());
             args.push(cwd.to_string_lossy().into_owned());
@@ -79,7 +86,7 @@ pub fn terminal_name(role: &str, subject: &str) -> String {
 }
 
 /// Whether `error` is `hc` saying that a live terminal already has the name asked for.
-pub(super) fn is_name_taken(error: &crate::error::Error) -> bool {
+pub fn is_name_taken(error: &crate::error::Error) -> bool {
     matches!(error, crate::error::Error::HcFailed { stderr, .. } if stderr.contains("\"name_taken\""))
 }
 
@@ -424,6 +431,7 @@ mod tests {
         let program = Program {
             argv: vec!["/bin/heelr".to_string(), "watch".to_string()],
             labels: vec![(ROLE_LABEL.to_string(), "watch".to_string())],
+            name: Some("wsp1".to_string()),
             cwd: Some(PathBuf::from("/state/demo/repo")),
         };
 
@@ -437,6 +445,8 @@ mod tests {
                 "--json",
                 "--no-parent",
                 "--no-notify",
+                "--name",
+                "wsp1",
                 "--cwd",
                 "/state/demo/repo",
                 "--label",

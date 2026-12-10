@@ -574,6 +574,23 @@ export function banner(report) {
 }
 
 /**
+ * What `heelr status` said about the space's watcher: that it started one, or why it
+ * couldn't, with `failed` set. `null` when it started none, and for a CLI too old to say.
+ * @param {StatusReport} report
+ * @returns {{ line: string, failed: boolean } | null}
+ */
+export function watcherNote(report) {
+  const watcher = report.watcher;
+  if (!watcher || typeof watcher.line !== "string" || watcher.line === "") {
+    return null;
+  }
+  return {
+    line: watcher.line,
+    failed: watcher.address === null || watcher.address === undefined,
+  };
+}
+
+/**
  * The theme colour name for a status. A shell, which reports nothing, is dim.
  * @param {string} status
  */
@@ -679,7 +696,8 @@ export const FOOT = [
 ];
 
 /**
- * `Clean up`, at the end of the foot's line, drawn as the two before it are, with a broom.
+ * `Clean up`, straight after `Debug` at the foot, drawn as the two before it are, with a
+ * broom.
  * It shows only while `canClean` says there's something to clean up.
  */
 export const CLEAN = {

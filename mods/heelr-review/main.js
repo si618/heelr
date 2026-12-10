@@ -116,7 +116,8 @@ import {
   stamps,
   submitArgs,
   submitLabel,
-  submitted,
+  receipt,
+  receiptLine,
   suggestion,
   target,
   threadRows,
@@ -415,9 +416,13 @@ export default class HeelrReview extends View {
       placeholder: "Say something about the round as a whole, or nothing",
     });
     this.body.on("submit", (_event, cx) => this.submit(cx));
-    // What the last submission did, until you click it away or open a bar.
+    // What the last action did, at the foot, until you click it away or open a bar.
     /** @type {string | null} */
     this.notice = null;
+    // The last submission that succeeded, which the line under the header names until it
+    // stops being true or you dismiss it.
+    /** @type {import("./logic.js").Receipt | null} */
+    this.receipt = null;
     for (const input of [this.input, this.body, this.filter]) {
       input.on("focus", (_event, cx) => {
         this.typing = true;
@@ -608,6 +613,8 @@ export default class HeelrReview extends View {
       this.diff = parsed.ok === true ? parsed.diff : null;
       this.error = parsed.ok === false ? parsed.error : null;
       this.lay(cx);
+      if (this.receipt && this.diff && !receiptLine(this.receipt, this.diff))
+        this.receipt = null;
       // A verdict is on the round the engineer read, so the bar doesn't follow the pane
       // to a round that opened while it was open. A submission on its way says how it
       // ended when it comes back.
@@ -1081,12 +1088,15 @@ export default class HeelrReview extends View {
       cx.notify();
       return;
     }
-    const args = submitArgs(
-      where,
-      this.submitRound,
-      this.verdict,
-      this.body.value(),
-    );
+    const round = this.submitRound;
+    // The review the bar submits, taken now: the pane follows the active space, which can
+    // change while the command runs.
+    const review = {
+      space: this.diff.space,
+      worktree: this.diff.worktree,
+      round,
+    };
+    const args = submitArgs(where, round, this.verdict, this.body.value());
     this.sending = true;
     this.sendError = null;
     cx.notify();
@@ -1099,7 +1109,7 @@ export default class HeelrReview extends View {
       this.sending = false;
       if (result?.code === 0) {
         if (this.submitting) this.dismiss();
-        this.notice = submitted(result.stdout);
+        this.receipt = receipt(result.stdout, review);
         this.refresh(cx, true);
       } else {
         this.sendError = result
@@ -2469,6 +2479,7 @@ export default class HeelrReview extends View {
     const heights = this.heights;
     const side = this.side(diff, t);
     const sideClicks = new Map(side.map((row) => [row.key, row.click]));
+    const went = this.receipt ? receiptLine(this.receipt, diff) : null;
 
     return (
       root
@@ -2621,6 +2632,49 @@ export default class HeelrReview extends View {
                     .text_color(t.blocked)
                     .child(this.sendError ?? ""),
                 ),
+              ),
+          ),
+        )
+        // Where a submission went shows in the bar's place, beside `Submit review`, so
+        // it's plain that the submission happened. The bar hides it while it's open.
+        .when(!this.submitting && went !== null, (el) =>
+          el.child(
+            h_flex()
+              .id("review-sent")
+              .flex_none()
+              .px(10)
+              .py(6)
+              .gap(10)
+              .items_center()
+              .border_b(1)
+              .border_color(t.border)
+              .child(
+                v_flex()
+                  .flex_1()
+                  .min_w(0)
+                  .gap(2)
+                  .child(
+                    div()
+                      .whitespace_normal()
+                      .text_size(12)
+                      .text_color(t.foreground)
+                      .child(went?.said ?? ""),
+                  )
+                  .when((went?.did ?? "") !== "", (el) =>
+                    el.child(
+                      div()
+                        .truncate()
+                        .text_size(11)
+                        .text_color(t.muted)
+                        .child(went?.did ?? ""),
+                    ),
+                  ),
+              )
+              .child(
+                this.push("Dismiss", t, (_event, cx) => {
+                  this.receipt = null;
+                  cx.notify();
+                }),
               ),
           ),
         )

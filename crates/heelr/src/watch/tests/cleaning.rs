@@ -173,12 +173,13 @@ fn watch_removes_its_logs_old_lines_and_writes_no_line_about_them() {
 
     let out = follow(&state, Some(&file), &[], || {});
 
-    assert_eq!(out, "watching space sp1\n");
+    let gap = "the last watcher wrote its last line at 1970-01-01 00:00 UTC, 239 hours before this one started";
+    assert_eq!(out, format!("watching space sp1\n{gap}\n"));
     let lines = space.watch_log().read::<Logged>().unwrap().records;
-    // The newest lines the log keeps include the one this watcher started with.
+    // The newest lines the log keeps include the two this watcher started with.
     assert_eq!(lines.len(), LINES_KEPT);
-    assert_eq!(lines[0].text, "line 4");
-    assert_eq!(lines.last().unwrap().text, "watching space sp1");
+    assert_eq!(lines[0].text, "line 5");
+    assert_eq!(lines.last().unwrap().text, gap);
 }
 
 #[test]

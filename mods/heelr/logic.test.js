@@ -10,6 +10,7 @@ import {
   OPEN_DEBUG,
   OPEN_SETTINGS,
   banner,
+  watcherNote,
   beginCall,
   canClean,
   candidates,
@@ -173,6 +174,33 @@ test("banner is null for a space that runs no demo", () => {
   assert.equal(banner({ ...report(), demo: null }), null);
   assert.equal(banner(report()), null);
   assert.equal(banner({ ...report(), demo: { line: "" } }), null);
+});
+
+test("watcherNote is the line heelr status wrote when it started a watcher", () => {
+  const line = "started the space's watcher in terminal t9";
+
+  const note = watcherNote({ ...report(), watcher: { address: "t9", line } });
+
+  assert.deepEqual(note, { line, failed: false });
+});
+
+test("watcherNote marks a start that failed", () => {
+  const line = "couldn't start the space's watcher: the core stopped";
+
+  const note = watcherNote({ ...report(), watcher: { address: null, line } });
+  const unnamed = watcherNote({ ...report(), watcher: { line } });
+
+  assert.deepEqual(note, { line, failed: true });
+  assert.deepEqual(unnamed, { line, failed: true });
+});
+
+test("watcherNote is null when heelr status started no watcher", () => {
+  assert.equal(watcherNote({ ...report(), watcher: null }), null);
+  assert.equal(watcherNote(report()), null);
+  assert.equal(
+    watcherNote({ ...report(), watcher: { address: null, line: "" } }),
+    null,
+  );
 });
 
 test("headline counts terminals by status, the most urgent first", () => {

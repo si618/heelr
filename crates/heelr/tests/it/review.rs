@@ -18,7 +18,7 @@ fn work_with_a_watcher(herd: &Herd) -> PathBuf {
 }
 
 /// Starts a worker on `run` in `folder` that plays `steps`.
-fn start_run_in(herd: &Herd, folder: &Path, run: &str, steps: &Value) {
+pub(crate) fn start_run_in(herd: &Herd, folder: &Path, run: &str, steps: &Value) {
     let brief = herd.scenario(run, steps);
     let start = ["run", "start", run, "--brief", &brief, "--space", SPACE];
     let started = herd.in_folder(folder, HEELR, &start);

@@ -146,7 +146,11 @@ impl Agents {
                 }
                 Vec::new()
             }
-            Event::Created(_) | Event::Heartbeat | Event::Other | Event::Unreadable => Vec::new(),
+            Event::Created(_)
+            | Event::Heartbeat
+            | Event::Other
+            | Event::Unreadable
+            | Event::Silent => Vec::new(),
         }
     }
 

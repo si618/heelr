@@ -45,6 +45,7 @@ import {
   timeText,
   toggled,
   treeRows,
+  watcherNote,
 } from "./logic.js";
 
 const MINUTE = 60000;
@@ -1220,4 +1221,31 @@ test("fileView gives a JSON file's whole indented text to copy", () => {
   const view = fileView(opened("json", JSON.stringify(lines)));
 
   assert.equal(view.copy, JSON.stringify(lines, null, 2));
+});
+
+test("watcherNote is the line heelr status wrote when the poll started a watcher", () => {
+  const line = "started the space's watcher in terminal t9";
+
+  const note = watcherNote(report({ watcher: { address: "t9", line } }));
+
+  assert.deepEqual(note, { line, failed: false });
+});
+
+test("watcherNote marks a start that failed", () => {
+  const line = "couldn't start the space's watcher: the core stopped";
+
+  const note = watcherNote(report({ watcher: { address: null, line } }));
+  const unnamed = watcherNote(report({ watcher: { line } }));
+
+  assert.deepEqual(note, { line, failed: true });
+  assert.deepEqual(unnamed, { line, failed: true });
+});
+
+test("watcherNote is null when heelr status started no watcher", () => {
+  assert.equal(watcherNote(report({ watcher: null })), null);
+  assert.equal(watcherNote(report()), null);
+  assert.equal(
+    watcherNote(report({ watcher: { address: null, line: "" } })),
+    null,
+  );
 });

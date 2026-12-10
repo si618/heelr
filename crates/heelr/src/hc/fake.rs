@@ -1,6 +1,8 @@
 //! herdr-core with a fixed set of terminals, for the tests of the modules that call it.
 
 use std::cell::{Cell, RefCell};
+use std::fs::File;
+use std::path::PathBuf;
 
 use super::{
     AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, RUN_LABEL,
@@ -76,6 +78,13 @@ pub(crate) struct FakeHc {
     pub first_message: Option<FirstMessage>,
     /// Every program `run_program` was asked for, in order.
     pub programs: RefCell<Vec<Program>>,
+    /// Whether `run_program` fails.
+    pub refuse_run: Cell<bool>,
+    /// Whether `run_program` refuses a program with a name, as `hc` does when a live
+    /// terminal holds the name.
+    pub name_taken: Cell<bool>,
+    /// Whether `events` fails, as it does while the core is down.
+    pub refuse_events: Cell<bool>,
     /// What `events` replays the first time. Each one's raw line is `line 1`, `line 2`,
     /// and so on.
     pub events: Vec<Event>,
@@ -97,12 +106,31 @@ pub(crate) struct FakeHc {
     pub refuse_label: Cell<bool>,
     /// Every address `kill` ended, in order.
     pub killed: RefCell<Vec<String>>,
+    /// Whether `kill` fails.
+    pub refuse_kill: Cell<bool>,
+    /// Whether `terminals_in_space` fails, as it does when the core answers nothing.
+    pub refuse_list: Cell<bool>,
+    /// A file whose lock `watched` checks at each call it records.
+    pub lock_file: Option<PathBuf>,
+    /// With `lock_file`, each listing, start, run, and kill, in order, with whether another
+    /// handle held the file's lock then.
+    pub watched: RefCell<Vec<(&'static str, bool)>>,
     /// The status `terminal` reports for the terminal `start` made, each time it's
     /// asked, in order. After the last, it reports the last again.
     pub started_status: RefCell<std::collections::VecDeque<Option<Reported>>>,
 }
 
 impl FakeHc {
+    /// Records `call`, with whether another handle holds the lock on `lock_file`.
+    fn watch(&self, call: &'static str) {
+        let Some(path) = &self.lock_file else {
+            return;
+        };
+        let held = File::open(path)
+            .is_ok_and(|file| matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+        self.watched.borrow_mut().push((call, held));
+    }
+
     /// The terminals `hc` knows: `terminals`, and `launched_terminals` once one launched.
     fn known(&self) -> impl Iterator<Item = &Detail> {
         let launched = !self.launched.borrow().is_empty() || !self.programs.borrow().is_empty();
@@ -130,6 +158,13 @@ impl FakeHc {
 
 impl Hc for FakeHc {
     fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error> {
+        self.watch("ls");
+        if self.refuse_list.get() {
+            return Err(Error::HcFailed {
+                args: vec!["ls".to_string()],
+                stderr: "no answer in 4 seconds".to_string(),
+            });
+        }
         self.listings.set(self.listings.get() + 1);
         let either = |detail: &Detail| {
             detail.has_label(SPACE_LABEL, space) || detail.has_label(WATCHED_LABEL, space)
@@ -160,8 +195,9 @@ impl Hc for FakeHc {
                 ..Detail::default()
             });
         }
+        // `hc` takes a terminal's name in place of its address.
         self.known()
-            .find(|detail| detail.address == address)
+            .find(|detail| detail.address == address || detail.name.as_deref() == Some(address))
             .cloned()
             .ok_or_else(|| Error::HcFailed {
                 args: vec!["get".to_string(), address.to_string()],
@@ -178,6 +214,7 @@ impl Hc for FakeHc {
     }
 
     fn start(&self, launch: &Launch) -> Result<Started, Error> {
+        self.watch("start");
         let full = self
             .start_at_most
             .get()
@@ -196,6 +233,19 @@ impl Hc for FakeHc {
     }
 
     fn run_program(&self, program: &Program) -> Result<Started, Error> {
+        self.watch("run");
+        if self.refuse_run.get() {
+            return Err(Error::HcFailed {
+                args: vec!["run".to_string()],
+                stderr: "the core stopped".to_string(),
+            });
+        }
+        if self.name_taken.get() && program.name.is_some() {
+            return Err(Error::HcFailed {
+                args: vec!["run".to_string()],
+                stderr: r#"{"error":{"kind":"name_taken"}}"#.to_string(),
+            });
+        }
         self.programs.borrow_mut().push(program.clone());
         Ok(Started {
             address: "t98".to_string(),
@@ -232,6 +282,13 @@ impl Hc for FakeHc {
     }
 
     fn kill(&self, address: &str) -> Result<(), Error> {
+        self.watch("kill");
+        if self.refuse_kill.get() {
+            return Err(Error::HcFailed {
+                args: vec!["kill".to_string()],
+                stderr: "the core stopped".to_string(),
+            });
+        }
         self.killed.borrow_mut().push(address.to_string());
         Ok(())
     }
@@ -239,6 +296,12 @@ impl Hc for FakeHc {
     fn events(&self, _space: &str) -> Result<Events, Error> {
         let times = self.followed.get();
         self.followed.set(times + 1);
+        if self.refuse_events.get() {
+            return Err(Error::HcFailed {
+                args: vec!["events".to_string()],
+                stderr: "the core stopped".to_string(),
+            });
+        }
         let events = if times == 0 {
             self.events.clone()
         } else {

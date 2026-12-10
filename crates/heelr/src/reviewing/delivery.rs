@@ -56,7 +56,10 @@ pub fn expected(space: &Space, run: &str) -> bool {
 
 /// The folder `run` was delivered in and the name of its worktree's review, or why the
 /// delivery gets no review.
-fn reviewed_in(space: &Space, run: &str) -> Result<Result<(PathBuf, String), String>, Error> {
+pub(super) fn reviewed_in(
+    space: &Space,
+    run: &str,
+) -> Result<Result<(PathBuf, String), String>, Error> {
     let delivered = latest_progress(space)?.remove(run);
     let Some(folder) = delivered.and_then(|progress| progress.folder) else {
         return Ok(Err("its delivery doesn't say where the work is".to_string()));

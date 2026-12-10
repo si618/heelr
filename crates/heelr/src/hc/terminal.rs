@@ -173,6 +173,12 @@ pub struct Detail {
     /// Why a finished terminal ended, such as `exited` or `killed`.
     #[serde(default)]
     pub reason: Option<String>,
+    /// The name `hc run --name` gave the terminal, which `hc` takes in place of its address.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// When `hc` started the terminal, in milliseconds since the Unix epoch.
+    #[serde(default)]
+    pub created_ms: Option<u64>,
 }
 
 impl Detail {

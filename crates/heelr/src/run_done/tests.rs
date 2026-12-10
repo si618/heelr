@@ -318,15 +318,40 @@ fn done_leaves_an_ended_terminal_of_a_run_with_the_name_in_another_space() {
 }
 
 #[test]
-fn done_that_can_not_label_the_workers_terminal_leaves_it_running() {
+fn done_that_can_not_label_the_workers_terminal_still_ends_it_and_says_so() {
     let state = tempfile::tempdir().unwrap();
     let hc = drover_beside(vec![live_worker()]);
     hc.refuse_label.set(true);
 
-    let result = done(&hc, state.path(), None, "fix-anchors", 7);
+    let result = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
 
-    assert!(result.is_err(), "{result:?}");
-    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+    assert_eq!(*hc.killed.borrow(), ["t2"]);
+    assert_eq!(result.ended.as_deref(), Some("t2"));
+    assert!(
+        result
+            .to_text()
+            .contains("couldn't label terminal t2 `heelr.done`"),
+        "{}",
+        result.to_text()
+    );
+}
+
+#[test]
+fn done_that_can_neither_label_nor_end_the_worker_says_both() {
+    let state = tempfile::tempdir().unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+    hc.refuse_label.set(true);
+    hc.refuse_kill.set(true);
+
+    let error = done(&hc, state.path(), None, "fix-anchors", 7)
+        .unwrap_err()
+        .to_string();
+
+    assert!(error.contains("`hc kill` failed"), "{error}");
+    assert!(
+        error.contains("couldn't label terminal t2 `heelr.done`"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -565,7 +590,10 @@ fn done_ends_the_live_worker_when_it_can_not_list_the_ended_ones_and_says_so() {
     assert_eq!(*hc.hc.killed.borrow(), ["t2"]);
     assert_eq!(
         done.unlabelled.as_deref(),
-        Some("`hc ls --all` failed: the core isn't running")
+        Some(
+            "couldn't label a terminal of its worker's that had already ended: \
+             `hc ls --all` failed: the core isn't running"
+        )
     );
 }
 

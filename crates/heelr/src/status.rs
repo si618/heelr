@@ -15,6 +15,7 @@ use crate::report::kind_label;
 use crate::run::{Progress, latest_progress, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
+use crate::up::Revived;
 use crate::waiting::{self, Waiting};
 use crate::watch::{self, Logged, News};
 
@@ -51,6 +52,9 @@ pub struct Report {
     pub leftovers: usize,
     /// The last things the space's watcher wrote to its terminal, the newest first.
     pub log: Vec<Logged>,
+    /// The watcher this command started, or failed to start, because the space's drover is
+    /// live and its watcher isn't. `None` when it started none.
+    pub watcher: Option<Revived>,
 }
 
 /// A piece of news, with the words a panel shows for its kind. The CLI owns the wording,
@@ -109,6 +113,7 @@ impl Report {
     /// The report as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
         let mut lines: Vec<String> = self.demo.iter().map(|demo| demo.line.clone()).collect();
+        lines.extend(self.watcher.iter().map(|revived| revived.line.clone()));
         lines.push(format!(
             "space {}",
             space_shown(&self.space, self.space_name.as_deref())
@@ -271,6 +276,7 @@ pub fn report(
         news,
         leftovers,
         log,
+        watcher: None,
     })
 }
 
