@@ -86,8 +86,7 @@ fn run_start_from_the_demos_drover_labels_the_worker_and_opens_its_task_with_the
 fn run_start_in_a_demo_with_fake_agents_starts_the_fake_worker() {
     let root = tempfile::tempdir().unwrap();
     start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
-    let mut hc = hc_in_a_demo();
-    hc.templates.push(FAKE_WORKER_TEMPLATE.to_string());
+    let mut hc = hc_in_a_fake_demo();
     hc.own_address = Some("t6".to_string());
 
     run::start(

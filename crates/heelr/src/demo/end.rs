@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{SCHEMA, recorded, remove, stop};
+use super::{SCHEMA, pointed_space, recorded, remove, stop};
 use crate::error::Error;
-use crate::hc::{DEMO_SPACE, Hc};
+use crate::hc::Hc;
 use crate::publish_artifact;
 use crate::state::{Space, demo_folder};
 
@@ -51,11 +51,12 @@ impl Ended {
 /// in is left alone, even when the demo started it. A terminal that can't be stopped
 /// leaves the demo's state where it is, so `heelr demo end` can run again.
 pub fn end(hc: &impl Hc, root: &Path) -> Result<Ended, Error> {
-    // The demo's record names its space. One that can't be read is removed with the rest.
+    // The demo's record names its space. One that can't be read is removed with the rest,
+    // and the space whose `demo.json` is there is the demo's.
     let space_id = recorded(root)
         .ok()
         .flatten()
-        .map_or_else(|| DEMO_SPACE.to_string(), |running| running.space);
+        .map_or_else(|| pointed_space(root).to_string(), |running| running.space);
     let own = Space::own(root, &space_id)?;
     let pointed = own.demo_pointer().is_file();
     if !pointed && !demo_folder(root).exists() {

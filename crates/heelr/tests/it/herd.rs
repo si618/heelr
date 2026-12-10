@@ -5,7 +5,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-use crate::common::{DEMO_SPACE, HEELR, Herd, SPACE, inbox_of, news_of, with_role};
+use crate::common::{
+    DEMO_SPACE, FAKE_DEMO_SPACE, HEELR, Herd, SPACE, inbox_of, news_of, with_role,
+};
 
 #[test]
 fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leaves_nothing_when_it_ends()
@@ -15,17 +17,17 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     herd.heelr(&["demo", "--fake"]);
     // The drover ends `alpha` with `heelr run done` once both are approved.
     let status = herd.wait_for_in(
-        DEMO_SPACE,
+        FAKE_DEMO_SPACE,
         "beta being approved and alpha being done",
         |status| {
             let last = |run| news_of(status, run).last().cloned().unwrap_or_default();
             last("alpha") == "done" && last("beta") == "approved"
         },
     );
-    let cleanable = herd.json_in(DEMO_SPACE, &["clean"]);
+    let cleanable = herd.json_in(FAKE_DEMO_SPACE, &["clean"]);
     let demo = herd.state().join("demo");
     let alpha = fs::read_to_string(demo.join("alpha/alpha.txt")).unwrap();
-    let read = ["review", "read", "--round", "1", "--space", DEMO_SPACE];
+    let read = ["review", "read", "--round", "1", "--space", FAKE_DEMO_SPACE];
     let handed_back = herd.in_folder(&demo.join("alpha"), HEELR, &read);
     let read = [
         "review",
@@ -33,18 +35,24 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
         "--submission",
         "S1",
         "--space",
-        DEMO_SPACE,
+        FAKE_DEMO_SPACE,
     ];
     let asked = herd.in_folder(&demo.join("alpha"), HEELR, &read);
     // The comment is pending on round 2, so that round's diff has the worker's reply to it.
     let diff = [
-        "review", "diff", "--round", "2", "--json", "--space", DEMO_SPACE,
+        "review",
+        "diff",
+        "--round",
+        "2",
+        "--json",
+        "--space",
+        FAKE_DEMO_SPACE,
     ];
     let diff = herd.in_folder(&demo.join("alpha"), HEELR, &diff);
     let page = fs::read_to_string(demo.join("progress.html")).unwrap();
     let typed_in = herd.status();
     let ended: Value = serde_json::from_str(&herd.heelr(&["demo", "end", "--json"])).unwrap();
-    let after = herd.json_in(DEMO_SPACE, &["status"]);
+    let after = herd.json_in(FAKE_DEMO_SPACE, &["status"]);
 
     assert_eq!(with_role(&status, "watch").len(), 1, "{status:#}");
     assert_eq!(with_role(&status, "drover").len(), 1, "{status:#}");
@@ -113,13 +121,13 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     // The space the demo was started from shows nothing of it.
     assert_eq!(typed_in["terminals"], json!([]));
     assert!(typed_in["demo"].is_null(), "{typed_in:#}");
-    assert_eq!(ended["space"], DEMO_SPACE);
+    assert_eq!(ended["space"], FAKE_DEMO_SPACE);
     // The drover, the watcher, and beta's worker: `heelr run done` already ended alpha's.
     assert_eq!(ended["stopped"].as_array().unwrap().len(), 3, "{ended:#}");
     assert_eq!(after["terminals"], json!([]));
     assert!(after["demo"].is_null(), "{after:#}");
     assert!(!demo.exists());
-    assert!(!herd.state().join("spaces").join(DEMO_SPACE).exists());
+    assert!(!herd.state().join("spaces").join(FAKE_DEMO_SPACE).exists());
 }
 
 #[test]
@@ -236,6 +244,27 @@ fn new_drover_keeps_the_runs_of_the_one_that_ended_and_is_told_of_them() {
 }
 
 #[test]
+fn demo_with_real_agents_runs_in_its_own_space_and_ends_there() {
+    // The herd starts a fake agent from the real agents' templates, which is all a demo
+    // needs to start.
+    let herd = Herd::start();
+
+    let started: Value = serde_json::from_str(&herd.heelr(&["demo", "--json"])).unwrap();
+    let refused = herd.output(HEELR, &["demo", "--fake"]);
+    let ended: Value = serde_json::from_str(&herd.heelr(&["demo", "end", "--json"])).unwrap();
+
+    assert_eq!(started["space"], DEMO_SPACE);
+    assert_eq!(started["fake"], false);
+    let refusal = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        refusal.contains("a demo already runs in space heelr-demo"),
+        "{refused:?}"
+    );
+    assert_eq!(ended["space"], DEMO_SPACE);
+    assert!(!herd.state().join("demo").exists());
+}
+
+#[test]
 fn demo_makes_its_own_repository_when_git_is_pointed_at_another() {
     let herd = Herd::start();
     let other = herd.home.path().join("other.git");
@@ -251,7 +280,7 @@ fn demo_makes_its_own_repository_when_git_is_pointed_at_another() {
         .args(["demo", "--fake"])
         .output()
         .unwrap();
-    let repo = herd.state().join("demo/heelr-demo");
+    let repo = herd.state().join("demo/heelr-demo-fake");
     let subject = herd.printed("git", &["-C", repo.to_str().unwrap(), "log", "--format=%s"]);
     let in_other = herd.output(
         "git",

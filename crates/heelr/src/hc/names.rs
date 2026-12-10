@@ -2,9 +2,20 @@
 
 /// The label on every terminal a demo started. Its value is when that demo started.
 pub const DEMO_LABEL: &str = "heelr.demo";
-/// The id of the space a demo runs in, which is the demo's alone. The Herdr app makes a
-/// space for a `herdr.space` label it doesn't know, and closes it with its last terminal.
+/// The id of the space a demo with real agents runs in, which is the demo's alone. The
+/// Herdr app makes a space for a `herdr.space` label it doesn't know, and closes it with
+/// its last terminal.
 pub const DEMO_SPACE: &str = "heelr-demo";
+/// The id of the space a demo with fake agents runs in, so the app tells the two apart.
+pub const FAKE_DEMO_SPACE: &str = "heelr-demo-fake";
+
+/// The id of the space a demo runs in: [`FAKE_DEMO_SPACE`] when its agents are fake.
+pub const fn demo_space(fake: bool) -> &'static str {
+    if fake { FAKE_DEMO_SPACE } else { DEMO_SPACE }
+}
+
+/// The ids of the spaces a demo can run in.
+pub const DEMO_SPACES: [&str; 2] = [DEMO_SPACE, FAKE_DEMO_SPACE];
 
 /// The label Herdr puts on a terminal to say which space shows it.
 pub const SPACE_LABEL: &str = "herdr.space";
@@ -88,5 +99,20 @@ pub const fn drover_template(fake: bool) -> &'static str {
         FAKE_DROVER_TEMPLATE
     } else {
         DROVER_TEMPLATE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demo_space_gives_a_demo_with_fake_agents_a_space_of_its_own() {
+        let real = demo_space(false);
+
+        let fake = demo_space(true);
+
+        assert_eq!(real, "heelr-demo");
+        assert_eq!(fake, "heelr-demo-fake");
     }
 }

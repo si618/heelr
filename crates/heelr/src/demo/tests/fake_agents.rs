@@ -127,3 +127,108 @@ fn start_with_fake_agents_refuses_when_their_templates_are_not_installed() {
     assert!(hc.launched.borrow().is_empty());
     assert!(!root.path().join("demo").exists());
 }
+
+#[test]
+fn start_with_fake_agents_runs_in_a_space_of_its_own() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("demo");
+    let hc = hc_with_fake_templates();
+
+    let started = start_in(&hc, root.path(), fake()).unwrap();
+
+    assert_eq!(started.space, "heelr-demo-fake");
+    assert_eq!(started.repo, folder.join("heelr-demo-fake"));
+    assert_eq!(hc.launched.borrow()[0].cwd, Some(started.repo.clone()));
+    assert_eq!(
+        Space::new(root.path(), "heelr-demo-fake").unwrap().demo(),
+        recorded(root.path()).unwrap().as_ref()
+    );
+    assert_eq!(Space::new(root.path(), "heelr-demo").unwrap().demo(), None);
+    assert!(
+        started
+            .to_text()
+            .contains("show space heelr-demo-fake in the Herdr app"),
+        "{}",
+        started.to_text()
+    );
+}
+
+#[test]
+fn start_with_fake_agents_is_refused_while_a_demo_with_real_agents_runs() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+
+    let result = start_in(&hc_with_fake_templates(), root.path(), fake());
+
+    assert!(
+        matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn start_with_real_agents_is_refused_while_a_demo_with_fake_agents_runs() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
+
+    let result = start_in(&hc(), root.path(), options());
+
+    assert!(
+        matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo-fake"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn end_ends_a_demo_with_fake_agents_in_its_space() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
+    let pointer = Space::own(root.path(), "heelr-demo-fake")
+        .unwrap()
+        .demo_pointer();
+    let hc = hc_in_a_fake_demo();
+
+    let ended = end(&hc, root.path()).unwrap();
+
+    assert_eq!(ended.space, "heelr-demo-fake");
+    assert_eq!(*hc.killed.borrow(), ["t6"]);
+    assert!(!pointer.exists());
+    assert!(!root.path().join("demo").exists());
+}
+
+#[test]
+fn end_finds_a_demo_with_fake_agents_from_its_space_when_its_record_cannot_be_read() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
+    fs::write(root.path().join("demo").join("demo.json"), "{\"space\":").unwrap();
+    let pointer = Space::own(root.path(), "heelr-demo-fake")
+        .unwrap()
+        .demo_pointer();
+    let hc = hc_in_a_fake_demo();
+
+    let ended = end(&hc, root.path()).unwrap();
+
+    assert_eq!(ended.space, "heelr-demo-fake");
+    assert_eq!(*hc.killed.borrow(), ["t6"]);
+    assert!(!pointer.exists());
+}
+
+#[test]
+fn on_machine_finds_a_demo_with_fake_agents_from_its_space_when_its_record_is_gone() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
+    fs::remove_file(root.path().join("demo").join("demo.json")).unwrap();
+
+    let found = on_machine(&hc_in_a_fake_demo(), root.path())
+        .unwrap()
+        .unwrap();
+
+    assert!(!found.left_behind);
+    assert!(
+        found
+            .line
+            .starts_with("space heelr-demo-fake has been running a demo"),
+        "{}",
+        found.line
+    );
+}

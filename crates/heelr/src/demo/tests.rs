@@ -177,6 +177,24 @@ fn hc_with_fake_templates() -> FakeHc {
     hc
 }
 
+/// The fake demo's space once its drover is live in it, beside a real demo's terminal
+/// that `heelr demo end` must leave alone.
+fn hc_in_a_fake_demo() -> FakeHc {
+    let mut hc = hc_with_fake_templates();
+    hc.terminals.extend([
+        terminal(
+            "t6",
+            &[
+                (SPACE_LABEL, "heelr-demo-fake"),
+                (ROLE_LABEL, Role::Drover.as_str()),
+                (DEMO_LABEL, "60000"),
+            ],
+        ),
+        terminal("t8", &[(SPACE_LABEL, "heelr-demo"), (DEMO_LABEL, "60000")]),
+    ]);
+    hc
+}
+
 fn fake() -> Options<'static> {
     Options {
         fake: true,

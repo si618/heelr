@@ -1,8 +1,8 @@
 //! `heelr demo`: the features working together in a space of the demo's own, on work that
 //! doesn't matter.
 //!
-//! A demo runs in the space [`DEMO_SPACE`], which the Herdr app makes when the demo's
-//! first terminal starts, so the space `heelr demo` is typed in stays as it was. A demo
+//! A demo runs in the space [`demo_space`] names, `heelr-demo`, or `heelr-demo-fake` for
+//! one with fake agents. The Herdr app makes it when the demo's first terminal starts, so the space `heelr demo` is typed in stays as it was. A demo
 //! keeps everything in one folder, `demo/` in the state folder: a local git repository,
 //! the copied progress report, and a state folder of its own. A file in the demo space's
 //! state folder, `demo.json`, points every `heelr` command there at that state while the
@@ -18,9 +18,9 @@ use serde::Serialize;
 use crate::checks;
 use crate::error::Error;
 use crate::hc::{
-    AgentState, DEMO_LABEL, DEMO_SPACE, Hc, RUN_LABEL, Role, drover_template, find_labelled,
-    live_terminals, require_template, reviewer_template, space_of, verifier_template,
-    worker_template,
+    AgentState, DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, Hc, RUN_LABEL, Role, demo_space,
+    drover_template, find_labelled, live_terminals, require_template, reviewer_template, space_of,
+    verifier_template, worker_template,
 };
 use crate::publish_artifact::{self, Change};
 use crate::publish_file;
@@ -92,7 +92,9 @@ pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Option<N
 /// found from the demo's own record.
 pub fn on_machine(hc: &impl Hc, root: &Path) -> Result<Option<Notice>, Error> {
     let running = recorded(root).ok().flatten();
-    let space = running.as_ref().map_or(DEMO_SPACE, |demo| &demo.space);
+    let space = running
+        .as_ref()
+        .map_or_else(|| pointed_space(root), |demo| demo.space.as_str());
     if let Some(notice) = notice(hc, root, Some(space))? {
         return Ok(Some(notice));
     }
@@ -205,7 +207,7 @@ pub struct Options<'a> {
     pub fake: bool,
 }
 
-/// Starts a demo in a space of its own, [`DEMO_SPACE`], whatever space this runs in.
+/// Starts a demo in a space of its own, [`demo_space`], whatever space this runs in.
 /// `init_repo` makes the demo's repository in the folder it's given. A machine runs one
 /// demo at a time. A demo hides its space's own state, so it's refused while a drover,
 /// watcher, or worker that an engineer started there after an earlier demo is live. A
@@ -224,7 +226,7 @@ pub fn start(
     wait: impl FnMut(u32) -> bool,
     out: &mut impl Write,
 ) -> Result<Started, Error> {
-    let space_id = DEMO_SPACE.to_string();
+    let space_id = demo_space(options.fake).to_string();
     let own = Space::own(root, &space_id)?;
     let folder = demo_folder(root);
     // `demo.json` and a fake agent's scenario are JSON, which holds a path as text.
@@ -359,7 +361,7 @@ fn make(
 ) -> Result<Started, Error> {
     // The Herdr app calls a space it wasn't given a name for after the folder of the
     // space's first terminal, so the repository's folder has the space's id.
-    let repo = demo.folder.join(DEMO_SPACE);
+    let repo = demo.folder.join(&demo.space);
     let page = demo.folder.join("progress.html");
     let pointer = serde_json::to_string(demo).expect("a demo is always valid JSON");
 
@@ -443,6 +445,15 @@ fn make(
 /// space's file was never written.
 fn record(root: &Path) -> PathBuf {
     demo_folder(root).join("demo.json")
+}
+
+/// The space a demo with no readable record runs in: the first demo space whose
+/// `demo.json` is there, or [`DEMO_SPACE`] when neither's is.
+fn pointed_space(root: &Path) -> &'static str {
+    DEMO_SPACES
+        .into_iter()
+        .find(|space| Space::own(root, space).is_ok_and(|own| own.demo_pointer().exists()))
+        .unwrap_or(DEMO_SPACE)
 }
 
 /// The demo this machine runs. `None` when it runs none.

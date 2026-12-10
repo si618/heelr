@@ -20,8 +20,11 @@ pub const HEELR: &str = env!("CARGO_BIN_EXE_heelr");
 /// The space every test works in. A space is a label to `hc`, so it needs no app.
 pub const SPACE: &str = "sp1";
 
-/// The space a demo runs in, which is the demo's own.
+/// The space a demo with real agents runs in, which is the demo's own.
 pub const DEMO_SPACE: &str = "heelr-demo";
+
+/// The space a demo with fake agents runs in, which is the demo's own.
+pub const FAKE_DEMO_SPACE: &str = "heelr-demo-fake";
 
 /// How long a test waits for the herd to reach a state. The fake demo takes about 40
 /// seconds, and a machine that runs other tests at once is slower.
