@@ -91,7 +91,8 @@ import {
   agreedWarning,
   HELD,
   submitHint,
-  submitted,
+  receipt,
+  receiptLine,
   suggestion,
   target,
   threadRows,
@@ -695,6 +696,10 @@ const commented = () => {
     unplaced_comments: ["C5", "C6"],
   };
 };
+
+// The review a submission was made in: the space and the worktree of `diff()`, and a
+// round.
+const review = (round) => ({ space: "sp1", worktree: "work", round });
 
 const submission = (id, extra = {}) => ({
   id,
@@ -1762,26 +1767,34 @@ test("a submission's line names the comments whose follow-ups it sent", () => {
     "S1 asked for changes on round 2, with C1, and your follow-ups on C3",
   );
   assert.equal(
-    submitted(
-      JSON.stringify({
-        ...submission("S2", { comments: [], follow_ups: ["C1"] }),
-        path: null,
-      }),
-    ),
-    "S2 asked for changes on round 2, with your follow-ups on C1 · recorded, and sent to nobody",
+    receiptLine(
+      receipt(
+        JSON.stringify({
+          ...submission("S2", { comments: [], follow_ups: ["C1"] }),
+          path: null,
+        }),
+        review(2),
+      ),
+      diff(),
+    )?.did,
+    "S2 asked for changes on round 2, with your follow-ups on C1",
   );
   assert.equal(
-    submitted(
-      JSON.stringify({
-        ...submission("S2", {
-          comments: [],
-          marks: ["C1"],
-          follow_ups: ["C1"],
+    receiptLine(
+      receipt(
+        JSON.stringify({
+          ...submission("S2", {
+            comments: [],
+            marks: ["C1"],
+            follow_ups: ["C1"],
+          }),
+          path: null,
         }),
-        path: null,
-      }),
-    ),
-    "S2 asked for changes on round 2, with your marks on C1, and your follow-ups on C1 · recorded, and sent to nobody",
+        review(2),
+      ),
+      diff(),
+    )?.did,
+    "S2 asked for changes on round 2, with your marks on C1, and your follow-ups on C1",
   );
 });
 
@@ -2047,70 +2060,452 @@ test("commentDetail finds a comment pending on an earlier round and says which",
   );
 });
 
-test("submitted says who was sent the submission", () => {
-  const result = (extra) =>
-    JSON.stringify({
-      schema: 1,
-      worktree: "work",
-      ...submission("S2", { comments: ["C2"] }),
-      path: "/state/reviews/work.submission-S2.md",
-      sent: null,
-      ...extra,
-    });
+// What `heelr review submit --json` printed for S2, which asked for changes on round 2
+// with C2 at time 3, and the receipt the pane keeps of it.
+const printed = (extra = {}) =>
+  JSON.stringify({
+    schema: 1,
+    worktree: "work",
+    ...submission("S2", { comments: ["C2"] }),
+    path: "/state/reviews/work.submission-S2.md",
+    sent: null,
+    waits: null,
+    ...extra,
+  });
+const sentTo = (extra = {}) => ({
+  sent: {
+    run: "alpha",
+    address: "t177",
+    reached: "live",
+    line_sent: true,
+    reason: null,
+    ...extra,
+  },
+});
+const blocked = (watched) => ({
+  waits: { run: "alpha", address: "t177", watched },
+});
+const said = (extra, d = diff()) =>
+  receiptLine(receipt(printed(extra), review(2)), d)?.said;
+
+test("receiptLine says where a sent submission went and that its reply is awaited", () => {
+  assert.equal(
+    said(sentTo()),
+    "Sent S2 to alpha (t177) · waiting for its reply",
+  );
+  assert.equal(
+    receiptLine(receipt(printed(sentTo()), review(2)), diff())?.did,
+    "S2 asked for changes on round 2, with C2",
+  );
+});
+
+test("receiptLine says when heelr started the worker again", () => {
+  assert.equal(
+    said(sentTo({ reached: "resumed" })),
+    "Sent S2 to alpha (t177), which heelr started again with the session it had · waiting for its reply",
+  );
+  assert.equal(
+    said(sentTo({ reached: "fresh" })),
+    "Sent S2 to alpha (t177), which heelr started again with a new session · waiting for its reply",
+  );
+});
+
+test("receiptLine says when the line didn't reach the worker, and why", () => {
+  assert.equal(
+    said(sentTo({ line_sent: false, reason: "busy" })),
+    "Sent S2 to alpha (t177) · its line didn't reach the worker: busy",
+  );
+  assert.equal(
+    said(sentTo({ line_sent: false })),
+    "Sent S2 to alpha (t177) · its line didn't reach the worker: hc gave no reason",
+  );
+});
+
+test("receiptLine awaits no reply to an approval that carries nothing to answer", () => {
+  const approved = { ...sentTo(), verdict: "approve", body: "ship it" };
+
+  assert.equal(
+    said({ ...approved, comments: [], body: null }),
+    "Sent S2 to alpha (t177) · it has nothing to answer",
+  );
+  assert.equal(
+    said(approved),
+    "Sent S2 to alpha (t177) · waiting for its reply",
+    "an approval with a comment awaits its answer",
+  );
+  assert.equal(
+    said({ ...approved, comments: [], marks: ["F1"] }),
+    "Sent S2 to alpha (t177) · waiting for its reply",
+  );
+  assert.equal(
+    said({ ...approved, comments: [], follow_ups: ["C1"] }),
+    "Sent S2 to alpha (t177) · waiting for its reply",
+  );
+});
+
+test("receiptLine says the watcher sends a blocked worker's submission later", () => {
+  assert.equal(
+    said(blocked(true)),
+    "S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't",
+  );
+  assert.equal(
+    said(blocked(false)),
+    "S2 waits for alpha (t177), which is blocked · the space has no watcher to send it later",
+  );
+});
+
+test("receiptLine says which worker the watcher sent a blocked worker's submission", () => {
+  const went = (sent) => ({
+    ...diff(),
+    waiting: [],
+    waited: [{ submission: "S2", sent, ended: null }],
+  });
+  const to = (extra = {}) => ({
+    run: "alpha",
+    address: "t178",
+    reached: "fresh",
+    line_sent: true,
+    reason: null,
+    ...extra,
+  });
+
+  assert.equal(
+    said(blocked(true), went(to())),
+    "Sent S2 to alpha (t178), which heelr started again with a new session · waiting for its reply",
+    "the terminal is the one the watcher sent it to",
+  );
+  assert.equal(
+    said(blocked(true), went(to({ line_sent: false, reason: "busy" }))),
+    "Sent S2 to alpha (t178), which heelr started again with a new session · its line didn't reach the worker: busy",
+  );
+});
+
+test("receiptLine says a blocked worker's submission went to nobody when its run ended", () => {
+  const ended = {
+    ...diff(),
+    waiting: [],
+    waited: [{ submission: "S2", sent: null, ended: "alpha" }],
+  };
+
+  assert.equal(
+    said(blocked(true), ended),
+    "S2 went to nobody · heelr run done ended alpha while it waited",
+  );
+});
+
+test("receiptLine says what became of a waiting submission on an earlier round's diff too", () => {
   const sent = {
-    run: "fix",
-    address: "t1",
+    run: "alpha",
+    address: "t178",
     reached: "live",
     line_sent: true,
     reason: null,
   };
-  const start = "S2 asked for changes on round 2, with C2";
+  const earlier = (waited) => ({
+    ...diff(),
+    round: 1,
+    waiting: [],
+    waited: [{ submission: "S2", ...waited }],
+  });
 
-  assert.equal(submitted(result({ sent })), `${start} · sent to run fix`);
   assert.equal(
-    submitted(result({ sent: { ...sent, reached: "resumed" } })),
-    `${start} · sent to run fix, which heelr started again with the session it had`,
+    said(blocked(true), earlier({ sent, ended: null })),
+    "Sent S2 to alpha (t178) · waiting for its reply",
+    "waited is the worktree's, whichever round the pane shows",
   );
   assert.equal(
-    submitted(
-      result({
-        sent: { ...sent, reached: "fresh", line_sent: false, reason: "busy" },
-      }),
-    ),
-    `${start} · sent to run fix, which heelr started again with a new session · its line wasn't sent: busy`,
-  );
-  assert.equal(
-    submitted(result({ sent: { ...sent, line_sent: false } })),
-    `${start} · sent to run fix · its line wasn't sent: hc gave no reason`,
-  );
-  assert.equal(
-    submitted(result({})),
-    `${start} · no run was delivered in work, so no worker was sent it`,
-  );
-  assert.equal(
-    submitted(result({ waits: { run: "fix", address: "t3", watched: true } })),
-    `${start} · run fix is blocked, so the watcher sends it once the worker isn't`,
-  );
-  assert.equal(
-    submitted(result({ waits: { run: "fix", address: "t3", watched: false } })),
-    `${start} · run fix is blocked, so the space has no watcher to send it later`,
-  );
-  assert.equal(
-    submitted(
-      result({ verdict: "approve", comments: [], path: null, round: 1 }),
-    ),
-    "S2 approved round 1 · recorded, and sent to nobody",
-  );
-  assert.equal(
-    submitted(result({ verdict: "comment", comments: [], body: "fine" })),
-    "S2 commented on round 2: fine · no run was delivered in work, so no worker was sent it",
+    said(blocked(true), earlier({ sent: null, ended: "alpha" })),
+    "S2 went to nobody · heelr run done ended alpha while it waited",
   );
 });
 
-test("submitted falls back to one word for output that isn't a submission", () => {
-  assert.equal(submitted("submitted S1"), "Submitted");
-  assert.equal(submitted("{}"), "Submitted");
-  assert.equal(submitted("null"), "Submitted");
+test("receiptLine claims no delivery for a submission a log from before says only went", () => {
+  const old = {
+    ...diff(),
+    waiting: [],
+    waited: [{ submission: "S2", sent: null, ended: null }],
+  };
+
+  assert.equal(
+    said(blocked(false), old),
+    "S2 no longer waits for alpha · it was sent, or its run ended",
+    "it names no watcher, which the space might not have",
+  );
+});
+
+test("receiptLine keeps a blocked worker's submission waiting until the diff says what became of it", () => {
+  const waits =
+    "S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't";
+  const other = { submission: "S1", sent: null, ended: "alpha" };
+
+  assert.equal(said(blocked(true), { ...diff(), waiting: ["S2"] }), waits);
+  assert.equal(
+    said(blocked(true), {
+      ...diff(),
+      waiting: ["S2"],
+      waited: [{ submission: "S2", sent: null, ended: "alpha" }],
+    }),
+    waits,
+    "an id the diff lists as waiting still waits, whatever an earlier review's S2 did",
+  );
+  assert.equal(
+    said(blocked(true), { ...diff(), waiting: [], waited: [other] }),
+    waits,
+    "another submission's end isn't this one's",
+  );
+  assert.equal(
+    said(blocked(true), { ...diff(), round: 1, waiting: ["S2"] }),
+    waits,
+    "an earlier round's diff lists the review's waiting submissions too",
+  );
+});
+
+test("receiptLine goes once the worker answers on an earlier round's thread the submission carried", () => {
+  const line = receipt(
+    printed({ ...sentTo(), comments: [], follow_ups: ["C1"] }),
+    review(2),
+  );
+  const before = (ids, at) => ({
+    ...diff(),
+    replies_before: [
+      { ids, replies: [{ on: ids[0], at, proposes: "answered", note: "x" }] },
+    ],
+  });
+
+  assert.equal(receiptLine(line, before(["C1"], 4)), null);
+  assert.notEqual(
+    receiptLine(line, before(["C1"], 3)),
+    null,
+    "an answer from before the submission isn't its reply",
+  );
+  assert.notEqual(
+    receiptLine(line, before(["C7"], 4)),
+    null,
+    "a thread it didn't carry",
+  );
+  assert.equal(
+    receiptLine(line, before(["F1", "C1"], 4)),
+    null,
+    "a thread is matched on any of its ids",
+  );
+});
+
+test("receiptLine says when no worker was sent the submission", () => {
+  assert.equal(
+    said({}),
+    "Recorded S2 · no run was delivered in work, so no worker was sent it",
+  );
+  assert.equal(
+    said({ path: null }),
+    "Recorded S2 · it had nothing for a worker to read, so it went to nobody",
+  );
+});
+
+test("receiptLine goes once a later round opens", () => {
+  const line = receipt(printed(sentTo()), review(2));
+
+  assert.equal(receiptLine(line, { ...diff(), round: 3 }), null);
+  assert.notEqual(receiptLine(line, { ...diff(), round: 1 }), null);
+});
+
+test("receiptLine goes once the worker answers on the round after the submission", () => {
+  const line = receipt(printed(sentTo()), review(2));
+  const reply = (at) => ({ on: "C2", at, proposes: "fixed", note: "done" });
+
+  assert.equal(receiptLine(line, { ...diff(), replies: [reply(4)] }), null);
+  assert.notEqual(
+    receiptLine(line, { ...diff(), replies: [reply(3)] }),
+    null,
+    "an answer from before the submission isn't its reply",
+  );
+  assert.notEqual(
+    receiptLine(line, { ...diff(), round: 1, replies: [reply(4)] }),
+    null,
+    "an answer on another round isn't its reply",
+  );
+});
+
+test("receiptLine goes once the worker answers a finding's thread after the submission", () => {
+  const line = receipt(
+    printed({ ...sentTo(), verdict: "comment", comments: [], marks: ["F1"] }),
+    review(2),
+  );
+  const answered = (at) => ({
+    ...diff(),
+    threads: [
+      thread("F1", {
+        replies: [{ on: "F1", at, proposes: "wontfix", note: "kept" }],
+      }),
+    ],
+  });
+
+  assert.equal(receiptLine(line, answered(4)), null);
+  assert.notEqual(
+    receiptLine(line, answered(3)),
+    null,
+    "an answer from before the submission isn't its reply",
+  );
+});
+
+test("receiptLine stays when the worker answers something the submission didn't carry", () => {
+  const line = receipt(
+    printed({ ...sentTo(), marks: ["F2"], follow_ups: ["C3"] }),
+    review(2),
+  );
+  const reply = (on) => ({ on, at: 4, proposes: "fixed", note: "done" });
+  const answered = (on) => ({
+    ...diff(),
+    replies: on.startsWith("C") ? [reply(on)] : [],
+    threads: on.startsWith("F") ? [thread(on, { replies: [reply(on)] })] : [],
+  });
+
+  assert.notEqual(
+    receiptLine(line, answered("F1")),
+    null,
+    "a finding the watcher sent the worker isn't the submission's",
+  );
+  assert.notEqual(receiptLine(line, answered("C9")), null);
+  assert.equal(receiptLine(line, answered("C2")), null, "its comment");
+  assert.equal(receiptLine(line, answered("F2")), null, "its mark");
+  assert.equal(receiptLine(line, answered("C3")), null, "its follow-up");
+});
+
+test("receiptLine goes once the worker answers a held change that a request for changes had it make", () => {
+  const held = (verdict) =>
+    receipt(
+      printed({ ...sentTo(), verdict, comments: [], agreed: ["F2"] }),
+      review(2),
+    );
+  const answered = {
+    ...diff(),
+    threads: [
+      thread("F2", {
+        replies: [{ on: "F2", at: 4, proposes: "fixed", note: "made it" }],
+      }),
+    ],
+  };
+
+  assert.equal(receiptLine(held("request-changes"), answered), null);
+  assert.notEqual(
+    receiptLine(held("comment"), answered),
+    null,
+    "another verdict lets the change go, so the worker's answer isn't to it",
+  );
+});
+
+test("receiptLine waits for a reply only when the submission carried something to reply on", () => {
+  const next = (extra) =>
+    said({ ...sentTo(), comments: [], body: "tidy it", ...extra });
+
+  assert.equal(
+    next({ verdict: "comment", agreed: ["F2"], body: null }),
+    "Sent S2 to alpha (t177) · it has nothing to answer",
+    "a comment lets a held change go, so the worker has nothing to reply on",
+  );
+  assert.equal(
+    next({ verdict: "comment" }),
+    "Sent S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
+    "the worker acts on what you said about the round",
+  );
+  assert.equal(
+    next({ verdict: "approve" }),
+    "Sent S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
+  );
+  assert.equal(
+    next({ verdict: "comment", body: null }),
+    "Sent S2 to alpha (t177) · it has nothing to answer",
+  );
+  assert.equal(
+    next({ verdict: "request-changes" }),
+    "Sent S2 to alpha (t177) · waiting for its next round",
+    "a request with nothing to reply on is answered by a delivery",
+  );
+  assert.equal(
+    next({ verdict: "request-changes", agreed: ["F2"] }),
+    "Sent S2 to alpha (t177) · waiting for its reply",
+    "a request has the worker reply on each held change it makes",
+  );
+});
+
+test("receiptLine goes once the worker answers a thread through a finding it stands for", () => {
+  const line = receipt(
+    printed({ ...sentTo(), comments: [], agreed: ["F1"] }),
+    review(2),
+  );
+  const answered = (on, merged, at = 4) => ({
+    ...diff(),
+    threads: [
+      thread("F1", {
+        merged,
+        replies: [{ on, at, proposes: "fixed", note: "made it" }],
+      }),
+    ],
+  });
+
+  assert.equal(receiptLine(line, answered("F3", ["F3"])), null);
+  assert.notEqual(
+    receiptLine(line, answered("F3", ["F3"], 3)),
+    null,
+    "an answer from before the submission isn't its reply",
+  );
+  assert.equal(
+    receiptLine(
+      receipt(printed({ ...sentTo(), comments: [], marks: ["F3"] }), review(2)),
+      answered("F1", ["F3"]),
+    ),
+    null,
+    "a mark on a merged finding is answered on the thread's main id",
+  );
+  assert.notEqual(
+    receiptLine(line, {
+      ...answered("F3", []),
+      threads: [
+        thread("F3", {
+          replies: [{ on: "F3", at: 4, proposes: "fixed", note: "x" }],
+        }),
+      ],
+    }),
+    null,
+    "another thread's answer isn't the submission's",
+  );
+});
+
+test("receiptLine shows nothing on another review's diff", () => {
+  const line = receipt(printed(sentTo()), review(2));
+
+  assert.notEqual(receiptLine(line, diff()), null);
+  assert.equal(
+    receiptLine(line, { ...diff(), space: "sp2" }),
+    null,
+    "another space, which the pane follows when the space changes",
+  );
+  assert.equal(
+    receiptLine(line, { ...diff(), worktree: "other" }),
+    null,
+    "another worktree in the same space",
+  );
+  assert.equal(
+    receiptLine(receipt("{}", review(2)), { ...diff(), space: "sp2" }),
+    null,
+    "output that isn't a submission is still the submitting review's",
+  );
+});
+
+test("receipt keeps only output that is a submission", () => {
+  assert.equal(receipt(printed(), review(2)).result?.id, "S2");
+  assert.deepEqual(receipt("submitted S1", review(2)), {
+    ...review(2),
+    result: null,
+  });
+  assert.deepEqual(receipt("{}", review(2)), { ...review(2), result: null });
+  assert.deepEqual(receipt("null", review(2)), { ...review(2), result: null });
+});
+
+test("receiptLine says a submission went when heelr didn't say where", () => {
+  assert.deepEqual(receiptLine(receipt("{}", review(2)), diff()), {
+    said: "Submitted round 2 · heelr didn't say where it went",
+    did: "",
+  });
 });
 
 test("fileRows counts a file's comments, under either name of a renamed file", () => {

@@ -994,7 +994,7 @@ pub(crate) fn thread_of(entries: &[Entry], id: &str) -> Option<Thread> {
         .find(|thread| thread.finding.id == id || thread.merged.iter().any(|other| other == id))
 }
 
-fn threads_in(entries: &[Entry], n: u32) -> Vec<Thread> {
+pub(crate) fn threads_in(entries: &[Entry], n: u32) -> Vec<Thread> {
     let asked = asked_in(entries, n);
     let mut threads: Vec<Thread> = Vec::new();
     for finding in findings_of(entries) {

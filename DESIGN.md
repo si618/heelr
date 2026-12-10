@@ -9,6 +9,7 @@ This is the first version. It records what's decided and what's built, and [Not 
 - **Actions are at the top.** A view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header. In the review pane, `Submit review` is in the header and its bar opens beside it, which is GitHub's place for finishing a review.
 - **An action on one thing is beside that thing.** A comment's `Edit` and `Remove`, its marks, and `Follow up` are on the rows under the comment's box. The composer's buttons are on the row under its text.
 - **Messages are at the foot.** What an action did, and an error that isn't about a field you're filling in, show at the foot of the view, as Herdr shows its own. An error about a field shows beside that field.
+- **What a bar's action did replaces the bar.** When the action of a bar under the header succeeds, the bar closes, and a line in its place says what happened and what happens next. The line stays while it's true, and has a `Dismiss` button. A refusal keeps the bar open with the reason. The foot of a tall view is far from the button the engineer pressed, and on 2026-12-09 the engineer took a submission that had gone for a slow one.
 - **A busy view says so where the action was taken.** It shows a spinner there, and dims what can't be changed until the action is done.
 - **The foot holds what's read rarely or set once.** Each thing there needs a reason, recorded below.
 

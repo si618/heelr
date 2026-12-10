@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::findings::{Severity, Thread, Verdict};
@@ -54,7 +54,7 @@ pub(crate) struct HandedBack {
 }
 
 /// How the findings reached the worker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Reached {
@@ -180,8 +180,9 @@ pub(crate) struct Parcel<'a> {
 pub(crate) const NOT_STARTED: &str =
     "its agent didn't start a turn on the line, which might wait in its prompt";
 
-/// A parcel that went to a run's worker.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+/// A parcel that went to a run's worker. The watcher records it in `inbox.jsonl` when it
+/// sends a submission that waited.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Sent {
     pub run: String,
