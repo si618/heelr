@@ -567,12 +567,59 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
     );
 }
 
+/// Each line the space's watcher wrote, the oldest first, with the time of the event it
+/// was written for.
+fn watcher_wrote(herd: &Herd) -> Vec<(u64, String)> {
+    let log = herd.state().join("spaces").join(SPACE).join("watch.jsonl");
+    fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            let text = line["text"].as_str().unwrap().to_string();
+            (line["at"].as_u64().unwrap(), text)
+        })
+        .collect()
+}
+
+/// Waits until the watcher has handled the end of the last reviewer of the run `fix`, which
+/// comes after the news that the run is ready, and then written nothing for a second.
+fn wait_for_the_watcher_to_settle(herd: &Herd) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut quiet_since = Instant::now();
+    let mut lines = 0;
+    loop {
+        let wrote = watcher_wrote(herd);
+        if wrote.len() != lines {
+            lines = wrote.len();
+            quiet_since = Instant::now();
+        }
+        let ready = wrote
+            .iter()
+            .position(|(_, text)| text.starts_with("run `fix` is ready"));
+        let ended = ready.is_some_and(|ready| {
+            wrote[ready..].iter().any(|(_, text)| {
+                text.starts_with("event: ") && text.contains(r#""type":"finished""#)
+            })
+        });
+        if ended && quiet_since.elapsed() >= Duration::from_secs(1) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the watcher didn't settle: {wrote:#?}"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[test]
-fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat() {
-    // The core's heartbeat comes once an hour, so only the drover's label can bring the
-    // watcher to the verdict while the test waits.
-    let herd = Herd::start_with(&[("HC_HEARTBEAT_MS", "3600000")]);
-    let work = work_with_a_watcher(&herd);
+fn review_submit_tells_the_drover_of_an_approval_on_the_labels_event_of_its_verdict() {
+    let herd = Herd::start();
+    let work = herd.repository();
+    // With `--debug` the watcher writes each event but a heartbeat, and under it what came
+    // of it.
+    herd.heelr(&["up", "--debug", "--space", SPACE]);
     start_run_in(
         &herd,
         &work,
@@ -591,36 +638,50 @@ fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat
             .is_some_and(|kind| kind == "ready")
     });
 
-    // The drover's turn on the news that the run is ready changes its status, and the
-    // watcher reads verdicts at a status too, so the space settles before the submission.
-    herd.wait_for("the drover to take the news", |status| {
-        with_role(status, "drover")
-            .first()
-            .is_some_and(|drover| drover["status"] == "idle")
-    });
-    thread::sleep(Duration::from_secs(10));
+    // The watcher reads verdicts at a status event too, and it handles the last reviewer's
+    // end seconds after the news, once the drover has taken its line. So the submission
+    // waits until the watcher has handled every event the review left.
+    wait_for_the_watcher_to_settle(&herd);
+
     let submit = ["review", "submit", "--verdict", "approve", "--space", SPACE];
-    let submitting = Instant::now();
     let submitted = herd.in_folder(&work, HEELR, &submit);
     let status = herd.wait_for("the news that the run is approved", |status| {
         news_of(status, "fix")
             .last()
             .is_some_and(|kind| kind == "approved")
     });
-    let took = submitting.elapsed();
 
     assert!(submitted.status.success(), "{submitted:?}");
-    // A stream that says nothing for 45 seconds is taken as dead, and the snapshot the
-    // watcher reads when it follows the space again also tells the verdict. So the news
-    // has to come well before that to show the label brought it.
-    assert!(
-        took < Duration::from_secs(10),
-        "the approval took {took:?}, so the label didn't bring it"
-    );
     let drover = with_role(&status, "drover")[0]["address"]
         .as_str()
         .unwrap()
         .to_string();
     let labels: Value = serde_json::from_str(&herd.hc(&["get", &drover, "--json"])).unwrap();
-    assert!(labels["labels"]["heelr.verdict"].is_string(), "{labels:#}");
+    let verdict = &labels["labels"]["heelr.verdict"];
+    assert!(verdict.is_string(), "{labels:#}");
+    // Every line the watcher writes for one event carries that event's time, and with
+    // `--debug` an event's own line comes first. A status event or a snapshot isn't a
+    // `labels` event, and a heartbeat writes no line of its own, so the last event above
+    // its news is an earlier one, with an earlier time.
+    let wrote = watcher_wrote(&herd);
+    let told = wrote
+        .iter()
+        .position(|(_, text)| text.starts_with("run `fix` was approved"))
+        .unwrap_or_else(|| panic!("the watcher wrote no line for the approval: {wrote:#?}"));
+    let (at, event) = wrote[..told]
+        .iter()
+        .rev()
+        .find_map(|(at, text)| Some((*at, text.strip_prefix("event: ")?)))
+        .unwrap_or_else(|| panic!("no event is above the approval: {wrote:#?}"));
+    let event: Value = serde_json::from_str(event).unwrap();
+    assert_eq!(event["params"]["type"], "labels", "{wrote:#?}");
+    assert_eq!(event["params"]["terminal"], drover.as_str(), "{wrote:#?}");
+    assert_eq!(
+        &event["params"]["data"]["labels"]["heelr.verdict"], verdict,
+        "{wrote:#?}"
+    );
+    assert_eq!(
+        at, wrote[told].0,
+        "the approval was told at a later event than the label's: {wrote:#?}"
+    );
 }
