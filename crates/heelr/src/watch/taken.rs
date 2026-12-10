@@ -57,12 +57,11 @@ pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque
         }
         Err(source) => return Err(Error::State { path, source }),
     };
-    // Where the drover's last news is in the log, or else the time the news not taken follows.
+    // Where the drover's last news is in the log, or else the time the news not taken
+    // follows. That's the last news's own millisecond, because news made later in it
+    // counts, and the last isn't in the log to be counted again.
     let (place, since) = match &taken.news {
-        Some(last) => (
-            log.iter().rposition(|news| news == last),
-            last.at.saturating_add(1),
-        ),
+        Some(last) => (log.iter().rposition(|news| news == last), last.at),
         None => (None, taken.at),
     };
     Ok(log
@@ -137,6 +136,17 @@ mod tests {
         let not_taken = not_taken(&space, &log, 9).unwrap();
 
         assert_eq!(runs(&not_taken), ["b"]);
+    }
+
+    #[test]
+    fn not_taken_keeps_news_from_the_millisecond_of_the_last_news_taken_once_it_was_cleaned_away() {
+        let (_state, space) = space();
+        record(&space, &news(3, Kind::Ready, "gone"), 3).unwrap();
+        let log = [news(3, Kind::Failed, "same"), news(4, Kind::Failed, "b")];
+
+        let not_taken = not_taken(&space, &log, 9).unwrap();
+
+        assert_eq!(runs(&not_taken), ["same", "b"]);
     }
 
     #[test]
