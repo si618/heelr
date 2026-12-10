@@ -239,13 +239,25 @@ pub(super) fn advance(
                     reviewer.title()
                 ));
             }
+            // Each reviewer of the round reads it but the ones the base turns off.
+            let readers: Vec<Reviewer> = all
+                .iter()
+                .copied()
+                .filter(|reviewer| !off.contains(reviewer))
+                .collect();
             for reviewer in on {
-                let reading = reviewer::read(hc, space, space_id, worktree, &rounds, reviewer)
-                    .inspect_err(|_| {
-                        if opened.is_some() && !started {
-                            lines.push(format!("{heading}: opened"));
-                        }
-                    })?;
+                let others: Vec<Reviewer> = readers
+                    .iter()
+                    .copied()
+                    .filter(|other| *other != reviewer)
+                    .collect();
+                let reading =
+                    reviewer::read(hc, space, space_id, worktree, &rounds, reviewer, &others)
+                        .inspect_err(|_| {
+                            if opened.is_some() && !started {
+                                lines.push(format!("{heading}: opened"));
+                            }
+                        })?;
                 let mut line = format!("{heading}: {}", reading.started_line(&reviewer.title()));
                 if !reading.task_sent {
                     let _ = write!(

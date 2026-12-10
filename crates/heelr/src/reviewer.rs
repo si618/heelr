@@ -98,12 +98,24 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
     if let Some(latest) = rounds.last() {
         reviewers::add(space, &worktree, latest.n, Reviewer::Standards)?;
     }
-    read(hc, space, space_id, &worktree, &rounds, Reviewer::Standards)
+    // It starts `standards` alone, so the brief names no other reviewer, and `standards`
+    // reads for security itself.
+    read(
+        hc,
+        space,
+        space_id,
+        &worktree,
+        &rounds,
+        Reviewer::Standards,
+        &[],
+    )
 }
 
 /// Starts `reviewer` for the last of `rounds`, the rounds of the review of `worktree`, which
 /// the caller has already read. Each kind of reviewer has a terminal role and a brief of its
-/// own, so a round's reviewers read at the same time.
+/// own, so a round's reviewers read at the same time. `others` are the round's other
+/// reviewers that read it, which the brief of `standards` names, so it leaves to them what
+/// they read for.
 ///
 /// In a demo with fake agents the reviewer is a fake agent, and its brief is the scenario
 /// it plays.
@@ -114,6 +126,7 @@ pub(crate) fn read(
     worktree: &str,
     rounds: &[Round],
     reviewer: Reviewer,
+    others: &[Reviewer],
 ) -> Result<Reading, Error> {
     let worktree = worktree.to_string();
     let Some(round) = rounds.last() else {
@@ -188,6 +201,7 @@ pub(crate) fn read(
             from,
             files: &files,
             has_rules: git::lines(root, &round.snapshot, RULES_FILE)?.is_some(),
+            others,
             known: &known,
         })
     };
@@ -381,6 +395,8 @@ struct Slice<'a> {
     /// Whether the snapshot holds the repository's own standards, which the standards
     /// reviewer judges by.
     has_rules: bool,
+    /// The round's other reviewers that read it.
+    others: &'a [Reviewer],
     /// The findings of earlier rounds.
     known: &'a [Thread],
 }
@@ -455,6 +471,20 @@ fn brief(slice: &Slice) -> String {
             let _ = writeln!(
                 text,
                 "- **This round's standards:** the repository has no `{RULES_FILE}`."
+            );
+        }
+        let others: Vec<String> = slice
+            .others
+            .iter()
+            .map(|other| format!("`{}`", other.name()))
+            .collect();
+        if others.is_empty() {
+            text.push_str("- **This round's other reviewers:** none.\n");
+        } else {
+            let _ = writeln!(
+                text,
+                "- **This round's other reviewers:** {}.",
+                others.join(", ")
             );
         }
     }

@@ -428,6 +428,10 @@ fn start_gives_its_own_rule_when_the_round_holds_no_rules_file() {
         brief.contains("- **This round's standards:** the repository has no `REVIEW.md`.\n"),
         "{brief}"
     );
+    assert!(
+        brief.contains("- **This round's other reviewers:** none.\n"),
+        "{brief}"
+    );
     assert!(!brief.contains(":REVIEW.md"), "{brief}");
 }
 

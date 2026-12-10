@@ -254,6 +254,44 @@ mod tests {
         );
     }
 
+    /// The line of the brief of round 1's `standards` that names the round's other reviewers.
+    fn others_in_the_standards_brief(space: &Space, repo: &TempDir) -> String {
+        let path = space.reviewer_brief(&name_of(repo), 1, Reviewer::Standards);
+        let brief = fs::read_to_string(path).unwrap();
+        brief
+            .lines()
+            .find(|line| line.starts_with("- **This round's other reviewers:**"))
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    #[test]
+    fn of_run_names_the_other_reviewers_of_a_default_round_to_standards() {
+        let (_state, repo, space) = delivered();
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `security`, `adversary`."
+        );
+    }
+
+    #[test]
+    fn of_run_names_no_reviewer_to_standards_that_the_base_turns_off() {
+        let (_state, repo, space) = delivered();
+        commit_settings(&repo, r#"{"review": {"security": false}}"#);
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `adversary`."
+        );
+    }
+
     #[test]
     fn of_run_starts_the_security_reviewer_of_work_that_turns_its_own_off() {
         let (_state, repo, space) = delivered();
