@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{DEMO_SPACE, ROLE_LABEL};
+use crate::hc::{FAKE_DEMO_SPACE, ROLE_LABEL};
 
 const ROLES: [Role; 7] = [
     Role::Drover,
@@ -47,10 +47,10 @@ fn engineers() -> impl Iterator<Item = Command> {
         .filter(|command| command.runs() == Runs::Engineer)
 }
 
-/// The fake demo that started at 1700 in the space `heelr-demo`.
+/// The fake demo that started at 1700 in the space `heelr-demo-fake`.
 fn fake_demo() -> Demo {
     Demo {
-        space: DEMO_SPACE.to_string(),
+        space: FAKE_DEMO_SPACE.to_string(),
         folder: PathBuf::from("/demo"),
         at: 1700,
         fake: true,
@@ -225,7 +225,7 @@ fn check_refuses_each_engineers_command_in_a_terminal_with_any_role() {
 fn check_runs_each_engineers_command_for_the_fake_demos_drover() {
     let demo = fake_demo();
     for command in engineers() {
-        let hc = demo_drover(DEMO_SPACE, "1700");
+        let hc = demo_drover(FAKE_DEMO_SPACE, "1700");
 
         let checked = check(&hc, command, Some(&demo));
 
@@ -260,7 +260,7 @@ fn check_refuses_the_engineers_command_for_a_drover_that_names_the_demos_space()
 #[test]
 fn check_refuses_the_engineers_command_for_an_earlier_demos_drover() {
     let demo = fake_demo();
-    let hc = demo_drover(DEMO_SPACE, "1600");
+    let hc = demo_drover(FAKE_DEMO_SPACE, "1600");
 
     let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
 
@@ -275,7 +275,7 @@ fn check_refuses_the_engineers_command_for_a_demo_drover_with_real_agents() {
         fake: false,
         ..fake_demo()
     };
-    let hc = demo_drover(DEMO_SPACE, "1700");
+    let hc = demo_drover(FAKE_DEMO_SPACE, "1700");
 
     let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
 
@@ -288,7 +288,7 @@ fn check_refuses_the_engineers_command_for_a_demo_drover_with_real_agents() {
 fn check_refuses_the_engineers_command_for_a_demo_worker() {
     let demo = fake_demo();
     let hc = in_terminal(&[
-        (SPACE_LABEL, DEMO_SPACE),
+        (SPACE_LABEL, FAKE_DEMO_SPACE),
         (ROLE_LABEL, "worker"),
         (DEMO_LABEL, "1700"),
     ]);
