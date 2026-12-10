@@ -59,7 +59,7 @@
 <text x="435" y="178" class="small muted mono" text-anchor="start">terminals labelled herdr.space=&lt;id&gt;</text>
 <rect x="435" y="192" width="310" height="60" rx="10" class="inner"/>
 <text x="447" y="217" class="h3" text-anchor="start">Drover</text>
-<text x="447" y="238" class="mono small muted" text-anchor="start">agent · heelr.role=drover</text>
+<text x="447" y="238" class="mono small muted" text-anchor="start">agent · heelr.role · .verdict</text>
 <rect x="435" y="262" width="310" height="60" rx="10" class="inner"/>
 <text x="447" y="287" class="h3" text-anchor="start">Watcher</text>
 <text x="447" y="308" class="mono small muted" text-anchor="start">heelr watch · heelr.space · no tab</text>
