@@ -157,7 +157,7 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 
 ### The demo
 
-`heelr demo` runs a drover, two workers that each do one small task, and the review of each. It runs them in a space of its own, `heelr-demo`, on a small repository it makes with no remote. `heelr demo end` stops it and removes everything it wrote.
+`heelr demo` runs a drover, two workers that each do one small task, and the review of each. It runs them in a space of its own, `heelr-demo`, or `heelr-demo-fake` with `--fake`, on a small repository it makes with no remote. `heelr demo end` stops it and removes everything it wrote.
 
 - **With real agents,** it costs their model turns, and Claude Code asks once whether you trust the new repository. The drover asks you to review each run, and the demo is finished once you've approved both.
 - **With `--fake`,** every agent is `heelr-fake-agent`, which plays a script. It costs nothing, and plays your part of the review too.
