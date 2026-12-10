@@ -224,3 +224,16 @@ fn a_kept_drover_that_herdr_core_recovers_is_still_the_drover() {
     assert_eq!(made, []);
     assert_eq!(tracker.drover(), Some("t1"));
 }
+
+#[test]
+fn a_snapshot_that_lists_the_drover_live_without_its_role_is_no_news() {
+    let mut tracker = Tracker::default();
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let mut unlabelled = drover("t1");
+    unlabelled.labels.remove(crate::hc::ROLE_LABEL);
+
+    let made = tracker.hear(Event::Snapshot(vec![unlabelled]), 2);
+
+    assert_eq!(made, []);
+    assert_eq!(tracker.drover(), None);
+}

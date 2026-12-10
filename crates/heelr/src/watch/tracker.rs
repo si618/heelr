@@ -488,6 +488,12 @@ impl Tracker {
                 .find(|detail| detail.address == *drover && detail.is_finished())
                 .map(|detail| ended(detail.exit_code, detail.reason.clone()))
         });
+        // A terminal that lost its drover label lives on, and is no news.
+        let drover_lives = drover_before.as_ref().is_some_and(|drover| {
+            terminals
+                .iter()
+                .any(|detail| detail.address == *drover && !detail.is_finished())
+        });
         // A finished terminal can share its run's name with the live one that
         // replaced it, and then it says nothing about the run.
         let live_runs: Vec<String> = terminals
@@ -516,7 +522,8 @@ impl Tracker {
             })
             .collect();
         // `hc` dropped events, and the drover's end was among them.
-        if let Some(drover) = drover_before.filter(|drover| !self.is_drover(drover)) {
+        let gone = drover_before.filter(|drover| !drover_lives && !self.is_drover(drover));
+        if let Some(drover) = gone {
             let detail = drover_ended.unwrap_or_else(|| TERMINAL_GONE.to_string());
             news.push(News::drover_ended(at, &drover, detail));
         }
