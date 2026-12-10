@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Heelr Debug",
+  "overlay": { "kind": "dialog", "width": 880 },
+  "palette": [
+    {
+      "title": "Heelr: debug",
+      "command": "mod.open",
+      "args": { "name": "heelr-debug" },
+      "words": "news logs state watcher"
+    }
+  ]
+}

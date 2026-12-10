@@ -107,6 +107,39 @@ impl<'a, W: Write> Journal<'a, W> {
     }
 }
 
+/// The start of the line a watcher writes when it starts, before the space's name.
+pub const STARTED: &str = "watching space ";
+
+/// When the watcher of a space last started, and when it last wrote anything, from its
+/// log, in milliseconds since the Unix epoch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "WatcherSeen"))]
+pub struct Seen {
+    /// The time of the newest line that starts with [`STARTED`]. `None` when the log holds
+    /// none, such as after `heelr clean` removed it.
+    pub started: Option<u64>,
+    /// The time of the newest line. `None` when the log is empty.
+    pub last: Option<u64>,
+}
+
+/// When the watcher of `space` last started, and last wrote anything. It reads the log
+/// from its end back to the newest start alone, so a long log costs no more.
+pub fn seen(space: &Space) -> Result<Seen, Error> {
+    let mut seen = Seen {
+        started: None,
+        last: None,
+    };
+    space.watch_log().back(|line: Logged| {
+        seen.last.get_or_insert(line.at);
+        if line.text.starts_with(STARTED) {
+            seen.started = Some(line.at);
+        }
+        seen.started.is_none()
+    })?;
+    Ok(seen)
+}
+
 /// The last `most` things the watcher of `space` wrote, the newest first.
 pub fn latest(space: &Space, most: usize) -> Result<Vec<Logged>, Error> {
     let mut lines = space.watch_log().tail(most)?;
@@ -192,6 +225,76 @@ mod tests {
             std::fs::read_to_string(space.watch_log().path()).unwrap(),
             "{\"at\":7,\"text\":\"run `fix-anchors` is ready in terminal t2\"}\n\
              {\"at\":7,\"text\":\"found nothing\"}\n"
+        );
+    }
+
+    #[test]
+    fn seen_gives_when_the_watcher_last_started_and_last_wrote() {
+        let (_state, space) = space();
+        let mut out = Vec::new();
+        let clock = Cell::new(0);
+        let now = || clock.get();
+        let mut journal = Journal::new(&mut out, false).keeping(space.watch_log(), &now);
+        for (at, text) in [
+            (1, "watching space a"),
+            (2, "found nothing"),
+            (3, "watching space a"),
+            (4, "run `x` is ready"),
+        ] {
+            clock.set(at);
+            journal.line(text);
+        }
+
+        let seen = seen(&space).unwrap();
+
+        assert_eq!(
+            seen,
+            Seen {
+                started: Some(3),
+                last: Some(4),
+            }
+        );
+    }
+
+    #[test]
+    fn seen_finds_a_start_far_back_in_a_long_log() {
+        let (_state, space) = space();
+        logged(&space, [1]);
+        let log = space.watch_log();
+        log.append(&Logged {
+            at: 2,
+            text: "watching space a".to_string(),
+        })
+        .unwrap();
+        for at in 3..=2_000 {
+            log.append(&Logged {
+                at,
+                text: format!("line {at}"),
+            })
+            .unwrap();
+        }
+
+        let seen = seen(&space).unwrap();
+
+        assert_eq!(
+            seen,
+            Seen {
+                started: Some(2),
+                last: Some(2_000),
+            }
+        );
+    }
+
+    #[test]
+    fn seen_gives_nothing_for_a_space_whose_watcher_wrote_nothing() {
+        let (_state, space) = space();
+
+        assert_eq!(
+            seen(&space).unwrap(),
+            Seen {
+                started: None,
+                last: None,
+            }
         );
     }
 
