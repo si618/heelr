@@ -111,16 +111,22 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
     )
 }
 
-/// The reviewers of round `n` of the review of `worktree`, other than `standards`, that
-/// started on it or said they're done. One the base's `heelr.json` turns off never starts,
-/// so it isn't among them.
+/// The reviewers of round `n` of the review of `worktree`, other than `standards`, that read
+/// it in full or are still reading it: one that started and hasn't said it's done. One that
+/// said it couldn't read the round isn't among them, and nor is one the base's `heelr.json`
+/// turns off, which never starts.
 fn read_by(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
     let (_, done) = findings::threads(space, worktree, n)?;
     Ok(reviewers::of_round(space, worktree, n)?
         .into_iter()
         .filter(|reviewer| *reviewer != Reviewer::Standards)
         .filter(|reviewer| {
-            space.started(worktree, n, *reviewer) || done.iter().any(|it| it.reviewer == *reviewer)
+            let said: Vec<_> = done.iter().filter(|it| it.reviewer == *reviewer).collect();
+            if said.is_empty() {
+                space.started(worktree, n, *reviewer)
+            } else {
+                said.iter().any(|it| it.not_reviewed.is_none())
+            }
         })
         .collect())
 }
