@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -562,5 +564,57 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
     assert_eq!(
         fs::read_to_string(work.join("change.txt")).unwrap(),
         "one\ntwo\n"
+    );
+}
+
+#[test]
+fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat() {
+    // The core's heartbeat comes once an hour, so only the drover's label can bring the
+    // watcher to the verdict while the test waits.
+    let herd = Herd::start_with(&[("HC_HEARTBEAT_MS", "3600000")]);
+    let work = work_with_a_watcher(&herd);
+    start_run_in(
+        &herd,
+        &work,
+        "fix",
+        &json!([
+            { "append": { "path": "change.txt", "text": "one\n" } },
+            { "run": ["heelr", "run", "deliver"] },
+        ]),
+    );
+    play_as(&herd, "reviewer", None, &finds_nothing());
+    play_as(&herd, "security", None, &finds_nothing());
+    play_as(&herd, "adversary", None, &finds_nothing());
+    herd.wait_for("the news that the run is ready", |status| {
+        news_of(status, "fix")
+            .last()
+            .is_some_and(|kind| kind == "ready")
+    });
+
+    // The drover's turn on the news that the run is ready changes its status, and the
+    // watcher reads verdicts at a status too, so the space settles before the submission.
+    herd.wait_for("the drover to take the news", |status| {
+        with_role(status, "drover")
+            .first()
+            .is_some_and(|drover| drover["status"] == "idle")
+    });
+    thread::sleep(Duration::from_secs(10));
+    let submit = ["review", "submit", "--verdict", "approve", "--space", SPACE];
+    let submitted = herd.in_folder(&work, HEELR, &submit);
+    let status = herd.wait_for("the news that the run is approved", |status| {
+        news_of(status, "fix")
+            .last()
+            .is_some_and(|kind| kind == "approved")
+    });
+
+    assert!(submitted.status.success(), "{submitted:?}");
+    let drover = with_role(&status, "drover")[0]["address"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let labels: Value = serde_json::from_str(&herd.hc(&["get", &drover, "--json"])).unwrap();
+    assert!(
+        labels["labels"]["heelr.verdict"].is_string(),
+        "{labels:#}"
     );
 }
