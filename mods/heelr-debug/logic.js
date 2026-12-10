@@ -63,6 +63,50 @@ export function listWidth(stored) {
   return Number.isFinite(width) ? inBounds(width) : LIST_WIDTH.first;
 }
 
+/** The key the app's storage keeps under whether a file's long lines wrap. */
+export const WRAP_KEY = "wrap";
+
+/**
+ * Whether a file's long lines wrap, as the app's storage keeps it. They wrap unless the
+ * engineer turned it off.
+ * @param {string | null} stored
+ */
+export function wrapStored(stored) {
+  return stored !== "off";
+}
+
+/**
+ * What the app's storage keeps for whether lines wrap.
+ * @param {boolean} wrap
+ */
+export function wrapKept(wrap) {
+  return wrap ? "on" : "off";
+}
+
+/**
+ * Whether a file of `kind` is drawn a line at a time, so the wrap control acts on it. A
+ * Markdown file and a log's records always wrap.
+ * @param {string} kind
+ */
+export function wrapActs(kind) {
+  return kind === "json" || kind === "text";
+}
+
+/**
+ * The control beside `Copy` that turns wrapping off and on: its tick, and what a click
+ * does, for its tooltip.
+ * @param {boolean} wrap
+ */
+export function wrapControl(wrap) {
+  return {
+    label: "Wrap lines",
+    ticked: wrap,
+    tooltip: wrap
+      ? "Lines wrap. Click to draw each on one line, and scroll sideways to read a long one"
+      : "Lines don't wrap. Click to wrap each long line",
+  };
+}
+
 /**
  * The list's width while the divider is dragged: the width the drag started at, moved as
  * far as the pointer has, between the least and the most. The pointer's positions are
@@ -718,6 +762,52 @@ export function jsonRuns(line) {
 }
 
 /**
+ * How many pieces the lines of a JSON file are cut into, by word, so they wrap. Past it, a
+ * line's runs stay whole, because more would take too long to draw.
+ */
+export const JSON_PIECES = 12000;
+
+/**
+ * A line of JSON's runs as the dialog wraps them: the spaces it starts with, which every
+ * line it wraps onto is indented by, and the rest in pieces a line can break between.
+ * With `words`, a piece is a word and the spaces after it, so a long string breaks between
+ * its words. Without, it's a run. Spaces between two runs join the piece before them, so
+ * no line starts with one.
+ * @param {{ text: string, kind: JsonKind }[]} runs
+ * @param {boolean} words
+ * @returns {{ indent: string, pieces: { text: string, kind: JsonKind }[] }}
+ */
+export function wrapPieces(runs, words) {
+  const indented = runs[0]?.kind === "space";
+  /** @type {{ text: string, kind: JsonKind }[]} */
+  const pieces = [];
+  for (const run of runs.slice(indented ? 1 : 0)) {
+    const last = pieces.at(-1);
+    if (run.kind === "space" && last) last.text += run.text;
+    else if (words)
+      for (const [text] of run.text.matchAll(/\S+\s*|\s+/g))
+        pieces.push({ text, kind: run.kind });
+    else pieces.push({ ...run });
+  }
+  return { indent: indented ? runs[0].text : "", pieces };
+}
+
+/**
+ * Each line of a JSON file as the dialog wraps it. Lines are cut by word until the file
+ * has `most` pieces, and by run after that.
+ * @param {{ text: string, kind: JsonKind }[][]} lines
+ * @param {number} [most]
+ */
+export function wrapLines(lines, most = JSON_PIECES) {
+  let drawn = 0;
+  return lines.map((runs) => {
+    const line = wrapPieces(runs, drawn < most);
+    drawn += line.pieces.length;
+    return line;
+  });
+}
+
+/**
  * What the right of the dialog shows for a file of the state folder, worked out once when
  * heelr prints it, so a render only draws it. `note` says what part of the file is shown,
  * and that a file is binary or isn't the JSON its name says.
@@ -756,9 +846,12 @@ export function fileView(file) {
     const lines = pretty.split("\n");
     if (lines.length > JSON_LINES)
       notes.push(`Colours the first ${JSON_LINES} of ${lines.length} lines.`);
+    const runs = lines.slice(0, JSON_LINES).map(jsonRuns);
     return {
       ...base,
-      lines: lines.slice(0, JSON_LINES).map(jsonRuns),
+      lines: runs,
+      // The same lines in pieces, for when long lines wrap.
+      wrapped: wrapLines(runs),
       // What the copy button copies: the indented JSON, all of it.
       copy: pretty,
       note: notes.join(" "),

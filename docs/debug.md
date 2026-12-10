@@ -70,6 +70,11 @@
   - **Anything else:** plain text in the terminals' font, a line at a time for its first 2,000 lines and the rest as one block. A binary file says it's binary and gives its size.
 - **The file is read when it's picked,** and again when it's picked again. The dialog works out how to show it once, when heelr prints it, so a render only draws it.
 - **`Copy` above a file copies its text** as heelr printed it, and a JSON file as the dialog indents it, all of it. It shows `Copied` for a moment after. A JSON file keeps its colours and a text file its lines, each drawn on its own so a search can scroll to it, so neither is selectable: the app has no way to colour selectable text, or to scroll to a line inside it.
+- **A long line wraps,** in a `.json` file and in a file shown as text. `Wrap lines`, left of `Copy`, turns it off and on, and is ticked while lines wrap. It's one setting for every file, and the app's storage keeps it under `wrap`, as it keeps the list's width, so the dialog opens as you left it. Built on 2026-12-11. Until then a JSON file's line ran past the dialog's edge, where nothing scrolled sideways to it.
+  - **A wrapped line of JSON keeps its colours,** and each line it wraps onto starts under the line's own indent. It breaks between words. The dialog cuts a file's lines into at most 12,000 words, and past that a line breaks between its values, with a long string wrapping on lines of its own.
+  - **With wrapping off, each line is on one line,** and the file scrolls sideways to the end of its longest, with a bar along the foot. The bar above the file scrolls with it.
+  - **The other views always wrap:** a Markdown file, a log's records, and the News and Logs sections draw their text with the app's `TextView`, which wraps to its width. A record's lead, and the watcher's line in Logs, show one line and end in `…`, and a record's fields open under it.
+  - **`Copy` copies no line break that wrapping drew.**
 - **What heelr cut shows above the file,** such as `Shows the last 500 records of 2.1 MiB.`
 - **An error stays with what it's about.** Why heelr couldn't list the tree shows in the list under `State`, and why it couldn't print a file shows at the foot of that file. A tree that lists again clears no file's error.
 
