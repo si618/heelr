@@ -375,6 +375,29 @@ fn watch_sends_the_held_news_once_a_new_drover_has_its_task() {
 }
 
 #[test]
+fn watch_says_once_without_debug_that_it_holds_the_news_for_a_drover() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_new_drover_then(vec![status("t9", "idle")]);
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    let said = out.matches("holding the news for drover t9 until it has its task\n");
+    assert_eq!(said.count(), 1, "{out}");
+}
+
+#[test]
 fn watch_does_not_repeat_the_news_a_watcher_before_it_recorded() {
     let folder = tempfile::tempdir().unwrap();
     let log = Space::new(folder.path(), "sp1").unwrap().news();
