@@ -12,7 +12,8 @@
     - **Its start is the newest `watching space` line of its log,** which a watcher writes as it starts. Once `heelr clean` removes that line, the head says the start isn't in the log.
   - **State:** the files of the space's state folder as they are. [The State section](#the-state-section) has the details.
 - **It asks on the machine the shown space is on,** when it opens and every 5 seconds while it's open. It runs `heelr status` and then `heelr state`, one at a time, and doesn't start another pair while one runs. An error from either shows at the foot of the section.
-- **A news row whose terminal is live shows it on a click,** as the panel's news row did. The dialog closes, and the terminal's pane takes the focus, or the terminal opens as a peek when it has no pane. Apart from `State` and the search, nothing else in the dialog acts.
+- **A news row's address shows its terminal on a click,** when the terminal is live. The address is drawn as a link. The dialog closes, and the terminal's pane takes the focus, or the terminal opens as a peek when it has no pane. Until 2026-12-10 the whole row did it, which a drag to select its text would have set off. Apart from the address, `State`, and the search, nothing else in the dialog acts.
+- **Values are selectable with the mouse:** a drag selects, a double click selects a word, a triple click a line, and Ctrl+C, or Cmd+C on macOS, copies. That covers Overview's values, each news row's run and detail, each log record, a Markdown file, a file's front matter, and the fields and text of a log's records. The section list and the labels aren't. The app's `TextView` with `.selectable(true)` does it, so each value is drawn as Markdown with its marks escaped. Built on 2026-12-10.
 
 ## `heelr state`
 
@@ -67,6 +68,7 @@
   - **`.json`:** indented and coloured, with the review pane's colours for code: keys `ansi4`, strings `ansi2`, numbers `ansi3`, and `true`, `false`, and `null` `ansi5`. It colours at most 2,000 lines, and says so when there are more. A `.json` file that isn't JSON shows as text, and says so.
   - **Anything else:** plain text in the terminals' font, a line at a time for its first 2,000 lines and the rest as one block. A binary file says it's binary and gives its size.
 - **The file is read when it's picked,** and again when it's picked again. The dialog works out how to show it once, when heelr prints it, so a render only draws it.
+- **`Copy` above a file copies its text** as heelr printed it, and a JSON file as the dialog indents it, all of it. It shows `Copied` for a moment after. A JSON file keeps its colours and a text file its lines, each drawn on its own so a search can scroll to it, so neither is selectable: the app has no way to colour selectable text, or to scroll to a line inside it.
 - **What heelr cut shows above the file,** such as `Shows the last 500 records of 2.1 MiB.`
 - **An error stays with what it's about.** Why heelr couldn't list the tree shows in the list under `State`, and why it couldn't print a file shows at the foot of that file. A tree that lists again clears no file's error.
 

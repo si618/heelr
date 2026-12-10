@@ -741,6 +741,8 @@ export function fileView(file) {
     return {
       ...base,
       lines: lines.slice(0, JSON_LINES).map(jsonRuns),
+      // What the copy button copies: the indented JSON, all of it.
+      copy: pretty,
       note: notes.join(" "),
     };
   }
@@ -948,4 +950,21 @@ export function fileTarget(view, match, nth, query) {
       : top;
   }
   return top;
+}
+
+/**
+ * `text` as Markdown that renders as the text itself, for a value the engineer can select
+ * and copy. Each mark Markdown reads is escaped, a line break stays a line break, and the
+ * spaces a line starts with are kept, as spaces that don't break, so no line becomes code.
+ * @param {string} text
+ */
+export function plainMarkdown(text) {
+  return text
+    .split("\n")
+    .map((line) => {
+      const body = line.replace(/[!-/:-@[-`{-~]/g, "\\$&");
+      const lead = /^ */.exec(body)?.[0].length ?? 0;
+      return "\u00a0".repeat(lead) + body.slice(lead);
+    })
+    .join("\\\n");
 }

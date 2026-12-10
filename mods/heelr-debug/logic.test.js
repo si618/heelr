@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   JSON_LINES,
+  plainMarkdown,
   LIST_WIDTH,
   TEXT_LINES,
   dragWidth,
@@ -1199,4 +1200,23 @@ test("fileTarget goes to the top for a name, and for a Markdown file", () => {
     index: 0,
     key: null,
   });
+});
+
+test("plainMarkdown escapes each mark, keeps line breaks, and keeps leading spaces", () => {
+  assert.equal(plainMarkdown("a_b *c* [d](e)"), "a\\_b \\*c\\* \\[d\\]\\(e\\)");
+  assert.equal(plainMarkdown("1. x\n# y"), "1\\. x\\\n\\# y");
+  assert.equal(plainMarkdown("    code"), "\u00a0\u00a0\u00a0\u00a0code");
+  assert.equal(
+    plainMarkdown("a \\ b ~ `c` {d} |e| @f"),
+    "a \\\\ b \\~ \\`c\\` \\{d\\} \\|e\\| \\@f",
+  );
+  assert.equal(plainMarkdown("plain words 42"), "plain words 42");
+});
+
+test("fileView gives a JSON file's whole indented text to copy", () => {
+  const lines = Array.from({ length: JSON_LINES + 5 }, (_, at) => at);
+
+  const view = fileView(opened("json", JSON.stringify(lines)));
+
+  assert.equal(view.copy, JSON.stringify(lines, null, 2));
 });

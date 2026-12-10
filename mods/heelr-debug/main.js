@@ -45,6 +45,7 @@ import {
   parseReport,
   parseSearch,
   parseState,
+  plainMarkdown,
   rawArgs,
   searchArgs,
   searchDue,
@@ -93,6 +94,19 @@ const stored = (/** @type {string} */ key) => {
     return null;
   }
 };
+
+// A value the engineer can select with the mouse, by dragging, or a word with a double
+// click and a line with a triple, and copy with Ctrl+C or Cmd+C. The app's `TextView`
+// does it, so the value goes in as Markdown that renders as itself. It takes no colour
+// from the element around it, so it's given its own.
+const selectable = (
+  /** @type {string} */ id,
+  /** @type {string} */ text,
+  /** @type {Color} */ colour,
+) =>
+  TextView.markdown(id, plainMarkdown(text))
+    .selectable(true)
+    .text_color(colour);
 
 // How wide a terminal's address is drawn, as the panel draws it.
 const ADDRESS = 32;
@@ -189,6 +203,12 @@ export default class HeelrDebug extends View {
     this.scrollTo = null;
     /** @type {string | null} */
     this.hit = null;
+    // The picked file's text as heelr printed it, for its copy button, and whether the
+    // button was just pressed, so it shows a tick.
+    /** @type {string} */
+    this.openedText = "";
+    /** @type {boolean} */
+    this.copied = false;
     // A file's match the dialog waits to show until heelr prints the file.
     /** @type {{ path: string, match: Match, nth: number } | null} */
     this.pendingFile = null;
@@ -309,6 +329,7 @@ export default class HeelrDebug extends View {
       // The engineer picked another file while this one was asked for.
       if (this.picked !== path) return;
       this.opened = parsed.ok === true ? fileView(parsed.file) : null;
+      this.openedText = parsed.ok === true ? parsed.file.text : "";
       this.fileError = parsed.ok === false ? parsed.error : null;
       // A match opened this file: scroll to what it found, after the note, and mark it.
       const pending = this.pendingFile;
@@ -321,7 +342,8 @@ export default class HeelrDebug extends View {
           this.searchAsked ?? "",
         );
         if (target.key) this.records = toggled(this.records, target.key);
-        const lead = this.opened.note ? 1 : 0;
+        // The bar with the note and the copy button comes before the file.
+        const lead = this.opened.note || this.opened.kind !== "binary" ? 1 : 0;
         this.scrollTo = lead + target.index;
         this.hit =
           typeof pending.match.line === "number" ? `raw-${target.index}` : null;
@@ -507,9 +529,66 @@ export default class HeelrDebug extends View {
       return this.fileError
         ? []
         : [div().text_color(t.dim).child("Asking heelr")];
-    const note = view.note
-      ? [div().px(2).pb(6).text_size(12).text_color(t.muted).child(view.note)]
-      : [];
+    // A bar above the file: what heelr cut, and a button that copies the file's text, as
+    // heelr printed it. A JSON file copies as it's shown, indented.
+    const copy =
+      view.kind === "binary"
+        ? []
+        : [
+            h_flex()
+              .id("raw-copy")
+              .flex_none()
+              .gap(6)
+              .px(6)
+              .py(3)
+              .items_center()
+              .rounded(6)
+              .cursor_pointer()
+              .text_size(12)
+              .text_color(this.copied ? t.accent : t.muted)
+              .hover((el) => el.bg(t.hover).text_color(t.foreground))
+              .tooltip("Copy the file's text as it's shown")
+              .on_click((_event, cx) => {
+                cx.write_to_clipboard(
+                  "copy" in view && typeof view.copy === "string"
+                    ? view.copy
+                    : this.openedText,
+                );
+                this.copied = true;
+                cx.timer.after(1500, (cx) => {
+                  this.copied = false;
+                  cx.notify();
+                });
+                cx.notify();
+              })
+              .child(
+                svg(
+                  this.copied
+                    ? "mods/heelr-debug/check.svg"
+                    : "mods/heelr-debug/copy.svg",
+                ).size(13),
+              )
+              .child(this.copied ? "Copied" : "Copy"),
+          ];
+    const note =
+      view.note || copy.length > 0
+        ? [
+            h_flex()
+              .px(2)
+              .pb(6)
+              .gap(8)
+              .items_center()
+              .child(
+                div()
+                  .flex_1()
+                  .min_w(0)
+                  .text_size(12)
+                  .text_color(t.muted)
+                  .child(view.note ?? ""),
+              )
+              .children(copy),
+          ]
+        : [];
     // What a match opened is marked.
     const marks = (/** @type {number} */ at) =>
       this.hit === `raw-${at}` ? t.raised : CLEAR;
@@ -526,7 +605,7 @@ export default class HeelrDebug extends View {
         .font_family(mono())
         .text_size(12)
         .whitespace_normal()
-        .child(text);
+        .child(selectable(`${id}-text`, text, t.foreground));
     if (view.kind === "markdown" && "body" in view) {
       return [
         ...note,
@@ -602,7 +681,10 @@ export default class HeelrDebug extends View {
         .text_size(12)
         .child(div().text_color(t.blocked).child("Not a JSON record"))
         .child(
-          div().font_family(mono()).text_color(t.muted).child(record.text),
+          div()
+            .font_family(mono())
+            .text_color(t.muted)
+            .child(selectable(`${record.key}-text`, record.text, t.muted)),
         );
     const open = this.records.has(record.key);
     return v_flex()
@@ -669,7 +751,13 @@ export default class HeelrDebug extends View {
                     .flex_1()
                     .min_w(0)
                     .font_family(mono())
-                    .child(field.value),
+                    .child(
+                      selectable(
+                        `${record.key}-${field.name}`,
+                        field.value,
+                        t.foreground,
+                      ),
+                    ),
                 ),
             )
           : [],
@@ -692,21 +780,27 @@ export default class HeelrDebug extends View {
       const command = showTerminal(address, panes(), this.machine);
       run(command.name, command.args);
     };
+    // Only the address acts, so a drag that selects the row's text closes nothing.
     return news.rows.map((row, index) =>
-      (row.live
-        ? h_flex()
-            .cursor_pointer()
-            .hover((el) => el.bg(t.hover))
-            .on_click(show(row.address))
-        : h_flex()
-      )
+      h_flex()
         .id(`news-${index}`)
         .rounded(6)
         .bg(this.hit === `news-${index}` ? t.raised : CLEAR)
         .gap(8)
         .items_start()
         .child(
-          div().w(ADDRESS).flex_none().text_color(t.dim).child(row.address),
+          row.live
+            ? div()
+                .id(`news-${index}-show`)
+                .w(ADDRESS)
+                .flex_none()
+                .text_color(t.accent)
+                .cursor_pointer()
+                .hover((el) => el.underline())
+                .tooltip(`Show terminal ${row.address}`)
+                .on_click(show(row.address))
+                .child(row.address)
+            : div().w(ADDRESS).flex_none().text_color(t.dim).child(row.address),
         )
         .child(
           v_flex()
@@ -715,7 +809,13 @@ export default class HeelrDebug extends View {
             .child(
               h_flex()
                 .gap(8)
-                .child(div().truncate().child(row.who))
+                .child(
+                  div()
+                    .min_w(0)
+                    .child(
+                      selectable(`news-${index}-who`, row.who, t.foreground),
+                    ),
+                )
                 .child(
                   div().flex_none().text_color(t[row.colour]).child(row.label),
                 )
@@ -723,7 +823,15 @@ export default class HeelrDebug extends View {
                 .child(div().flex_none().text_color(t.dim).child(row.age)),
             )
             .children(
-              row.detail ? [div().text_color(t.muted).child(row.detail)] : [],
+              row.detail
+                ? [
+                    div()
+                      .text_color(t.muted)
+                      .child(
+                        selectable(`news-${index}-detail`, row.detail, t.muted),
+                      ),
+                  ]
+                : [],
             ),
         ),
     );
@@ -788,10 +896,20 @@ export default class HeelrDebug extends View {
             h_flex()
               .gap(8)
               .items_start()
-              .child(div().flex_1().min_w(0).child(row.lines[0]))
+              .child(
+                div()
+                  .flex_1()
+                  .min_w(0)
+                  .child(
+                    selectable(
+                      `log-${index}-text`,
+                      row.lines.join("\n"),
+                      t.muted,
+                    ),
+                  ),
+              )
               .child(div().flex_none().text_color(t.dim).child(row.age)),
-          )
-          .children(row.lines.slice(1).map((line) => div().child(line))),
+          ),
       ),
     ];
   }
@@ -846,7 +964,13 @@ export default class HeelrDebug extends View {
                       .flex_1()
                       .min_w(0)
                       .text_color(t.foreground)
-                      .child(line.value),
+                      .child(
+                        selectable(
+                          `overview-${group.id}-${index}`,
+                          line.value,
+                          t.foreground,
+                        ),
+                      ),
                   );
                 return index === 0
                   ? row
