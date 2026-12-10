@@ -211,7 +211,8 @@ pub struct Options<'a> {
 /// `init_repo` makes the demo's repository in the folder it's given. A machine runs one
 /// demo at a time. A demo hides its space's own state, so it's refused while a drover,
 /// watcher, or worker that an engineer started there after an earlier demo is live. Both
-/// demos share one folder, so one is refused too while the other's space has one. A
+/// demos keep their files in one folder, so one is refused too while a terminal of the
+/// other demo is live in the other's space. A
 /// demo that fails to start stops the terminals it started and removes what it wrote.
 ///
 /// An agent that starts in a new repository waits for the engineer to say they trust it.
@@ -245,15 +246,24 @@ pub fn start(
             space: running.space,
         });
     }
-    // Both demos share `demo/`, so a live terminal of either demo's space refuses the
-    // other, even when the record that would have refused it is gone.
-    let others = DEMO_SPACES.into_iter().filter(|space| *space != space_id);
-    for space in std::iter::once(space_id.as_str()).chain(others) {
-        if let Some((role, address)) = busy(hc, space)? {
-            return Err(Error::SpaceBusy {
+    if let Some((role, address)) = busy(hc, &space_id)? {
+        return Err(Error::SpaceBusy {
+            space: space_id,
+            role: role.as_str().to_string(),
+            address,
+        });
+    }
+    // Both demos keep their files in `demo/`, so a live terminal of the other demo refuses
+    // this one, even when the record that would have refused it is gone. An engineer's own
+    // herd in that space doesn't use `demo/`, so it doesn't.
+    for space in DEMO_SPACES.into_iter().filter(|space| *space != space_id) {
+        let other = live_terminals(hc, space)?
+            .into_iter()
+            .find(|detail| detail.labels.contains_key(DEMO_LABEL));
+        if let Some(detail) = other {
+            return Err(Error::OtherDemoLive {
                 space: space.to_string(),
-                role: role.as_str().to_string(),
-                address,
+                address: detail.address,
             });
         }
     }

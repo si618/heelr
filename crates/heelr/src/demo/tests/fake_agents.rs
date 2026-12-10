@@ -245,9 +245,13 @@ fn start_with_real_agents_is_refused_while_a_demo_with_fake_agents_is_live_witho
     let result = start_in(&hc, root.path(), options());
 
     assert!(
-        matches!(&result, Err(Error::SpaceBusy { space, role, address })
-            if space == "heelr-demo-fake" && role == "drover" && address == "t6"),
+        matches!(&result, Err(Error::OtherDemoLive { space, address })
+            if space == "heelr-demo-fake" && address == "t6"),
         "{result:?}"
+    );
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "a demo is live in space heelr-demo-fake, in terminal t6, and both demos keep their files in one folder, so they can't run at once: run `heelr demo end`, or stop that terminal, then run `heelr demo` again"
     );
     assert!(!record.exists());
     assert!(!root.path().join("demo").join("heelr-demo").exists());
@@ -265,10 +269,33 @@ fn start_with_fake_agents_is_refused_while_a_demo_with_real_agents_is_live_witho
     let result = start_in(&hc, root.path(), fake());
 
     assert!(
-        matches!(&result, Err(Error::SpaceBusy { space, role, address })
-            if space == "heelr-demo" && role == "drover" && address == "t6"),
+        matches!(&result, Err(Error::OtherDemoLive { space, address })
+            if space == "heelr-demo" && address == "t5"),
         "{result:?}"
     );
     assert!(!record.exists());
     assert!(!root.path().join("demo").join("heelr-demo-fake").exists());
+}
+
+#[test]
+fn start_with_real_agents_runs_beside_an_engineers_own_herd_in_the_fake_demos_space() {
+    let root = tempfile::tempdir().unwrap();
+    let mut hc = hc_with_fake_templates();
+    hc.terminals.extend([
+        terminal(
+            "t4",
+            &[
+                (SPACE_LABEL, "heelr-demo-fake"),
+                (ROLE_LABEL, Role::Drover.as_str()),
+            ],
+        ),
+        terminal(
+            "t5",
+            &[(SPACE_LABEL, "heelr-demo-fake"), (RUN_LABEL, "fix-anchors")],
+        ),
+    ]);
+
+    let started = start_in(&hc, root.path(), options()).unwrap();
+
+    assert_eq!(started.space, "heelr-demo");
 }
