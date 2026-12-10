@@ -858,7 +858,7 @@ export default class HeelrDebug extends View {
   }
 
   /**
-   * What a search found, by group: News, Logs, State, and Files, each with how many it
+   * What a search found, by group: News, Logs, Overview, and State, each with how many it
    * found, and each match with the text it found marked. A click opens the match.
    * @param {Theme} t
    * @param {number} now
@@ -999,7 +999,6 @@ export default class HeelrDebug extends View {
       const on = !searching && one.id === section.id;
       return h_flex()
         .id(`section-${one.id}`)
-        .flex_1()
         .min_w(0)
         .gap(10)
         .px(10)
