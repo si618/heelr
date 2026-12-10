@@ -2,12 +2,12 @@
 //! doesn't matter.
 //!
 //! A demo runs in the space [`demo_space`] names, `heelr-demo`, or `heelr-demo-fake` for
-//! one with fake agents. The Herdr app makes it when the demo's first terminal starts,
-//! so the space `heelr demo` is typed in stays as it was. A demo keeps everything in one folder, `demo/` in the state folder: a local git repository,
-//! the copied progress report, and a state folder of its own. A file in the demo space's
-//! state folder, `demo.json`, points every `heelr` command there at that state while the
-//! demo runs. `heelr demo end` stops the demo's terminals and removes the folder and the
-//! file.
+//! one with fake agents. The Herdr app makes it when the demo's first terminal starts, so
+//! the space `heelr demo` is typed in stays as it was. A demo keeps everything in one
+//! folder, `demo/` in the state folder: a local git repository, the copied progress
+//! report, and a state folder of its own. A file in the demo space's state folder,
+//! `demo.json`, points every `heelr` command there at that state while the demo runs.
+//! `heelr demo end` stops the demo's terminals and removes the folder and the file.
 
 use std::fs;
 use std::io::{self, Write};
