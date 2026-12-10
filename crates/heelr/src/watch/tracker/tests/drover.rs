@@ -237,3 +237,57 @@ fn a_snapshot_that_lists_the_drover_live_without_its_role_is_no_news() {
     assert_eq!(made, []);
     assert_eq!(tracker.drover(), None);
 }
+
+#[test]
+fn a_snapshot_tells_once_of_a_drover_that_ended_before_the_watcher_started() {
+    let mut tracker = Tracker::new(&[]);
+    let ended = finished_terminal(drover("t1"), Some(1));
+
+    let first = tracker.hear(Event::Snapshot(vec![ended.clone()]), 2);
+    let again = tracker.hear(Event::Snapshot(vec![ended]), 3);
+
+    assert_eq!(
+        first,
+        [News::drover_ended(
+            2,
+            "t1",
+            "exited with code 1".to_string()
+        )]
+    );
+    assert_eq!(again, []);
+}
+
+#[test]
+fn a_snapshot_makes_no_news_of_a_drovers_end_the_log_holds() {
+    let said = News::drover_ended(5, "t1", "exited with code 1".to_string());
+    let mut tracker = Tracker::new(&[said]);
+    let ended = Detail {
+        created_ms: Some(4),
+        ..finished_terminal(drover("t1"), Some(1))
+    };
+
+    let made = tracker.hear(Event::Snapshot(vec![ended]), 6);
+
+    assert_eq!(made, []);
+}
+
+#[test]
+fn a_snapshot_tells_of_a_drover_that_ended_in_a_terminal_whose_address_an_earlier_one_had() {
+    let said = News::drover_ended(5, "t1", "exited with code 1".to_string());
+    let mut tracker = Tracker::new(&[said]);
+    let ended = Detail {
+        created_ms: Some(7),
+        ..finished_terminal(drover("t1"), Some(0))
+    };
+
+    let made = tracker.hear(Event::Snapshot(vec![ended]), 9);
+
+    assert_eq!(
+        made,
+        [News::drover_ended(
+            9,
+            "t1",
+            "exited with code 0".to_string()
+        )]
+    );
+}

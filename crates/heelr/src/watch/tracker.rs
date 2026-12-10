@@ -151,6 +151,9 @@ pub struct Tracker {
     drover: Option<String>,
     /// The last drover the space had, which stays when that drover ends.
     last_drover: Option<String>,
+    /// When the news last said the drover in each terminal ended, so a snapshot that still
+    /// lists a finished drover makes no second piece of news.
+    drovers_ended: BTreeMap<String, u64>,
     /// Whether the drover is one the tracker hasn't told its caller about.
     new_drover: bool,
     /// Whether the drover has its task. A request typed before then would arrive ahead
@@ -221,6 +224,11 @@ impl Tracker {
                 .iter()
                 .map(|news| (news.run.clone(), Recorded::of(news)))
                 .collect(),
+            drovers_ended: recorded
+                .iter()
+                .filter(|news| news.kind == Kind::DroverEnded)
+                .map(|news| (news.address.clone(), news.at))
+                .collect(),
             ..Self::default()
         }
     }
@@ -266,6 +274,9 @@ impl Tracker {
 
     /// Notes `item` as its run's last news.
     fn record(&mut self, item: &News) {
+        if item.kind == Kind::DroverEnded {
+            self.drovers_ended.insert(item.address.clone(), item.at);
+        }
         self.recorded.insert(item.run.clone(), Recorded::of(item));
     }
 
@@ -494,6 +505,18 @@ impl Tracker {
                 .iter()
                 .any(|detail| detail.address == *drover && !detail.is_finished())
         });
+        // A drover that ended while no watcher followed the space, such as before this
+        // one started.
+        let unsaid: Vec<News> = terminals
+            .iter()
+            .filter(|detail| detail.is_finished() && detail.has_role(&Role::Drover))
+            .filter(|detail| drover_before.as_deref() != Some(detail.address.as_str()))
+            .filter(|detail| !self.said_drover_ended(detail))
+            .map(|detail| {
+                let how = ended(detail.exit_code, detail.reason.clone());
+                News::drover_ended(at, &detail.address, how)
+            })
+            .collect();
         // A finished terminal can share its run's name with the live one that
         // replaced it, and then it says nothing about the run.
         let live_runs: Vec<String> = terminals
@@ -521,6 +544,7 @@ impl Tracker {
                 }
             })
             .collect();
+        news.extend(unsaid);
         // `hc` dropped events, and the drover's end was among them.
         let gone = drover_before.filter(|drover| !drover_lives && !self.is_drover(drover));
         if let Some(drover) = gone {
@@ -552,6 +576,14 @@ impl Tracker {
             }
         }
         news
+    }
+
+    /// Whether the news said that the drover in `detail`'s terminal ended, after the
+    /// terminal started. `hc` can give a new terminal the address of one it removed.
+    fn said_drover_ended(&self, detail: &Detail) -> bool {
+        self.drovers_ended
+            .get(&detail.address)
+            .is_some_and(|&said| detail.created_ms.is_none_or(|created| said >= created))
     }
 
     /// Whether `address` is the drover's terminal.
