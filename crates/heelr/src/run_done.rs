@@ -33,9 +33,9 @@ pub struct Done {
     /// they're ended, a new run that takes the name would get them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub still_waiting: Option<String>,
-    /// Why a worker's terminal that had already ended couldn't be labelled `heelr.done`.
-    /// `None` when each one was, or there were none. A watcher that starts after
-    /// `heelr clean` removes the run reads an unlabelled one as a failed worker.
+    /// Why a terminal of the run's worker couldn't be labelled `heelr.done`: the one this
+    /// ended, or one that had already ended. `None` when each one was. A watcher that starts
+    /// after `heelr clean` removes the run reads an unlabelled one as a failed worker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlabelled: Option<String>,
 }
@@ -61,7 +61,7 @@ impl Done {
         }
         if let Some(why) = &self.unlabelled {
             text.push_str(&format!(
-                "\ncouldn't label a terminal of its worker's that had already ended: {why}\nrun `heelr run done {run}` again, or a watcher that starts after `heelr clean` removes the run reports that worker as failed",
+                "\n{why}\nrun `heelr run done {run}` again, or a watcher that starts after `heelr clean` removes the run reports that worker as failed",
                 run = self.run
             ));
         }
@@ -151,18 +151,30 @@ pub fn done(
     let still_waiting = crate::waiting::end(&space, run, at)
         .err()
         .map(|error| error.to_string());
+    let mut unlabelled = Vec::new();
     if let Some(address) = &live {
         // The label outlasts the news, which `heelr clean` removes while `hc` still lists
-        // the finished terminal.
-        hc.label(address, DONE_LABEL, &at.to_string())?;
+        // the finished terminal. The news is what a running watcher reads when the worker
+        // ends, so a label `hc` refuses doesn't keep the worker running: it's said, and
+        // running this again labels the finished terminal. The label goes after the news,
+        // because a watcher that hears it stops following the terminal, which a news log
+        // that can't be written would leave running and unwatched.
+        if let Err(error) = hc.label(address, DONE_LABEL, &at.to_string()) {
+            unlabelled.push(format!(
+                "couldn't label terminal {address} `heelr.done`: {error}"
+            ));
+        }
         hc.kill(address)?;
     }
     // A worker's terminal that had already ended gets the label too: `hc` lists it for a
     // day, and a watcher that starts after `heelr clean` would read it as a failed worker.
     // It comes after the live worker has ended, so nothing here keeps that worker running.
-    let unlabelled = label_ended(hc, &space_id, run, live.as_deref(), at)
-        .err()
-        .map(|error| error.to_string());
+    if let Err(error) = label_ended(hc, &space_id, run, live.as_deref(), at) {
+        unlabelled.push(format!(
+            "couldn't label a terminal of its worker's that had already ended: {error}"
+        ));
+    }
+    let unlabelled = (!unlabelled.is_empty()).then(|| unlabelled.join("\n"));
 
     Ok(Done {
         run: run.to_string(),
