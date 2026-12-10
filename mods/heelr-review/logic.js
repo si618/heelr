@@ -1262,27 +1262,33 @@ export function ranOut(error) {
 }
 
 /**
- * What a submission that succeeded left for the line under the header: the round it was
- * submitted on, and what `heelr review submit --json` printed, or null for output that
- * isn't a submission.
- * @typedef {{ round: number, result: Submitted | null }} Receipt
+ * The review a submission was made in: its space, its worktree, and the round.
+ * @typedef {{ space: string, worktree: string, round: number }} Submitting
  */
 
 /**
- * The receipt of a submission on `round`, from what `heelr review submit --json` printed.
+ * What a submission that succeeded left for the line under the header: the review it was
+ * submitted in, and what `heelr review submit --json` printed, or null for output that
+ * isn't a submission.
+ * @typedef {Submitting & { result: Submitted | null }} Receipt
+ */
+
+/**
+ * The receipt of a submission made in `review`, from what `heelr review submit --json`
+ * printed.
  * @param {string} stdout
- * @param {number} round
+ * @param {Submitting} review
  * @returns {Receipt}
  */
-export function receipt(stdout, round) {
+export function receipt(stdout, review) {
   let result;
   try {
     result = JSON.parse(stdout);
   } catch {
-    return { round, result: null };
+    return { ...review, result: null };
   }
   return {
-    round,
+    ...review,
     result: typeof result?.id === "string" ? result : null,
   };
 }
@@ -1291,12 +1297,15 @@ export function receipt(stdout, round) {
  * What the line under the header says about a submission while the pane shows `diff`:
  * where it went and what happens next in `said`, and what it carried in `did`. null once
  * it stops being true: a later round opened, or the worker answered on the round after
- * the submission.
+ * the submission. null on another review's diff.
  * @param {Receipt} receipt
  * @param {ReviewDiff} diff
  * @returns {{ said: string, did: string } | null}
  */
-export function receiptLine({ round, result }, diff) {
+export function receiptLine({ space, worktree, round, result }, diff) {
+  // The pane follows the active space, so it can show another review than the one the
+  // submission was made in.
+  if (diff.space !== space || diff.worktree !== worktree) return null;
   if (diff.round > round) return null;
   if (!result)
     return {

@@ -697,6 +697,10 @@ const commented = () => {
   };
 };
 
+// The review a submission was made in: the space and the worktree of `diff()`, and a
+// round.
+const review = (round) => ({ space: "sp1", worktree: "work", round });
+
 const submission = (id, extra = {}) => ({
   id,
   round: 2,
@@ -1769,7 +1773,7 @@ test("a submission's line names the comments whose follow-ups it sent", () => {
           ...submission("S2", { comments: [], follow_ups: ["C1"] }),
           path: null,
         }),
-        2,
+        review(2),
       ),
       diff(),
     )?.did,
@@ -1786,7 +1790,7 @@ test("a submission's line names the comments whose follow-ups it sent", () => {
           }),
           path: null,
         }),
-        2,
+        review(2),
       ),
       diff(),
     )?.did,
@@ -2082,7 +2086,7 @@ const blocked = (watched) => ({
   waits: { run: "alpha", address: "t177", watched },
 });
 const said = (extra, d = diff()) =>
-  receiptLine(receipt(printed(extra), 2), d)?.said;
+  receiptLine(receipt(printed(extra), review(2)), d)?.said;
 
 test("receiptLine says where a sent submission went and that its reply is awaited", () => {
   assert.equal(
@@ -2090,7 +2094,7 @@ test("receiptLine says where a sent submission went and that its reply is awaite
     "Sent S2 to alpha (t177) · waiting for its reply",
   );
   assert.equal(
-    receiptLine(receipt(printed(sentTo()), 2), diff())?.did,
+    receiptLine(receipt(printed(sentTo()), review(2)), diff())?.did,
     "S2 asked for changes on round 2, with C2",
   );
 });
@@ -2237,7 +2241,7 @@ test("receiptLine keeps a blocked worker's submission waiting until the diff say
 test("receiptLine goes once the worker answers on an earlier round's thread the submission carried", () => {
   const line = receipt(
     printed({ ...sentTo(), comments: [], follow_ups: ["C1"] }),
-    2,
+    review(2),
   );
   const before = (ids, at) => ({
     ...diff(),
@@ -2276,14 +2280,14 @@ test("receiptLine says when no worker was sent the submission", () => {
 });
 
 test("receiptLine goes once a later round opens", () => {
-  const line = receipt(printed(sentTo()), 2);
+  const line = receipt(printed(sentTo()), review(2));
 
   assert.equal(receiptLine(line, { ...diff(), round: 3 }), null);
   assert.notEqual(receiptLine(line, { ...diff(), round: 1 }), null);
 });
 
 test("receiptLine goes once the worker answers on the round after the submission", () => {
-  const line = receipt(printed(sentTo()), 2);
+  const line = receipt(printed(sentTo()), review(2));
   const reply = (at) => ({ on: "C2", at, proposes: "fixed", note: "done" });
 
   assert.equal(receiptLine(line, { ...diff(), replies: [reply(4)] }), null);
@@ -2302,7 +2306,7 @@ test("receiptLine goes once the worker answers on the round after the submission
 test("receiptLine goes once the worker answers a finding's thread after the submission", () => {
   const line = receipt(
     printed({ ...sentTo(), verdict: "comment", comments: [], marks: ["F1"] }),
-    2,
+    review(2),
   );
   const answered = (at) => ({
     ...diff(),
@@ -2324,7 +2328,7 @@ test("receiptLine goes once the worker answers a finding's thread after the subm
 test("receiptLine stays when the worker answers something the submission didn't carry", () => {
   const line = receipt(
     printed({ ...sentTo(), marks: ["F2"], follow_ups: ["C3"] }),
-    2,
+    review(2),
   );
   const reply = (on) => ({ on, at: 4, proposes: "fixed", note: "done" });
   const answered = (on) => ({
@@ -2346,7 +2350,10 @@ test("receiptLine stays when the worker answers something the submission didn't 
 
 test("receiptLine goes once the worker answers a held change that a request for changes had it make", () => {
   const held = (verdict) =>
-    receipt(printed({ ...sentTo(), verdict, comments: [], agreed: ["F2"] }), 2);
+    receipt(
+      printed({ ...sentTo(), verdict, comments: [], agreed: ["F2"] }),
+      review(2),
+    );
   const answered = {
     ...diff(),
     threads: [
@@ -2401,7 +2408,7 @@ test("receiptLine waits for a reply only when the submission carried something t
 test("receiptLine goes once the worker answers a thread through a finding it stands for", () => {
   const line = receipt(
     printed({ ...sentTo(), comments: [], agreed: ["F1"] }),
-    2,
+    review(2),
   );
   const answered = (on, merged, at = 4) => ({
     ...diff(),
@@ -2421,7 +2428,7 @@ test("receiptLine goes once the worker answers a thread through a finding it sta
   );
   assert.equal(
     receiptLine(
-      receipt(printed({ ...sentTo(), comments: [], marks: ["F3"] }), 2),
+      receipt(printed({ ...sentTo(), comments: [], marks: ["F3"] }), review(2)),
       answered("F1", ["F3"]),
     ),
     null,
@@ -2441,15 +2448,39 @@ test("receiptLine goes once the worker answers a thread through a finding it sta
   );
 });
 
+test("receiptLine shows nothing on another review's diff", () => {
+  const line = receipt(printed(sentTo()), review(2));
+
+  assert.notEqual(receiptLine(line, diff()), null);
+  assert.equal(
+    receiptLine(line, { ...diff(), space: "sp2" }),
+    null,
+    "another space, which the pane follows when the space changes",
+  );
+  assert.equal(
+    receiptLine(line, { ...diff(), worktree: "other" }),
+    null,
+    "another worktree in the same space",
+  );
+  assert.equal(
+    receiptLine(receipt("{}", review(2)), { ...diff(), space: "sp2" }),
+    null,
+    "output that isn't a submission is still the submitting review's",
+  );
+});
+
 test("receipt keeps only output that is a submission", () => {
-  assert.equal(receipt(printed(), 2).result?.id, "S2");
-  assert.deepEqual(receipt("submitted S1", 2), { round: 2, result: null });
-  assert.deepEqual(receipt("{}", 2), { round: 2, result: null });
-  assert.deepEqual(receipt("null", 2), { round: 2, result: null });
+  assert.equal(receipt(printed(), review(2)).result?.id, "S2");
+  assert.deepEqual(receipt("submitted S1", review(2)), {
+    ...review(2),
+    result: null,
+  });
+  assert.deepEqual(receipt("{}", review(2)), { ...review(2), result: null });
+  assert.deepEqual(receipt("null", review(2)), { ...review(2), result: null });
 });
 
 test("receiptLine says a submission went when heelr didn't say where", () => {
-  assert.deepEqual(receiptLine(receipt("{}", 2), diff()), {
+  assert.deepEqual(receiptLine(receipt("{}", review(2)), diff()), {
     said: "Submitted round 2 · heelr didn't say where it went",
     did: "",
   });

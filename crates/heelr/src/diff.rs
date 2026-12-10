@@ -331,7 +331,7 @@ fn read(
         .collect();
     let follow_ups_to_send = follow_ups::to_send(&entries);
     let waited = waiting::waited(space, &worktree)?;
-    let replies_before = replies_before(space, &worktree, found.n, &submissions, &entries)?;
+    let replies_before = replies_before(&entries, found.n, &submissions);
     let waiting = waiting::of_worktree(space, &worktree)?
         .into_iter()
         .map(|kept| kept.submission)
@@ -367,14 +367,9 @@ fn read(
 
 /// The worker's answers in each thread of a round before `n` that `submissions` carried a
 /// comment, a mark, a follow-up, or a held change on, by round, each round's comments
-/// first. A thread the worker hasn't answered isn't listed.
-fn replies_before(
-    space: &Space,
-    worktree: &str,
-    n: u32,
-    submissions: &[Submission],
-    entries: &[Entry],
-) -> Result<Vec<RepliesBefore>, Error> {
+/// first. A thread the worker hasn't answered isn't listed. It reads `entries`, the
+/// review's log, and nothing else, so a refresh reads the log once.
+fn replies_before(entries: &[Entry], n: u32, submissions: &[Submission]) -> Vec<RepliesBefore> {
     let carried: BTreeSet<&String> = submissions
         .iter()
         .flat_map(|submission| {
@@ -388,11 +383,14 @@ fn replies_before(
         .collect();
     let mut before = Vec::new();
     if carried.is_empty() {
-        return Ok(before);
+        return before;
     }
     for earlier in 1..n {
-        for comment in comments::of_round(space, worktree, earlier)? {
-            if !carried.contains(&comment.id) {
+        for entry in entries {
+            let Entry::Comment(comment) = entry else {
+                continue;
+            };
+            if comment.round != earlier || !carried.contains(&comment.id) {
                 continue;
             }
             let replies: Vec<Reply> = entries
@@ -404,12 +402,12 @@ fn replies_before(
                 .collect();
             if !replies.is_empty() {
                 before.push(RepliesBefore {
-                    ids: vec![comment.id],
+                    ids: vec![comment.id.clone()],
                     replies,
                 });
             }
         }
-        for thread in findings::threads(space, worktree, earlier)?.0 {
+        for thread in findings::threads_in(entries, earlier) {
             let ids: Vec<String> = std::iter::once(thread.finding.id)
                 .chain(thread.merged)
                 .collect();
@@ -421,7 +419,7 @@ fn replies_before(
             }
         }
     }
-    Ok(before)
+    before
 }
 
 /// What a file's rows add to the printed JSON, near enough to compare files and to keep a

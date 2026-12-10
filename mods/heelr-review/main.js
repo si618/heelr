@@ -1089,6 +1089,13 @@ export default class HeelrReview extends View {
       return;
     }
     const round = this.submitRound;
+    // The review the bar submits, taken now: the pane follows the active space, which can
+    // change while the command runs.
+    const review = {
+      space: this.diff.space,
+      worktree: this.diff.worktree,
+      round,
+    };
     const args = submitArgs(where, round, this.verdict, this.body.value());
     this.sending = true;
     this.sendError = null;
@@ -1102,7 +1109,7 @@ export default class HeelrReview extends View {
       this.sending = false;
       if (result?.code === 0) {
         if (this.submitting) this.dismiss();
-        this.receipt = receipt(result.stdout, round);
+        this.receipt = receipt(result.stdout, review);
         this.refresh(cx, true);
       } else {
         this.sendError = result

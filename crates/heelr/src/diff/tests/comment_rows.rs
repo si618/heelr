@@ -552,3 +552,32 @@ fn of_round_gives_the_answers_on_an_earlier_rounds_threads_that_a_submission_of_
     );
     assert_eq!(first.replies_before, [], "round 1 has no round before it");
 }
+
+#[test]
+fn replies_before_reads_the_earlier_rounds_from_the_entries_it_is_given() {
+    let (_state, repo, space) = reviewed();
+    say(&space, &repo, Some("work.txt"), Some(2), "name this");
+    let hc = crate::reviewer::fixture::shell();
+    let comment = |round| submit::Said {
+        round,
+        verdict: submit::Verdict::Comment,
+        body: None,
+    };
+    submit::submit(&hc, &space, "sp1", repo.path(), comment(Some(1)), 4).unwrap();
+    let answered = findings::Proposal::Answered;
+    findings::reply(&space, repo.path(), "C1", answered, "done", 5).unwrap();
+    crate::follow_ups::add(&space, repo.path(), "C1", "which name?", 6).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 7).unwrap();
+    submit::submit(&hc, &space, "sp1", repo.path(), comment(None), 9).unwrap();
+    let latest = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+    let entries: Vec<Entry> = space.threads(&latest.worktree).read().unwrap().records;
+    // The log is gone, so only `entries` can give the answers.
+    fs::remove_file(space.threads(&latest.worktree).path()).unwrap();
+
+    let before = replies_before(&entries, latest.round, &latest.submissions);
+
+    assert_eq!(before, latest.replies_before);
+    assert_eq!(before.len(), 1, "{before:?}");
+    assert_eq!(before[0].ids, ["C1"]);
+}
