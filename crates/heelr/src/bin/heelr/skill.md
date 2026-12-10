@@ -34,6 +34,7 @@ The line `heelr status` marks `(this terminal)` is you. A status is the one `hc`
 ```sh
 heelr up                      # start the drover and its watcher, unless they're live
 heelr up --playbook <name>    # give the drover a playbook: heelr playbook list
+heelr up --prompt "<request>" # end a new drover's task with the engineer's first request
 heelr down                    # end the watcher, and keep the drover
 ```
 
@@ -81,6 +82,7 @@ heelr review more    # grant one more round to a review that stopped, when the e
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can move work by, and the reviewers a playbook can name. `show <name>` prints one.
 - **`heelr settings show`:** the engineer's settings. Change one only when they ask.
 - **`heelr report`:** the page that shows a space's progress outside Herdr.
+- **`heelr state`:** what the space's state folder holds about the space, its drover and watcher, and each run. It's for finding why something went wrong. `--files` lists the folder, and `--file <path>` prints one file of it, and `--search <text>` finds a text in the names and lines of its files.
 - **`heelr clean`:** lists what a space still holds about runs that are over. It keeps a run for an hour after `heelr run done`. It removes nothing without `--yes`, which is the engineer's to ask for.
 - **`heelr dock` and `heelr undock`:** put Heelr's panel and its sidebar line into a layout of the Herdr app, and take them out. They change what the engineer sees, so run one only when they ask.
 - **`heelr demo --fake`:** shows the features in a space of the demo's own, `heelr-demo-fake`, with no model. `heelr demo end` removes it.

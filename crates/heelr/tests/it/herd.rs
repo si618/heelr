@@ -196,6 +196,42 @@ fn run_starts_with_no_name_when_another_terminal_holds_the_name_of_its_worker() 
 }
 
 #[test]
+fn run_done_labels_the_terminal_of_a_worker_that_had_already_ended() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+    let worker = herd.start_run("ended", &json!([]));
+    herd.wait_for("the news that the worker ended its turn", |status| {
+        news_of(status, "ended") == ["turn-ended"]
+    });
+    // The worker's terminal ends before `heelr run done`, as on 2026-12-09.
+    herd.hc(&["kill", &worker]);
+    let failed = herd.wait_for("the news that the worker ended", |status| {
+        news_of(status, "ended")
+            .last()
+            .is_some_and(|kind| kind == "failed")
+    });
+    let drover = with_role(&failed, "drover")[0]["address"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let done = herd.as_terminal(
+        &drover,
+        &herd.repository(),
+        HEELR,
+        &["run", "done", "ended"],
+    );
+
+    assert!(done.status.success(), "{done:?}");
+    let detail: Value = serde_json::from_str(&herd.hc(&["get", "--json", &worker])).unwrap();
+    assert_eq!(detail["state"], "finished", "{detail:#}");
+    assert!(
+        detail["labels"]["heelr.done"].as_str().is_some(),
+        "{detail:#}"
+    );
+}
+
+#[test]
 fn run_whose_worker_reports_an_error_is_news_and_waits_in_the_inbox_as_failed() {
     let herd = Herd::start();
     herd.heelr(&["up", "--space", SPACE]);

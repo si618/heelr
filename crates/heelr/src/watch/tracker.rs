@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::news::{Kind, News};
-use crate::hc::{AgentState, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role};
+use crate::hc::{AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role};
 use crate::run::Progress;
 
 /// How far a run has got, as the watcher last saw it.
@@ -534,7 +534,7 @@ impl Tracker {
 
     /// Takes a live terminal's new labels, which can make it the drover or a worker, or
     /// stop it being one. A worker's new `heelr.progress` label means it reported
-    /// progress. New labels are never news.
+    /// progress, and its `heelr.done` label that its run is over. New labels are never news.
     fn relabel(&mut self, address: String, labels: &BTreeMap<String, String>) {
         if Role::of(labels) == Some(Role::Drover) {
             self.set_drover(&address, false);
@@ -542,7 +542,12 @@ impl Tracker {
             self.drover = None;
         }
         let progress = labels.get(PROGRESS_LABEL);
-        let Some(run) = labels.get(RUN_LABEL) else {
+        // `heelr run done` labels the worker it ends, and one that had already ended. The
+        // run is over, so the terminal isn't followed, and its removal later is no news.
+        let run = labels
+            .get(RUN_LABEL)
+            .filter(|_| !labels.contains_key(DONE_LABEL));
+        let Some(run) = run else {
             self.cleared.remove(&address);
             self.workers.remove(&address);
             return;
@@ -622,7 +627,9 @@ impl Tracker {
 
     /// Takes a terminal whose program has ended, which a snapshot lists for a day. It's
     /// never the drover, and it isn't followed. A worker that ended before its run was
-    /// ready is news, because the watcher wasn't following when it ended. One that ran
+    /// ready is news, because the watcher wasn't following when it ended. A terminal that
+    /// carries `heelr.done` is no news: `heelr run done` set it before it ended the
+    /// terminal, and the label stays after `heelr clean` removes the run's news. One that ran
     /// `heelr run deliver` first is ready. `known` is the phase this tracker already holds
     /// for it. Without one, the phase comes from the log, which then holds how the run
     /// ended, so a later snapshot that still lists the terminal makes no second piece of
@@ -647,6 +654,10 @@ impl Tracker {
             return None;
         }
         if self.takes_done(&run, &address, &mut *latest) {
+            return None;
+        }
+        // `heelr run done` ended it, and `heelr clean` might have removed that news since.
+        if labels.contains_key(DONE_LABEL) {
             return None;
         }
         let last = self.recorded.get(&run);

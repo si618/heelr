@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::error::Error;
 use crate::git;
-use crate::hc::{Hc, RUN_LABEL, SPACE_LABEL, find_labelled, space_of};
+use crate::hc::{DONE_LABEL, Hc, RUN_LABEL, SPACE_LABEL, find_labelled, space_of};
 use crate::run::{check_name, latest_progress, work_folders};
 use crate::state::Space;
 use crate::watch::{Kind, News};
@@ -33,6 +33,11 @@ pub struct Done {
     /// they're ended, a new run that takes the name would get them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub still_waiting: Option<String>,
+    /// Why a worker's terminal that had already ended couldn't be labelled `heelr.done`.
+    /// `None` when each one was, or there were none. A watcher that starts after
+    /// `heelr clean` removes the run reads an unlabelled one as a failed worker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unlabelled: Option<String>,
 }
 
 impl Done {
@@ -51,6 +56,12 @@ impl Done {
         if let Some(why) = &self.still_waiting {
             text.push_str(&format!(
                 "\ncouldn't end the submissions that waited for its worker: {why}\nrun `heelr run done {run}` again once the space's inbox.jsonl can be written, or a new run named {run} would get them",
+                run = self.run
+            ));
+        }
+        if let Some(why) = &self.unlabelled {
+            text.push_str(&format!(
+                "\ncouldn't label a terminal of its worker's that had already ended: {why}\nrun `heelr run done {run}` again, or a watcher that starts after `heelr clean` removes the run reports that worker as failed",
                 run = self.run
             ));
         }
@@ -141,8 +152,17 @@ pub fn done(
         .err()
         .map(|error| error.to_string());
     if let Some(address) = &live {
+        // The label outlasts the news, which `heelr clean` removes while `hc` still lists
+        // the finished terminal.
+        hc.label(address, DONE_LABEL, &at.to_string())?;
         hc.kill(address)?;
     }
+    // A worker's terminal that had already ended gets the label too: `hc` lists it for a
+    // day, and a watcher that starts after `heelr clean` would read it as a failed worker.
+    // It comes after the live worker has ended, so nothing here keeps that worker running.
+    let unlabelled = label_ended(hc, &space_id, run, live.as_deref(), at)
+        .err()
+        .map(|error| error.to_string());
 
     Ok(Done {
         run: run.to_string(),
@@ -150,7 +170,34 @@ pub fn done(
         ended: live,
         folder,
         still_waiting,
+        unlabelled,
     })
+}
+
+/// Labels `heelr.done` on each finished terminal in `space` that carries
+/// `heelr.run=<run>`, other than `ended`, which this command has just labelled and ended. A
+/// terminal `hc` drops between listing it and reading it is left out. It stops at the first
+/// terminal `hc` refuses to label, and running `heelr run done` again labels the rest.
+fn label_ended(
+    hc: &impl Hc,
+    space: &str,
+    run: &str,
+    ended: Option<&str>,
+    at: u64,
+) -> Result<(), Error> {
+    for listed in hc.run_terminals(run)? {
+        if ended == Some(listed.address.as_str()) {
+            continue;
+        }
+        let Ok(detail) = hc.terminal(&listed.address) else {
+            continue;
+        };
+        if !detail.is_finished() || !detail.has_label(SPACE_LABEL, space) {
+            continue;
+        }
+        hc.label(&detail.address, DONE_LABEL, &at.to_string())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

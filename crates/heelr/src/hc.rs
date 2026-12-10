@@ -23,11 +23,12 @@ pub use launch::{
     parse_typed, terminal_name,
 };
 pub use names::{
-    DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, DROVER_TEMPLATE, FAKE_DEMO_SPACE, FAKE_DROVER_TEMPLATE,
-    FAKE_REVIEWER_TEMPLATE, FAKE_VERIFIER_TEMPLATE, FAKE_WORKER_TEMPLATE, PROGRESS_LABEL,
-    REVIEW_LABEL, REVIEWER_LABEL, REVIEWER_TEMPLATE, ROLE_LABEL, ROUND_LABEL, RUN_LABEL,
-    SESSION_LABEL, SPACE_LABEL, VERIFIER_TEMPLATE, WATCHED_LABEL, WHERE_LABEL, WORKER_TEMPLATE,
-    demo_space, drover_template, reviewer_template, verifier_template, worker_template,
+    DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, DONE_LABEL, DROVER_TEMPLATE, FAKE_DEMO_SPACE,
+    FAKE_DROVER_TEMPLATE, FAKE_REVIEWER_TEMPLATE, FAKE_VERIFIER_TEMPLATE, FAKE_WORKER_TEMPLATE,
+    PROGRESS_LABEL, REVIEW_LABEL, REVIEWER_LABEL, REVIEWER_TEMPLATE, ROLE_LABEL, ROUND_LABEL,
+    RUN_LABEL, SESSION_LABEL, SPACE_LABEL, VERIFIER_TEMPLATE, WATCHED_LABEL, WHERE_LABEL,
+    WORKER_TEMPLATE, demo_space, drover_template, reviewer_template, verifier_template,
+    worker_template,
 };
 pub use terminal::{AgentState, Detail, Listed, Reported, Role, parse_detail, parse_listing};
 
@@ -41,6 +42,9 @@ pub trait Hc {
     fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error>;
     /// One terminal, with its labels and what its agent reports.
     fn terminal(&self, address: &str) -> Result<Detail, Error>;
+    /// Every terminal that carries `heelr.run=<run>`, in any space, finished ones included,
+    /// as `hc ls --all` lists them. `hc` keeps a finished terminal for a day.
+    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error>;
     /// The address of the terminal this process runs in, if it runs in one.
     fn own_address(&self) -> Option<&str>;
     /// The names of the templates `hc run` can start.

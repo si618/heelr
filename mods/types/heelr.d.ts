@@ -257,6 +257,267 @@ set: boolean, };
 
 export type SettingValue = number | boolean;
 
+export type SpaceState = { schema: number, space: SpaceAbout, 
+/**
+ * The space's lead agent. `None` when no drover is live and none was ever started.
+ */
+drover: Seat | null, 
+/**
+ * The space's watcher. `None` when none is live.
+ */
+watcher: Seat | null, 
+/**
+ * When the watcher last started, and last wrote to its log, live or not.
+ */
+watching: WatcherSeen, 
+/**
+ * Each run the state names, by name.
+ */
+runs: Array<RunState>, 
+/**
+ * The live terminals that are neither the drover, the watcher, nor a run's worker,
+ * such as a round's reviewers.
+ */
+others: Array<Seat>, cleaning: Cleaning, };
+
+export type SpaceAbout = { 
+/**
+ * The id the `herdr.space` label holds.
+ */
+id: string, 
+/**
+ * The name the Herdr app shows. `None` when no live terminal is in one of its tabs.
+ */
+name: string | null, 
+/**
+ * The folder the drover last started in. `None` when no drover was recorded.
+ */
+folder: string | null, 
+/**
+ * The space's folder in the state folder.
+ */
+state: string, 
+/**
+ * The space's copy of its playbook. `None` when it has none.
+ */
+playbook: string | null, 
+/**
+ * What the playbook says it's for.
+ */
+description: string, 
+/**
+ * The reviewers a round starts, in the order it starts them.
+ */
+reviewers: Array<string>, 
+/**
+ * The folder of the demo the space runs. `None` when it runs none.
+ */
+demo: string | null, };
+
+export type Seat = { 
+/**
+ * The `hc` address. `None` when the record names none.
+ */
+address: string | null, 
+/**
+ * Whether `hc` lists the terminal now.
+ */
+live: boolean, role: Role | null, 
+/**
+ * The program in it, as herdr-core names it.
+ */
+agent: string | null, 
+/**
+ * What it reports now. `None` for a terminal that isn't live, and for a shell.
+ */
+status: AgentState | null, 
+/**
+ * The agent session it last started with or took up again.
+ */
+session: string | null, 
+/**
+ * The folder it runs in, or started in when it isn't live.
+ */
+folder: string | null, };
+
+export type RunState = { name: string, 
+/**
+ * Its worker's terminal, live or last recorded.
+ */
+terminal: Seat | null, 
+/**
+ * The worktree `heelr run start --worktree` made for it.
+ */
+worktree: Worktree | null, 
+/**
+ * Where its work is: its last delivery's folder, else where its worker started.
+ */
+folder: string | null, 
+/**
+ * What its worker last reported.
+ */
+progress: Progress | null, 
+/**
+ * The brief it started with. `None` once `heelr clean` removed it.
+ */
+brief: string | null, 
+/**
+ * When `heelr run done` recorded that it's over, in milliseconds since the Unix epoch.
+ */
+done: number | null, 
+/**
+ * The review of its work. `None` when none was opened.
+ */
+review: ReviewState | null, };
+
+export type ReviewState = { 
+/**
+ * The name the review goes by: the worktree's folder name.
+ */
+worktree: string, 
+/**
+ * The rounds, the oldest first.
+ */
+rounds: Array<RoundState>, };
+
+export type RoundState = { 
+/**
+ * Counted from 1.
+ */
+n: number, 
+/**
+ * When it was opened, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * The commit the review compares with.
+ */
+base: string, 
+/**
+ * The commit that holds the worktree as the round froze it.
+ */
+snapshot: string, };
+
+export type Cleaning = { 
+/**
+ * `clean.auto`: whether the watcher removes what `news.days` hides.
+ */
+auto: boolean, 
+/**
+ * The briefs the space still holds, by run name.
+ */
+briefs: Array<string>, };
+
+export type WatcherSeen = { 
+/**
+ * The time of the newest line that starts with [`STARTED`]. `None` when the log holds
+ * none, such as after `heelr clean` removed it.
+ */
+started: number | null, 
+/**
+ * The time of the newest line. `None` when the log is empty.
+ */
+last: number | null, };
+
+export type StateFiles = { schema: number, space: string, 
+/**
+ * The space's state folder.
+ */
+root: string, 
+/**
+ * What's in it: folders first, then files, each by name.
+ */
+entries: Array<StateEntry>, };
+
+export type StateEntry = { name: string, 
+/**
+ * The path `heelr state --file` takes for it: relative to the state folder, with `/`
+ * between its parts on every platform.
+ */
+path: string, kind: EntryKind, 
+/**
+ * Its size in bytes. 0 for a folder and a link.
+ */
+size: number, 
+/**
+ * What a folder holds, in the same order. Empty for a file and a link.
+ */
+children: Array<StateEntry>, };
+
+export type EntryKind = "folder" | "file" | "link";
+
+export type StateFile = { schema: number, 
+/**
+ * The path as it was asked for.
+ */
+path: string, kind: FileKind, 
+/**
+ * The whole file's size in bytes.
+ */
+size: number, 
+/**
+ * The file's text, or the part of it `cut` names. Empty for a binary file.
+ */
+text: string, 
+/**
+ * What part of the file `text` holds when it isn't all of it, such as "the last 500
+ * records". `None` when `text` is the whole file.
+ */
+cut: string | null, };
+
+export type FileKind = "markdown" | "jsonl" | "json" | "text" | "binary";
+
+export type StateSearch = { schema: number, 
+/**
+ * The text searched for. Case is ignored.
+ */
+text: string, 
+/**
+ * Each match, in the order `heelr state --files` lists the entries, and by line in a
+ * file.
+ */
+matches: Array<StateFound>, 
+/**
+ * Why `matches` isn't all of them, such as "the first 200 matches". `None` when it is.
+ */
+cut: string | null, 
+/**
+ * The files too large for their lines to be searched, by path.
+ */
+unread: Array<string>, };
+
+export type StateFound = { 
+/**
+ * The path `heelr state --file` takes for the file, or the folder's.
+ */
+path: string, kind: EntryKind, 
+/**
+ * The line it's on, counted from 1. `None` when the name holds the text.
+ */
+line: number | null, 
+/**
+ * The name, or the part of the line around the text, with `…` where it was cut.
+ */
+text: string, };
+
+export type Worktree = { 
+/**
+ * The run that asked for it.
+ */
+run: string, 
+/**
+ * When it was made, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * The repository: its main worktree, or its git folder when it's bare.
+ */
+repository: string, folder: string, branch: string, 
+/**
+ * The commit the branch started at.
+ */
+commit: string, };
+
 export type ReviewDiff = { schema: number, space: string, 
 /**
  * The name the review goes by: the worktree's folder name.

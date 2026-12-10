@@ -407,6 +407,7 @@ fn make(
         labels: vec![(DEMO_LABEL.to_string(), demo.label())],
         cwd: Some(repo.clone()),
         opening: OPENING,
+        prompt: None,
         fake: demo.fake,
     };
     let up = up::up_with(hc, root, &demo.space, options.heelr, options.debug, &extras)?;

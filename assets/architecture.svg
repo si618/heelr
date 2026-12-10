@@ -44,10 +44,10 @@
 <text x="58" y="234" class="mono small muted" text-anchor="start">you talk to the drover here</text>
 <rect x="46" y="254" width="328" height="54" rx="10" class="inner"/>
 <text x="58" y="276" class="h3" text-anchor="start">heelr panel mod</text>
-<text x="58" y="296" class="mono small muted" text-anchor="start">inbox · herd · news · logs</text>
+<text x="58" y="296" class="mono small muted" text-anchor="start">inbox · herd · debug · settings</text>
 <rect x="46" y="316" width="328" height="54" rx="10" class="inner"/>
-<text x="58" y="338" class="h3" text-anchor="start">heelr-settings dialog mod</text>
-<text x="58" y="358" class="mono small muted" text-anchor="start">your settings · sections · controls</text>
+<text x="58" y="338" class="h3" text-anchor="start">heelr-settings · heelr-debug dialogs</text>
+<text x="58" y="358" class="mono small muted" text-anchor="start">your settings · news · logs · state</text>
 <rect x="46" y="378" width="328" height="54" rx="10" class="inner"/>
 <text x="58" y="400" class="h3" text-anchor="start">heelr-review pane mod</text>
 <text x="58" y="420" class="mono small muted" text-anchor="start">a round&#x27;s diff · findings · comments</text>
@@ -65,7 +65,7 @@
 <text x="447" y="308" class="mono small muted" text-anchor="start">heelr watch · heelr.space · no tab</text>
 <rect x="435" y="332" width="310" height="60" rx="10" class="inner"/>
 <text x="447" y="357" class="h3" text-anchor="start">Workers</text>
-<text x="447" y="378" class="mono small muted" text-anchor="start">agents · heelr.run · heelr.session</text>
+<text x="447" y="378" class="mono small muted" text-anchor="start">agents · heelr.run · .session · .done</text>
 <rect x="435" y="402" width="310" height="60" rx="10" class="inner"/>
 <text x="447" y="427" class="h3" text-anchor="start">Reviewers · verifier</text>
 <text x="447" y="448" class="mono small muted" text-anchor="start">heelr.review · .round · .reviewer</text>

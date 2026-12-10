@@ -337,6 +337,10 @@ mod tests {
             self.hc.app_terminals(space)
         }
 
+        fn run_terminals(&self, run: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+            self.hc.run_terminals(run)
+        }
+
         fn terminal(&self, address: &str) -> Result<Detail, Error> {
             let tried = self
                 .hc

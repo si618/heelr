@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  CLEAN,
   age,
   LINE_HEIGHT,
   LINE_NODE,
+  FOOT,
+  OPEN_DEBUG,
   OPEN_SETTINGS,
   banner,
   beginCall,
@@ -24,16 +27,7 @@ import {
   isReviewTab,
   staleFor,
   lineCommand,
-  LOG_DRAWN,
-  LOG_LINES,
-  LOGS_KEY,
-  NEWS_KEY,
-  logSection,
   newCalls,
-  newsRows,
-  newsSection,
-  sectionOpen,
-  sectionStored,
   nodeOf,
   onRail,
   parseCleaned,
@@ -108,6 +102,18 @@ test("rows puts what needs the engineer first and keeps heelr's order within a s
   const addresses = rows(input).map((row) => row.address);
 
   assert.deepEqual(addresses, ["t4", "t6", "t2", "t5", "t1", "t3"]);
+});
+
+test("rows leaves out the watcher, which the debug dialog's Logs shows", () => {
+  const input = report(
+    terminal("t1", "idle", { role: "drover" }),
+    terminal("t2", null, { role: "watch" }),
+    terminal("t3", "working", { role: "worker", run: "fix-anchors" }),
+  );
+
+  const addresses = rows(input).map((row) => row.address);
+
+  assert.deepEqual(addresses, ["t3", "t1"]);
 });
 
 test("rows turns missing fields into empty text", () => {
@@ -188,6 +194,21 @@ test("headline leaves out the counts when nothing reports a status", () => {
     headline(report(terminal("t1", null), terminal("t2", null))),
     "2 terminals",
   );
+});
+
+test("headline leaves out the watcher, as the rows do", () => {
+  const input = report(
+    terminal("t1", "idle", { role: "drover" }),
+    terminal("t2", "idle", { role: "watch" }),
+  );
+
+  assert.equal(headline(input), "1 terminal: 1 idle");
+});
+
+test("headline says when the watcher is the only live terminal", () => {
+  const input = report(terminal("t2", null, { role: "watch" }));
+
+  assert.equal(headline(input), "No live terminals but the watcher");
 });
 
 test("headline says when a space has no terminals", () => {
@@ -584,122 +605,16 @@ test("reviewTab is null without a run, a terminal, or a folder", () => {
   assert.deepEqual(results, [null, null, null]);
 });
 
-test("inboxRows and newsRows are empty for a report without them", () => {
-  assert.deepEqual(inboxRows(report(), 1), []);
-  assert.deepEqual(newsRows(report(), 1), []);
-});
-
-test("newsRows say which news names a terminal that is still there", () => {
-  const news = [
-    { at: 0, kind: "ready", label: "ready", run: "fix", address: "t2" },
-    { at: 0, kind: "failed", label: "failed", run: "old", address: "t9" },
-  ];
-
-  const told = newsRows({ ...report(terminal("t2", "done")), news }, 0);
-
-  assert.deepEqual(
-    told.map((row) => [row.address, row.live]),
-    [
-      ["t2", true],
-      ["t9", false],
-    ],
-  );
-});
-
-test("newsRows give each kind of news its own colour", () => {
-  const kinds = [
-    "ready",
-    "turn-ended",
-    "needs-you",
-    "failed",
-    "working-again",
-    "reviewing",
-    "review-stopped",
-    "approved",
-    "changes-requested",
-  ];
-  const news = kinds.map((kind) => ({
-    at: 0,
-    kind,
-    label: kind,
-    run: "fix-anchors",
-    address: "t2",
-    detail: null,
-  }));
-
-  const result = newsRows({ ...report(), news }, 120000);
-
-  assert.deepEqual(
-    result.map((row) => row.colour),
-    [
-      "done",
-      "idle",
-      "blocked",
-      "blocked",
-      "working",
-      "working",
-      "blocked",
-      "done",
-      "working",
-    ],
-  );
-});
-
-test("newsRows say which run, what happened in heelr's words, how long ago, and how", () => {
-  const news = [
-    {
-      at: 0,
-      kind: "failed",
-      label: "failed",
-      run: "fix-anchors",
-      address: "t2",
-      detail: "exited with code 3",
-    },
-  ];
-
-  const result = newsRows({ ...report(), news }, 120000);
-
-  assert.deepEqual(result, [
-    {
-      address: "t2",
-      live: false,
-      label: "failed",
-      colour: "blocked",
-      who: "fix-anchors",
-      age: "2 min",
-      detail: "exited with code 3",
-    },
-  ]);
-});
-
-test("inboxRows and newsRows show the words heelr gives, not words of their own", () => {
+test("inboxRows show the words heelr gives, not words of their own", () => {
   const inbox = [{ why: "ready", label: "ready for review", address: "t2" }];
-  const news = [{ at: 0, kind: "ready", label: "is ready", address: "t2" }];
 
   const waiting = inboxRows({ ...report(), inbox }, 0);
-  const told = newsRows({ ...report(), news }, 0);
 
   assert.equal(waiting[0].label, "ready for review");
-  assert.equal(told[0].label, "is ready");
 });
 
-test("newsRows show a kind this mod doesn't know by heelr's words, dimmed", () => {
-  const news = [
-    { at: 0, kind: "reviewed", label: "was reviewed", run: "a", address: "t2" },
-  ];
-
-  const [row] = newsRows({ ...report(), news }, 0);
-
-  assert.equal(row.label, "was reviewed");
-  assert.equal(row.colour, "dim");
-});
-
-test("newsRows show a kind by its name when heelr gives no words for it", () => {
-  const news = [{ at: 0, kind: "reviewed", run: "a", address: "t2" }];
-
-  const [row] = newsRows({ ...report(), news }, 0);
-
-  assert.equal(row.label, "reviewed");
+test("inboxRows are empty for a report without them", () => {
+  assert.deepEqual(inboxRows(report(), 1), []);
 });
 
 test("hasHeelr is true for a role, something that waits, or news, and false without", () => {
@@ -930,140 +845,6 @@ test("cleanLine counts the old lines of the watcher's log", () => {
   assert.deepEqual(none, { text: "Nothing to clean up", ask: false });
 });
 
-const wrote = (at, text = `line ${at}`) => ({ at, text });
-
-test("logSection draws nothing of the log while it's closed", () => {
-  const report = { terminals: [], log: [wrote(1), wrote(2)] };
-
-  const section = logSection(report, false, 60000);
-
-  assert.deepEqual(section, {
-    open: false,
-    action: "show",
-    rows: [],
-    note: "",
-  });
-});
-
-test("logSection gives each thing the watcher wrote its age and its lines, in heelr's order", () => {
-  const report = {
-    terminals: [],
-    log: [
-      wrote(300000, "`clean.auto` is on: space sp1: removed\n  1 run"),
-      wrote(0, "watching space sp1"),
-    ],
-  };
-
-  const section = logSection(report, true, 300000);
-
-  assert.deepEqual(section, {
-    open: true,
-    action: "hide",
-    rows: [
-      {
-        age: "now",
-        lines: ["`clean.auto` is on: space sp1: removed", "  1 run"],
-      },
-      { age: "5 min", lines: ["watching space sp1"] },
-    ],
-    note: "",
-  });
-});
-
-test("logSection draws no more than its cap, and keeps the newest", () => {
-  const log = Array.from({ length: LOG_DRAWN + 5 }, (_, n) => wrote(n));
-
-  const section = logSection({ terminals: [], log }, true, 0);
-
-  assert.equal(section.rows.length, LOG_DRAWN);
-  assert.deepEqual(section.rows[0].lines, ["line 0"]);
-  assert.deepEqual(section.rows.at(-1).lines, [`line ${LOG_DRAWN - 1}`]);
-});
-
-test("logSection cuts a thing of many lines, and says how many it left out", () => {
-  const lines = Array.from({ length: LOG_LINES + 3 }, (_, n) => `l${n}`);
-  const exact = lines.slice(0, LOG_LINES);
-  const log = [wrote(1, lines.join("\n")), wrote(2, exact.join("\n"))];
-
-  const section = logSection({ terminals: [], log }, true, 0);
-
-  assert.deepEqual(section.rows[0].lines, [...exact, "and 3 more"]);
-  assert.deepEqual(section.rows[1].lines, exact);
-});
-
-test("logSection says so when the watcher wrote nothing, or heelr is too old to say", () => {
-  const none = logSection({ terminals: [], log: [] }, true, 0);
-  const old = logSection({ terminals: [] }, true, 0);
-  const odd = logSection({ terminals: [], log: [{ at: 1 }] }, true, 60000);
-
-  assert.equal(none.note, "The watcher has written nothing");
-  assert.deepEqual(none.rows, []);
-  assert.deepEqual(old, none);
-  assert.deepEqual(odd.rows, [{ age: "now", lines: [""] }]);
-});
-
-test("sectionOpen reads what sectionStored keeps, and is closed until then", () => {
-  const open = sectionStored(true);
-  const closed = sectionStored(false);
-
-  // Fails if the two agree with each other and keep the same word for both.
-  assert.equal(open, "open");
-  assert.equal(closed, "closed");
-  assert.equal(sectionOpen(open), true);
-  assert.equal(sectionOpen(closed), false);
-  assert.equal(sectionOpen(null), false);
-  assert.equal(sectionOpen(undefined), false);
-});
-
-test("the news and Logs keep whether they're open under keys of their own", () => {
-  assert.equal(LOGS_KEY, "logs");
-  assert.equal(NEWS_KEY, "news");
-});
-
-test("newsSection draws no news while it's closed, and counts it", () => {
-  const news = [
-    { at: 0, address: "t2", run: "a", kind: "ready" },
-    { at: 0, address: "t3", run: "b", kind: "done" },
-  ];
-
-  const section = newsSection({ ...report(), news }, false, 0);
-
-  assert.deepEqual(section, {
-    open: false,
-    title: "News",
-    count: "2",
-    action: "show",
-    rows: [],
-  });
-});
-
-test("newsSection draws the news rows once it's open", () => {
-  const news = [{ at: 0, address: "t2", run: "a", kind: "ready" }];
-  const withNews = { ...report(terminal("t2", "idle")), news };
-
-  const section = newsSection(withNews, true, 60000);
-
-  assert.equal(section.open, true);
-  assert.equal(section.action, "hide");
-  assert.equal(section.count, "1");
-  assert.deepEqual(section.rows, newsRows(withNews, 60000));
-  assert.equal(section.rows.length, 1);
-});
-
-test("newsSection has nothing to open when there's no news, or heelr is too old to say", () => {
-  const none = newsSection({ ...report(), news: [] }, true, 0);
-  const old = newsSection(report(), true, 0);
-
-  assert.deepEqual(none, {
-    open: false,
-    title: "No recent news",
-    count: "",
-    action: "",
-    rows: [],
-  });
-  assert.deepEqual(old, none);
-});
-
 test("cleanLine counts the spaces that have closed", () => {
   const one = cleanLine(cleaned({ closed: ["sp2"] }));
   const more = cleanLine(cleaned({ runs: ["old"], closed: ["sp2", "sp3"] }));
@@ -1236,6 +1017,36 @@ test("showTerminal names a terminal on another machine as the app does", () => {
   assert.deepEqual(here, { name: "terminal.peek", args: { terminal: "t4" } });
 });
 
+test("FOOT puts Heelr Settings first, then Debug, each opening its own dialog", () => {
+  assert.deepEqual(
+    FOOT.map((item) => [item.id, item.icon, item.text, item.command]),
+    [
+      [
+        "heelr-settings",
+        "mods/workspace-chrome/settings.svg",
+        "Heelr Settings",
+        OPEN_SETTINGS,
+      ],
+      ["heelr-debug", "mods/heelr/bug.svg", "Debug", OPEN_DEBUG],
+    ],
+  );
+});
+
+test("CLEAN is drawn as a foot item, with a broom", () => {
+  assert.deepEqual(CLEAN, {
+    id: "heelr-clean",
+    icon: "mods/heelr/brush-cleaning.svg",
+    text: "Clean up",
+  });
+});
+
+test("OPEN_DEBUG opens the debug mod as the app opens a mod", () => {
+  assert.deepEqual(OPEN_DEBUG, {
+    name: "mod.open",
+    args: { name: "heelr-debug" },
+  });
+});
+
 test("OPEN_SETTINGS opens the settings mod as the app opens a mod", () => {
   assert.deepEqual(OPEN_SETTINGS, {
     name: "mod.open",
@@ -1335,15 +1146,6 @@ test("doneTabs does nothing for a report with no news", () => {
   ]);
 
   assert.deepEqual(done, { seen: [], close: [] });
-});
-
-test("newsRows colours done news as a run that is finished", () => {
-  const withNews = { ...report(), news: [doneNews("fix")] };
-
-  const [row] = newsRows(withNews, 5);
-
-  assert.equal(row.colour, "done");
-  assert.equal(row.label, "done");
 });
 
 test("doneRead takes back what doneStored kept", () => {

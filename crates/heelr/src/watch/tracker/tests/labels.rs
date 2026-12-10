@@ -60,3 +60,25 @@ fn labels_other_than_progress_are_no_report_from_the_worker() {
 
     assert_eq!(made, [news(Kind::TurnEnded, None)]);
 }
+
+#[test]
+fn a_finished_worker_labelled_done_is_not_followed_so_its_removal_is_no_news() {
+    let mut tracker = Tracker::default();
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    tracker.hear(relabelled("t2", "fix-anchors", &[(DONE_LABEL, "2")]), 2);
+
+    // `hc` removes the finished terminal a day later, after `heelr clean` removed the news.
+    let made = tracker.hear(removed("t2"), 3);
+
+    assert_eq!(made, []);
+}
+
+#[test]
+fn a_live_worker_labelled_done_is_no_longer_followed() {
+    let mut tracker = working();
+
+    tracker.hear(relabelled("t2", "fix-anchors", &[(DONE_LABEL, "4")]), 4);
+    let made = tracker.hear(finished("t2", Some(129)), 5);
+
+    assert_eq!(made, []);
+}
