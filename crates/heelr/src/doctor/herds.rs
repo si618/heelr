@@ -30,9 +30,12 @@ const HERD: [Role; 5] = [
 
 /// Every space on the machine whose herd lives and whose drover doesn't, by id.
 pub fn lost(hc: &impl Hc) -> Result<Vec<Lost>, Error> {
-    // The space of a live terminal, and the name the app shows for it.
+    // The space of a live terminal, and the name the app shows for it. A terminal that `hc
+    // rm` removed after the listing is gone, as a finished one is.
     let space_of = |address: &str| -> Result<Option<(String, Option<String>)>, Error> {
-        let detail = hc.terminal(address)?;
+        let Ok(detail) = hc.terminal(address) else {
+            return Ok(None);
+        };
         if detail.is_finished() {
             return Ok(None);
         }

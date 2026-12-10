@@ -123,6 +123,9 @@ pub(crate) struct FakeHc {
     pub refuse_kill: Cell<bool>,
     /// Whether `terminals_in_space` fails, as it does when the core answers nothing.
     pub refuse_list: Cell<bool>,
+    /// The terminals a listing still names and `terminal` no longer finds, as when `hc rm`
+    /// removes one between the two calls.
+    pub removed_after_listing: Vec<String>,
     /// A file whose lock `watched` checks at each call it records.
     pub lock_file: Option<PathBuf>,
     /// With `lock_file`, each listing, start, run, and kill, in order, with whether another
@@ -216,6 +219,16 @@ impl Hc for FakeHc {
                 status,
                 state: Some("live".to_string()),
                 ..Detail::default()
+            });
+        }
+        if self
+            .removed_after_listing
+            .iter()
+            .any(|gone| gone == address)
+        {
+            return Err(Error::HcFailed {
+                args: vec!["get".to_string(), address.to_string()],
+                stderr: "no such terminal".to_string(),
             });
         }
         // `hc` takes a terminal's name in place of its address.

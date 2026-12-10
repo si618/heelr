@@ -39,6 +39,30 @@ fn lost_finds_each_space_whose_herd_lives_without_a_drover() {
 }
 
 #[test]
+fn lost_passes_over_a_terminal_removed_after_the_listing() {
+    let hc = FakeHc {
+        terminals: vec![
+            of("t1", "sp1", "worker"),
+            of("t2", "sp2", "drover"),
+            of("t3", "sp2", "worker"),
+        ],
+        removed_after_listing: vec!["t1".to_string(), "t2".to_string()],
+        ..FakeHc::default()
+    };
+
+    let lost = lost(&hc).unwrap();
+
+    assert_eq!(
+        lost,
+        [Lost {
+            space: "sp2".to_string(),
+            name: None,
+            herd: vec!["t3".to_string()],
+        }]
+    );
+}
+
+#[test]
 fn lost_takes_a_kept_drover_that_herdr_core_recovers_as_the_drover() {
     let hc = FakeHc {
         terminals: vec![
