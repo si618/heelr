@@ -97,13 +97,12 @@ fn watch_reads_the_clock_for_a_line_it_writes_between_events() {
         .iter()
         .map(|line| (line.at, line.text.as_str()))
         .collect();
-    // The snapshot between the two read the clock at 1, and the watcher read it at 2 to
-    // record that it was working before it waited to follow again.
+    // The snapshot between the two read the clock at 1.
     assert_eq!(
         told,
         [
             (0, "watching space sp1"),
-            (3, "`hc events` stopped for space sp1: following it again"),
+            (2, "`hc events` stopped for space sp1: following it again"),
         ]
     );
 }

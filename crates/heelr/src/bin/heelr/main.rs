@@ -10,7 +10,7 @@ use std::time::Duration;
 use clap::{CommandFactory, Parser};
 use clap_complete::CompleteEnv;
 use heelr::error::Error;
-use heelr::hc::HcCli;
+use heelr::hc::{CLI_LIMIT, HcCli};
 use heelr::publish_artifact::{self, Change};
 use heelr::roles::Command as Checked;
 use heelr::{
@@ -57,6 +57,9 @@ fn main() -> ExitCode {
             .and_then(|root| {
                 let engineer = settings::read(settings::file_from_env().as_deref())?;
                 let days = settings::news_days(news_days, &engineer);
+                // The panel ends a `heelr status` that takes 10 seconds, so each call to a
+                // core that answers nothing ends sooner, and says so.
+                let hc = HcCli::from_env().within(CLI_LIMIT);
                 // The watcher starts first, so the report lists it.
                 let watcher =
                     up::revive(&hc, &root, space.as_deref(), &heelr_program(), run::now());
@@ -395,8 +398,9 @@ fn heelr_program() -> PathBuf {
 
 /// `output`, with a line after it when the space this runs in has a live drover and no
 /// watcher, and this started one or failed to.
-fn with_revived(hc: &HcCli, root: &Path, output: String) -> String {
-    match up::revive(hc, root, None, &heelr_program(), run::now()) {
+fn with_revived(root: &Path, output: String) -> String {
+    let limited = HcCli::from_env().within(CLI_LIMIT);
+    match up::revive(&limited, root, None, &heelr_program(), run::now()) {
         Some(revived) => format!("{output}\n{}", revived.line),
         None => output,
     }
@@ -459,7 +463,7 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
         RunCommand::Status { text, done } => {
             let progress = run::report_progress(hc, &root, &text, done, run::now())?;
             let recorded = format!("recorded for run {}", progress.run);
-            Ok((with_revived(hc, &root, recorded), ExitCode::SUCCESS))
+            Ok((with_revived(&root, recorded), ExitCode::SUCCESS))
         }
         RunCommand::Deliver { text, json } => {
             let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
@@ -472,7 +476,7 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
                 checks::run_one,
             )?;
             let text = render(&ready, json, run::Delivered::to_text);
-            let revived = with_revived(hc, &root, text.clone());
+            let revived = with_revived(&root, text.clone());
             // A program reads the JSON, so it stays as it is, and the watcher starts anyway.
             Ok((if json { text } else { revived }, ExitCode::SUCCESS))
         }

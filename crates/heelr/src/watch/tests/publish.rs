@@ -161,8 +161,8 @@ fn watch_asks_at_a_heartbeat_for_a_change_that_came_too_soon_after_the_last_requ
 
     assert_eq!(
         asked,
-        [0, 0, 1, 1, 1, 2],
-        "how many were sent before the watcher's first line, before each event, and when the stream ended"
+        [0, 0, 1, 1, 1],
+        "how many were sent before the watcher's first line, and before each event"
     );
     assert_eq!(asks(&hc).len(), 2);
 }
@@ -429,8 +429,8 @@ fn watch_sends_a_refused_request_once_the_drovers_status_changes() {
 
     assert_eq!(
         asked,
-        [0, 0, 0, 0, 1],
-        "how many were sent before the watcher's first line, before each event, and when the stream ended"
+        [0, 0, 0, 0],
+        "how many were sent before the watcher's first line, and before each event"
     );
     assert_eq!(asks(&hc).len(), 1);
 }

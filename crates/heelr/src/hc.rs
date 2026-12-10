@@ -12,7 +12,7 @@ mod launch;
 mod names;
 mod terminal;
 
-pub use cli::HcCli;
+pub use cli::{CLI_LIMIT, HcCli, START_LIMIT};
 pub use event::{Event, Events, Line, SILENCE, parse_event};
 pub use install::{
     APP_HOME, Core, Found, Install, Location, Machine, TESTED_VERSIONS, mod_logic_path, parse_core,

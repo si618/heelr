@@ -94,12 +94,12 @@ pub struct Revived {
     pub line: String,
 }
 
-/// How long a live watcher can go without recording that it's working before a command
-/// takes it as stuck, in milliseconds. A working watcher records it at each event, and `hc
-/// events` sends a heartbeat every 15 seconds. It also records it before each wait to follow
-/// its space again, which is at most 30 seconds, and a stream that says nothing for 45
-/// seconds ends. So the longest a working watcher goes without it is one event's work,
-/// which two `hc` calls that each reach the watcher's 30-second limit fit within.
+/// How long a live watcher can go without recording that it works before a command takes
+/// it as stuck, in milliseconds. A working watcher records it after each call to `hc`, which
+/// it ends after 30 seconds, or 75 for a template's start, and at each event, and `hc events`
+/// sends a heartbeat every 15 seconds. Between calls, a silent stream ends after 45 seconds
+/// and a wait to follow the space again is at most 30, so the longest a working watcher goes
+/// without a record is about 75 seconds, unless one of its `git` calls takes longer.
 pub const STUCK_MS: u64 = 90_000;
 
 /// What a space with a live drover needs from a command.
@@ -168,12 +168,14 @@ pub fn revive(
 ) -> Option<Revived> {
     let space = space_of(hc, space).ok()?;
     let mut replacing = false;
+    let mut checked = false;
     let started = (|| {
         let folder = Space::new(root, &space)?;
         // Most calls find the watcher working, and take no lock.
         if need(hc, &space, &folder, at)?.is_none() {
             return Ok(None);
         }
+        checked = true;
         // Held until the watcher has started, so `heelr down` can't end the watchers it
         // finds between this check and the start, and leave this one running.
         let _lock = lock(&folder)?;
@@ -224,7 +226,9 @@ pub fn revive(
         }),
         Err(error) => Some(Revived {
             address: None,
-            line: if replacing {
+            line: if !checked {
+                format!("couldn't check the space's watcher: {error}")
+            } else if replacing {
                 format!("{stopped}, and heelr couldn't start another: {error}")
             } else {
                 format!("couldn't start the space's watcher: {error}")
@@ -592,6 +596,25 @@ mod tests {
 
         assert_eq!(revived, None);
         assert!(hc.killed.borrow().is_empty());
+    }
+
+    #[test]
+    fn revive_says_it_could_not_check_when_hc_does_not_answer() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = without_watcher();
+        hc.refuse_list.set(true);
+
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
+
+        assert_eq!(
+            revived,
+            Some(Revived {
+                address: None,
+                line: "couldn't check the space's watcher: `hc ls` failed: no answer in 4 seconds"
+                    .to_string(),
+            })
+        );
+        assert!(hc.programs.borrow().is_empty());
     }
 
     #[test]

@@ -183,7 +183,12 @@ impl HcCli {
     }
 
     fn run(&self, args: &[&str]) -> Result<String, Error> {
-        if let Some(limit) = self.limit {
+        self.run_limited(args, self.limit)
+    }
+
+    /// `run`, ended after `limit` when there is one.
+    fn run_limited(&self, args: &[&str], limit: Option<Duration>) -> Result<String, Error> {
+        if let Some(limit) = limit {
             return self.run_within(args, limit);
         }
         let owned = || args.iter().map(ToString::to_string).collect();
@@ -239,6 +244,22 @@ impl HcCli {
         }
         Ok(text(stdout))
     }
+}
+
+/// How long each `hc` call of `heelr status`, and of a command that starts a missing or
+/// stuck watcher, can take. The `heelr` panel ends a `heelr status` after 10 seconds, and a
+/// core that answers nothing costs the start's check and the status's first listing one
+/// limit each, so two fit.
+pub const CLI_LIMIT: Duration = Duration::from_secs(4);
+
+/// The least a limited `hc` gives a template's start. herdr-core waits up to 60 seconds,
+/// or `HC_READY_MS`, for the agent to be ready before it sends the task, read at `659a754`.
+pub const START_LIMIT: Duration = Duration::from_secs(75);
+
+/// The limit on a template's start for an `hc` whose calls have `limit`. `hc` waits for the
+/// agent to be ready before it sends the task, so a start gets at least [`START_LIMIT`].
+fn start_limit(limit: Option<Duration>) -> Option<Duration> {
+    limit.map(|limit| limit.max(START_LIMIT))
 }
 
 /// How long `heelr doctor` waits for one answer from another machine.
@@ -421,10 +442,11 @@ impl Hc for HcCli {
     }
 
     fn start(&self, launch: &Launch) -> Result<Started, Error> {
+        let limit = start_limit(self.limit);
         let start = |launch: &Launch| {
             let args = launch.args();
             let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-            let json = self.run(&borrowed)?;
+            let json = self.run_limited(&borrowed, limit)?;
             parse_started(&json).map_err(|source| Error::HcOutput { args, source })
         };
         match start(launch) {
@@ -705,5 +727,16 @@ mod tests {
             "waited {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn start_limit_outlasts_the_wait_for_an_agent_to_be_ready() {
+        let short = start_limit(Some(Duration::from_secs(30)));
+        let long = start_limit(Some(Duration::from_secs(100)));
+        let none = start_limit(None);
+
+        assert_eq!(short, Some(START_LIMIT));
+        assert_eq!(long, Some(Duration::from_secs(100)));
+        assert_eq!(none, None);
     }
 }

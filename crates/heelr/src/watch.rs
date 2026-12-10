@@ -19,10 +19,11 @@ use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
 use crate::run::{self, Progress, latest_progress};
 use crate::settings;
-use crate::state::{Demo, Space, write_whole};
+use crate::state::{Demo, Space};
 use crate::verdicts::{self, Announced};
 use crate::waiting::{self, Tried};
 
+mod alive;
 #[cfg(test)]
 pub(crate) mod fixture;
 mod journal;
@@ -465,23 +466,19 @@ fn demo_only(event: Event, demo: &Demo) -> Event {
 }
 
 /// How long each of the watcher's calls to `hc` can take before it's ended and reported as
-/// failed. `hc send` waits up to 5 seconds for an agent to start a turn, and the other calls
-/// answer at once, so a call that takes this long has hung. Two of them fit in the
-/// [`STUCK_MS`](crate::up::STUCK_MS) after which a command takes the watcher as stuck, so an
-/// event whose calls hang costs that event, not the watcher.
+/// failed, except a template's start, which gets [`START_LIMIT`](crate::hc::START_LIMIT)
+/// because `hc` waits for the agent to be ready. `hc send` waits up to 5 seconds for an
+/// agent to start a turn, and the other calls answer at once, so a call that takes this long
+/// has hung. The watcher records that it works after each call, so a hung call costs that
+/// call, however many an event makes.
 pub const HC_LIMIT: Duration = Duration::from_secs(30);
 
-/// Records that the watcher is working at `at`, in `watcher-heartbeat`. It runs at each
-/// event, heartbeats included, and before each wait to follow the space again, so a working
-/// watcher writes it at least every [`SILENCE`] or every wait, whichever is longer. A
-/// command that finds it old takes the watcher as stuck, and replaces it.
-fn record_alive(
-    folder: &Space,
-    at: u64,
-    trouble: &mut Complaint,
-    journal: &mut Journal<'_, impl Write>,
-) {
-    match write_whole(&folder.watcher_heartbeat(), &at.to_string()) {
+/// Records in `watcher-heartbeat` that the watcher works, at each event, heartbeats
+/// included, for an event that makes no call to `hc`. Its `hc` records after each call,
+/// which covers each try to follow the space again. A command that finds the record old
+/// takes the watcher as stuck, and replaces it.
+fn record_alive(folder: &Space, trouble: &mut Complaint, journal: &mut Journal<'_, impl Write>) {
+    match alive::record(folder) {
         Ok(()) => trouble.clear(),
         Err(error) => trouble.say(
             journal,
@@ -712,6 +709,12 @@ pub fn watch(
         ));
     }
     journal.between();
+    // From here each call to `hc` records that the watcher works.
+    let alive = alive::Alive {
+        hc,
+        folder: &folder,
+    };
+    let hc = &alive;
     let mut attempt = 0;
     loop {
         let stream = match hc.events(&space_id) {
@@ -719,7 +722,6 @@ pub fn watch(
             Err(error) => {
                 attempt += 1;
                 journal.line(&format!("couldn't follow space {space_label}: {error}"));
-                record_alive(&folder, now(), &mut beat_trouble, &mut journal);
                 if !again(attempt) {
                     unwritten.write(&log, None, &mut journal);
                     return Err(error);
@@ -748,7 +750,7 @@ pub fn watch(
             attempt = 0;
             let at = now();
             journal.during(at);
-            record_alive(&folder, at, &mut beat_trouble, &mut journal);
+            record_alive(&folder, &mut beat_trouble, &mut journal);
             let quiet = match &event {
                 // A heartbeat every 15 seconds would bury the rest, so it isn't written. It
                 // still goes to the tracker, which counts heartbeats to settle a cleared
@@ -997,7 +999,6 @@ pub fn watch(
         // The core closes every connection when it stops, restarts, or updates.
         journal.between();
         attempt += 1;
-        record_alive(&folder, now(), &mut beat_trouble, &mut journal);
         if !again(attempt) {
             unwritten.write(&log, None, &mut journal);
             break;

@@ -38,6 +38,23 @@ pub struct Reading {
     /// running, and its screen says what it's waiting for.
     pub task_sent: bool,
     pub reason: Option<String>,
+    /// Whether the reviewer was already running, left by a start that failed after the core
+    /// had started it, and was given its brief and task in place of a second reviewer.
+    pub adopted: bool,
+}
+
+impl Reading {
+    /// The line that says the reviewer, called `title`, reads the round.
+    pub(crate) fn started_line(&self, title: &str) -> String {
+        if self.adopted {
+            format!(
+                "took on the {title} in terminal {}, which a start that failed had left without its brief",
+                self.address
+            )
+        } else {
+            format!("started the {title} in terminal {}", self.address)
+        }
+    }
 }
 
 /// What `heelr review start --read` did: the round, and the reviewer that reads it.
@@ -53,9 +70,9 @@ impl Read {
     pub fn to_text(&self) -> String {
         let reviewer = &self.reviewer;
         let mut text = format!(
-            "{}\nstarted the standards reviewer in terminal {}",
+            "{}\n{}",
             self.review.to_text(),
-            reviewer.address
+            reviewer.started_line("standards reviewer")
         );
         if !reviewer.task_sent {
             text.push('\n');
@@ -104,7 +121,17 @@ pub(crate) fn read(
     let root = &round.root;
     let template = template_of(space);
     require_template(hc, template)?;
-    if let Some(address) = reading(hc, space_id, reviewer, &worktree)? {
+    // A start can fail after the core has started the reviewer, as one `hc` took too long
+    // over does. That reviewer reads this round and has no brief, because a start that
+    // fails removes it, so it's taken on in place of a second one.
+    let left = if space.started(&worktree, round.n, reviewer) {
+        None
+    } else {
+        left_by_a_start(hc, space_id, reviewer, &worktree, round.n)?
+    };
+    if left.is_none()
+        && let Some(address) = reading(hc, space_id, reviewer, &worktree)?
+    {
         return Err(Error::ReviewerRunning { worktree, address });
     }
     let (_, reviewers) = findings::threads(space, &worktree, round.n)?;
@@ -195,9 +222,23 @@ pub(crate) fn read(
     };
     // A brief says a reviewer was started for the round, so one that didn't start leaves
     // none, and the watcher tries again.
-    let started = hc.start(&launch).inspect_err(|_| {
+    let remove_brief = |_: &Error| {
         let _ = std::fs::remove_file(&path);
-    })?;
+    };
+    if let Some(address) = left {
+        // Whether the core typed the task before the start failed is unknown, so it's
+        // typed again. A reviewer that had it reads the same brief.
+        hc.send(&address, &launch.task).inspect_err(remove_brief)?;
+        return Ok(Reading {
+            address,
+            round: round.n,
+            brief: path,
+            task_sent: true,
+            reason: None,
+            adopted: true,
+        });
+    }
+    let started = hc.start(&launch).inspect_err(remove_brief)?;
     let (address, task_sent, reason) = started.into_parts();
     Ok(Reading {
         address,
@@ -205,6 +246,7 @@ pub(crate) fn read(
         brief: path,
         task_sent,
         reason,
+        adopted: false,
     })
 }
 
@@ -269,6 +311,25 @@ pub(crate) fn reading(
         reviewer.is(&terminal.labels) && terminal.has_label(REVIEW_LABEL, worktree)
     });
     Ok(reading.map(|terminal| terminal.address))
+}
+
+/// The live terminal in the space that reads round `n` of the review of `worktree` as
+/// `reviewer`, which only a start that failed after the core started it leaves when the
+/// round has no brief for `reviewer`.
+fn left_by_a_start(
+    hc: &impl Hc,
+    space_id: &str,
+    reviewer: Reviewer,
+    worktree: &str,
+    n: u32,
+) -> Result<Option<String>, Error> {
+    let round = n.to_string();
+    let left = live_terminals(hc, space_id)?.into_iter().find(|terminal| {
+        reviewer.is(&terminal.labels)
+            && terminal.has_label(REVIEW_LABEL, worktree)
+            && terminal.has_label(ROUND_LABEL, &round)
+    });
+    Ok(left.map(|terminal| terminal.address))
 }
 
 /// The live terminal in the space that judges the findings of the review of `worktree`.

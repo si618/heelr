@@ -108,6 +108,8 @@ pub(crate) struct FakeHc {
     pub killed: RefCell<Vec<String>>,
     /// Whether `kill` fails.
     pub refuse_kill: Cell<bool>,
+    /// Whether `terminals_in_space` fails, as it does when the core answers nothing.
+    pub refuse_list: Cell<bool>,
     /// A file whose lock `watched` checks at each call it records.
     pub lock_file: Option<PathBuf>,
     /// With `lock_file`, each listing, start, run, and kill, in order, with whether another
@@ -157,6 +159,12 @@ impl FakeHc {
 impl Hc for FakeHc {
     fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error> {
         self.watch("ls");
+        if self.refuse_list.get() {
+            return Err(Error::HcFailed {
+                args: vec!["ls".to_string()],
+                stderr: "no answer in 4 seconds".to_string(),
+            });
+        }
         self.listings.set(self.listings.get() + 1);
         let either = |detail: &Detail| {
             detail.has_label(SPACE_LABEL, space) || detail.has_label(WATCHED_LABEL, space)

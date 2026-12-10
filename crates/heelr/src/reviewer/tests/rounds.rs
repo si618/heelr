@@ -27,6 +27,63 @@ fn start_refuses_while_a_reviewer_reads_the_worktree() {
 }
 
 #[test]
+fn start_takes_on_a_reviewer_of_the_round_that_a_failed_start_left_without_its_brief() {
+    let (_state, repo, space) = reviewed();
+    let mut hc = shell();
+    let name = name_of(&repo);
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "reviewer"),
+            (REVIEW_LABEL, &name),
+            (ROUND_LABEL, "1"),
+        ],
+    ));
+
+    let reading = start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    assert_eq!(hc.launched.borrow().len(), 0, "no second reviewer starts");
+    assert_eq!(reading.address, "t5");
+    assert!(reading.adopted);
+    assert!(reading.brief.is_file());
+    let sent = hc.sent.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "t5");
+    assert!(
+        sent[0].1.contains(&reading.brief.display().to_string()),
+        "{}",
+        sent[0].1
+    );
+}
+
+#[test]
+fn start_refuses_while_a_reviewer_of_the_round_with_its_brief_reads_it() {
+    let (_state, repo, space) = reviewed();
+    let mut hc = shell();
+    let name = name_of(&repo);
+    let started = start(&hc, &space, "sp1", repo.path()).unwrap();
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "reviewer"),
+            (REVIEW_LABEL, &name),
+            (ROUND_LABEL, "1"),
+        ],
+    ));
+
+    let again = start(&hc, &space, "sp1", repo.path());
+
+    assert!(started.brief.is_file());
+    assert!(
+        matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5"),
+        "{again:?}"
+    );
+    assert!(hc.sent.borrow().is_empty());
+}
+
+#[test]
 fn start_ignores_a_reviewer_of_another_worktree() {
     let (_state, repo, space) = reviewed();
     let mut hc = shell();

@@ -224,6 +224,42 @@ fn status_replaces_once_a_watcher_that_stopped_answering() {
     );
 }
 
+#[test]
+fn status_gives_up_on_a_core_that_answers_nothing_within_the_panels_limit() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+    let core: Value = serde_json::from_str(&herd.hc(&["server", "status", "--json"])).unwrap();
+    let pid = core["pid"].as_u64().unwrap().to_string();
+    let signal = |name: &str| {
+        let sent = Command::new("kill").args([name, &pid]).status().unwrap();
+        assert!(sent.success());
+    };
+    signal("-STOP");
+    let started = Instant::now();
+
+    let mut status = herd
+        .command(HEELR)
+        .args(["status", "--space", SPACE])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A `heelr status` without limits waits for the core for ever, so it's ended here.
+    while status.try_wait().unwrap().is_none() && started.elapsed() < Duration::from_secs(20) {
+        thread::sleep(Duration::from_millis(100));
+    }
+    let took = started.elapsed();
+    let _ = status.kill();
+    let output = status.wait_with_output().unwrap();
+    signal("-CONT");
+
+    // The panel ends a `heelr status` that takes 10 seconds.
+    assert!(took < Duration::from_secs(10), "took {took:?}: {output:?}");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("no answer in 4 seconds"), "{stderr}");
+}
+
 /// The addresses of the live terminals whose `heelr.role` is `watch`, as `hc` lists them.
 /// It asks `hc` directly, because `heelr status` would start a watcher beside a drover.
 fn live_watchers(herd: &Herd) -> Vec<String> {

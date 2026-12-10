@@ -622,9 +622,8 @@ fn watch_renders_the_page_again_a_day_after_a_run_lost_its_terminal() {
 
     let page = std::fs::read_to_string(space.report()).unwrap();
     assert_eq!(
-        emptied,
-        [false, false, false, false, false, true],
-        "at the watcher's first line and at each event, the page lists the run until a day after its news at 2000, and it's gone when the stream ends"
+        emptied, [false; 5],
+        "at the watcher's first line and at each event, the page lists the run until a day after its news at 2000"
     );
     assert!(page.contains("No runs yet."), "{page}");
 }

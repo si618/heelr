@@ -262,13 +262,12 @@ fn copy_the_report_to(space: &Space, to: &Path) {
 
 /// A clock that gives each of `times` in turn, one for each event. The watcher reads the
 /// clock once before its first event, for the line it starts with, and that reading is the
-/// first of `times` too. A reading after the last event, such as before the watcher follows
-/// its space again, gives the last of `times`.
+/// first of `times` too.
 fn clock(times: &[u64]) -> impl Fn() -> u64 + use<> {
     let times = times.to_vec();
     let calls = std::cell::Cell::new(0_usize);
     move || {
         let earlier = calls.replace(calls.get() + 1);
-        times[earlier.saturating_sub(1).min(times.len() - 1)]
+        times[earlier.saturating_sub(1)]
     }
 }
