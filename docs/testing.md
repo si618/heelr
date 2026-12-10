@@ -48,6 +48,7 @@ The fake agent is a small Rust binary, `heelr-fake-agent`, that stands in for a 
   - The fake demo from start to `heelr demo end`, with each run's review of two rounds, the change its drover asks for in the engineer's place, and the approval of the third round
   - A worker that blocks and is answered
   - A worker that reports an error
+  - `heelr run done` on a run whose worker's terminal had already ended, which it labels `heelr.done`
   - A drover that ends and is replaced while its worker lives
 - **Heelr's own `git` and a repository's checks never inherit the variables that name a repository.** Git sets `GIT_DIR` for a hook, and a `git` that inherits it works on the hook's repository whatever folder it runs in. On 2026-11-19 a pre-push hook ran these tests, and the demo's first commit went to the branch being pushed and reached `main`. The CLI now removes the variables `git rev-parse --local-env-vars` lists from each program it runs in a folder, and so do the tests.
 - **They run on Unix alone.** `just verify-windows` runs each test program on another machine, where the paths cargo gives don't exist.

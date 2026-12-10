@@ -134,6 +134,17 @@ fn a_snapshot_reports_a_worker_that_ended_unready_while_nothing_watched_once() {
 }
 
 #[test]
+fn a_snapshot_makes_no_news_of_a_finished_worker_that_run_done_labelled() {
+    let mut tracker = Tracker::default();
+    let mut ended = finished_terminal(worker("t2", "fix-anchors", None, 1), Some(129));
+    ended.labels.insert(DONE_LABEL.to_string(), "4".to_string());
+
+    let made = tracker.hear(Event::Snapshot(vec![ended]), 5);
+
+    assert_eq!(made, []);
+}
+
+#[test]
 fn a_snapshot_reports_how_a_followed_worker_ended_while_events_were_dropped() {
     let mut tracker = working();
 

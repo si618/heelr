@@ -3,8 +3,8 @@
 use std::cell::{Cell, RefCell};
 
 use super::{
-    AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, Reported,
-    SPACE_LABEL, Started, Typed, WATCHED_LABEL,
+    AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, RUN_LABEL,
+    Reported, SPACE_LABEL, Started, Typed, WATCHED_LABEL,
 };
 use crate::error::Error;
 
@@ -129,6 +129,10 @@ impl Hc for FakeHc {
 
     fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error> {
         Ok(self.listed(|detail| detail.has_label(SPACE_LABEL, space)))
+    }
+
+    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
+        Ok(self.listed(|detail| detail.has_label(RUN_LABEL, run)))
     }
 
     fn terminal(&self, address: &str) -> Result<Detail, Error> {
