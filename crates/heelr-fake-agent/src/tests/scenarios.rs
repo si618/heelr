@@ -93,7 +93,7 @@ fn scenario_in_passes_a_file_that_holds_no_scenario() {
 
 #[test]
 fn scenario_in_finds_nothing_in_a_message_that_names_no_scenario() {
-    let message = "heelr news, no reply needed: run `alpha` is ready in terminal t2";
+    let message = "heelr news: run `alpha` is ready in terminal t2";
 
     let found = scenario_in(message, Path::new("."));
 

@@ -35,7 +35,7 @@ pub const NEW_ARTIFACT_EVERY_MS: u64 = 30 * 60 * 1000;
 pub const CHECK_EVERY_MS: u64 = 30 * 1000;
 
 /// How every request to publish starts.
-const ASK: &str = "heelr report, no reply needed: publish ";
+const ASK: &str = "heelr report: publish ";
 
 /// Where an artifact's URL starts, for each agent that can publish one. The artifact's id
 /// follows. Claude Code is the only agent so far. Another agent's site goes here, with
@@ -654,7 +654,7 @@ mod tests {
         assert_eq!(
             request.map(|request| request.message),
             Some(format!(
-                "heelr report, no reply needed: publish \"{}\" and record its URL",
+                "heelr report: publish \"{}\" and record its URL",
                 space.report().display()
             ))
         );
@@ -671,7 +671,7 @@ mod tests {
         assert_eq!(
             request.map(|request| request.message),
             Some(format!(
-                "heelr report, no reply needed: publish \"{}\" to {URL}",
+                "heelr report: publish \"{}\" to {URL}",
                 space.report().display()
             ))
         );
