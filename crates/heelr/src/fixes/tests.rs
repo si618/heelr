@@ -290,6 +290,20 @@ fn last_delivered_is_the_run_delivered_last_in_the_worktree_whatever_its_rounds(
 }
 
 #[test]
+fn last_delivered_from_is_the_run_delivered_last_in_the_worktree_a_folder_is_in() {
+    let (_state, repo, space) = confirmed();
+    let inside = repo.path().join("docs");
+    std::fs::create_dir(&inside).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+
+    let run = last_delivered_from(&space, &inside);
+    let none = last_delivered_from(&space, outside.path());
+
+    assert_eq!(run.as_deref(), Some("fix-anchors"));
+    assert_eq!(none, None);
+}
+
+#[test]
 fn last_delivered_is_none_for_a_worktree_no_run_was_delivered_in() {
     let (_state, repo, space) = reviewed();
     let root = git::root(repo.path()).unwrap();
