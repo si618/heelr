@@ -89,8 +89,10 @@ pub fn read(config: &Path, folder: &Path, session: &str) -> Result<Option<Usage>
 }
 
 /// The record at `expected`, else the first folder under `projects` that holds `file_name`.
+/// A folder that's there and can't be searched is an error, because the record could be in
+/// it.
 fn find(projects: &Path, expected: &Path, file_name: &str) -> Result<Option<PathBuf>, Error> {
-    if expected.is_file() {
+    if is_record(expected)? {
         return Ok(Some(expected.to_path_buf()));
     }
     let entries = match fs::read_dir(projects) {
@@ -98,13 +100,36 @@ fn find(projects: &Path, expected: &Path, file_name: &str) -> Result<Option<Path
         Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(source) => return Err(unreadable(projects, source)),
     };
-    let mut found: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path().join(file_name))
-        .filter(|path| path.is_file())
-        .collect();
+    let mut found = Vec::new();
+    for entry in entries {
+        let path = entry
+            .map_err(|source| unreadable(projects, source))?
+            .path()
+            .join(file_name);
+        if is_record(&path)? {
+            found.push(path);
+        }
+    }
     found.sort();
     Ok(found.into_iter().next())
+}
+
+/// Whether `path` is a file. `false` when nothing is there, or when what's above it isn't
+/// a folder. Any other failure to look, such as a folder that can't be searched, is an
+/// error.
+fn is_record(path: &Path) -> Result<bool, Error> {
+    match fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.is_file()),
+        Err(source)
+            if matches!(
+                source.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(source) => Err(unreadable(path, source)),
+    }
 }
 
 /// The `.jsonl` files in a session's `subagents` folder, in name order. None when it has

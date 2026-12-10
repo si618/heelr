@@ -387,3 +387,38 @@ fn read_reports_a_subagents_folder_it_cant_read() {
         "{result:?}"
     );
 }
+
+#[test]
+fn read_finds_a_record_when_projects_holds_a_file() {
+    let config = config_with("-home-me-work-repo-123abc", NO_TURNS, &[]);
+    fs::write(config.path().join("projects").join("stray"), "").unwrap();
+
+    let usage = read(config.path(), &folder(), SESSION).unwrap();
+
+    assert_eq!(usage.map(|usage| usage.models.len()), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn read_reports_a_project_folder_it_cant_search() {
+    use std::os::unix::fs::PermissionsExt;
+    let config = config(NO_TURNS, &[]);
+    let project = config
+        .path()
+        .join("projects")
+        .join(project_folder(&folder()));
+    fs::set_permissions(&project, fs::Permissions::from_mode(0o600)).unwrap();
+    let searchable = project.join(format!("{SESSION}.jsonl")).metadata().is_ok();
+
+    let result = read(config.path(), &folder(), SESSION);
+
+    fs::set_permissions(&project, fs::Permissions::from_mode(0o700)).unwrap();
+    // A user who can search any folder, such as root, finds the record.
+    if searchable {
+        return;
+    }
+    assert!(
+        matches!(&result, Err(Error::Usage { path, .. }) if path == &project.join(format!("{SESSION}.jsonl"))),
+        "{result:?}"
+    );
+}
