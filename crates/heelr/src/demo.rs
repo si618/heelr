@@ -18,8 +18,8 @@ use serde::Serialize;
 use crate::checks;
 use crate::error::Error;
 use crate::hc::{
-    AgentState, DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, Hc, RUN_LABEL, Role, demo_space,
-    drover_template, find_labelled, live_terminals, require_template, reviewer_template, space_of,
+    AgentState, DEMO_LABEL, DEMO_SPACES, Hc, RUN_LABEL, Role, demo_space, drover_template,
+    find_labelled, live_terminals, require_template, reviewer_template, space_of,
     verifier_template, worker_template,
 };
 use crate::publish_artifact::{self, Change};
@@ -92,11 +92,14 @@ pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Option<N
 /// found from the demo's own record.
 pub fn on_machine(hc: &impl Hc, root: &Path) -> Result<Option<Notice>, Error> {
     let running = recorded(root).ok().flatten();
-    let space = running
+    // Without a record, either demo space's `demo.json` says which space runs it.
+    let spaces = running
         .as_ref()
-        .map_or_else(|| pointed_space(root), |demo| demo.space.as_str());
-    if let Some(notice) = notice(hc, root, Some(space))? {
-        return Ok(Some(notice));
+        .map_or_else(|| DEMO_SPACES.to_vec(), |demo| vec![demo.space.as_str()]);
+    for space in spaces {
+        if let Some(notice) = notice(hc, root, Some(space))? {
+            return Ok(Some(notice));
+        }
     }
     // A demo that stopped between its record and its space's file still refuses the next.
     let Some(demo) = running else {
@@ -210,9 +213,8 @@ pub struct Options<'a> {
 /// Starts a demo in a space of its own, [`demo_space`], whatever space this runs in.
 /// `init_repo` makes the demo's repository in the folder it's given. A machine runs one
 /// demo at a time. A demo hides its space's own state, so it's refused while a drover,
-/// watcher, or worker that an engineer started there after an earlier demo is live. Both
-/// demos keep their files in one folder, so one is refused too while a terminal of the
-/// other demo is live in the other's space. A
+/// watcher, or worker that an engineer started there after an earlier demo is live. A
+/// demo's terminal live in either demo space refuses it too, with no record. A
 /// demo that fails to start stops the terminals it started and removes what it wrote.
 ///
 /// An agent that starts in a new repository waits for the engineer to say they trust it.
@@ -246,26 +248,19 @@ pub fn start(
             space: running.space,
         });
     }
+    // A demo whose record is gone still has its terminals, and both demos keep their files
+    // in `demo/`.
+    if let Some((space, _)) = live_demo_terminal(hc)? {
+        return Err(Error::DemoExists {
+            space: space.to_string(),
+        });
+    }
     if let Some((role, address)) = busy(hc, &space_id)? {
         return Err(Error::SpaceBusy {
             space: space_id,
             role: role.as_str().to_string(),
             address,
         });
-    }
-    // Both demos keep their files in `demo/`, so a live terminal of the other demo refuses
-    // this one, even when the record that would have refused it is gone. An engineer's own
-    // herd in that space doesn't use `demo/`, so it doesn't.
-    for space in DEMO_SPACES.into_iter().filter(|space| *space != space_id) {
-        let other = live_terminals(hc, space)?
-            .into_iter()
-            .find(|detail| detail.labels.contains_key(DEMO_LABEL));
-        if let Some(detail) = other {
-            return Err(Error::OtherDemoLive {
-                space: space.to_string(),
-                address: detail.address,
-            });
-        }
     }
     require_template(hc, drover_template(options.fake))?;
     require_template(hc, worker_template(options.fake))?;
@@ -467,13 +462,19 @@ fn record(root: &Path) -> PathBuf {
     demo_folder(root).join("demo.json")
 }
 
-/// The space a demo with no readable record runs in: the first demo space whose
-/// `demo.json` is there, or [`DEMO_SPACE`] when neither's is.
-fn pointed_space(root: &Path) -> &'static str {
-    DEMO_SPACES
-        .into_iter()
-        .find(|space| Space::own(root, space).is_ok_and(|own| own.demo_pointer().exists()))
-        .unwrap_or(DEMO_SPACE)
+/// The first live terminal a demo started in either demo space, with its space. The
+/// terminal this runs in doesn't count, because `heelr demo end` leaves it alone.
+fn live_demo_terminal(hc: &impl Hc) -> Result<Option<(&'static str, String)>, Error> {
+    for space in DEMO_SPACES {
+        let found = live_terminals(hc, space)?.into_iter().find(|detail| {
+            detail.labels.contains_key(DEMO_LABEL)
+                && hc.own_address() != Some(detail.address.as_str())
+        });
+        if let Some(detail) = found {
+            return Ok(Some((space, detail.address)));
+        }
+    }
+    Ok(None)
 }
 
 /// The demo this machine runs. `None` when it runs none.

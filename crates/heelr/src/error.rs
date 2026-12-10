@@ -257,10 +257,6 @@ pub enum Error {
     NoDemo,
     /// The demo's drover in `address` ended before it took its task.
     DemoDroverEnded { address: String },
-    /// A terminal of the other demo, in `address`, is live in `space`, and both demos
-    /// keep their files in one folder. A demo with a record is refused as `DemoExists`
-    /// first, so this one has none, and `heelr demo end` can't find it.
-    OtherDemoLive { space: String, address: String },
     /// A demo needs a space with no live drover, watcher, or worker, and `address` is one.
     SpaceBusy {
         space: String,
@@ -699,10 +695,6 @@ impl fmt::Display for Error {
                 "a demo already runs in space {space}: run `heelr demo end` first"
             ),
             Self::NoDemo => write!(f, "no demo runs on this machine"),
-            Self::OtherDemoLive { space, address } => write!(
-                f,
-                "a demo is live in space {space}, in terminal {address}, and both demos keep their files in one folder, so they can't run at once: stop that terminal, then run `heelr demo` again"
-            ),
             Self::SpaceBusy {
                 space,
                 role,
@@ -818,7 +810,6 @@ impl std::error::Error for Error {
             | Self::DemoRunning { .. }
             | Self::DemoExists { .. }
             | Self::NoDemo
-            | Self::OtherDemoLive { .. }
             | Self::SpaceBusy { .. }
             | Self::DemoDroverEnded { .. }
             | Self::EventsEnded { .. }

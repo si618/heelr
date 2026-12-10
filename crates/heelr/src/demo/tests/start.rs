@@ -430,10 +430,10 @@ fn start_stops_the_terminals_it_started_when_a_later_step_fails() {
         }),
         ..hc()
     };
-    hc.terminals.extend([
-        terminal("t98", &[(SPACE_LABEL, "heelr-demo"), (DEMO_LABEL, "60000")]),
-        terminal("t3", &[(SPACE_LABEL, "heelr-demo"), (DEMO_LABEL, "1")]),
-    ]);
+    hc.launched_terminals.push(terminal(
+        "t98",
+        &[(SPACE_LABEL, "heelr-demo"), (DEMO_LABEL, "60000")],
+    ));
 
     let result = start(
         &hc,

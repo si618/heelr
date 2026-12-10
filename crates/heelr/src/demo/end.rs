@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{SCHEMA, pointed_space, recorded, remove, stop};
+use super::{SCHEMA, live_demo_terminal, recorded, remove, stop};
 use crate::error::Error;
-use crate::hc::Hc;
+use crate::hc::{DEMO_SPACE, DEMO_SPACES, Hc};
 use crate::publish_artifact;
 use crate::state::{Space, demo_folder};
 
@@ -45,32 +45,45 @@ impl Ended {
     }
 }
 
-/// Ends the demo this machine runs, whatever space this runs in: stops the terminals the
-/// demo started, and removes the demo's folder and the file that points its space at it.
-/// The Herdr app closes the demo's space with its last terminal. The terminal this runs
-/// in is left alone, even when the demo started it. A terminal that can't be stopped
-/// leaves the demo's state where it is, so `heelr demo end` can run again.
+/// Ends the demo this machine runs, whatever space this runs in: stops the terminals a
+/// demo started in either demo space, and removes the demo's folder and the file that
+/// points each demo space at it. It finds the demo without its record or either file,
+/// from its live terminals, so it always clears one. The Herdr app closes the demo's
+/// space with its last terminal. The terminal this runs in is left alone, even when the
+/// demo started it. A terminal that can't be stopped leaves the demo's state where it
+/// is, so `heelr demo end` can run again.
 pub fn end(hc: &impl Hc, root: &Path) -> Result<Ended, Error> {
-    // The demo's record names its space. One that can't be read is removed with the rest,
-    // and the space whose `demo.json` is there is the demo's.
+    let pointed: Vec<&str> = DEMO_SPACES
+        .into_iter()
+        .filter(|space| Space::own(root, space).is_ok_and(|own| own.demo_pointer().is_file()))
+        .collect();
+    let live = live_demo_terminal(hc)?;
+    if pointed.is_empty() && live.is_none() && !demo_folder(root).exists() {
+        return Err(Error::NoDemo);
+    }
+    // The demo's record names its space. One that can't be read is removed with the rest.
     let space_id = recorded(root)
         .ok()
         .flatten()
-        .map_or_else(|| pointed_space(root).to_string(), |running| running.space);
-    let own = Space::own(root, &space_id)?;
-    let pointed = own.demo_pointer().is_file();
-    if !pointed && !demo_folder(root).exists() {
-        return Err(Error::NoDemo);
-    }
+        .map(|running| running.space)
+        .or_else(|| pointed.first().map(ToString::to_string))
+        .or_else(|| live.map(|(space, _)| space.to_string()))
+        .unwrap_or_else(|| DEMO_SPACE.to_string());
 
     let artifact = pointed
+        .contains(&space_id.as_str())
         .then(|| Space::new(root, &space_id))
         .and_then(Result::ok)
         .and_then(|space| publish_artifact::setting(&space).ok())
         .and_then(|setting| setting.url);
 
-    let stopped = stop(hc, &space_id, None)?;
-    remove(root, &own)?;
+    let mut stopped = Vec::new();
+    for space in DEMO_SPACES {
+        stopped.extend(stop(hc, space, None)?);
+    }
+    for space in DEMO_SPACES {
+        remove(root, &Space::own(root, space)?)?;
+    }
 
     Ok(Ended {
         schema: SCHEMA,
@@ -87,8 +100,8 @@ mod tests {
 
     use super::super::fixture::*;
     use super::*;
-    use crate::hc::Detail;
-    use crate::hc::fake::FakeHc;
+    use crate::hc::fake::{FakeHc, terminal};
+    use crate::hc::{Detail, ROLE_LABEL, SPACE_LABEL};
     use crate::publish_artifact::Setting;
     use crate::state::write_whole;
 
@@ -184,7 +197,12 @@ mod tests {
     #[test]
     fn end_refuses_when_no_demo_runs_and_stops_nothing() {
         let root = tempfile::tempdir().unwrap();
-        let hc = hc_in_a_demo();
+        let mut hc = hc();
+        // An engineer's own herd in a demo space is no demo.
+        hc.terminals.push(terminal(
+            "t4",
+            &[(SPACE_LABEL, "heelr-demo"), (ROLE_LABEL, "drover")],
+        ));
 
         let result = end(&hc, root.path());
 
@@ -213,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn end_ends_a_demo_in_the_space_its_record_names() {
+    fn end_names_the_space_its_record_names_and_stops_only_the_demo_spaces() {
         let root = tempfile::tempdir().unwrap();
         start_in(&hc(), root.path(), options()).unwrap();
         let record = root.path().join("demo").join("demo.json");
@@ -226,7 +244,7 @@ mod tests {
         let ended = end(&hc, root.path()).unwrap();
 
         assert_eq!(ended.space, "sp2");
-        assert_eq!(*hc.killed.borrow(), ["t7"]);
+        assert_eq!(*hc.killed.borrow(), ["t5", "t6"]);
     }
 
     #[test]

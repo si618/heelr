@@ -59,6 +59,9 @@ pub(crate) fn status(address: &str, state: &str) -> Event {
 pub(crate) struct FakeHc {
     pub own_address: Option<String>,
     pub terminals: Vec<Detail>,
+    /// Terminals `hc` knows only once `start` or `run_program` has launched one, as the
+    /// terminals a command starts.
+    pub launched_terminals: Vec<Detail>,
     /// How many times `terminals_in_space` listed a space.
     pub listings: Cell<u32>,
     pub templates: Vec<String>,
@@ -100,10 +103,17 @@ pub(crate) struct FakeHc {
 }
 
 impl FakeHc {
-    /// The terminals `wanted` takes, as `hc ls` lists them.
-    fn listed(&self, wanted: impl Fn(&Detail) -> bool) -> Vec<Listed> {
+    /// The terminals `hc` knows: `terminals`, and `launched_terminals` once one launched.
+    fn known(&self) -> impl Iterator<Item = &Detail> {
+        let launched = !self.launched.borrow().is_empty() || !self.programs.borrow().is_empty();
         self.terminals
             .iter()
+            .chain(self.launched_terminals.iter().filter(move |_| launched))
+    }
+
+    /// The terminals `wanted` takes, as `hc ls` lists them.
+    fn listed(&self, wanted: impl Fn(&Detail) -> bool) -> Vec<Listed> {
+        self.known()
             .filter(|detail| wanted(detail))
             .map(|detail| Listed {
                 address: detail.address.clone(),
@@ -146,8 +156,7 @@ impl Hc for FakeHc {
                 ..Detail::default()
             });
         }
-        self.terminals
-            .iter()
+        self.known()
             .find(|detail| detail.address == address)
             .cloned()
             .ok_or_else(|| Error::HcFailed {

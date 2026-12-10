@@ -180,7 +180,7 @@ fn start_with_real_agents_is_refused_while_a_demo_with_fake_agents_runs() {
 }
 
 #[test]
-fn end_ends_a_demo_with_fake_agents_in_its_space() {
+fn end_ends_a_demo_with_fake_agents_and_stops_a_demos_terminal_in_the_other_space() {
     let root = tempfile::tempdir().unwrap();
     start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
     let pointer = Space::own(root.path(), "heelr-demo-fake")
@@ -191,7 +191,7 @@ fn end_ends_a_demo_with_fake_agents_in_its_space() {
     let ended = end(&hc, root.path()).unwrap();
 
     assert_eq!(ended.space, "heelr-demo-fake");
-    assert_eq!(*hc.killed.borrow(), ["t6"]);
+    assert_eq!(*hc.killed.borrow(), ["t8", "t6"]);
     assert!(!pointer.exists());
     assert!(!root.path().join("demo").exists());
 }
@@ -204,7 +204,8 @@ fn end_finds_a_demo_with_fake_agents_from_its_space_when_its_record_cannot_be_re
     let pointer = Space::own(root.path(), "heelr-demo-fake")
         .unwrap()
         .demo_pointer();
-    let hc = hc_in_a_fake_demo();
+    let mut hc = hc_in_a_fake_demo();
+    hc.terminals.pop();
 
     let ended = end(&hc, root.path()).unwrap();
 
@@ -245,13 +246,8 @@ fn start_with_real_agents_is_refused_while_a_demo_with_fake_agents_is_live_witho
     let result = start_in(&hc, root.path(), options());
 
     assert!(
-        matches!(&result, Err(Error::OtherDemoLive { space, address })
-            if space == "heelr-demo-fake" && address == "t6"),
+        matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo-fake"),
         "{result:?}"
-    );
-    assert_eq!(
-        result.unwrap_err().to_string(),
-        "a demo is live in space heelr-demo-fake, in terminal t6, and both demos keep their files in one folder, so they can't run at once: stop that terminal, then run `heelr demo` again"
     );
     assert!(!record.exists());
     assert!(!root.path().join("demo").join("heelr-demo").exists());
@@ -269,8 +265,7 @@ fn start_with_fake_agents_is_refused_while_a_demo_with_real_agents_is_live_witho
     let result = start_in(&hc, root.path(), fake());
 
     assert!(
-        matches!(&result, Err(Error::OtherDemoLive { space, address })
-            if space == "heelr-demo" && address == "t5"),
+        matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo"),
         "{result:?}"
     );
     assert!(!record.exists());
@@ -294,6 +289,50 @@ fn start_with_real_agents_runs_beside_an_engineers_own_herd_in_the_fake_demos_sp
             &[(SPACE_LABEL, "heelr-demo-fake"), (RUN_LABEL, "fix-anchors")],
         ),
     ]);
+
+    let started = start_in(&hc, root.path(), options()).unwrap();
+
+    assert_eq!(started.space, "heelr-demo");
+}
+
+#[test]
+fn end_finds_a_demo_from_its_terminals_when_its_record_and_both_spaces_files_are_gone() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
+    fs::remove_dir_all(root.path().join("demo")).unwrap();
+    fs::remove_file(
+        Space::own(root.path(), "heelr-demo-fake")
+            .unwrap()
+            .demo_pointer(),
+    )
+    .unwrap();
+    let mut hc = hc_in_a_fake_demo();
+    hc.terminals.pop();
+
+    let ended = end(&hc, root.path()).unwrap();
+
+    assert_eq!(ended.space, "heelr-demo-fake");
+    assert_eq!(*hc.killed.borrow(), ["t6"]);
+}
+
+#[test]
+fn end_finds_no_demo_when_only_the_terminal_it_runs_in_is_of_one() {
+    let root = tempfile::tempdir().unwrap();
+    let mut hc = hc_in_a_fake_demo();
+    hc.terminals.pop();
+    hc.own_address = Some("t6".to_string());
+
+    let result = end(&hc, root.path());
+
+    assert!(matches!(result, Err(Error::NoDemo)), "{result:?}");
+}
+
+#[test]
+fn start_runs_from_a_terminal_a_demo_with_no_record_left_behind() {
+    let root = tempfile::tempdir().unwrap();
+    let mut hc = hc_in_a_fake_demo();
+    hc.terminals.pop();
+    hc.own_address = Some("t6".to_string());
 
     let started = start_in(&hc, root.path(), options()).unwrap();
 
