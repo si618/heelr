@@ -451,15 +451,15 @@ fn last_news(space: &Space) -> Result<BTreeMap<String, Told>, Error> {
 }
 
 /// When `heelr run done` recorded that each run in `space` is over, by run name, as
-/// [`done_at`] gives it for one. It reads `news.jsonl` once, and `progress.jsonl` once when
-/// a run's last news is `done`, so `heelr state` asks it once for every run.
-pub(crate) fn done_times(space: &Space) -> Result<BTreeMap<String, u64>, Error> {
+/// [`done_at`] gives it for one, from `progress`, the last progress of each run as
+/// [`latest_progress`] gives it. It reads `news.jsonl` once, so `heelr state` asks it once
+/// for every run, with the progress it read already.
+pub(crate) fn done_times(
+    space: &Space,
+    progress: &BTreeMap<String, Progress>,
+) -> Result<BTreeMap<String, u64>, Error> {
     let mut last = last_news(space)?;
     last.retain(|_, told| told.kind == "done");
-    if last.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let progress = latest_progress(space)?;
     Ok(last
         .into_iter()
         .filter(|(run, told)| {

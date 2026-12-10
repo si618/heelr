@@ -1,7 +1,7 @@
 //! A run that `heelr run done` ended: the watcher reads its news when the terminal ends.
 
 use super::*;
-use crate::run::{done_at, done_times};
+use crate::run::{done_at, done_times, latest_progress};
 use crate::run_done;
 
 /// A drover in `t1` and the worker on `fix-anchors` in `t2`, which works.
@@ -197,23 +197,29 @@ fn done_times_gives_every_run_that_is_done_from_one_read_of_each_log() {
     }
     // `fix-anchors` started again after its `done`.
     progress_at(state.path(), 8);
+    let progress = latest_progress(&space(state.path())).unwrap();
 
-    let done = done_times(&space(state.path())).unwrap();
+    let done = done_times(&space(state.path()), &progress).unwrap();
 
     assert_eq!(done, BTreeMap::from([("tidy".to_string(), 6)]));
 }
 
 #[test]
-fn done_times_reads_no_progress_when_no_run_is_done() {
+fn done_times_reads_the_progress_it_is_given_and_not_the_log() {
     let state = tempfile::tempdir().unwrap();
     space(state.path())
         .news()
-        .append(&news(Kind::Ready, None))
+        .append(&News {
+            at: 3,
+            ..news(Kind::Done, None)
+        })
         .unwrap();
-    // A progress log that can't be read fails any read of it.
-    std::fs::create_dir_all(space(state.path()).progress().path()).unwrap();
+    progress_at(state.path(), 4);
+    let progress = latest_progress(&space(state.path())).unwrap();
+    // The log now holds nothing that says the run started again.
+    std::fs::remove_file(space(state.path()).progress().path()).unwrap();
 
-    let done = done_times(&space(state.path())).unwrap();
+    let done = done_times(&space(state.path()), &progress).unwrap();
 
     assert_eq!(done, BTreeMap::new());
 }

@@ -288,7 +288,7 @@ pub fn show(
     let worktrees = worktree::recorded(&folder)?;
     let reviews = review::all(&folder)?;
     let briefs = briefs(&folder)?;
-    let done = done_times(&folder)?;
+    let done = done_times(&folder, &progress)?;
 
     let live_of = |role: &Role| {
         terminals
