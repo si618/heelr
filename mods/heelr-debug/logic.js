@@ -954,8 +954,9 @@ export function fileTarget(view, match, nth, query) {
 
 /**
  * `text` as Markdown that renders as the text itself, for a value the engineer can select
- * and copy. Each mark Markdown reads is escaped, a line break stays a line break, and the
- * spaces a line starts with are kept, as spaces that don't break, so no line becomes code.
+ * and copy. Each mark Markdown reads is escaped, and a line break stays a line break. The
+ * spaces a line starts with go in as `&#32;`, which Markdown reads as text, so no line
+ * becomes code, and each still renders and copies as a space.
  * @param {string} text
  */
 export function plainMarkdown(text) {
@@ -964,7 +965,7 @@ export function plainMarkdown(text) {
     .map((line) => {
       const body = line.replace(/[!-/:-@[-`{-~]/g, "\\$&");
       const lead = /^ */.exec(body)?.[0].length ?? 0;
-      return "\u00a0".repeat(lead) + body.slice(lead);
+      return "&#32;".repeat(lead) + body.slice(lead);
     })
     .join("\\\n");
 }

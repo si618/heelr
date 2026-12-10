@@ -1205,7 +1205,8 @@ test("fileTarget goes to the top for a name, and for a Markdown file", () => {
 test("plainMarkdown escapes each mark, keeps line breaks, and keeps leading spaces", () => {
   assert.equal(plainMarkdown("a_b *c* [d](e)"), "a\\_b \\*c\\* \\[d\\]\\(e\\)");
   assert.equal(plainMarkdown("1. x\n# y"), "1\\. x\\\n\\# y");
-  assert.equal(plainMarkdown("    code"), "\u00a0\u00a0\u00a0\u00a0code");
+  assert.equal(plainMarkdown("    code"), "&#32;&#32;&#32;&#32;code");
+  assert.equal(plainMarkdown("a\n  - b"), "a\\\n&#32;&#32;\\- b");
   assert.equal(
     plainMarkdown("a \\ b ~ `c` {d} |e| @f"),
     "a \\\\ b \\~ \\`c\\` \\{d\\} \\|e\\| \\@f",
