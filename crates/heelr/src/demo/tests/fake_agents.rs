@@ -232,3 +232,43 @@ fn on_machine_finds_a_demo_with_fake_agents_from_its_space_when_its_record_is_go
         found.line
     );
 }
+
+#[test]
+fn start_with_real_agents_is_refused_while_a_demo_with_fake_agents_is_live_without_its_record() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc_with_fake_templates(), root.path(), fake()).unwrap();
+    let record = root.path().join("demo").join("demo.json");
+    fs::remove_file(&record).unwrap();
+    let mut hc = hc_in_a_fake_demo();
+    hc.terminals.pop();
+
+    let result = start_in(&hc, root.path(), options());
+
+    assert!(
+        matches!(&result, Err(Error::SpaceBusy { space, role, address })
+            if space == "heelr-demo-fake" && role == "drover" && address == "t6"),
+        "{result:?}"
+    );
+    assert!(!record.exists());
+    assert!(!root.path().join("demo").join("heelr-demo").exists());
+}
+
+#[test]
+fn start_with_fake_agents_is_refused_while_a_demo_with_real_agents_is_live_without_its_record() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+    let record = root.path().join("demo").join("demo.json");
+    fs::remove_file(&record).unwrap();
+    let mut hc = hc_in_a_demo();
+    hc.templates = hc_with_fake_templates().templates;
+
+    let result = start_in(&hc, root.path(), fake());
+
+    assert!(
+        matches!(&result, Err(Error::SpaceBusy { space, role, address })
+            if space == "heelr-demo" && role == "drover" && address == "t6"),
+        "{result:?}"
+    );
+    assert!(!record.exists());
+    assert!(!root.path().join("demo").join("heelr-demo-fake").exists());
+}

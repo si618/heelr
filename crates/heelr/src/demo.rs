@@ -210,7 +210,8 @@ pub struct Options<'a> {
 /// Starts a demo in a space of its own, [`demo_space`], whatever space this runs in.
 /// `init_repo` makes the demo's repository in the folder it's given. A machine runs one
 /// demo at a time. A demo hides its space's own state, so it's refused while a drover,
-/// watcher, or worker that an engineer started there after an earlier demo is live. A
+/// watcher, or worker that an engineer started there after an earlier demo is live. Both
+/// demos share one folder, so one is refused too while the other's space has one. A
 /// demo that fails to start stops the terminals it started and removes what it wrote.
 ///
 /// An agent that starts in a new repository waits for the engineer to say they trust it.
@@ -244,26 +245,17 @@ pub fn start(
             space: running.space,
         });
     }
-    let terminals = live_terminals(hc, &space_id)?;
-    let busy = [Role::Drover, Role::Watch]
-        .into_iter()
-        .find_map(|role| {
-            let address = up::with_role(&terminals, &role)?;
-            Some((role, address))
-        })
-        .or_else(|| {
-            // A worker outlives its drover, and its reports would land in the demo's state.
-            let worker = terminals
-                .iter()
-                .find(|detail| detail.labels.contains_key(RUN_LABEL))?;
-            Some((Role::Worker, worker.address.clone()))
-        });
-    if let Some((role, address)) = busy {
-        return Err(Error::SpaceBusy {
-            space: space_id,
-            role: role.as_str().to_string(),
-            address,
-        });
+    // Both demos share `demo/`, so a live terminal of either demo's space refuses the
+    // other, even when the record that would have refused it is gone.
+    let others = DEMO_SPACES.into_iter().filter(|space| *space != space_id);
+    for space in std::iter::once(space_id.as_str()).chain(others) {
+        if let Some((role, address)) = busy(hc, space)? {
+            return Err(Error::SpaceBusy {
+                space: space.to_string(),
+                role: role.as_str().to_string(),
+                address,
+            });
+        }
     }
     require_template(hc, drover_template(options.fake))?;
     require_template(hc, worker_template(options.fake))?;
@@ -286,6 +278,24 @@ pub fn start(
         let _ = remove(root, &own);
     }
     made
+}
+
+/// A live drover, watcher, or worker in `space`, with its terminal. `None` when it has none.
+fn busy(hc: &impl Hc, space: &str) -> Result<Option<(Role, String)>, Error> {
+    let terminals = live_terminals(hc, space)?;
+    Ok([Role::Drover, Role::Watch]
+        .into_iter()
+        .find_map(|role| {
+            let address = up::with_role(&terminals, &role)?;
+            Some((role, address))
+        })
+        .or_else(|| {
+            // A worker outlives its drover, and its reports would land in the demo's state.
+            let worker = terminals
+                .iter()
+                .find(|detail| detail.labels.contains_key(RUN_LABEL))?;
+            Some((Role::Worker, worker.address.clone()))
+        }))
 }
 
 /// Records `demo` as the one this machine runs. Only one of two commands that start at
