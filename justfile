@@ -274,7 +274,7 @@ install-completions:
     fi
 
 # Copy the `hc` templates to where herdr-core reads them, with each agent's PATH and program resolved
-install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templates"`:
+install-templates dir="":
     #!/usr/bin/env bash
     set -euo pipefail
     # herdr-core runs a template's command with the PATH the core started with, which can
@@ -290,6 +290,18 @@ install-templates dir=`echo "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templa
         path="'$(dirname "$heelr")':$path"
     fi
     dir="$1"
+    if [ -z "$dir" ]; then
+        # The folder herdr-core reads them from on this platform. On Windows that's in
+        # %APPDATA%, though `hc templates --help` names ~/.config.
+        if [ -n "${XDG_CONFIG_HOME:-}" ]; then config="$XDG_CONFIG_HOME"
+        else
+            case "$(uname -s)" in
+                MINGW*|MSYS*|CYGWIN*) config="$(cygpath -u "$APPDATA")" ;;
+                *) config="$HOME/.config" ;;
+            esac
+        fi
+        dir="$config/herdr-core/templates"
+    fi
     mkdir -p "$dir"
     for template in templates/*.md; do
         command="$(sed -n 's/^command: *//p' "$template" | head -n 1)"
