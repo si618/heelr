@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use super::{
     APP_HOME, Core, Detail, Events, Found, Hc, Install, Launch, Line, Listed, Location, Machine,
-    Program, SPACE_LABEL, Started, Typed, WATCHED_LABEL, mod_logic_path, parse_core, parse_detail,
-    parse_event, parse_listing, parse_machines, parse_started, parse_templates, parse_typed,
-    parse_version,
+    Program, RUN_LABEL, SPACE_LABEL, Started, Typed, WATCHED_LABEL, mod_logic_path, parse_core,
+    parse_detail, parse_event, parse_listing, parse_machines, parse_started, parse_templates,
+    parse_typed, parse_version,
 };
 use crate::error::Error;
 
@@ -306,6 +306,19 @@ impl HcCli {
     }
 }
 
+impl HcCli {
+    /// The terminals that carry `key=value`, finished ones included.
+    fn labelled_all(&self, key: &str, value: &str) -> Result<Vec<Listed>, Error> {
+        let label = format!("{key}={value}");
+        let args = ["ls", "--json", "--all", "--label", &label];
+        let json = self.run(&args)?;
+        parse_listing(&json).map_err(|source| Error::HcOutput {
+            args: args.iter().map(ToString::to_string).collect(),
+            source,
+        })
+    }
+}
+
 impl Hc for HcCli {
     fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error> {
         let mut terminals = self.app_terminals(space)?;
@@ -323,6 +336,10 @@ impl Hc for HcCli {
 
     fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error> {
         self.labelled(SPACE_LABEL, space)
+    }
+
+    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
+        self.labelled_all(RUN_LABEL, run)
     }
 
     fn terminal(&self, address: &str) -> Result<Detail, Error> {

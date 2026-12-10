@@ -41,6 +41,9 @@ pub trait Hc {
     fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error>;
     /// One terminal, with its labels and what its agent reports.
     fn terminal(&self, address: &str) -> Result<Detail, Error>;
+    /// Every terminal that carries `heelr.run=<run>`, in any space, finished ones included,
+    /// as `hc ls --all` lists them. `hc` keeps a finished terminal for a day.
+    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error>;
     /// The address of the terminal this process runs in, if it runs in one.
     fn own_address(&self) -> Option<&str>;
     /// The names of the templates `hc run` can start.

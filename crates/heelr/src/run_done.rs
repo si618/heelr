@@ -140,6 +140,11 @@ pub fn done(
     let still_waiting = crate::waiting::end(&space, run, at)
         .err()
         .map(|error| error.to_string());
+    // A worker's terminal that had already ended gets the label too: `hc` lists it for a
+    // day, and a watcher that starts after `heelr clean` would read it as a failed worker.
+    for address in ended_workers(hc, &space_id, run)? {
+        hc.label(&address, DONE_LABEL, &at.to_string())?;
+    }
     if let Some(address) = &live {
         // The label outlasts the news, which `heelr clean` removes while `hc` still lists
         // the finished terminal.
@@ -154,6 +159,18 @@ pub fn done(
         folder,
         still_waiting,
     })
+}
+
+/// The finished terminals in `space` that carry `heelr.run=<run>`. A terminal `hc` drops
+/// between listing it and reading it is left out.
+fn ended_workers(hc: &impl Hc, space: &str, run: &str) -> Result<Vec<String>, Error> {
+    Ok(hc
+        .run_terminals(run)?
+        .into_iter()
+        .filter_map(|listed| hc.terminal(&listed.address).ok())
+        .filter(|detail| detail.is_finished() && detail.has_label(SPACE_LABEL, space))
+        .map(|detail| detail.address)
+        .collect())
 }
 
 #[cfg(test)]

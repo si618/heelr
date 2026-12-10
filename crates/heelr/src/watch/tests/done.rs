@@ -122,6 +122,37 @@ fn watcher_that_starts_after_a_done_run_was_cleaned_up_makes_no_news_of_its_term
 }
 
 #[test]
+fn watcher_makes_no_news_of_a_worker_that_ended_before_run_done_once_the_run_is_cleaned_up() {
+    let state = tempfile::tempdir().unwrap();
+    let folder = space(state.path());
+    progress_at(state.path(), 1);
+    // As on 2026-12-09: the worker's terminal ended while a watcher ran, which made the
+    // run's news, and `heelr run done` came hours later.
+    folder
+        .news()
+        .append(&News {
+            at: 2,
+            ..news(Kind::Failed, Some("exited with code 129"))
+        })
+        .unwrap();
+    let hc = ended_worker(&[]);
+    run_done::done(&hc, state.path(), None, "fix-anchors", 3).unwrap();
+    let cleaned = clean_after(state.path(), 3);
+    let labels: Vec<(String, String)> = hc
+        .labelled
+        .borrow()
+        .iter()
+        .map(|(_, key, value)| (key.clone(), value.clone()))
+        .collect();
+
+    let (_, made) = start_watching(&folder, &ended_worker(&labels), 4 + clean::DONE_KEPT_MS);
+
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+    assert_eq!(cleaned.runs, ["fix-anchors"], "the run wasn't cleaned up");
+    assert_eq!(made, [], "the watcher made news of a run that was done");
+}
+
+#[test]
 fn watcher_that_starts_after_a_clean_reports_a_worker_that_failed_while_none_ran() {
     let state = tempfile::tempdir().unwrap();
     let folder = space(state.path());

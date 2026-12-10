@@ -211,6 +211,9 @@ impl Hc for ReadsNewsAtKill<'_> {
     fn app_terminals(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
         self.hc.app_terminals(space)
     }
+    fn run_terminals(&self, run: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        self.hc.run_terminals(run)
+    }
     fn terminal(&self, address: &str) -> Result<crate::hc::Detail, Error> {
         self.hc.terminal(address)
     }
@@ -267,6 +270,51 @@ fn done_labels_the_workers_terminal_with_the_time_of_its_done_news() {
         labelled,
         [("t2".to_string(), DONE_LABEL.to_string(), "7".to_string())]
     );
+}
+
+/// The worker on `fix-anchors` in terminal `t2`, which has ended, in space `space`.
+fn ended_worker_in(space: &str) -> crate::hc::Detail {
+    let mut ended = live_worker();
+    ended
+        .labels
+        .insert(SPACE_LABEL.to_string(), space.to_string());
+    ended.state = Some("finished".to_string());
+    ended.exit_code = Some(129);
+    ended
+}
+
+#[test]
+fn done_labels_a_workers_terminal_that_had_already_ended() {
+    let state = tempfile::tempdir().unwrap();
+    space(state.path())
+        .news()
+        .append(&told(3, Kind::Failed, "t2"))
+        .unwrap();
+    let hc = drover_beside(vec![ended_worker_in("sp1")]);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    let labelled = hc.labelled.borrow().clone();
+    assert_eq!(
+        labelled,
+        [("t2".to_string(), DONE_LABEL.to_string(), "7".to_string())]
+    );
+    assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+    assert_eq!(done.ended, None);
+}
+
+#[test]
+fn done_leaves_an_ended_terminal_of_a_run_with_the_name_in_another_space() {
+    let state = tempfile::tempdir().unwrap();
+    space(state.path())
+        .news()
+        .append(&told(3, Kind::Failed, "t2"))
+        .unwrap();
+    let hc = drover_beside(vec![ended_worker_in("sp2")]);
+
+    done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+
+    assert_eq!(*hc.labelled.borrow(), [] as [(String, String, String); 0]);
 }
 
 #[test]

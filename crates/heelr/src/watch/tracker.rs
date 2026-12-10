@@ -534,7 +534,7 @@ impl Tracker {
 
     /// Takes a live terminal's new labels, which can make it the drover or a worker, or
     /// stop it being one. A worker's new `heelr.progress` label means it reported
-    /// progress. New labels are never news.
+    /// progress, and its `heelr.done` label that its run is over. New labels are never news.
     fn relabel(&mut self, address: String, labels: &BTreeMap<String, String>) {
         if Role::of(labels) == Some(Role::Drover) {
             self.set_drover(&address, false);
@@ -542,7 +542,12 @@ impl Tracker {
             self.drover = None;
         }
         let progress = labels.get(PROGRESS_LABEL);
-        let Some(run) = labels.get(RUN_LABEL) else {
+        // `heelr run done` labels the worker it ends, and one that had already ended. The
+        // run is over, so the terminal isn't followed, and its removal later is no news.
+        let run = labels
+            .get(RUN_LABEL)
+            .filter(|_| !labels.contains_key(DONE_LABEL));
+        let Some(run) = run else {
             self.cleared.remove(&address);
             self.workers.remove(&address);
             return;
