@@ -454,6 +454,23 @@ mod tests {
     }
 
     #[test]
+    fn start_in_a_demo_with_fake_agents_titles_the_verifier_with_the_run_delivered_there() {
+        let (_state, repo, space) = reviewed_in_a_fake_demo();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        crate::fixes::fixture::deliver(&space, "drover-lost", repo.path(), 2);
+        let hc = fake_shell(FAKE_VERIFIER_TEMPLATE);
+
+        start(&hc, &space, "sp1", repo.path(), 1).unwrap();
+
+        let task = hc.launched.borrow()[0].task.clone();
+        let scenario = heelr_fake_agent::scenario_in(&task, Path::new(".")).unwrap();
+        assert_eq!(
+            scenario.steps[0],
+            heelr_fake_agent::Step::Title("drover-lost\u{a0}verifier".to_string())
+        );
+    }
+
+    #[test]
     fn start_in_a_demo_with_fake_agents_refuses_without_the_fake_verifiers_template() {
         let (_state, repo, space) = reviewed_in_a_fake_demo();
         findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
