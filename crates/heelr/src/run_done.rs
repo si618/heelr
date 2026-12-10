@@ -187,9 +187,11 @@ pub fn done(
 }
 
 /// Labels `heelr.done` on each finished terminal in `space` that carries
-/// `heelr.run=<run>`, other than `ended`, which this command has just labelled and ended. A
-/// terminal `hc` drops between listing it and reading it is left out. It stops at the first
-/// terminal `hc` refuses to label, and running `heelr run done` again labels the rest.
+/// `heelr.run=<run>`, other than `ended`, which this command has just ended. `ended` is
+/// left unlabelled when `hc` refused its label, and running `heelr run done` again labels
+/// it, because it has finished by then. A terminal `hc` drops between listing it and
+/// reading it is left out. It stops at the first terminal `hc` refuses to label, and
+/// running `heelr run done` again labels the rest.
 fn label_ended(
     hc: &impl Hc,
     space: &str,
