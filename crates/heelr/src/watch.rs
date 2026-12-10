@@ -93,16 +93,16 @@ fn deliver_to_settled(
     at: u64,
     journal: &mut Journal<'_, impl Write>,
 ) {
-    if let (None, Some(drover)) = (tracker.settled_drover(), tracker.drover()) {
-        if !pending.is_empty() {
+    match (tracker.settled_drover(), tracker.drover()) {
+        (None, Some(drover)) if !pending.is_empty() => {
             journal.detail(&format!(
                 "  holding {} for drover {drover}: it doesn't have its task yet",
                 pending.len()
             ));
         }
-        return;
+        (None, Some(_)) => {}
+        (settled, _) => deliver(hc, space, settled, pending, at, journal),
     }
-    deliver(hc, space, tracker.settled_drover(), pending, at, journal);
 }
 
 /// Sends the drover the news that waits for it, oldest first, and records each piece it
