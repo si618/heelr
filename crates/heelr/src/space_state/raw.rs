@@ -152,6 +152,16 @@ pub(super) fn failed(path: &Path, source: io::Error) -> Error {
     }
 }
 
+/// What `place` is, without following a link. `None` when it's gone, such as a `.partial`
+/// file a write renamed away after the folder was listed.
+fn stat(place: &Path) -> Result<Option<fs::Metadata>, Error> {
+    match fs::symlink_metadata(place) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(failed(place, source)),
+    }
+}
+
 /// The entries in `folder`, whose path from the state folder is `prefix`: folders first,
 /// then files and links, each by name. A link isn't followed, so nothing outside the
 /// state folder is listed.
@@ -171,7 +181,9 @@ pub(super) fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, Error> 
             format!("{prefix}/{name}")
         };
         let place = item.path();
-        let meta = fs::symlink_metadata(&place).map_err(|source| failed(&place, source))?;
+        let Some(meta) = stat(&place)? else {
+            continue;
+        };
         let (kind, size, children) = if meta.file_type().is_symlink() {
             (EntryKind::Link, 0, Vec::new())
         } else if meta.is_dir() {
@@ -355,6 +367,15 @@ mod tests {
             Err(Error::StatePath { why, .. }) => why,
             other => panic!("{asked} wasn't refused: {other:?}"),
         }
+    }
+
+    #[test]
+    fn stat_gives_none_for_a_path_that_is_gone() {
+        let root = tempfile::tempdir().unwrap();
+
+        let meta = stat(&root.path().join("news.jsonl.1.partial")).unwrap();
+
+        assert!(meta.is_none());
     }
 
     #[test]
