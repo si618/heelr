@@ -47,6 +47,8 @@ pub const ROUND_LABEL: &str = "heelr.round";
 /// The label `heelr run done` sets on a worker before it ends the worker's terminal, to the
 /// time of the run's `done` news. `hc` keeps a finished terminal's labels for a day, so a
 /// watcher that starts after `heelr clean` removed that news still knows the run is over.
+/// `heelr down --drover` sets it on a drover before it ends it, to the time it ran, so a
+/// watcher that starts later makes no news of that drover's end.
 pub const DONE_LABEL: &str = "heelr.done";
 /// The label `heelr run status` sets on a worker to the time of its last report. Setting
 /// it makes `hc` send the watcher a `labels` event, so nothing polls the progress log.

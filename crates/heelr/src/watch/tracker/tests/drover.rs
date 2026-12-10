@@ -291,3 +291,16 @@ fn a_snapshot_tells_of_a_drover_that_ended_in_a_terminal_whose_address_an_earlie
         )]
     );
 }
+
+#[test]
+fn a_snapshot_makes_no_news_of_a_drover_that_heelr_down_ended() {
+    let mut tracker = Tracker::new(&[]);
+    let mut ended = finished_terminal(drover("t1"), None);
+    ended
+        .labels
+        .insert(crate::hc::DONE_LABEL.to_string(), "5".to_string());
+
+    let made = tracker.hear(Event::Snapshot(vec![ended]), 6);
+
+    assert_eq!(made, []);
+}

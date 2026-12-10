@@ -510,6 +510,8 @@ impl Tracker {
         let unsaid: Vec<News> = terminals
             .iter()
             .filter(|detail| detail.is_finished() && detail.has_role(&Role::Drover))
+            // `heelr down --drover` labels the drover it ends, and that end isn't news.
+            .filter(|detail| !detail.labels.contains_key(DONE_LABEL))
             .filter(|detail| drover_before.as_deref() != Some(detail.address.as_str()))
             .filter(|detail| !self.said_drover_ended(detail))
             .map(|detail| {

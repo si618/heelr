@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::error::Error;
-use crate::hc::{Detail, Hc, Role, live_terminals, space_name, space_of, space_shown};
+use crate::hc::{DONE_LABEL, Detail, Hc, Role, live_terminals, space_name, space_of, space_shown};
 use crate::state::Space;
 use crate::up;
 
@@ -52,7 +52,8 @@ impl Down {
 /// `drover` is set. Workers are left: a worker outlives its drover, and `heelr up` gives
 /// a new drover the runs that are live. The terminal this runs in is never ended. It
 /// records under `root`, at `at`, that the engineer ended the watcher, before it ends it,
-/// so no command starts another on its own until `heelr up` does.
+/// so no command starts another on its own until `heelr up` does. A drover it ends gets
+/// `heelr.done` first, so the next watcher makes no news of its end.
 pub fn down(
     hc: &impl Hc,
     root: &Path,
@@ -78,6 +79,11 @@ pub fn down(
                 detail.has_role(&role) && hc.own_address() != Some(detail.address.as_str())
             };
             for detail in terminals.iter().filter(with_role) {
+                // The watcher has ended already, so none hears this drover end. The label
+                // tells the next watcher that the engineer ended it, and it wasn't lost.
+                if role == Role::Drover {
+                    hc.label(&detail.address, DONE_LABEL, &at.to_string())?;
+                }
                 hc.kill(&detail.address)?;
                 ended.push(detail.address.clone());
             }
@@ -227,6 +233,34 @@ mod tests {
             "ended the watcher of space sp1 in terminal t2\n\
              ended the drover of space sp1 in terminal t1"
         );
+    }
+
+    #[test]
+    fn down_labels_the_drover_done_before_it_ends_it_and_leaves_the_rest_unlabelled() {
+        let state = tempfile::tempdir().unwrap();
+        let with_drover = hc();
+        let without = hc();
+
+        down(&with_drover, state.path(), Some("sp1"), true, 5).unwrap();
+        down(&without, state.path(), Some("sp1"), false, 5).unwrap();
+
+        assert_eq!(
+            *with_drover.labelled.borrow(),
+            [("t1".to_string(), DONE_LABEL.to_string(), "5".to_string())]
+        );
+        assert_eq!(*without.labelled.borrow(), []);
+    }
+
+    #[test]
+    fn down_ends_no_drover_whose_label_hc_refuses() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = hc();
+        hc.refuse_label.set(true);
+
+        let result = down(&hc, state.path(), Some("sp1"), true, 5);
+
+        assert!(matches!(result, Err(Error::DownHeld { .. })), "{result:?}");
+        assert_eq!(*hc.killed.borrow(), ["t2"]);
     }
 
     #[test]
