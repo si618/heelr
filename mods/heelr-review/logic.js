@@ -1597,7 +1597,7 @@ function markPart(diff, id) {
     text: mark
       ? `${mark.emoji} ${mark.means}${
           mark.sent
-            ? ` · sent in ${mark.sent}`
+            ? ` · sent in submission ${mark.sent}`
             : mark.asked
               ? " · sent with your follow-up"
               : mark.goes
@@ -1618,7 +1618,8 @@ function followUpParts(diff, id, count) {
   return followUps(diff, id)
     .filter((said) => said.after === count)
     .map((said) => ({
-      label: `You followed up · ${wentAs(said)}`,
+      // The box has room for the word, which the row's label leaves out.
+      label: `You followed up · ${said.sent ? `sent in submission ${said.sent}` : wentAs(said)}`,
       text: said.body,
       colour: "idle",
     }));

@@ -1092,7 +1092,7 @@ test("commentDetail says which mark you gave the answer, last", () => {
   });
   assert.equal(
     commentDetail(withMark("question", "S2"), "C1").at(-1).text,
-    "❓ I can't tell what the answer means · sent in S2",
+    "❓ I can't tell what the answer means · sent in submission S2",
   );
   assert.equal(
     commentDetail(withMark("up"), "C1").at(-1).text,
@@ -1320,7 +1320,7 @@ test("commentDetail gives a comment's thread in the order it was said", () => {
   assert.deepEqual(commentDetail(thread, "C1").slice(-5), [
     { label: "Worker proposes wontfix", text: "the name is public" },
     {
-      label: "You followed up · sent in S2",
+      label: "You followed up · sent in submission S2",
       text: "why public?",
       colour: "idle",
     },
@@ -1646,10 +1646,10 @@ test("detail puts your mark under the worker's latest answer to the finding, the
     { label: "Worker proposes fixed", text: "read two" },
     {
       label: "You marked it",
-      text: "❓ I can't tell what the answer means · sent in S2",
+      text: "❓ I can't tell what the answer means · sent in submission S2",
     },
     {
-      label: "You followed up · sent in S2",
+      label: "You followed up · sent in submission S2",
       text: "main reads two",
       colour: "idle",
     },
