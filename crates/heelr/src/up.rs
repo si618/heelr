@@ -8,8 +8,9 @@ use serde::Serialize;
 use crate::demo;
 use crate::error::Error;
 use crate::hc::{
-    Detail, Hc, Launch, Parent, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL, drover_template,
-    live_terminals, require_template, space_name, space_of, space_shown, task_not_sent,
+    DONE_LABEL, Detail, Hc, Launch, Parent, ROLE_LABEL, RUN_LABEL, Role, SPACE_LABEL,
+    drover_template, live_terminals, require_template, space_name, space_of, space_shown,
+    task_not_sent,
 };
 use crate::playbook::{self, Playbook};
 use crate::reviewers::{self, ReviewerFile};
@@ -321,6 +322,14 @@ pub(crate) fn up_with(
         }
         (Some(_), None) => {}
         (None, _) => require_template(hc, template)?,
+    }
+    // A `heelr down --drover` whose kill failed leaves the drover live with `heelr.done`,
+    // and with it a later end of this drover would be no news.
+    let marked = terminals
+        .iter()
+        .filter(|detail| detail.has_role(&Role::Drover) && detail.labels.contains_key(DONE_LABEL));
+    for detail in marked {
+        hc.label(&detail.address, DONE_LABEL, "")?;
     }
     // It's written before anything starts, so a copy that can't be written starts nothing.
     // The space keeps a copy, so a drover that takes over reads what the last one read, and
@@ -1215,6 +1224,41 @@ mod tests {
             result.to_text(),
             "space sp1 already has a drover, in terminal t4"
         );
+    }
+
+    #[test]
+    fn up_clears_heelr_done_from_a_live_drover_it_keeps_and_labels_no_other() {
+        let state = tempfile::tempdir().unwrap();
+        let mut marked = shell();
+        marked.terminals.push(terminal(
+            "t4",
+            &[
+                (SPACE_LABEL, "sp1"),
+                (ROLE_LABEL, "drover"),
+                (DONE_LABEL, "5"),
+            ],
+        ));
+        let mut unmarked = shell();
+        unmarked.terminals.push(terminal(
+            "t4",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+
+        up(&marked, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
+        up(
+            &unmarked,
+            state.path(),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(
+            *marked.labelled.borrow(),
+            [("t4".to_string(), DONE_LABEL.to_string(), String::new())]
+        );
+        assert_eq!(*unmarked.labelled.borrow(), []);
     }
 
     #[test]

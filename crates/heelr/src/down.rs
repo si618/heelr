@@ -81,10 +81,18 @@ pub fn down(
             for detail in terminals.iter().filter(with_role) {
                 // The watcher has ended already, so none hears this drover end. The label
                 // tells the next watcher that the engineer ended it, and it wasn't lost.
-                if role == Role::Drover {
+                let drover = role == Role::Drover;
+                if drover {
                     hc.label(&detail.address, DONE_LABEL, &at.to_string())?;
                 }
-                hc.kill(&detail.address)?;
+                if let Err(error) = hc.kill(&detail.address) {
+                    // The drover lives on, and with the label a later end of it would be
+                    // no news. `heelr up` clears the label too, if this can't.
+                    if drover {
+                        let _ = hc.label(&detail.address, DONE_LABEL, "");
+                    }
+                    return Err(error);
+                }
                 ended.push(detail.address.clone());
             }
             Ok(ended)
@@ -249,6 +257,30 @@ mod tests {
             [("t1".to_string(), DONE_LABEL.to_string(), "5".to_string())]
         );
         assert_eq!(*without.labelled.borrow(), []);
+    }
+
+    #[test]
+    fn down_takes_heelr_done_off_a_drover_it_could_not_end() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = FakeHc {
+            terminals: vec![terminal(
+                "t1",
+                &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+            )],
+            ..FakeHc::default()
+        };
+        hc.refuse_kill.set(true);
+
+        let result = down(&hc, state.path(), Some("sp1"), true, 5);
+
+        assert!(matches!(result, Err(Error::DownHeld { .. })), "{result:?}");
+        assert_eq!(
+            *hc.labelled.borrow(),
+            [
+                ("t1".to_string(), DONE_LABEL.to_string(), "5".to_string()),
+                ("t1".to_string(), DONE_LABEL.to_string(), String::new()),
+            ]
+        );
     }
 
     #[test]

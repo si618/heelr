@@ -59,7 +59,8 @@ pub trait Hc {
     /// Types `text` into a terminal and submits it, and says whether the agent started a
     /// turn on it. `hc` refuses a blocked program.
     fn send(&self, address: &str, text: &str) -> Result<Typed, Error>;
-    /// Sets one label on a terminal. Everything that follows `hc events` hears of it.
+    /// Sets one label on a terminal, or removes it when `value` is empty. Everything that
+    /// follows `hc events` hears of it.
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error>;
     /// Ends the program in a terminal, and comes back once it has ended.
     fn kill(&self, address: &str) -> Result<(), Error>;
