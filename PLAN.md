@@ -107,6 +107,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `watch.jsonl`: what the watcher wrote
   - `drover-taken.json`: the last news the drover took from the watcher
   - `watcher-heartbeat`: when the watcher last read an event from `hc events` or went to follow its space again, so a command can tell a stuck watcher from a working one
+  - `watcher-debug`: written by `heelr up --debug`, and removed by `heelr up` without it, so a watcher started again runs with `--debug` as `heelr up` started it
   - `watcher-down`: written by `heelr down`, and removed by `heelr up`, so nothing starts the watcher in between
   - `watcher.lock`: locked by `heelr down` while it holds and ends the watcher, by `heelr up` from before it lists the terminals until its drover has started, and by another command while it decides to start the watcher, so they take turns
   - `sessions.jsonl`: the agent session each terminal Heelr started began with

@@ -1,6 +1,8 @@
 //! herdr-core with a fixed set of terminals, for the tests of the modules that call it.
 
 use std::cell::{Cell, RefCell};
+use std::fs::File;
+use std::path::PathBuf;
 
 use super::{
     AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, RUN_LABEL,
@@ -104,12 +106,29 @@ pub(crate) struct FakeHc {
     pub refuse_label: Cell<bool>,
     /// Every address `kill` ended, in order.
     pub killed: RefCell<Vec<String>>,
+    /// Whether `kill` fails.
+    pub refuse_kill: Cell<bool>,
+    /// A file whose lock `watched` checks at each call it records.
+    pub lock_file: Option<PathBuf>,
+    /// With `lock_file`, each listing, start, run, and kill, in order, with whether another
+    /// handle held the file's lock then.
+    pub watched: RefCell<Vec<(&'static str, bool)>>,
     /// The status `terminal` reports for the terminal `start` made, each time it's
     /// asked, in order. After the last, it reports the last again.
     pub started_status: RefCell<std::collections::VecDeque<Option<Reported>>>,
 }
 
 impl FakeHc {
+    /// Records `call`, with whether another handle holds the lock on `lock_file`.
+    fn watch(&self, call: &'static str) {
+        let Some(path) = &self.lock_file else {
+            return;
+        };
+        let held = File::open(path)
+            .is_ok_and(|file| matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+        self.watched.borrow_mut().push((call, held));
+    }
+
     /// The terminals `hc` knows: `terminals`, and `launched_terminals` once one launched.
     fn known(&self) -> impl Iterator<Item = &Detail> {
         let launched = !self.launched.borrow().is_empty() || !self.programs.borrow().is_empty();
@@ -137,6 +156,7 @@ impl FakeHc {
 
 impl Hc for FakeHc {
     fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error> {
+        self.watch("ls");
         self.listings.set(self.listings.get() + 1);
         let either = |detail: &Detail| {
             detail.has_label(SPACE_LABEL, space) || detail.has_label(WATCHED_LABEL, space)
@@ -186,6 +206,7 @@ impl Hc for FakeHc {
     }
 
     fn start(&self, launch: &Launch) -> Result<Started, Error> {
+        self.watch("start");
         let full = self
             .start_at_most
             .get()
@@ -204,6 +225,7 @@ impl Hc for FakeHc {
     }
 
     fn run_program(&self, program: &Program) -> Result<Started, Error> {
+        self.watch("run");
         if self.refuse_run.get() {
             return Err(Error::HcFailed {
                 args: vec!["run".to_string()],
@@ -252,6 +274,13 @@ impl Hc for FakeHc {
     }
 
     fn kill(&self, address: &str) -> Result<(), Error> {
+        self.watch("kill");
+        if self.refuse_kill.get() {
+            return Err(Error::HcFailed {
+                args: vec!["kill".to_string()],
+                stderr: "the core stopped".to_string(),
+            });
+        }
         self.killed.borrow_mut().push(address.to_string());
         Ok(())
     }

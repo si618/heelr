@@ -207,7 +207,8 @@ pub fn revive(
             cwd: Some(dir),
             ..Extras::default()
         };
-        start_watcher(hc, &space, heelr, false, &extras).map(Some)
+        let debug = folder.watcher_debug().exists();
+        start_watcher(hc, &space, heelr, debug, &extras).map(Some)
     })();
     let stopped = "the space's watcher stopped answering";
     match started {
@@ -254,6 +255,22 @@ pub(crate) fn lock(space: &Space) -> Result<File, Error> {
 /// Records that the engineer ended `space`'s watcher, so no command starts it on its own.
 pub(crate) fn hold(space: &Space, at: u64) -> Result<(), Error> {
     write_whole(&space.watcher_down(), &at.to_string())
+}
+
+/// Records whether `heelr up` started the space's watcher with `--debug`, so a command that
+/// starts it again does the same.
+pub(super) fn remember_debug(space: &Space, debug: bool) -> Result<(), Error> {
+    if debug {
+        return write_whole(&space.watcher_debug(), "");
+    }
+    let path = space.watcher_debug();
+    match std::fs::remove_file(&path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::State {
+            path,
+            source: error,
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// Removes what [`hold`] recorded, so a watcher that ends is started again.
@@ -327,22 +344,21 @@ mod tests {
     }
 
     #[test]
-    fn revive_waits_for_down_and_starts_nothing_once_down_holds_the_watcher() {
+    fn revive_holds_the_lock_while_it_checks_again_and_starts_the_watcher() {
         let state = tempfile::tempdir().unwrap();
         let folder = Space::new(state.path(), "sp1").unwrap();
-        let held = lock(&folder).unwrap();
-        let root = state.path().to_path_buf();
+        let hc = FakeHc {
+            lock_file: Some(folder.watcher_lock()),
+            ..without_watcher()
+        };
 
-        let reviving = std::thread::spawn(move || {
-            let hc = without_watcher();
-            let revived = revive(&hc, &root, Some("sp1"), Path::new("/bin/heelr"), 0);
-            (revived, hc.programs.into_inner().len())
-        });
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        hold(&folder, 5).unwrap();
-        drop(held);
+        revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
 
-        assert_eq!(reviving.join().unwrap(), (None, 0));
+        // The first listing, before the lock, finds that the space needs a watcher.
+        assert_eq!(
+            *hc.watched.borrow(),
+            [("ls", false), ("ls", true), ("run", true)]
+        );
     }
 
     #[test]

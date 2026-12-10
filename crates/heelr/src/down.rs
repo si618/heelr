@@ -62,28 +62,39 @@ pub fn down(
 ) -> Result<Down, Error> {
     let space = space_of(hc, space)?;
     let folder = Space::new(root, &space)?;
+    // A mistyped id would otherwise get a state folder, and a hold in it.
+    if !folder.dir().exists() && live_terminals(hc, &space)?.is_empty() {
+        return Err(Error::UnknownSpace { space });
+    }
     // Held until the watcher has ended, so a command that starts the watcher either starts
     // it before this lists the terminals, or finds the hold and starts nothing.
     let _lock = up::lock(&folder)?;
     up::hold(&folder, at)?;
-    let terminals = live_terminals(hc, &space)?;
-    let end = |role: Role| -> Result<Vec<String>, Error> {
-        let mut ended = Vec::new();
-        let with_role = |detail: &&Detail| {
-            detail.has_role(&role) && hc.own_address() != Some(detail.address.as_str())
+    let ended = (|| {
+        let terminals = live_terminals(hc, &space)?;
+        let end = |role: Role| -> Result<Vec<String>, Error> {
+            let mut ended = Vec::new();
+            let with_role = |detail: &&Detail| {
+                detail.has_role(&role) && hc.own_address() != Some(detail.address.as_str())
+            };
+            for detail in terminals.iter().filter(with_role) {
+                hc.kill(&detail.address)?;
+                ended.push(detail.address.clone());
+            }
+            Ok(ended)
         };
-        for detail in terminals.iter().filter(with_role) {
-            hc.kill(&detail.address)?;
-            ended.push(detail.address.clone());
-        }
-        Ok(ended)
-    };
-    let watchers = end(Role::Watch)?;
-    let drovers = if drover {
-        end(Role::Drover)?
-    } else {
-        Vec::new()
-    };
+        let watchers = end(Role::Watch)?;
+        let drovers = if drover {
+            end(Role::Drover)?
+        } else {
+            Vec::new()
+        };
+        Ok((terminals, watchers, drovers))
+    })();
+    let (terminals, watchers, drovers) = ended.map_err(|source| Error::DownHeld {
+        space: space.clone(),
+        source: Box::new(source),
+    })?;
     Ok(Down {
         space_name: space_name(&terminals),
         space,
@@ -112,26 +123,56 @@ mod tests {
     }
 
     #[test]
-    fn down_waits_while_a_command_decides_whether_to_start_the_watcher() {
+    fn down_holds_the_lock_while_it_lists_and_ends_the_watcher() {
         let state = tempfile::tempdir().unwrap();
         let folder = Space::new(state.path(), "sp1").unwrap();
-        let held = up::lock(&folder).unwrap();
-        let root = state.path().to_path_buf();
+        let hc = FakeHc {
+            lock_file: Some(folder.watcher_lock()),
+            ..hc()
+        };
 
-        let ending = std::thread::spawn(move || {
-            let hc = hc();
-            down(&hc, &root, Some("sp1"), false, 5).unwrap();
-            hc.killed.into_inner()
-        });
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        let held_while_locked = folder.watcher_down().exists();
-        drop(held);
+        down(&hc, state.path(), Some("sp1"), false, 5).unwrap();
+
+        // The first listing asks whether the space is known, before the lock.
+        assert_eq!(
+            *hc.watched.borrow(),
+            [("ls", false), ("ls", true), ("kill", true)]
+        );
+    }
+
+    #[test]
+    fn down_refuses_a_space_it_knows_nothing_of_and_writes_nothing() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = hc();
+
+        let result = down(&hc, state.path(), Some("sp3"), true, 5);
 
         assert!(
-            !held_while_locked,
-            "down recorded its hold while the lock was taken"
+            matches!(&result, Err(Error::UnknownSpace { space }) if space == "sp3"),
+            "{result:?}"
         );
-        assert_eq!(ending.join().unwrap(), ["t2"]);
+        assert!(!Space::new(state.path(), "sp3").unwrap().dir().exists());
+    }
+
+    #[test]
+    fn down_says_the_hold_is_in_place_when_it_fails_after_writing_it() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = hc();
+        hc.refuse_kill.set(true);
+
+        let result = down(&hc, state.path(), Some("sp1"), false, 5);
+
+        let error = result.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "`hc kill` failed: the core stopped. The hold is in place, so no command starts the watcher of space sp1 again until `heelr up`"
+        );
+        assert!(
+            Space::new(state.path(), "sp1")
+                .unwrap()
+                .watcher_down()
+                .exists()
+        );
     }
 
     #[test]
@@ -203,6 +244,9 @@ mod tests {
     fn down_says_so_when_the_space_has_no_watcher() {
         let state = tempfile::tempdir().unwrap();
         let hc = hc();
+
+        // The space is known by its state, and has no live terminal.
+        std::fs::create_dir_all(Space::new(state.path(), "sp3").unwrap().dir()).unwrap();
 
         let down = down(&hc, state.path(), Some("sp3"), true, 5).unwrap();
 

@@ -270,6 +270,10 @@ pub enum Error {
     EventsEnded { space: String },
     /// The space has no terminal left, so its watcher ended.
     SpaceClosed { space: String },
+    /// `heelr down` found no live terminal in the space, and no state of it.
+    UnknownSpace { space: String },
+    /// `heelr down` recorded that the engineer ended the space's watcher, and then failed.
+    DownHeld { space: String, source: Box<Error> },
     /// A URL isn't one an artifact has.
     ArtifactUrl { url: String },
 }
@@ -715,6 +719,14 @@ impl fmt::Display for Error {
                 f,
                 "the demo's drover in terminal {address} ended before it took its task, so the demo was removed: run `heelr demo` again"
             ),
+            Self::UnknownSpace { space } => write!(
+                f,
+                "space {space} has no live terminal and no state, so there's nothing to end: check the space's id"
+            ),
+            Self::DownHeld { space, source } => write!(
+                f,
+                "{source}. The hold is in place, so no command starts the watcher of space {space} again until `heelr up`"
+            ),
             Self::SpaceClosed { space } => write!(
                 f,
                 "space {space} has closed: no terminal carries its label, so its watcher ended"
@@ -746,7 +758,9 @@ impl std::error::Error for Error {
             | Self::NoFolder { source }
             | Self::GitNotStarted { source }
             | Self::CheckNotStarted { source, .. } => Some(source),
+            Self::DownHeld { source, .. } => Some(source.as_ref()),
             Self::HcFailed { .. }
+            | Self::UnknownSpace { .. }
             | Self::HcVersion { .. }
             | Self::NoSpace
             | Self::SpaceClosed { .. }

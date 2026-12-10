@@ -226,6 +226,12 @@ impl Space {
         self.dir.join("watcher-heartbeat")
     }
 
+    /// The file `heelr up --debug` writes, and `heelr up` without it removes. While it's
+    /// there, a command that starts the watcher again starts it with `--debug`.
+    pub fn watcher_debug(&self) -> PathBuf {
+        self.dir.join("watcher-debug")
+    }
+
     /// The file a command locks while it decides whether to start or end the space's
     /// watcher, so `heelr down` and a command that starts the watcher take turns.
     pub fn watcher_lock(&self) -> PathBuf {

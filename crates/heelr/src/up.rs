@@ -20,7 +20,7 @@ mod watcher;
 
 pub use watcher::{Revived, STUCK_MS, revive};
 pub(crate) use watcher::{hold, lock};
-use watcher::{release, start_watcher};
+use watcher::{release, remember_debug, start_watcher};
 
 /// What `heelr up` found or did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -377,8 +377,10 @@ pub(crate) fn up_with(
         .map(str::trim)
         .filter(|prompt| !prompt.is_empty())
         .map(String::from);
-    // `heelr up` undoes `heelr down`, so a watcher that ends from now on is started again.
+    // `heelr up` undoes `heelr down`, so a watcher that ends from now on is started again,
+    // with `--debug` as this one has it or not.
     release(&folder)?;
+    remember_debug(&folder, debug)?;
     // The watcher starts first, so it sees the drover start.
     let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
         Some(address) => (address, false),
@@ -1138,33 +1140,55 @@ mod tests {
         );
     }
 
-    #[test]
-    fn up_waits_while_down_holds_the_watcher_and_releases_it_after() {
+    /// Space `sp1` with a live drover and no watcher, after `heelr up` with `debug`, and
+    /// the program a command that starts the watcher again then runs.
+    fn started_again_after_up(debug: bool, before: impl FnOnce(&Space)) -> Vec<String> {
         let state = tempfile::tempdir().unwrap();
         let folder = Space::new(state.path(), "sp1").unwrap();
-        hold(&folder, 5).unwrap();
-        let held = lock(&folder).unwrap();
-        let root = state.path().to_path_buf();
+        before(&folder);
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t4",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+        up(&hc, state.path(), None, Path::new("/bin/heelr"), debug).unwrap();
 
-        let starting = std::thread::spawn(move || {
-            let mut hc = shell();
-            hc.terminals.push(terminal(
-                "t4",
-                &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
-            ));
-            up(&hc, &root, None, Path::new("/bin/heelr"), false).unwrap();
-            hc.programs.into_inner().len()
+        revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0).unwrap();
+
+        hc.programs.borrow().last().unwrap().argv.clone()
+    }
+
+    #[test]
+    fn up_with_debug_has_a_watcher_started_again_run_with_debug() {
+        let argv = started_again_after_up(true, |_| {});
+
+        assert_eq!(argv, ["/bin/heelr", "watch", "--space", "sp1", "--debug"]);
+    }
+
+    #[test]
+    fn up_without_debug_has_a_watcher_started_again_run_without_it() {
+        let argv = started_again_after_up(false, |folder| {
+            write_whole(&folder.watcher_debug(), "").unwrap();
         });
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        let held_while_locked = folder.watcher_down().exists();
-        drop(held);
 
-        assert!(
-            held_while_locked,
-            "up released the hold while the lock was taken"
+        assert_eq!(argv, ["/bin/heelr", "watch", "--space", "sp1"]);
+    }
+
+    #[test]
+    fn up_holds_the_lock_from_its_listing_until_the_drover_has_started() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        let hc = FakeHc {
+            lock_file: Some(folder.watcher_lock()),
+            ..shell()
+        };
+
+        up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
+
+        assert_eq!(
+            *hc.watched.borrow(),
+            [("ls", true), ("run", true), ("start", true)]
         );
-        assert_eq!(starting.join().unwrap(), 1);
-        assert!(!folder.watcher_down().exists());
     }
 
     #[test]
