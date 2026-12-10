@@ -251,7 +251,7 @@ fn start_with_real_agents_is_refused_while_a_demo_with_fake_agents_is_live_witho
     );
     assert_eq!(
         result.unwrap_err().to_string(),
-        "a demo is live in space heelr-demo-fake, in terminal t6, and both demos keep their files in one folder, so they can't run at once: run `heelr demo end`, or stop that terminal, then run `heelr demo` again"
+        "a demo is live in space heelr-demo-fake, in terminal t6, and both demos keep their files in one folder, so they can't run at once: stop that terminal, then run `heelr demo` again"
     );
     assert!(!record.exists());
     assert!(!root.path().join("demo").join("heelr-demo").exists());
