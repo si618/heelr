@@ -415,7 +415,14 @@ fn session_command(hc: &HcCli) -> Result<(String, ExitCode), Error> {
     let root = state::root_from_env()?;
     let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
     let new_id = || uuid::Uuid::new_v4().to_string();
-    let arguments = session::start(hc, &root, &folder, new_id, run::now())?;
+    let arguments = session::start(
+        hc,
+        &root,
+        &folder,
+        new_id,
+        run::now(),
+        fixes::last_delivered_from,
+    )?;
     Ok((arguments, ExitCode::SUCCESS))
 }
 

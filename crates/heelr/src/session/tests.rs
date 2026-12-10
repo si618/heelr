@@ -42,6 +42,11 @@ fn of_round(role: &str) -> FakeHc {
     ])
 }
 
+/// No run was delivered where the terminal starts.
+fn nothing_delivered(_: &Space, _: &Path) -> Option<String> {
+    None
+}
+
 fn sessions(root: &Path) -> Vec<Session> {
     let space = Space::new(root, "sp1").unwrap();
     space.sessions().read::<Session>().unwrap().records
@@ -57,6 +62,7 @@ fn started(hc: &FakeHc) -> (String, Vec<Session>) {
         Path::new("/work"),
         || SESSION.to_string(),
         7,
+        nothing_delivered,
     )
     .unwrap();
     (arguments, sessions(root.path()))
@@ -184,6 +190,90 @@ fn start_titles_each_reviewer_with_its_review_and_then_its_name() {
     assert_eq!(adversary.as_deref(), Some("fix-anchors\u{a0}adversary"));
 }
 
+/// The title `heelr session` gives the terminal with `role` of round 2 of the review
+/// `main`, which starts in `/work`, when `run` was the last delivered there.
+fn title_after_delivery(role: &str, run: Option<&str>) -> Option<String> {
+    let state = tempfile::tempdir().unwrap();
+    let hc = in_terminal(&[
+        (ROLE_LABEL, role),
+        (REVIEW_LABEL, "main"),
+        (ROUND_LABEL, "2"),
+    ]);
+    let delivered = |_: &Space, folder: &Path| {
+        assert_eq!(folder, Path::new("/work"));
+        run.map(str::to_string)
+    };
+
+    let arguments = start(
+        &hc,
+        state.path(),
+        Path::new("/work"),
+        || SESSION.to_string(),
+        7,
+        delivered,
+    )
+    .unwrap();
+
+    arguments
+        .split_once(" -n ")
+        .map(|(_, title)| title.to_string())
+}
+
+#[test]
+fn start_titles_a_reviewer_with_the_run_delivered_where_it_starts_and_not_the_folder() {
+    let reviewer = title_after_delivery("reviewer", Some("drover-lost"));
+    let security = title_after_delivery("security", Some("drover-lost"));
+    let adversary = title_after_delivery("adversary", Some("drover-lost"));
+
+    assert_eq!(reviewer.as_deref(), Some("drover-lost\u{a0}standards"));
+    assert_eq!(security.as_deref(), Some("drover-lost\u{a0}security"));
+    assert_eq!(adversary.as_deref(), Some("drover-lost\u{a0}adversary"));
+}
+
+#[test]
+fn start_titles_a_verifier_with_the_run_delivered_where_it_starts_and_not_the_folder() {
+    let verifier = title_after_delivery("verifier", Some("drover-lost"));
+
+    assert_eq!(verifier.as_deref(), Some("drover-lost\u{a0}verifier"));
+}
+
+#[test]
+fn start_titles_a_round_with_its_review_when_no_run_it_can_name_was_delivered() {
+    let none = title_after_delivery("security", None);
+    let unsafe_name = title_after_delivery("security", Some("drover lost"));
+
+    assert_eq!(none.as_deref(), Some("main\u{a0}security"));
+    assert_eq!(unsafe_name.as_deref(), Some("main\u{a0}security"));
+}
+
+#[test]
+fn start_titles_a_worker_and_the_drover_without_asking_what_was_delivered() {
+    let state = tempfile::tempdir().unwrap();
+    let asked = |_: &Space, _: &Path| -> Option<String> { panic!("asked what was delivered") };
+
+    let worker = start(
+        &worker(),
+        state.path(),
+        Path::new("/work"),
+        || SESSION.to_string(),
+        7,
+        asked,
+    )
+    .unwrap();
+    let drover = start(
+        &in_terminal(&[(ROLE_LABEL, "drover")]),
+        state.path(),
+        Path::new("/work"),
+        || SESSION.to_string(),
+        7,
+        asked,
+    )
+    .unwrap();
+
+    assert_eq!(worker, format!("--session-id {SESSION} -n fix-anchors"));
+    assert_eq!(drover, format!("--session-id {SESSION} -n drover"));
+}
+
 #[test]
 fn start_gives_a_title_that_a_shell_keeps_as_one_word() {
     let (arguments, _) = started(&of_round("security"));
@@ -282,6 +372,7 @@ fn start_adds_a_second_line_for_a_second_session_in_the_same_terminal() {
         Path::new("/work"),
         || SESSION.to_string(),
         7,
+        nothing_delivered,
     )
     .unwrap();
     start(
@@ -290,6 +381,7 @@ fn start_adds_a_second_line_for_a_second_session_in_the_same_terminal() {
         Path::new("/work"),
         || OTHER_SESSION.to_string(),
         9,
+        nothing_delivered,
     )
     .unwrap();
 
@@ -312,6 +404,7 @@ fn start_refuses_a_terminal_without_a_role_and_records_nothing() {
         Path::new("/work"),
         || SESSION.to_string(),
         7,
+        nothing_delivered,
     );
 
     assert!(matches!(result, Err(Error::NoRole)), "{result:?}");
@@ -329,6 +422,7 @@ fn start_refuses_a_process_outside_a_terminal() {
         Path::new("/work"),
         || SESSION.to_string(),
         7,
+        nothing_delivered,
     );
 
     assert!(matches!(result, Err(Error::NoRole)), "{result:?}");

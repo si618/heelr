@@ -69,12 +69,12 @@ pub(crate) const DROVER_TITLE: &str = "drover";
 /// The word a verifier's title ends with, where a reviewer's has its name.
 pub(crate) const VERIFIER_TITLE: &str = "verifier";
 
-/// The title of a terminal of a round of `review`: the review, then `part`, which is the
+/// The title of a terminal of a round that reads the work of `run`: the run, then `part`, which is the
 /// reviewer's name or [`VERIFIER_TITLE`], so the tabs of one run read together. A no-break
 /// space joins them, because a template's command is `claude $(heelr session)` and the
 /// shell splits what `heelr session` prints at each space.
-pub(crate) fn round_title(review: &str, part: &str) -> String {
-    format!("{review}\u{a0}{part}")
+pub(crate) fn round_title(run: &str, part: &str) -> String {
+    format!("{run}\u{a0}{part}")
 }
 
 /// Whether `word` can go into a template's command line as part of a title. The shell
@@ -87,10 +87,22 @@ fn is_title_word(word: &str) -> bool {
 
 /// The title of the terminal with `role` and the rest of its `labels`: what its tab reads
 /// in the Herdr app. A worker's is its run, a reviewer's and a verifier's are
-/// [`round_title`], and the drover's is [`DROVER_TITLE`]. `None` for any other role, and
-/// for a run or a review whose name [`is_title_word`] refuses.
-fn title(role: &Role, labels: &BTreeMap<String, String>) -> Option<String> {
+/// [`round_title`], and the drover's is [`DROVER_TITLE`]. A round's title names
+/// `delivered`, the run whose work the round reads. A review goes by its worktree's
+/// folder, which isn't the run's name when the run has no worktree of its own, so the
+/// review's name stands in only when no run is known. `None` for any other role, and for a
+/// run or a review whose name [`is_title_word`] refuses.
+fn title(
+    role: &Role,
+    labels: &BTreeMap<String, String>,
+    delivered: Option<&String>,
+) -> Option<String> {
     let word = |label: &str| labels.get(label).filter(|word| is_title_word(word));
+    let reviewed = || {
+        delivered
+            .filter(|run| is_title_word(run))
+            .or_else(|| word(REVIEW_LABEL))
+    };
     match role {
         Role::Drover => Some(DROVER_TITLE.to_string()),
         Role::Worker => word(RUN_LABEL).cloned(),
@@ -103,9 +115,9 @@ fn title(role: &Role, labels: &BTreeMap<String, String>) -> Option<String> {
                     .and_then(|name| Reviewer::named(name).ok())
                     .unwrap_or(Reviewer::Standards),
             };
-            word(REVIEW_LABEL).map(|review| round_title(review, reviewer.name()))
+            reviewed().map(|run| round_title(run, reviewer.name()))
         }
-        Role::Verifier => word(REVIEW_LABEL).map(|review| round_title(review, VERIFIER_TITLE)),
+        Role::Verifier => reviewed().map(|run| round_title(run, VERIFIER_TITLE)),
         Role::Watch | Role::Other(_) => None,
     }
 }
@@ -115,7 +127,9 @@ fn title(role: &Role, labels: &BTreeMap<String, String>) -> Option<String> {
 /// that Heelr started again carries the session to resume in its `heelr.session` label, and
 /// gets `--resume`. Any other gets the session `new_id` makes, and `--session-id`. Both
 /// get `-n` with the terminal's [`title`], when it has one, which Claude Code sets as the
-/// terminal's title. Either way, Heelr records the session with the terminal and `folder`, the folder the agent
+/// terminal's title. `delivered` gives the run last delivered in the worktree a folder is
+/// in, which is the run a reviewer or a verifier that starts there reads, and only they
+/// ask it. Either way, Heelr records the session with the terminal and `folder`, the folder the agent
 /// starts in, so a worker can be started again once it has stopped.
 pub fn start(
     hc: &impl Hc,
@@ -123,6 +137,7 @@ pub fn start(
     folder: &Path,
     new_id: impl FnOnce() -> String,
     at: u64,
+    delivered: impl FnOnce(&Space, &Path) -> Option<String>,
 ) -> Result<String, Error> {
     let address = hc.own_address().ok_or(Error::NoRole)?;
     let mut labels = hc.terminal(address)?.labels;
@@ -131,7 +146,14 @@ pub fn start(
     let resumes = labels
         .remove(SESSION_LABEL)
         .filter(|session| is_session_id(session));
-    let title = title(&role, &labels);
+    let space = Space::new(root, &space)?;
+    let delivered = match role {
+        Role::Reviewer | Role::Security | Role::Adversary | Role::Verifier => {
+            delivered(&space, folder)
+        }
+        Role::Drover | Role::Worker | Role::Watch | Role::Other(_) => None,
+    };
+    let title = title(&role, &labels, delivered.as_ref());
     let (session, mut arguments) = match resumes {
         Some(session) => {
             let arguments = format!("--resume {session}");
@@ -147,7 +169,7 @@ pub fn start(
         arguments.push_str(" -n ");
         arguments.push_str(&title);
     }
-    Space::new(root, &space)?.sessions().append(&Session {
+    space.sessions().append(&Session {
         role,
         run: labels.remove(RUN_LABEL),
         review: labels.remove(REVIEW_LABEL),
