@@ -55,6 +55,7 @@ import {
   toggled,
   treeRows,
   watcherHead,
+  watcherNote,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -882,9 +883,26 @@ export default class HeelrDebug extends View {
           .text_color(t.muted)
           .child(watcher?.since ?? "Asking heelr"),
       );
-    if (logs.note) return [head, div().text_color(t.dim).child(logs.note)];
+    // What the dialog's own `heelr status` did about a watcher that had ended or stopped
+    // answering is under the head, as the panel shows its own. A start that failed is a
+    // warning, and shows until a start works.
+    const note = watcherNote(this.report);
+    const noted = note
+      ? [
+          div()
+            .id("log-revived")
+            .px(10)
+            .mb(4)
+            .text_size(12.5)
+            .text_color(note.failed ? t.blocked : t.muted)
+            .child(note.line),
+        ]
+      : [];
+    if (logs.note)
+      return [head, ...noted, div().text_color(t.dim).child(logs.note)];
     return [
       head,
+      ...noted,
       ...logs.rows.map((row, index) =>
         v_flex()
           .id(`log-${index}`)
