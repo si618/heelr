@@ -578,3 +578,25 @@ fn read_skips_a_cost_state_line_without_its_start() {
         Some(&Tokens::default())
     );
 }
+
+#[test]
+fn read_counts_a_cache_write_once_when_cost_state_names_a_kind_the_record_leaves_out() {
+    let record = NO_TURNS.replace(
+        r#""cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":4774},"#,
+        "",
+    );
+    let started = parse_utc("2026-12-09T23:42:00.000Z").unwrap();
+    let cost_state = format!(
+        r#"{{"type":"cost-state","sessionId":"{SESSION}","totalDuration":10000,"startTime":{started},"modelUsage":{{"{HAIKU}":{{"inputTokens":2,"outputTokens":214,"cacheReadInputTokens":0,"cacheCreationInputTokens":4774,"cacheCreationEphemeral5mInputTokens":4774,"cacheCreationEphemeral1hInputTokens":0}}}}}}"#
+    );
+    let config = config(&format!("{record}{cost_state}\n"), &[]);
+
+    let usage = read_session(&config);
+
+    assert_ne!(record, NO_TURNS, "the fixture's cache writes moved");
+    // Fails if the 5m write cost-state names is taken as a write beside the unnamed one.
+    assert_eq!(
+        usage.models.get(HAIKU),
+        Some(&used(1, tokens(2, 214, 0, &[(UNNAMED, 4_774)])))
+    );
+}

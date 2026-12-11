@@ -11,16 +11,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{Span, Tokens, Usage, parse_utc};
+use super::{Span, Tokens, UNNAMED, Usage, parse_utc};
 use crate::error::Error;
 use crate::state::Platform;
 
 /// The model Claude Code names on a reply it wrote itself, such as an error, which no
 /// request made.
 const SYNTHETIC: &str = "<synthetic>";
-
-/// The kind a cache write is under when the record gives its total and not its kinds.
-const UNNAMED: &str = "unnamed";
 
 /// Claude Code's config folder: the one `CLAUDE_CONFIG_DIR` names, else `.claude` in the
 /// home folder. `var` reads an environment variable. A variable set to nothing counts as

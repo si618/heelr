@@ -12,6 +12,9 @@ pub use claude_code::{
     project_folder as claude_code_project_folder, read as read_claude_code,
 };
 
+/// The kind a cache write is under when the record gives its total and not its kinds.
+const UNNAMED: &str = "unnamed";
+
 /// One session's usage, as its record gives it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Usage {
@@ -108,16 +111,35 @@ impl Tokens {
 
     /// The tokens of each kind that `self` has beyond `other`, and none of a kind where
     /// `other` has as many or more.
+    ///
+    /// A cache write under `unnamed` could be of any kind, so on either side it stands for
+    /// the other side's writes of a named kind it has fewer of.
     fn beyond(&self, other: &Self) -> Self {
-        let cache_write = self
+        let named = |tokens: &Self, kind: &str| tokens.cache_write.get(kind).copied().unwrap_or(0);
+        let ours = named(self, UNNAMED);
+        let theirs = named(other, UNNAMED);
+        let mut spare = theirs.saturating_sub(ours);
+        let mut cache_write = BTreeMap::new();
+        for (kind, tokens) in &self.cache_write {
+            if kind == UNNAMED {
+                continue;
+            }
+            let more = tokens.saturating_sub(named(other, kind));
+            let stood_for = more.min(spare);
+            spare -= stood_for;
+            cache_write.insert(kind.clone(), more - stood_for);
+        }
+        let their_named_beyond: u64 = other
             .cache_write
             .iter()
-            .map(|(kind, tokens)| {
-                let others = other.cache_write.get(kind).copied().unwrap_or(0);
-                (kind.clone(), tokens.saturating_sub(others))
-            })
-            .filter(|(_, tokens)| *tokens > 0)
-            .collect();
+            .filter(|(kind, _)| kind.as_str() != UNNAMED)
+            .map(|(kind, tokens)| tokens.saturating_sub(named(self, kind)))
+            .sum();
+        let unnamed = ours
+            .saturating_sub(theirs)
+            .saturating_sub(their_named_beyond);
+        cache_write.insert(UNNAMED.to_string(), unnamed);
+        cache_write.retain(|_, tokens| *tokens > 0);
         Self {
             input: self.input.saturating_sub(other.input),
             output: self.output.saturating_sub(other.output),
@@ -273,6 +295,46 @@ mod tests {
                 cache_write: BTreeMap::from([("1h".to_string(), 25), ("5m".to_string(), 7)]),
             }
         );
+    }
+
+    fn written(kinds: &[(&str, u64)]) -> Tokens {
+        Tokens {
+            cache_write: kinds
+                .iter()
+                .map(|&(kind, tokens)| (kind.to_string(), tokens))
+                .collect(),
+            ..Tokens::default()
+        }
+    }
+
+    #[test]
+    fn tokens_beyond_takes_an_unnamed_write_for_a_named_kind() {
+        let counted = written(&[("1h", 100), ("5m", 30)]);
+        let recorded = written(&[("5m", 10), (UNNAMED, 90)]);
+
+        let beyond = counted.beyond(&recorded);
+
+        assert_eq!(beyond, written(&[("1h", 10), ("5m", 20)]));
+    }
+
+    #[test]
+    fn tokens_beyond_matches_unnamed_writes_with_each_other_first() {
+        let counted = written(&[(UNNAMED, 50), ("1h", 30)]);
+        let recorded = written(&[(UNNAMED, 50)]);
+
+        let beyond = counted.beyond(&recorded);
+
+        assert_eq!(beyond, written(&[("1h", 30)]));
+    }
+
+    #[test]
+    fn tokens_beyond_takes_a_named_write_for_an_unnamed_one() {
+        let counted = written(&[(UNNAMED, 100), ("1h", 5)]);
+        let recorded = written(&[("1h", 75), (UNNAMED, 10)]);
+
+        let beyond = counted.beyond(&recorded);
+
+        assert_eq!(beyond, written(&[(UNNAMED, 20)]));
     }
 
     #[test]
