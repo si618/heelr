@@ -922,6 +922,48 @@ test("waitingLine counts what waits, in the colour of the most urgent", () => {
   });
 });
 
+test("waitingLine leads with a space that has no drover, in the colour of what's blocked", () => {
+  const inbox = [
+    {
+      why: "no-drover",
+      label: "no drover",
+      address: "",
+      role: null,
+      run: null,
+    },
+    { why: "ready", label: "ready", address: "t2", run: "fix" },
+  ];
+
+  const line = waitingLine({ ...report(), inbox }, null);
+
+  assert.deepEqual(line, {
+    text: "Heelr: 2 waiting",
+    colour: "blocked",
+    hint: "no drover, fix ready",
+  });
+});
+
+test("inboxRows show a space with no drover as a blocked row with what to run", () => {
+  const inbox = [
+    {
+      why: "no-drover",
+      label: "no drover",
+      address: "",
+      role: null,
+      run: null,
+      since: null,
+      detail: "run `heelr up`",
+    },
+  ];
+
+  const [row] = inboxRows({ ...report(), inbox }, 0);
+
+  assert.equal(row.colour, "blocked");
+  assert.equal(row.label, "no drover");
+  assert.equal(row.detail, "run `heelr up`");
+  assert.equal(row.address, "");
+});
+
 test("waitingLine takes the colour of a ready run when that's the most urgent", () => {
   const inbox = [{ why: "ready", label: "ready", address: "t2", run: "fix" }];
 

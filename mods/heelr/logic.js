@@ -108,6 +108,8 @@ export function age(since, now) {
 // this mod keeps no copy of them.
 /** @type {Record<string, string>} */
 const COLOURS = {
+  // The herd's news waits for a drover, so nothing it does reaches you.
+  "no-drover": "blocked",
   "needs-you": "blocked",
   failed: "blocked",
   "turn-ended": "idle",
@@ -343,9 +345,11 @@ export function waitingLine(report, error) {
     text: `Heelr: ${inbox.length} waiting`,
     colour: colourOf(inbox[0].why),
     hint: inbox
-      .map(
-        (item) =>
-          `${item.run ?? item.role ?? item.address} ${labelOf(item, item.why)}`,
+      // A space with no drover has no run, role, or terminal to name.
+      .map((item) =>
+        [item.run ?? item.role ?? item.address, labelOf(item, item.why)]
+          .filter(Boolean)
+          .join(" "),
       )
       .join(", "),
   };

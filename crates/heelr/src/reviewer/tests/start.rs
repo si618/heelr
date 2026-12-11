@@ -126,6 +126,32 @@ fn start_in_a_demo_with_fake_agents_writes_the_brief_as_a_scenario_with_one_find
 }
 
 #[test]
+fn start_in_a_demo_with_fake_agents_titles_the_reviewer_with_the_run_delivered_there() {
+    let (_state, repo, space) = reviewed_in_a_fake_demo();
+    crate::fixes::fixture::deliver(&space, "drover-lost", repo.path(), 2);
+    let hc = fake_shell(FAKE_REVIEWER_TEMPLATE);
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let task = hc.launched.borrow()[0].task.clone();
+    let scenario = heelr_fake_agent::scenario_in(&task, Path::new(".")).unwrap();
+    assert_eq!(
+        scenario.steps[0],
+        heelr_fake_agent::Step::Title("drover-lost\u{a0}standards".to_string())
+    );
+}
+
+#[test]
+fn titled_run_is_the_review_when_no_run_was_delivered_in_the_worktree() {
+    let (_state, repo, space) = reviewed_in_a_fake_demo();
+    let root = git::root(repo.path()).unwrap();
+
+    let run = titled_run(&space, &root, "the-review");
+
+    assert_eq!(run, "the-review");
+}
+
+#[test]
 fn start_in_a_demo_with_fake_agents_records_no_finding_once_a_round_found_one() {
     let (_state, repo, space) = reviewed_in_a_fake_demo();
     findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();

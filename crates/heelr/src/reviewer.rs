@@ -206,7 +206,12 @@ pub(crate) fn read(
     };
     let files = git::changes(root, from, &round.snapshot)?;
     let text = if is_fake(space) {
-        demo::fake_reading(reviewer, &files, known.is_empty())
+        demo::fake_reading(
+            &titled_run(space, root, &worktree),
+            reviewer,
+            &files,
+            known.is_empty(),
+        )
     } else {
         brief(&Slice {
             reviewer,
@@ -301,6 +306,16 @@ pub(crate) fn is_fake(space: &Space) -> bool {
 /// The template the reviewers of `space` start from.
 fn template_of(space: &Space) -> &'static str {
     reviewer_template(is_fake(space))
+}
+
+/// The run a round of the review `worktree` reads, for a fake agent's title: the run last
+/// delivered in the worktree whose top folder is `root`, as `heelr session` titles a real
+/// agent. The review's name stands in when no run was delivered there.
+pub(crate) fn titled_run(space: &Space, root: &Path, worktree: &str) -> String {
+    fixes::last_delivered(space, root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| worktree.to_string())
 }
 
 /// The label that says a terminal belongs to the demo `space` runs, when it runs one. A

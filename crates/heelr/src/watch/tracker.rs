@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use super::news::{Kind, News};
-use crate::hc::{AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role};
+use crate::hc::{
+    AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
+};
 use crate::run::Progress;
 
 /// How far a run has got, as the watcher last saw it.
@@ -47,7 +49,8 @@ impl From<Kind> for Phase {
             Kind::NeedsYou => Self::NeedsYou,
             Kind::Failed => Self::Failed,
             Kind::WorkingAgain => Self::Working,
-            Kind::Done => Self::Done,
+            // The drover's end is recorded under an empty run, which no worker has.
+            Kind::Done | Kind::DroverEnded => Self::Done,
         }
     }
 }
@@ -150,6 +153,9 @@ pub struct Tracker {
     drover: Option<String>,
     /// The last drover the space had, which stays when that drover ends.
     last_drover: Option<String>,
+    /// When the news last said the drover in each terminal ended, so a snapshot that still
+    /// lists a finished drover makes no second piece of news.
+    drovers_ended: BTreeMap<String, u64>,
     /// Whether the drover is one the tracker hasn't told its caller about.
     new_drover: bool,
     /// Whether the drover has its task. A request typed before then would arrive ahead
@@ -158,6 +164,17 @@ pub struct Tracker {
     /// The workers whose status went while they had work in hand, with how many
     /// heartbeats have passed since.
     cleared: BTreeMap<String, u8>,
+    /// The last `heelr.verdict` label of each terminal that carries one.
+    verdicts: BTreeMap<String, String>,
+    /// Whether a terminal's `heelr.verdict` label changed since this was last asked.
+    new_verdict: bool,
+}
+
+/// Whether a terminal's `heelr.verdict` label says `heelr review submit` recorded a verdict
+/// since the label was `last`. A `labels` event carries every label the terminal has, and
+/// the Herdr app sets its own often, so only a new value of this one counts.
+fn verdict_changed(last: Option<&String>, now: Option<&String>) -> bool {
+    now.is_some() && now != last
 }
 
 /// What a failed run's news says when its agent stopped reporting and its terminal lives
@@ -220,6 +237,11 @@ impl Tracker {
                 .iter()
                 .map(|news| (news.run.clone(), Recorded::of(news)))
                 .collect(),
+            drovers_ended: recorded
+                .iter()
+                .filter(|news| news.kind == Kind::DroverEnded)
+                .map(|news| (news.address.clone(), news.at))
+                .collect(),
             ..Self::default()
         }
     }
@@ -249,10 +271,55 @@ impl Tracker {
         std::mem::replace(&mut self.new_drover, false)
     }
 
+    /// Whether a terminal's `heelr.verdict` label changed since this was last asked, so the
+    /// engineer has given a verdict the watcher hasn't read.
+    pub const fn take_new_verdict(&mut self) -> bool {
+        std::mem::replace(&mut self.new_verdict, false)
+    }
+
+    /// Notes each terminal's `heelr.verdict` label. A snapshot or a new terminal only sets
+    /// what the labels were, because the watcher reads the verdicts at a snapshot anyway.
+    fn note_verdicts(&mut self, event: &Event) {
+        match event {
+            Event::Snapshot(terminals) => {
+                self.verdicts = terminals
+                    .iter()
+                    .filter_map(|detail| {
+                        let verdict = detail.labels.get(VERDICT_LABEL)?;
+                        Some((detail.address.clone(), verdict.clone()))
+                    })
+                    .collect();
+            }
+            Event::Created(detail) => {
+                if let Some(verdict) = detail.labels.get(VERDICT_LABEL) {
+                    self.verdicts
+                        .insert(detail.address.clone(), verdict.clone());
+                }
+            }
+            Event::Labels { address, labels } => {
+                let now = labels.get(VERDICT_LABEL);
+                self.new_verdict |= verdict_changed(self.verdicts.get(address), now);
+                match now {
+                    Some(verdict) => {
+                        self.verdicts.insert(address.clone(), verdict.clone());
+                    }
+                    None => {
+                        self.verdicts.remove(address);
+                    }
+                }
+            }
+            Event::Removed { address } | Event::Left { address } => {
+                self.verdicts.remove(address);
+            }
+            _ => {}
+        }
+    }
+
     /// Takes one event, and returns the news it makes. `latest` looks up a run's last
     /// progress record, which says whether a turn that ended followed `heelr run deliver`,
     /// and whether the work is still as that delivery left it.
     pub fn apply(&mut self, event: Event, at: u64, latest: Latest<'_>) -> Vec<News> {
+        self.note_verdicts(&event);
         let news = self.take(event, at, latest);
         for item in &news {
             self.record(item);
@@ -265,6 +332,9 @@ impl Tracker {
 
     /// Notes `item` as its run's last news.
     fn record(&mut self, item: &News) {
+        if item.kind == Kind::DroverEnded {
+            self.drovers_ended.insert(item.address.clone(), item.at);
+        }
         self.recorded.insert(item.run.clone(), Recorded::of(item));
     }
 
@@ -310,7 +380,8 @@ impl Tracker {
             | Kind::Failed
             | Kind::WorkingAgain
             | Kind::Approved
-            | Kind::ChangesRequested => false,
+            | Kind::ChangesRequested
+            | Kind::DroverEnded => false,
         };
         if !ends_anew {
             return None;
@@ -417,6 +488,18 @@ impl Tracker {
                 address,
                 exit_code,
                 reason,
+            } if self.is_drover(&address) => {
+                self.forget(&address);
+                vec![News::drover_ended(at, &address, ended(exit_code, reason))]
+            }
+            Event::Removed { address } if self.is_drover(&address) => {
+                self.forget(&address);
+                vec![News::drover_ended(at, &address, TERMINAL_GONE.to_string())]
+            }
+            Event::Finished {
+                address,
+                exit_code,
+                reason,
             } => self
                 .forget(&address)
                 .and_then(|tracked| {
@@ -466,7 +549,34 @@ impl Tracker {
     fn take_snapshot(&mut self, terminals: Vec<Detail>, at: u64, latest: Latest<'_>) -> Vec<News> {
         let mut before = std::mem::take(&mut self.workers);
         let waiting = std::mem::take(&mut self.cleared);
-        self.drover = None;
+        let drover_before = self.drover.take();
+        // How the drover's program ended, when the snapshot lists its terminal as finished.
+        let drover_ended = drover_before.as_ref().and_then(|drover| {
+            terminals
+                .iter()
+                .find(|detail| detail.address == *drover && detail.is_finished())
+                .map(|detail| ended(detail.exit_code, detail.reason.clone()))
+        });
+        // A terminal that lost its drover label lives on, and is no news.
+        let drover_lives = drover_before.as_ref().is_some_and(|drover| {
+            terminals
+                .iter()
+                .any(|detail| detail.address == *drover && !detail.is_finished())
+        });
+        // A drover that ended while no watcher followed the space, such as before this
+        // one started.
+        let unsaid: Vec<News> = terminals
+            .iter()
+            .filter(|detail| detail.is_finished() && detail.has_role(&Role::Drover))
+            // `heelr down --drover` labels the drover it ends, and that end isn't news.
+            .filter(|detail| !detail.labels.contains_key(DONE_LABEL))
+            .filter(|detail| drover_before.as_deref() != Some(detail.address.as_str()))
+            .filter(|detail| !self.said_drover_ended(detail))
+            .map(|detail| {
+                let how = ended(detail.exit_code, detail.reason.clone());
+                News::drover_ended(at, &detail.address, how)
+            })
+            .collect();
         // A finished terminal can share its run's name with the live one that
         // replaced it, and then it says nothing about the run.
         let live_runs: Vec<String> = terminals
@@ -494,6 +604,13 @@ impl Tracker {
                 }
             })
             .collect();
+        news.extend(unsaid);
+        // `hc` dropped events, and the drover's end was among them.
+        let gone = drover_before.filter(|drover| !drover_lives && !self.is_drover(drover));
+        if let Some(drover) = gone {
+            let detail = drover_ended.unwrap_or_else(|| TERMINAL_GONE.to_string());
+            news.push(News::drover_ended(at, &drover, detail));
+        }
         // `hc` dropped events, and a worker's end was among them.
         for (address, tracked) in before {
             news.extend(self.end(
@@ -519,6 +636,19 @@ impl Tracker {
             }
         }
         news
+    }
+
+    /// Whether the news said that the drover in `detail`'s terminal ended, after the
+    /// terminal started. `hc` can give a new terminal the address of one it removed.
+    fn said_drover_ended(&self, detail: &Detail) -> bool {
+        self.drovers_ended
+            .get(&detail.address)
+            .is_some_and(|&said| detail.created_ms.is_none_or(|created| said >= created))
+    }
+
+    /// Whether `address` is the drover's terminal.
+    fn is_drover(&self, address: &str) -> bool {
+        self.drover.as_deref() == Some(address)
     }
 
     /// Stops following a terminal, and returns the worker it held.
@@ -881,7 +1011,8 @@ fn report(
         | Kind::ReviewStopped
         | Kind::Approved
         | Kind::ChangesRequested
-        | Kind::Done => None,
+        | Kind::Done
+        | Kind::DroverEnded => None,
     };
     made.push(news(kind, at, detail));
     made

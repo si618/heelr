@@ -10,6 +10,10 @@ use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS, 
 use crate::review;
 use crate::status::{self, Entry};
 
+mod herds;
+
+pub use herds::{Lost, lost, with_herds};
+
 /// The version of the JSON this command prints. A mod checks it before it reads the rest.
 pub const SCHEMA: u32 = 1;
 
@@ -24,7 +28,8 @@ pub struct Report {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
-    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `space`, or `demo`.
+    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `space`, `herds`, or
+    /// `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
     /// One line on what the check found.
@@ -187,7 +192,8 @@ pub fn with_demo(mut report: Report, notice: Option<&Notice>) -> Report {
 
 /// `report` with a check that the space with the id `space` has both a drover and a
 /// watcher, from its live terminals. A drover without a watcher hears no news, and nothing
-/// says so when a watcher stops.
+/// says so when a watcher stops. A herd that lives without a drover is a warning, because
+/// its news waits for one.
 ///
 /// The check names the space as the Herdr app does, from its live terminals. With no name
 /// to read, it gives the id and says why, because an id alone tells the engineer nothing.
@@ -218,6 +224,11 @@ pub fn with_space(mut report: Report, space: &str, live: Result<&[Entry], &Error
             .find(|entry| entry.role.as_ref() == Some(&role))
             .map(|entry| entry.address.as_str())
     };
+    let herd: Vec<&str> = live
+        .iter()
+        .filter(|entry| entry.role.as_ref().is_some_and(Role::is_herd))
+        .map(|entry| entry.address.as_str())
+        .collect();
     let check = match (has(Role::Drover), has(Role::Watch)) {
         (Some(drover), Some(watcher)) => Check {
             id,
@@ -232,6 +243,20 @@ pub fn with_space(mut report: Report, space: &str, live: Result<&[Entry], &Error
             outcome: Outcome::Fail,
             summary: format!(
                 "space {space} has a drover in terminal {drover} and no watcher, so no news is recorded and the drover hears none"
+            ),
+            fix: Some("heelr up".to_string()),
+        },
+        (None, _) if !herd.is_empty() => Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!(
+                "space {space} has its herd live in {} {} and no drover, so its news waits",
+                if herd.len() == 1 {
+                    "terminal"
+                } else {
+                    "terminals"
+                },
+                herd.join(", ")
             ),
             fix: Some("heelr up".to_string()),
         },

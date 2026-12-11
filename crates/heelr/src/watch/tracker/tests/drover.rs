@@ -107,3 +107,200 @@ fn the_tracker_follows_the_drover_as_it_starts_and_ends() {
     assert_eq!(after_a_restart.as_deref(), Some("t9"));
     assert_eq!(after_an_empty_snapshot, None);
 }
+
+#[test]
+fn a_drover_whose_program_ends_is_news_with_how_it_ended() {
+    let mut tracker = Tracker::default();
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+
+    let made = tracker.hear(finished("t1", Some(0)), 2);
+
+    assert_eq!(
+        made,
+        [News::drover_ended(
+            2,
+            "t1",
+            "exited with code 0".to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_drover_whose_terminal_is_removed_is_news_once() {
+    let mut tracker = Tracker::default();
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let mut ended = Tracker::default();
+    ended.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    ended.hear(finished("t1", None), 2);
+
+    let made = tracker.hear(removed("t1"), 2);
+    let after_its_end = ended.hear(removed("t1"), 3);
+
+    assert_eq!(
+        made,
+        [News::drover_ended(
+            2,
+            "t1",
+            "its terminal is gone".to_string()
+        )]
+    );
+    assert_eq!(after_its_end, []);
+}
+
+#[test]
+fn a_snapshot_without_the_live_drover_is_news_of_its_end() {
+    let mut missing = Tracker::default();
+    missing.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let mut listed_as_ended = Tracker::default();
+    listed_as_ended.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let mut replaced = Tracker::default();
+    replaced.hear(Event::Snapshot(vec![drover("t1")]), 1);
+
+    let gone = missing.hear(Event::Snapshot(vec![]), 2);
+    let ended = listed_as_ended.hear(
+        Event::Snapshot(vec![finished_terminal(drover("t1"), Some(1))]),
+        2,
+    );
+    let by_another = replaced.hear(Event::Snapshot(vec![drover("t9")]), 2);
+    let again = replaced.hear(Event::Snapshot(vec![drover("t9")]), 3);
+
+    assert_eq!(
+        gone,
+        [News::drover_ended(
+            2,
+            "t1",
+            "its terminal is gone".to_string()
+        )]
+    );
+    assert_eq!(
+        ended,
+        [News::drover_ended(
+            2,
+            "t1",
+            "exited with code 1".to_string()
+        )]
+    );
+    assert_eq!(
+        by_another,
+        [News::drover_ended(
+            2,
+            "t1",
+            "its terminal is gone".to_string()
+        )]
+    );
+    assert_eq!(again, [], "the drover it has is live");
+}
+
+#[test]
+fn a_drover_that_leaves_the_space_or_its_role_is_no_news() {
+    let mut left = Tracker::default();
+    left.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let mut relabelled = Tracker::default();
+    relabelled.hear(Event::Snapshot(vec![drover("t1")]), 1);
+
+    let made = [
+        left.hear(
+            Event::Left {
+                address: "t1".to_string(),
+            },
+            2,
+        ),
+        relabelled.hear(labelled("t1", &[(crate::hc::SPACE_LABEL, "sp1")]), 2),
+        left.hear(finished("t1", Some(0)), 3),
+        relabelled.hear(finished("t1", Some(0)), 3),
+    ];
+
+    assert_eq!(made, [vec![], vec![], vec![], vec![]]);
+}
+
+#[test]
+fn a_kept_drover_that_herdr_core_recovers_is_still_the_drover() {
+    let mut tracker = Tracker::default();
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let kept = crate::hc::fake::recovering(drover("t1"), "server_stop");
+
+    let made = tracker.hear(Event::Snapshot(vec![kept]), 2);
+
+    assert_eq!(made, []);
+    assert_eq!(tracker.drover(), Some("t1"));
+}
+
+#[test]
+fn a_snapshot_that_lists_the_drover_live_without_its_role_is_no_news() {
+    let mut tracker = Tracker::default();
+    tracker.hear(Event::Snapshot(vec![drover("t1")]), 1);
+    let mut unlabelled = drover("t1");
+    unlabelled.labels.remove(crate::hc::ROLE_LABEL);
+
+    let made = tracker.hear(Event::Snapshot(vec![unlabelled]), 2);
+
+    assert_eq!(made, []);
+    assert_eq!(tracker.drover(), None);
+}
+
+#[test]
+fn a_snapshot_tells_once_of_a_drover_that_ended_before_the_watcher_started() {
+    let mut tracker = Tracker::new(&[]);
+    let ended = finished_terminal(drover("t1"), Some(1));
+
+    let first = tracker.hear(Event::Snapshot(vec![ended.clone()]), 2);
+    let again = tracker.hear(Event::Snapshot(vec![ended]), 3);
+
+    assert_eq!(
+        first,
+        [News::drover_ended(
+            2,
+            "t1",
+            "exited with code 1".to_string()
+        )]
+    );
+    assert_eq!(again, []);
+}
+
+#[test]
+fn a_snapshot_makes_no_news_of_a_drovers_end_the_log_holds() {
+    let said = News::drover_ended(5, "t1", "exited with code 1".to_string());
+    let mut tracker = Tracker::new(&[said]);
+    let ended = Detail {
+        created_ms: Some(4),
+        ..finished_terminal(drover("t1"), Some(1))
+    };
+
+    let made = tracker.hear(Event::Snapshot(vec![ended]), 6);
+
+    assert_eq!(made, []);
+}
+
+#[test]
+fn a_snapshot_tells_of_a_drover_that_ended_in_a_terminal_whose_address_an_earlier_one_had() {
+    let said = News::drover_ended(5, "t1", "exited with code 1".to_string());
+    let mut tracker = Tracker::new(&[said]);
+    let ended = Detail {
+        created_ms: Some(7),
+        ..finished_terminal(drover("t1"), Some(0))
+    };
+
+    let made = tracker.hear(Event::Snapshot(vec![ended]), 9);
+
+    assert_eq!(
+        made,
+        [News::drover_ended(
+            9,
+            "t1",
+            "exited with code 0".to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_snapshot_makes_no_news_of_a_drover_that_heelr_down_ended() {
+    let mut tracker = Tracker::new(&[]);
+    let mut ended = finished_terminal(drover("t1"), None);
+    ended
+        .labels
+        .insert(crate::hc::DONE_LABEL.to_string(), "5".to_string());
+
+    let made = tracker.hear(Event::Snapshot(vec![ended]), 6);
+
+    assert_eq!(made, []);
+}

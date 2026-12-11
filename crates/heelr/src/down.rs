@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::error::Error;
-use crate::hc::{Detail, Hc, Role, live_terminals, space_name, space_of, space_shown};
+use crate::hc::{DONE_LABEL, Detail, Hc, Role, live_terminals, space_name, space_of, space_shown};
 use crate::state::Space;
 use crate::up;
 
@@ -52,7 +52,8 @@ impl Down {
 /// `drover` is set. Workers are left: a worker outlives its drover, and `heelr up` gives
 /// a new drover the runs that are live. The terminal this runs in is never ended. It
 /// records under `root`, at `at`, that the engineer ended the watcher, before it ends it,
-/// so no command starts another on its own until `heelr up` does.
+/// so no command starts another on its own until `heelr up` does. A drover it ends gets
+/// `heelr.done` first, so the next watcher makes no news of its end.
 pub fn down(
     hc: &impl Hc,
     root: &Path,
@@ -78,7 +79,20 @@ pub fn down(
                 detail.has_role(&role) && hc.own_address() != Some(detail.address.as_str())
             };
             for detail in terminals.iter().filter(with_role) {
-                hc.kill(&detail.address)?;
+                // The watcher has ended already, so none hears this drover end. The label
+                // tells the next watcher that the engineer ended it, and it wasn't lost.
+                let drover = role == Role::Drover;
+                if drover {
+                    hc.label(&detail.address, DONE_LABEL, &at.to_string())?;
+                }
+                if let Err(error) = hc.kill(&detail.address) {
+                    // The drover lives on, and with the label a later end of it would be
+                    // no news. `heelr up` clears the label too, if this can't.
+                    if drover {
+                        let _ = hc.label(&detail.address, DONE_LABEL, "");
+                    }
+                    return Err(error);
+                }
                 ended.push(detail.address.clone());
             }
             Ok(ended)
@@ -227,6 +241,58 @@ mod tests {
             "ended the watcher of space sp1 in terminal t2\n\
              ended the drover of space sp1 in terminal t1"
         );
+    }
+
+    #[test]
+    fn down_labels_the_drover_done_before_it_ends_it_and_leaves_the_rest_unlabelled() {
+        let state = tempfile::tempdir().unwrap();
+        let with_drover = hc();
+        let without = hc();
+
+        down(&with_drover, state.path(), Some("sp1"), true, 5).unwrap();
+        down(&without, state.path(), Some("sp1"), false, 5).unwrap();
+
+        assert_eq!(
+            *with_drover.labelled.borrow(),
+            [("t1".to_string(), DONE_LABEL.to_string(), "5".to_string())]
+        );
+        assert_eq!(*without.labelled.borrow(), []);
+    }
+
+    #[test]
+    fn down_takes_heelr_done_off_a_drover_it_could_not_end() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = FakeHc {
+            terminals: vec![terminal(
+                "t1",
+                &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+            )],
+            ..FakeHc::default()
+        };
+        hc.refuse_kill.set(true);
+
+        let result = down(&hc, state.path(), Some("sp1"), true, 5);
+
+        assert!(matches!(result, Err(Error::DownHeld { .. })), "{result:?}");
+        assert_eq!(
+            *hc.labelled.borrow(),
+            [
+                ("t1".to_string(), DONE_LABEL.to_string(), "5".to_string()),
+                ("t1".to_string(), DONE_LABEL.to_string(), String::new()),
+            ]
+        );
+    }
+
+    #[test]
+    fn down_ends_no_drover_whose_label_hc_refuses() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = hc();
+        hc.refuse_label.set(true);
+
+        let result = down(&hc, state.path(), Some("sp1"), true, 5);
+
+        assert!(matches!(result, Err(Error::DownHeld { .. })), "{result:?}");
+        assert_eq!(*hc.killed.borrow(), ["t2"]);
     }
 
     #[test]

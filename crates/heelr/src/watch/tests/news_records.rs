@@ -300,6 +300,103 @@ fn watch_holds_the_news_until_a_drover_starts() {
     );
 }
 
+/// A space whose worker is ready while it has no drover, then gets a new drover in `t9`,
+/// whose agent has just started, and then the events in `after`.
+fn a_new_drover_then(after: Vec<Event>) -> FakeHc {
+    let mut events = vec![
+        Event::Snapshot(vec![worker("t2", "fix-anchors", Some("working"), 0)]),
+        status("t2", "done"),
+        Event::Created(new_drover("t9")),
+    ];
+    events.extend(after);
+    FakeHc {
+        events,
+        ..FakeHc::default()
+    }
+}
+
+#[test]
+fn watch_holds_the_news_while_a_new_drover_waits_for_its_task() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_new_drover_then(Vec::new());
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        true,
+        |_| false,
+    );
+
+    assert!(hc.sent.borrow().is_empty(), "{:?}", hc.sent);
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("holding 1 for drover t9: it doesn't have its task yet\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn watch_sends_the_held_news_once_a_new_drover_has_its_task() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_new_drover_then(vec![status("t9", "working")]);
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        true,
+        |_| false,
+    );
+
+    assert_eq!(
+        *hc.sent.borrow(),
+        [(
+            "t9".to_string(),
+            "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
+        )]
+    );
+    // The fourth event is the drover's `working`. Fails if the news went out when its
+    // terminal appeared, before its task.
+    let out = String::from_utf8(out).unwrap();
+    let (before, after) = out.split_once("event: line 4\n").unwrap();
+    assert!(!before.contains("sent to t9:"), "{out}");
+    assert!(after.contains("sent to t9:"), "{out}");
+}
+
+#[test]
+fn watch_says_once_without_debug_that_it_holds_the_news_for_a_drover() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 5);
+    let hc = a_new_drover_then(vec![status("t9", "idle")]);
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    let said = out.matches("holding the news for drover t9 until it has its task\n");
+    assert_eq!(said.count(), 1, "{out}");
+}
+
 #[test]
 fn watch_does_not_repeat_the_news_a_watcher_before_it_recorded() {
     let folder = tempfile::tempdir().unwrap();
@@ -1121,4 +1218,59 @@ fn watch_records_that_it_works_after_a_follow_that_failed() {
     );
 
     assert_eq!(*seen.borrow(), [true]);
+}
+
+#[test]
+fn watch_writes_the_drovers_end_and_sends_it_to_the_next_drover() {
+    let folder = tempfile::tempdir().unwrap();
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "fix-anchors", Some("working"), 0),
+            ]),
+            finished("t1", Some(0)),
+            Event::Created(drover("t9")),
+        ],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let written = String::from_utf8(out).unwrap();
+    assert!(
+        written.contains("\nthe drover in terminal t1 ended: exited with code 0\n"),
+        "{written}"
+    );
+    let logged = Space::new(folder.path(), "sp1")
+        .unwrap()
+        .news()
+        .read::<News>()
+        .unwrap()
+        .records;
+    assert_eq!(
+        logged,
+        [News::drover_ended(
+            5,
+            "t1",
+            "exited with code 0".to_string()
+        )]
+    );
+    assert_eq!(
+        *hc.sent.borrow(),
+        [(
+            "t9".to_string(),
+            "heelr news: the drover in terminal t1 ended: exited with code 0".to_string()
+        )]
+    );
 }

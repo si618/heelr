@@ -508,3 +508,41 @@ fn watcher_in_a_tab_of_its_space_ends_once_the_rest_of_the_space_has_closed() {
         "{log:#}"
     );
 }
+
+#[test]
+fn watcher_tells_of_the_drovers_end_and_the_inbox_says_there_is_no_drover() {
+    let herd = Herd::start();
+    let drover = herd.json(&["up"])["address"].as_str().unwrap().to_string();
+    the_watcher(&herd);
+    herd.terminal(&[("herdr.space", SPACE), ("heelr.role", "worker")]);
+
+    herd.hc(&["kill", &drover]);
+
+    let status = herd.wait_for("the news that the drover ended", |status| {
+        news_of(status, "") == ["drover-ended"]
+    });
+    let ended = &status["news"][0];
+    assert_eq!(ended["address"], drover.as_str(), "{status:#}");
+    assert_eq!(status["inbox"][0]["why"], "no-drover", "{status:#}");
+    assert_eq!(status["inbox"][0]["detail"], "run `heelr up`", "{status:#}");
+    let text = herd.heelr(&["status", "--space", SPACE]);
+    assert!(text.contains("\nno drover: run `heelr up`\n"), "{text}");
+}
+
+#[test]
+fn status_starts_the_watcher_again_for_a_herd_whose_drover_is_lost() {
+    let herd = Herd::start();
+    let drover = herd.json(&["up"])["address"].as_str().unwrap().to_string();
+    let first = the_watcher(&herd);
+    herd.terminal(&[("herdr.space", SPACE), ("heelr.role", "worker")]);
+    herd.hc(&["kill", &drover]);
+    wait_ended(&herd, &drover);
+    herd.hc(&["kill", &first]);
+    wait_ended(&herd, &first);
+
+    let status = herd.status();
+
+    let started = status["watcher"]["address"].as_str().unwrap();
+    assert_ne!(started, first);
+    assert!(with_role(&status, "drover").is_empty(), "{status:#}");
+}

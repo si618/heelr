@@ -35,6 +35,7 @@ herdr
 hexdigit
 Hinnant
 htmltitle
+inotify
 javascripts
 Jinja
 katex
