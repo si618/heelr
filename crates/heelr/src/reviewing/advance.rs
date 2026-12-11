@@ -239,11 +239,14 @@ pub(super) fn advance(
                     reviewer.title()
                 ));
             }
-            // Each reviewer of the round reads it but the ones the base turns off.
+            // Each reviewer of the round reads it but the ones the base turns off, and the
+            // ones that said they couldn't.
+            let (_, done) = findings::threads(space, worktree, latest.n)?;
+            let unread = reviewer::could_not_read(&done);
             let readers: Vec<Reviewer> = all
                 .iter()
                 .copied()
-                .filter(|reviewer| !off.contains(reviewer))
+                .filter(|reviewer| !off.contains(reviewer) && !unread.contains(reviewer))
                 .collect();
             for reviewer in on {
                 let others: Vec<Reviewer> = readers

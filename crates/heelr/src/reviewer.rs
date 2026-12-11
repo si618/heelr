@@ -117,18 +117,31 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
 /// turns off, which never starts.
 fn read_by(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
     let (_, done) = findings::threads(space, worktree, n)?;
+    let unread = could_not_read(&done);
     Ok(reviewers::of_round(space, worktree, n)?
         .into_iter()
-        .filter(|reviewer| *reviewer != Reviewer::Standards)
+        .filter(|reviewer| *reviewer != Reviewer::Standards && !unread.contains(reviewer))
         .filter(|reviewer| {
-            let said: Vec<_> = done.iter().filter(|it| it.reviewer == *reviewer).collect();
-            if said.is_empty() {
-                space.started(worktree, n, *reviewer)
-            } else {
-                said.iter().any(|it| it.not_reviewed.is_none())
-            }
+            space.started(worktree, n, *reviewer) || done.iter().any(|it| it.reviewer == *reviewer)
         })
         .collect())
+}
+
+/// The reviewers that said they're done with a round, from `done`, and each time said they
+/// couldn't read it. The brief of `standards` names none of them, because none read the
+/// round for what it reads for.
+pub(crate) fn could_not_read(done: &[findings::Done]) -> Vec<Reviewer> {
+    let mut unread = Vec::new();
+    for said in done {
+        let only_unread = done
+            .iter()
+            .filter(|it| it.reviewer == said.reviewer)
+            .all(|it| it.not_reviewed.is_some());
+        if only_unread && !unread.contains(&said.reviewer) {
+            unread.push(said.reviewer);
+        }
+    }
+    unread
 }
 
 /// Starts `reviewer` for the last of `rounds`, the rounds of the review of `worktree`, which
