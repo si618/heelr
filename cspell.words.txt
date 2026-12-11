@@ -48,6 +48,7 @@ lockups
 lossy
 lycheecache
 lycheeverse
+Macroscope
 msvc
 MSYS
 nameof
