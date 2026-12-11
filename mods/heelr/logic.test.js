@@ -1306,12 +1306,20 @@ test("terminalsKey changes when a terminal's status changes", () => {
 });
 
 test("terminalsKey changes when a heelr label changes", () => {
+  const before = terminalsKey(
+    [worker("t2", { "heelr.verdict": "changes" })],
+    sp1,
+  );
+
+  const after = terminalsKey([worker("t2", { "heelr.verdict": "ready" })], sp1);
+
+  assert.notEqual(after, before);
+});
+
+test("terminalsKey changes when a terminal gains a heelr label", () => {
   const before = terminalsKey([worker("t2")], sp1);
 
-  const after = terminalsKey(
-    [worker("t2", { "heelr.verdict": "ready" })],
-    "sp1",
-  );
+  const after = terminalsKey([worker("t2", { "heelr.verdict": "ready" })], sp1);
 
   assert.notEqual(after, before);
 });
@@ -1327,7 +1335,7 @@ test("terminalsKey changes when a terminal joins or leaves the space", () => {
 test("terminalsKey ignores a change of title, size, foreground, turn, or app label", () => {
   const before = terminalsKey(
     [worker("t2", { "herdr.seen": "3", where: "a / 1" })],
-    "sp1",
+    sp1,
   );
 
   const after = terminalsKey(
@@ -1340,7 +1348,7 @@ test("terminalsKey ignores a change of title, size, foreground, turn, or app lab
       foreground: "vim",
       turn: 7,
     })),
-    "sp1",
+    sp1,
   );
 
   assert.equal(after, before);
@@ -1355,22 +1363,21 @@ test("terminalsKey leaves out another space's terminals and those with no space"
   assert.equal(key, terminalsKey([worker("t2")], sp1));
 });
 
-test("terminalsKey counts the watcher by its heelr.space label", () => {
+test("terminalsKey leaves out the space's watcher", () => {
   const without = terminalsKey([worker("t2")], sp1);
 
   const withWatcher = terminalsKey([worker("t2"), watcher], sp1);
 
-  assert.match(withWatcher, /"t9"/);
-  assert.notEqual(withWatcher, without);
+  assert.equal(withWatcher, without);
 });
 
 test("terminalsKey is the same whatever order the app lists terminals in", () => {
-  const list = [worker("t3"), watcher, worker("t2"), worker("t2")];
+  const list = [worker("t3"), worker("t1"), worker("t2"), worker("t2")];
 
   const key = terminalsKey(list, sp1);
 
   assert.equal(key, terminalsKey([...list].reverse(), sp1));
-  assert.match(key, /"t2".*"t3".*"t9"/);
+  assert.match(key, /"t1".*"t2".*"t3"/);
 });
 
 test("terminalsKey tells a shell with no status from an agent's", () => {
