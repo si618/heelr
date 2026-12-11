@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   CLEAN,
   age,
+  askNow,
   LINE_HEIGHT,
   LINE_NODE,
   FOOT,
@@ -1423,4 +1424,57 @@ test("terminalsKey keeps a space id that doesn't start with its machine's name",
   const key = terminalsKey([worker("t2")], { id: "sp1", machine: "wsl" });
 
   assert.equal(key, terminalsKey([worker("t2")], sp1));
+});
+
+const asking = {
+  shown: "sp1",
+  asked: "sp1",
+  key: "k1",
+  keyAsked: "k1",
+  running: null,
+};
+
+test("askNow asks nothing when the key is the last call's", () => {
+  const now = askNow(asking);
+
+  assert.equal(now, false);
+});
+
+test("askNow asks when the key has changed since the last call started", () => {
+  const now = askNow({ ...asking, key: "k2" });
+
+  assert.equal(now, true);
+});
+
+test("askNow waits for a running call when the key changes during it", () => {
+  const during = askNow({ ...asking, key: "k2", running: "sp1" });
+
+  const after = askNow({ ...asking, key: "k2", running: null });
+
+  assert.equal(during, false);
+  assert.equal(after, true);
+});
+
+test("askNow asks nothing while a call runs when the key hasn't changed", () => {
+  const now = askNow({ ...asking, running: "sp1" });
+
+  assert.equal(now, false);
+});
+
+test("askNow asks for a space the panel hasn't asked about, whatever its key", () => {
+  const now = askNow({ ...asking, shown: "sp2" });
+
+  assert.equal(now, true);
+});
+
+test("askNow asks for a new space while a call for the space before it runs", () => {
+  const now = askNow({ ...asking, shown: "sp2", running: "sp1" });
+
+  assert.equal(now, true);
+});
+
+test("askNow asks for a changed key while a call for another space runs", () => {
+  const now = askNow({ ...asking, key: "k2", running: "sp0" });
+
+  assert.equal(now, true);
 });

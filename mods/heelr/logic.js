@@ -738,3 +738,17 @@ export function terminalsKey(terminals, shownSpace) {
   mine.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   return JSON.stringify([space, mine]);
 }
+
+/**
+ * Whether a render runs `heelr status` now. It does for a space the panel hasn't asked
+ * about, and when the space's terminals have changed since the last call started. While a
+ * call for the space runs, a change waits: the render that call's answer brings finds the
+ * key still changed, and asks then. A render whose key is the last call's asks nothing.
+ * @param {{ shown: string, asked: string | null, key: string, keyAsked: string | null, running: string | null }} state
+ *   The shown space's id, the space the last call asked about, the key `terminalsKey` gives
+ *   now and when the last call started, and the space of the call that's running, if one is.
+ */
+export function askNow({ shown, asked, key, keyAsked, running }) {
+  if (shown !== asked) return true;
+  return key !== keyAsked && running !== shown;
+}

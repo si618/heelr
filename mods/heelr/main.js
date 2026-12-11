@@ -18,6 +18,7 @@ import {
 } from "herdr";
 import {
   LINE_NODE,
+  askNow,
   CLEAN,
   FOOT,
   banner,
@@ -236,11 +237,17 @@ export default class Heelr extends View {
     const t = colours();
     const space = spaces().find((s) => s.active);
     // Herdr renders again when the shown space changes, and at most twice a second when a
-    // terminal changes. Ask at once for a new space, and when the space's terminals have
-    // changed since the last call started. A call still running holds off the next until
-    // it ends, and the render its answer brings asks then.
-    const key = space ? terminalsKey(terminals(), space) : null;
-    if (space && (space.id !== this.asked || key !== this.keyAsked))
+    // terminal changes. `askNow` says whether that's a reason to ask heelr.
+    if (
+      space &&
+      askNow({
+        shown: space.id,
+        asked: this.asked,
+        key: terminalsKey(terminals(), space),
+        keyAsked: this.keyAsked,
+        running: this.calls.pending?.space ?? null,
+      })
+    )
       this.refresh(cx);
 
     // A layout Heelr is docked into shows a second copy in the sidebar, as one line.
