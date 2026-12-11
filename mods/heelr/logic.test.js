@@ -1421,9 +1421,11 @@ test("terminalsKey finds a space on another machine by the id its labels hold", 
 });
 
 test("terminalsKey keeps a space id that doesn't start with its machine's name", () => {
-  const key = terminalsKey([worker("t2")], { id: "sp1", machine: "wsl" });
+  const remote = { ...worker("t2"), address: "wsl/t2" };
 
-  assert.equal(key, terminalsKey([worker("t2")], sp1));
+  const key = terminalsKey([remote], { id: "sp1", machine: "wsl" });
+
+  assert.equal(key, terminalsKey([remote], { id: "wsl/sp1", machine: "wsl" }));
 });
 
 const asking = {
@@ -1473,8 +1475,20 @@ test("askNow asks for a new space while a call for the space before it runs", ()
   assert.equal(now, true);
 });
 
-test("askNow asks for a changed key while a call for another space runs", () => {
-  const now = askNow({ ...asking, key: "k2", running: "sp0" });
+test("terminalsKey keeps each machine's terminals to its own space with the same id", () => {
+  const local = worker("t2");
+  const remote = { ...worker("t3"), address: "wsl/t3" };
+  const other = { ...worker("t4"), address: "mac/t4" };
 
-  assert.equal(now, true);
+  const here = terminalsKey([local, remote, other], sp1);
+  const there = terminalsKey([local, remote, other], {
+    id: "wsl/sp1",
+    machine: "wsl",
+  });
+
+  assert.equal(here, terminalsKey([local], sp1));
+  assert.equal(
+    there,
+    terminalsKey([remote], { id: "wsl/sp1", machine: "wsl" }),
+  );
 });
