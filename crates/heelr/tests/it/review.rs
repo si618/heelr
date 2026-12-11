@@ -615,7 +615,9 @@ fn wait_for_the_watcher_to_settle(herd: &Herd) {
 
 #[test]
 fn review_submit_tells_the_drover_of_an_approval_on_the_labels_event_of_its_verdict() {
-    let herd = Herd::start();
+    // The core's heartbeat comes once an hour, so none reaches the watcher between the
+    // submission and its label, and tells the approval first.
+    let herd = Herd::start_with(&[("HC_HEARTBEAT_MS", "3600000")]);
     let work = herd.repository();
     // With `--debug` the watcher writes each event but a heartbeat, and under it what came
     // of it.
