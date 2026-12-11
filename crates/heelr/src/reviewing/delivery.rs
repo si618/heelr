@@ -329,19 +329,29 @@ mod tests {
     }
 
     #[test]
-    fn of_run_names_no_reviewer_to_standards_whose_start_failed_in_the_same_step() {
-        let (_state, repo, space) = delivered();
+    fn of_run_starts_standards_after_a_reviewer_the_playbook_names_after_it() {
+        let (_state, _repo, space) = delivered();
         playbook_naming(&space, "standards, security");
         let hc = watcher();
-        hc.start_at_most.set(Some(1));
 
         of_run(&hc, &space, "sp1", "fix-anchors", 5);
 
-        let standards = space.reviewer_brief(&name_of(&repo), 1, Reviewer::Standards);
-        assert_eq!(roles_of(&hc.launched.borrow()), ["security"]);
-        assert!(
-            !standards.exists(),
-            "a standards brief names a reviewer that never started"
+        // `standards` reads as the role `reviewer`. Starting it last means a reviewer whose
+        // start fails ends the step before `standards` has a brief that names it.
+        assert_eq!(roles_of(&hc.launched.borrow()), ["security", "reviewer"]);
+    }
+
+    #[test]
+    fn of_run_names_to_standards_a_reviewer_the_playbook_names_after_it() {
+        let (_state, repo, space) = delivered();
+        playbook_naming(&space, "standards, security");
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `security`."
         );
     }
 
