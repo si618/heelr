@@ -241,7 +241,7 @@ impl Review {
             list(&mut text, question);
         }
         for submission in &self.submissions {
-            let _ = write!(text, "\n{}", submission.to_line());
+            let _ = write!(text, "\nsubmission {}", submission.to_line());
             if let Some(kept) = self
                 .waiting
                 .iter()
@@ -304,7 +304,7 @@ impl Review {
         };
         let marked = self.marks.iter().find(|made| made.on == id);
         let went = |made: &LatestMark| match &made.sent {
-            Some(sent) => format!(", sent in {sent}"),
+            Some(sent) => format!(", sent in submission {sent}"),
             None if made.asked => ", sent with your follow-up".to_string(),
             None => String::new(),
         };

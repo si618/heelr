@@ -1245,7 +1245,7 @@ export function submitLabel(diff) {
       : ` · ${agreed} change${agreed === 1 ? "" : "s"} the worker agreed to`;
   const held = standing(diff);
   const decided = held
-    ? ` · you ${held.verdict === "approve" ? "approved it" : "asked for changes on it"} in ${held.id}`
+    ? ` · you ${held.verdict === "approve" ? "approved it" : "asked for changes on it"} in submission ${held.id}`
     : "";
   return `Submit round ${diff.round} · ${comments}${earlier}${marked}${followed}${waiting}${decided}`;
 }
@@ -1350,12 +1350,12 @@ export function receiptLine({ space, worktree, round, result }, diff) {
     return { said: sentLine(result, waited.sent), did };
   if (result.waits && waited?.ended)
     return {
-      said: `${result.id} went to nobody · heelr run done ended ${waited.ended} while it waited`,
+      said: `Submission ${result.id} went to nobody · heelr run done ended ${waited.ended} while it waited`,
       did,
     };
   if (result.waits && waited)
     return {
-      said: `${result.id} no longer waits for ${result.waits.run} · it was sent, or its run ended`,
+      said: `Submission ${result.id} no longer waits for ${result.waits.run} · it was sent, or its run ended`,
       did,
     };
   if (result.waits) {
@@ -1363,15 +1363,15 @@ export function receiptLine({ space, worktree, round, result }, diff) {
       ? `the watcher sends it once ${result.waits.run} isn't`
       : "the space has no watcher to send it later";
     return {
-      said: `${result.id} waits for ${worker(result.waits)}, which is blocked · ${later}`,
+      said: `Submission ${result.id} waits for ${worker(result.waits)}, which is blocked · ${later}`,
       did,
     };
   }
   if (result.sent) return { said: sentLine(result, result.sent), did };
   return {
     said: result.path
-      ? `Recorded ${result.id} · no run was delivered in ${result.worktree}, so no worker was sent it`
-      : `Recorded ${result.id} · it had nothing for a worker to read, so it went to nobody`,
+      ? `Recorded submission ${result.id} · no run was delivered in ${result.worktree}, so no worker was sent it`
+      : `Recorded submission ${result.id} · it had nothing for a worker to read, so it went to nobody`,
     did,
   };
 }
@@ -1386,7 +1386,7 @@ function sentLine(result, sent) {
   const then = sent.line_sent
     ? next(result)
     : `its line didn't reach the worker: ${why(sent)}`;
-  return `Sent ${result.id} to ${worker(sent)}${again(sent)} · ${then}`;
+  return `Sent submission ${result.id} to ${worker(sent)}${again(sent)} · ${then}`;
 }
 
 /**
@@ -1597,7 +1597,7 @@ function markPart(diff, id) {
     text: mark
       ? `${mark.emoji} ${mark.means}${
           mark.sent
-            ? ` · sent in ${mark.sent}`
+            ? ` · sent in submission ${mark.sent}`
             : mark.asked
               ? " · sent with your follow-up"
               : mark.goes
@@ -1618,7 +1618,8 @@ function followUpParts(diff, id, count) {
   return followUps(diff, id)
     .filter((said) => said.after === count)
     .map((said) => ({
-      label: `You followed up · ${wentAs(said)}`,
+      // The box has room for the word, which the row's label leaves out.
+      label: `You followed up · ${said.sent ? `sent in submission ${said.sent}` : wentAs(said)}`,
       text: said.body,
       colour: "idle",
     }));

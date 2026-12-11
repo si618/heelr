@@ -229,7 +229,7 @@ impl Submitted {
         if let Some(first) = &self.repeats {
             let _ = write!(
                 text,
-                "\n{first} already {} round {}, so this is no news of its run",
+                "\nsubmission {first} already {} round {}, so this is no news of its run",
                 self.submission.verdict.did(),
                 self.submission.round
             );

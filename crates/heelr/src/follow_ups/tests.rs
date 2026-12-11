@@ -239,7 +239,7 @@ fn listed_counts_the_answers_before_each_follow_up_and_names_its_submission() {
     assert_eq!(
         lines,
         [
-            "you followed up (sent in S1): which rows?",
+            "you followed up (sent in submission S1): which rows?",
             "you followed up (asked): since when?",
             "you followed up (pending): and now?",
         ]

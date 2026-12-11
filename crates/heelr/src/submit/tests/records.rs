@@ -152,7 +152,7 @@ fn submit_refuses_an_approval_that_repeats_one_and_says_nothing() {
 
     assert_eq!(
         again.to_string(),
-        "you already approved round 1, in S1, so nothing was submitted: say something with `--body` to send the worker more, or give another verdict"
+        "you already approved round 1, in submission S1, so nothing was submitted: say something with `--body` to send the worker more, or give another verdict"
     );
     let ids: Vec<String> = logged(&space, &repo).into_iter().map(|s| s.id).collect();
     assert_eq!(ids, ["S1"]);
@@ -175,7 +175,7 @@ fn submit_sends_a_repeated_verdict_that_says_something_and_records_no_second_ver
     assert_eq!(untold_ids(&space), ["S1"]);
     assert_eq!(
         again.to_text().lines().nth(1),
-        Some("S1 already approved round 1, so this is no news of its run")
+        Some("submission S1 already approved round 1, so this is no news of its run")
     );
 }
 

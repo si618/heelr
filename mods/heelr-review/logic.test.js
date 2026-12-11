@@ -1045,15 +1045,15 @@ test("submitLabel counts the marks the submission sends, on any round's comments
 
   assert.equal(
     submitLabel(marking(["C1"])),
-    "Submit round 2 · 4 comments pending on it · 1 mark to send · you asked for changes on it in S1",
+    "Submit round 2 · 4 comments pending on it · 1 mark to send · you asked for changes on it in submission S1",
   );
   assert.equal(
     submitLabel(marking(["C1", "C7"])),
-    "Submit round 2 · 4 comments pending on it · 2 marks to send · you asked for changes on it in S1",
+    "Submit round 2 · 4 comments pending on it · 2 marks to send · you asked for changes on it in submission S1",
   );
   assert.equal(
     submitLabel(marking([])),
-    "Submit round 2 · 4 comments pending on it · you asked for changes on it in S1",
+    "Submit round 2 · 4 comments pending on it · you asked for changes on it in submission S1",
   );
 });
 test("a submission's line names the comments whose marks it sent", () => {
@@ -1092,7 +1092,7 @@ test("commentDetail says which mark you gave the answer, last", () => {
   });
   assert.equal(
     commentDetail(withMark("question", "S2"), "C1").at(-1).text,
-    "❓ I can't tell what the answer means · sent in S2",
+    "❓ I can't tell what the answer means · sent in submission S2",
   );
   assert.equal(
     commentDetail(withMark("up"), "C1").at(-1).text,
@@ -1320,7 +1320,7 @@ test("commentDetail gives a comment's thread in the order it was said", () => {
   assert.deepEqual(commentDetail(thread, "C1").slice(-5), [
     { label: "Worker proposes wontfix", text: "the name is public" },
     {
-      label: "You followed up · sent in S2",
+      label: "You followed up · sent in submission S2",
       text: "why public?",
       colour: "idle",
     },
@@ -1646,10 +1646,10 @@ test("detail puts your mark under the worker's latest answer to the finding, the
     { label: "Worker proposes fixed", text: "read two" },
     {
       label: "You marked it",
-      text: "❓ I can't tell what the answer means · sent in S2",
+      text: "❓ I can't tell what the answer means · sent in submission S2",
     },
     {
-      label: "You followed up · sent in S2",
+      label: "You followed up · sent in submission S2",
       text: "main reads two",
       colour: "idle",
     },
@@ -1737,15 +1737,15 @@ test("the submit bar counts the follow-ups a submission sends, and they make it 
 
   assert.equal(
     submitLabel(following(["C1"])),
-    "Submit round 2 · 4 comments pending on it · 1 follow-up to send · you asked for changes on it in S1",
+    "Submit round 2 · 4 comments pending on it · 1 follow-up to send · you asked for changes on it in submission S1",
   );
   assert.equal(
     submitLabel(following(["C1", "C7"])),
-    "Submit round 2 · 4 comments pending on it · 2 follow-ups to send · you asked for changes on it in S1",
+    "Submit round 2 · 4 comments pending on it · 2 follow-ups to send · you asked for changes on it in submission S1",
   );
   assert.equal(
     submitLabel(following([])),
-    "Submit round 2 · 4 comments pending on it · you asked for changes on it in S1",
+    "Submit round 2 · 4 comments pending on it · you asked for changes on it in submission S1",
   );
   // One pending on an earlier round's comment has no row here, and still goes.
   assert.equal(defaultVerdict(only(["C7"])), "comment");
@@ -1864,7 +1864,7 @@ test("pendingCount leaves out a question", () => {
   assert.equal(pendingCount(questioned()), 3);
   assert.equal(
     submitLabel(questioned()),
-    "Submit round 2 · 3 comments pending on it · you asked for changes on it in S1",
+    "Submit round 2 · 3 comments pending on it · you asked for changes on it in submission S1",
   );
 });
 
@@ -1991,16 +1991,16 @@ test("submitLabel names the verdict the round already has", () => {
 
   assert.equal(
     with_([approved]),
-    "Submit round 2 · no comment pending on it · you approved it in S2",
+    "Submit round 2 · no comment pending on it · you approved it in submission S2",
   );
   assert.equal(
     with_([approved, submission("S3")]),
-    "Submit round 2 · no comment pending on it · you asked for changes on it in S3",
+    "Submit round 2 · no comment pending on it · you asked for changes on it in submission S3",
   );
   // A comment decides nothing, and a verdict on another round isn't this round's.
   assert.equal(
     with_([approved, submission("S3", { verdict: "comment" })]),
-    "Submit round 2 · no comment pending on it · you approved it in S2",
+    "Submit round 2 · no comment pending on it · you approved it in submission S2",
   );
   assert.equal(
     with_([submission("S1", { verdict: "approve", round: 1 })]),
@@ -2011,7 +2011,7 @@ test("submitLabel names the verdict the round already has", () => {
 test("submitLabel counts the comments pending on the round", () => {
   assert.equal(
     submitLabel(partlySent()),
-    "Submit round 2 · 4 comments pending on it · you asked for changes on it in S1",
+    "Submit round 2 · 4 comments pending on it · you asked for changes on it in submission S1",
   );
   assert.equal(
     submitLabel({ ...diff(), comments: [comment("C1")] }),
@@ -2091,7 +2091,7 @@ const said = (extra, d = diff()) =>
 test("receiptLine says where a sent submission went and that its reply is awaited", () => {
   assert.equal(
     said(sentTo()),
-    "Sent S2 to alpha (t177) · waiting for its reply",
+    "Sent submission S2 to alpha (t177) · waiting for its reply",
   );
   assert.equal(
     receiptLine(receipt(printed(sentTo()), review(2)), diff())?.did,
@@ -2102,22 +2102,22 @@ test("receiptLine says where a sent submission went and that its reply is awaite
 test("receiptLine says when heelr started the worker again", () => {
   assert.equal(
     said(sentTo({ reached: "resumed" })),
-    "Sent S2 to alpha (t177), which heelr started again with the session it had · waiting for its reply",
+    "Sent submission S2 to alpha (t177), which heelr started again with the session it had · waiting for its reply",
   );
   assert.equal(
     said(sentTo({ reached: "fresh" })),
-    "Sent S2 to alpha (t177), which heelr started again with a new session · waiting for its reply",
+    "Sent submission S2 to alpha (t177), which heelr started again with a new session · waiting for its reply",
   );
 });
 
 test("receiptLine says when the line didn't reach the worker, and why", () => {
   assert.equal(
     said(sentTo({ line_sent: false, reason: "busy" })),
-    "Sent S2 to alpha (t177) · its line didn't reach the worker: busy",
+    "Sent submission S2 to alpha (t177) · its line didn't reach the worker: busy",
   );
   assert.equal(
     said(sentTo({ line_sent: false })),
-    "Sent S2 to alpha (t177) · its line didn't reach the worker: hc gave no reason",
+    "Sent submission S2 to alpha (t177) · its line didn't reach the worker: hc gave no reason",
   );
 });
 
@@ -2126,31 +2126,31 @@ test("receiptLine awaits no reply to an approval that carries nothing to answer"
 
   assert.equal(
     said({ ...approved, comments: [], body: null }),
-    "Sent S2 to alpha (t177) · it has nothing to answer",
+    "Sent submission S2 to alpha (t177) · it has nothing to answer",
   );
   assert.equal(
     said(approved),
-    "Sent S2 to alpha (t177) · waiting for its reply",
+    "Sent submission S2 to alpha (t177) · waiting for its reply",
     "an approval with a comment awaits its answer",
   );
   assert.equal(
     said({ ...approved, comments: [], marks: ["F1"] }),
-    "Sent S2 to alpha (t177) · waiting for its reply",
+    "Sent submission S2 to alpha (t177) · waiting for its reply",
   );
   assert.equal(
     said({ ...approved, comments: [], follow_ups: ["C1"] }),
-    "Sent S2 to alpha (t177) · waiting for its reply",
+    "Sent submission S2 to alpha (t177) · waiting for its reply",
   );
 });
 
 test("receiptLine says the watcher sends a blocked worker's submission later", () => {
   assert.equal(
     said(blocked(true)),
-    "S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't",
+    "Submission S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't",
   );
   assert.equal(
     said(blocked(false)),
-    "S2 waits for alpha (t177), which is blocked · the space has no watcher to send it later",
+    "Submission S2 waits for alpha (t177), which is blocked · the space has no watcher to send it later",
   );
 });
 
@@ -2171,12 +2171,12 @@ test("receiptLine says which worker the watcher sent a blocked worker's submissi
 
   assert.equal(
     said(blocked(true), went(to())),
-    "Sent S2 to alpha (t178), which heelr started again with a new session · waiting for its reply",
+    "Sent submission S2 to alpha (t178), which heelr started again with a new session · waiting for its reply",
     "the terminal is the one the watcher sent it to",
   );
   assert.equal(
     said(blocked(true), went(to({ line_sent: false, reason: "busy" }))),
-    "Sent S2 to alpha (t178), which heelr started again with a new session · its line didn't reach the worker: busy",
+    "Sent submission S2 to alpha (t178), which heelr started again with a new session · its line didn't reach the worker: busy",
   );
 });
 
@@ -2189,7 +2189,7 @@ test("receiptLine says a blocked worker's submission went to nobody when its run
 
   assert.equal(
     said(blocked(true), ended),
-    "S2 went to nobody · heelr run done ended alpha while it waited",
+    "Submission S2 went to nobody · heelr run done ended alpha while it waited",
   );
 });
 
@@ -2210,12 +2210,12 @@ test("receiptLine says what became of a waiting submission on an earlier round's
 
   assert.equal(
     said(blocked(true), earlier({ sent, ended: null })),
-    "Sent S2 to alpha (t178) · waiting for its reply",
+    "Sent submission S2 to alpha (t178) · waiting for its reply",
     "waited is the worktree's, whichever round the pane shows",
   );
   assert.equal(
     said(blocked(true), earlier({ sent: null, ended: "alpha" })),
-    "S2 went to nobody · heelr run done ended alpha while it waited",
+    "Submission S2 went to nobody · heelr run done ended alpha while it waited",
   );
 });
 
@@ -2228,14 +2228,14 @@ test("receiptLine claims no delivery for a submission a log from before says onl
 
   assert.equal(
     said(blocked(false), old),
-    "S2 no longer waits for alpha · it was sent, or its run ended",
+    "Submission S2 no longer waits for alpha · it was sent, or its run ended",
     "it names no watcher, which the space might not have",
   );
 });
 
 test("receiptLine keeps a blocked worker's submission waiting until the diff says what became of it", () => {
   const waits =
-    "S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't";
+    "Submission S2 waits for alpha (t177), which is blocked · the watcher sends it once alpha isn't";
   const other = { submission: "S1", sent: null, ended: "alpha" };
 
   assert.equal(said(blocked(true), { ...diff(), waiting: ["S2"] }), waits);
@@ -2298,11 +2298,11 @@ test("receiptLine goes once the worker answers on an earlier round's thread the 
 test("receiptLine says when no worker was sent the submission", () => {
   assert.equal(
     said({}),
-    "Recorded S2 · no run was delivered in work, so no worker was sent it",
+    "Recorded submission S2 · no run was delivered in work, so no worker was sent it",
   );
   assert.equal(
     said({ path: null }),
-    "Recorded S2 · it had nothing for a worker to read, so it went to nobody",
+    "Recorded submission S2 · it had nothing for a worker to read, so it went to nobody",
   );
 });
 
@@ -2404,30 +2404,30 @@ test("receiptLine waits for a reply only when the submission carried something t
 
   assert.equal(
     next({ verdict: "comment", agreed: ["F2"], body: null }),
-    "Sent S2 to alpha (t177) · it has nothing to answer",
+    "Sent submission S2 to alpha (t177) · it has nothing to answer",
     "a comment lets a held change go, so the worker has nothing to reply on",
   );
   assert.equal(
     next({ verdict: "comment" }),
-    "Sent S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
+    "Sent submission S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
     "the worker acts on what you said about the round",
   );
   assert.equal(
     next({ verdict: "approve" }),
-    "Sent S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
+    "Sent submission S2 to alpha (t177) · it answers in its terminal, and delivers again if it changes anything",
   );
   assert.equal(
     next({ verdict: "comment", body: null }),
-    "Sent S2 to alpha (t177) · it has nothing to answer",
+    "Sent submission S2 to alpha (t177) · it has nothing to answer",
   );
   assert.equal(
     next({ verdict: "request-changes" }),
-    "Sent S2 to alpha (t177) · waiting for its next round",
+    "Sent submission S2 to alpha (t177) · waiting for its next round",
     "a request with nothing to reply on is answered by a delivery",
   );
   assert.equal(
     next({ verdict: "request-changes", agreed: ["F2"] }),
-    "Sent S2 to alpha (t177) · waiting for its reply",
+    "Sent submission S2 to alpha (t177) · waiting for its reply",
     "a request has the worker reply on each held change it makes",
   );
 });
