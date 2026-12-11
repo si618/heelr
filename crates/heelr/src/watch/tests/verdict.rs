@@ -203,10 +203,14 @@ fn recorded_from(log: &str) -> Vec<News> {
 fn watch_tells_the_drover_of_a_verdict_when_submit_labels_the_drover() {
     let (state, _repo, space) = decided(Verdict::Approve);
 
-    let (out, sent) = follow(
-        &state,
-        vec![drover_relabelled("t1", &[(VERDICT_LABEL, "4")])],
-    );
+    // A drover that has ended a turn has its task, so it takes news. The watcher reads no
+    // verdicts when a terminal is created, so only the label can tell this one.
+    let events = vec![
+        Event::Created(drover("t1")),
+        drover_relabelled("t1", &[(VERDICT_LABEL, "4")]),
+    ];
+
+    let (out, sent) = follow(&state, events);
 
     assert_eq!(out, format!("watching space sp1\n{APPROVED}\n"));
     let message = format!("heelr news: {APPROVED}");
@@ -218,6 +222,7 @@ fn watch_tells_the_drover_of_a_verdict_when_submit_labels_the_drover() {
 fn watch_tells_a_verdict_once_when_its_label_and_a_heartbeat_both_come() {
     let (state, _repo, space) = decided(Verdict::Approve);
     let events = vec![
+        Event::Created(drover("t1")),
         drover_relabelled("t1", &[(VERDICT_LABEL, "4")]),
         drover_relabelled("t1", &[(VERDICT_LABEL, "4"), ("herdr.seen", "5")]),
         Event::Heartbeat,
