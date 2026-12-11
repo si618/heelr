@@ -72,7 +72,8 @@ fn other_events_do_not_settle_a_cleared_status() {
     ];
     let when_finished = tracker.hear(finished("t2", Some(3)), 8);
 
-    assert_eq!(made, [vec![], vec![], vec![], vec![], vec![]]);
+    let drover_ended = News::drover_ended(7, "t1", "exited with code 0".to_string());
+    assert_eq!(made, [vec![], vec![], vec![], vec![drover_ended], vec![]]);
     assert_eq!(when_finished, [failed(8, "exited with code 3")]);
 }
 

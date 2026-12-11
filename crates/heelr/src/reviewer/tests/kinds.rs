@@ -10,7 +10,7 @@ fn read_as(
 ) -> Result<Reading, Error> {
     let root = git::root(repo.path()).unwrap();
     let rounds = review::rounds(space, &name_of(repo), &root).unwrap();
-    crate::reviewer::read(hc, space, "sp1", &name_of(repo), &rounds, reviewer)
+    crate::reviewer::read(hc, space, "sp1", &name_of(repo), &rounds, reviewer, &[])
 }
 
 fn read_as_security(hc: &FakeHc, space: &Space, repo: &TempDir) -> Result<Reading, Error> {

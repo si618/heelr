@@ -4,6 +4,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::fixes::fixture::{deliver, with_worker};
+use crate::hc::{VERDICT_LABEL, WHERE_LABEL};
 use crate::reviewer::fixture::{name_of, reviewed};
 use crate::submit::{self, Said, Verdict};
 
@@ -196,4 +197,55 @@ fn recorded_from(log: &str) -> Vec<News> {
     log.lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
+}
+
+#[test]
+fn watch_tells_the_drover_of_a_verdict_when_submit_labels_the_drover() {
+    let (state, _repo, space) = decided(Verdict::Approve);
+
+    // A drover that has ended a turn has its task, so it takes news. The watcher reads no
+    // verdicts when a terminal is created, so only the label can tell this one.
+    let events = vec![
+        Event::Created(drover("t1")),
+        drover_relabelled("t1", &[(VERDICT_LABEL, "4")]),
+    ];
+
+    let (out, sent) = follow(&state, events);
+
+    assert_eq!(out, format!("watching space sp1\n{APPROVED}\n"));
+    let message = format!("heelr news: {APPROVED}");
+    assert_eq!(sent, [("t1".to_string(), message)]);
+    assert_eq!(recorded(&space).len(), 2);
+}
+
+#[test]
+fn watch_tells_a_verdict_once_when_its_label_and_a_heartbeat_both_come() {
+    let (state, _repo, space) = decided(Verdict::Approve);
+    let events = vec![
+        Event::Created(drover("t1")),
+        drover_relabelled("t1", &[(VERDICT_LABEL, "4")]),
+        drover_relabelled("t1", &[(VERDICT_LABEL, "4"), ("herdr.seen", "5")]),
+        Event::Heartbeat,
+    ];
+
+    let (_, sent) = follow(&state, events);
+
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready, Kind::Approved]);
+}
+
+#[test]
+fn watch_makes_no_news_of_a_verdict_when_the_app_labels_the_drover() {
+    let (state, _repo, space) = decided(Verdict::Approve);
+    let events = vec![
+        drover_relabelled("t1", &[("herdr.seen", "5")]),
+        drover_relabelled("t1", &[("herdr.seen", "5"), (WHERE_LABEL, "Heelr / 1")]),
+    ];
+
+    let (out, sent) = follow(&state, events);
+
+    assert_eq!(out, "watching space sp1\n");
+    assert_eq!(sent, []);
+    assert_eq!(recorded(&space).len(), 1);
 }

@@ -198,3 +198,24 @@ fn to_html_has_a_theme_control_that_applies_before_the_first_paint() {
         );
     }
 }
+
+#[test]
+fn to_html_names_the_drover_on_the_news_of_its_end() {
+    let page = Page {
+        news: vec![News::drover_ended(
+            0,
+            "t1",
+            "exited with code 0".to_string(),
+        )],
+        ..empty_page()
+    };
+
+    let html = page.to_html();
+
+    assert!(
+        html.contains(
+            "<span class=\"name\">drover</span><span class=\"status failed\">drover ended</span>"
+        ),
+        "{html}"
+    );
+}

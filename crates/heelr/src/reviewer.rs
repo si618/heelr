@@ -98,12 +98,50 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
     if let Some(latest) = rounds.last() {
         reviewers::add(space, &worktree, latest.n, Reviewer::Standards)?;
     }
-    read(hc, space, space_id, &worktree, &rounds, Reviewer::Standards)
+    read(
+        hc,
+        space,
+        space_id,
+        &worktree,
+        &rounds,
+        Reviewer::Standards,
+        &[],
+    )
+}
+
+/// The reviewers of round `n` of the review of `worktree`, other than `standards`, that read
+/// it: each of `before`, which the caller started before it in the same step, each that said it's done and
+/// read the round in full, and each that reads it in one of the `live` terminals and hasn't
+/// said it's done. A reviewer that said it couldn't read the round didn't read it, even
+/// while its terminal is still live, and nor did one whose terminal ended before it said
+/// anything. The brief of `standards` names only these, so it leaves to
+/// them what they read for.
+fn readers_of(
+    space: &Space,
+    worktree: &str,
+    n: u32,
+    before: &[Reviewer],
+    live: &[Detail],
+) -> Result<Vec<Reviewer>, Error> {
+    let (_, done) = findings::threads(space, worktree, n)?;
+    Ok(reviewers::of_round(space, worktree, n)?
+        .into_iter()
+        .filter(|reviewer| *reviewer != Reviewer::Standards)
+        .filter(|reviewer| {
+            let said: Vec<_> = done.iter().filter(|it| it.reviewer == *reviewer).collect();
+            before.contains(reviewer)
+                || said.iter().any(|it| it.not_reviewed.is_none())
+                || (said.is_empty() && live_in_round(live, *reviewer, worktree, n).is_some())
+        })
+        .collect())
 }
 
 /// Starts `reviewer` for the last of `rounds`, the rounds of the review of `worktree`, which
 /// the caller has already read. Each kind of reviewer has a terminal role and a brief of its
-/// own, so a round's reviewers read at the same time.
+/// own, so a round's reviewers read at the same time. `before` are the round's other
+/// reviewers the caller started before this one in the same step, which the brief of
+/// `standards` names with the others that read the round. A caller starts `standards` last,
+/// so its brief never names a reviewer whose start then fails.
 ///
 /// In a demo with fake agents the reviewer is a fake agent, and its brief is the scenario
 /// it plays.
@@ -114,6 +152,7 @@ pub(crate) fn read(
     worktree: &str,
     rounds: &[Round],
     reviewer: Reviewer,
+    before: &[Reviewer],
 ) -> Result<Reading, Error> {
     let worktree = worktree.to_string();
     let Some(round) = rounds.last() else {
@@ -130,7 +169,7 @@ pub(crate) fn read(
     let left = if space.started(&worktree, round.n, reviewer) {
         None
     } else {
-        left_by_a_start(&live, reviewer, &worktree, round.n)
+        live_in_round(&live, reviewer, &worktree, round.n)
     };
     if left.is_none()
         && let Some(address) = reading_in(&live, reviewer, &worktree)
@@ -161,6 +200,11 @@ pub(crate) fn read(
     for earlier in &rounds[..rounds.len() - 1] {
         known.extend(findings::threads(space, &worktree, earlier.n)?.0);
     }
+    let others = if reviewer == Reviewer::Standards {
+        readers_of(space, &worktree, round.n, before, &live)?
+    } else {
+        Vec::new()
+    };
     let file = reviewers::of_reviewer(space, reviewer)?;
     // Only a reviewer whose file asks for it judges the change against what its run was
     // asked for. Of the ones Heelr builds in, that's the adversary.
@@ -173,7 +217,12 @@ pub(crate) fn read(
     };
     let files = git::changes(root, from, &round.snapshot)?;
     let text = if is_fake(space) {
-        demo::fake_reading(reviewer, &files, known.is_empty())
+        demo::fake_reading(
+            &titled_run(space, root, &worktree),
+            reviewer,
+            &files,
+            known.is_empty(),
+        )
     } else {
         brief(&Slice {
             reviewer,
@@ -188,6 +237,7 @@ pub(crate) fn read(
             from,
             files: &files,
             has_rules: git::lines(root, &round.snapshot, RULES_FILE)?.is_some(),
+            others: &others,
             known: &known,
         })
     };
@@ -269,6 +319,16 @@ fn template_of(space: &Space) -> &'static str {
     reviewer_template(is_fake(space))
 }
 
+/// The run a round of the review `worktree` reads, for a fake agent's title: the run last
+/// delivered in the worktree whose top folder is `root`, as `heelr session` titles a real
+/// agent. The review's name stands in when no run was delivered there.
+pub(crate) fn titled_run(space: &Space, root: &Path, worktree: &str) -> String {
+    fixes::last_delivered(space, root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| worktree.to_string())
+}
+
 /// The label that says a terminal belongs to the demo `space` runs, when it runs one. A
 /// demo's watcher follows only the terminals that carry it, and `heelr demo end` stops them.
 pub(crate) fn demo_label(space: &Space) -> Option<(String, String)> {
@@ -335,9 +395,9 @@ fn reading_in(live: &[Detail], reviewer: Reviewer, worktree: &str) -> Option<Str
 }
 
 /// The terminal of the space's `live` ones that reads round `n` of the review of `worktree`
-/// as `reviewer`, which only a start that failed after the core started it leaves when the
-/// round has no brief for `reviewer`.
-fn left_by_a_start(live: &[Detail], reviewer: Reviewer, worktree: &str, n: u32) -> Option<String> {
+/// as `reviewer`. When the round has no brief for `reviewer`, only a start that failed after
+/// the core started it leaves one.
+fn live_in_round(live: &[Detail], reviewer: Reviewer, worktree: &str, n: u32) -> Option<String> {
     let round = n.to_string();
     live.iter()
         .find(|terminal| {
@@ -381,6 +441,8 @@ struct Slice<'a> {
     /// Whether the snapshot holds the repository's own standards, which the standards
     /// reviewer judges by.
     has_rules: bool,
+    /// The round's other reviewers that read it.
+    others: &'a [Reviewer],
     /// The findings of earlier rounds.
     known: &'a [Thread],
 }
@@ -455,6 +517,20 @@ fn brief(slice: &Slice) -> String {
             let _ = writeln!(
                 text,
                 "- **This round's standards:** the repository has no `{RULES_FILE}`."
+            );
+        }
+        let others: Vec<String> = slice
+            .others
+            .iter()
+            .map(|other| format!("`{}`", other.name()))
+            .collect();
+        if others.is_empty() {
+            text.push_str("- **This round's other reviewers:** none.\n");
+        } else {
+            let _ = writeln!(
+                text,
+                "- **This round's other reviewers:** {}.",
+                others.join(", ")
             );
         }
     }

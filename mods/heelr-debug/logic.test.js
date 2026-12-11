@@ -28,6 +28,14 @@ import {
   fileView,
   frontMatter,
   jsonRuns,
+  wrapActs,
+  wrapControl,
+  wrapKept,
+  wrapLines,
+  wrapPieces,
+  wrapStored,
+  JSON_PIECES,
+  WRAP_KEY,
   logSection,
   newsSection,
   parseFile,
@@ -834,6 +842,20 @@ test("fileView indents JSON and colours it, line by line", () => {
   const view = fileView(opened("json", '{"a":[1]}'));
 
   assert.equal(view.kind, "json");
+  assert.deepEqual(view.wrapped, [
+    { indent: "", pieces: [{ text: "{", kind: "punctuation" }] },
+    {
+      indent: "  ",
+      pieces: [
+        { text: '"a"', kind: "key" },
+        { text: ": ", kind: "punctuation" },
+        { text: "[", kind: "punctuation" },
+      ],
+    },
+    { indent: "    ", pieces: [{ text: "1", kind: "number" }] },
+    { indent: "  ", pieces: [{ text: "]", kind: "punctuation" }] },
+    { indent: "", pieces: [{ text: "}", kind: "punctuation" }] },
+  ]);
   assert.deepEqual(
     view.lines.map((runs) => runs.map((one) => one.text).join("")),
     ["{", '  "a": [', "    1", "  ]", "}"],
@@ -911,6 +933,138 @@ test("listWidth reads the stored width, keeps it in bounds, and starts at 190", 
   assert.equal(listWidth("20"), LIST_WIDTH.least);
   assert.equal(listWidth("9000"), LIST_WIDTH.most);
   assert.deepEqual(LIST_WIDTH, { least: 140, most: 360, first: 190 });
+});
+
+test("wrapStored wraps unless the storage holds off, which wrapKept writes", () => {
+  assert.equal(wrapStored(null), true);
+  assert.equal(wrapStored("oops"), true);
+  assert.equal(wrapStored("on"), true);
+  assert.equal(wrapStored("off"), false);
+  assert.equal(wrapKept(true), "on");
+  assert.equal(wrapKept(false), "off");
+  assert.equal(wrapStored(wrapKept(false)), false);
+  assert.equal(WRAP_KEY, "wrap");
+});
+
+test("wrapActs is true for the kinds drawn a line at a time", () => {
+  assert.equal(wrapActs("json"), true);
+  assert.equal(wrapActs("text"), true);
+  assert.equal(wrapActs("markdown"), false);
+  assert.equal(wrapActs("jsonl"), false);
+  assert.equal(wrapActs("binary"), false);
+});
+
+test("wrapControl ticks its label while lines wrap, and says what a click does", () => {
+  assert.deepEqual(wrapControl(true), {
+    label: "Wrap lines",
+    ticked: true,
+    tooltip:
+      "Lines wrap. Click to draw each on one line, and scroll sideways to read a long one",
+  });
+  assert.deepEqual(wrapControl(false), {
+    label: "Wrap lines",
+    ticked: false,
+    tooltip: "Lines don't wrap. Click to wrap each long line",
+  });
+});
+
+test("wrapPieces takes the indent off a line, and cuts the rest by word", () => {
+  const runs = jsonRuns('    "detail": "asked  the drover, twice",');
+
+  const line = wrapPieces(runs, Infinity);
+
+  assert.equal(line.indent, "    ");
+  assert.deepEqual(line.pieces, [
+    { text: '"detail"', kind: "key" },
+    { text: ": ", kind: "punctuation" },
+    { text: '"asked  ', kind: "string" },
+    { text: "the ", kind: "string" },
+    { text: "drover, ", kind: "string" },
+    { text: 'twice"', kind: "string" },
+    { text: ",", kind: "punctuation" },
+  ]);
+});
+
+test("wrapPieces keeps every character of the line, in order", () => {
+  const text = '  "a b": [1, "c  d e", true]';
+
+  const line = wrapPieces(jsonRuns(text), Infinity);
+
+  assert.equal(line.indent + line.pieces.map((one) => one.text).join(""), text);
+});
+
+test("wrapPieces keeps a run whole when it has no room to cut by word", () => {
+  const runs = jsonRuns('  "detail": "asked the drover"');
+
+  const line = wrapPieces(runs, 0);
+
+  assert.equal(line.indent, "  ");
+  assert.deepEqual(line.pieces, [
+    { text: '"detail"', kind: "key" },
+    { text: ": ", kind: "punctuation" },
+    { text: '"asked the drover"', kind: "string" },
+  ]);
+});
+
+test("wrapPieces gives a line that starts at the left edge no indent", () => {
+  const line = wrapPieces(jsonRuns('"a b"'), Infinity);
+
+  assert.equal(line.indent, "");
+  assert.deepEqual(line.pieces, [
+    { text: '"a ', kind: "string" },
+    { text: 'b"', kind: "string" },
+  ]);
+  assert.deepEqual(wrapPieces([], Infinity), { indent: "", pieces: [] });
+});
+
+test("wrapPieces leaves the runs it was given as they were", () => {
+  const runs = jsonRuns('"a": 1');
+
+  wrapPieces(runs, 0);
+
+  assert.deepEqual(runs, jsonRuns('"a": 1'));
+});
+
+test("wrapPieces stops cutting inside a string once the line has its room", () => {
+  const runs = jsonRuns('  "k": "a b c d e", "f g"');
+
+  const line = wrapPieces(runs, 4);
+
+  assert.deepEqual(line.pieces, [
+    { text: '"k"', kind: "key" },
+    { text: ": ", kind: "punctuation" },
+    { text: '"a ', kind: "string" },
+    { text: "b ", kind: "string" },
+    { text: 'c d e"', kind: "string" },
+    { text: ", ", kind: "punctuation" },
+    { text: '"f g"', kind: "string" },
+  ]);
+});
+
+test("wrapLines cuts a file's lines by word into the most pieces, then by run", () => {
+  const lines = ['"a b c"', '"d e f"', '"g h"'].map(jsonRuns);
+
+  const wrapped = wrapLines(lines, 5);
+
+  assert.deepEqual(
+    wrapped.map((line) => line.pieces.map((one) => one.text)),
+    [['"a ', "b ", 'c"'], ['"d ', "e ", 'f"'], ['"g h"']],
+  );
+  assert.equal(wrapLines(lines)[2].pieces.length, 2);
+  assert.equal(JSON_PIECES, 12000);
+});
+
+test("wrapLines keeps one long string's line near the most pieces", () => {
+  const prose = Array.from({ length: 500 }, () => "word").join(" ");
+  const lines = ["{", `  "detail": "${prose}"`, "}"].map(jsonRuns);
+
+  const wrapped = wrapLines(lines, 100);
+
+  assert.equal(wrapped[1].pieces.length, 100);
+  assert.equal(
+    wrapped[1].indent + wrapped[1].pieces.map((one) => one.text).join(""),
+    `  "detail": "${prose}"`,
+  );
 });
 
 test("dragWidth moves the width as far as the pointer moved, at the app's zoom", () => {

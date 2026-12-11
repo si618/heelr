@@ -347,7 +347,7 @@ pub fn page_of(root: &Path, space_id: &str, live: Vec<Live>, at: u64) -> Result<
         .map(|progress| &progress.run)
         .chain(
             news.iter()
-                .filter(|news| news.at >= since)
+                .filter(|news| news.is_of_run() && news.at >= since)
                 .map(|news| &news.run),
         );
     let mut names: Vec<String> = workers.keys().chain(lately).cloned().collect();
@@ -479,6 +479,7 @@ pub(crate) const fn kind_label(kind: Kind) -> &'static str {
         Kind::Approved => "approved",
         Kind::ChangesRequested => "changes requested",
         Kind::Done => "done",
+        Kind::DroverEnded => "drover ended",
     }
 }
 
@@ -499,13 +500,21 @@ fn news_html(news: &News) -> String {
         Kind::ChangesRequested => "working-again",
         // A run that's done is over, as a ready run is for now.
         Kind::Done => "ready",
+        // The herd has nobody to bring its work in until `heelr up` starts a drover.
+        Kind::DroverEnded => "failed",
     };
     let label = kind_label(news.kind);
+    // The drover's end is the one piece of news that names no run.
+    let name = if news.is_of_run() {
+        news.run.as_str()
+    } else {
+        "drover"
+    };
     // The detail stays off the page: for a blocked or failed agent it quotes the line the
     // agent reports, which can name a file.
     format!(
         "<li>\n<div class=\"row\"><span class=\"name\">{}</span><span class=\"status {class}\">{label}</span></div>\n<div class=\"when\">{}</div>\n</li>\n",
-        escape(&news.run),
+        escape(name),
         utc(news.at)
     )
 }

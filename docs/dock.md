@@ -71,6 +71,16 @@ It leaves by giving its node no height, with `layout.resize`. It doesn't hide th
 
 When the sidebar is narrower than 160 px, the line draws Heelr's icon in the line's colour, and a hover says the rest. It reads the width from the node with the id `sidebar`, as the app's own sidebar mods do. In a layout whose sidebar has another id, the line keeps its text.
 
+## When the panel asks heelr again
+
+The panel and the line run `heelr status --json --space <id>` when they start, when the shown space changes, when a terminal in the space changes, and every 5 seconds. They don't ask while the window is hidden, and one call ends before the next starts.
+
+- **A terminal changes:** when a terminal joins or leaves the space, or its `hc` status or a `heelr.*` label changes. The app draws the panel again within 500 ms, and the panel compares each of the space's terminals with what they were when its last call started. The space's terminals carry `herdr.space=<id>` and run on the space's machine, because two machines can each have a space with the same id. The watcher carries `heelr.space=<id>` in its place, and doesn't count: `heelr status` can start a watcher, and one that ended at once would have each call start the next. A change of a title, a size, a foreground program, a turn, or a label the app sets, such as `herdr.seen`, starts no call.
+- **Every 5 seconds:** for what no label carries, such as the inbox, the news, the route, and a review to close once its run is done.
+- **A call is still running:** the change waits for it. Its answer draws the panel again, and that draw asks once more.
+
+The app draws the panel again for every change in `terminals()`, in any space, at most twice a second while the panel shows. A panel that isn't open isn't drawn. Read from herdr-app at `97a21d5`.
+
 ## What a Herdr update changes
 
 - **A layout of your own:** nothing. The app never updates a clone, so the two blocks stay where they are.
@@ -79,6 +89,7 @@ When the sidebar is narrower than 160 px, the line draws Heelr's icon in the lin
 
 ## History
 
+- **2026-12-11:** The panel asks heelr again within about half a second of a status or a `heelr.*` label changing in the space, as [When the panel asks heelr again](#when-the-panel-asks-heelr-again) says. Before, it waited for its 5-second timer.
 - **2026-12-07:** `heelr doctor` checks the layout each app home shows, and warns when Heelr isn't docked into it. [Doctor](doctor.md) says what it reads.
 - **2026-12-07:** `heelr dock` and `heelr undock` replace `just install-layouts`, which made a whole layout named `heelr` and a copy of the app's tab bar, `heelr-tabs`, with a `Heelr` button. That layout replaced an engineer's own Files, Changes, and tab bar, and its installer stopped at herdr-app 0.1.20, whose `main` has no `tabs` mod. The line now leaves a space by getting no height. Before, it hid its node, and the tab bar's button showed it once after each start.
 - **An install from before 2026-12-07:** `layouts/heelr.json` and `mods/heelr-tabs/` in the app home still work, and nothing updates them. To move, switch to another layout, delete both, and then run `heelr dock`. With the old `heelr.json` still there, `heelr dock` on a layout the app ships refuses it and says so.

@@ -8,6 +8,7 @@ use serde_json::json;
 use crate::findings::Reviewer;
 use crate::git;
 use crate::hc::DEMO_SPACE;
+use crate::session;
 
 use super::sample;
 
@@ -145,7 +146,7 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
     };
     // A fake agent's tab reads `fake-agent` in the Herdr app until it has a title.
     let mut steps = vec![
-        json!({ "title": "drover" }),
+        json!({ "title": session::DROVER_TITLE }),
         json!({ "say": "The route asks for two runs, alpha and beta." }),
     ];
     for run in RUNS {
@@ -235,7 +236,7 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
 /// comment, commits its work, and delivers a third time.
 fn fake_brief(run: &str) -> String {
     let file = format!("{run}.txt");
-    let mut steps = vec![json!({ "title": format!("worker-{run}") })];
+    let mut steps = vec![json!({ "title": run })];
     for step in 1..=5 {
         let wrote = format!("wrote step {step}");
         let done = (step * 20).to_string();
@@ -280,10 +281,15 @@ fn fake_brief(run: &str) -> String {
 /// review's first round records one finding, on the first line of the first file in
 /// `files` that the round added lines to, so a demo shows a round that hands a finding
 /// back. Every other reviewer finds nothing.
-pub(crate) fn fake_reading(reviewer: Reviewer, files: &[git::Change], first_round: bool) -> String {
+pub(crate) fn fake_reading(
+    review: &str,
+    reviewer: Reviewer,
+    files: &[git::Change],
+    first_round: bool,
+) -> String {
     let title = reviewer.title();
     let mut steps = vec![
-        json!({ "title": title }),
+        json!({ "title": session::round_title(review, reviewer.name()) }),
         json!({ "say": format!("Reading the round as its {title}.") }),
         json!({ "sleep_ms": FAKE_READ_MS }),
     ];
@@ -313,9 +319,9 @@ pub(crate) fn fake_reading(reviewer: Reviewer, files: &[git::Change], first_roun
 
 /// The brief of a fake verifier: the scenario it plays, which confirms each of the
 /// findings `ids` names.
-pub(crate) fn fake_verifying(ids: &[String]) -> String {
+pub(crate) fn fake_verifying(review: &str, ids: &[String]) -> String {
     let mut steps = vec![
-        json!({ "title": "verifier" }),
+        json!({ "title": session::round_title(review, session::VERIFIER_TITLE) }),
         json!({ "say": format!("Judging {}.", ids.join(", ")) }),
         json!({ "sleep_ms": FAKE_READ_MS }),
     ];
@@ -509,7 +515,7 @@ mod tests {
     fn fake_reading_records_one_finding_for_the_reviewer_of_a_first_round() {
         let files = [changed("image.png", None), changed("work.txt", Some(2))];
 
-        let scenario = fake_reading(Reviewer::Standards, &files, true);
+        let scenario = fake_reading("alpha", Reviewer::Standards, &files, true);
 
         let finding = [
             "heelr", "review", "finding",
@@ -528,7 +534,7 @@ mod tests {
     fn fake_reading_finds_nothing_in_a_later_round() {
         let files = [changed("work.txt", Some(2))];
 
-        let scenario = fake_reading(Reviewer::Standards, &files, false);
+        let scenario = fake_reading("alpha", Reviewer::Standards, &files, false);
 
         assert_eq!(runs(&scenario), [["heelr", "review", "done"]]);
     }
@@ -537,8 +543,8 @@ mod tests {
     fn fake_reading_finds_nothing_for_a_reviewer_that_is_not_the_reviewer() {
         let files = [changed("work.txt", Some(2))];
 
-        let security = fake_reading(Reviewer::Security, &files, true);
-        let adversary = fake_reading(Reviewer::Adversary, &files, true);
+        let security = fake_reading("alpha", Reviewer::Security, &files, true);
+        let adversary = fake_reading("alpha", Reviewer::Adversary, &files, true);
 
         assert_eq!(runs(&security), [["heelr", "review", "done"]]);
         assert_eq!(runs(&adversary), [["heelr", "review", "done"]]);
@@ -548,7 +554,7 @@ mod tests {
     fn fake_reading_finds_nothing_when_no_file_gained_a_line() {
         let files = [changed("gone.txt", Some(0)), changed("image.png", None)];
 
-        let scenario = fake_reading(Reviewer::Standards, &files, true);
+        let scenario = fake_reading("alpha", Reviewer::Standards, &files, true);
 
         assert_eq!(runs(&scenario), [["heelr", "review", "done"]]);
     }
@@ -557,7 +563,7 @@ mod tests {
     fn fake_verifying_confirms_each_finding_it_is_given() {
         let ids = ["F1".to_string(), "F3".to_string()];
 
-        let scenario = fake_verifying(&ids);
+        let scenario = fake_verifying("alpha", &ids);
 
         let vote = |id: &str| {
             [
@@ -686,8 +692,8 @@ mod tests {
         let scenarios = [
             fake_route(Path::new("/repo"), Path::new("/briefs")),
             fake_brief("alpha"),
-            fake_reading(Reviewer::Security, &[change], true),
-            fake_verifying(&["F1".to_string()]),
+            fake_reading("alpha", Reviewer::Security, &[change], true),
+            fake_verifying("alpha", &["F1".to_string()]),
         ];
 
         let titles: Vec<Step> = scenarios
@@ -701,10 +707,10 @@ mod tests {
         assert_eq!(
             titles,
             [
-                Step::Title("drover".to_string()),
-                Step::Title("worker-alpha".to_string()),
-                Step::Title(Reviewer::Security.title().to_string()),
-                Step::Title("verifier".to_string()),
+                Step::Title("space\u{a0}drover".to_string()),
+                Step::Title("alpha".to_string()),
+                Step::Title("alpha\u{a0}security".to_string()),
+                Step::Title("alpha\u{a0}verifier".to_string()),
             ]
         );
     }

@@ -39,6 +39,10 @@ pub enum Kind {
     /// merged, or dropped. The run is over, waits on nobody, and its worker's terminal was
     /// ended after this was recorded.
     Done,
+    /// The space's drover ended: its program exited or crashed, or its terminal went. It's
+    /// no run's news, so its `run` is empty and its `address` is the drover's terminal. The
+    /// next drover is sent it.
+    DroverEnded,
 }
 
 impl Kind {
@@ -56,15 +60,38 @@ pub struct News {
     pub at: u64,
     pub kind: Kind,
     pub run: String,
-    /// The worker's terminal.
+    /// The worker's terminal, or the drover's for `drover-ended`.
     pub address: String,
-    /// What a blocked worker waits for, or how a failed one ended.
+    /// What a blocked worker waits for, or how a failed worker or the drover ended.
     pub detail: Option<String>,
 }
 
 impl News {
+    /// The news that the drover in terminal `address` ended, as `detail` says.
+    pub fn drover_ended(at: u64, address: &str, detail: String) -> Self {
+        Self {
+            at,
+            kind: Kind::DroverEnded,
+            run: String::new(),
+            address: address.to_string(),
+            detail: Some(detail),
+        }
+    }
+
+    /// Whether it's a run's news. The drover's end is the one piece that isn't.
+    pub fn is_of_run(&self) -> bool {
+        self.kind != Kind::DroverEnded
+    }
+
     /// The line that tells a person or the drover what happened.
     pub fn to_text(&self) -> String {
+        if self.kind == Kind::DroverEnded {
+            let mut text = format!("the drover in terminal {} ended", self.address);
+            if let Some(detail) = &self.detail {
+                let _ = write!(text, ": {detail}");
+            }
+            return text;
+        }
         let (what, how) = match self.kind {
             Kind::Ready => ("is ready", ""),
             Kind::Reviewing => ("was delivered", ", and its review starts"),
@@ -76,6 +103,8 @@ impl News {
             Kind::Approved => ("was approved", ""),
             Kind::ChangesRequested => ("has changes to make", ""),
             Kind::Done => ("is done", ""),
+            // Said above, because it names no run.
+            Kind::DroverEnded => ("", ""),
         };
         let mut text = format!(
             "run `{}` {what} in terminal {}{how}",
@@ -232,6 +261,29 @@ mod tests {
         assert_eq!(done.to_text(), "run `fix-anchors` is done in terminal t2");
         // The drover ran `heelr run done` itself.
         assert!(!Kind::Done.needs_judgement());
+    }
+
+    #[test]
+    fn drover_ended_names_the_drovers_terminal_and_no_run() {
+        let ended = News::drover_ended(5, "t1", "exited with code 0".to_string());
+
+        let json = serde_json::to_string(&ended).unwrap();
+
+        assert_eq!(
+            json,
+            r#"{"at":5,"kind":"drover-ended","run":"","address":"t1","detail":"exited with code 0"}"#
+        );
+        assert_eq!(
+            ended.to_message(),
+            "heelr news: the drover in terminal t1 ended: exited with code 0"
+        );
+        assert!(!ended.is_of_run());
+        assert!(news(Kind::Failed, None).is_of_run());
+    }
+
+    #[test]
+    fn drover_ended_is_sent_to_the_next_drover() {
+        assert!(Kind::DroverEnded.needs_judgement());
     }
 
     #[test]

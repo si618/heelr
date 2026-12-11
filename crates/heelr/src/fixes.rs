@@ -408,6 +408,14 @@ pub(crate) fn last_delivered(space: &Space, root: &Path) -> Result<Option<String
         .map(|progress| progress.run))
 }
 
+/// The run last delivered in the worktree `folder` is in, which is the run a reviewer or a
+/// verifier that starts there reads. `None` when `folder` is in no repository, or the
+/// space's progress can't be read.
+pub fn last_delivered_from(space: &Space, folder: &Path) -> Option<String> {
+    let root = git::root(folder).ok()?;
+    last_delivered(space, &root).ok().flatten()
+}
+
 /// The folder the last delivery in the worktree whose top folder is `root` was made in.
 pub(crate) fn last_folder(space: &Space, root: &Path) -> Result<Option<PathBuf>, Error> {
     Ok(delivered_in(space, root)?
