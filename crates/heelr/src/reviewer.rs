@@ -111,9 +111,10 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
 
 /// The reviewers of round `n` of the review of `worktree`, other than `standards`, that read
 /// it: each of `starting`, which the caller starts with it, each that said it's done and
-/// read the round in full, and each that reads it in one of the `live` terminals. A
-/// reviewer that said it couldn't read the round, or whose terminal ended before it said
-/// anything, didn't read it. The brief of `standards` names only these, so it leaves to
+/// read the round in full, and each that reads it in one of the `live` terminals and hasn't
+/// said it's done. A reviewer that said it couldn't read the round didn't read it, even
+/// while its terminal is still live, and nor did one whose terminal ended before it said
+/// anything. The brief of `standards` names only these, so it leaves to
 /// them what they read for.
 fn readers_of(
     space: &Space,
@@ -127,11 +128,10 @@ fn readers_of(
         .into_iter()
         .filter(|reviewer| *reviewer != Reviewer::Standards)
         .filter(|reviewer| {
+            let said: Vec<_> = done.iter().filter(|it| it.reviewer == *reviewer).collect();
             starting.contains(reviewer)
-                || done
-                    .iter()
-                    .any(|it| it.reviewer == *reviewer && it.not_reviewed.is_none())
-                || live_in_round(live, *reviewer, worktree, n).is_some()
+                || said.iter().any(|it| it.not_reviewed.is_none())
+                || (said.is_empty() && live_in_round(live, *reviewer, worktree, n).is_some())
         })
         .collect())
 }

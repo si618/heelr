@@ -489,6 +489,33 @@ fn start_names_a_reviewer_that_reads_the_round_in_a_live_terminal() {
 }
 
 #[test]
+fn start_names_no_reviewer_that_said_it_could_not_read_the_round_while_its_terminal_lives() {
+    let (_state, repo, space) = reviewed();
+    let name = name_of(&repo);
+    write_whole(&space.reviewer_brief(&name, 1, Reviewer::Security), "brief").unwrap();
+    let not_read = Some("the diff is too large");
+    findings::done(&space, repo.path(), None, Reviewer::Security, not_read, 7).unwrap();
+    let mut hc = shell();
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "security"),
+            (REVIEW_LABEL, &name),
+            (ROUND_LABEL, "1"),
+        ],
+    ));
+
+    let reading = start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(
+        brief.contains("- **This round's other reviewers:** none.\n"),
+        "{brief}"
+    );
+}
+
+#[test]
 fn start_names_no_reviewer_whose_terminal_ended_before_it_said_it_is_done() {
     let (_state, repo, space) = reviewed();
     let brief_of = |reviewer| space.reviewer_brief(&name_of(&repo), 1, reviewer);
