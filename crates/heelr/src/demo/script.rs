@@ -707,7 +707,7 @@ mod tests {
         assert_eq!(
             titles,
             [
-                Step::Title("drover".to_string()),
+                Step::Title("space\u{a0}drover".to_string()),
                 Step::Title("alpha".to_string()),
                 Step::Title("alpha\u{a0}security".to_string()),
                 Step::Title("alpha\u{a0}verifier".to_string()),

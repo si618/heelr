@@ -63,8 +63,10 @@ pub(crate) fn is_session_id(session: &str) -> bool {
         })
 }
 
-/// The title of the drover's terminal. A space has one drover, so it needs no name.
-pub(crate) const DROVER_TITLE: &str = "drover";
+/// The title of the drover's terminal, which leads the space. A no-break space joins the
+/// words, as in [`round_title`], because the shell splits what `heelr session` prints at
+/// each space.
+pub(crate) const DROVER_TITLE: &str = "space\u{a0}drover";
 
 /// The word a verifier's title ends with, where a reviewer's has its name.
 pub(crate) const VERIFIER_TITLE: &str = "verifier";
