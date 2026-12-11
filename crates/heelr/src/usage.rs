@@ -39,9 +39,10 @@ pub struct Span {
 }
 
 impl Span {
-    /// The time from the first line to the last, in milliseconds.
+    /// The time from the first line to the last, in milliseconds. 0 for a span whose end
+    /// is before its start.
     pub fn elapsed(self) -> u64 {
-        self.ended - self.started
+        self.ended.saturating_sub(self.started)
     }
 
     fn widen(span: Option<Self>, at: u64) -> Self {
@@ -299,6 +300,18 @@ mod tests {
 
         let expected: Vec<_> = days.iter().map(|&(_, at)| Some(at)).collect();
         assert_eq!(parsed, expected);
+    }
+
+    #[test]
+    fn span_elapsed_is_0_when_it_ends_before_it_starts() {
+        let span = Span {
+            started: 90,
+            ended: 20,
+        };
+
+        let elapsed = span.elapsed();
+
+        assert_eq!(elapsed, 0);
     }
 
     #[test]

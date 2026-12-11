@@ -19,7 +19,9 @@ use crate::state::Platform;
 /// request made.
 const SYNTHETIC: &str = "<synthetic>";
 
-/// The model whose list price is higher for a prompt over [`LONG_PROMPT`] tokens.
+/// The model whose list price is higher for a prompt over [`LONG_PROMPT`] tokens. Every
+/// record on the machine the reader was built on names a model by its bare id, with no
+/// date, so the id is matched whole.
 const LONG_PROMPT_MODEL: &str = "claude-haiku-5-5";
 
 /// The most tokens a prompt to [`LONG_PROMPT_MODEL`] has at its usual price. A prompt is
@@ -120,8 +122,8 @@ fn find(projects: &Path, expected: &Path, file_name: &str) -> Result<Option<Path
 
 /// Whether `path` is a file. `false` when nothing is there, when what's above it isn't a
 /// folder, or when a name in it is too long to be there, as a long folder's name is
-/// before Claude Code shortens it. Any other failure to look, such as a folder that can't be searched, is an
-/// error.
+/// before Claude Code shortens it. Any other failure to look, such as a folder that can't
+/// be searched, is an error.
 fn is_record(path: &Path) -> Result<bool, Error> {
     match fs::metadata(path) {
         Ok(metadata) => Ok(metadata.is_file()),
@@ -177,7 +179,8 @@ struct Reader {
     counted: HashSet<String>,
     /// Each request counted: its model, its time, and its tokens.
     requests: Vec<(String, Option<u64>, Tokens)>,
-    /// The last `cost-state` line of each process, by the time the process started.
+    /// The `cost-state` line of each process that it wrote last, by the time the process
+    /// started.
     processes: BTreeMap<u64, Counted>,
 }
 
@@ -225,6 +228,12 @@ impl Reader {
     /// The totals, with the tokens each process counted beyond the requests the record has
     /// for its time added under `unrecorded`. A process counts requests that have no
     /// `assistant` line, and the record says nothing of them but their tokens.
+    ///
+    /// A request is in a process's time by its `timestamp`, which every `assistant` line
+    /// of Claude Code 2.1.341 has. A request without one is in no process's time, so a
+    /// process that counted it counts it again under `unrecorded`. The record names no
+    /// process on a request, so two processes that ran at once both take each other's
+    /// requests as recorded, and their `unrecorded` is too small.
     fn finish(mut self) -> Usage {
         for (started, counted) in &self.processes {
             for (model, tokens) in &counted.models {
@@ -275,13 +284,16 @@ impl Reader {
                 .into_iter()
                 .map(|(model, counted)| (model, counted.tokens()))
                 .collect();
-            self.processes.insert(
-                started,
-                Counted {
-                    at: started.saturating_add(duration),
-                    models,
-                },
-            );
+            let at = started.saturating_add(duration);
+            // A process's lines aren't always in time order, and a `cost-state` line has no
+            // `timestamp`, so the one written last is the one that has run longest.
+            if self
+                .processes
+                .get(&started)
+                .is_none_or(|counted| counted.at <= at)
+            {
+                self.processes.insert(started, Counted { at, models });
+            }
         }
         if line.kind.as_deref() == Some("assistant")
             && let Some(message) = line.message

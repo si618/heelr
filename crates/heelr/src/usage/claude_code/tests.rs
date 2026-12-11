@@ -684,3 +684,23 @@ fn read_reports_a_subagents_file_it_cant_look_at() {
         "{result:?}"
     );
 }
+
+#[test]
+fn read_takes_the_longest_running_cost_state_line_of_a_process_wherever_it_is() {
+    let last = COST_STATE_MORE.lines().last().unwrap();
+    let earlier = last
+        .replace(r#""totalDuration":"#, r#""totalDuration":1,"was":"#)
+        .replace(r#""inputTokens":1646"#, r#""inputTokens":4"#);
+    let record = format!("{COST_STATE_MORE}{earlier}\n");
+    let config = config(&record, &SUBAGENTS);
+
+    let usage = read_session(&config);
+
+    assert_ne!(earlier, last, "the fixture's cost-state line moved");
+    // Fails if the line read last wins: its 4 input tokens on Claude Opus 5.5 are the
+    // ones the record has, so nothing would be unrecorded.
+    assert_eq!(
+        usage.models.get(OPUS).map(|model| &model.unrecorded),
+        Some(&tokens(1_642, 0, 0, &[]))
+    );
+}
