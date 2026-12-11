@@ -431,10 +431,18 @@ The provider is chosen from the remote URL, and sits behind one interface that R
 | Auth                      | Token from `az account get-access-token`       | `gh` CLI                          |
 | PR, base and head         | REST 7.1, iterations                           | `gh pr view`, `gh api`            |
 | Threads: list, add, reply | PR threads                                     | Review comments                   |
-| Thread state              | Active, resolved, won't fix, closed            | Resolved or not                   |
+| Thread state              | Active, resolved, won't fix, closed            | Resolved or not, `gh api graphql` |
 | Verdict                   | Vote (approve, with suggestions, wait, reject) | Approve, request changes, comment |
 | Gates                     | Branch policies, required reviewers            | Checks, required reviews          |
 | Suggestions               | Suggestion blocks, which the author applies    | Native suggestion blocks          |
+
+- **Through REST and `gh`, never an MCP server.** Reavr reaches Azure DevOps through REST 7.1 with a token from `az`, and GitHub through `gh`. Decided by the engineer on 2026-12-12, because:
+  - An MCP server in an agent's harness would get past the guards in [Work data](#work-data): the refusal in a public repository, and the token going only to the provider's built-in hosts.
+  - An MCP tool posts a comment when it's called, and the plan keeps each comment pending until the engineer publishes.
+  - Reavr owns a pull request's state as the one path to it. A second path would change a pull request where Reavr doesn't see it.
+  - The `fake` provider's contract suite tests one Rust interface, and an MCP server is outside it.
+- **A GitHub thread's state is GraphQL alone.** GitHub's REST API can't read or change whether a review thread is resolved, so the GitHub provider uses `gh api graphql` for it.
+- **`az` on Windows is `az.cmd`,** a batch file, which Rust's `Command` runs only through `cmd.exe`. That's close to the rule against calling a shell, and it's open: [A token from `az` on Windows](#a-token-from-az-on-windows).
 
 Each provider declares its capabilities, and the mod hides what a provider can't do. Azure DevOps comes first, and no gallery mod supports Azure DevOps at all. GitLab and others are a new provider module, with no change to the engine or the mods. [How the providers compare](#how-the-providers-compare) has what the interface has to cover. A fake provider, `fake`, reads a folder of JSON files for the tests.
 
@@ -900,6 +908,7 @@ Each links to the section that holds the detail.
 - **Work data:** nothing from the engineer's employer reaches this repository. It lives in state folders, tests use invented names, `just leaks` and the git hooks fail on a leak, and Reavr refuses another repository's pull request in a public one: [Work data](#work-data). Decided on 2026-12-10.
 - **Reavr's own settings and debug:** Reavr's panel has `Reavr Settings` and `Debug` at its foot, as Heelr's does, and the deny list's public repositories are the engineer's list there, never a repository's word: [Reavr's settings and debug](#reavrs-settings-and-debug). Decided on 2026-12-11.
 - **Matching a run's pull request:** on the head's repository and branch both, by the provider's repository id and the remote the branch was pushed to: [The hand-over](#the-hand-over). Decided on 2026-12-11.
+- **Providers without MCP:** Reavr reaches Azure DevOps through REST 7.1 and GitHub through `gh`, and never through an MCP server: [Providers](#providers). Decided by the engineer on 2026-12-12.
 - **Playbooks:** the engineer chooses how a drover moves work for each space, and Heelr ships three playbooks to explore. A playbook guides the drover, and the CLI still enforces the checks and the review: [Playbooks](#playbooks). Decided on 2026-12-04.
 - **The repository's conventions first:** by default, the herd works by the repository's instruction files, such as `AGENTS.md`, and its `REVIEW.md` and `DESIGN.md`. A playbook is for exploring, and what works belongs in the repository's own files: [The repository's conventions first](#the-repositorys-conventions-first). Decided on 2026-12-08.
 - **Where actions go:** a view's actions are at its top, and the foot holds a few exceptions that each have a reason, such as settings. The app and heelr.dev share one `DESIGN.md`: [Design](#design). Decided on 2026-12-02.
@@ -932,6 +941,13 @@ Reavr sends a token only to `dev.azure.com` and `*.visualstudio.com`, so a serve
 - **A provider host the engineer adds,** which is exactly what a review found unsafe on 2026-12-11: a setting a worker can write would choose where the token goes. So the host can't come from a setting alone. One answer is a host given on the command line of `reavr` each time, or kept where an agent's harness can't write and confirmed by the engineer in a way a file can't fake.
 - **The server's own sign-in,** which isn't `az account get-access-token`, and the REST versions the server supports, which lag the service.
 - **The patterns of the leak check,** which name only the service's hosts, so the server's host goes in the local deny list.
+
+#### A token from `az` on Windows
+
+On Windows the Azure CLI is `az.cmd`, a batch file, and Rust's `Command` runs a batch file only through `cmd.exe`. `AGENTS.md` says Rust code never calls a shell, and [Platforms](#platforms) says the CLI calls provider tools directly. Decide it before Phase 3's step 3 signs in on Windows. The options:
+
+- **Accept `cmd.exe` for the one token call, recommended:** Reavr runs `az account get-access-token` with fixed arguments and no text from a pull request, so `cmd.exe` parses nothing a pull request wrote. The exception stays in the one module that runs `az`.
+- **Run the Azure CLI's own Python:** `az.cmd` starts the `python.exe` the installer bundles. Reavr would call it directly, through a path the installer chooses and can change in a release.
 
 #### Recording from a provider
 
