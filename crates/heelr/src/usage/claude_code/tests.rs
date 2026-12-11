@@ -334,6 +334,7 @@ fn read_marks_fast_us_only_and_web_search_requests_as_not_priced() {
             fast: 1,
             us_only: 1,
             web_searches: 0,
+            long_prompts: 0,
         })
     );
     assert_eq!(
@@ -344,6 +345,7 @@ fn read_marks_fast_us_only_and_web_search_requests_as_not_priced() {
             fast: 0,
             us_only: 0,
             web_searches: 2,
+            long_prompts: 0,
         })
     );
     assert_eq!(
@@ -598,5 +600,87 @@ fn read_counts_a_cache_write_once_when_cost_state_names_a_kind_the_record_leaves
     assert_eq!(
         usage.models.get(HAIKU),
         Some(&used(1, tokens(2, 214, 0, &[(UNNAMED, 4_774)])))
+    );
+}
+
+/// `NO_TURNS`, its one request on `model` with a prompt of `prompt` tokens: 2 of input,
+/// 4,774 of cache write, and the rest of cache read.
+fn one_prompt(model: &str, prompt: u64) -> String {
+    let record = NO_TURNS.replace(HAIKU, model).replace(
+        r#""cache_read_input_tokens":0,"#,
+        &format!(r#""cache_read_input_tokens":{},"#, prompt - 4_776),
+    );
+    assert_ne!(record, NO_TURNS, "the fixture's request moved");
+    record
+}
+
+#[test]
+fn read_marks_a_haiku_prompt_over_100000_tokens_as_not_priced() {
+    let config = config(&one_prompt(HAIKU, 100_001), &[]);
+
+    let usage = read_session(&config);
+
+    assert_eq!(
+        usage.models.get(HAIKU).map(|model| &model.not_priced),
+        Some(&NotPriced {
+            requests: 1,
+            tokens: tokens(2, 214, 95_225, &[("5m", 4_774)]),
+            fast: 0,
+            us_only: 0,
+            web_searches: 0,
+            long_prompts: 1,
+        })
+    );
+}
+
+#[test]
+fn read_prices_a_haiku_prompt_of_100000_tokens() {
+    let config = config(&one_prompt(HAIKU, 100_000), &[]);
+
+    let usage = read_session(&config);
+
+    assert_eq!(
+        usage.models.get(HAIKU).map(|model| &model.not_priced),
+        Some(&NotPriced::default())
+    );
+}
+
+#[test]
+fn read_prices_a_long_prompt_on_another_model() {
+    let config = config(&one_prompt(OPUS, 150_000), &[]);
+
+    let usage = read_session(&config);
+
+    assert_eq!(
+        usage.models.get(OPUS).map(|model| &model.not_priced),
+        Some(&NotPriced::default())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn read_reports_a_subagents_file_it_cant_look_at() {
+    use std::os::unix::fs::PermissionsExt;
+    let config = config(RECORD, &SUBAGENTS[..1]);
+    let subagents = config
+        .path()
+        .join("projects")
+        .join(project_folder(&folder()))
+        .join(SESSION)
+        .join("subagents");
+    fs::set_permissions(&subagents, fs::Permissions::from_mode(0o400)).unwrap();
+    let file = subagents.join(SUBAGENTS[0].0);
+    let searchable = file.metadata().is_ok();
+
+    let result = read(config.path(), &folder(), SESSION);
+
+    fs::set_permissions(&subagents, fs::Permissions::from_mode(0o700)).unwrap();
+    // A user who can search any folder, such as root, reads the file.
+    if searchable {
+        return;
+    }
+    assert!(
+        matches!(&result, Err(Error::Usage { path, .. }) if path == &file),
+        "{result:?}"
     );
 }

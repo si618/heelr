@@ -19,6 +19,13 @@ use crate::state::Platform;
 /// request made.
 const SYNTHETIC: &str = "<synthetic>";
 
+/// The model whose list price is higher for a prompt over [`LONG_PROMPT`] tokens.
+const LONG_PROMPT_MODEL: &str = "claude-haiku-5-5";
+
+/// The most tokens a prompt to [`LONG_PROMPT_MODEL`] has at its usual price. A prompt is
+/// the request's input, cache read, and cache write tokens together.
+const LONG_PROMPT: u64 = 100_000;
+
 /// Claude Code's config folder: the one `CLAUDE_CONFIG_DIR` names, else `.claude` in the
 /// home folder. `var` reads an environment variable. A variable set to nothing counts as
 /// unset.
@@ -146,7 +153,7 @@ fn subagent_files(folder: &Path) -> Result<Vec<PathBuf>, Error> {
         if path
             .extension()
             .is_some_and(|extension| extension == "jsonl")
-            && path.is_file()
+            && is_record(&path)?
         {
             files.push(path);
         }
@@ -310,17 +317,20 @@ impl Reader {
             .server_tool_use
             .and_then(|tools| tools.web_search_requests)
             .unwrap_or(0);
+        let prompt = tokens.input + tokens.cache_read + tokens.cache_write.values().sum::<u64>();
+        let long_prompt = model == LONG_PROMPT_MODEL && prompt > LONG_PROMPT;
         self.requests.push((model.clone(), at, tokens.clone()));
         let model = self.usage.models.entry(model).or_default();
         model.requests += 1;
         model.tokens.add(&tokens);
-        if fast || us_only || web_searches > 0 {
+        if fast || us_only || web_searches > 0 || long_prompt {
             let not_priced = &mut model.not_priced;
             not_priced.requests += 1;
             not_priced.tokens.add(&tokens);
             not_priced.fast += u64::from(fast);
             not_priced.us_only += u64::from(us_only);
             not_priced.web_searches += web_searches;
+            not_priced.long_prompts += u64::from(long_prompt);
         }
     }
 }

@@ -87,6 +87,9 @@ pub struct NotPriced {
     pub us_only: u64,
     /// Web searches, which are priced for each search.
     pub web_searches: u64,
+    /// Requests to Claude Haiku 5.5 whose prompt is over 100,000 tokens, which cost more
+    /// for each token.
+    pub long_prompts: u64,
 }
 
 /// Tokens of each kind.
@@ -192,11 +195,15 @@ fn parse_utc(time: &str) -> Option<u64> {
             padded[..3].parse::<u64>().ok()?
         }
     };
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 60
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if year < 1970 || !(1..=days_in_month).contains(&day) || hour > 23 || minute > 59 || second > 60
     {
         return None;
     }
@@ -250,6 +257,48 @@ mod tests {
         let parsed: Vec<_> = refused.iter().map(|time| parse_utc(time)).collect();
 
         assert_eq!(parsed, vec![None; refused.len()]);
+    }
+
+    #[test]
+    fn parse_utc_refuses_a_year_before_1970_without_overflowing() {
+        let years = [
+            "0000-01-01T00:00:00Z",
+            "0000-03-01T00:00:00Z",
+            "1969-03-01T00:00:00Z",
+        ];
+
+        let parsed: Vec<_> = years.iter().map(|time| parse_utc(time)).collect();
+
+        assert_eq!(parsed, vec![None; years.len()]);
+    }
+
+    #[test]
+    fn parse_utc_refuses_a_day_its_month_does_not_have() {
+        let days = [
+            "2026-02-29T00:00:00Z",
+            "2026-02-31T00:00:00Z",
+            "2026-04-31T00:00:00Z",
+            "2100-02-29T00:00:00Z",
+        ];
+
+        let parsed: Vec<_> = days.iter().map(|time| parse_utc(time)).collect();
+
+        assert_eq!(parsed, vec![None; days.len()]);
+    }
+
+    #[test]
+    fn parse_utc_reads_the_last_day_of_each_kind_of_month() {
+        let days = [
+            ("2026-01-31T00:00:00Z", 1_769_817_600_000),
+            ("2026-04-30T00:00:00Z", 1_777_507_200_000),
+            ("2026-02-28T00:00:00Z", 1_772_236_800_000),
+            ("2000-02-29T00:00:00Z", 951_782_400_000),
+        ];
+
+        let parsed: Vec<_> = days.iter().map(|(time, _)| parse_utc(time)).collect();
+
+        let expected: Vec<_> = days.iter().map(|&(_, at)| Some(at)).collect();
+        assert_eq!(parsed, expected);
     }
 
     #[test]
