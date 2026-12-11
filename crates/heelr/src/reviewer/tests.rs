@@ -75,26 +75,3 @@ fn read_prints_the_round_and_the_reviewer_as_one_json_object() {
     assert_eq!(json["reviewer"]["address"], "t99");
     assert_eq!(json["reviewer"]["round"], 1);
 }
-
-fn said_done(reviewer: Reviewer, not_reviewed: Option<&str>) -> findings::Done {
-    findings::Done {
-        round: 1,
-        at: 7,
-        reviewer,
-        not_reviewed: not_reviewed.map(str::to_string),
-    }
-}
-
-#[test]
-fn could_not_read_names_a_reviewer_only_when_it_never_read_the_round() {
-    let done = [
-        said_done(Reviewer::Security, Some("the diff is too large")),
-        said_done(Reviewer::Adversary, Some("the diff is too large")),
-        said_done(Reviewer::Adversary, None),
-        said_done(Reviewer::Security, Some("still too large")),
-    ];
-
-    let unread = could_not_read(&done);
-
-    assert_eq!(unread, [Reviewer::Security]);
-}

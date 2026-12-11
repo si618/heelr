@@ -462,17 +462,45 @@ fn start_gives_its_own_rule_when_the_round_holds_no_rules_file() {
 }
 
 #[test]
-fn start_names_the_reviewers_that_already_read_the_round() {
+fn start_names_a_reviewer_that_reads_the_round_in_a_live_terminal() {
+    let (_state, repo, space) = reviewed();
+    let name = name_of(&repo);
+    let brief_of = |reviewer| space.reviewer_brief(&name, 1, reviewer);
+    write_whole(&brief_of(Reviewer::Security), "brief").unwrap();
+    write_whole(&brief_of(Reviewer::Standards), "an earlier start's brief").unwrap();
+    let mut hc = shell();
+    hc.terminals.push(terminal(
+        "t5",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "security"),
+            (REVIEW_LABEL, &name),
+            (ROUND_LABEL, "1"),
+        ],
+    ));
+
+    let reading = start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(
+        brief.contains("- **This round's other reviewers:** `security`.\n"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn start_names_no_reviewer_whose_terminal_ended_before_it_said_it_is_done() {
     let (_state, repo, space) = reviewed();
     let brief_of = |reviewer| space.reviewer_brief(&name_of(&repo), 1, reviewer);
     write_whole(&brief_of(Reviewer::Security), "brief").unwrap();
-    write_whole(&brief_of(Reviewer::Standards), "an earlier start's brief").unwrap();
+    write_whole(&brief_of(Reviewer::Adversary), "brief").unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 7).unwrap();
 
     let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
 
     let brief = fs::read_to_string(reading.brief).unwrap();
     assert!(
-        brief.contains("- **This round's other reviewers:** `security`.\n"),
+        brief.contains("- **This round's other reviewers:** `adversary`.\n"),
         "{brief}"
     );
 }
@@ -499,6 +527,7 @@ fn start_names_no_reviewer_that_said_it_could_not_read_the_round() {
     write_whole(&brief_of(Reviewer::Adversary), "brief").unwrap();
     let not_read = Some("the diff is too large");
     findings::done(&space, repo.path(), None, Reviewer::Security, not_read, 7).unwrap();
+    findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 7).unwrap();
 
     let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
 

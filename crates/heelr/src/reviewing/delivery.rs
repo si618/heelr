@@ -301,6 +301,24 @@ mod tests {
         fs::remove_file(standards).unwrap();
         let not_read = Some("the diff is too large");
         findings::done(&space, repo.path(), None, Reviewer::Security, not_read, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 6).unwrap();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 7);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `adversary`."
+        );
+    }
+
+    #[test]
+    fn of_run_names_no_reviewer_to_standards_whose_terminal_ended_before_it_said_it_is_done() {
+        let (_state, repo, space) = delivered();
+        let hc = watcher();
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+        let standards = space.reviewer_brief(&name_of(&repo), 1, Reviewer::Standards);
+        fs::remove_file(standards).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 6).unwrap();
 
         of_run(&hc, &space, "sp1", "fix-anchors", 7);
 

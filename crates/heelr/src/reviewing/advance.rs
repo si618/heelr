@@ -239,23 +239,10 @@ pub(super) fn advance(
                     reviewer.title()
                 ));
             }
-            // Each reviewer of the round reads it but the ones the base turns off, and the
-            // ones that said they couldn't.
-            let (_, done) = findings::threads(space, worktree, latest.n)?;
-            let unread = reviewer::could_not_read(&done);
-            let readers: Vec<Reviewer> = all
-                .iter()
-                .copied()
-                .filter(|reviewer| !off.contains(reviewer) && !unread.contains(reviewer))
-                .collect();
+            let starting = on.clone();
             for reviewer in on {
-                let others: Vec<Reviewer> = readers
-                    .iter()
-                    .copied()
-                    .filter(|other| *other != reviewer)
-                    .collect();
                 let reading =
-                    reviewer::read(hc, space, space_id, worktree, &rounds, reviewer, &others)
+                    reviewer::read(hc, space, space_id, worktree, &rounds, reviewer, &starting)
                         .inspect_err(|_| {
                             if opened.is_some() && !started {
                                 lines.push(format!("{heading}: opened"));
