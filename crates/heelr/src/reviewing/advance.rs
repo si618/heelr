@@ -239,13 +239,17 @@ pub(super) fn advance(
                     reviewer.title()
                 ));
             }
+            // `standards` starts last, so its brief names only the reviewers that started.
+            on.sort_by_key(|reviewer| *reviewer == Reviewer::Standards);
+            let mut before = Vec::new();
             for reviewer in on {
-                let reading = reviewer::read(hc, space, space_id, worktree, &rounds, reviewer)
-                    .inspect_err(|_| {
-                        if opened.is_some() && !started {
-                            lines.push(format!("{heading}: opened"));
-                        }
-                    })?;
+                let reading =
+                    reviewer::read(hc, space, space_id, worktree, &rounds, reviewer, &before)
+                        .inspect_err(|_| {
+                            if opened.is_some() && !started {
+                                lines.push(format!("{heading}: opened"));
+                            }
+                        })?;
                 let mut line = format!("{heading}: {}", reading.started_line(&reviewer.title()));
                 if !reading.task_sent {
                     let _ = write!(
@@ -256,6 +260,7 @@ pub(super) fn advance(
                 }
                 lines.push(line);
                 started = true;
+                before.push(reviewer);
             }
         }
         if started {

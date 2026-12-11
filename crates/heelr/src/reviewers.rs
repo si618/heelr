@@ -47,8 +47,8 @@ pub struct ReviewerFile {
     pub description: String,
     /// The file. `None` for one Heelr builds in that no file replaces.
     pub path: Option<PathBuf>,
-    /// The published skill its front matter says the file was written from. Empty when it
-    /// names none. It says where the file came from: a reviewer reads its file, and Heelr
+    /// The published skills its front matter says the file was written from: one, or several
+    /// split by commas, as `standards` names. Empty when it names none. It says where the file came from: a reviewer reads its file, and Heelr
     /// never looks for the skill.
     pub skill: String,
     /// Whether it's given the brief of the run that made the work, to judge the work by.

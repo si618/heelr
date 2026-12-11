@@ -254,6 +254,107 @@ mod tests {
         );
     }
 
+    /// The line of the brief of round 1's `standards` that names the round's other reviewers.
+    fn others_in_the_standards_brief(space: &Space, repo: &TempDir) -> String {
+        let path = space.reviewer_brief(&name_of(repo), 1, Reviewer::Standards);
+        let brief = fs::read_to_string(path).unwrap();
+        brief
+            .lines()
+            .find(|line| line.starts_with("- **This round's other reviewers:**"))
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    #[test]
+    fn of_run_names_the_other_reviewers_of_a_default_round_to_standards() {
+        let (_state, repo, space) = delivered();
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `security`, `adversary`."
+        );
+    }
+
+    #[test]
+    fn of_run_names_no_reviewer_to_standards_that_the_base_turns_off() {
+        let (_state, repo, space) = delivered();
+        commit_settings(&repo, r#"{"review": {"security": false}}"#);
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `adversary`."
+        );
+    }
+
+    #[test]
+    fn of_run_names_no_reviewer_to_standards_that_could_not_read_the_round() {
+        let (_state, repo, space) = delivered();
+        let hc = watcher();
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+        let standards = space.reviewer_brief(&name_of(&repo), 1, Reviewer::Standards);
+        fs::remove_file(standards).unwrap();
+        let not_read = Some("the diff is too large");
+        findings::done(&space, repo.path(), None, Reviewer::Security, not_read, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 6).unwrap();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 7);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `adversary`."
+        );
+    }
+
+    #[test]
+    fn of_run_names_no_reviewer_to_standards_whose_terminal_ended_before_it_said_it_is_done() {
+        let (_state, repo, space) = delivered();
+        let hc = watcher();
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+        let standards = space.reviewer_brief(&name_of(&repo), 1, Reviewer::Standards);
+        fs::remove_file(standards).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 6).unwrap();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 7);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `adversary`."
+        );
+    }
+
+    #[test]
+    fn of_run_starts_standards_after_a_reviewer_the_playbook_names_after_it() {
+        let (_state, _repo, space) = delivered();
+        playbook_naming(&space, "standards, security");
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        // `standards` reads as the role `reviewer`. Starting it last means a reviewer whose
+        // start fails ends the step before `standards` has a brief that names it.
+        assert_eq!(roles_of(&hc.launched.borrow()), ["security", "reviewer"]);
+    }
+
+    #[test]
+    fn of_run_names_to_standards_a_reviewer_the_playbook_names_after_it() {
+        let (_state, repo, space) = delivered();
+        playbook_naming(&space, "standards, security");
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            others_in_the_standards_brief(&space, &repo),
+            "- **This round's other reviewers:** `security`."
+        );
+    }
+
     #[test]
     fn of_run_starts_the_security_reviewer_of_work_that_turns_its_own_off() {
         let (_state, repo, space) = delivered();
