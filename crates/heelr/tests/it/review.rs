@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -563,4 +565,84 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
         fs::read_to_string(work.join("change.txt")).unwrap(),
         "one\ntwo\n"
     );
+}
+
+#[test]
+fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat() {
+    // The core's heartbeat comes once an hour, so only the drover's label can bring the
+    // watcher to the verdict while the test waits.
+    let herd = Herd::start_with(&[("HC_HEARTBEAT_MS", "3600000")]);
+    let work = herd.repository();
+    // With `--debug`, the watcher's log keeps each event before what came of it.
+    herd.heelr(&["up", "--space", SPACE, "--debug"]);
+    start_run_in(
+        &herd,
+        &work,
+        "fix",
+        &json!([
+            { "append": { "path": "change.txt", "text": "one\n" } },
+            { "run": ["heelr", "run", "deliver"] },
+        ]),
+    );
+    play_as(&herd, "reviewer", None, &finds_nothing());
+    play_as(&herd, "security", None, &finds_nothing());
+    play_as(&herd, "adversary", None, &finds_nothing());
+    herd.wait_for("the news that the run is ready", |status| {
+        news_of(status, "fix")
+            .last()
+            .is_some_and(|kind| kind == "ready")
+    });
+
+    // The drover's turn on the news that the run is ready changes its status, and the
+    // watcher reads verdicts at a status too. A status in the moment after the submission
+    // would tell the verdict before the label could, so the space settles first.
+    herd.wait_for("the drover to take the news", |status| {
+        with_role(status, "drover")
+            .first()
+            .is_some_and(|drover| drover["status"] == "idle")
+    });
+    thread::sleep(Duration::from_secs(10));
+    let submit = ["review", "submit", "--verdict", "approve", "--space", SPACE];
+    let submitted = herd.in_folder(&work, HEELR, &submit);
+    herd.wait_for("the news that the run is approved", |status| {
+        news_of(status, "fix")
+            .last()
+            .is_some_and(|kind| kind == "approved")
+    });
+
+    assert!(submitted.status.success(), "{submitted:?}");
+    // A status, or the snapshot the watcher reads when it follows the space again after
+    // 45 quiet seconds, would also tell the verdict. The event just before the news says
+    // which one did.
+    let told_on = event_before(&herd, "was approved");
+    assert!(
+        told_on.contains(r#""type":"labels""#) && told_on.contains("heelr.verdict"),
+        "the verdict was told on another event: {told_on}"
+    );
+}
+
+/// The last event the watcher of space `sp1` logged before the first line that contains
+/// `news`. The watcher logs each event only with `--debug`.
+fn event_before(herd: &Herd, news: &str) -> String {
+    let log =
+        fs::read_to_string(herd.state().join("spaces").join(SPACE).join("watch.jsonl")).unwrap();
+    let texts: Vec<String> = log
+        .lines()
+        .map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect();
+    let at = texts
+        .iter()
+        .position(|text| text.contains(news))
+        .unwrap_or_else(|| panic!("no `{news}` in the log: {texts:#?}"));
+    texts[..at]
+        .iter()
+        .rev()
+        .find(|text| text.starts_with("event: "))
+        .cloned()
+        .unwrap_or_default()
 }

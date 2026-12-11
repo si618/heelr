@@ -44,6 +44,12 @@ impl Herd {
     /// Starts a core that finds `heelr` and `heelr-fake-agent` first on its `PATH`, and
     /// starts a fake agent for every template Heelr uses.
     pub fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    /// Starts a core as [`Herd::start`] does, with `core_env` added to the core's own
+    /// environment, such as `HC_HEARTBEAT_MS`.
+    pub fn start_with(core_env: &[(&str, &str)]) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let heelr = Path::new(HEELR);
         let bin = heelr.parent().unwrap();
@@ -80,7 +86,13 @@ impl Herd {
         // `hc server start` gives the core this environment, with the build's folder first on
         // `PATH`. Since `hc` 0.1.23 a core that another command starts takes the login
         // shell's `PATH` first, so its terminals would run the installed `heelr`.
-        herd.hc(&["server", "start"]);
+        let started = herd
+            .command("hc")
+            .envs(core_env.iter().copied())
+            .args(["server", "start"])
+            .output()
+            .unwrap();
+        assert!(started.status.success(), "hc server start: {started:?}");
         herd
     }
 

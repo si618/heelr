@@ -1031,6 +1031,11 @@ waits: Waits | null,
  */
 repeats: string | null, 
 /**
+ * Whether the space's drover was labelled with the verdict, so the watcher tells it at
+ * once. `None` when the submission recorded no verdict for the watcher.
+ */
+drover_label: DroverLabel | null, 
+/**
  * `S1`, `S2`, and so on, counted across the review's rounds.
  */
 id: string, 
@@ -1065,6 +1070,8 @@ follow_ups: Array<string>,
  * them, and any other lets them go.
  */
 agreed: Array<string>, };
+
+export type DroverLabel = { "outcome": "labelled", address: string, } | { "outcome": "no-drover" } | { "outcome": "failed", reason: string, };
 
 export type Sent = { run: string, 
 /**

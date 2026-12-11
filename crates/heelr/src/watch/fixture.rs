@@ -99,6 +99,19 @@ pub(crate) fn relabelled(address: &str, run: &str, extra: &[(&str, &str)]) -> Ev
     }
 }
 
+/// The drover in `address` with new labels: its own, and `extra`, such as `heelr.verdict`
+/// or a label the Herdr app sets.
+pub(crate) fn drover_relabelled(address: &str, extra: &[(&str, &str)]) -> Event {
+    let mut labels = drover(address).labels;
+    for (key, value) in extra {
+        labels.insert(key.to_string(), value.to_string());
+    }
+    Event::Labels {
+        address: address.to_string(),
+        labels,
+    }
+}
+
 pub(crate) fn status_with_message(address: &str, state: &str, msg: &str) -> Event {
     Event::Status {
         address: address.to_string(),

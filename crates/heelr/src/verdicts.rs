@@ -45,16 +45,16 @@ enum Record {
     Other,
 }
 
-/// Records the verdict of `submission` for the watcher, as news of `run`. A submission
-/// that only comments records nothing.
+/// Records the verdict of `submission` for the watcher, as news of `run`, and returns
+/// whether it did. A submission that only comments records nothing.
 pub(crate) fn keep(
     space: &Space,
     worktree: &str,
     submission: &Submission,
     run: &str,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     if submission.verdict == Verdict::Comment {
-        return Ok(());
+        return Ok(false);
     }
     space.inbox().append(&Record::Decided(Decided {
         worktree: worktree.to_string(),
@@ -63,7 +63,8 @@ pub(crate) fn keep(
         run: run.to_string(),
         verdict: submission.verdict,
         at: submission.at,
-    }))
+    }))?;
+    Ok(true)
 }
 
 /// The verdicts in the space that the watcher hasn't made news of, the earliest first.
