@@ -110,7 +110,10 @@ fn start_records_the_drover_without_a_run_or_a_review() {
 
     let (arguments, lines) = started(&hc);
 
-    assert_eq!(arguments, format!("--session-id {SESSION} -n drover"));
+    assert_eq!(
+        arguments,
+        format!("--session-id {SESSION} -n space\u{a0}drover")
+    );
     assert_eq!(lines, [line(Role::Drover)]);
 }
 
@@ -271,7 +274,10 @@ fn start_titles_a_worker_and_the_drover_without_asking_what_was_delivered() {
     .unwrap();
 
     assert_eq!(worker, format!("--session-id {SESSION} -n fix-anchors"));
-    assert_eq!(drover, format!("--session-id {SESSION} -n drover"));
+    assert_eq!(
+        drover,
+        format!("--session-id {SESSION} -n space\u{a0}drover")
+    );
 }
 
 #[test]
@@ -346,6 +352,18 @@ fn start_resumes_the_session_its_terminal_is_labelled_with_and_records_the_termi
         ..line(Role::Worker)
     };
     assert_eq!(lines, [expected]);
+}
+
+#[test]
+fn start_gives_a_resumed_drover_its_title() {
+    let hc = in_terminal(&[(ROLE_LABEL, "drover"), (SESSION_LABEL, OTHER_SESSION)]);
+
+    let (arguments, _) = started(&hc);
+
+    assert_eq!(
+        arguments,
+        format!("--resume {OTHER_SESSION} -n space\u{a0}drover")
+    );
 }
 
 #[test]
