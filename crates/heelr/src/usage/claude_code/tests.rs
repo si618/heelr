@@ -697,8 +697,8 @@ fn read_takes_the_longest_running_cost_state_line_of_a_process_wherever_it_is() 
     let usage = read_session(&config);
 
     assert_ne!(earlier, last, "the fixture's cost-state line moved");
-    // Fails if the line read last wins: its 4 input tokens on Claude Opus 5.5 are the
-    // ones the record has, so nothing would be unrecorded.
+    // Fails if the line read last wins: its 1 ms holds no request, so every token it counts
+    // on Claude Opus 5.5 would be unrecorded.
     assert_eq!(
         usage.models.get(OPUS).map(|model| &model.unrecorded),
         Some(&tokens(1_642, 0, 0, &[]))
