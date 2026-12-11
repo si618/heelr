@@ -158,3 +158,22 @@ fn with_demo_fails_a_demo_that_was_left_behind_and_names_the_fix() {
     );
     assert!(!report.ok);
 }
+
+#[test]
+fn with_space_warns_of_a_herd_that_lives_without_a_drover() {
+    let live = [
+        entry("t2", Some("watch")),
+        entry("t3", Some("worker")),
+        entry("t4", Some("reviewer")),
+    ];
+
+    let report = with_space(report(&healthy()), "sp1", Ok(&live));
+
+    let space = check(&report, "space");
+    assert_eq!(space.outcome, Outcome::Warn);
+    assert_eq!(
+        space.summary,
+        "space sp1 (its id: no live terminal has the Herdr app's name for it) has its herd live in terminals t3, t4 and no drover, so its news waits"
+    );
+    assert_eq!(space.fix.as_deref(), Some("heelr up"));
+}

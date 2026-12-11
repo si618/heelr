@@ -29,8 +29,8 @@ leftovers: number,
  */
 log: Array<Logged>, 
 /**
- * The watcher this command started, or failed to start, because the space's drover is
- * live and its watcher isn't. `None` when it started none.
+ * The watcher this command started, or failed to start, because the space's drover or
+ * herd is live and its watcher isn't. `None` when it started none.
  */
 watcher: Revived | null, };
 
@@ -75,11 +75,11 @@ export type Told = { label: string,
  */
 at: number, kind: NewsKind, run: string, 
 /**
- * The worker's terminal.
+ * The worker's terminal, or the drover's for `drover-ended`.
  */
 address: string, 
 /**
- * What a blocked worker waits for, or how a failed one ended.
+ * What a blocked worker waits for, or how a failed worker or the drover ended.
  */
 detail: string | null, };
 
@@ -143,7 +143,8 @@ export type InboxItem = { why: Why,
 label: string, 
 /**
  * The terminal to look at. The terminal of a run that failed, or whose review ended,
- * might be gone. It's empty for a run with no live terminal that no news names.
+ * might be gone. It's empty for a run with no live terminal that no news names, and
+ * for a space with no drover.
  */
 address: string, 
 /**
@@ -168,9 +169,9 @@ detail: string | null,
  */
 folder: string | null, };
 
-export type Why = "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
+export type Why = "no-drover" | "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
 
-export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "changes-requested" | "done";
+export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "changes-requested" | "done" | "drover-ended";
 
 export type Logged = { 
 /**

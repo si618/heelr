@@ -82,6 +82,36 @@ fn gap(ms: u64) -> String {
 /// shouldn't.
 const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 
+/// Sends the news that waits to the drover once it has its task, as [`deliver`] does.
+/// News sent to a drover that waits for its task would arrive in the same prompt as the
+/// task, so it waits until the drover settles, and the event that settles it sends it.
+/// The first hold for each drover goes in the log through `held`, so a drover that never
+/// gets its task shows without `--debug`.
+fn deliver_to_settled(
+    hc: &impl Hc,
+    space: &Space,
+    tracker: &Tracker,
+    pending: &mut VecDeque<News>,
+    at: u64,
+    held: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+) {
+    match (tracker.settled_drover(), tracker.drover()) {
+        (None, Some(drover)) if !pending.is_empty() => {
+            held.say(
+                journal,
+                format!("holding the news for drover {drover} until it has its task"),
+            );
+            journal.detail(&format!(
+                "  holding {} for drover {drover}: it doesn't have its task yet",
+                pending.len()
+            ));
+        }
+        (None, Some(_)) => {}
+        (settled, _) => deliver(hc, space, settled, pending, at, journal),
+    }
+}
+
 /// Sends the drover the news that waits for it, oldest first, and records each piece it
 /// takes, at `at`, so a watcher that starts later sends only what it didn't. `hc` refuses a
 /// blocked drover, so what it refuses stays in `pending` for the next try.
@@ -659,6 +689,8 @@ pub fn watch(
     let mut clean_due = 0;
     let mut clean_trouble = Complaint::default();
     let mut beat_trouble = Complaint::default();
+    // Says once for each drover that news waits for it to have its task.
+    let mut held = Complaint::default();
 
     // How many heartbeats in a row found the space with no live terminal.
     let mut empty = 0;
@@ -859,12 +891,13 @@ pub fn watch(
             }
             // The drover hears its news first, because starting a reviewer can take a while.
             if !news.is_empty() || about_drover {
-                deliver(
+                deliver_to_settled(
                     hc,
                     &folder,
-                    tracker.drover(),
+                    &tracker,
                     &mut pending,
                     at,
+                    &mut held,
                     &mut journal,
                 );
                 ask_refused = false;
@@ -942,12 +975,13 @@ pub fn watch(
                 }
             }
             if ended_reviews {
-                deliver(
+                deliver_to_settled(
                     hc,
                     &folder,
-                    tracker.drover(),
+                    &tracker,
                     &mut pending,
                     at,
+                    &mut held,
                     &mut journal,
                 );
                 ask_refused = false;

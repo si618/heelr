@@ -341,6 +341,10 @@ mod tests {
             self.hc.run_terminals(run)
         }
 
+        fn role_terminals(&self, role: &crate::hc::Role) -> Result<Vec<crate::hc::Listed>, Error> {
+            self.hc.role_terminals(role)
+        }
+
         fn terminal(&self, address: &str) -> Result<Detail, Error> {
             let tried = self
                 .hc

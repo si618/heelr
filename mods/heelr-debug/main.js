@@ -29,6 +29,7 @@ import {
   SEARCH_PAUSE_MS,
   SECTIONS,
   WIDTH_KEY,
+  WRAP_KEY,
   askArgs,
   candidates,
   current,
@@ -56,6 +57,10 @@ import {
   treeRows,
   watcherHead,
   watcherNote,
+  wrapActs,
+  wrapControl,
+  wrapKept,
+  wrapStored,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -210,6 +215,10 @@ export default class HeelrDebug extends View {
     this.openedText = "";
     /** @type {boolean} */
     this.copied = false;
+    // Whether a file's long lines wrap, which the control beside the copy button changes
+    // and the app's storage keeps, as it keeps the list's width.
+    /** @type {boolean} */
+    this.wrap = wrapStored(stored(WRAP_KEY));
     // A file's match the dialog waits to show until heelr prints the file.
     /** @type {{ path: string, match: Match, nth: number } | null} */
     this.pendingFile = null;
@@ -571,10 +580,59 @@ export default class HeelrDebug extends View {
               )
               .child(this.copied ? "Copied" : "Copy"),
           ];
+    // Beside it, a control that turns wrapping off and on, for a file drawn a line at a
+    // time. It's ticked while lines wrap.
+    const wraps = wrapActs(view.kind);
+    const wrap = this.wrap;
+    const control = wrapControl(wrap);
+    const wrapping = wraps
+      ? [
+          h_flex()
+            .id("raw-wrap")
+            .flex_none()
+            .gap(6)
+            .px(6)
+            .py(3)
+            .items_center()
+            .rounded(6)
+            .cursor_pointer()
+            .text_size(12)
+            .text_color(t.muted)
+            .hover((el) => el.bg(t.hover).text_color(t.foreground))
+            .tooltip(control.tooltip)
+            .on_click((_event, cx) => {
+              this.wrap = !this.wrap;
+              try {
+                localStorage.setItem(WRAP_KEY, wrapKept(this.wrap));
+              } catch {
+                // The dialog keeps it until it closes.
+              }
+              cx.notify();
+            })
+            .child(
+              div()
+                .size(13)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(3)
+                .border_1()
+                .border_color(t.border)
+                .children(
+                  control.ticked
+                    ? [svg("mods/heelr-debug/check.svg").size(11)]
+                    : [],
+                ),
+            )
+            .child(control.label),
+        ]
+      : [];
     const note =
       view.note || copy.length > 0
         ? [
             h_flex()
+              .w_full()
               .px(2)
               .pb(6)
               .gap(8)
@@ -587,6 +645,7 @@ export default class HeelrDebug extends View {
                   .text_color(t.muted)
                   .child(view.note ?? ""),
               )
+              .children(wrapping)
               .children(copy),
           ]
         : [];
@@ -631,19 +690,58 @@ export default class HeelrDebug extends View {
       ];
     }
     if (view.kind === "json" && "lines" in view) {
-      // Each line is a child of the scrolled area, so a match can scroll to it.
+      // Each line is a child of the scrolled area, so a match can scroll to it. A wrapped
+      // line is its indent, then a box its pieces wrap in, so each line it wraps onto
+      // starts under the line's own indent. A piece wider than the box wraps inside itself.
+      if (wrap)
+        return [
+          ...note,
+          ...(view.wrapped ?? []).map((line, at) =>
+            h_flex()
+              .id(`raw-json-${at}`)
+              .w_full()
+              .items_start()
+              .font_family(mono())
+              .text_size(12)
+              .bg(marks(at))
+              .children(
+                line.indent
+                  ? [div().flex_none().whitespace_nowrap().child(line.indent)]
+                  : [],
+              )
+              .child(
+                h_flex()
+                  .flex_1()
+                  .min_w(0)
+                  .flex_wrap()
+                  .whitespace_normal()
+                  .children(
+                    line.pieces.map((one) =>
+                      div()
+                        .min_w(0)
+                        .max_w_full()
+                        .text_color(t[INK[one.kind]])
+                        .child(one.text),
+                    ),
+                  ),
+              ),
+          ),
+        ];
+      // An unwrapped line is as wide as its text, so the area scrolls sideways to its end.
       return [
         ...note,
         ...(view.lines ?? []).map((runs, at) =>
           h_flex()
             .id(`raw-json-${at}`)
+            .self_start()
+            .min_w_full()
             .whitespace_nowrap()
             .font_family(mono())
             .text_size(12)
             .bg(marks(at))
             .children(
               runs.map((one) =>
-                div().text_color(t[INK[one.kind]]).child(one.text),
+                div().flex_none().text_color(t[INK[one.kind]]).child(one.text),
               ),
             ),
         ),
@@ -654,17 +752,19 @@ export default class HeelrDebug extends View {
     const rows = "rows" in view ? (view.rows ?? []) : [];
     return [
       ...note,
-      ...rows.map((line, at) =>
-        div()
+      ...rows.map((line, at) => {
+        const row = div()
           .id(`raw-line-${at}`)
-          .w_full()
           .px(12)
           .bg(this.hit === `raw-${at}` ? t.raised : t.surface)
           .font_family(mono())
           .text_size(12)
-          .whitespace_normal()
-          .child(line === "" ? " " : line),
-      ),
+          .child(line === "" ? " " : line);
+        // An unwrapped row is as wide as its text, and no narrower than the area.
+        return wrap
+          ? row.w_full().whitespace_normal()
+          : row.self_start().min_w_full().whitespace_nowrap();
+      }),
     ];
   }
 
@@ -1281,6 +1381,10 @@ export default class HeelrDebug extends View {
       this.scrollTo = null;
     }
     const gap = searching || raw ? 0 : section.id === "state" ? 16 : 8;
+    // A file whose lines don't wrap scrolls sideways too, to the end of its longest line.
+    const sideways =
+      raw && !this.wrap && this.opened !== null && wrapActs(this.opened.kind);
+    const body = v_flex().id("heelr-debug-body").size_full();
     const width = compact ? Math.min(this.width, 148) : this.width;
 
     return (
@@ -1374,10 +1478,7 @@ export default class HeelrDebug extends View {
             .min_w(0)
             .h_full()
             .child(
-              v_flex()
-                .id("heelr-debug-body")
-                .size_full()
-                .overflow_y_scroll()
+              (sideways ? body.overflow_scroll() : body.overflow_y_scroll())
                 .track_scroll(this.scroll)
                 .px(compact ? 14 : 28)
                 .py(compact ? 16 : 22)
@@ -1401,7 +1502,10 @@ export default class HeelrDebug extends View {
                 ),
             )
             .child(
-              Scrollbar.vertical("heelr-debug-body")
+              (sideways
+                ? Scrollbar.new("heelr-debug-body")
+                : Scrollbar.vertical("heelr-debug-body")
+              )
                 .mode("always")
                 .absolute()
                 .inset_0(),

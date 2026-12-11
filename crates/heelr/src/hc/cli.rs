@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use super::{
     APP_HOME, Core, Detail, Event, Events, Found, Hc, Install, Launch, Line, Listed, Location,
-    Machine, Program, RUN_LABEL, SILENCE, SPACE_LABEL, Started, Typed, WATCHED_LABEL,
-    is_name_taken, mod_logic_path, parse_core, parse_detail, parse_event, parse_listing,
-    parse_machines, parse_started, parse_templates, parse_typed, parse_version,
+    Machine, Program, ROLE_LABEL, RUN_LABEL, Role, SILENCE, SPACE_LABEL, Started, Typed,
+    WATCHED_LABEL, is_name_taken, mod_logic_path, parse_core, parse_detail, parse_event,
+    parse_listing, parse_machines, parse_started, parse_templates, parse_typed, parse_version,
 };
 use crate::error::Error;
 
@@ -419,6 +419,10 @@ impl Hc for HcCli {
 
     fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
         self.labelled_all(RUN_LABEL, run)
+    }
+
+    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error> {
+        self.labelled(ROLE_LABEL, role.as_str())
     }
 
     fn terminal(&self, address: &str) -> Result<Detail, Error> {

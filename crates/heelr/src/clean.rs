@@ -288,13 +288,15 @@ fn failed(path: &Path, source: io::Error) -> Error {
     }
 }
 
-/// The runs each line of `log` names.
+/// The runs each line of `log` names. A line that names no run, such as the news that the
+/// drover ended, is no run's, so nothing here removes it.
 fn runs_in(log: &crate::state::Log) -> Result<Vec<String>, Error> {
     Ok(log
         .read::<OfRun>()?
         .records
         .into_iter()
         .map(|line| line.run)
+        .filter(|run| !run.is_empty())
         .collect())
 }
 
@@ -786,6 +788,21 @@ mod tests {
         assert_eq!(runs_of(&space.progress()).len(), 6);
         assert_eq!(runs_of(&space.sessions()).len(), 3);
         assert!(space.brief("old").exists());
+    }
+
+    #[test]
+    fn clean_lists_no_run_for_the_drovers_end_and_keeps_its_news() {
+        let (state, space) = space();
+        let ended = News::drover_ended(1, "t1", "exited with code 0".to_string());
+        space.news().append(&ended).unwrap();
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["old", "older"]);
+        assert_eq!(cleaned.news, 2);
+        let kept = space.news().read::<News>().unwrap().records;
+        assert_eq!(kept.last(), Some(&ended));
+        assert_eq!(runs_of(&space.news()), ["live"]);
     }
 
     #[test]

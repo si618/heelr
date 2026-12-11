@@ -4,6 +4,7 @@
 use super::*;
 
 mod hc_core;
+mod herds;
 mod layout;
 mod machines;
 mod mods;
