@@ -12,6 +12,7 @@ import {
   props,
   run,
   spaces,
+  terminals,
   theme,
   window,
 } from "herdr";
@@ -47,6 +48,7 @@ import {
   showCommand,
   showTerminal,
   statusColour,
+  terminalsKey,
   waitingLine,
 } from "./logic.js";
 
@@ -55,6 +57,8 @@ import {
 // How wide a terminal's address is drawn, the same in the inbox and the herd, so the two
 // line up.
 const ADDRESS = 32;
+// A render asks again when a status or a `heelr.*` label in the space changes. The timer
+// catches what no label carries, such as the inbox, the news, and the route.
 const REFRESH_MS = 5000;
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -86,6 +90,10 @@ export default class Heelr extends View {
     this.elapsed = null;
     /** @type {string | null} */
     this.asked = null;
+    // The space's terminals, as `terminalsKey` gives them, when the last call started. A
+    // render that finds them changed asks again, without waiting for the timer.
+    /** @type {string | null} */
+    this.keyAsked = null;
     // With no type of its own, a field set here reads as possibly undefined elsewhere.
     /** @type {ReturnType<typeof newCalls>} */
     this.calls = newCalls();
@@ -121,6 +129,7 @@ export default class Heelr extends View {
     // A call can take longer than the timer's interval. Wait for it instead of starting another.
     const ticket = beginCall(this.calls, space.id);
     if (ticket === null) return;
+    this.keyAsked = terminalsKey(terminals(), space);
     cx.spawn(async (cx) => {
       const started = Date.now();
       const ran = await this.heelr(space, [
@@ -226,8 +235,13 @@ export default class Heelr extends View {
   render(cx) {
     const t = colours();
     const space = spaces().find((s) => s.active);
-    // Herdr renders again when the shown space changes. Ask for the new space at once.
-    if (space && space.id !== this.asked) this.refresh(cx);
+    // Herdr renders again when the shown space changes, and at most twice a second when a
+    // terminal changes. Ask at once for a new space, and when the space's terminals have
+    // changed since the last call started. A call still running holds off the next until
+    // it ends, and the render its answer brings asks then.
+    const key = space ? terminalsKey(terminals(), space) : null;
+    if (space && (space.id !== this.asked || key !== this.keyAsked))
+      this.refresh(cx);
 
     // A layout Heelr is docked into shows a second copy in the sidebar, as one line.
     if (props()?.line === true) {

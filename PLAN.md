@@ -8,23 +8,23 @@ Status: Phase 0 built a first version of each part, from the CLI to a mod, and [
 
 The plan holds the design and the decisions. What each part does as built, with its dated history, is in a file under `docs/`:
 
-| File                                             | What it holds                                                             |
-| ------------------------------------------------ | ------------------------------------------------------------------------- |
-| [docs/drover.md](docs/drover.md)                 | The drover, its workers, news, the inbox, checks, and worktrees           |
-| [docs/playbooks.md](docs/playbooks.md)           | Playbooks and reviewers: the ones Heelr ships, using and writing them     |
-| [docs/review.md](docs/review.md)                 | The reviewer's design, and each review command as built                   |
-| [docs/review-surface.md](docs/review-surface.md) | The `heelr-review` pane, its stages, its keys, and finding a review again |
-| [docs/doctor.md](docs/doctor.md)                 | `heelr doctor` and its checks                                             |
-| [docs/dock.md](docs/dock.md)                     | `heelr dock` and `heelr undock`, and the panel's place in a layout        |
-| [docs/report.md](docs/report.md)                 | The progress report and its publishers                                    |
-| [docs/demo.md](docs/demo.md)                     | `heelr demo`, with real and with fake agents                              |
-| [docs/cleaning-up.md](docs/cleaning-up.md)       | `heelr clean` and what the watcher cleans                                 |
-| [docs/settings.md](docs/settings.md)             | The engineer's settings and the `heelr-settings` mod                      |
-| [docs/debug.md](docs/debug.md)                   | The `heelr-debug` dialog, and `heelr state`                               |
-| [docs/testing.md](docs/testing.md)               | Each layer of tests, the fake agent, and the mods' checks                 |
-| [docs/hosts.md](docs/hosts.md)                   | What a terminal host must give Heelr, signal by signal                    |
-| [docs/findings.md](docs/findings.md)             | Phase 0's answers, the live tests, and what a Herdr release changed       |
-| [docs/comparisons.md](docs/comparisons.md)       | Heelr compared with other tools and methods                               |
+| File                                             | What it holds                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| [docs/drover.md](docs/drover.md)                 | The drover, its workers, news, the inbox, checks, and worktrees                       |
+| [docs/playbooks.md](docs/playbooks.md)           | Playbooks and reviewers: the ones Heelr ships, using and writing them                 |
+| [docs/review.md](docs/review.md)                 | The reviewer's design, and each review command as built                               |
+| [docs/review-surface.md](docs/review-surface.md) | The `heelr-review` pane, its stages, its keys, and finding a review again             |
+| [docs/doctor.md](docs/doctor.md)                 | `heelr doctor` and its checks                                                         |
+| [docs/dock.md](docs/dock.md)                     | `heelr dock` and `heelr undock`, the panel's place in a layout, and when it refreshes |
+| [docs/report.md](docs/report.md)                 | The progress report and its publishers                                                |
+| [docs/demo.md](docs/demo.md)                     | `heelr demo`, with real and with fake agents                                          |
+| [docs/cleaning-up.md](docs/cleaning-up.md)       | `heelr clean` and what the watcher cleans                                             |
+| [docs/settings.md](docs/settings.md)             | The engineer's settings and the `heelr-settings` mod                                  |
+| [docs/debug.md](docs/debug.md)                   | The `heelr-debug` dialog, and `heelr state`                                           |
+| [docs/testing.md](docs/testing.md)               | Each layer of tests, the fake agent, and the mods' checks                             |
+| [docs/hosts.md](docs/hosts.md)                   | What a terminal host must give Heelr, signal by signal                                |
+| [docs/findings.md](docs/findings.md)             | Phase 0's answers, the live tests, and what a Herdr release changed                   |
+| [docs/comparisons.md](docs/comparisons.md)       | Heelr compared with other tools and methods                                           |
 
 ## Principles
 
@@ -80,7 +80,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 - **Watcher:** `heelr watch`, one per space, in a terminal of its own with no parent, so it outlives the drover. `heelr up` starts it beside the drover. Until `heelr down` stops it, a command that finds a space with a live drover and no live or working watcher starts another (`up::revive`). After `heelr down`, its `watcher-down` file stops any command starting one until `heelr up` runs, even while the drover is live. It consumes `hc events --label herdr.space=<id>`, and updates the inbox and the news with no model turn. It acts on Heelr's own labels as well as `hc` status: `heelr.progress` on a worker, and `heelr.verdict`, which `heelr review submit` sets on the drover, so the drover hears of a verdict at once. The 15-second heartbeat is the fallback for a label that wasn't set. `--debug` prints each event and what came of it. Each line it prints is also kept in the space's `watch.jsonl`.
 - **`hc` templates:** `heelr-drover.md`, `heelr-worker.md`, `heelr-reviewer.md`, `heelr-verifier.md` in `~/.config/herdr-core/templates/`, or `%APPDATA%\herdr-core\templates\` on Windows. The drover's should stay under 4 KB.
 - **Playbooks:** Markdown files in `playbooks/` in Heelr's config folder, three of them shipped. `heelr up --playbook <name>` copies one into the space for its drover. A playbook names its reviewers, which are files in `reviewers/` beside it. A playbook guides the drover, and sets no rule: [Playbooks](#playbooks).
-- **Mod `heelr`:** A side panel with the herd, the inbox, the route, and a "start drover" action when the space has none. Forked from the shipped `agents` mod. Docked by the `heelr` layout, and a dialog in any other.
+- **Mod `heelr`:** A side panel with the herd, the inbox, the route, and a "start drover" action when the space has none. Forked from the shipped `agents` mod. Docked by the `heelr` layout, and a dialog in any other. It runs `heelr status` again when a status or a `heelr.*` label in the space changes, which the app's `terminals()` tells it, and every 5 seconds for the rest: [docs/dock.md](docs/dock.md#when-the-panel-asks-heelr-again).
 - **`heelr dock`:** Adds the `heelr` panel, on the right of the shown tab, and one line under the list of spaces to a layout the engineer already uses. `heelr undock` takes them out. A click on the line hides and shows the panel. The line gets no height in a space Heelr has nothing in. A layout has one tab bar and names its own mods, so a layout of Heelr's own replaced the engineer's Files, Changes, and tab bar. Heelr's two blocks are found by their ids, and nothing else in the layout changes. A layout the app ships is copied to `heelr` first, because the app replaces its own on every start. [docs/dock.md](docs/dock.md) has it as built.
 - **Mod `heelr-settings`:** A dialog mod with the engineer's settings, in sections, each setting with its control. Laid out as the app's own Settings, the `frame-settings` mod, and opened the same way: as a dialog 880 wide.
 - **Mod `heelr-debug`:** A dialog mod with an overview of the space's state, which `heelr state` prints, the news, the watcher's log, and the state folder's files. Laid out as `heelr-settings` is. It took the news and `Logs` from the panel's foot: [docs/debug.md](docs/debug.md).

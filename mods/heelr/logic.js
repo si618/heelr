@@ -709,3 +709,31 @@ export const CLEAN = {
   icon: "mods/heelr/brush-cleaning.svg",
   text: "Clean up",
 };
+
+/**
+ * What the panel shows that the app's `terminals()` can tell has changed, as one string: for
+ * each of the space's terminals, its address, its status, and its `heelr.*` labels. The
+ * space's terminals carry `herdr.space=<space>`, and its watcher `heelr.space=<space>` in its
+ * place. A change of title, size, or foreground, or of a label the app sets, such as
+ * `herdr.seen`, leaves the key as it was, so it starts no call.
+ * The app gives a space on another machine an id that starts with the machine's name, such
+ * as `wsl/sp1`, and its labels hold the id as that machine knows it, `sp1`.
+ * @param {Record<string, any>[]} terminals What the app's `terminals()` gives.
+ * @param {{ id: string, machine: string | null }} shownSpace The shown space, from `spaces()`.
+ */
+export function terminalsKey(terminals, shownSpace) {
+  const { id, machine } = shownSpace;
+  const space =
+    machine && id.startsWith(`${machine}/`) ? id.slice(machine.length + 1) : id;
+  const mine = terminals.flatMap((terminal) => {
+    const labels = terminal.labels ?? {};
+    if ((labels["herdr.space"] ?? labels["heelr.space"]) !== space) return [];
+    const heelr = Object.keys(labels)
+      .filter((key) => key.startsWith("heelr."))
+      .sort()
+      .map((key) => [key, labels[key]]);
+    return [[terminal.address, terminal.status ?? null, heelr]];
+  });
+  mine.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return JSON.stringify([space, mine]);
+}

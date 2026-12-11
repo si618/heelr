@@ -38,6 +38,7 @@ import {
   reviewTabName,
   rows,
   shown,
+  terminalsKey,
   showCommand,
   showTerminal,
   statusColour,
@@ -1270,4 +1271,149 @@ test("doneMerged adds what another copy of the panel stored to this copy's own",
 
   assert.deepEqual(merged, new Set(["sp1/fix@5", "sp1/other@6"]));
   assert.deepEqual(own, new Set(["sp1/fix@5"]), "this copy's own set changed");
+});
+
+const listed = (
+  /** @type {string} */ address,
+  /** @type {Record<string, string>} */ labels,
+  /** @type {Record<string, unknown>} */ more = {},
+) => ({ address, status: "working", labels, ...more });
+const worker = (/** @type {string} */ address, extra = {}) =>
+  listed(address, {
+    "herdr.space": "sp1",
+    "heelr.role": "worker",
+    "heelr.run": "fix",
+    ...extra,
+  });
+const sp1 = { id: "sp1", machine: null };
+const watcher = listed("t9", { "heelr.space": "sp1", "heelr.role": "watcher" });
+
+test("terminalsKey holds each terminal's address, status, and heelr labels", () => {
+  const key = terminalsKey([worker("t2", { "herdr.seen": "4" })], sp1);
+
+  assert.equal(
+    key,
+    '["sp1",[["t2","working",[["heelr.role","worker"],["heelr.run","fix"]]]]]',
+  );
+});
+
+test("terminalsKey changes when a terminal's status changes", () => {
+  const before = terminalsKey([worker("t2")], sp1);
+
+  const after = terminalsKey([{ ...worker("t2"), status: "blocked" }], sp1);
+
+  assert.notEqual(after, before);
+});
+
+test("terminalsKey changes when a heelr label changes", () => {
+  const before = terminalsKey([worker("t2")], sp1);
+
+  const after = terminalsKey(
+    [worker("t2", { "heelr.verdict": "ready" })],
+    "sp1",
+  );
+
+  assert.notEqual(after, before);
+});
+
+test("terminalsKey changes when a terminal joins or leaves the space", () => {
+  const before = terminalsKey([worker("t2")], sp1);
+
+  const after = terminalsKey([worker("t2"), worker("t3")], sp1);
+
+  assert.notEqual(after, before);
+});
+
+test("terminalsKey ignores a change of title, size, foreground, turn, or app label", () => {
+  const before = terminalsKey(
+    [worker("t2", { "herdr.seen": "3", where: "a / 1" })],
+    "sp1",
+  );
+
+  const after = terminalsKey(
+    [
+      worker("t2", { "herdr.seen": "4", where: "b / 2", "herdr.pinned": "1" }),
+    ].map((t) => ({
+      ...t,
+      title: "new",
+      size: { rows: 9, cols: 9 },
+      foreground: "vim",
+      turn: 7,
+    })),
+    "sp1",
+  );
+
+  assert.equal(after, before);
+});
+
+test("terminalsKey leaves out another space's terminals and those with no space", () => {
+  const other = listed("t5", { "herdr.space": "sp2", "heelr.run": "x" });
+  const loose = listed("t6", {}, { labels: undefined });
+
+  const key = terminalsKey([worker("t2"), other, loose], sp1);
+
+  assert.equal(key, terminalsKey([worker("t2")], sp1));
+});
+
+test("terminalsKey counts the watcher by its heelr.space label", () => {
+  const without = terminalsKey([worker("t2")], sp1);
+
+  const withWatcher = terminalsKey([worker("t2"), watcher], sp1);
+
+  assert.match(withWatcher, /"t9"/);
+  assert.notEqual(withWatcher, without);
+});
+
+test("terminalsKey is the same whatever order the app lists terminals in", () => {
+  const list = [worker("t3"), watcher, worker("t2"), worker("t2")];
+
+  const key = terminalsKey(list, sp1);
+
+  assert.equal(key, terminalsKey([...list].reverse(), sp1));
+  assert.match(key, /"t2".*"t3".*"t9"/);
+});
+
+test("terminalsKey tells a shell with no status from an agent's", () => {
+  const shell = listed("t2", { "herdr.space": "sp1" }, { status: undefined });
+
+  const key = terminalsKey([shell], sp1);
+
+  assert.equal(key, '["sp1",[["t2",null,[]]]]');
+});
+
+test("terminalsKey differs between two spaces with no terminals", () => {
+  const first = terminalsKey([], sp1);
+
+  const second = terminalsKey([], { id: "sp2", machine: null });
+
+  assert.notEqual(first, second);
+});
+
+test("terminalsKey is the same whatever order a terminal's labels come in", () => {
+  const first = listed("t2", {
+    "herdr.space": "sp1",
+    "heelr.run": "fix",
+    "heelr.role": "worker",
+  });
+
+  const key = terminalsKey([first], sp1);
+
+  assert.equal(key, terminalsKey([worker("t2")], sp1));
+});
+
+test("terminalsKey finds a space on another machine by the id its labels hold", () => {
+  const remote = { ...worker("t2"), address: "wsl/t2" };
+
+  const key = terminalsKey([remote], { id: "wsl/sp1", machine: "wsl" });
+
+  assert.equal(
+    key,
+    '["sp1",[["wsl/t2","working",[["heelr.role","worker"],["heelr.run","fix"]]]]]',
+  );
+});
+
+test("terminalsKey keeps a space id that doesn't start with its machine's name", () => {
+  const key = terminalsKey([worker("t2")], { id: "sp1", machine: "wsl" });
+
+  assert.equal(key, terminalsKey([worker("t2")], sp1));
 });
