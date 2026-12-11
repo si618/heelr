@@ -110,7 +110,7 @@ pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resu
 }
 
 /// The reviewers of round `n` of the review of `worktree`, other than `standards`, that read
-/// it: each of `starting`, which the caller starts with it, each that said it's done and
+/// it: each of `before`, which the caller started before it in the same step, each that said it's done and
 /// read the round in full, and each that reads it in one of the `live` terminals and hasn't
 /// said it's done. A reviewer that said it couldn't read the round didn't read it, even
 /// while its terminal is still live, and nor did one whose terminal ended before it said
@@ -120,7 +120,7 @@ fn readers_of(
     space: &Space,
     worktree: &str,
     n: u32,
-    starting: &[Reviewer],
+    before: &[Reviewer],
     live: &[Detail],
 ) -> Result<Vec<Reviewer>, Error> {
     let (_, done) = findings::threads(space, worktree, n)?;
@@ -129,7 +129,7 @@ fn readers_of(
         .filter(|reviewer| *reviewer != Reviewer::Standards)
         .filter(|reviewer| {
             let said: Vec<_> = done.iter().filter(|it| it.reviewer == *reviewer).collect();
-            starting.contains(reviewer)
+            before.contains(reviewer)
                 || said.iter().any(|it| it.not_reviewed.is_none())
                 || (said.is_empty() && live_in_round(live, *reviewer, worktree, n).is_some())
         })
@@ -138,9 +138,10 @@ fn readers_of(
 
 /// Starts `reviewer` for the last of `rounds`, the rounds of the review of `worktree`, which
 /// the caller has already read. Each kind of reviewer has a terminal role and a brief of its
-/// own, so a round's reviewers read at the same time. `starting` are the round's other
-/// reviewers the caller starts with this one, which the brief of `standards` names with the
-/// others that read the round.
+/// own, so a round's reviewers read at the same time. `before` are the round's other
+/// reviewers the caller started before this one in the same step, which the brief of
+/// `standards` names with the others that read the round. A caller starts `standards` last,
+/// so its brief never names a reviewer whose start then fails.
 ///
 /// In a demo with fake agents the reviewer is a fake agent, and its brief is the scenario
 /// it plays.
@@ -151,7 +152,7 @@ pub(crate) fn read(
     worktree: &str,
     rounds: &[Round],
     reviewer: Reviewer,
-    starting: &[Reviewer],
+    before: &[Reviewer],
 ) -> Result<Reading, Error> {
     let worktree = worktree.to_string();
     let Some(round) = rounds.last() else {
@@ -200,7 +201,7 @@ pub(crate) fn read(
         known.extend(findings::threads(space, &worktree, earlier.n)?.0);
     }
     let others = if reviewer == Reviewer::Standards {
-        readers_of(space, &worktree, round.n, starting, &live)?
+        readers_of(space, &worktree, round.n, before, &live)?
     } else {
         Vec::new()
     };

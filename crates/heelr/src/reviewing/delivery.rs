@@ -329,6 +329,23 @@ mod tests {
     }
 
     #[test]
+    fn of_run_names_no_reviewer_to_standards_whose_start_failed_in_the_same_step() {
+        let (_state, repo, space) = delivered();
+        playbook_naming(&space, "standards, security");
+        let hc = watcher();
+        hc.start_at_most.set(Some(1));
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        let standards = space.reviewer_brief(&name_of(&repo), 1, Reviewer::Standards);
+        assert_eq!(roles_of(&hc.launched.borrow()), ["security"]);
+        assert!(
+            !standards.exists(),
+            "a standards brief names a reviewer that never started"
+        );
+    }
+
+    #[test]
     fn of_run_starts_the_security_reviewer_of_work_that_turns_its_own_off() {
         let (_state, repo, space) = delivered();
         fs::write(
