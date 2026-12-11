@@ -85,7 +85,7 @@ pub fn read(config: &Path, folder: &Path, session: &str) -> Result<Option<Usage>
     for file in subagent_files(&subagents)? {
         reader.file(&file, false)?;
     }
-    Ok(Some(reader.usage))
+    Ok(Some(reader.finish()))
 }
 
 /// The record at `expected`, else the first folder under `projects` that holds `file_name`.
@@ -165,11 +165,24 @@ fn unreadable(path: &Path, source: io::Error) -> Error {
     }
 }
 
-/// The totals so far, and the replies already counted.
+/// The totals so far, the replies already counted, and what each Claude Code process
+/// that wrote to the session counted.
 #[derive(Default)]
 struct Reader {
     usage: Usage,
     counted: HashSet<String>,
+    /// Each request counted: its model, its time, and its tokens.
+    requests: Vec<(String, Option<u64>, Tokens)>,
+    /// The last `cost-state` line of each process, by the time the process started.
+    processes: BTreeMap<u64, Counted>,
+}
+
+/// What one Claude Code process had counted for the session when it wrote a `cost-state`
+/// line. It counts from when it started, so a session that's resumed starts again at 0.
+struct Counted {
+    /// When the process wrote the line, in milliseconds since the Unix epoch.
+    at: u64,
+    models: BTreeMap<String, Tokens>,
 }
 
 impl Reader {
@@ -205,7 +218,32 @@ impl Reader {
         }
     }
 
-    /// Adds one line. `false` when its time isn't a time.
+    /// The totals, with the tokens each process counted beyond the requests the record has
+    /// for its time added under `unrecorded`. A process counts requests that have no
+    /// `assistant` line, and the record says nothing of them but their tokens.
+    fn finish(mut self) -> Usage {
+        for (started, counted) in &self.processes {
+            for (model, tokens) in &counted.models {
+                let mut recorded = Tokens::default();
+                for (_, _, request) in self.requests.iter().filter(|(of, at, _)| {
+                    of == model && at.is_some_and(|at| (*started..=counted.at).contains(&at))
+                }) {
+                    recorded.add(request);
+                }
+                let unrecorded = tokens.beyond(&recorded);
+                if unrecorded.is_empty() {
+                    continue;
+                }
+                let usage = self.usage.models.entry(model.clone()).or_default();
+                usage.tokens.add(&unrecorded);
+                usage.unrecorded.add(&unrecorded);
+            }
+        }
+        self.usage
+    }
+
+    /// Adds one line. `false` when its time isn't a time, or when it's a `cost-state`
+    /// line without its start, its duration, or its counts.
     fn line(&mut self, line: Line, own: bool) -> bool {
         let at = match line.timestamp.as_deref().map(parse_utc) {
             Some(Some(at)) => Some(at),
@@ -223,16 +261,34 @@ impl Reader {
                 *self.usage.working.get_or_insert(0) += duration;
             }
         }
+        if line.kind.as_deref() == Some("cost-state") {
+            let (Some(started), Some(duration), Some(models)) =
+                (line.start_time, line.total_duration, line.model_usage)
+            else {
+                return false;
+            };
+            let models = models
+                .into_iter()
+                .map(|(model, counted)| (model, counted.tokens()))
+                .collect();
+            self.processes.insert(
+                started,
+                Counted {
+                    at: started.saturating_add(duration),
+                    models,
+                },
+            );
+        }
         if line.kind.as_deref() == Some("assistant")
             && let Some(message) = line.message
         {
-            self.reply(message);
+            self.reply(message, at);
         }
         true
     }
 
-    /// Adds a reply's request, once for each message id.
-    fn reply(&mut self, message: Message) {
+    /// Adds a reply's request, made at `at`, once for each message id.
+    fn reply(&mut self, message: Message, at: Option<u64>) {
         let (Some(model), Some(usage)) = (message.model, message.usage) else {
             return;
         };
@@ -257,6 +313,7 @@ impl Reader {
             .server_tool_use
             .and_then(|tools| tools.web_search_requests)
             .unwrap_or(0);
+        self.requests.push((model.clone(), at, tokens.clone()));
         let model = self.usage.models.entry(model).or_default();
         model.requests += 1;
         model.tokens.add(&tokens);
@@ -282,6 +339,48 @@ struct Line {
     #[serde(rename = "durationMs")]
     duration_ms: Option<u64>,
     message: Option<Message>,
+    /// On a `cost-state` line, when the process that wrote it started.
+    #[serde(rename = "startTime")]
+    start_time: Option<u64>,
+    /// On a `cost-state` line, how long the process had run when it wrote it.
+    #[serde(rename = "totalDuration")]
+    total_duration: Option<u64>,
+    /// On a `cost-state` line, the tokens the process had counted for each model.
+    #[serde(rename = "modelUsage")]
+    model_usage: Option<BTreeMap<String, CostModel>>,
+}
+
+/// One model's part of a `cost-state` line.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CostModel {
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    cache_read_input_tokens: Option<u64>,
+    cache_creation_input_tokens: Option<u64>,
+    cache_creation_ephemeral5m_input_tokens: Option<u64>,
+    cache_creation_ephemeral1h_input_tokens: Option<u64>,
+}
+
+impl CostModel {
+    fn tokens(self) -> Tokens {
+        cache_tokens(
+            self.input_tokens,
+            self.output_tokens,
+            self.cache_read_input_tokens,
+            self.cache_creation_input_tokens,
+            [
+                (
+                    "ephemeral_5m_input_tokens".to_string(),
+                    self.cache_creation_ephemeral5m_input_tokens,
+                ),
+                (
+                    "ephemeral_1h_input_tokens".to_string(),
+                    self.cache_creation_ephemeral1h_input_tokens,
+                ),
+            ],
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -312,34 +411,52 @@ struct ServerToolUse {
 
 impl LineUsage {
     fn tokens(&self) -> Tokens {
-        let mut cache_write = BTreeMap::new();
-        let mut named = 0;
-        for (key, tokens) in self.cache_creation.iter().flatten() {
-            let tokens = tokens.unwrap_or(0);
-            if tokens == 0 {
-                continue;
-            }
-            named += tokens;
-            let kind = key
-                .strip_prefix("ephemeral_")
-                .and_then(|kind| kind.strip_suffix("_input_tokens"))
-                .unwrap_or(key)
-                .to_string();
-            *cache_write.entry(kind).or_default() += tokens;
+        cache_tokens(
+            self.input_tokens,
+            self.output_tokens,
+            self.cache_read_input_tokens,
+            self.cache_creation_input_tokens,
+            self.cache_creation
+                .iter()
+                .flatten()
+                .map(|(key, tokens)| (key.clone(), *tokens)),
+        )
+    }
+}
+
+/// Tokens of each kind. `written` is the cache writes by kind, keyed as `cache_creation`
+/// keys them, such as `ephemeral_5m_input_tokens`, which becomes `5m`. Any of
+/// `cache_write_total` that no kind names is under `unnamed`.
+fn cache_tokens(
+    input: Option<u64>,
+    output: Option<u64>,
+    cache_read: Option<u64>,
+    cache_write_total: Option<u64>,
+    written: impl IntoIterator<Item = (String, Option<u64>)>,
+) -> Tokens {
+    let mut cache_write = BTreeMap::new();
+    let mut named = 0;
+    for (key, tokens) in written {
+        let tokens = tokens.unwrap_or(0);
+        if tokens == 0 {
+            continue;
         }
-        let unnamed = self
-            .cache_creation_input_tokens
-            .unwrap_or(0)
-            .saturating_sub(named);
-        if unnamed > 0 {
-            *cache_write.entry(UNNAMED.to_string()).or_default() += unnamed;
-        }
-        Tokens {
-            input: self.input_tokens.unwrap_or(0),
-            output: self.output_tokens.unwrap_or(0),
-            cache_read: self.cache_read_input_tokens.unwrap_or(0),
-            cache_write,
-        }
+        named += tokens;
+        let kind = key
+            .strip_prefix("ephemeral_")
+            .and_then(|kind| kind.strip_suffix("_input_tokens"))
+            .map_or_else(|| key.clone(), str::to_string);
+        *cache_write.entry(kind).or_default() += tokens;
+    }
+    let unnamed = cache_write_total.unwrap_or(0).saturating_sub(named);
+    if unnamed > 0 {
+        *cache_write.entry(UNNAMED.to_string()).or_default() += unnamed;
+    }
+    Tokens {
+        input: input.unwrap_or(0),
+        output: output.unwrap_or(0),
+        cache_read: cache_read.unwrap_or(0),
+        cache_write,
     }
 }
 

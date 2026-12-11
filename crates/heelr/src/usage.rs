@@ -58,12 +58,16 @@ impl Span {
 /// One model's part of a session.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelUsage {
-    /// How many requests the session made to the model.
+    /// How many requests the session made to the model, as the record has a line for.
     pub requests: u64,
-    /// The tokens of every request to the model, the ones in `not_priced` included.
+    /// The session's tokens on the model: those of every request, the ones in
+    /// `not_priced` included, and `unrecorded`.
     pub tokens: Tokens,
     /// The requests whose price the list price alone can't give.
     pub not_priced: NotPriced,
+    /// Tokens the agent counted for the session with no request in the record, so nothing
+    /// says whether a list price applies to them.
+    pub unrecorded: Tokens,
 }
 
 /// The requests to one model that a price list of one price for each kind of token can't
@@ -94,6 +98,34 @@ pub struct Tokens {
 }
 
 impl Tokens {
+    /// Whether every kind is 0.
+    fn is_empty(&self) -> bool {
+        self.input == 0
+            && self.output == 0
+            && self.cache_read == 0
+            && self.cache_write.values().all(|tokens| *tokens == 0)
+    }
+
+    /// The tokens of each kind that `self` has beyond `other`, and none of a kind where
+    /// `other` has as many or more.
+    fn beyond(&self, other: &Self) -> Self {
+        let cache_write = self
+            .cache_write
+            .iter()
+            .map(|(kind, tokens)| {
+                let others = other.cache_write.get(kind).copied().unwrap_or(0);
+                (kind.clone(), tokens.saturating_sub(others))
+            })
+            .filter(|(_, tokens)| *tokens > 0)
+            .collect();
+        Self {
+            input: self.input.saturating_sub(other.input),
+            output: self.output.saturating_sub(other.output),
+            cache_read: self.cache_read.saturating_sub(other.cache_read),
+            cache_write,
+        }
+    }
+
     fn add(&mut self, other: &Self) {
         self.input += other.input;
         self.output += other.output;
@@ -213,6 +245,54 @@ mod tests {
             }
         );
         assert_eq!(span.elapsed(), 70);
+    }
+
+    #[test]
+    fn tokens_beyond_keeps_what_one_has_more_of() {
+        let counted = Tokens {
+            input: 10,
+            output: 5,
+            cache_read: 30,
+            cache_write: BTreeMap::from([("1h".to_string(), 40), ("5m".to_string(), 7)]),
+        };
+        let recorded = Tokens {
+            input: 4,
+            output: 9,
+            cache_read: 30,
+            cache_write: BTreeMap::from([("1h".to_string(), 15)]),
+        };
+
+        let beyond = counted.beyond(&recorded);
+
+        assert_eq!(
+            beyond,
+            Tokens {
+                input: 6,
+                output: 0,
+                cache_read: 0,
+                cache_write: BTreeMap::from([("1h".to_string(), 25), ("5m".to_string(), 7)]),
+            }
+        );
+    }
+
+    #[test]
+    fn tokens_is_empty_only_when_every_kind_is_0() {
+        let empty = Tokens {
+            cache_write: BTreeMap::from([("1h".to_string(), 0)]),
+            ..Tokens::default()
+        };
+        let written = Tokens {
+            cache_write: BTreeMap::from([("1h".to_string(), 1)]),
+            ..Tokens::default()
+        };
+        let output = Tokens {
+            output: 1,
+            ..Tokens::default()
+        };
+
+        assert!(empty.is_empty());
+        assert!(!written.is_empty());
+        assert!(!output.is_empty());
     }
 
     #[test]

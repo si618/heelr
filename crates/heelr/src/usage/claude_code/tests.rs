@@ -77,6 +77,7 @@ fn used(requests: u64, tokens: Tokens) -> ModelUsage {
         requests,
         tokens,
         not_priced: NotPriced::default(),
+        unrecorded: Tokens::default(),
     }
 }
 
@@ -431,4 +432,149 @@ fn read_finds_the_record_of_a_folder_whose_name_is_too_long() {
     let usage = read(config.path(), &long, SESSION).unwrap();
 
     assert_eq!(usage.map(|usage| usage.models.len()), Some(1));
+}
+
+/// The session's record with a `cost-state` line whose counts equal its lines' and its
+/// subagents'.
+const COST_STATE_MATCHES: &str = include_str!("fixtures/cost-state-matches.jsonl");
+/// The same with a `cost-state` line that counts 1,642 more input tokens on Claude Opus 5.5,
+/// and 2,988 more input and 28 more output on Claude Haiku 5.5, as the session's title and
+/// other requests with no line of their own do.
+const COST_STATE_MORE: &str = include_str!("fixtures/cost-state-more.jsonl");
+/// `COST_STATE_MORE`, then the session resumed by a second process, whose first
+/// `cost-state` line counts nothing and whose last counts 500 more input tokens on Claude
+/// Opus 5.5 than its one request, and 1,943 input and 134 output on Claude Haiku 5.5. A
+/// request after that line is one the process hasn't written a count for yet.
+const RESUMED: &str = include_str!("fixtures/resumed.jsonl");
+
+fn with_unrecorded(requests: u64, tokens: Tokens, unrecorded: Tokens) -> ModelUsage {
+    ModelUsage {
+        unrecorded,
+        ..used(requests, tokens)
+    }
+}
+
+#[test]
+fn read_takes_the_lines_alone_without_cost_state() {
+    let config = config(RECORD, &SUBAGENTS);
+
+    let usage = read_session(&config);
+
+    let unrecorded: Vec<&Tokens> = usage
+        .models
+        .values()
+        .map(|model| &model.unrecorded)
+        .collect();
+    assert_eq!(unrecorded, vec![&Tokens::default(); 3]);
+}
+
+#[test]
+fn read_adds_nothing_when_cost_state_counts_what_the_lines_do() {
+    let config = config(COST_STATE_MATCHES, &SUBAGENTS);
+
+    let usage = read_session(&config);
+
+    assert_eq!(
+        usage.models,
+        BTreeMap::from([
+            (
+                FABLE.to_string(),
+                used(1, tokens(2, 242, 19_612, &[("1h", 27_873)]))
+            ),
+            (
+                HAIKU.to_string(),
+                used(2, tokens(4, 682, 0, &[("5m", 36_084)]))
+            ),
+            (
+                OPUS.to_string(),
+                used(2, tokens(4, 426, 64_114, &[("1h", 25_643)]))
+            ),
+        ])
+    );
+}
+
+#[test]
+fn read_adds_what_cost_state_counts_beyond_the_lines_as_unrecorded() {
+    let config = config(COST_STATE_MORE, &SUBAGENTS);
+
+    let usage = read_session(&config);
+
+    assert_eq!(
+        usage.models.get(OPUS),
+        Some(&with_unrecorded(
+            2,
+            tokens(1_646, 426, 64_114, &[("1h", 25_643)]),
+            tokens(1_642, 0, 0, &[]),
+        ))
+    );
+    assert_eq!(
+        usage.models.get(HAIKU),
+        Some(&with_unrecorded(
+            2,
+            tokens(2_992, 710, 0, &[("5m", 36_084)]),
+            tokens(2_988, 28, 0, &[]),
+        ))
+    );
+    assert_eq!(
+        usage.models.get(FABLE),
+        Some(&used(1, tokens(2, 242, 19_612, &[("1h", 27_873)])))
+    );
+}
+
+#[test]
+fn read_gives_a_model_with_no_lines_what_cost_state_counts() {
+    let config = config(COST_STATE_MORE, &[]);
+
+    let usage = read_session(&config);
+
+    let counted = tokens(2_992, 710, 0, &[("5m", 36_084)]);
+    assert_eq!(
+        usage.models.get(HAIKU),
+        Some(&with_unrecorded(0, counted.clone(), counted))
+    );
+}
+
+#[test]
+fn read_adds_what_each_process_counts_beyond_its_own_lines() {
+    let config = config(RESUMED, &SUBAGENTS);
+
+    let usage = read_session(&config);
+
+    // Fails if the last `cost-state` line is the total: the first process's requests,
+    // and the request after the line, would be lost.
+    assert_eq!(
+        usage.models.get(OPUS),
+        Some(&with_unrecorded(
+            4,
+            tokens(2_150, 792, 153_118, &[("1h", 27_149)]),
+            tokens(2_142, 0, 0, &[]),
+        ))
+    );
+    assert_eq!(
+        usage.models.get(HAIKU),
+        Some(&with_unrecorded(
+            2,
+            tokens(4_935, 844, 0, &[("5m", 36_084)]),
+            tokens(4_931, 162, 0, &[]),
+        ))
+    );
+    assert_eq!(
+        usage.models.get(FABLE).map(|model| &model.unrecorded),
+        Some(&Tokens::default())
+    );
+}
+
+#[test]
+fn read_skips_a_cost_state_line_without_its_start() {
+    let record = COST_STATE_MORE.replace(r#""startTime":"#, r#""started":"#);
+    let config = config(&record, &SUBAGENTS);
+
+    let usage = read_session(&config);
+
+    assert_ne!(record, COST_STATE_MORE, "the fixture's start moved");
+    assert_eq!(usage.skipped, 1);
+    assert_eq!(
+        usage.models.get(OPUS).map(|model| &model.unrecorded),
+        Some(&Tokens::default())
+    );
 }
