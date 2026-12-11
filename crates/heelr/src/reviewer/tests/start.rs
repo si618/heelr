@@ -445,7 +445,7 @@ fn start_gives_its_own_rule_when_the_round_holds_no_rules_file() {
     let brief = fs::read_to_string(reading.brief).unwrap();
     assert!(
         brief.contains(
-            "- **Without one:** read `AGENTS.md` at the repository's root, and any instruction file there for one agent, such as `CLAUDE.md` or `GEMINI.md`"
+            "- **Without one:** read `AGENTS.md` at the repository's root, and any instruction file there for one agent, such as `CLAUDE.md`"
         ) && brief.contains("- **With none of them, or where they don't say how code is written or reviewed:** read for what follows.")
             && brief.contains("  - **Docs:** a comment, a doc, or a help text that the change makes wrong."),
         "{brief}"

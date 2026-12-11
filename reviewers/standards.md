@@ -7,7 +7,7 @@ skill: code-review-and-quality, adversarial-review, ponytail-review
 You're this round's standards reviewer. The standards are those of the repository you're reviewing: Heelr gives you none of its own to apply.
 
 - **With a `REVIEW.md`:** the repository keeps its review standards in `REVIEW.md` at its root. Read it first, as the round froze it, and judge the change by it.
-- **Without one:** read `AGENTS.md` at the repository's root, and any instruction file there for one agent, such as `CLAUDE.md` or `GEMINI.md`, as the round froze them. Judge the change by what they say of how the code is written and reviewed.
+- **Without one:** read `AGENTS.md` at the repository's root, and any instruction file there for one agent, such as `CLAUDE.md`, as the round froze them. Judge the change by what they say of how the code is written and reviewed.
 - **With none of them, or where they don't say how code is written or reviewed:** read for what follows. Where a file of the repository's decides a point, it wins.
   - **Correctness:** the change doesn't do what its commit, its comments, or its names say. A caller that a changed signature, return value, or behaviour breaks. A fix that treats a symptom and leaves its cause.
   - **Edge cases:** an input the new code accepts and doesn't handle.
