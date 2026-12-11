@@ -376,7 +376,8 @@ next: docs
 - **The route's head:** a title, a paragraph on what the space is for, the base branch that branch health and `heelr pr open` measure against, and `next:`.
 - **A step:** its marker, its id, and a one-line title. Under it, three lines that can each be left out: `run`, the run that works on it, `done when`, what has to be true for the engineer to approve it, and `stage`, the playbook stage it belongs to.
 - **A step's id:** kebab-case, from 1 to 64 characters, unique in the route. It's what every command names, and it's the run's name unless the drover gives another.
-- **`next:`** names one step that isn't `[DONE]`, or `none`. It's what the drover starts next, and nothing starts it on its own.
+- **`next:`** names one step that's in the route and isn't `[DONE]`, or `none`. It's what the drover starts next, and nothing starts it on its own.
+- **`next` moves on** when the step it names gets a run, becomes `[DONE]`, or is removed. It moves to the first step after that one with no marker, or to `none` when there's none. So `heelr run start --step`, `heelr route done`, `heelr route remove`, and a read that writes a step's `[DONE]` back all move it, and no command leaves `next` naming a step that's done or gone: [Whether next moves on its own](#whether-next-moves-on-its-own).
 - **No history:** what a step tried, why it changed, and which runs failed on it aren't in the file. The news, the inbox, and the journal hold them.
 - **A file the CLI can't read** is an error that names its line, and no command writes over it. Only an engineer who edits the file by hand can make one.
 
@@ -409,11 +410,11 @@ While a step's run isn't done, its marker comes from the run's last news, which 
 | `ready`                                                                      | `[READY]`   |
 | `needs-you`, `failed`, or `review-stopped`                                   | `[BLOCKED]` |
 | `approved`                                                                   | `[DONE]`    |
-| `done`, after `approved`                                                     | `[DONE]`    |
-| `done`, after anything else                                                  | None        |
+| `done`, from `heelr run done --accepted`                                     | `[DONE]`    |
+| `done`, from `heelr run done --dropped`                                      | None        |
 
 - **A read keeps the file current.** A command that reads the route and finds a marker that differs from the file writes the file again, under the lock. So the file a person opens matches what `heelr route show` printed last.
-- **`heelr run done` writes the last marker.** `heelr clean` removes a run's news an hour after it's done, so the marker of a done run can't come from the news. `heelr run done` writes `[DONE]` or no marker to the step before it records `done` news, and the step keeps it.
+- **`heelr run done` writes the last marker.** `heelr clean` removes a run's news an hour after it's done, so the marker of a done run can't come from the news. The news can't say whether the engineer kept the work either: a run with no review is never `approved`, and a turn after an approval can make `turn-ended` its last news. So for a run on a step, `heelr run done` takes `--accepted` when the engineer accepted or merged the work, and `--dropped` when they dropped it, and refuses to guess without one. It writes `[DONE]` or no marker to the step before it records `done` news, and the step keeps it.
 - **`turn-ended` stays `[ACTIVE]`.** The worker asked something or stopped early, and the drover acts on it first. The inbox tells the engineer when they're needed.
 - **A step can be done with no run.** `heelr route done <id>` marks one `[DONE]` when the engineer says its work was done another way, such as by hand. It refuses a step with a run that isn't done.
 
@@ -432,9 +433,9 @@ The drover changes the route only through these. Each prints the route as it sta
 | `heelr route add <id> <title> [--after <id> \| --first] [--done-when <text>] [--stage <name>]` | Adds a step, at the end unless `--after` or `--first` says where                                      |
 | `heelr route edit <id> [--title <text>] [--done-when <text>] [--stage <name>]`                 | Changes a step's lines                                                                                |
 | `heelr route move <id> (--after <id> \| --first)`                                              | Reorders a step                                                                                       |
-| `heelr route remove <id>`                                                                      | Removes a step. Refuses one whose run isn't done                                                      |
+| `heelr route remove <id>`                                                                      | Removes a step, and moves `next` on when it named it. Refuses one whose run isn't done                |
 | `heelr route next (<id> \| --none)`                                                            | Sets `next`. Refuses a step that's `[DONE]`                                                           |
-| `heelr route done <id>`                                                                        | Marks a step with no run `[DONE]`                                                                     |
+| `heelr route done <id>`                                                                        | Marks a step with no run `[DONE]`, and moves `next` on when it named it                               |
 | `heelr route note <text> [--step <id>]`                                                        | Appends a reason to the journal                                                                       |
 | `heelr route journal [--step <id>] [--json]`                                                   | Prints the journal                                                                                    |
 
@@ -449,7 +450,7 @@ The drover changes the route only through these. Each prints the route as it sta
 
 - **It refuses before anything starts:** a step that isn't in the route, and a step whose run isn't done. A step has one run at a time, so the route always says which run moves it.
 - **It records the run once `hc` has started the worker,** under the route's lock. A start that `hc` refuses leaves the step as it was. A step whose last run ended with no marker takes the new run's name in place of the old one.
-- **`next` moves on.** When the step was `next`, `next` becomes the first step after it with no marker, or `none`: [Whether next moves on its own](#whether-next-moves-on-its-own).
+- **`next` moves on** when the step was `next`, as [The route file](#the-route-file) says.
 - **A run without `--step` still works.** It shows in `heelr status` and the inbox, and the route doesn't name it.
 
 ### Opening a session
@@ -470,14 +471,15 @@ A drover that opens reports three things to the engineer, and `heelr route show 
 
 Branch health is measured for the space's own branch and for each recorded worktree's branch that carries a step, against the route's `base`.
 
-| Measure        | What computes it                                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Age            | The time of the branch's first commit that the base doesn't have, from `git rev-list --reverse <base>..<branch>`. A branch with none says "no commits yet"                            |
-| Distance       | Commits ahead of and behind `<remote>/<base>`, from `git rev-list --left-right --count`, with when the remote was last fetched                                                        |
-| Unmerged steps | Each `[DONE]` step whose work isn't in the base: its pull request isn't merged, by the provider, or with no pull request recorded, its run's branch tip isn't an ancestor of the base |
+| Measure        | What computes it                                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Age            | The time of the branch's first commit that the base doesn't have, from `git rev-list --reverse <base>..<branch>`. A branch with none says "no commits yet"                                              |
+| Distance       | Commits ahead of and behind `<remote>/<base>`, from `git rev-list --left-right --count`, with when the remote was last fetched                                                                          |
+| Unmerged steps | Each `[DONE]` step whose work isn't in `<remote>/<base>`: its pull request isn't merged, by the provider, or with no pull request recorded, its run's branch tip isn't an ancestor of `<remote>/<base>` |
 
 - **It doesn't fetch.** It measures against the remote branch as last fetched and says how long ago that was: [Fetching for branch health](#fetching-for-branch-health).
 - **Only `--health` asks the provider.** The panel runs `heelr route show --json` without it, so a refresh never waits on the network.
+- **A step can be unknown.** With no pull request recorded and its run's branch deleted, there's no tip to test, so the step is listed as unknown, with the reason, and counted neither way.
 - **A squash merge isn't an ancestor,** so a step merged that way with no pull request recorded shows as unmerged, and the line says no pull request is recorded.
 
 ### Checks
@@ -491,6 +493,8 @@ Phase 4's checks are the two that come before a pull request: branch health when
 ### Opening a pull request
 
 `heelr pr open [<run>]` opens a pull request for the branch a run worked on, or for the space's own branch with no run. It shows the engineer what it would open, and opens it only with `--yes`.
+
+- **Who runs it:** the drover and the engineer. It refuses a worker, a reviewer, and a verifier, with or without `--yes`, as Principle 8 asks, because it can push a branch and open a pull request.
 
 1. **The preview.** Without `--yes`, it prints the title, the base and the head, the description, the checks it ran, and whether the branch is pushed, and opens nothing. The drover shows it to the engineer as a selector, recommendation first.
 2. **The engineer confirms.** The drover runs it again with `--yes` only when the engineer chooses to open it: [Who confirms a pull request](#who-confirms-a-pull-request).
@@ -534,7 +538,7 @@ Each step is a pull request. The first five touch none of the files [heelr#76](h
 | Step | Delivers                                                                                                                                                 | Waits for                          | Done when                                                                                                                 |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | 1    | The route file, its lock, `journal.jsonl`, the `heelr route` commands with `--json`, their types, the manual, the drover's template, and `docs/route.md` | Nothing                            | A drover in a demo plans three steps through `heelr route`, and `route.md` and the journal hold them                      |
-| 2    | `heelr run start --step`, the marker from a run's news, and the last marker that `heelr run done` writes                                                 | Step 1                             | A demo's step goes from no marker to `[ACTIVE]`, `[READY]`, and `[DONE]` as its run is delivered and approved             |
+| 2    | `heelr run start --step`, the marker from a run's news, and the last marker that `heelr run done --accepted` or `--dropped` writes                       | Step 1                             | A demo's step goes from no marker to `[ACTIVE]`, `[READY]`, and `[DONE]` as its run is delivered and approved             |
 | 3    | Branch health from git, with `heelr route show --health`, and `--stage` with a playbook's stages                                                         | Step 1                             | A route with two branches prints each one's age, its distance from the base, and its unmerged steps                       |
 | 4    | The GitHub provider's operations above                                                                                                                   | Phase 3's provider interface       | Each operation passes against a test repository on GitHub                                                                 |
 | 5    | `heelr pr open`, its checks, `--push`, `pull-requests.jsonl`, and the provider's state in branch health                                                  | Steps 2 to 4                       | A run's branch is pushed and its pull request opened only after the engineer confirms, and branch health reads it as open |
@@ -893,8 +897,8 @@ Every round starts every reviewer its playbook names. Lauren Tan's review starts
 
 #### Whether next moves on its own
 
-1. **Recommended: `heelr run start --step` moves it** to the first step after the started one with no marker. `next` then stays true without a second command.
-2. **Only `heelr route next` moves it.** The drover chooses every time, and a drover that forgets leaves `next` naming a step that's active.
+1. **Recommended: it moves when its step gets a run, becomes `[DONE]`, or is removed,** to the first step after that one with no marker. `next` then stays true without a second command, and never names a step that's done or gone.
+2. **Only `heelr route next` moves it,** and a step that becomes `[DONE]` or is removed sets it to `none`. The drover chooses every time, and a drover that forgets leaves `next` naming a step that's active.
 
 #### A label for a route edit
 
@@ -914,7 +918,7 @@ Every round starts every reviewer its playbook names. Lauren Tan's review starts
 
 #### Who confirms a pull request
 
-1. **Recommended: the drover runs `heelr pr open --yes`** after the engineer chooses it in a selector, so Phase 4's done-when holds: the engineer only answers selectors. [Rules an agent can't override](#rules-an-agent-cant-override) is what would stop a drover that runs it unasked.
+1. **Recommended: the drover runs `heelr pr open --yes`** after the engineer chooses it in a selector, so Phase 4's done-when holds: the engineer only answers selectors. Only the drover's template stops a drover that runs it unasked. [Rules an agent can't override](#rules-an-agent-cant-override) denies the agent's own `git push` and `gh pr`, and `heelr pr open` runs those itself, so a deny rule would have to name `heelr pr open --yes`, which also stops the drover when the engineer chose it.
 2. **`--yes` is the engineer's alone,** refused in any terminal with a role, as `heelr review submit` is. The engineer types it, or a panel action runs it.
 
 #### Who writes a pull request
