@@ -112,6 +112,9 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
 
 - **Per space:** the state directory has a folder for each space, `spaces/<space-id>/`. Opening a session reads `route.md`, and nothing else is mandatory. The folder holds:
   - `route.md`, `inbox.jsonl`, `news.jsonl`, and `progress.jsonl`
+  - `route.lock`: locked by a command while it writes `route.md`. Phase 4, not built
+  - `journal.jsonl`: the route's changes and the drover's reasons for them, which no session reads on open: [The route file](#the-route-file). Phase 4, not built
+  - `pull-requests.jsonl`: each pull request `heelr pr open` opened or found, with its worktree: [Opening a pull request](#opening-a-pull-request). Phase 4, not built
   - `playbook.md`: the space's copy of its playbook
   - `reviewers/<name>.md`: its copy of each reviewer the playbook names
   - `watch.jsonl`: what the watcher wrote
@@ -186,7 +189,7 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 - **Heelr ships three to explore:** `addy-osmani`, `lauren-tan`, and `matt-pocock`, each written from that engineer's public, MIT-licensed skills. Each takes the skills that fit any repository, and names its sources.
 - **The engineer adds their own** as a Markdown file in `playbooks/` in Heelr's config folder. Nothing is committed to a repository, so Principle 6 holds.
 - **A space keeps a copy of its playbook,** so a drover that takes over reads what the last one read, and an edit to the file doesn't change work that's under way.
-- **A playbook and the route:** the playbook says how any work moves, and the route says where this work is. In Phase 4, a route's steps can come from the playbook's stages. That isn't designed.
+- **A playbook and the route:** the playbook says how any work moves, and the route says where this work is. In Phase 4 a step can name the stage it belongs to, and the route doesn't copy stages as steps: [Steps from a playbook](#steps-from-a-playbook).
 - **A playbook and the review:** a playbook names the reviewers that a round of its review starts, and each shipped playbook's review stage says what they read for: [Reviewers as files](#reviewers-as-files).
 
 For the shipped playbooks, the commands, and how to write one, see [docs/playbooks.md](docs/playbooks.md).
@@ -338,22 +341,50 @@ The provider is chosen from the remote URL and sits behind one interface:
 
 Each provider declares its capabilities, and the mod hides what a provider can't do. Azure DevOps comes first, and no gallery mod supports Azure DevOps at all. GitLab and others are a new provider module, with no change to the engine or the mods.
 
-The same interface serves the outbound direction: `heelr pr open` assembles a PR from the route (description, checks, the reviewers the diff triggers) and creates it through the provider.
+The same interface serves the outbound direction: `heelr pr open` assembles a pull request from the route, the run, and the checks, and opens it through the provider once the engineer confirms. [Opening a pull request](#opening-a-pull-request) has the design, and [What a provider gives the route](#what-a-provider-gives-the-route) lists the operations it needs.
 
 ## The route
 
-Deliberately small:
+A route is a space's plan: what the space is for, its steps in order, a marker on each, and one `next` pointer. It states the plan as it stands, and a journal keeps the reasons. Designed on 2026-12-11 for Phase 4, and nothing of it is built. [Building the route](#building-the-route) splits it into pull requests, and [The route and pull requests](#the-route-and-pull-requests) lists what's open.
 
-- `route.md` lists steps with a marker each and one `next:` pointer. It states current state only, never history.
-- Every session opens by reading it and reporting position, what is next, and branch health (age, distance from the base branch, unmerged steps).
-- Step planning is a selector dialogue, recommendation first.
-- Reasoning goes to a journal file that no session reads on open.
+- **Deliberately small:** a step is a line and a run, and the brief holds the detail. The route repeats nothing the inbox, the news, or a brief already holds.
+- **The drover plans in a selector dialogue, recommendation first.** It writes each step through `heelr route`, never into the file, as Principle 2 asks.
+- **It replaces the plan the drover keeps in its conversation.** Until Phase 4 the drover's template keeps the plan there, so a drover that's lost takes it with it: [heelr#76](https://github.com/si618/heelr/issues/76) part 6.
+- **Position is said in plain English,** such as "2 of 4 steps done. `anchor-move` is active, and `docs` is next." The progress report shows the same.
 
-Position is reported in plain English, and the same data feeds the progress report below.
+### The route file
+
+`route.md` is in the space's state folder. `heelr route` writes it whole, to a temporary name that it renames over the old file, under `route.lock`, so a reader never sees half a route. It's Markdown so a person can read it, and only the CLI writes it.
+
+```markdown
+# Anchors that follow their lines
+
+Make a review thread's anchor follow its line when lines are added above it.
+
+base: main
+next: docs
+
+- [DONE] `anchor-parse`: Parse anchors from a diff
+  - run: anchor-parse
+- [ACTIVE] `anchor-move`: Move an anchor when lines are added above it
+  - run: anchor-move
+  - done when: a thread on line 10 shows on line 12 after two lines are added above it
+- `docs`: Document how anchors move
+  - stage: Implement
+```
+
+- **The route's head:** a title, a paragraph on what the space is for, the base branch that branch health and `heelr pr open` measure against, and `next:`.
+- **A step:** its marker, its id, and a one-line title. Under it, three lines that can each be left out: `run`, the run that works on it, `done when`, what has to be true for the engineer to approve it, and `stage`, the playbook stage it belongs to.
+- **A step's id:** kebab-case, from 1 to 64 characters, unique in the route. It's what every command names, and it's the run's name unless the drover gives another.
+- **`next:`** names one step that isn't `[DONE]`, or `none`. It's what the drover starts next, and nothing starts it on its own.
+- **No history:** what a step tried, why it changed, and which runs failed on it aren't in the file. The news, the inbox, and the journal hold them.
+- **A file the CLI can't read** is an error that names its line, and no command writes over it. Only an engineer who edits the file by hand can make one.
+
+The journal is `journal.jsonl` in the same folder, append-only like the other logs. Every `heelr route` command that changes the route appends a line for what it changed, and `heelr route note` appends the drover's reasons, such as the option the engineer chose and why. No session reads it on open. `heelr route journal` prints it, for a drover that needs a reason the route doesn't hold.
 
 ### Markers
 
-A step's marker is the state of the run that works on it, so the route says who moves next. Decided on 2026-12-03, when `[ACTIVE]` replaced `[WIP]` and `[READY]` was added. Nothing reads a marker yet: the route is Phase 4.
+A step's marker is the state of the run that works on it, so the route says who moves next. Decided on 2026-12-03, when `[ACTIVE]` replaced `[WIP]` and `[READY]` was added.
 
 | Marker      | What it means                                              | Who moves next                     |
 | ----------- | ---------------------------------------------------------- | ---------------------------------- |
@@ -367,6 +398,150 @@ A step's marker is the state of the run that works on it, so the route says who 
 - **An approval makes `[READY]` `[DONE]`,** and a request for changes makes it `[ACTIVE]` again.
 - **A run that failed is `[BLOCKED]`, and one the engineer ended has no marker.** That a run tried the step is history, which the news and the inbox hold.
 - **`[BLOCKED]` has several causes, and the route doesn't tell them apart.** The inbox does. A marker for each is where the route would start to repeat the inbox.
+
+#### How a marker follows its run
+
+While a step's run isn't done, its marker comes from the run's last news, which the watcher already records. One function maps the news to the marker, and every command that reads the route uses it.
+
+| The run's last news                                                          | Marker      |
+| ---------------------------------------------------------------------------- | ----------- |
+| None yet, `working-again`, `turn-ended`, `reviewing`, or `changes-requested` | `[ACTIVE]`  |
+| `ready`                                                                      | `[READY]`   |
+| `needs-you`, `failed`, or `review-stopped`                                   | `[BLOCKED]` |
+| `approved`                                                                   | `[DONE]`    |
+| `done`, after `approved`                                                     | `[DONE]`    |
+| `done`, after anything else                                                  | None        |
+
+- **A read keeps the file current.** A command that reads the route and finds a marker that differs from the file writes the file again, under the lock. So the file a person opens matches what `heelr route show` printed last.
+- **`heelr run done` writes the last marker.** `heelr clean` removes a run's news an hour after it's done, so the marker of a done run can't come from the news. `heelr run done` writes `[DONE]` or no marker to the step before it records `done` news, and the step keeps it.
+- **`turn-ended` stays `[ACTIVE]`.** The worker asked something or stopped early, and the drover acts on it first. The inbox tells the engineer when they're needed.
+- **A step can be done with no run.** `heelr route done <id>` marks one `[DONE]` when the engineer says its work was done another way, such as by hand. It refuses a step with a run that isn't done.
+
+#### Nothing new tells the watcher
+
+A marker needs no label like the `heelr.verdict` that [PR #78](https://github.com/si618/heelr/pull/78) added. That label exists because the watcher sends news of a verdict, and no `hc` event announced the write. The watcher doesn't act on a marker: each marker change follows news the watcher made itself, or `heelr run start`, whose terminal `hc` announces. The `heelr` panel reads the route every 5 seconds, as it reads the inbox: [docs/dock.md](docs/dock.md#when-the-panel-asks-heelr-again). A route edit that nothing else follows, such as `heelr route next`, reaches the progress page at its next render. [A label for a route edit](#a-label-for-a-route-edit) asks whether that's soon enough.
+
+### The route's commands
+
+The drover changes the route only through these. Each prints the route as it stands after the change, and `--json` gives it with `schema` 1.
+
+| Command                                                                                        | What it does                                                                                          |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `heelr route show [--health] [--json]`                                                         | Prints the position, the steps with their markers and runs, and `next`. `--health` adds branch health |
+| `heelr route set [--title <text>] [--about <text>] [--base <branch>]`                          | Makes the route, or changes its head                                                                  |
+| `heelr route add <id> <title> [--after <id> \| --first] [--done-when <text>] [--stage <name>]` | Adds a step, at the end unless `--after` or `--first` says where                                      |
+| `heelr route edit <id> [--title <text>] [--done-when <text>] [--stage <name>]`                 | Changes a step's lines                                                                                |
+| `heelr route move <id> (--after <id> \| --first)`                                              | Reorders a step                                                                                       |
+| `heelr route remove <id>`                                                                      | Removes a step. Refuses one whose run isn't done                                                      |
+| `heelr route next (<id> \| --none)`                                                            | Sets `next`. Refuses a step that's `[DONE]`                                                           |
+| `heelr route done <id>`                                                                        | Marks a step with no run `[DONE]`                                                                     |
+| `heelr route note <text> [--step <id>]`                                                        | Appends a reason to the journal                                                                       |
+| `heelr route journal [--step <id>] [--json]`                                                   | Prints the journal                                                                                    |
+
+- **Who runs them:** `show` and `journal` run anywhere. The commands that write run in the drover's terminal and in the engineer's own, and refuse a worker, a reviewer, and a verifier, as Principle 8 asks: [Who writes the route](#who-writes-the-route).
+- **`--base` defaults** to the branch the repository's `origin/HEAD` names when `heelr route set` makes the route.
+- **The JSON a mod reads:** `title`, `about`, `base`, `next`, `position` as the sentence above, and `steps`, each with `id`, `title`, `done_when`, `stage`, `marker` as `null`, `active`, `ready`, `blocked`, or `done`, and `run`. `health` is `null` without `--health`. The types go in `mods/types/heelr.d.ts`.
+- **`heelr --skill` and the drover's template** name the commands, and leave their options to `--help`.
+
+### A step's run
+
+`heelr run start <name> --step <id> --brief <file>` starts a run on a step, as [A step's owner](#a-steps-owner) proposed.
+
+- **It refuses before anything starts:** a step that isn't in the route, and a step whose run isn't done. A step has one run at a time, so the route always says which run moves it.
+- **It records the run once `hc` has started the worker,** under the route's lock. A start that `hc` refuses leaves the step as it was. A step whose last run ended with no marker takes the new run's name in place of the old one.
+- **`next` moves on.** When the step was `next`, `next` becomes the first step after it with no marker, or `none`: [Whether next moves on its own](#whether-next-moves-on-its-own).
+- **A run without `--step` still works.** It shows in `heelr status` and the inbox, and the route doesn't name it.
+
+### Opening a session
+
+A drover that opens reports three things to the engineer, and `heelr route show --health` prints each:
+
+| What it reports | What computes it                                                                                                       |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Position        | The markers, from the route file and each run's news: how many steps are done, and which are active, ready, or blocked |
+| What's next     | The `next` pointer, with the step's title and `done when`                                                              |
+| Branch health   | git and the provider, for each branch that carries a step: [Branch health](#branch-health)                             |
+
+- **The drover's task says to run it first,** and to tell the engineer the three in a few lines before anything else. [heelr#76](https://github.com/si618/heelr/issues/76) part 4 already gives a new drover the inbox, the open reviews, and the runs with no live terminal. The route adds the plan they belong to, and names nothing part 4 names.
+- **What Phase 4 delivers of part 6:** a new drover reads the plan from the route: what the space is for, each step, what each step has to show, what's next, and which run works on each. So it needs no resume to know the plan. The briefs hold each run's detail.
+- **What stays in a lost session:** what the engineer said that the drover wrote into no step, no brief, and no journal line. Part 5's resume is the only way to keep that, so the drover's template tells it to write a decision into the route or the journal as the engineer makes it.
+
+### Branch health
+
+Branch health is measured for the space's own branch and for each recorded worktree's branch that carries a step, against the route's `base`.
+
+| Measure        | What computes it                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Age            | The time of the branch's first commit that the base doesn't have, from `git rev-list --reverse <base>..<branch>`. A branch with none says "no commits yet"                            |
+| Distance       | Commits ahead of and behind `<remote>/<base>`, from `git rev-list --left-right --count`, with when the remote was last fetched                                                        |
+| Unmerged steps | Each `[DONE]` step whose work isn't in the base: its pull request isn't merged, by the provider, or with no pull request recorded, its run's branch tip isn't an ancestor of the base |
+
+- **It doesn't fetch.** It measures against the remote branch as last fetched and says how long ago that was: [Fetching for branch health](#fetching-for-branch-health).
+- **Only `--health` asks the provider.** The panel runs `heelr route show --json` without it, so a refresh never waits on the network.
+- **A squash merge isn't an ancestor,** so a step merged that way with no pull request recorded shows as unmerged, and the line says no pull request is recorded.
+
+### Checks
+
+Phase 4's checks are the two that come before a pull request: branch health when a session opens, and the repository's checks that `heelr pr open` runs and reports. Proposed on 2026-12-11, with the alternatives in [What Phase 4's checks are](#what-phase-4s-checks-are).
+
+- **`heelr pr open` runs the checks in `heelr.json`** on the branch it opens, in its worktree, as `heelr run deliver` does: [docs/drover.md: The drover](docs/drover.md#the-drover). It refuses at the first that fails, and the preview says which.
+- **The description lists the checks that passed,** by their commands, such as `just verify`. A reviewer who doesn't use Heelr reads them as the author's own note.
+- **The provider's own checks, such as GitHub's, aren't Phase 4's.** Following a pull request after it opens is news of a merge or a failed check, which needs the provider read on a schedule. That's later.
+
+### Opening a pull request
+
+`heelr pr open [<run>]` opens a pull request for the branch a run worked on, or for the space's own branch with no run. It shows the engineer what it would open, and opens it only with `--yes`.
+
+1. **The preview.** Without `--yes`, it prints the title, the base and the head, the description, the checks it ran, and whether the branch is pushed, and opens nothing. The drover shows it to the engineer as a selector, recommendation first.
+2. **The engineer confirms.** The drover runs it again with `--yes` only when the engineer chooses to open it: [Who confirms a pull request](#who-confirms-a-pull-request).
+3. **The branch is pushed.** A branch that isn't on the remote, or has commits the remote doesn't, is refused unless `--push` is given, and the preview names the commits. `--push` runs `git push -u <remote> <branch>`, and the preview says it will, so the engineer's one confirmation covers the push. It never force-pushes, so a branch that has diverged from its remote branch is refused.
+4. **The provider opens it,** with `--draft` when the engineer asks for a draft.
+5. **Heelr records it** in the space's `pull-requests.jsonl`: the repository, the head branch, the worktree's folder, the run, the provider, the pull request's number and URL, and the time. [PR review](#pr-review) finds a space's own pull request by its head branch, and branch health reads its state.
+
+- **What it refuses:** uncommitted changes in the worktree, a branch with no commits ahead of the base, a step on the branch that isn't `[DONE]`, a check that fails, and a branch that already has an open pull request. For the last, it records the pull request it found and opens none.
+- **The title and the description:** the drover writes them by the repository's conventions, from the route and the run's brief, and passes them as `--title` and `--body-file`. Without them, Heelr writes a title from the step's, or the route's when the branch carries several steps, and a description from each step's title and `done when`, the line each run delivered with, and the checks that passed: [Who writes a pull request](#who-writes-a-pull-request). A brief is written for an agent, so Heelr doesn't copy one into a pull request.
+- **No reviewers yet.** The plan said it lists the reviewers the diff triggers. [heelr#79](https://github.com/si618/heelr/issues/79) decides how a diff chooses reviewers, and it's open, so `heelr pr open` names no reviewer until it's decided.
+- **Principle 6 holds.** The pull request is the engineer's: its text names no Heelr and no agent, and Heelr posts nothing after it opens.
+
+### What a provider gives the route
+
+Phase 3 designs the provider interface and builds Azure DevOps first. This is the list of what `heelr pr open` and branch health need from it, so the interface can be checked against it. The GitHub provider is Phase 4's.
+
+| Operation                          | Needed by         | The GitHub provider, with `gh`                                                            |
+| ---------------------------------- | ----------------- | ----------------------------------------------------------------------------------------- |
+| Say whether it can act             | Both              | `gh auth status`                                                                          |
+| The repository's default branch    | `heelr route set` | `gh repo view --json defaultBranchRef`                                                    |
+| Find a pull request by head branch | `heelr pr open`   | `gh pr list --head <branch> --state all --json number,url,state`                          |
+| Open a pull request                | `heelr pr open`   | `gh pr create --base <base> --head <branch> --title <title> --body-file <file> [--draft]` |
+| A pull request's state             | Branch health     | `gh pr view <number> --json state,mergedAt,url`, as open, merged, or closed               |
+
+- **The push is git's,** not the provider's, so every provider shares it.
+- **The provider comes from the remote's URL,** as [PR review](#pr-review) says.
+
+### Steps from a playbook
+
+A step can name the playbook stage it belongs to, and the route doesn't copy stages as steps. Proposed on 2026-12-11.
+
+- **Why not a step for each stage:** a stage says how any work moves, and a step is a piece of this work. One stage can make several steps, such as `matt-pocock`'s Tickets, which cuts the tickets that Implement then builds one run each. Another makes none: its stage's review is each run's review.
+- **`--stage <name>`** on `heelr route add` and `heelr route edit` takes a stage the space's playbook names, and refuses any other. Heelr reads a stage from a heading of the form `## <number>. <name>`, which every shipped playbook uses. A playbook with no such heading has no stages, and the option is refused.
+- **The position names the stage:** "Stage 5 of 6, Implement: 2 of 4 steps done." The drover's template already tells it to tell the engineer which stage the work is at.
+- **Open:** [Steps from a playbook's stages](#steps-from-a-playbooks-stages).
+
+### Building the route
+
+Each step is a pull request. The first five touch none of the files [heelr#76](https://github.com/si618/heelr/issues/76) changes: `watch.rs`, `up/watcher.rs`, `up.rs`, the inbox, `status.rs`, `doctor`, the `heelr` panel, and the drover's task that `heelr up` writes.
+
+| Step | Delivers                                                                                                                                                 | Waits for                          | Done when                                                                                                                 |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 1    | The route file, its lock, `journal.jsonl`, the `heelr route` commands with `--json`, their types, the manual, the drover's template, and `docs/route.md` | Nothing                            | A drover in a demo plans three steps through `heelr route`, and `route.md` and the journal hold them                      |
+| 2    | `heelr run start --step`, the marker from a run's news, and the last marker that `heelr run done` writes                                                 | Step 1                             | A demo's step goes from no marker to `[ACTIVE]`, `[READY]`, and `[DONE]` as its run is delivered and approved             |
+| 3    | Branch health from git, with `heelr route show --health`, and `--stage` with a playbook's stages                                                         | Step 1                             | A route with two branches prints each one's age, its distance from the base, and its unmerged steps                       |
+| 4    | The GitHub provider's operations above                                                                                                                   | Phase 3's provider interface       | Each operation passes against a test repository on GitHub                                                                 |
+| 5    | `heelr pr open`, its checks, `--push`, `pull-requests.jsonl`, and the provider's state in branch health                                                  | Steps 2 to 4                       | A run's branch is pushed and its pull request opened only after the engineer confirms, and branch health reads it as open |
+| 6    | Session open: the drover's task runs `heelr route show --health` first, and a resumed drover is told the same                                            | Step 3, and heelr#76 parts 4 and 5 | A new drover's first message gives the position, what's next, and branch health                                           |
+| 7    | The route in `heelr status --json`, the panel's route section, and the route on the progress page                                                        | Step 2, and heelr#76 parts 4 and 5 | The panel and the page show each step's marker and `next`, and change within 5 seconds of a run's news                    |
+
+Steps 1 to 3 touch only `route` modules, `run start`, `run done`, `args.rs`, `main.rs`, the manual, `mod_types.rs`, the drover's template, `assets/architecture.svg`, and docs. Steps 4 and 5 add `pr` and provider modules. Steps 6 and 7 change the drover's task, `status.rs`, and the panel, which is why they wait for heelr#76.
 
 ## Doctor
 
@@ -536,7 +711,7 @@ Step 1 needs `heelr session` from Tokens and cost step 1, so it's built with it 
 | **1. Drover**    | CLI skeleton, state, templates, `up`, `run start/status/deliver`, watcher, news, the `heelr` panel, the progress report with the `artifact` and `file` publishers, `heelr demo` and `heelr demo end`, the fake agent and `heelr demo --fake`                                            | One space runs a drover and two workers, survives a drover restart without losing them, and its artifact updates as they move |
 | **2. Review**    | The review engine, the reviewer and its verifier, stage 1 of the review surface, delivery through the inbox                                                                                                                                                                             | A two-round review of a worker's diff completes without leaving Herdr, including a stopped worker                             |
 | **3. PR review** | Provider interface, Azure DevOps provider, `heelr-pr` mod, pending comments, agent findings                                                                                                                                                                                             | A real Azure DevOps PR is reviewed and its comments and vote published from the mod                                           |
-| **4. Route**     | `route.md`, session open, checks, `heelr pr open`, GitHub provider                                                                                                                                                                                                                      | A piece of work goes from first prompt to an open PR with the engineer only answering selectors                               |
+| **4. Route**     | `route.md` and `heelr route`, `heelr run start --step`, session open, branch health, checks, `heelr pr open`, GitHub provider: [Building the route](#building-the-route)                                                                                                                | A piece of work goes from first prompt to an open PR with the engineer only answering selectors                               |
 | **5. Share**     | Review surface stages 2 and 3, layout, `RECIPE.md` and previews, Claude Code plugin, Claude Code mod, Codex templates, heelr.dev                                                                                                                                                        | A colleague installs it from one line and completes a review                                                                  |
 
 Each phase is usable alone, and each is built with the one before it: from Phase 2 on, Heelr reviews its own diffs.
@@ -702,6 +877,61 @@ Reavr is a pull request reviewer of its own, named on 2026-12-09, planned with i
 
 Every round starts every reviewer its playbook names. Lauren Tan's review starts one reviewer for a small change and three for a large one.
 
+### The route and pull requests
+
+[The route](#the-route) is designed and not built. Each choice it left open is here, recommendation first.
+
+#### Where a marker comes from
+
+1. **Recommended: from the run's news, as it's read.** Every command that reads the route works the marker out from the run's last news, and writes the file again when it differs. `heelr run done` writes the last one. The watcher doesn't change, so steps 1 to 3 of [Building the route](#building-the-route) wait for nothing.
+2. **The watcher writes it** as it records each piece of news. The file is current without a reader, and `watch.rs` changes, so the step waits for heelr#76.
+
+#### Who writes the route
+
+1. **Recommended: the drover and the engineer.** The writing commands refuse a worker, a reviewer, and a verifier. An engineer can fix a step without asking the drover.
+2. **The drover alone,** as the agents' commands refuse the engineer's terminal. The route then has one author, and the engineer asks the drover for every change.
+
+#### Whether next moves on its own
+
+1. **Recommended: `heelr run start --step` moves it** to the first step after the started one with no marker. `next` then stays true without a second command.
+2. **Only `heelr route next` moves it.** The drover chooses every time, and a drover that forgets leaves `next` naming a step that's active.
+
+#### A label for a route edit
+
+1. **Recommended: none.** A route edit reaches the progress page at its next render, and the panel within 5 seconds. Most edits come with a run's start or its news, which render the page at once.
+2. **A `heelr.route` label on the drover,** set by each writing command as `heelr review submit` sets `heelr.verdict`, so the watcher renders the page at once. It changes `watch.rs`, so it waits for heelr#76.
+
+#### Fetching for branch health
+
+1. **Recommended: never fetch.** Branch health measures against the remote branch as last fetched, and says how long ago that was. A fetch changes the engineer's remote branches and needs the network.
+2. **Fetch on `--health`.** Distance is current when a session opens, and opening a session waits on the network.
+
+#### What Phase 4's checks are
+
+1. **Recommended: branch health on open, and the repository's checks that `heelr pr open` runs and lists:** [Checks](#checks).
+2. **The provider's checks,** such as GitHub's, read after the pull request opens. That needs the provider read on a schedule for news of a failed check or a merge, which [Compared with firstmate](docs/comparisons.md#firstmate) also asks for.
+3. **Branch health alone.** `heelr run deliver` already runs the checks, but a branch with several runs isn't checked as one before it's opened.
+
+#### Who confirms a pull request
+
+1. **Recommended: the drover runs `heelr pr open --yes`** after the engineer chooses it in a selector, so Phase 4's done-when holds: the engineer only answers selectors. [Rules an agent can't override](#rules-an-agent-cant-override) is what would stop a drover that runs it unasked.
+2. **`--yes` is the engineer's alone,** refused in any terminal with a role, as `heelr review submit` is. The engineer types it, or a panel action runs it.
+
+#### Who writes a pull request
+
+1. **Recommended: the drover,** with `--title` and `--body-file`, by the repository's conventions, which the CLI doesn't read. Heelr's own text is the fallback.
+2. **Heelr alone,** from the route. Every pull request then reads the same, whatever the repository asks.
+
+#### Steps from a playbook's stages
+
+1. **Recommended: a step names its stage:** [Steps from a playbook](#steps-from-a-playbook).
+2. **`heelr route set --from-playbook`** adds a step for each stage. A stage that makes several runs then needs its step split by hand.
+3. **Nothing in Phase 4,** and the drover keeps the stage in its conversation, as it does today.
+
+#### `heelr pr` beside Phase 3's command
+
+Phase 3 plans `heelr pr <id-or-url>` to review a pull request, and Phase 4 adds `heelr pr open`. A pull request numbered like a subcommand can't be told apart from it. The proposal is a subcommand for each, such as `heelr pr review <id-or-url>`, for Phase 3 to decide as it builds the command.
+
 ### Spaces and runs
 
 #### A space that isn't a repository
@@ -712,7 +942,12 @@ A related question is a `heelr.json` in the organisation's folder that applies t
 
 #### When the work on spaces is built
 
-[Spaces](#spaces) lists four parts that aren't built, and none has a phase. The proposal builds the line that says what waits across spaces first, because a drover for each piece of work gives the engineer several inboxes. `heelr new` fits Phase 4, which takes a piece of work from its first prompt.
+[Spaces](#spaces) lists four parts that aren't built, and none has a phase. The proposal builds the line that says what waits across spaces first, because a drover for each piece of work gives the engineer several inboxes.
+
+A question for the engineer: is `heelr new` built in Phase 4 or later? Phase 4 takes a piece of work from its first prompt, and `heelr new` would start that work in a space of its own. [The route](#the-route) doesn't depend on it.
+
+1. **Recommended: later, once the route's steps are built.** It depends on a `tab.new` that left its tab at a shell prompt on 2026-12-01, which isn't explained.
+2. **In Phase 4,** so Phase 4's done-when starts from `heelr new` and not from a space the engineer opened.
 
 #### A drover that reports an error
 
@@ -728,7 +963,7 @@ A reboot ends every terminal, and nothing says which runs could resume. The prop
 
 #### A step's owner
 
-`heelr run start` names no step, so the route can't say which run is doing one. Proposed for Phase 4: `heelr run start --step <id>`, with the step's marker following its run. From [Compared with OpenRig](docs/comparisons.md#openrig).
+`heelr run start` names no step, so the route can't say which run is doing one. Designed for Phase 4 on 2026-12-11: [A step's run](#a-steps-run), with the marker from [How a marker follows its run](#how-a-marker-follows-its-run). Open: [Where a marker comes from](#where-a-marker-comes-from) and [Whether next moves on its own](#whether-next-moves-on-its-own). From [Compared with OpenRig](docs/comparisons.md#openrig).
 
 #### A run that delivers a report
 
