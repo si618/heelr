@@ -151,7 +151,7 @@ cockpit and Heelr both sit on Herdr and show the engineer what each agent is doi
 - **A lead agent.** cockpit has no drover. The engineer starts each agent from a prompt, a ticket, or a pull request, and talks to each in its own chat.
 - **A review by agents.** cockpit's review space is the engineer's: they comment an agent's changes line by line, and the comments go to that agent as one message. A model can write a walkthrough of the diff. Nothing reviews the work before the engineer, so it has no rounds, findings, verifier, or verdict.
 - **A gate before the engineer.** `heelr run deliver` runs the repository's checks and refuses on a failure. cockpit tells an agent when its pull request's CI ends red, once the work is pushed.
-- **No background service.** cockpit's hub runs all the time, and a window starts one when none answers. "Not doing" excludes a background service, and Heelr's watcher runs only while its space has a drover or any of its herd.
+- **No background service.** cockpit's hub runs all the time, and a window starts one when none answers. "Not doing" excludes a background service, and Heelr's watcher runs from `heelr up` until `heelr down`, or until its space closes.
 - **Windows.** cockpit's README names macOS and Linux. Its Herdr app mod on Windows can read a runner's hub on Linux or macOS, as a preview. Heelr requires Windows 11 and Linux.
 
 ### Runbooks and playbooks
