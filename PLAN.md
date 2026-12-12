@@ -117,7 +117,6 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `route.md`, `inbox.jsonl`, `news.jsonl`, and `progress.jsonl`
   - `route.lock`: locked by a command while it writes `route.md`, and by `heelr run start --step` from its check until `hc` has started the worker, so two starts take turns. A command that needs both locks takes `watcher.lock` first. Phase 4, not built
   - `journal.jsonl`: the route's changes and the drover's reasons for them, which no session reads on open: [The route file](#the-route-file). Phase 4, not built
-  - `pull-requests.jsonl`: each pull request `heelr pr open` opened or found, with its worktree: [Opening a pull request](#opening-a-pull-request). Phase 4, not built
   - `playbook.md`: the space's copy of its playbook
   - `reviewers/<name>.md`: its copy of each reviewer the playbook names
   - `watch.jsonl`: what the watcher wrote
@@ -345,7 +344,7 @@ Reavr takes everything that touches a provider, and Heelr keeps everything that 
 | Agent findings                                                      | Heelr's engine, then Reavr | A round of Heelr's review reads the pull request's worktree, from `heelr review start --read`, with `--base <merge-base>` while the worktree has no review: [The hand-over](#the-hand-over). Reavr turns each finding the verifier confirmed into a pending comment  |
 | The review engine: rounds, threads, anchoring, and verdicts         | Heelr                      | Reavr has no engine of its own, as Principle 7 asks. It runs `heelr review` commands and reads their JSON, as a mod does                                                                                                                                             |
 | The pane                                                            | Reavr                      | The `reavr` pane mod replaces the planned `heelr-pr`. It draws the diff as `heelr-review` does, with the provider's threads, the pending comments, the gates, and the votes. Reavr's panel, the `reavr` panel mod, lists the pull requests that wait on the engineer |
-| `heelr pr open`                                                     | Heelr, through Reavr       | Phase 4. Heelr writes the title and the description from the route, and `reavr create` creates the pull request. It pushes, so the engineer runs it, or the drover when the engineer asks                                                                            |
+| `heelr pr open`                                                     | Heelr, through Reavr       | Phase 4. The drover writes the title and the description, with Heelr's text from the route as the fallback, and `reavr create` creates the pull request. It pushes, so the engineer runs it, or the drover when the engineer asks                                    |
 | A run: its worker, brief, address, and rounds                       | Heelr                      | Reavr records no terminal. It reaches a worker through `heelr review` commands                                                                                                                                                                                       |
 
 - **Two programs that call each other's CLI:** `reavr` runs `heelr … --json`, and `heelr` runs `reavr … --json`, as Heelr runs `hc`. Neither crate depends on the other, and each is the single writer of its own state, so Principle 2 holds for both.
@@ -357,7 +356,7 @@ Reavr takes everything that touches a provider, and Heelr keeps everything that 
 - **Its own folder:** `reavr/` in the platform's state directory, beside `heelr/`. That's `~/.local/state/reavr/` on Linux, `%LOCALAPPDATA%\reavr\` on Windows, and `~/Library/Application Support/reavr/` on macOS. On Linux, `XDG_STATE_HOME` replaces `~/.local/state`, and `REAVR_STATE` names another folder on any platform, which the tests use. It's in no worktree.
 - **A pull request has a key:** `pr-` and ten random lower-case letters and digits, made when Reavr first opens it. A hash of the pull request's URL would let anyone who guesses an organisation's name confirm it, and a random key carries nothing.
 - **The files:**
-  - `index.jsonl`: each key with its provider, host, organisation, project, repository, and number. With `repos.jsonl`, it's the only file that names them
+  - `index.jsonl`: each key with its provider, host, organisation, project, repository, and number, and once `reavr clean` removes its folder, its final state, merged or closed, and when. With `repos.jsonl`, it's the only file that names them
   - `repos.jsonl`: each remote URL `reavr repo-id` resolved, with no user name or password, and the provider's repository id, from [The hand-over](#the-hand-over)
   - `prs/<key>/pr.json`: the latest fetch, with the title, the description, the base, the head, the iterations, the votes, and the gates
   - `prs/<key>/threads.jsonl`: the provider's threads, as last fetched
@@ -411,7 +410,7 @@ Reavr looks and works as Heelr does, so an engineer who knows one panel knows th
   - **Logs:** `log.jsonl`, the newest first
   - **State:** the files of Reavr's state folder as they are, as `heelr-debug` shows a space's
 - **`reavr state`** prints the overview, and `--json` gives it to the dialog with `schema` 1, as `heelr state` does. It writes nothing.
-- **`reavr clean`** lists the folders of pull requests that merged or closed more than `clean.days` ago, and `--yes` removes them. It never removes the deny list, because an entry removed would let a copied name pass.
+- **`reavr clean`** lists the folders of pull requests that merged or closed more than `clean.days` ago, and `--yes` removes them. It keeps each key's final state, merged or closed and when, on its line in `index.jsonl`, and `reavr show` gives that for a cleaned key. It never removes the deny list, because an entry removed would let a copied name pass.
 - **The dialog shows work data, and keeps it on the machine.** Its sections show names, titles, and comments, because the dialog reads Reavr's local state for the engineer. Nothing in it is published, and nothing copies it into a repository. A value copied out of it by hand is what the leak check catches.
 
 #### Reavr's doctor
@@ -460,7 +459,7 @@ A run's work moves from Heelr's review to Reavr when its pull request opens. Dec
 - **The run afterwards:**
   - `heelr pr link` records the key on the run's worktree in `worktrees.jsonl`, and makes the run's news `pr-open`. The run leaves the inbox, because nothing in Heelr waits on the engineer, and `heelr status` shows it as `in PR`.
   - Reavr reports what changed with `heelr pr status <run> --comments <n>`, `--merged`, or `--closed`, which makes the run's news `pr-comments`, `pr-merged`, or `pr-closed`. A run with `pr-comments` waits in the inbox until the engineer routes or resolves the comments. The other two wait for the drover.
-  - On `pr-merged` the drover runs `heelr run done`, because the engineer's merge accepts the work. On `pr-closed` it asks the engineer first, as it does for dropped work.
+  - On `pr-merged` the drover runs `heelr run done --accepted`, because the engineer's merge accepts the work. On `pr-closed` it asks the engineer first, as it does for dropped work, and runs it with `--accepted` or `--dropped` as the engineer says.
   - The local review stays as it was, and its rounds keep counting.
   - **A round for the pull request keeps the review's base.** `heelr review start` refuses `--base` once a review has a round, so Reavr starts a round in a run's worktree with `--read` alone. When that base isn't the pull request's merge base, such as after the worker rebased on the target, the `reavr` pane says so on the run's line. Reavr then makes a pending comment only of a finding on a line the pull request's diff shows, because a provider anchors a comment only there.
 - **No new label or state file in Heelr.** A run's pull request is found through `worktrees.jsonl`.
@@ -518,8 +517,8 @@ What it means for Reavr's design:
 - **Suggestions are native on all three.** The pane offers `Suggest` wherever a provider declares it. The table above, under Providers, had Azure DevOps without them until 2026-12-10.
 - **Labels are plain text, and setting one is publishing.** A label can start a GitHub workflow or replace a GitLab scoped label, so a label the engineer sets waits with the pending comments. Reavr shows a scoped label's key and value apart, and reads nothing into a label.
 - **Text that links is escaped.** In an agent's finding, `#12` would link Azure DevOps work item 12, or close GitHub issue 12 after a closing keyword. Reavr escapes `#<n>` and `!<n>` in text an agent wrote before it's pending, as it removes a mention, and the engineer sees the escaped text.
-- **Reavr doesn't merge.** "Not doing" rules out auto-merge, and Principle 3 leaves merging to the engineer. The pane shows the merge types the target allows and the gates, so the engineer knows what completing does. A squash can take the description as the commit's body, so `heelr pr open` writes the description to the repository's rules for one.
-- **Work items and closing keywords are the provider's.** `heelr pr open` links Azure DevOps work items through the API, and writes a closing keyword or a trailer only where the repository asks for one. That's Phase 4.
+- **Reavr doesn't merge.** "Not doing" rules out auto-merge, and Principle 3 leaves merging to the engineer. The pane shows the merge types the target allows and the gates, so the engineer knows what completing does. A squash can take the description as the commit's body, so the drover writes the description to the repository's rules for one.
+- **Work items and closing keywords are the provider's.** `reavr create` links the Azure DevOps work items that `heelr pr open --work-item` names, through the API. The drover writes a closing keyword or a trailer only where the repository asks for one. That's Phase 4.
 - **The capabilities a provider declares:** `batch_review`, `verdicts`, `thread_states`, `suggestions`, `labels`, `scoped_labels`, `merge_types`, `drafts`, and `work_items`. A GitLab provider declares them from its server's version, and the pane and the engine need no change for it.
 
 #### Work data
@@ -622,7 +621,7 @@ next: docs
 
 - [DONE] `anchor-parse`: Parse anchors from a diff
   - run: anchor-parse
-  - approved: 7c1e0f3a9d42b85e61f0c3d7a2b94e8f05d6c1a3
+  - approved: 7c1e0f3a9d42b85e61f0c3d7a2b94e8f05d6c1a3 at 2026-12-11T04:12:09Z
 - [ACTIVE] `anchor-move`: Move an anchor when lines are added above it
   - run: anchor-move
   - done when: a thread on line 10 shows on line 12 after two lines are added above it
@@ -631,7 +630,7 @@ next: docs
 ```
 
 - **The route's head:** a title, a paragraph on what the space is for, the base branch that branch health and `heelr pr open` measure against, and `next:`.
-- **A step:** its marker, its id, and a one-line title. Under it, four lines that can each be left out: `run`, the run that works on it, `done when`, what has to be true for the engineer to approve it, `stage`, the playbook stage it belongs to, and `approved`, the git tree of the work the engineer accepted, which `heelr run done --accepted` writes.
+- **A step:** its marker, its id, and a one-line title. Under it, four lines that can each be left out: `run`, the run that works on it, `done when`, what has to be true for the engineer to approve it, `stage`, the playbook stage it belongs to, and `approved`, the git tree of the work the engineer accepted and the UTC time it was written, which `heelr route accept` or `heelr run done --accepted` writes.
 - **A step's id:** kebab-case, from 1 to 64 characters, unique in the route. It's what every command names, and it's the run's name unless the drover gives another.
 - **`next:`** names one step that's in the route and has no marker, or `none`. It's what the drover starts next, and nothing starts it on its own.
 - **`next` moves on** when the step it names gets a run that `hc` started, becomes `[DONE]`, or is removed. It moves to the first step after that one with no marker, and from the route's first step when none after it has one, or to `none` when no step has one. So `heelr run start --step`, `heelr route done`, `heelr route remove`, and a read that writes a step's `[DONE]` back all move it, and no command leaves `next` naming a step that's done or gone: [Whether next moves on its own](#whether-next-moves-on-its-own).
@@ -659,7 +658,7 @@ A step's marker is the state of the run that works on it, so the route says who 
 
 #### How a marker follows its run
 
-While a step's run isn't done, its marker comes from the run's last news, which the watcher already records, with one exception: once the run is `approved`, the step stays `[DONE]` until the next delivery or verdict. One function applies that rule, and every command that reads the route uses it.
+While a step's run isn't done, its marker comes from the run's last news, which the watcher already records, with one exception: once the run is `approved`, or the engineer accepts it with `heelr route accept`, the step stays `[DONE]` until the next delivery or verdict. One function applies that rule, and every command that reads the route uses it.
 
 | The run's last news                                                          | Marker                                                                        |
 | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -669,11 +668,14 @@ While a step's run isn't done, its marker comes from the run's last news, which 
 | `approved`                                                                   | `[DONE]`                                                                      |
 | `done`, from `heelr run done --accepted`                                     | `[DONE]`                                                                      |
 | `done`, from `heelr run done --dropped`                                      | None                                                                          |
+| `pr-open`, `pr-comments`, or `pr-closed`                                     | The marker the run's last news before them gave                               |
+| `pr-merged`                                                                  | `[DONE]`                                                                      |
 
 - **A read keeps the file current.** A command that reads the route and finds a marker that differs from the file writes the file again, under the lock. So the file a person opens matches what `heelr route show` printed last. A read that finds `route.lock` taken treats a reservation with no terminal as a start in progress, skips the write, and prints what it worked out, so `heelr route show` and the panel never wait for a start, and the next read writes it.
 - **`heelr run done` writes the last marker.** `heelr clean` removes a run's news an hour after it's done, so the marker of a done run can't come from the news. The news can't say whether the engineer kept the work either: a run with no review is never `approved`. So for a run on a step, `heelr run done` takes `--accepted` when the engineer accepted or merged the work, and `--dropped` when they dropped it, and refuses to guess without one. It writes `[DONE]` or no marker to the step before it records `done` news, and the step keeps it. With `--accepted` it also writes the tree of the run's last delivery as the step's `approved:` line, whatever that delivery's verdict was, because the engineer's acceptance covers the work as it was last delivered, and `heelr clean` later removes the `progress.jsonl` record that holds it. It refuses `--accepted` for a run with no delivery: the worker delivers first, or the drover ends the run with `--dropped` and marks the step with `heelr route done`.
 - **An approval holds until the next delivery or verdict.** This is the one exception to the last news. After `approved`, `working-again`, `turn-ended`, `needs-you`, and `failed` leave the step `[DONE]`. A worker takes turns on approved work to answer a question or report progress, and the watcher makes that news whether or not the work changed: [docs/drover.md: The drover](docs/drover.md#the-drover). A new delivery's `reviewing` or `ready`, or `changes-requested`, sets the marker from the table again.
-- **`heelr pr open` opens only the work the engineer approved.** `heelr run deliver` records the git tree of the work it delivers. `heelr pr open` checks against the step's `approved:` line once the run is done, and against the delivery the run's last verdict approved while it isn't. A live run with no review, or whose last verdict isn't an approval, has no tree to check against, so `heelr pr open` refuses it. The drover doesn't end it with `heelr run done --accepted` to record one, because once Reavr is installed a run accepted for a pull request stays live until the pull request merges: [Decisions made: Ending a run](#decisions-made). How such a run records the tree is open: [Reconciling Phase 4 with Reavr](#reconciling-phase-4-with-reavr). It refuses a branch whose tip doesn't hold that tree, such as after a rebase, until the worker delivers again and the engineer approves it: [Opening a pull request](#opening-a-pull-request). A delivery outside a repository records no tree, and has no branch to open.
+- **`heelr pr open` opens only the work the engineer approved.** `heelr run deliver` records the git tree of the work it delivers. `heelr pr open` checks against the engineer's latest approval of the run: the step's `approved:` line or the delivery an approving verdict covers, whichever the engineer gave last. It orders the two by the time on the `approved:` line and the time of the run's `approved` news. A live run with no review, or whose last verdict isn't an approval, has neither until the engineer accepts it: the drover then runs `heelr route accept <id>`, which writes the tree of the run's last delivery as the step's `approved:` line, marks the step `[DONE]`, and leaves the run live, because once Reavr is installed a run accepted for a pull request stays live until the pull request merges: [Decisions made: Ending a run](#decisions-made). Run again after a later delivery, it replaces the line. It refuses a step whose run has no delivery, as `heelr run done --accepted` does. `heelr pr open` refuses a branch whose tip doesn't hold that tree, such as after a rebase, until the worker delivers again and the engineer approves it: [Opening a pull request](#opening-a-pull-request). A delivery outside a repository records no tree, and has no branch to open.
+- **A pull request doesn't approve.** A pull request the engineer opened in the provider can hold work nobody approved, and a delivery after it opens can be unapproved. So `pr-open`, `pr-comments`, and `pr-closed` leave the marker the run's other news gave. The inbox follows [The hand-over](#the-hand-over): `pr-open` takes the run out, `pr-comments` puts it back for the engineer, and `pr-closed` waits for the drover. A run with no approval leaves the inbox too once it's linked, and its step's marker still says it waits on the engineer's approval, such as `[READY]`. A merge is the engineer's acceptance, as [The hand-over](#the-hand-over) says, so `pr-merged` makes the step `[DONE]`, and the drover then runs `heelr run done --accepted`.
 - **`turn-ended` is `[ACTIVE]` before an approval.** The worker asked something or stopped early, and the drover acts on it first. The inbox tells the engineer when they're needed.
 - **A step can be done with no run.** `heelr route done <id>` marks one `[DONE]` when the engineer says its work was done another way, such as by hand. It refuses a step with a run that isn't done.
 
@@ -695,12 +697,13 @@ The drover changes the route only through these. Each prints the route as it sta
 | `heelr route remove <id>`                                                                      | Removes a step, and moves `next` on when it named it. Refuses one whose run isn't done                |
 | `heelr route next (<id> \| --none)`                                                            | Sets `next`. Refuses a step that has a marker                                                         |
 | `heelr route done <id>`                                                                        | Marks a step whose run is done, or that has none, `[DONE]`, and moves `next` on when it named it      |
+| `heelr route accept <id>`                                                                      | Records the engineer's acceptance of a live run's last delivery as `approved:`, and marks it `[DONE]` |
 | `heelr route note <text> [--step <id>]`                                                        | Appends a reason to the journal                                                                       |
 | `heelr route journal [--step <id>] [--json]`                                                   | Prints the journal                                                                                    |
 
 - **Who runs them:** `show` and `journal` run anywhere, and a read in any terminal can write the markers it works out, and `next`, back to the file, as [How a marker follows its run](#how-a-marker-follows-its-run) says. The commands that write run in the drover's terminal and in the engineer's own, and refuse a worker, a reviewer, and a verifier, as Principle 8 asks: [Who writes the route](#who-writes-the-route).
 - **`--base` defaults** to the branch the repository's `origin/HEAD` names when `heelr route set` makes the route.
-- **The JSON a mod reads:** `title`, `about`, `base`, `next`, `position` as [The route](#the-route) words it, and `steps`, each with `id`, `title`, `done_when`, `stage`, `marker` as `null`, `active`, `ready`, `blocked`, or `done`, `run`, and `approved`. `health` is `null` without `--health`. The types go in `mods/types/heelr.d.ts`.
+- **The JSON a mod reads:** `title`, `about`, `base`, `next`, `position` as [The route](#the-route) words it, and `steps`, each with `id`, `title`, `done_when`, `stage`, `marker` as `null`, `active`, `ready`, `blocked`, or `done`, `run`, and `approved`, with its `tree` and `at`. `health` is `null` without `--health`. The types go in `mods/types/heelr.d.ts`.
 - **`heelr --skill` and the drover's template** name the commands, and leave their options to `--help`.
 
 ### A step's run
@@ -721,7 +724,7 @@ A drover that opens reports three things to the engineer, and `heelr route show 
 | --------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Position        | The markers, from the route file and each run's news: how many steps are done, and which are active, ready, or blocked |
 | What's next     | The `next` pointer, with the step's title and `done when`                                                              |
-| Branch health   | git and the provider, for each branch that carries a step: [Branch health](#branch-health)                             |
+| Branch health   | git, and Reavr for a pull request's state, for each branch that carries a step: [Branch health](#branch-health)        |
 
 - **The drover's task says to run it first,** and to tell the engineer the three in a few lines before anything else. [heelr#76](https://github.com/si618/heelr/issues/76) part 4 already gives a new drover the inbox, the open reviews, and the runs with no live terminal. The route adds the plan they belong to, and names nothing part 4 names.
 - **What Phase 4 delivers of part 6:** a new drover reads the plan from the route: what the space is for, each step, what each step has to show, what's next, and which run works on each. So it needs no resume to know the plan. The briefs hold each run's detail.
@@ -731,14 +734,15 @@ A drover that opens reports three things to the engineer, and `heelr route show 
 
 Branch health is measured for the space's own branch and for each recorded worktree's branch that carries a step, against the route's `base`.
 
-| Measure        | What computes it                                                                                                                                                                                        |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Age            | The time of the branch's first commit that the base doesn't have, from `git rev-list --reverse <remote>/<base>..<branch>`. A branch with none says "no commits yet"                                     |
-| Distance       | Commits ahead of and behind `<remote>/<base>`, from `git rev-list --left-right --count <remote>/<base>...<branch>`, with when the remote was last fetched                                               |
-| Unmerged steps | Each `[DONE]` step whose work isn't in `<remote>/<base>`: its pull request isn't merged, by the provider, or with no pull request recorded, its run's branch tip isn't an ancestor of `<remote>/<base>` |
+| Measure        | What computes it                                                                                                                                                                                                 |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Age            | The time of the branch's first commit that the base doesn't have, from `git rev-list --reverse <remote>/<base>..<branch>`. A branch with none says "no commits yet"                                              |
+| Distance       | Commits ahead of and behind `<remote>/<base>`, from `git rev-list --left-right --count <remote>/<base>...<branch>`, with when the remote was last fetched                                                        |
+| Unmerged steps | Each `[DONE]` step whose work isn't in `<remote>/<base>`: its pull request isn't merged, as Reavr last fetched it, or with no pull request recorded, its run's branch tip isn't an ancestor of `<remote>/<base>` |
 
 - **It doesn't fetch.** It measures against the remote branch as last fetched and says how long ago that was: [Fetching for branch health](#fetching-for-branch-health).
-- **Only `--health` asks the provider.** The panel runs `heelr route show --json` without it, so a refresh never waits on the network.
+- **Only `--health` asks Reavr, and nothing asks a provider.** It reads each pull request's state with `reavr show <key> --json`, as Reavr last fetched it, and says when that was, so branch health never waits on the network. A key whose folder `reavr clean` removed reads as its final state, merged or closed. The panel runs `heelr route show --json` without `--health`.
+- **A pull request is recorded by its key on the run's worktree,** in `worktrees.jsonl`, which `heelr pr link` writes. A step whose worktree's record `heelr clean` has removed has no pull request recorded.
 - **A step can be unknown.** With no pull request recorded and its run's branch deleted, there's no tip to test, so the step is listed as unknown, with the reason, and counted neither way. A step done with `heelr route done` has no run and no pull request, so it's listed as unknown too, as done by hand.
 - **A squash merge isn't an ancestor,** so a step merged that way with no pull request recorded shows as unmerged, and the line says no pull request is recorded.
 
@@ -748,43 +752,42 @@ Phase 4's checks are the two that come before a pull request: branch health when
 
 - **`heelr pr open` runs the checks in `heelr.json`** in the run's own worktree, as `heelr run deliver` does, so they use the tools the worker installed there: [docs/drover.md: The drover](docs/drover.md#the-drover). It refuses at the first that fails, and the preview says which.
 - **The description lists the checks that passed,** by their commands, such as `just verify`. A reviewer who doesn't use Heelr reads them as the author's own note.
-- **The provider's own checks, such as GitHub's, aren't Phase 4's.** Following a pull request after it opens is news of a merge or a failed check, which needs the provider read on a schedule. That's later.
+- **The provider's own checks, such as GitHub's, aren't Phase 4's.** Heelr reads no provider. Reavr reports a merge and a close through `heelr pr status` when its mod fetches the pull request, as [The hand-over](#the-hand-over) says, and news of a failed check would come the same way, later.
 
 ### Opening a pull request
 
 `heelr pr open [<run>]` opens a pull request for the branch a run worked on, or for the space's own branch with no run. It shows the engineer what it would open, and opens it only with `--yes`.
 
-- **The space's own branch, with no run:** its worktree is the space's folder, and the tree it checks against comes from the last `[DONE]` step in route order whose run worked there, which after `heelr clean` is a run with no record in `worktrees.jsonl`: its `approved:` line, or, while that run is live, the delivery its last verdict approved. It refuses a branch with commits after that delivery, and a branch with none, such as one whose steps were done by hand with `heelr route done`. The engineer opens that pull request with the provider's own tool, such as `gh`. When route order puts an older approval last, the tree is older than the branch's tip and `heelr pr open` refuses, so the engineer reorders the steps with `heelr route move`, or opens the pull request with `gh`.
+- **The space's own branch, with no run:** its worktree is the space's folder, and the tree it checks against comes from the last `[DONE]` step in route order whose run worked there, which after `heelr clean` is a run with no record in `worktrees.jsonl`: the engineer's latest approval of that run, its `approved:` line or the delivery an approving verdict covers, as for a run's branch. It refuses a branch with commits after that delivery, and a branch with none, such as one whose steps were done by hand with `heelr route done`. The engineer opens that pull request with the provider's own tool, such as `gh`. When route order puts an older approval last, the tree is older than the branch's tip and `heelr pr open` refuses, so the engineer reorders the steps with `heelr route move`, or opens the pull request with `gh`.
 - **Who runs it:** the drover and the engineer. It refuses a worker, a reviewer, and a verifier, with or without `--yes`, as Principle 8 asks, because it can push a branch and open a pull request.
 
 **One rule guards the work.** Before it runs the checks, and again after them, `heelr pr open` refuses unless three things hold. The run's worktree has no uncommitted changes. Its branch's tip is the commit that holds the tree the engineer approved. The remote branch, if there is one, is that commit or an ancestor of it, so a remote branch with later commits, or one rebased elsewhere, is refused before the engineer confirms. A worker that commits while the checks run fails the second test. The push sends the commit the second test verified, so a commit the worker makes after it isn't pushed.
 
-1. **The preview.** Without `--yes`, it prints the title, the base and the head, the description, the checks it ran, and whether the branch is pushed, and opens nothing. The drover shows it to the engineer as a selector, recommendation first.
+1. **The preview.** Without `--yes`, it prints the title, the base and the head, the description, the checks it ran, and whether the branch is pushed, and opens nothing. It asks `reavr find` for a pull request on the branch, so a branch that already has an open one is refused here. The drover shows it to the engineer as a selector, recommendation first.
 2. **The engineer confirms.** The drover runs it again with `--yes` only when the engineer chooses to open it: [Who confirms a pull request](#who-confirms-a-pull-request).
 3. **The branch is pushed.** A branch whose tip the remote branch doesn't hold is refused unless `--push` is given, and the preview names the commits. `--push` runs `git push <remote> <sha>:refs/heads/<branch>` with the commit the second test verified, and the preview says it will, so the engineer's one confirmation covers the push. It never force-pushes. It sets no upstream, so with git's default settings a plain `git push` refuses, and later commits don't reach the pull request.
-4. **`reavr create` opens it** through the provider, by the branch's name, with `--draft` when the engineer asks for a draft. Then `heelr pr open` reads the branch's tip again and compares it with the commit the second test verified, whether or not it pushed, and says which commit the pull request opened at. When the tip differs from that commit, it says so and names the commits on each side, because the pull request doesn't hold them.
-5. **Heelr records it** in the space's `pull-requests.jsonl`: the repository, the head branch, the worktree's folder, the run, the provider, the pull request's number and URL, and the time. Branch health reads its state from there. Whether the record stays is open: [Reconciling Phase 4 with Reavr](#reconciling-phase-4-with-reavr).
-6. **It hands over.** It runs `heelr pr link` with the pull request's key, so the key sits on the run's worktree in `worktrees.jsonl`, the run goes `in PR`, and Reavr reports its comments, merge, or close: [The hand-over](#the-hand-over). Reavr finds the pull request's run on the head's repository and branch both.
+4. **`reavr create` opens it** through the provider, by the branch's name, with `--draft` when the engineer asks for a draft, and the Azure DevOps work items `--work-item` names. Then `heelr pr open` reads the branch's tip again and compares it with the commit the second test verified, whether or not it pushed, and says which commit the pull request opened at. When the tip differs from that commit, it says so and names the commits on each side, because the pull request doesn't hold them.
+5. **It hands over.** It runs `heelr pr link` with the key `reavr create` returns, so the key sits on the run's worktree in `worktrees.jsonl`, the run goes `in PR`, and Reavr reports its comments, merge, or close: [The hand-over](#the-hand-over). Heelr writes no other record of the pull request. Reavr finds the pull request's run on the head's repository and branch both.
 
-- **What it refuses:** uncommitted changes in the worktree, a branch with no commits ahead of the base, a step on the branch that isn't `[DONE]`, work that differs from what the engineer approved, a remote branch that isn't the approved commit or an ancestor of it, a check that fails, and a branch that already has an open pull request. For the last, it records the pull request it found and opens none. The refusal for uncommitted changes says that committing them keeps the approval when the committed tree is the one delivered, because a delivery's tree includes uncommitted files.
-- **The title and the description:** the drover writes them by the repository's conventions, from the route and the run's brief, and passes them as `--title` and `--body-file`. Without them, Heelr writes a title from the step's, or the route's when the branch carries several steps, and a description from each step's title and `done when`, the line each run delivered with, and the checks that passed: [Who writes a pull request](#who-writes-a-pull-request). A brief is written for an agent, so Heelr doesn't copy one into a pull request.
+- **What it refuses:** uncommitted changes in the worktree, a branch with no commits ahead of the base, a step on the branch that isn't `[DONE]`, work that differs from what the engineer approved, a remote branch that isn't the approved commit or an ancestor of it, a check that fails, and a branch that already has an open pull request. For the last, it names the pull request `reavr find` found and opens none. The preview links nothing, and with `--yes` it links that pull request to the run, as step 5 does. The space's own branch has no run to link: [A pull request for the space's own branch](#a-pull-request-for-the-spaces-own-branch). The refusal for uncommitted changes says that committing them keeps the approval when the committed tree is the one delivered, because a delivery's tree includes uncommitted files.
+- **The title and the description:** the drover writes them by the repository's conventions, from the route and the run's brief, and passes them as `--title` and `--body-file`. Without them, Heelr writes a title from the step's, or the route's when the branch carries several steps, and a description from each step's title and `done when`, the line each run delivered with, and the checks that passed: [Decisions made: Reconciling Phase 4 with Reavr](#decisions-made). A brief is written for an agent, so Heelr doesn't copy one into a pull request.
 - **No reviewers yet.** The plan said it lists the reviewers the diff triggers. [heelr#79](https://github.com/si618/heelr/issues/79) decides how a diff chooses reviewers, and it's open, so `heelr pr open` names no reviewer until it's decided.
 - **Principle 6 holds.** The pull request is the engineer's: its text names no Heelr and no agent, and Heelr posts nothing after it opens.
 
 ### What a provider gives the route
 
-Phase 3 designs the provider interface in Reavr, which owns the providers, and builds Azure DevOps and then GitHub: [Phase 3's steps](#phase-3s-steps). This is the list of what `heelr pr open` and branch health need from it, so the interface can be checked against it.
+Heelr reaches no provider. Reavr owns the providers, and builds Azure DevOps and then GitHub in Phase 3: [Phase 3's steps](#phase-3s-steps). `heelr pr open` and branch health call `reavr`, and Phase 4 opens a pull request on each provider Reavr has. This lists what they need, so Reavr's interface can be checked against it.
 
-| Operation                          | Needed by         | The GitHub provider, with `gh`                                                            |
-| ---------------------------------- | ----------------- | ----------------------------------------------------------------------------------------- |
-| Say whether it can act             | Both              | `gh auth status`                                                                          |
-| The repository's default branch    | `heelr route set` | `gh repo view --json defaultBranchRef`                                                    |
-| Find a pull request by head branch | `heelr pr open`   | `gh pr list --head <branch> --state all --json number,url,state`                          |
-| Open a pull request                | `heelr pr open`   | `gh pr create --base <base> --head <branch> --title <title> --body-file <file> [--draft]` |
-| A pull request's state             | Branch health     | `gh pr view <number> --json state,mergedAt,url`, as open, merged, or closed               |
+| Heelr needs                      | Needed by       | Reavr's command                                                                                           | Azure DevOps, through REST 7.1                                 | GitHub, through `gh`                                                     |
+| -------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A pull request found by its head | `heelr pr open` | `reavr find <remote-url> --branch <branch> --json`, with each pull request's key and state                | Pull requests by `searchCriteria.sourceRefName`, of any status | `gh pr list --head <branch> --state all --json number,url,state`         |
+| A pull request opened            | `heelr pr open` | `reavr create`, with the base, the head, the title, the description's file, `--draft`, and `--work-item`  | Create a pull request, with `isDraft` and `workItemRefs`       | `gh pr create --base <base> --head <branch> --title <title> --body-file` |
+| A pull request's state           | Branch health   | `reavr show <key> --json`: open, merged, or closed, as Reavr last fetched it, with the time of that fetch | Fetched as Reavr's mod refreshes                               | Fetched as Reavr's mod refreshes                                         |
 
 - **The push is git's,** not the provider's, so every provider shares it.
-- **The provider comes from the remote's URL,** as [PR review](#pr-review) says.
+- **The base branch is git's:** `heelr route set` defaults `--base` to the branch `origin/HEAD` names, so it calls no provider.
+- **A sign-in that lapsed** fails the `reavr` command, which names the fix, such as `az login` or `gh auth login`, as `reavr doctor` does: [Reavr's doctor](#reavrs-doctor).
+- **The provider comes from the remote's URL,** as [PR review](#pr-review) says. `reavr find` and `reavr create` resolve the remote the branch is pushed to as [The hand-over](#the-hand-over) does.
 
 ### Steps from a playbook
 
@@ -802,10 +805,10 @@ Each step is a pull request. The first five touch none of the files [heelr#76](h
 | Step | Delivers                                                                                                                                                 | Waits for                          | Done when                                                                                                                                       |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | The route file, its lock, `journal.jsonl`, the `heelr route` commands with `--json`, their types, the manual, the drover's template, and `docs/route.md` | Nothing                            | A drover in a demo plans three steps through `heelr route`, and `route.md` and the journal hold them                                            |
-| 2    | `heelr run start --step`, the marker from a run's news, and the last marker that `heelr run done --accepted` or `--dropped` writes                       | Step 1                             | A demo's step goes from no marker to `[ACTIVE]`, `[READY]`, and `[DONE]` as its run is delivered and approved                                   |
+| 2    | `heelr run start --step`, the marker from a run's news, `heelr route accept`, and the last marker that `heelr run done --accepted` or `--dropped` writes | Step 1                             | A demo's step goes from no marker to `[ACTIVE]`, `[READY]`, and `[DONE]` as its run is delivered and approved                                   |
 | 3    | Branch health from git, with `heelr route show --health`, and `--stage` with a playbook's stages                                                         | Step 1                             | A route with two branches prints each one's age, its distance from the base, and its unmerged steps                                             |
-| 4    | `reavr create`, and the operations above that Phase 3's GitHub provider doesn't have                                                                     | Phase 3's step 7                   | Each operation passes against a test repository on GitHub                                                                                       |
-| 5    | `heelr pr open`, its checks, `--push`, `pull-requests.jsonl`, the hand-over through `heelr pr link`, and the provider's state in branch health           | Steps 2 to 4, and Phase 3's step 6 | A run's branch is pushed and its pull request opened only after the engineer confirms, the run goes `in PR`, and branch health reads it as open |
+| 4    | `reavr find` and `reavr create`, with `--draft` and `--work-item`, on each provider Reavr has                                                            | Phase 3's steps 3 and 7            | Each command passes on the `fake` provider, and against a test repository on Azure DevOps and one on GitHub                                     |
+| 5    | `heelr pr open`, its checks, `--push`, the hand-over through `heelr pr link`, the markers for `pr-*` news, and `reavr show`'s state in branch health     | Steps 2 to 4, and Phase 3's step 6 | A run's branch is pushed and its pull request opened only after the engineer confirms, the run goes `in PR`, and branch health reads it as open |
 | 6    | Session open: the drover's task runs `heelr route show --health` first, and a resumed drover is told the same                                            | Step 3, and heelr#76 parts 4 and 5 | A new drover's first message gives the position, what's next, and branch health                                                                 |
 | 7    | The route in `heelr status --json`, the panel's route section, and the route on the progress page                                                        | Step 2, and heelr#76 parts 4 and 5 | The panel and the page show each step's marker and `next`, and change within 5 seconds of a run's news                                          |
 
@@ -1152,6 +1155,14 @@ Each links to the section that holds the detail.
 - **Work data:** nothing from the engineer's employer reaches this repository. It lives in state folders, tests use invented names, `just leaks` and the git hooks fail on a leak, and Reavr refuses another repository's pull request in a public one: [Work data](#work-data). Decided on 2026-12-10.
 - **Reavr's own settings and debug:** Reavr's panel has `Reavr Settings` and `Reavr Debug` at its foot, as Heelr's has `Heelr Settings` and `Debug`. The deny list's public repositories are the engineer's list there, never a repository's word. Decided on 2026-12-11, and the foot's names on 2026-12-12: [Reavr's settings and debug](#reavrs-settings-and-debug).
 - **Reavr's panel under Heelr's:** the `reavr` panel stays a panel of its own, and sits under the `heelr` panel in the same dock, split top and bottom. Heelr's shows one space, and Reavr's shows every repository's pull requests, with or without a drover: [Reavr's settings and debug](#reavrs-settings-and-debug). Decided by the engineer on 2026-12-12.
+- **Reconciling Phase 4 with Reavr:** the drover's proposal of 2026-12-12, which the engineer reviews in its pull request. It fits the route's design of 2026-12-11 to Reavr owning the providers and the hand-over:
+  - **Where a run's pull request is recorded:** by its key in `worktrees.jsonl` alone, which `heelr pr link` writes, and Heelr has no `pull-requests.jsonl`: [Opening a pull request](#opening-a-pull-request).
+  - **A tree for a run with no approval:** `heelr route accept <id>` writes the step's `approved:` line and keeps the run live: [How a marker follows its run](#how-a-marker-follows-its-run).
+  - **Heelr's provider calls:** `reavr find` finds a pull request by its head, `reavr create` opens it, `reavr show` gives its state as last fetched, and the base branch is git's `origin/HEAD`: [What a provider gives the route](#what-a-provider-gives-the-route).
+  - **Azure DevOps in Phase 4:** `heelr pr open` opens a pull request on each provider Reavr has, and `reavr create` links Azure DevOps work items: [How the providers compare](#how-the-providers-compare).
+  - **News of a merge or a failed check:** Reavr reports it through `heelr pr status` when its mod fetches, and Heelr reads no provider on a schedule: [Checks](#checks).
+  - **Who writes the title and the description:** the drover, by the repository's conventions, with Heelr's text from the route as the fallback: [Opening a pull request](#opening-a-pull-request).
+  - **A step's marker for a run in a pull request:** `pr-merged` makes it `[DONE]`, and the other `pr-*` news leave the marker the run's other news gave: [How a marker follows its run](#how-a-marker-follows-its-run).
 - **Matching a run's pull request:** on the head's repository and branch both, by the provider's repository id and the remote the branch is pushed to: [The hand-over](#the-hand-over). Decided on 2026-12-11.
 - **Providers without MCP:** Reavr reaches Azure DevOps through REST 7.1 and GitHub through `gh`, and never through an MCP server: [Providers](#providers). Decided by the engineer on 2026-12-12.
 - **Playbooks:** the engineer chooses how a drover moves work for each space, and Heelr ships three playbooks to explore. A playbook guides the drover, and the CLI still enforces the checks and the review: [Playbooks](#playbooks). Decided on 2026-12-04.
@@ -1208,7 +1219,7 @@ The `reavr` panel sits under the `heelr` panel in the same dock: [Reavr's settin
 
 #### Reading a pull request without a review
 
-`reavr open` always starts a space, a worktree, and a round. The question is whether it shows a pull request in the `reavr` pane alone, and starts them only when the engineer asks.
+For someone else's pull request, `reavr open` always starts a space, a worktree, and a round. The question is whether it shows such a pull request in the `reavr` pane alone, and starts them only when the engineer asks. A space's own pull request isn't part of it: the hand-over links it to its run and opens it in that space, as [The hand-over](#the-hand-over) says.
 
 #### Reviewers by the size of the change
 
@@ -1246,7 +1257,7 @@ Every round starts every reviewer its playbook names. Lauren Tan's review starts
 #### What Phase 4's checks are
 
 1. **Recommended: branch health on open, and the repository's checks that `heelr pr open` runs and lists:** [Checks](#checks).
-2. **The provider's checks,** such as GitHub's, read after the pull request opens. That needs the provider read on a schedule for news of a failed check or a merge, which [Compared with firstmate](docs/comparisons.md#firstmate) also asks for.
+2. **The provider's checks,** such as GitHub's, read after the pull request opens. Reavr would report a failed check through `heelr pr status` when its mod fetches, as it reports a merge, which [Compared with firstmate](docs/comparisons.md#firstmate) also asks for.
 3. **Branch health alone.** `heelr run deliver` already runs the checks, but a branch with several runs isn't checked as one before it's opened.
 
 #### Who confirms a pull request
@@ -1254,22 +1265,9 @@ Every round starts every reviewer its playbook names. Lauren Tan's review starts
 1. **Recommended: the drover runs `heelr pr open --yes`** after the engineer chooses it in a selector, so Phase 4's done-when holds: the engineer only answers selectors. Only the drover's template stops a drover that runs it unasked. [Rules an agent can't override](#rules-an-agent-cant-override) denies the agent's own `git push` and `gh pr`, and `heelr pr open` runs those itself, so a deny rule would have to name `heelr pr open --yes`, which also stops the drover when the engineer chose it.
 2. **`--yes` is the engineer's alone,** refused in any terminal with a role, as `heelr review submit` is. The engineer types it, or a panel action runs it.
 
-#### Who writes a pull request
+#### A pull request for the space's own branch
 
-1. **Recommended: the drover,** with `--title` and `--body-file`, by the repository's conventions, which the CLI doesn't read. Heelr's own text is the fallback.
-2. **Heelr alone,** from the route. Every pull request then reads the same, whatever the repository asks.
-
-#### Reconciling Phase 4 with Reavr
-
-The route's design of 2026-12-11 came before Reavr took the providers and the hand-over. The engineer designs how they fit in a pull request of its own, after the one that designs Phase 3. Each question below has its recommendation first where there is one.
-
-1. **Where a run's pull request is recorded.** `heelr pr open` writes `pull-requests.jsonl`, and `heelr pr link` writes the key in `worktrees.jsonl`, though the hand-over adds no state file to Heelr. Recommended: `worktrees.jsonl` alone, which branch health reads.
-2. **A tree for a run with no approval.** `heelr pr open` has nothing to check such a run against, and an accepted run stays live until its pull request merges, so `heelr run done --accepted` can't record the tree first. Recommended: a command such as `heelr route accept <step>` writes the step's `approved:` line and keeps the run live, and `heelr pr open` checks a live run against that line. The others: `heelr pr open` refuses until a delivery is approved, or the drover ends the run and the hand-over's fallback for an ended run finds it.
-3. **Heelr's provider calls.** Branch health reads the default branch and a pull request's state, and `heelr pr open` finds a pull request by its branch. Heelr has no provider code, so each needs a `reavr` command.
-4. **Azure DevOps in Phase 4.** [What a provider gives the route](#what-a-provider-gives-the-route) lists `gh` calls alone, and [Providers](#providers) has `heelr pr open` link Azure DevOps work items.
-5. **News of a merge or a failed check.** Reavr reports `pr-merged` and `pr-closed` when its mod fetches. [Checks](#checks) and [What Phase 4's checks are](#what-phase-4s-checks-are) still say following a pull request needs the provider read on a schedule.
-6. **Who writes the title and the description.** [Reavr and Heelr](#reavr-and-heelr) says Heelr writes them from the route. [Who writes a pull request](#who-writes-a-pull-request) recommends the drover, with Heelr's text as the fallback.
-7. **A step's marker for a run in a pull request.** The marker table has no row for `pr-open`, `pr-comments`, `pr-merged`, or `pr-closed`. A pull request the engineer opened in the provider can hold work nobody approved, and a delivery after it opens can be unapproved, so a `pr-*` news can't simply mean `[DONE]`.
+`heelr pr link` records a pull request's key on a recorded worktree, and a space's own branch, in the space's folder, has no worktree record. So nothing holds the key of the pull request `heelr pr open` opens for it with no run, and branch health can't read that pull request's state.
 
 #### Steps from a playbook's stages
 
