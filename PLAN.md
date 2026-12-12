@@ -498,11 +498,11 @@ Phase 4's checks are the two that come before a pull request: branch health when
 
 - **Who runs it:** the drover and the engineer. It refuses a worker, a reviewer, and a verifier, with or without `--yes`, as Principle 8 asks, because it can push a branch and open a pull request.
 
-**One rule guards the work.** Before it runs the checks, and again after them, `heelr pr open` refuses unless three things hold. The run's worktree has no uncommitted changes. Its branch's tip is the commit that holds the tree the engineer approved. The remote branch, if there is one, is at that commit or doesn't hold it yet, so a remote branch with later commits is refused. A worker that commits while the checks run fails the second test. A commit between the second test and the push isn't caught: [A commit after the checks](#a-commit-after-the-checks).
+**One rule guards the work.** Before it runs the checks, and again after them, `heelr pr open` refuses unless three things hold. The run's worktree has no uncommitted changes. Its branch's tip is the commit that holds the tree the engineer approved. The remote branch, if there is one, is at that commit or doesn't hold it yet, so a remote branch with later commits is refused. A worker that commits while the checks run fails the second test. The push sends the commit the second test verified, so a commit the worker makes after it isn't pushed.
 
 1. **The preview.** Without `--yes`, it prints the title, the base and the head, the description, the checks it ran, and whether the branch is pushed, and opens nothing. The drover shows it to the engineer as a selector, recommendation first.
 2. **The engineer confirms.** The drover runs it again with `--yes` only when the engineer chooses to open it: [Who confirms a pull request](#who-confirms-a-pull-request).
-3. **The branch is pushed.** A branch whose tip the remote branch doesn't hold is refused unless `--push` is given, and the preview names the commits. `--push` runs `git push -u <remote> <branch>`, and the preview says it will, so the engineer's one confirmation covers the push. It never force-pushes.
+3. **The branch is pushed.** A branch whose tip the remote branch doesn't hold is refused unless `--push` is given, and the preview names the commits. `--push` runs `git push <remote> <sha>:refs/heads/<branch>` with the commit the second test verified, and sets the branch's upstream, and the preview says it will, so the engineer's one confirmation covers the push. It never force-pushes.
 4. **The provider opens it** by the branch's name, with `--draft` when the engineer asks for a draft.
 5. **Heelr records it** in the space's `pull-requests.jsonl`: the repository, the head branch, the worktree's folder, the run, the provider, the pull request's number and URL, and the time. [PR review](#pr-review) finds a space's own pull request by its head branch, and branch health reads its state.
 
@@ -935,14 +935,6 @@ Every round starts every reviewer its playbook names. Lauren Tan's review starts
 1. **Recommended: a step names its stage:** [Steps from a playbook](#steps-from-a-playbook).
 2. **`heelr route set --from-playbook`** adds a step for each stage. A stage that makes several runs then needs its step split by hand.
 3. **Nothing in Phase 4,** and the drover keeps the stage in its conversation, as it does today.
-
-#### A commit after the checks
-
-`heelr pr open` tests the worktree, the branch, and the remote branch again after the checks, then pushes and opens by the branch's name. A commit the worker makes in the moment between that test and the push would be pushed and opened.
-
-1. **Recommended: accept it.** The moment lasts as long as one `git push` takes to start, and the pull request's commits are on the provider for the engineer to read before it merges.
-2. **End the run's worker first,** with `heelr run done --accepted`, so nothing can commit. The worker is then gone for any comment on the pull request, which [A space's own pull request](#a-spaces-own-pull-request) leaves open.
-3. **Push and open by commit,** as round 4 of this design's review proposed. Checks then need a worktree at that commit, without the tools the run's worktree has installed.
 
 #### `heelr pr` beside Phase 3's command
 
