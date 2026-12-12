@@ -402,22 +402,22 @@ A step's marker is the state of the run that works on it, so the route says who 
 
 #### How a marker follows its run
 
-While a step's run isn't done, its marker comes from the run's last news, which the watcher already records. One function maps the news to the marker, and every command that reads the route uses it.
+While a step's run isn't done, its marker comes from the run's last news, which the watcher already records, with one exception: once the run is `approved`, the step stays `[DONE]` until the next delivery or verdict. One function applies that rule, and every command that reads the route uses it.
 
-| The run's last news                                                          | Marker      |
-| ---------------------------------------------------------------------------- | ----------- |
-| None yet, `working-again`, `turn-ended`, `reviewing`, or `changes-requested` | `[ACTIVE]`  |
-| `ready`                                                                      | `[READY]`   |
-| `needs-you`, `failed`, or `review-stopped`                                   | `[BLOCKED]` |
-| `approved`                                                                   | `[DONE]`    |
-| `done`, from `heelr run done --accepted`                                     | `[DONE]`    |
-| `done`, from `heelr run done --dropped`                                      | None        |
+| The run's last news                                                          | Marker                                                                        |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| None yet, `working-again`, `turn-ended`, `reviewing`, or `changes-requested` | `[ACTIVE]`, or `[DONE]` after `approved` for `working-again` and `turn-ended` |
+| `ready`                                                                      | `[READY]`                                                                     |
+| `needs-you`, `failed`, or `review-stopped`                                   | `[BLOCKED]`, or `[DONE]` after `approved` for `needs-you` and `failed`        |
+| `approved`                                                                   | `[DONE]`                                                                      |
+| `done`, from `heelr run done --accepted`                                     | `[DONE]`                                                                      |
+| `done`, from `heelr run done --dropped`                                      | None                                                                          |
 
 - **A read keeps the file current.** A command that reads the route and finds a marker that differs from the file writes the file again, under the lock. So the file a person opens matches what `heelr route show` printed last.
 - **`heelr run done` writes the last marker.** `heelr clean` removes a run's news an hour after it's done, so the marker of a done run can't come from the news. The news can't say whether the engineer kept the work either: a run with no review is never `approved`. So for a run on a step, `heelr run done` takes `--accepted` when the engineer accepted or merged the work, and `--dropped` when they dropped it, and refuses to guess without one. It writes `[DONE]` or no marker to the step before it records `done` news, and the step keeps it.
-- **An approval holds until the next delivery or verdict.** After `approved`, `working-again`, `turn-ended`, `needs-you`, and `failed` leave the step `[DONE]`. A worker takes turns on approved work to answer a question or report progress, and the watcher makes that news whether or not the work changed: [docs/drover.md: The drover](docs/drover.md#the-drover). A new delivery's `reviewing` or `ready`, or `changes-requested`, sets the marker from the table again.
-- **`heelr pr open` checks that the work is what was approved.** `heelr run deliver` records the git tree of the work it delivers. `heelr pr open` compares the branch's tree with the tree of the delivery the engineer approved, and refuses a branch that differs, such as after a rebase, until the worker delivers again and the engineer approves it. A delivery outside a repository records no tree, and has no branch to open.
-- **`turn-ended` stays `[ACTIVE]`.** The worker asked something or stopped early, and the drover acts on it first. The inbox tells the engineer when they're needed.
+- **An approval holds until the next delivery or verdict.** This is the one exception to the last news. After `approved`, `working-again`, `turn-ended`, `needs-you`, and `failed` leave the step `[DONE]`. A worker takes turns on approved work to answer a question or report progress, and the watcher makes that news whether or not the work changed: [docs/drover.md: The drover](docs/drover.md#the-drover). A new delivery's `reviewing` or `ready`, or `changes-requested`, sets the marker from the table again.
+- **`heelr pr open` checks that the work is what was approved.** `heelr run deliver` records the git tree of the work it delivers. `heelr pr open` takes the commit at the branch's tip once, compares its tree with the tree of the delivery the engineer approved, and refuses a commit that differs, such as after a rebase, until the worker delivers again and the engineer approves it. Every later step uses that commit, never the branch by name, so a commit the worker makes meanwhile isn't pushed or opened: [Opening a pull request](#opening-a-pull-request). A delivery outside a repository records no tree, and has no branch to open.
+- **`turn-ended` is `[ACTIVE]` before an approval.** The worker asked something or stopped early, and the drover acts on it first. The inbox tells the engineer when they're needed.
 - **A step can be done with no run.** `heelr route done <id>` marks one `[DONE]` when the engineer says its work was done another way, such as by hand. It refuses a step with a run that isn't done.
 
 #### Nothing new tells the watcher
@@ -488,7 +488,7 @@ Branch health is measured for the space's own branch and for each recorded workt
 
 Phase 4's checks are the two that come before a pull request: branch health when a session opens, and the repository's checks that `heelr pr open` runs and reports. Proposed on 2026-12-11, with the alternatives in [What Phase 4's checks are](#what-phase-4s-checks-are).
 
-- **`heelr pr open` runs the checks in `heelr.json`** on the branch it opens, in its worktree, as `heelr run deliver` does: [docs/drover.md: The drover](docs/drover.md#the-drover). It refuses at the first that fails, and the preview says which.
+- **`heelr pr open` runs the checks in `heelr.json`** on the commit it took, in a temporary worktree it makes at that commit and removes after, as `heelr run deliver` runs them: [docs/drover.md: The drover](docs/drover.md#the-drover). It refuses at the first that fails, and the preview says which.
 - **The description lists the checks that passed,** by their commands, such as `just verify`. A reviewer who doesn't use Heelr reads them as the author's own note.
 - **The provider's own checks, such as GitHub's, aren't Phase 4's.** Following a pull request after it opens is news of a merge or a failed check, which needs the provider read on a schedule. That's later.
 
@@ -500,8 +500,8 @@ Phase 4's checks are the two that come before a pull request: branch health when
 
 1. **The preview.** Without `--yes`, it prints the title, the base and the head, the description, the checks it ran, and whether the branch is pushed, and opens nothing. The drover shows it to the engineer as a selector, recommendation first.
 2. **The engineer confirms.** The drover runs it again with `--yes` only when the engineer chooses to open it: [Who confirms a pull request](#who-confirms-a-pull-request).
-3. **The branch is pushed.** A branch that isn't on the remote, or has commits the remote doesn't, is refused unless `--push` is given, and the preview names the commits. `--push` runs `git push -u <remote> <branch>`, and the preview says it will, so the engineer's one confirmation covers the push. It never force-pushes, so a branch that has diverged from its remote branch is refused.
-4. **The provider opens it,** with `--draft` when the engineer asks for a draft.
+3. **The commit is pushed.** A commit the remote branch doesn't hold is refused unless `--push` is given, and the preview names the commits. `--push` runs `git push <remote> <sha>:refs/heads/<branch>` with the commit it took, and sets the branch's upstream, and the preview says it will, so the engineer's one confirmation covers the push. It never force-pushes, so a branch that has diverged from its remote branch is refused.
+4. **The provider opens it** at that commit, with `--draft` when the engineer asks for a draft. Heelr then checks that the pull request's head is the commit it took, and says so when it isn't.
 5. **Heelr records it** in the space's `pull-requests.jsonl`: the repository, the head branch, the worktree's folder, the run, the provider, the pull request's number and URL, and the time. [PR review](#pr-review) finds a space's own pull request by its head branch, and branch health reads its state.
 
 - **What it refuses:** uncommitted changes in the worktree, a branch with no commits ahead of the base, a step on the branch that isn't `[DONE]`, work that differs from what the engineer approved, a check that fails, and a branch that already has an open pull request. For the last, it records the pull request it found and opens none.
