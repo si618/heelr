@@ -316,7 +316,7 @@ fn reflect_refuses_a_space_with_no_state_and_makes_no_folder() {
 }
 
 #[test]
-fn reflect_takes_its_record_back_when_it_cannot_write_the_file() {
+fn reflect_records_nothing_when_it_cannot_write_the_file() {
     let state = state();
     let space = sp1(state.path());
     learned(&space, "L1", Some("worker"), Some("fix-anchors"));
@@ -448,44 +448,40 @@ fn written_lists_the_reflections_files_in_their_order() {
     );
 }
 
-/// Records in `space` that reflection 1 covered learning `L1`, and writes no file, as a
-/// `heelr reflect` that stopped between the two leaves it.
-fn recorded_without_its_file(space: &Space) {
-    space
-        .reflections()
-        .append(&Reflection {
-            n: 1,
-            at: AT,
-            learnings: vec!["L1".to_string()],
-        })
-        .unwrap();
-}
-
 #[test]
-fn unread_keeps_a_learning_whose_reflection_has_no_file() {
+fn unread_leaves_the_learnings_of_a_deleted_reflection_read() {
     let state = state();
     let space = sp1(state.path());
     learned(&space, "L1", Some("worker"), None);
-    recorded_without_its_file(&space);
+    let first = reflected(state.path());
+    fs::remove_file(&first.path).unwrap();
 
     let unread = unread(&space).unwrap();
+    let second = reflected(state.path());
 
-    let ids: Vec<&str> = unread.iter().map(|learning| learning.id.as_str()).collect();
-    assert_eq!(ids, ["L1"]);
+    assert_eq!(unread, []);
+    assert_eq!((second.n, second.learnings), (2, vec![]));
 }
 
 #[test]
-fn reflect_covers_again_the_learnings_of_a_reflection_with_no_file() {
+fn reflect_takes_the_number_of_a_file_with_no_record_and_writes_over_it() {
     let state = state();
     let space = sp1(state.path());
     learned(&space, "L1", Some("worker"), None);
-    recorded_without_its_file(&space);
+    // A `heelr reflect` that stopped after it wrote the file and before it recorded it.
+    fs::create_dir_all(space.reflections_folder()).unwrap();
+    fs::write(space.reflection(1), "stopped").unwrap();
 
     let reflected = reflected(state.path());
 
     assert_eq!(
         (reflected.n, reflected.learnings),
-        (2, vec!["L1".to_string()])
+        (1, vec!["L1".to_string()])
+    );
+    assert!(
+        fs::read_to_string(space.reflection(1))
+            .unwrap()
+            .starts_with("# Reflection 1 of space sp1")
     );
 }
 

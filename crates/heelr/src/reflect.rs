@@ -4,11 +4,12 @@
 //!
 //! `reflections.jsonl` records which learnings each reflection covered, so the next one
 //! starts after them. Its lock also numbers the reflections, so two at once neither share a
-//! number nor cover a learning twice. A record counts only while its reflection's file is
-//! there, so a `heelr reflect` that stops between the two leaves its learnings unread.
+//! number nor cover a learning twice. The file is written before its record, so a
+//! `heelr reflect` that stops between the two leaves its learnings unread.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -78,48 +79,48 @@ pub fn reflect(
     write(&space, &id, at)
 }
 
-/// Writes the next reflection of `space`, whose id is `id`, at `at`. The learnings are read,
-/// the number is chosen, and the cursor is recorded under the lock of `reflections.jsonl`,
-/// and the file is written before the lock ends. When the file can't be written, the
-/// cursor is taken back out, so those learnings stay unread. When the process stops before
-/// it writes the file, the cursor stays, and [`unread`] ignores it because the file isn't
-/// there.
+/// Writes the next reflection of `space`, whose id is `id`, at `at`. Under the lock of
+/// `reflections.jsonl`, the learnings are read, the number is chosen, the file is written,
+/// and then the cursor is recorded. When the cursor can't be recorded, the file is removed
+/// before the lock ends. When the process stops between the two, the file has no record:
+/// its learnings stay unread, and the next reflection takes its number and writes over it.
 pub(crate) fn write(space: &Space, id: &str, at: u64) -> Result<Reflected, Error> {
     let prompts = prompts::prompts(space)?;
-    space.reflections().append_then(
+    space.reflections().append_after_or_undo(
         |reflections: Vec<Reflection>| {
             let learnings = space.learnings().read::<Learning>()?.records;
             let digests = digest::digest(space, &learnings)?;
             let n = reflections.iter().map(|done| done.n).max().unwrap_or(0) + 1;
-            let unread = unread_of(space, learnings, &reflections);
+            let unread = unread_of(learnings, &reflections);
             let ids: Vec<String> = unread.iter().map(|learning| learning.id.clone()).collect();
-            let text = page(id, n, at, &unread, &digests, &prompts);
+            let path = space.reflection(n);
+            write_whole(&path, &page(id, n, at, &unread, &digests, &prompts))?;
             let record = Reflection {
                 n,
                 at,
                 learnings: ids.clone(),
             };
-            Ok((record, (n, ids, text)))
-        },
-        |(n, learnings, text)| {
-            let path = space.reflection(n);
-            write_whole(&path, &text)?;
-            Ok(Reflected {
+            let reflected = Reflected {
                 schema: SCHEMA,
                 space: id.to_string(),
                 n,
                 path,
-                learnings,
-            })
+                learnings: ids,
+            };
+            Ok((Some(record), reflected))
+        },
+        |reflected| {
+            // When this fails too, the file stays with no record, as when the process stops.
+            let _ = fs::remove_file(&reflected.path);
         },
     )
 }
 
-/// The learnings in `space` that no reflection with a file has covered, the oldest first.
+/// The learnings in `space` that no reflection has covered, the oldest first.
 pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
     let learnings = space.learnings().read::<Learning>()?.records;
     let reflections = space.reflections().read::<Reflection>()?.records;
-    Ok(unread_of(space, learnings, &reflections))
+    Ok(unread_of(learnings, &reflections))
 }
 
 /// The files of the reflections `space` holds, the first first.
@@ -136,12 +137,11 @@ pub fn written(space: &Space) -> Result<Vec<PathBuf>, Error> {
     Ok(written.into_iter().map(|(_, path)| path).collect())
 }
 
-/// The `learnings` that none of `reflections` covered. A reflection whose file `space`
-/// doesn't hold covers nothing: the process that recorded it stopped before it wrote it.
-fn unread_of(space: &Space, learnings: Vec<Learning>, reflections: &[Reflection]) -> Vec<Learning> {
+/// The `learnings` that none of `reflections` covered. A reflection the engineer deleted
+/// still covers its learnings.
+fn unread_of(learnings: Vec<Learning>, reflections: &[Reflection]) -> Vec<Learning> {
     let covered: BTreeSet<&str> = reflections
         .iter()
-        .filter(|done| space.reflection(done.n).is_file())
         .flat_map(|done| done.learnings.iter().map(String::as_str))
         .collect();
     learnings

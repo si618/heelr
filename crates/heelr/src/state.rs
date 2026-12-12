@@ -489,6 +489,21 @@ impl Log {
     where
         T: Serialize + DeserializeOwned,
     {
+        self.append_after_or_undo(next, |_| {})
+    }
+
+    /// Does what [`Log::append_after`] does, for a `next` that also writes elsewhere before
+    /// the record goes in, such as the file the record names. When the record can't be
+    /// appended, `undo` runs before the lock ends, with the result `next` gave, so it can
+    /// take that write back. An error from `next` appends nothing and skips `undo`.
+    pub fn append_after_or_undo<T, R>(
+        &self,
+        next: impl FnOnce(Vec<T>) -> Result<(Option<T>, R), Error>,
+        undo: impl FnOnce(&R),
+    ) -> Result<R, Error>
+    where
+        T: Serialize + DeserializeOwned,
+    {
         if let Some(folder) = self.path.parent() {
             fs::create_dir_all(folder).map_err(|source| self.failed(source))?;
         }
@@ -509,11 +524,16 @@ impl Log {
             if bytes.last().is_some_and(|last| *last != b'\n') {
                 line.push(b'\n');
             }
-            serde_json::to_writer(&mut line, &record)
-                .map_err(|source| self.failed(source.into()))?;
-            line.push(b'\n');
-            file.write_all(&line)
-                .map_err(|source| self.failed(source))?;
+            let appended = serde_json::to_writer(&mut line, &record)
+                .map_err(|source| self.failed(source.into()))
+                .and_then(|()| {
+                    line.push(b'\n');
+                    file.write_all(&line).map_err(|source| self.failed(source))
+                });
+            if let Err(error) = appended {
+                undo(&result);
+                return Err(error);
+            }
         }
         Ok(result)
     }

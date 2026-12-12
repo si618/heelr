@@ -1,5 +1,7 @@
 //! A log: appending a record, reading the records, and the lock both take.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 #[test]
@@ -256,6 +258,41 @@ fn append_after_gives_writers_at_the_same_time_a_count_each() {
         .collect();
     counts.sort_unstable();
     assert_eq!(counts, (1..=16).collect::<Vec<_>>());
+}
+
+#[test]
+fn append_after_or_undo_undoes_what_next_did_when_the_record_cannot_be_appended() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = Log::new(folder.path().join("reflections.jsonl"));
+    let mut undone = None;
+
+    // JSON has no key that is a pair, so the record can't be written.
+    let failed = log.append_after_or_undo(
+        |_: Vec<BTreeMap<(u32, u32), u32>>| Ok((Some(BTreeMap::from([((1, 2), 3)])), 7)),
+        |result| undone = Some(*result),
+    );
+
+    assert!(failed.is_err(), "{failed:?}");
+    assert_eq!(undone, Some(7));
+    assert_eq!(fs::read_to_string(log.path()).unwrap(), "");
+}
+
+#[test]
+fn append_after_or_undo_skips_undo_when_the_record_is_appended() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = Log::new(folder.path().join("reflections.jsonl"));
+    let mut undone = false;
+
+    let result = log
+        .append_after_or_undo(
+            |_: Vec<Note>| Ok((Some(Note { n: 1 }), 7)),
+            |_| undone = true,
+        )
+        .unwrap();
+
+    assert_eq!(result, 7);
+    assert!(!undone);
+    assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }
 
 #[test]
