@@ -1374,6 +1374,8 @@ mod tests {
                 learnings: vec!["L1".to_string()],
             })
             .unwrap();
+        fs::create_dir_all(gone.reflection(1).parent().unwrap()).unwrap();
+        fs::write(gone.reflection(1), "# Reflection 1").unwrap();
         closed(&state, "sp3");
 
         let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
@@ -1383,7 +1385,7 @@ mod tests {
         let named = [Learnings {
             space: "sp2".to_string(),
             unread: vec!["L2".to_string(), "L3".to_string()],
-            reflections: vec![],
+            reflections: vec![gone.reflection(1)],
         }];
         assert_eq!(listed.learnings, named);
         assert!(kept);

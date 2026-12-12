@@ -400,6 +400,8 @@ fn unread_leaves_out_the_learnings_a_reflection_covered() {
             learnings: vec!["L1".to_string()],
         })
         .unwrap();
+    fs::create_dir_all(space.dir().join("reflections")).unwrap();
+    fs::write(space.reflection(1), "# Reflection 1").unwrap();
 
     let unread = unread(&space).unwrap();
 
@@ -443,5 +445,46 @@ fn written_lists_the_reflections_files_in_their_order() {
             space.reflection(2),
             space.reflection(10)
         ]
+    );
+}
+
+/// Records in `space` that reflection 1 covered learning `L1`, and writes no file, as a
+/// `heelr reflect` that stopped between the two leaves it.
+fn recorded_without_its_file(space: &Space) {
+    space
+        .reflections()
+        .append(&Reflection {
+            n: 1,
+            at: AT,
+            learnings: vec!["L1".to_string()],
+        })
+        .unwrap();
+}
+
+#[test]
+fn unread_keeps_a_learning_whose_reflection_has_no_file() {
+    let state = state();
+    let space = sp1(state.path());
+    learned(&space, "L1", Some("worker"), None);
+    recorded_without_its_file(&space);
+
+    let unread = unread(&space).unwrap();
+
+    let ids: Vec<&str> = unread.iter().map(|learning| learning.id.as_str()).collect();
+    assert_eq!(ids, ["L1"]);
+}
+
+#[test]
+fn reflect_covers_again_the_learnings_of_a_reflection_with_no_file() {
+    let state = state();
+    let space = sp1(state.path());
+    learned(&space, "L1", Some("worker"), None);
+    recorded_without_its_file(&space);
+
+    let reflected = reflected(state.path());
+
+    assert_eq!(
+        (reflected.n, reflected.learnings),
+        (2, vec!["L1".to_string()])
     );
 }
