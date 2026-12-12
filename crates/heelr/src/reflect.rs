@@ -124,9 +124,8 @@ pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
 
 /// The files of the reflections `space` holds, the first first.
 pub fn written(space: &Space) -> Result<Vec<PathBuf>, Error> {
-    let folder = space.reflection(1);
-    let folder = folder.parent().expect("a reflection is in a folder");
-    let mut written: Vec<(u32, PathBuf)> = crate::state::names(folder)?
+    let folder = space.reflections_folder();
+    let mut written: Vec<(u32, PathBuf)> = crate::state::names(&folder)?
         .into_iter()
         .filter_map(|name| {
             let n = name.strip_suffix(".md")?.parse().ok()?;

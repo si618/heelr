@@ -79,6 +79,13 @@ fn space_names_its_folder_and_files_after_the_plan() {
         space.brief("fix-anchors"),
         dir.join("briefs").join("fix-anchors.md")
     );
+    assert_eq!(space.reviewers_folder(), dir.join("reviewers"));
+    assert_eq!(
+        space.reviewer_file("security"),
+        dir.join("reviewers").join("security.md")
+    );
+    assert_eq!(space.reflections_folder(), dir.join("reflections"));
+    assert_eq!(space.reflection(2), dir.join("reflections").join("2.md"));
 }
 
 #[test]

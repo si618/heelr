@@ -28,7 +28,7 @@ pub struct Prompts {
 /// The prompts `space` holds.
 pub fn prompts(space: &Space) -> Result<Prompts, Error> {
     let there = |path: PathBuf| path.is_file().then_some(path);
-    let reviewers_folder = space.dir().join("reviewers");
+    let reviewers_folder = space.reviewers_folder();
     let reviewers = names(&reviewers_folder)?
         .into_iter()
         .filter(|name| name.ends_with(".md"))

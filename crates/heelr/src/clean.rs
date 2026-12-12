@@ -1374,7 +1374,7 @@ mod tests {
                 learnings: vec!["L1".to_string()],
             })
             .unwrap();
-        fs::create_dir_all(gone.reflection(1).parent().unwrap()).unwrap();
+        fs::create_dir_all(gone.reflections_folder()).unwrap();
         fs::write(gone.reflection(1), "# Reflection 1").unwrap();
         closed(&state, "sp3");
 
@@ -1405,7 +1405,7 @@ mod tests {
                 learnings: vec!["L1".to_string()],
             })
             .unwrap();
-        fs::create_dir_all(space.reflection(1).parent().unwrap()).unwrap();
+        fs::create_dir_all(space.reflections_folder()).unwrap();
         fs::write(space.reflection(1), "# Reflection 1").unwrap();
     }
 

@@ -200,7 +200,12 @@ impl Space {
     /// makes for each reviewer the playbook names. A round reads the copy, so an edit to
     /// the file in the config folder doesn't change a review that's under way.
     pub fn reviewer_file(&self, name: &str) -> PathBuf {
-        self.dir.join("reviewers").join(format!("{name}.md"))
+        self.reviewers_folder().join(format!("{name}.md"))
+    }
+
+    /// The folder of the space's copies of its reviewers' files.
+    pub fn reviewers_folder(&self) -> PathBuf {
+        self.dir.join("reviewers")
     }
 
     /// Everything in the space that is waiting on the engineer.
@@ -270,9 +275,14 @@ impl Space {
         Log::new(self.dir.join("reflections.jsonl"))
     }
 
+    /// The folder of the reflections `heelr reflect` writes.
+    pub fn reflections_folder(&self) -> PathBuf {
+        self.dir.join("reflections")
+    }
+
     /// The file of reflection `n`, which `heelr reflect` writes.
     pub fn reflection(&self, n: u32) -> PathBuf {
-        self.dir.join("reflections").join(format!("{n}.md"))
+        self.reflections_folder().join(format!("{n}.md"))
     }
 
     /// Each worktree `heelr run start --worktree` made, with its repository and its run.

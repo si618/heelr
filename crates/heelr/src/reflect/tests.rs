@@ -321,7 +321,7 @@ fn reflect_takes_its_record_back_when_it_cannot_write_the_file() {
     let space = sp1(state.path());
     learned(&space, "L1", Some("worker"), Some("fix-anchors"));
     // A file where the folder goes, so the reflection can't be written.
-    fs::write(space.dir().join("reflections"), "").unwrap();
+    fs::write(space.reflections_folder(), "").unwrap();
 
     let result = reflect(&in_terminal(Some("drover")), state.path(), None, AT);
 
@@ -400,7 +400,7 @@ fn unread_leaves_out_the_learnings_a_reflection_covered() {
             learnings: vec!["L1".to_string()],
         })
         .unwrap();
-    fs::create_dir_all(space.dir().join("reflections")).unwrap();
+    fs::create_dir_all(space.reflections_folder()).unwrap();
     fs::write(space.reflection(1), "# Reflection 1").unwrap();
 
     let unread = unread(&space).unwrap();
@@ -430,7 +430,7 @@ fn reflected_prints_the_path_and_gives_its_json_a_schema() {
 fn written_lists_the_reflections_files_in_their_order() {
     let state = state();
     let space = sp1(state.path());
-    let folder = space.dir().join("reflections");
+    let folder = space.reflections_folder();
     fs::create_dir_all(&folder).unwrap();
     for name in ["10.md", "2.md", "notes.txt", "1.md"] {
         fs::write(folder.join(name), "").unwrap();
