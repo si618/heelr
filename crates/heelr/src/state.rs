@@ -200,7 +200,12 @@ impl Space {
     /// makes for each reviewer the playbook names. A round reads the copy, so an edit to
     /// the file in the config folder doesn't change a review that's under way.
     pub fn reviewer_file(&self, name: &str) -> PathBuf {
-        self.dir.join("reviewers").join(format!("{name}.md"))
+        self.reviewers_folder().join(format!("{name}.md"))
+    }
+
+    /// The folder of the space's copies of its reviewers' files.
+    pub fn reviewers_folder(&self) -> PathBuf {
+        self.dir.join("reviewers")
     }
 
     /// Everything in the space that is waiting on the engineer.
@@ -262,6 +267,22 @@ impl Space {
     /// The surprises and corrections that agents and the engineer recorded with `heelr learn`.
     pub fn learnings(&self) -> Log {
         Log::new(self.dir.join("learnings.jsonl"))
+    }
+
+    /// Each reflection `heelr reflect` wrote, with the learnings it covered. Its lock also
+    /// decides each reflection's number.
+    pub fn reflections(&self) -> Log {
+        Log::new(self.dir.join("reflections.jsonl"))
+    }
+
+    /// The folder of the reflections `heelr reflect` writes.
+    pub fn reflections_folder(&self) -> PathBuf {
+        self.dir.join("reflections")
+    }
+
+    /// The file of reflection `n`, which `heelr reflect` writes.
+    pub fn reflection(&self, n: u32) -> PathBuf {
+        self.reflections_folder().join(format!("{n}.md"))
     }
 
     /// Each worktree `heelr run start --worktree` made, with its repository and its run.
@@ -468,6 +489,21 @@ impl Log {
     where
         T: Serialize + DeserializeOwned,
     {
+        self.append_after_or_undo(next, |_| {})
+    }
+
+    /// Does what [`Log::append_after`] does, for a `next` that also writes elsewhere before
+    /// the record goes in, such as the file the record names. When the record can't be
+    /// appended, `undo` runs before the lock ends, with the result `next` gave, so it can
+    /// take that write back. An error from `next` appends nothing and skips `undo`.
+    pub fn append_after_or_undo<T, R>(
+        &self,
+        next: impl FnOnce(Vec<T>) -> Result<(Option<T>, R), Error>,
+        undo: impl FnOnce(&R),
+    ) -> Result<R, Error>
+    where
+        T: Serialize + DeserializeOwned,
+    {
         if let Some(folder) = self.path.parent() {
             fs::create_dir_all(folder).map_err(|source| self.failed(source))?;
         }
@@ -488,11 +524,16 @@ impl Log {
             if bytes.last().is_some_and(|last| *last != b'\n') {
                 line.push(b'\n');
             }
-            serde_json::to_writer(&mut line, &record)
-                .map_err(|source| self.failed(source.into()))?;
-            line.push(b'\n');
-            file.write_all(&line)
-                .map_err(|source| self.failed(source))?;
+            let appended = serde_json::to_writer(&mut line, &record)
+                .map_err(|source| self.failed(source.into()))
+                .and_then(|()| {
+                    line.push(b'\n');
+                    file.write_all(&line).map_err(|source| self.failed(source))
+                });
+            if let Err(error) = appended {
+                undo(&result);
+                return Err(error);
+            }
         }
         Ok(result)
     }

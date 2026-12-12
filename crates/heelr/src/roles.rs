@@ -35,6 +35,9 @@ pub enum Command {
     ReviewMark,
     /// `heelr review follow-up`, the engineer's word more on a thread.
     ReviewFollowUp,
+    /// `heelr reflect`, which gathers what a reflection reads, for the drover or the
+    /// engineer.
+    Reflect,
     /// `heelr watch`, which `heelr up` starts as the space's watcher.
     Watch,
 }
@@ -46,6 +49,8 @@ pub enum Runs {
     In(&'static [Role]),
     /// The engineer's: one with no `heelr.role`.
     Engineer,
+    /// The engineer's, or an agent's whose `heelr.role` is one of these.
+    EngineerOr(&'static [Role]),
 }
 
 const WORKER: &[Role] = &[Role::Worker];
@@ -56,7 +61,7 @@ const WATCH: &[Role] = &[Role::Watch];
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::RunStatus,
         Self::RunDeliver,
         Self::RunDone,
@@ -69,6 +74,7 @@ impl Command {
         Self::ReviewSubmit,
         Self::ReviewMark,
         Self::ReviewFollowUp,
+        Self::Reflect,
         Self::Watch,
     ];
 
@@ -87,6 +93,7 @@ impl Command {
             Self::ReviewSubmit => "heelr review submit",
             Self::ReviewMark => "heelr review mark",
             Self::ReviewFollowUp => "heelr review follow-up",
+            Self::Reflect => "heelr reflect",
             Self::Watch => "heelr watch",
         }
     }
@@ -99,6 +106,7 @@ impl Command {
             Self::ReviewFinding | Self::ReviewDone => Runs::In(REVIEWER),
             Self::ReviewVote => Runs::In(VERIFIER),
             Self::Watch => Runs::In(WATCH),
+            Self::Reflect => Runs::EngineerOr(DROVER),
             Self::ReviewComment
             | Self::ReviewAsk
             | Self::ReviewSubmit
@@ -110,7 +118,8 @@ impl Command {
 
 /// The role of the terminal this runs in, when `command` runs there, and `None` for the
 /// engineer's, which has none. An agent's command refuses a terminal with no role or
-/// another role, and the engineer's command refuses one with any role. Each error names the
+/// another role, and the engineer's command refuses one with any role. A command for the
+/// engineer or an agent refuses only a terminal with another role. Each error names the
 /// role it found.
 ///
 /// `demo` is the demo the space this acts on is running, if any. A demo with fake agents
@@ -130,7 +139,13 @@ pub fn check(hc: &impl Hc, command: Command, demo: Option<&Demo>) -> Result<Opti
             needs,
             found,
         }),
-        (Runs::Engineer, None) => Ok(None),
+        (Runs::Engineer | Runs::EngineerOr(_), None) => Ok(None),
+        (Runs::EngineerOr(needs), Some(role)) if needs.contains(&role) => Ok(Some(role)),
+        (Runs::EngineerOr(needs), Some(role)) => Err(Error::EngineerOrRole {
+            command: command.name(),
+            needs,
+            found: role,
+        }),
         (Runs::Engineer, Some(role)) => {
             let stands_in = demo.is_some_and(|demo| {
                 demo.fake

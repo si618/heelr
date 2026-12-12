@@ -231,6 +231,11 @@ review_sessions: number,
  */
 closed: Array<string>, 
 /**
+ * What each of those spaces holds of learnings, which goes with it. A space with no
+ * unread learning and no reflection isn't here.
+ */
+learnings: Array<ClosedLearnings>, 
+/**
  * How many lines of the watcher's log are older than the newest it keeps.
  */
 log: number, 
@@ -239,6 +244,16 @@ log: number,
  * less than an hour ago and the `heelr` panel might not have closed their review tabs.
  */
 done: Array<string>, };
+
+export type ClosedLearnings = { space: string, 
+/**
+ * The ids of the learnings no reflection has read, the oldest first.
+ */
+unread: Array<string>, 
+/**
+ * The files of the reflections `heelr reflect` wrote in the space, the first first.
+ */
+reflections: Array<string>, };
 
 export type SettingsShown = { schema: number, 
 /**

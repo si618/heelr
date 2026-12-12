@@ -15,9 +15,9 @@ use heelr::publish_artifact::{self, Change};
 use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
-    inbox, learn, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing,
-    roles, run, run_done, session, settings, space_state, state, status, submit, up, verifier,
-    watch,
+    inbox, learn, marks, playbook, publish_file, reflect, report, review, reviewer, reviewers,
+    reviewing, roles, run, run_done, session, settings, space_state, state, status, submit, up,
+    verifier, watch,
 };
 use serde::Serialize;
 
@@ -252,6 +252,14 @@ fn main() -> ExitCode {
             .map(|learned| {
                 (
                     render(&learned, json, learn::Learned::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Reflect { space, json } => state::root_from_env()
+            .and_then(|root| reflect::reflect(&hc, &root, space.as_deref(), run::now()))
+            .map(|reflected| {
+                (
+                    render(&reflected, json, reflect::Reflected::to_text),
                     ExitCode::SUCCESS,
                 )
             }),
