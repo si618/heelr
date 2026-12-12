@@ -145,6 +145,6 @@
 <text x="646" y="842" class="mono small muted" text-anchor="start">Phase 3</text>
 <rect x="898" y="796" width="256" height="60" rx="10" class="inner planned"/>
 <text x="910" y="821" class="h3 muted" text-anchor="start">GitHub provider</text>
-<text x="910" y="842" class="mono small muted" text-anchor="start">Phase 4</text>
+<text x="910" y="842" class="mono small muted" text-anchor="start">Phase 3</text>
 <text x="634" y="880" class="small muted" text-anchor="start">its own state dir, reavr/, by key · Heelr&#x27;s engine reads the change</text>
 </svg>
