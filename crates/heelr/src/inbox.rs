@@ -21,6 +21,9 @@ use crate::watch::{Kind, News};
 /// The version of the JSON `heelr inbox --json` prints.
 pub const SCHEMA: u32 = 1;
 
+/// What the `no drover` item says to do.
+pub const NO_DROVER_DETAIL: &str = "run `heelr up`";
+
 /// How long a failed run stays in the inbox once its terminal is gone: a day, which is how
 /// long `hc` lists a finished terminal.
 pub const FAILED_KEPT_MS: u64 = 24 * 60 * 60 * 1000;
@@ -30,6 +33,9 @@ pub const FAILED_KEPT_MS: u64 = 24 * 60 * 60 * 1000;
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Why {
+    /// The herd lives and the space has no drover, so nothing brings its work in until
+    /// `heelr up` starts one.
+    NoDrover,
     /// An agent is blocked on a permission, a question, or a sign-in, or a run's review
     /// stopped with findings nobody is fixing.
     NeedsYou,
@@ -47,6 +53,7 @@ impl Why {
     /// The words a person reads for it.
     pub const fn label(self) -> &'static str {
         match self {
+            Self::NoDrover => "no drover",
             Self::NeedsYou => "needs you",
             Self::Failed => "failed",
             Self::TurnEnded => "ended its turn",
@@ -65,7 +72,8 @@ pub struct Item {
     /// The words for `why`, which a panel shows as they are.
     pub label: &'static str,
     /// The terminal to look at. The terminal of a run that failed, or whose review ended,
-    /// might be gone. It's empty for a run with no live terminal that no news names.
+    /// might be gone. It's empty for a run with no live terminal that no news names, and
+    /// for a space with no drover.
     pub address: String,
     /// What Heelr started the terminal for, when it's live: `drover` or `worker`.
     pub role: Option<Role>,
@@ -141,6 +149,7 @@ impl Inbox {
             let who = match (&item.run, &item.role) {
                 (Some(run), _) => format!("run {run}"),
                 (None, Some(role)) => role.as_str().to_string(),
+                (None, None) if item.why == Why::NoDrover => "space".to_string(),
                 (None, None) => "terminal".to_string(),
             };
             let mut line = format!("{:<6} {:<14} {who}", item.address, item.why.label());
@@ -291,8 +300,12 @@ pub fn items(
                 Kind::Failed => Why::Failed,
                 // The agent isn't blocked now, so the news is out of date.
                 Kind::NeedsYou | Kind::WorkingAgain => return None,
-                // What the run waits on isn't the engineer.
-                Kind::Reviewing | Kind::Approved | Kind::ChangesRequested | Kind::Done => {
+                // What the run waits on isn't the engineer. The drover's end names no run.
+                Kind::Reviewing
+                | Kind::Approved
+                | Kind::ChangesRequested
+                | Kind::Done
+                | Kind::DroverEnded => {
                     return None;
                 }
             };
@@ -345,6 +358,32 @@ pub fn items(
     // stable, so items with no time keep the order `hc` listed their terminals in.
     items.sort_by_key(|item| (item.why, item.since.unwrap_or(0)));
     items
+}
+
+/// Puts `no drover` first in `items` while one of the herd in `live` lives and no drover
+/// does. Nothing brings the herd's work in until `heelr up` starts a drover.
+pub fn note_no_drover(items: &mut Vec<Item>, live: &[Entry]) {
+    let has = |wanted: fn(&Role) -> bool| {
+        live.iter()
+            .any(|entry| entry.role.as_ref().is_some_and(wanted))
+    };
+    if has(|role| *role == Role::Drover) || !has(Role::is_herd) {
+        return;
+    }
+    let why = Why::NoDrover;
+    items.insert(
+        0,
+        Item {
+            why,
+            label: why.label(),
+            address: String::new(),
+            role: None,
+            run: None,
+            since: None,
+            detail: Some(NO_DROVER_DETAIL.to_string()),
+            folder: None,
+        },
+    );
 }
 
 /// Says on each blocked worker's item which submissions of the engineer's wait for it, from
@@ -427,6 +466,7 @@ pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<
     let mut items = items(&terminals, &news, &places, at);
     note_waiting(&mut items, &waiting);
     note_unsent(&mut items, &unsent, &terminals, &news);
+    note_no_drover(&mut items, &terminals);
     Ok(Inbox {
         schema: SCHEMA,
         items,
@@ -847,10 +887,14 @@ mod tests {
 
         assert_eq!(inbox.schema, SCHEMA);
         assert_eq!(inbox.space, "sp1");
-        assert_eq!(whys(&inbox.items), [(Why::NeedsYou, "t2")]);
-        assert_eq!(inbox.items[0].since, Some(7));
+        // The worker's drover isn't live.
         assert_eq!(
-            inbox.items[0].detail.as_deref(),
+            whys(&inbox.items),
+            [(Why::NoDrover, ""), (Why::NeedsYou, "t2")]
+        );
+        assert_eq!(inbox.items[1].since, Some(7));
+        assert_eq!(
+            inbox.items[1].detail.as_deref(),
             Some("question: Which anchor?")
         );
     }
@@ -1000,6 +1044,70 @@ mod tests {
     }
 
     #[test]
+    fn note_no_drover_puts_it_first_while_a_worker_lives_without_a_drover() {
+        let live = [worker("t2", "blocked", "fix-anchors")];
+        let mut items = items(&live, &[], &nowhere(), 9);
+
+        note_no_drover(&mut items, &live);
+
+        assert_eq!(whys(&items), [(Why::NoDrover, ""), (Why::NeedsYou, "t2")]);
+        assert_eq!(items[0].label, "no drover");
+        assert_eq!(items[0].detail.as_deref(), Some("run `heelr up`"));
+        assert_eq!((&items[0].run, &items[0].role), (&None, &None));
+    }
+
+    #[test]
+    fn note_no_drover_counts_a_reviewer_as_the_herd() {
+        let live = [entry("t4", Some("working"), Some("reviewer"), None)];
+        let mut items = Vec::new();
+
+        note_no_drover(&mut items, &live);
+
+        assert_eq!(whys(&items), [(Why::NoDrover, "")]);
+    }
+
+    #[test]
+    fn note_no_drover_adds_nothing_beside_a_drover_or_without_a_herd() {
+        let led = [
+            entry("t1", Some("idle"), Some("drover"), None),
+            worker("t2", "working", "fix-anchors"),
+        ];
+        let no_herd = [
+            entry("t5", None, Some("watch"), None),
+            entry("t6", None, None, None),
+        ];
+        let mut beside_a_drover = Vec::new();
+        let mut without_a_herd = Vec::new();
+
+        note_no_drover(&mut beside_a_drover, &led);
+        note_no_drover(&mut without_a_herd, &no_herd);
+
+        assert_eq!(beside_a_drover, []);
+        assert_eq!(without_a_herd, []);
+    }
+
+    #[test]
+    fn to_text_names_the_space_on_its_no_drover_line() {
+        let live = [worker("t2", "working", "fix-anchors")];
+        let mut items = Vec::new();
+        note_no_drover(&mut items, &live);
+        let inbox = Inbox {
+            schema: SCHEMA,
+            space: "sp1".to_string(),
+            space_name: None,
+            demo: None,
+            items,
+        };
+
+        let text = inbox.to_text();
+
+        assert_eq!(
+            text,
+            "space sp1\n       no drover      space: run `heelr up`"
+        );
+    }
+
+    #[test]
     fn to_text_says_when_nothing_waits() {
         let inbox = Inbox {
             schema: SCHEMA,
@@ -1080,7 +1188,7 @@ mod tests {
             .map(|verdict| {
                 let log = [
                     news(3, Kind::ReviewStopped, "fix-anchors", "t2", Some("out")),
-                    news(4, verdict, "fix-anchors", "t2", Some("in S1")),
+                    news(4, verdict, "fix-anchors", "t2", Some("in submission S1")),
                 ];
                 items(&[delivered("t2", "fix-anchors")], &log, &nowhere(), 9)
             })
@@ -1100,7 +1208,13 @@ mod tests {
     fn items_leaves_out_an_approved_run_whose_worker_was_started_again_in_another_terminal() {
         let log = [
             news(3, Kind::Ready, "fix-anchors", "t2", Some("nothing to fix")),
-            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(
+                4,
+                Kind::Approved,
+                "fix-anchors",
+                "t2",
+                Some("in submission S1"),
+            ),
         ];
 
         let items = items(&[delivered_at("t9", "fix-anchors", 2)], &log, &nowhere(), 9);
@@ -1111,7 +1225,13 @@ mod tests {
     #[test]
     fn items_leaves_out_an_approved_run_whose_worker_then_ended_a_turn_without_delivering() {
         let log = [
-            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(
+                4,
+                Kind::Approved,
+                "fix-anchors",
+                "t2",
+                Some("in submission S1"),
+            ),
             news(5, Kind::WorkingAgain, "fix-anchors", "t9", None),
             news(6, Kind::TurnEnded, "fix-anchors", "t9", None),
         ];
@@ -1124,7 +1244,13 @@ mod tests {
     #[test]
     fn items_lists_an_approved_run_again_once_its_worker_delivers_again() {
         let log = [
-            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(
+                4,
+                Kind::Approved,
+                "fix-anchors",
+                "t2",
+                Some("in submission S1"),
+            ),
             news(7, Kind::Ready, "fix-anchors", "t9", Some("nothing to fix")),
         ];
 
@@ -1137,7 +1263,13 @@ mod tests {
     #[test]
     fn items_lists_an_approved_run_whose_worker_reported_progress_since_and_ended_its_turn() {
         let log = [
-            news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1")),
+            news(
+                4,
+                Kind::Approved,
+                "fix-anchors",
+                "t2",
+                Some("in submission S1"),
+            ),
             news(6, Kind::TurnEnded, "fix-anchors", "t9", None),
         ];
         let mut entry = delivered_at("t9", "fix-anchors", 5);
@@ -1150,7 +1282,13 @@ mod tests {
 
     #[test]
     fn items_takes_no_approval_from_an_earlier_run_of_the_same_name() {
-        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+        let log = [news(
+            4,
+            Kind::Approved,
+            "fix-anchors",
+            "t2",
+            Some("in submission S1"),
+        )];
         let mut started = worker("t9", "done", "fix-anchors");
         started.turns = 1;
         started.progress = Some(crate::run::Progress {
@@ -1170,7 +1308,13 @@ mod tests {
 
     #[test]
     fn items_lists_an_approved_run_whose_restarted_worker_is_blocked_or_failed() {
-        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+        let log = [news(
+            4,
+            Kind::Approved,
+            "fix-anchors",
+            "t2",
+            Some("in submission S1"),
+        )];
         let reporting = |status: &str| {
             let mut entry = delivered_at("t9", "fix-anchors", 2);
             entry.status = Some(AgentState::from(status));
@@ -1186,7 +1330,13 @@ mod tests {
 
     #[test]
     fn items_lists_a_worker_that_reports_an_error_after_the_engineer_approved_its_run() {
-        let log = [news(4, Kind::Approved, "fix-anchors", "t2", Some("in S1"))];
+        let log = [news(
+            4,
+            Kind::Approved,
+            "fix-anchors",
+            "t2",
+            Some("in submission S1"),
+        )];
 
         let items = items(&[worker("t2", "error", "fix-anchors")], &log, &nowhere(), 9);
 

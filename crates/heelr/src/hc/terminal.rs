@@ -45,6 +45,13 @@ impl Role {
         }
     }
 
+    /// Whether it's one of the herd: an agent the drover's work started, such as a worker
+    /// or a reviewer, which goes on without the drover. A role Heelr doesn't know counts,
+    /// because only Heelr sets `heelr.role`.
+    pub const fn is_herd(&self) -> bool {
+        !matches!(self, Self::Drover | Self::Watch)
+    }
+
     /// The role that `labels` name, when they name one.
     pub fn of(labels: &BTreeMap<String, String>) -> Option<Self> {
         labels

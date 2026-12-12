@@ -146,7 +146,7 @@ pub(crate) fn judge(
         .map(|thread| thread.finding.id.clone())
         .collect();
     let text = if fake {
-        demo::fake_verifying(&ids)
+        demo::fake_verifying(&reviewer::titled_run(space, &round.root, &worktree), &ids)
     } else {
         brief(&worktree, round, &waiting)
     };
@@ -451,6 +451,23 @@ mod tests {
                 if argv[..5] == ["heelr", "review", "vote", "F1", "--real"])
         });
         assert!(confirms, "{scenario:?}");
+    }
+
+    #[test]
+    fn start_in_a_demo_with_fake_agents_titles_the_verifier_with_the_run_delivered_there() {
+        let (_state, repo, space) = reviewed_in_a_fake_demo();
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        crate::fixes::fixture::deliver(&space, "drover-lost", repo.path(), 2);
+        let hc = fake_shell(FAKE_VERIFIER_TEMPLATE);
+
+        start(&hc, &space, "sp1", repo.path(), 1).unwrap();
+
+        let task = hc.launched.borrow()[0].task.clone();
+        let scenario = heelr_fake_agent::scenario_in(&task, Path::new(".")).unwrap();
+        assert_eq!(
+            scenario.steps[0],
+            heelr_fake_agent::Step::Title("drover-lost\u{a0}verifier".to_string())
+        );
     }
 
     #[test]

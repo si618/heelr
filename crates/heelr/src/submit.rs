@@ -17,7 +17,9 @@ use crate::error::Error;
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Reached, Sent};
 use crate::follow_ups;
-use crate::hc::{Hc, Role, live_terminals, task_not_sent};
+use crate::hc::{
+    Detail, Hc, ROLE_LABEL, Role, VERDICT_LABEL, find_labelled, live_terminals, task_not_sent,
+};
 use crate::marks::{self, Mark, On};
 use crate::review::{self, Round};
 use crate::reviewing;
@@ -182,6 +184,24 @@ pub struct Submitted {
     /// The submission that already gave this verdict on the round, such as `S1`, when one
     /// did. The verdict was news of the run then, so this one is no news.
     pub repeats: Option<String>,
+    /// Whether the space's drover was labelled with the verdict, so the watcher tells it at
+    /// once. `None` when the submission recorded no verdict for the watcher.
+    pub drover_label: Option<DroverLabel>,
+}
+
+/// What came of labelling the space's drover with a verdict that `heelr review submit`
+/// recorded. The submission stands whatever it is, and the watcher tells the verdict at its
+/// next heartbeat when the drover wasn't labelled.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum DroverLabel {
+    /// The drover in `address` carries the verdict's label.
+    Labelled { address: String },
+    /// The space has no live drover to label.
+    NoDrover,
+    /// `hc` couldn't list the space or set the label, for `reason`.
+    Failed { reason: String },
 }
 
 /// A blocked worker that a submission waits for.
@@ -200,10 +220,16 @@ impl Submitted {
     /// The result as the engineer reads it in a terminal.
     pub fn to_text(&self) -> String {
         let mut text = format!("submitted {}", self.submission.to_line());
+        if let Some(DroverLabel::Failed { reason }) = &self.drover_label {
+            let _ = write!(
+                text,
+                "\nthe drover wasn't told at once, so the watcher tells it at its next heartbeat: {reason}"
+            );
+        }
         if let Some(first) = &self.repeats {
             let _ = write!(
                 text,
-                "\n{first} already {} round {}, so this is no news of its run",
+                "\nsubmission {first} already {} round {}, so this is no news of its run",
                 self.submission.verdict.did(),
                 self.submission.round
             );
@@ -367,7 +393,7 @@ pub fn submit(
     // reads an id the log doesn't hold, even when this process is stopped in between. A
     // line that can't go takes the submission out again. Nothing in here reads the threads
     // log again: that would wait on this lock for ever.
-    space.threads(&worktree).move_then(
+    let (submitted, kept, listed) = space.threads(&worktree).move_then(
         |entries: &[Entry]| {
             let comments: Vec<Comment> = pending(entries, round.n).into_iter().cloned().collect();
             let marks_to_send = marks::to_send(entries, &handed);
@@ -486,6 +512,9 @@ pub fn submit(
             let says_something = !said.is_empty() || submission.body.is_some();
             let path = says_something.then(|| space.submission(&worktree, &submission.id));
             let mut waits = None;
+            // The drover, when the space is listed to reach the worker, so it isn't listed
+            // again for the label.
+            let mut listed = None;
             // A run that `heelr run done` ended takes nothing more, as a review started by
             // hand doesn't: the file is written, and no worker is sent it or started again.
             let run = match fixes::run_in(space, round)? {
@@ -496,14 +525,16 @@ pub fn submit(
             // that can't be written leaves nothing sent. The watcher makes no news of a
             // submission that a line that can't go takes out again. A verdict the round
             // already had was news when it was first given.
-            if let (Some(run), None) = (&run, &repeats) {
-                verdicts::keep(space, &worktree, &submission, run)?;
-            }
+            let kept = match (&run, &repeats) {
+                (Some(run), None) => verdicts::keep(space, &worktree, &submission, run)?,
+                _ => false,
+            };
             let sent = match (&path, run) {
                 (Some(path), Some(run)) => {
                     let text = text(&worktree, round, &submission, &said);
                     let pointer = pointer(round, &submission);
                     let live = live_terminals(hc, space_id)?;
+                    listed = Some(drover_in(&live));
                     if let Some(worker) = waiting::blocked(&live, &run) {
                         // `hc` refuses to type into a blocked program, so the submission
                         // waits for the watcher.
@@ -547,7 +578,7 @@ pub fn submit(
                 }
                 (None, _) => None,
             };
-            Ok(Submitted {
+            let submitted = Submitted {
                 schema: review::SCHEMA,
                 worktree: worktree.clone(),
                 submission,
@@ -555,9 +586,67 @@ pub fn submit(
                 sent,
                 waits,
                 repeats,
-            })
+                drover_label: None,
+            };
+            Ok((submitted, kept, listed))
         },
-    )
+    )?;
+    // The label is set once the submission stands, outside the log's lock, because an
+    // `hc` call can take a while when a machine can't be reached.
+    let mut submitted = submitted;
+    if kept {
+        let value = verdict_value(&submitted.worktree, &submitted.submission);
+        submitted.drover_label = Some(tell_drover(hc, space_id, listed, &value));
+    }
+    Ok(submitted)
+}
+
+/// The address of the drover among `live`, if one is.
+fn drover_in(live: &[Detail]) -> Option<String> {
+    live.iter()
+        .find(|terminal| terminal.has_role(&Role::Drover))
+        .map(|terminal| terminal.address.clone())
+}
+
+/// The value of the `heelr.verdict` label for `submission` in the review of `worktree`:
+/// the review, the submission's id, and when it was made, such as `fix-anchors:S2:1765`.
+/// Each verdict the watcher is told of has its own, so two in the same millisecond still
+/// change the label.
+fn verdict_value(worktree: &str, submission: &Submission) -> String {
+    format!("{worktree}:{}:{}", submission.id, submission.at)
+}
+
+/// Sets `heelr.verdict` on the space's live drover to `value`, so the watcher hears of the
+/// verdict just recorded at once, and says what came of it. `listed` is the drover a
+/// listing of the space already found, if the command made one. The verdict is already
+/// kept, and the watcher reads it at its next heartbeat anyway, so neither a space with no
+/// drover nor a label `hc` refuses fails the command.
+fn tell_drover(
+    hc: &impl Hc,
+    space_id: &str,
+    listed: Option<Option<String>>,
+    value: &str,
+) -> DroverLabel {
+    let drover = match listed {
+        Some(listed) => listed,
+        None => match find_labelled(hc, space_id, ROLE_LABEL, Role::Drover.as_str()) {
+            Ok(found) => found,
+            Err(error) => {
+                return DroverLabel::Failed {
+                    reason: error.to_string(),
+                };
+            }
+        },
+    };
+    let Some(address) = drover else {
+        return DroverLabel::NoDrover;
+    };
+    match hc.label(&address, VERDICT_LABEL, value) {
+        Ok(()) => DroverLabel::Labelled { address },
+        Err(error) => DroverLabel::Failed {
+            reason: error.to_string(),
+        },
+    }
 }
 
 /// An error of [`fixes::send`] as the engineer who ran `command` reads it. The watcher

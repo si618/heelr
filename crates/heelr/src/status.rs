@@ -52,8 +52,8 @@ pub struct Report {
     pub leftovers: usize,
     /// The last things the space's watcher wrote to its terminal, the newest first.
     pub log: Vec<Logged>,
-    /// The watcher this command started, or failed to start, because the space's drover is
-    /// live and its watcher isn't. `None` when it started none.
+    /// The watcher this command started, or failed to start, because the space's drover or
+    /// herd is live and its watcher isn't. `None` when it started none.
     pub watcher: Option<Revived>,
 }
 
@@ -120,6 +120,13 @@ impl Report {
         ));
         if self.terminals.is_empty() {
             lines.push("no live terminals".to_string());
+        }
+        if self
+            .inbox
+            .iter()
+            .any(|item| item.why == inbox::Why::NoDrover)
+        {
+            lines.push(format!("no drover: {}", inbox::NO_DROVER_DETAIL));
         }
         for entry in &self.terminals {
             let mut line = format!(
@@ -251,6 +258,7 @@ pub fn report(
     let mut inbox = inbox::items(&terminals, &news, &places, at);
     inbox::note_waiting(&mut inbox, &waiting);
     inbox::note_unsent(&mut inbox, &unsent, &terminals, &news);
+    inbox::note_no_drover(&mut inbox, &terminals);
     let folder = Space::new(root, &space)?;
     let leftovers = clean::leftovers(
         &folder,
@@ -752,6 +760,46 @@ mod tests {
             report.to_text().lines().nth(2).unwrap(),
             "t2     claude-code  working  worker fix-anchors 40% Moved two anchors  (this terminal)"
         );
+    }
+
+    #[test]
+    fn report_says_when_the_herd_lives_and_the_drover_does_not() {
+        let mut hc = two_spaces();
+        hc.terminals.remove(0);
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.inbox[0].why, inbox::Why::NoDrover);
+        assert_eq!(
+            report.to_text().lines().nth(1),
+            Some("no drover: run `heelr up`")
+        );
+    }
+
+    #[test]
+    fn report_takes_a_kept_drover_that_herdr_core_recovers_as_the_drover() {
+        let mut hc = two_spaces();
+        hc.terminals[0] = crate::hc::fake::recovering(hc.terminals[0].clone(), "server_stop");
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        assert!(
+            report
+                .inbox
+                .iter()
+                .all(|item| item.why != inbox::Why::NoDrover),
+            "{:?}",
+            report.inbox
+        );
+    }
+
+    #[test]
+    fn to_text_says_nothing_of_the_drover_while_it_lives() {
+        let hc = two_spaces();
+
+        let text = report(&hc, &root(), Some("sp1"), 7, 9).unwrap().to_text();
+
+        assert!(!text.contains("no drover"), "{text}");
     }
 
     #[test]

@@ -92,7 +92,7 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
             .unwrap();
         assert_eq!(approved["kind"], "approved", "{status:#}");
         assert_eq!(
-            approved["detail"], "the engineer approved round 3 of its review, in S2",
+            approved["detail"], "the engineer approved round 3 of its review, in submission S2",
             "{status:#}"
         );
         // An approved run waits on nobody.

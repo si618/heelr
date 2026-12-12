@@ -5,6 +5,7 @@ The manual for Heelr's CLI, `heelr`. Heelr gives a Herdr space one lead agent, t
 - **Space:** a Herdr space. `heelr` finds it from the terminal `$HC_TERMINAL_ID` names, and `--space <id>` names another.
 - **Run:** one unit of work that one worker finishes and checks alone.
 - **Round:** a worktree's work as one review froze it. Reviewers record findings on it, and verifiers vote on each finding.
+- **Ids:** in a review, `F1` is a finding, `C1` a comment or a question of the engineer's, and `S1` a submission: one review the engineer submitted on a round.
 - **Engineer:** the person you work for. Only they approve a run.
 
 For a command's exact arguments, run `heelr <command> --help`. `heelr --help` lists the commands. Most take `--json`.
@@ -86,5 +87,5 @@ heelr review more    # grant one more round to a review that stopped, when the e
 - **`heelr clean`:** lists what a space still holds about runs that are over. It keeps a run for an hour after `heelr run done`. It removes nothing without `--yes`, which is the engineer's to ask for.
 - **`heelr dock` and `heelr undock`:** put Heelr's panel and its sidebar line into a layout of the Herdr app, and take them out. They change what the engineer sees, so run one only when they ask.
 - **`heelr demo --fake`:** shows the features in a space of the demo's own, `heelr-demo-fake`, with no model. `heelr demo end` removes it.
-- **`heelr watch`:** the watcher itself. It runs only in the terminal Heelr starts it in. `heelr status`, `heelr run status`, and `heelr run deliver` start it again when the space's drover is live and its watcher isn't.
+- **`heelr watch`:** the watcher itself. It runs only in the terminal Heelr starts it in. `heelr status`, `heelr run status`, and `heelr run deliver` start it again when the space's drover or any of its herd is live and its watcher isn't.
 - **`heelr session`:** prints an agent's session arguments and records the session. A template's command runs it before the agent starts, so don't run it.

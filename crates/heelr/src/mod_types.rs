@@ -109,6 +109,7 @@ fn rendered() -> String {
         comments::Commented,
         ask::Asked,
         submit::Submitted,
+        submit::DroverLabel,
         fixes::Sent,
         submit::Waits,
         fixes::Reached,

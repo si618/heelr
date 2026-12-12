@@ -45,16 +45,16 @@ enum Record {
     Other,
 }
 
-/// Records the verdict of `submission` for the watcher, as news of `run`. A submission
-/// that only comments records nothing.
+/// Records the verdict of `submission` for the watcher, as news of `run`, and returns
+/// whether it did. A submission that only comments records nothing.
 pub(crate) fn keep(
     space: &Space,
     worktree: &str,
     submission: &Submission,
     run: &str,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     if submission.verdict == Verdict::Comment {
-        return Ok(());
+        return Ok(false);
     }
     space.inbox().append(&Record::Decided(Decided {
         worktree: worktree.to_string(),
@@ -63,7 +63,8 @@ pub(crate) fn keep(
         run: run.to_string(),
         verdict: submission.verdict,
         at: submission.at,
-    }))
+    }))?;
+    Ok(true)
 }
 
 /// The verdicts in the space that the watcher hasn't made news of, the earliest first.
@@ -122,27 +123,29 @@ pub(crate) fn announce(space: &Space, decided: &Decided) -> Result<Announced, Er
         .any(|entry| matches!(entry, Entry::Submission(held) if held.id == *submission && held.at == decided.at && held.verdict == decided.verdict));
     if !submitted {
         return Ok(Announced::Nothing(format!(
-            "review of {worktree}: {submission} isn't in the review's log, so it's no news of run `{run}`"
+            "review of {worktree}: submission {submission} isn't in the review's log, so it's no news of run `{run}`"
         )));
     }
     let rounds: Vec<Round> = space.review(worktree).read()?.records;
     let latest = rounds.last().map_or(*round, |last| last.n);
     Ok(match decided.verdict {
         Verdict::Approve if latest > *round => Announced::Nothing(format!(
-            "review of {worktree}: {submission} approved round {round}, and round {latest} has opened since, so run `{run}` isn't approved"
+            "review of {worktree}: submission {submission} approved round {round}, and round {latest} has opened since, so run `{run}` isn't approved"
         )),
         Verdict::Approve => Announced::News {
             kind: Kind::Approved,
-            detail: format!("the engineer approved round {round} of its review, in {submission}"),
+            detail: format!(
+                "the engineer approved round {round} of its review, in submission {submission}"
+            ),
         },
         Verdict::RequestChanges => Announced::News {
             kind: Kind::ChangesRequested,
             detail: format!(
-                "the engineer asked for changes on round {round} of its review, in {submission}"
+                "the engineer asked for changes on round {round} of its review, in submission {submission}"
             ),
         },
         Verdict::Comment => Announced::Nothing(format!(
-            "review of {worktree}: {submission} gives no verdict, so it's no news of run `{run}`"
+            "review of {worktree}: submission {submission} gives no verdict, so it's no news of run `{run}`"
         )),
     })
 }

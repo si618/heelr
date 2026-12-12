@@ -3,7 +3,7 @@
 //! watcher as stuck, so a watcher making call after slow call isn't taken as stuck.
 
 use crate::error::Error;
-use crate::hc::{Detail, Events, Hc, Launch, Listed, Program, Started, Typed};
+use crate::hc::{Detail, Events, Hc, Launch, Listed, Program, Role, Started, Typed};
 use crate::run;
 use crate::state::{Space, write_whole};
 
@@ -42,6 +42,10 @@ impl<H: Hc> Hc for Alive<'_, H> {
 
     fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
         self.after(self.hc.run_terminals(run))
+    }
+
+    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error> {
+        self.after(self.hc.role_terminals(role))
     }
 
     fn own_address(&self) -> Option<&str> {

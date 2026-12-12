@@ -108,6 +108,8 @@ export function age(since, now) {
 // this mod keeps no copy of them.
 /** @type {Record<string, string>} */
 const COLOURS = {
+  // The herd's news waits for a drover, so nothing it does reaches you.
+  "no-drover": "blocked",
   "needs-you": "blocked",
   failed: "blocked",
   "turn-ended": "idle",
@@ -343,9 +345,11 @@ export function waitingLine(report, error) {
     text: `Heelr: ${inbox.length} waiting`,
     colour: colourOf(inbox[0].why),
     hint: inbox
-      .map(
-        (item) =>
-          `${item.run ?? item.role ?? item.address} ${labelOf(item, item.why)}`,
+      // A space with no drover has no run, role, or terminal to name.
+      .map((item) =>
+        [item.run ?? item.role ?? item.address, labelOf(item, item.why)]
+          .filter(Boolean)
+          .join(" "),
       )
       .join(", "),
   };
@@ -705,3 +709,53 @@ export const CLEAN = {
   icon: "mods/heelr/brush-cleaning.svg",
   text: "Clean up",
 };
+
+/**
+ * What the panel shows that the app's `terminals()` can tell has changed, as one string: for
+ * each of the space's terminals, its address, its status, and its `heelr.*` labels. The
+ * space's terminals carry `herdr.space=<space>`. The watcher carries `heelr.space` in its
+ * place, so it's left out: a status call can start a watcher, and a watcher that ends at
+ * once would have each call start the next. A change of title, size, or foreground, or of
+ * a label the app sets, such as `herdr.seen`, leaves the key as it was, so it starts no call.
+ *
+ * The app gives a space on another machine an id that starts with the machine's name, such
+ * as `wsl/sp1`, and its labels hold the id as that machine knows it, `sp1`. `terminals()`
+ * lists every machine's terminals, and two machines can each have a space `sp1`, so a
+ * terminal counts only when its address names the space's machine: `wsl/t2` for `wsl`,
+ * and `t2`, with no machine, for this one.
+ * @param {Record<string, any>[]} terminals What the app's `terminals()` gives.
+ * @param {{ id: string, machine: string | null }} shownSpace The shown space, from `spaces()`.
+ */
+export function terminalsKey(terminals, shownSpace) {
+  const { id, machine } = shownSpace;
+  const space =
+    machine && id.startsWith(`${machine}/`) ? id.slice(machine.length + 1) : id;
+  const onMachine = (/** @type {string} */ address) =>
+    machine ? address.startsWith(`${machine}/`) : !address.includes("/");
+  const mine = terminals.flatMap((terminal) => {
+    const labels = terminal.labels ?? {};
+    if (labels["herdr.space"] !== space || !onMachine(terminal.address))
+      return [];
+    const heelr = Object.keys(labels)
+      .filter((key) => key.startsWith("heelr."))
+      .sort()
+      .map((key) => [key, labels[key]]);
+    return [[terminal.address, terminal.status ?? null, heelr]];
+  });
+  mine.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return JSON.stringify([space, mine]);
+}
+
+/**
+ * Whether a render runs `heelr status` now. It does for a space the panel hasn't asked
+ * about, and when the space's terminals have changed since the last call started. While a
+ * call for the space runs, a change waits: the render that call's answer brings finds the
+ * key still changed, and asks then. A render whose key is the last call's asks nothing.
+ * @param {{ shown: string, asked: string | null, key: string, keyAsked: string | null, running: string | null }} state
+ *   The shown space's id, the space the last call asked about, the key `terminalsKey` gives
+ *   now and when the last call started, and the space of the call that's running, if one is.
+ */
+export function askNow({ shown, asked, key, keyAsked, running }) {
+  if (shown !== asked) return true;
+  return key !== keyAsked && running !== shown;
+}

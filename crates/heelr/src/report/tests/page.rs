@@ -179,3 +179,16 @@ fn page_shows_the_newest_news_first_and_no_more_than_the_limit() {
     assert_eq!(page.news[0].at, count);
     assert_eq!(page.news[NEWS_SHOWN - 1].at, 4);
 }
+
+#[test]
+fn page_lists_no_run_for_the_drovers_end() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = Space::new(folder.path(), "sp1").unwrap().news();
+    let ended = News::drover_ended(1_000, "t1", "exited with code 0".to_string());
+    log.append(&ended).unwrap();
+
+    let page = page(&herd(), folder.path(), Some("sp1"), 1_001).unwrap();
+
+    assert!(page.runs.iter().all(|run| !run.name.is_empty()), "{page:?}");
+    assert_eq!(page.news, [ended]);
+}
