@@ -2,7 +2,7 @@
 //! hard, counted by the CLI with no model.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::Error;
 use crate::findings::{self, Entry, Proposal, Verdict};
@@ -154,13 +154,23 @@ fn review_of(folder: &Path, reviews: &BTreeMap<String, Vec<Round>>) -> Option<St
 
 /// Whether `folder` is `root` or inside it. git prints a root's real path, and the folder
 /// a worker ran in can spell it another way: through a link, or on Windows with a short
-/// name or another case. So both are compared as the file system resolves them. A folder
-/// that's gone, as a removed worktree is, is compared as it was recorded.
+/// name or another case. So both are compared as the file system resolves them.
 fn inside(folder: &Path, root: &Path) -> bool {
-    match (folder.canonicalize(), root.canonicalize()) {
-        (Ok(folder), Ok(root)) => folder.starts_with(root),
-        _ => folder.starts_with(root),
-    }
+    resolved(folder).starts_with(resolved(root))
+}
+
+/// `path` as the file system resolves it. A path that's gone, as a removed worktree is,
+/// resolves its nearest folder that's still there and keeps the rest as recorded, so
+/// `/var/folders/a/wt` and `/private/var/folders/a/wt` on macOS still resolve the same.
+/// A path none of whose folders is there stays as recorded.
+fn resolved(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|there| {
+            let real = there.canonicalize().ok()?;
+            let rest = path.strip_prefix(there).ok()?;
+            Some(real.join(rest))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 /// What the review of `worktree` says, with its `rounds`.
@@ -547,6 +557,36 @@ mod tests {
             &[json!({
                 "run": "fix-anchors", "at": 3, "text": "t", "done": null, "ready": true,
                 "folder": link.join("crates"),
+            })],
+        );
+
+        let digests = digest(&space, &[]).unwrap();
+
+        let fixing = of_run(&digests, "fix-anchors");
+        assert_eq!(
+            (fixing.review.as_deref(), fixing.rounds),
+            (Some("fix-anchors"), 1)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn digest_gives_a_run_its_review_when_its_removed_worktree_was_spelled_another_way() {
+        let (state, space) = space();
+        // The worktree is gone and its parent stays, as `/private/var/folders/...` and
+        // `/var/folders/...` on macOS, after `git worktree remove`.
+        let parent = state.path().join("folders");
+        std::fs::create_dir_all(&parent).unwrap();
+        let link = state.path().join("link");
+        std::os::unix::fs::symlink(&parent, &link).unwrap();
+        let mut first = round("fix-anchors", 1);
+        first["root"] = json!(parent.join("fix-anchors"));
+        append(&space.review("fix-anchors"), &[first]);
+        append(
+            &space.progress(),
+            &[json!({
+                "run": "fix-anchors", "at": 3, "text": "t", "done": null, "ready": true,
+                "folder": link.join("fix-anchors").join("crates"),
             })],
         );
 
