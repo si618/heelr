@@ -147,9 +147,20 @@ fn review_of(folder: &Path, reviews: &BTreeMap<String, Vec<Round>>) -> Option<St
     reviews
         .iter()
         .filter_map(|(worktree, rounds)| Some((worktree, &rounds.first()?.root)))
-        .filter(|(_, root)| folder.starts_with(root))
+        .filter(|(_, root)| inside(folder, root))
         .max_by_key(|(_, root)| root.components().count())
         .map(|(worktree, _)| worktree.clone())
+}
+
+/// Whether `folder` is `root` or inside it. git prints a root's real path, and the folder
+/// a worker ran in can spell it another way: through a link, or on Windows with a short
+/// name or another case. So both are compared as the file system resolves them. A folder
+/// that's gone, as a removed worktree is, is compared as it was recorded.
+fn inside(folder: &Path, root: &Path) -> bool {
+    match (folder.canonicalize(), root.canonicalize()) {
+        (Ok(folder), Ok(root)) => folder.starts_with(root),
+        _ => folder.starts_with(root),
+    }
 }
 
 /// What the review of `worktree` says, with its `rounds`.
@@ -515,6 +526,36 @@ mod tests {
         assert_eq!(
             of_run(&digests, "fix-anchors").review.as_deref(),
             Some("fix-anchors")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn digest_gives_a_run_its_review_when_its_folder_is_spelled_another_way() {
+        let (state, space) = space();
+        let checkout = state.path().join("fix-anchors");
+        std::fs::create_dir_all(checkout.join("crates")).unwrap();
+        // git prints the real path, and the folder a worker ran in can reach it through a
+        // link, as `/var` reaches `/private/var` on macOS.
+        let link = state.path().join("link");
+        std::os::unix::fs::symlink(&checkout, &link).unwrap();
+        let mut first = round("fix-anchors", 1);
+        first["root"] = json!(checkout);
+        append(&space.review("fix-anchors"), &[first]);
+        append(
+            &space.progress(),
+            &[json!({
+                "run": "fix-anchors", "at": 3, "text": "t", "done": null, "ready": true,
+                "folder": link.join("crates"),
+            })],
+        );
+
+        let digests = digest(&space, &[]).unwrap();
+
+        let fixing = of_run(&digests, "fix-anchors");
+        assert_eq!(
+            (fixing.review.as_deref(), fixing.rounds),
+            (Some("fix-anchors"), 1)
         );
     }
 
