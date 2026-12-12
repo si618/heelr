@@ -245,6 +245,16 @@ log: number,
  */
 done: Array<string>, };
 
+export type ClosedLearnings = { space: string, 
+/**
+ * The ids of the learnings no reflection has read, the oldest first.
+ */
+unread: Array<string>, 
+/**
+ * The files of the reflections `heelr reflect` wrote in the space, the first first.
+ */
+reflections: Array<string>, };
+
 export type SettingsShown = { schema: number, 
 /**
  * The engineer's settings file, whether or not it exists yet.
