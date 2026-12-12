@@ -259,6 +259,11 @@ impl Space {
         Log::new(self.dir.join("sessions.jsonl"))
     }
 
+    /// The surprises and corrections that agents and the engineer recorded with `heelr learn`.
+    pub fn learnings(&self) -> Log {
+        Log::new(self.dir.join("learnings.jsonl"))
+    }
+
     /// Each worktree `heelr run start --worktree` made, with its repository and its run.
     pub fn worktrees(&self) -> Log {
         Log::new(self.dir.join("worktrees.jsonl"))

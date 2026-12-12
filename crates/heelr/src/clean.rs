@@ -628,6 +628,7 @@ mod tests {
     use crate::hc::Role;
     use crate::hc::fake::{FakeHc, reporting};
     use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
+    use crate::learn::Learning;
     use crate::review::{BaseFrom, reference};
     use crate::run::Progress;
     use crate::session::{AGENT, Session};
@@ -817,6 +818,33 @@ mod tests {
         assert_eq!(runs_of(&space.progress()), ["live", "live"]);
         assert_eq!(runs_of(&space.sessions()), ["live"]);
         assert_eq!(names(&space.briefs()).unwrap(), ["live.md"]);
+    }
+
+    #[test]
+    fn clean_leaves_the_learnings_of_the_runs_that_are_over_alone() {
+        let (state, space) = space();
+        let learned = Learning {
+            id: "L1".to_string(),
+            at: 5,
+            role: Some(Role::Worker),
+            run: Some("old".to_string()),
+            review: None,
+            round: None,
+            reviewer: None,
+            address: Some("t9".to_string()),
+            session: None,
+            folder: PathBuf::from("/work"),
+            about: None,
+            happened: "the brief named a file that isn't there".to_string(),
+            helped: "a brief that names the folder".to_string(),
+        };
+        space.learnings().append(&learned).unwrap();
+
+        let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+        assert_eq!(cleaned.runs, ["old", "older"]);
+        let kept = space.learnings().read::<Learning>().unwrap().records;
+        assert_eq!(kept, [learned]);
     }
 
     #[test]

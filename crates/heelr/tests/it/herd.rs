@@ -54,6 +54,7 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     ];
     let diff = herd.in_folder(&demo.join("alpha"), HEELR, &diff);
     let page = fs::read_to_string(demo.join("progress.html")).unwrap();
+    let learnings = fs::read_to_string(demo.join("state/learnings.jsonl")).unwrap();
     let typed_in = herd.status();
     let ended: Value = serde_json::from_str(&herd.heelr(&["demo", "end", "--json"])).unwrap();
     let after = herd.json_in(FAKE_DEMO_SPACE, &["status"]);
@@ -114,6 +115,34 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
         alpha,
         "step 1\nstep 2\nstep 3\nstep 4\nstep 5\nstep 6\nstep 7\n"
     );
+    // Each worker records the review's correction with `heelr learn`, and the CLI adds
+    // who it is and where from the worker's terminal.
+    let mut learned: Vec<Value> = learnings
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    learned.sort_by_key(|learning| learning["run"].as_str().unwrap_or_default().to_string());
+    assert_eq!(learned.len(), 2, "{learnings}");
+    for (learning, run) in learned.iter().zip(["alpha", "beta"]) {
+        assert_eq!(learning["role"], "worker", "{learning:#}");
+        assert_eq!(learning["run"], run, "{learning:#}");
+        assert_eq!(learning["about"], "prompt", "{learning:#}");
+        assert!(learning["address"].is_string(), "{learning:#}");
+        assert!(
+            learning["folder"].as_str().unwrap().ends_with(run),
+            "{learning:#}"
+        );
+        assert_eq!(
+            learning["helped"], "a brief that says how many steps the run needs",
+            "{learning:#}"
+        );
+    }
+    let mut ids: Vec<&str> = learned
+        .iter()
+        .map(|learning| learning["id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["L1", "L2"], "{learnings}");
     // The watcher ends each reviewer and verifier once it's done.
     for role in ["reviewer", "security", "adversary", "verifier"] {
         assert_eq!(with_role(&status, role).len(), 0, "{status:#}");

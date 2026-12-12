@@ -230,8 +230,8 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
 /// worker's brief asks. At each of its first four steps it also changes, adds, and
 /// removes the [`sample`] files of one language, so its review has a diff of C#, Rust,
 /// Markdown, and TypeScript to show. Its review hands it one finding, [`fake_reading`]'s, so it then
-/// waits for the line that names it, adds a sixth step, answers the finding, and
-/// delivers again. The engineer's round, which [`fake_route`] plays, then asks for a
+/// waits for the line that names it, adds a sixth step, answers the finding, records
+/// the correction with `heelr learn`, and delivers again. The engineer's round, which [`fake_route`] plays, then asks for a
 /// seventh step in one comment, so it waits for that line, adds the step, answers the
 /// comment, commits its work, and delivers a third time.
 fn fake_brief(run: &str) -> String {
@@ -256,6 +256,11 @@ fn fake_brief(run: &str) -> String {
     steps.push(json!({ "append": { "path": file, "text": "step 6\n" } }));
     steps.push(json!({ "run": [
         "heelr", "review", "reply", "F1", "--fixed", "--note", "added a sixth step",
+    ] }));
+    steps.push(json!({ "run": [
+        "heelr", "learn", "the review asked for a sixth step that the brief didn't name",
+        "--helped", "a brief that says how many steps the run needs",
+        "--about", "prompt",
     ] }));
     steps.push(json!({ "run": ["heelr", "run", "deliver", "fixed what the review found"] }));
     steps.push(json!({ "say": format!("{file} holds 6 lines, and the review's finding is answered. Waiting for the engineer.") }));
@@ -716,12 +721,13 @@ mod tests {
     }
 
     #[test]
-    fn a_fake_brief_waits_for_its_review_then_fixes_answers_and_delivers_again() {
+    fn a_fake_brief_waits_for_its_review_then_fixes_answers_records_a_learning_and_delivers_again()
+    {
         let brief = fake_brief("beta");
 
         let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&brief).unwrap();
 
-        let after_delivery = &scenario.steps[26..31];
+        let after_delivery = &scenario.steps[26..32];
         assert_eq!(
             after_delivery,
             [
@@ -739,6 +745,15 @@ mod tests {
                     "--note",
                     "added a sixth step"
                 ]),
+                ran(&[
+                    "heelr",
+                    "learn",
+                    "the review asked for a sixth step that the brief didn't name",
+                    "--helped",
+                    "a brief that says how many steps the run needs",
+                    "--about",
+                    "prompt",
+                ]),
                 ran(&["heelr", "run", "deliver", "fixed what the review found"]),
                 Step::Say(
                     "beta.txt holds 6 lines, and the review's finding is answered. Waiting for the engineer."
@@ -754,7 +769,7 @@ mod tests {
 
         let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&brief).unwrap();
 
-        let after_second_delivery = &scenario.steps[31..];
+        let after_second_delivery = &scenario.steps[32..];
         assert_eq!(
             after_second_delivery,
             [

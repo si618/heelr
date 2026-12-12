@@ -15,8 +15,9 @@ use heelr::publish_artifact::{self, Change};
 use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
-    inbox, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing, roles,
-    run, run_done, session, settings, space_state, state, status, submit, up, verifier, watch,
+    inbox, learn, marks, playbook, publish_file, report, review, reviewer, reviewers, reviewing,
+    roles, run, run_done, session, settings, space_state, state, status, submit, up, verifier,
+    watch,
 };
 use serde::Serialize;
 
@@ -231,6 +232,29 @@ fn main() -> ExitCode {
         Command::Session => session_command(&hc),
         Command::Report { command } => report_command(&hc, command),
         Command::Review { command } => review_command(&hc, command),
+        Command::Learn {
+            happened,
+            helped,
+            about,
+            space,
+            json,
+        } => state::root_from_env()
+            .and_then(|root| {
+                let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
+                let named = "clap offers only the names the library reads";
+                let note = learn::Note {
+                    happened: &happened,
+                    helped: &helped,
+                    about: about.map(|about| about.parse().expect(named)),
+                };
+                learn::record(&hc, &root, space.as_deref(), &folder, note, run::now())
+            })
+            .map(|learned| {
+                (
+                    render(&learned, json, learn::Learned::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
         Command::Playbook { command } => match command {
             PlaybookCommand::List { json } => playbooks()
                 .and_then(|folder| playbook::list(&folder))

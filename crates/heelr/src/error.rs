@@ -277,6 +277,8 @@ pub enum Error {
     SpaceClosed { space: String },
     /// `heelr down` found no live terminal in the space, and no state of it.
     UnknownSpace { space: String },
+    /// `heelr learn` found no state of the space it was given or runs in.
+    NoSpaceState { space: String },
     /// `heelr down` recorded that the engineer ended the space's watcher, and then failed.
     DownHeld { space: String, source: Box<Error> },
     /// `heelr run done` couldn't end the run's worker, whose `heelr.done` label `hc` had
@@ -741,6 +743,10 @@ impl fmt::Display for Error {
                 f,
                 "space {space} has no live terminal and no state, so there's nothing to end: check the space's id"
             ),
+            Self::NoSpaceState { space } => write!(
+                f,
+                "space {space} has no Heelr state, so a learning has nowhere to go: check the id you passed to --space, or start the space's drover with `heelr up`"
+            ),
             Self::NotEndedNorLabelled { source, unlabelled } => {
                 write!(f, "{source}\n{unlabelled}")
             }
@@ -785,6 +791,7 @@ impl std::error::Error for Error {
             }
             Self::HcFailed { .. }
             | Self::UnknownSpace { .. }
+            | Self::NoSpaceState { .. }
             | Self::HcVersion { .. }
             | Self::NoSpace
             | Self::SpaceClosed { .. }

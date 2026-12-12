@@ -19,6 +19,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | [docs/report.md](docs/report.md)                 | The progress report and its publishers                                                |
 | [docs/demo.md](docs/demo.md)                     | `heelr demo`, with real and with fake agents                                          |
 | [docs/cleaning-up.md](docs/cleaning-up.md)       | `heelr clean` and what the watcher cleans                                             |
+| [docs/learnings.md](docs/learnings.md)           | `heelr learn`, what a learning records, and when an agent records one                 |
 | [docs/settings.md](docs/settings.md)             | The engineer's settings and the `heelr-settings` mod                                  |
 | [docs/debug.md](docs/debug.md)                   | The `heelr-debug` dialog, and `heelr state`                                           |
 | [docs/testing.md](docs/testing.md)               | Each layer of tests, the fake agent, and the mods' checks                             |
@@ -50,6 +51,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | **News**       | A status change the watcher pushes to the drover                                                                                              |
 | **Report**     | A read-only progress page for a space, kept current as the herd moves                                                                         |
 | **Pending**    | A comment or follow-up the engineer wrote that no submission has sent to the worker yet                                                       |
+| **Learning**   | A surprise or a correction an agent or the engineer met, which `heelr learn` records in the space's state                                     |
 | **Submission** | One review the engineer submits on a round: a verdict, with what they say and the pending comments, marks, and follow-ups it sends the worker |
 | **Work data**  | Anything from an employer's provider or repository: names, URLs, people, numbers, and text                                                    |
 
@@ -127,6 +129,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `watcher-down`: written by `heelr down`, and removed by `heelr up`, so nothing starts the watcher in between
   - `watcher.lock`: locked by `heelr down` while it holds and ends the watcher, by `heelr up` from before it lists the terminals until its drover has started, and by another command while it decides to start the watcher, so they take turns
   - `sessions.jsonl`: the agent session each terminal Heelr started began with
+  - `learnings.jsonl`: each learning `heelr learn` recorded, which `heelr clean` keeps while the space is open
   - `worktrees.jsonl`: each worktree `heelr run start --worktree` made, with its repository and its run
   - `briefs/<run>.md`: a copy of each run's brief
   - `reviews/`: from Phase 2, each worktree's review
