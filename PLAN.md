@@ -366,6 +366,7 @@ next: docs
 
 - [DONE] `anchor-parse`: Parse anchors from a diff
   - run: anchor-parse
+  - approved: 7c1e0f3a9d42b85e61f0c3d7a2b94e8f05d6c1a3
 - [ACTIVE] `anchor-move`: Move an anchor when lines are added above it
   - run: anchor-move
   - done when: a thread on line 10 shows on line 12 after two lines are added above it
@@ -374,7 +375,7 @@ next: docs
 ```
 
 - **The route's head:** a title, a paragraph on what the space is for, the base branch that branch health and `heelr pr open` measure against, and `next:`.
-- **A step:** its marker, its id, and a one-line title. Under it, three lines that can each be left out: `run`, the run that works on it, `done when`, what has to be true for the engineer to approve it, and `stage`, the playbook stage it belongs to.
+- **A step:** its marker, its id, and a one-line title. Under it, four lines that can each be left out: `run`, the run that works on it, `done when`, what has to be true for the engineer to approve it, `stage`, the playbook stage it belongs to, and `approved`, the git tree of the work the engineer accepted, which `heelr run done --accepted` writes.
 - **A step's id:** kebab-case, from 1 to 64 characters, unique in the route. It's what every command names, and it's the run's name unless the drover gives another.
 - **`next:`** names one step that's in the route and isn't `[DONE]`, or `none`. It's what the drover starts next, and nothing starts it on its own.
 - **`next` moves on** when the step it names gets a run, becomes `[DONE]`, or is removed. It moves to the first step after that one with no marker, or to `none` when there's none. So `heelr run start --step`, `heelr route done`, `heelr route remove`, and a read that writes a step's `[DONE]` back all move it, and no command leaves `next` naming a step that's done or gone: [Whether next moves on its own](#whether-next-moves-on-its-own).
@@ -414,9 +415,9 @@ While a step's run isn't done, its marker comes from the run's last news, which 
 | `done`, from `heelr run done --dropped`                                      | None                                                                          |
 
 - **A read keeps the file current.** A command that reads the route and finds a marker that differs from the file writes the file again, under the lock. So the file a person opens matches what `heelr route show` printed last.
-- **`heelr run done` writes the last marker.** `heelr clean` removes a run's news an hour after it's done, so the marker of a done run can't come from the news. The news can't say whether the engineer kept the work either: a run with no review is never `approved`. So for a run on a step, `heelr run done` takes `--accepted` when the engineer accepted or merged the work, and `--dropped` when they dropped it, and refuses to guess without one. It writes `[DONE]` or no marker to the step before it records `done` news, and the step keeps it.
+- **`heelr run done` writes the last marker.** `heelr clean` removes a run's news an hour after it's done, so the marker of a done run can't come from the news. The news can't say whether the engineer kept the work either: a run with no review is never `approved`. So for a run on a step, `heelr run done` takes `--accepted` when the engineer accepted or merged the work, and `--dropped` when they dropped it, and refuses to guess without one. It writes `[DONE]` or no marker to the step before it records `done` news, and the step keeps it. With `--accepted` it also writes the tree of the run's approved delivery, or of its last delivery when the run had no review, as the step's `approved:` line, because `heelr clean` later removes the `progress.jsonl` record that holds it.
 - **An approval holds until the next delivery or verdict.** This is the one exception to the last news. After `approved`, `working-again`, `turn-ended`, `needs-you`, and `failed` leave the step `[DONE]`. A worker takes turns on approved work to answer a question or report progress, and the watcher makes that news whether or not the work changed: [docs/drover.md: The drover](docs/drover.md#the-drover). A new delivery's `reviewing` or `ready`, or `changes-requested`, sets the marker from the table again.
-- **`heelr pr open` opens only the work the engineer approved.** `heelr run deliver` records the git tree of the work it delivers, and `heelr pr open` refuses a branch whose tip doesn't hold that tree, such as after a rebase, until the worker delivers again and the engineer approves it: [Opening a pull request](#opening-a-pull-request). A delivery outside a repository records no tree, and has no branch to open.
+- **`heelr pr open` opens only the work the engineer approved.** `heelr run deliver` records the git tree of the work it delivers. `heelr pr open` checks against the step's `approved:` line once the run is done, and against the approved delivery's record while it isn't, and refuses a branch whose tip doesn't hold that tree, such as after a rebase, until the worker delivers again and the engineer approves it: [Opening a pull request](#opening-a-pull-request). A delivery outside a repository records no tree, and has no branch to open.
 - **`turn-ended` is `[ACTIVE]` before an approval.** The worker asked something or stopped early, and the drover acts on it first. The inbox tells the engineer when they're needed.
 - **A step can be done with no run.** `heelr route done <id>` marks one `[DONE]` when the engineer says its work was done another way, such as by hand. It refuses a step with a run that isn't done.
 
@@ -451,7 +452,7 @@ The drover changes the route only through these. Each prints the route as it sta
 `heelr run start <name> --step <id> --brief <file>` starts a run on a step, as [A step's owner](#a-steps-owner) proposed.
 
 - **It refuses before anything starts:** a step that isn't in the route, and a step whose run isn't done. A step has one run at a time, so the route always says which run moves it.
-- **It records the run once `hc` has started the worker,** under the route's lock. A start that `hc` refuses leaves the step as it was. A step whose last run ended with no marker takes the new run's name in place of the old one.
+- **It reserves the step before `hc` starts the worker.** Under `route.lock`, it checks that the step has no run that isn't done and writes the new run's name on it, so a second start finds the step taken. When `hc` refuses the start, it clears the reservation under the lock, and the step is as it was. A step whose last run ended with no marker takes the new run's name in place of the old one.
 - **`next` moves on** when the step was `next`, as [The route file](#the-route-file) says.
 - **A run without `--step` still works.** It shows in `heelr status` and the inbox, and the route doesn't name it.
 
@@ -496,6 +497,7 @@ Phase 4's checks are the two that come before a pull request: branch health when
 
 `heelr pr open [<run>]` opens a pull request for the branch a run worked on, or for the space's own branch with no run. It shows the engineer what it would open, and opens it only with `--yes`.
 
+- **The space's own branch, with no run:** its worktree is the space's folder, and the tree it checks against is that of the latest approved delivery of a run that worked there. It refuses a branch with commits after that delivery, and a branch with none, such as one whose steps were done by hand with `heelr route done`. The engineer opens that pull request with the provider's own tool, such as `gh`.
 - **Who runs it:** the drover and the engineer. It refuses a worker, a reviewer, and a verifier, with or without `--yes`, as Principle 8 asks, because it can push a branch and open a pull request.
 
 **One rule guards the work.** Before it runs the checks, and again after them, `heelr pr open` refuses unless three things hold. The run's worktree has no uncommitted changes. Its branch's tip is the commit that holds the tree the engineer approved. The remote branch, if there is one, is at that commit or doesn't hold it yet, so a remote branch with later commits is refused. A worker that commits while the checks run fails the second test. The push sends the commit the second test verified, so a commit the worker makes after it isn't pushed.
