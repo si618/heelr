@@ -68,7 +68,7 @@ Read on 2026-12-12 from these sources:
 
 - **The docs at [docs.murmur.dev](https://docs.murmur.dev/):** the index and `llms.txt`, and the concepts pages on the overview, agents, events, placement, and flights.
 - **The docs' reference pages:** the CLI overview, the `spawn`, `autopilot`, and `director` pages, the MCP server overview, the pricing page (last updated 2026-11-12), the security overview, and the change-request page.
-- **The docs' guides:** to the dashboard, a verifier agent, and multi-agent orchestration.
+- **The docs' guides:** the guides to the dashboard, a verifier agent, and multi-agent orchestration.
 - **[macroscope.com/murmur](https://macroscope.com/murmur):** where murmur.dev redirects.
 - **The Claude Code plugin:** [prassoai/murmur-claude-plugin](https://github.com/prassoai/murmur-claude-plugin) at [`9ee9674`](https://github.com/prassoai/murmur-claude-plugin/commit/9ee96746ee28be9728677d3b8a0b0a67c96a141f).
 - **The CLI's Homebrew formula:** at version 346.3.
