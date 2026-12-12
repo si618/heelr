@@ -416,7 +416,7 @@ While a step's run isn't done, its marker comes from the run's last news, which 
 - **A read keeps the file current.** A command that reads the route and finds a marker that differs from the file writes the file again, under the lock. So the file a person opens matches what `heelr route show` printed last.
 - **`heelr run done` writes the last marker.** `heelr clean` removes a run's news an hour after it's done, so the marker of a done run can't come from the news. The news can't say whether the engineer kept the work either: a run with no review is never `approved`. So for a run on a step, `heelr run done` takes `--accepted` when the engineer accepted or merged the work, and `--dropped` when they dropped it, and refuses to guess without one. It writes `[DONE]` or no marker to the step before it records `done` news, and the step keeps it.
 - **An approval holds until the next delivery or verdict.** This is the one exception to the last news. After `approved`, `working-again`, `turn-ended`, `needs-you`, and `failed` leave the step `[DONE]`. A worker takes turns on approved work to answer a question or report progress, and the watcher makes that news whether or not the work changed: [docs/drover.md: The drover](docs/drover.md#the-drover). A new delivery's `reviewing` or `ready`, or `changes-requested`, sets the marker from the table again.
-- **`heelr pr open` checks that the work is what was approved.** `heelr run deliver` records the git tree of the work it delivers. `heelr pr open` takes the commit at the branch's tip once, compares its tree with the tree of the delivery the engineer approved, and refuses a commit that differs, such as after a rebase, until the worker delivers again and the engineer approves it. Every later step uses that commit, never the branch by name, so a commit the worker makes meanwhile isn't pushed or opened: [Opening a pull request](#opening-a-pull-request). A delivery outside a repository records no tree, and has no branch to open.
+- **`heelr pr open` opens only the work the engineer approved.** `heelr run deliver` records the git tree of the work it delivers, and `heelr pr open` refuses a branch whose tip doesn't hold that tree, such as after a rebase, until the worker delivers again and the engineer approves it: [Opening a pull request](#opening-a-pull-request). A delivery outside a repository records no tree, and has no branch to open.
 - **`turn-ended` is `[ACTIVE]` before an approval.** The worker asked something or stopped early, and the drover acts on it first. The inbox tells the engineer when they're needed.
 - **A step can be done with no run.** `heelr route done <id>` marks one `[DONE]` when the engineer says its work was done another way, such as by hand. It refuses a step with a run that isn't done.
 
@@ -488,7 +488,7 @@ Branch health is measured for the space's own branch and for each recorded workt
 
 Phase 4's checks are the two that come before a pull request: branch health when a session opens, and the repository's checks that `heelr pr open` runs and reports. Proposed on 2026-12-11, with the alternatives in [What Phase 4's checks are](#what-phase-4s-checks-are).
 
-- **`heelr pr open` runs the checks in `heelr.json`** on the commit it took, in a temporary worktree it makes at that commit and removes after, as `heelr run deliver` runs them: [docs/drover.md: The drover](docs/drover.md#the-drover). It refuses at the first that fails, and the preview says which.
+- **`heelr pr open` runs the checks in `heelr.json`** in the run's own worktree, as `heelr run deliver` does, so they use the tools the worker installed there: [docs/drover.md: The drover](docs/drover.md#the-drover). It refuses at the first that fails, and the preview says which.
 - **The description lists the checks that passed,** by their commands, such as `just verify`. A reviewer who doesn't use Heelr reads them as the author's own note.
 - **The provider's own checks, such as GitHub's, aren't Phase 4's.** Following a pull request after it opens is news of a merge or a failed check, which needs the provider read on a schedule. That's later.
 
@@ -498,13 +498,15 @@ Phase 4's checks are the two that come before a pull request: branch health when
 
 - **Who runs it:** the drover and the engineer. It refuses a worker, a reviewer, and a verifier, with or without `--yes`, as Principle 8 asks, because it can push a branch and open a pull request.
 
+**One rule guards the work.** Before it runs the checks, and again after them, `heelr pr open` refuses unless three things hold. The run's worktree has no uncommitted changes. Its branch's tip is the commit that holds the tree the engineer approved. The remote branch, if there is one, is at that commit or doesn't hold it yet, so a remote branch with later commits is refused. A worker that commits while the checks run fails the second test. A commit between the second test and the push isn't caught: [A commit after the checks](#a-commit-after-the-checks).
+
 1. **The preview.** Without `--yes`, it prints the title, the base and the head, the description, the checks it ran, and whether the branch is pushed, and opens nothing. The drover shows it to the engineer as a selector, recommendation first.
 2. **The engineer confirms.** The drover runs it again with `--yes` only when the engineer chooses to open it: [Who confirms a pull request](#who-confirms-a-pull-request).
-3. **The commit is pushed.** A commit the remote branch doesn't hold is refused unless `--push` is given, and the preview names the commits. `--push` runs `git push <remote> <sha>:refs/heads/<branch>` with the commit it took, and sets the branch's upstream, and the preview says it will, so the engineer's one confirmation covers the push. It never force-pushes, so a branch that has diverged from its remote branch is refused.
-4. **The provider opens it** at that commit, with `--draft` when the engineer asks for a draft. Heelr then checks that the pull request's head is the commit it took, and says so when it isn't.
+3. **The branch is pushed.** A branch whose tip the remote branch doesn't hold is refused unless `--push` is given, and the preview names the commits. `--push` runs `git push -u <remote> <branch>`, and the preview says it will, so the engineer's one confirmation covers the push. It never force-pushes.
+4. **The provider opens it** by the branch's name, with `--draft` when the engineer asks for a draft.
 5. **Heelr records it** in the space's `pull-requests.jsonl`: the repository, the head branch, the worktree's folder, the run, the provider, the pull request's number and URL, and the time. [PR review](#pr-review) finds a space's own pull request by its head branch, and branch health reads its state.
 
-- **What it refuses:** uncommitted changes in the worktree, a branch with no commits ahead of the base, a step on the branch that isn't `[DONE]`, work that differs from what the engineer approved, a check that fails, and a branch that already has an open pull request. For the last, it records the pull request it found and opens none.
+- **What it refuses:** uncommitted changes in the worktree, a branch with no commits ahead of the base, a step on the branch that isn't `[DONE]`, work that differs from what the engineer approved, a remote branch with commits after the approved one, a check that fails, and a branch that already has an open pull request. For the last, it records the pull request it found and opens none.
 - **The title and the description:** the drover writes them by the repository's conventions, from the route and the run's brief, and passes them as `--title` and `--body-file`. Without them, Heelr writes a title from the step's, or the route's when the branch carries several steps, and a description from each step's title and `done when`, the line each run delivered with, and the checks that passed: [Who writes a pull request](#who-writes-a-pull-request). A brief is written for an agent, so Heelr doesn't copy one into a pull request.
 - **No reviewers yet.** The plan said it lists the reviewers the diff triggers. [heelr#79](https://github.com/si618/heelr/issues/79) decides how a diff chooses reviewers, and it's open, so `heelr pr open` names no reviewer until it's decided.
 - **Principle 6 holds.** The pull request is the engineer's: its text names no Heelr and no agent, and Heelr posts nothing after it opens.
@@ -933,6 +935,14 @@ Every round starts every reviewer its playbook names. Lauren Tan's review starts
 1. **Recommended: a step names its stage:** [Steps from a playbook](#steps-from-a-playbook).
 2. **`heelr route set --from-playbook`** adds a step for each stage. A stage that makes several runs then needs its step split by hand.
 3. **Nothing in Phase 4,** and the drover keeps the stage in its conversation, as it does today.
+
+#### A commit after the checks
+
+`heelr pr open` tests the worktree, the branch, and the remote branch again after the checks, then pushes and opens by the branch's name. A commit the worker makes in the moment between that test and the push would be pushed and opened.
+
+1. **Recommended: accept it.** The moment lasts as long as one `git push` takes to start, and the pull request's commits are on the provider for the engineer to read before it merges.
+2. **End the run's worker first,** with `heelr run done --accepted`, so nothing can commit. The worker is then gone for any comment on the pull request, which [A space's own pull request](#a-spaces-own-pull-request) leaves open.
+3. **Push and open by commit,** as round 4 of this design's review proposed. Checks then need a worktree at that commit, without the tools the run's worktree has installed.
 
 #### `heelr pr` beside Phase 3's command
 
