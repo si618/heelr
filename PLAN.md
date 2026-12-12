@@ -1079,6 +1079,8 @@ Each template asks `heelr session` for `--session-id <id>`, and Heelr records th
 
 Install the worker and drover templates with the agent's own deny rules for `git push`, `gh pr`, and `az repos pr`, and have `heelr doctor` check them. Today the rule is a line of prose in the worker's template. From [Compared with OpenRig](docs/comparisons.md#openrig).
 
+Give the worker, reviewer, and drover templates a rule that denies reads of Reavr's state and config folders too, and have `heelr doctor` check it. Until then an agent can read `repos.jsonl`'s remote URLs and what Reavr fetched, as [Reavr's doctor](#reavrs-doctor) and [Work data](#work-data) say. An agent reads a pull request through `reavr`, so the rule denies the folders to the agent's own tools and leaves the `reavr` command able to read them. Which of each harness's rules do that is to be confirmed against its documentation, as the write denies in [Work data](#work-data) are.
+
 #### An effort for each role
 
 [Models](#models) designs an agent and a model for each role, and no effort. firstmate passes an effort beside the agent and the model to each worker it starts. From [Compared with firstmate](docs/comparisons.md#firstmate).
