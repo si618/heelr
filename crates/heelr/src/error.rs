@@ -125,6 +125,13 @@ pub enum Error {
     /// The engineer's command ran in a terminal whose `heelr.role` is `found`, which is an
     /// agent's.
     EngineersCommand { command: &'static str, found: Role },
+    /// A command for the engineer or an agent of the roles `needs` ran in a terminal whose
+    /// `heelr.role` is `found`, which is another agent's.
+    EngineerOrRole {
+        command: &'static str,
+        needs: &'static [Role],
+        found: Role,
+    },
     /// `git` couldn't start, usually because it isn't installed.
     GitNotStarted { source: std::io::Error },
     /// `git` ran and reported a failure.
@@ -642,21 +649,22 @@ impl fmt::Display for Error {
                 "`{command}` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `{}`",
                 found.as_str()
             ),
+            Self::EngineerOrRole {
+                command,
+                needs,
+                found,
+            } => write!(
+                f,
+                "`{command}` runs only in the engineer's terminal, which has no `heelr.role`, or in one whose `heelr.role` is {}, and this terminal's is `{}`",
+                roles_named(needs),
+                found.as_str()
+            ),
             Self::WrongRole {
                 command,
                 needs,
                 found,
             } => {
-                let needs: Vec<String> = needs
-                    .iter()
-                    .map(|role| format!("`{}`", role.as_str()))
-                    .collect();
-                let needs = match needs.as_slice() {
-                    [] => String::new(),
-                    [one] => one.clone(),
-                    [first, last] => format!("{first} or {last}"),
-                    [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
-                };
+                let needs = roles_named(needs);
                 write!(
                     f,
                     "`{command}` runs only in a terminal whose `heelr.role` is {needs}, "
@@ -745,7 +753,7 @@ impl fmt::Display for Error {
             ),
             Self::NoSpaceState { space } => write!(
                 f,
-                "space {space} has no Heelr state, so a learning has nowhere to go: check the id you passed to --space, or start the space's drover with `heelr up`"
+                "space {space} has no Heelr state: check the id you passed to --space, or start the space's drover with `heelr up`"
             ),
             Self::NotEndedNorLabelled { source, unlabelled } => {
                 write!(f, "{source}\n{unlabelled}")
@@ -771,6 +779,20 @@ impl fmt::Display for Error {
                 "no space given: pass --space, or run this in a terminal that belongs to a space"
             ),
         }
+    }
+}
+
+/// `roles` as a sentence names them: each in backticks, joined with commas and a last `or`.
+fn roles_named(roles: &[Role]) -> String {
+    let named: Vec<String> = roles
+        .iter()
+        .map(|role| format!("`{}`", role.as_str()))
+        .collect();
+    match named.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, last] => format!("{first} or {last}"),
+        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
     }
 }
 
@@ -822,6 +844,7 @@ impl std::error::Error for Error {
             | Self::NoRole
             | Self::WrongRole { .. }
             | Self::EngineersCommand { .. }
+            | Self::EngineerOrRole { .. }
             | Self::Git { .. }
             | Self::NotARepository { .. }
             | Self::NoCommit { .. }

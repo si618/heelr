@@ -264,6 +264,17 @@ impl Space {
         Log::new(self.dir.join("learnings.jsonl"))
     }
 
+    /// Each reflection `heelr reflect` wrote, with the learnings it covered. Its lock also
+    /// decides each reflection's number.
+    pub fn reflections(&self) -> Log {
+        Log::new(self.dir.join("reflections.jsonl"))
+    }
+
+    /// The file of reflection `n`, which `heelr reflect` writes.
+    pub fn reflection(&self, n: u32) -> PathBuf {
+        self.dir.join("reflections").join(format!("{n}.md"))
+    }
+
     /// Each worktree `heelr run start --worktree` made, with its repository and its run.
     pub fn worktrees(&self) -> Log {
         Log::new(self.dir.join("worktrees.jsonl"))

@@ -36,7 +36,7 @@ fn agents() -> impl Iterator<Item = (Command, &'static [Role])> {
         .into_iter()
         .filter_map(|command| match command.runs() {
             Runs::In(needs) => Some((command, needs)),
-            Runs::Engineer => None,
+            Runs::Engineer | Runs::EngineerOr(_) => None,
         })
 }
 
@@ -96,6 +96,10 @@ fn runs_follows_the_table_each_command_is_built_for() {
             let runs = match command.runs() {
                 Runs::In(needs) => needs.iter().map(Role::as_str).collect(),
                 Runs::Engineer => vec!["the engineer"],
+                Runs::EngineerOr(needs) => ["the engineer"]
+                    .into_iter()
+                    .chain(needs.iter().map(Role::as_str))
+                    .collect(),
             };
             (command.name(), runs)
         })
@@ -122,6 +126,7 @@ fn runs_follows_the_table_each_command_is_built_for() {
             ("heelr review submit", vec!["the engineer"]),
             ("heelr review mark", vec!["the engineer"]),
             ("heelr review follow-up", vec!["the engineer"]),
+            ("heelr reflect", vec!["the engineer", "drover"]),
             ("heelr watch", vec!["watch"]),
         ]
     );
@@ -337,5 +342,58 @@ fn engineers_command_says_it_is_the_engineers_and_names_the_role_it_found() {
     assert_eq!(
         error,
         "`heelr review submit` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `worker`"
+    );
+}
+
+#[test]
+fn check_runs_reflect_in_the_engineers_terminal_and_the_drovers() {
+    for (role, expected) in [(None, None), (Some("drover"), Some(Role::Drover))] {
+        let hc = with_role(role);
+
+        let checked = check(&hc, Command::Reflect, None);
+
+        assert_eq!(checked.ok(), Some(expected), "{role:?}");
+    }
+}
+
+#[test]
+fn check_runs_reflect_outside_an_hc_terminal() {
+    let hc = FakeHc::default();
+
+    let checked = check(&hc, Command::Reflect, None);
+
+    assert_eq!(checked.ok(), Some(None));
+}
+
+#[test]
+fn check_refuses_reflect_in_a_terminal_of_every_other_role() {
+    let others = ROLES.iter().filter(|role| **role != Role::Drover);
+    for role in others.chain(&[Role::Other("tester".to_string())]) {
+        let hc = with_role(Some(role.as_str()));
+
+        let checked = check(&hc, Command::Reflect, None);
+
+        let error = checked.expect_err(role.as_str());
+        let expected = Error::EngineerOrRole {
+            command: "heelr reflect",
+            needs: &[Role::Drover],
+            found: role.clone(),
+        }
+        .to_string();
+        assert_eq!(error.to_string(), expected, "{role:?}");
+    }
+}
+
+#[test]
+fn engineer_or_role_says_who_runs_reflect_and_names_the_role_it_found() {
+    let error = Error::EngineerOrRole {
+        command: "heelr reflect",
+        needs: &[Role::Drover],
+        found: Role::Worker,
+    };
+
+    assert_eq!(
+        error.to_string(),
+        "`heelr reflect` runs only in the engineer's terminal, which has no `heelr.role`, or in one whose `heelr.role` is `drover`, and this terminal's is `worker`"
     );
 }

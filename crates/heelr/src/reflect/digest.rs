@@ -1,0 +1,394 @@
+//! The digest a reflection holds: for each run, what the space's logs say went wrong or was
+//! hard, counted by the CLI with no model.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::error::Error;
+use crate::findings::{self, Entry, Proposal, Verdict};
+use crate::learn::Learning;
+use crate::review::{self, Round};
+use crate::run::{Progress, work_folders, worktree};
+use crate::session::Session;
+use crate::state::{Space, names};
+use crate::watch::{Kind, News};
+
+/// The kinds of news a digest counts: each says a run stopped, waited, or failed.
+pub const KINDS: [Kind; 4] = [
+    Kind::Failed,
+    Kind::TurnEnded,
+    Kind::NeedsYou,
+    Kind::ReviewStopped,
+];
+
+/// The verdicts a digest counts findings by, in the order it shows them.
+pub const VERDICTS: [Verdict; 4] = [
+    Verdict::Confirmed,
+    Verdict::PreExisting,
+    Verdict::Rejected,
+    Verdict::Unverified,
+];
+
+/// What the logs say of one run, or of a review no run's folder leads to.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Digest {
+    /// The run. `None` for a review whose worktree no run worked in.
+    pub run: Option<String>,
+    /// The name of the run's review, which is its worktree's.
+    pub review: Option<String>,
+    /// How many rounds the review opened.
+    pub rounds: usize,
+    /// How many findings each reviewer recorded, by the verdict each came to.
+    pub findings: BTreeMap<String, [usize; VERDICTS.len()]>,
+    /// The worker's replies that propose `wontfix`, the oldest first.
+    pub wontfix: Vec<Wontfix>,
+    /// Each reviewer that said it didn't read a round, with why.
+    pub not_reviewed: Vec<NotReviewed>,
+    /// The run's news of the [`KINDS`], the oldest first.
+    pub news: Vec<News>,
+}
+
+/// A reply that proposes leaving the code as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wontfix {
+    /// The finding or the comment it answers.
+    pub on: String,
+    pub note: String,
+}
+
+/// A reviewer's word that it didn't read a round.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotReviewed {
+    pub round: u32,
+    pub reviewer: String,
+    pub reason: String,
+}
+
+/// The digest of each run in `space`, by name, then of each review no run's folder leads to.
+/// A run counts when any of the space's logs or briefs names it. `learnings` are the
+/// space's learnings, which can name a run nothing else does.
+pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Error> {
+    let news: Vec<News> = space.news().read()?.records;
+    let mut runs: BTreeSet<String> = names(&space.briefs())?
+        .into_iter()
+        .filter_map(|name| name.strip_suffix(".md").map(str::to_string))
+        .collect();
+    runs.extend(worktree::recorded(space)?.into_iter().map(|made| made.run));
+    runs.extend(
+        news.iter()
+            .filter(|told| told.is_of_run())
+            .map(|told| told.run.clone()),
+    );
+    runs.extend(
+        space
+            .progress()
+            .read::<Progress>()?
+            .records
+            .into_iter()
+            .map(|progress| progress.run),
+    );
+    runs.extend(
+        space
+            .sessions()
+            .read::<Session>()?
+            .records
+            .into_iter()
+            .filter_map(|session| session.run),
+    );
+    runs.extend(learnings.iter().filter_map(|learning| learning.run.clone()));
+
+    let folders = work_folders(space)?;
+    let mut reviews: BTreeMap<String, Vec<Round>> = review::all(space)?.into_iter().collect();
+    let mut digests = Vec::new();
+    for run in runs {
+        let review = folders
+            .get(&run)
+            .map(|folder| review::worktree_name(folder))
+            .and_then(|worktree| reviews.remove_entry(&worktree));
+        let mut digest = match review {
+            Some((worktree, rounds)) => of_review(space, worktree, &rounds)?,
+            None => Digest::default(),
+        };
+        digest.news = news
+            .iter()
+            .filter(|told| told.run == run && KINDS.contains(&told.kind))
+            .cloned()
+            .collect();
+        digest.run = Some(run);
+        digests.push(digest);
+    }
+    for (worktree, rounds) in reviews {
+        digests.push(of_review(space, worktree, &rounds)?);
+    }
+    Ok(digests)
+}
+
+/// What the review of `worktree` says, with its `rounds`.
+fn of_review(space: &Space, worktree: String, rounds: &[Round]) -> Result<Digest, Error> {
+    let entries = findings::entries(space, &worktree)?;
+    let mut counts: BTreeMap<String, [usize; VERDICTS.len()]> = BTreeMap::new();
+    for (finding, verdict) in findings::judged(&entries) {
+        let column = VERDICTS
+            .iter()
+            .position(|known| *known == verdict)
+            .expect("VERDICTS holds every verdict");
+        counts
+            .entry(finding.reviewer.name().to_string())
+            .or_default()[column] += 1;
+    }
+    let mut wontfix = Vec::new();
+    let mut not_reviewed = Vec::new();
+    for entry in &entries {
+        match entry {
+            Entry::Reply(reply) if reply.proposes == Proposal::Wontfix => wontfix.push(Wontfix {
+                on: reply.on.clone(),
+                note: reply.note.clone(),
+            }),
+            Entry::Done(done) => {
+                if let Some(reason) = &done.not_reviewed {
+                    not_reviewed.push(NotReviewed {
+                        round: done.round,
+                        reviewer: done.reviewer.name().to_string(),
+                        reason: reason.clone(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(Digest {
+        run: None,
+        review: Some(worktree),
+        rounds: rounds.len(),
+        findings: counts,
+        wontfix,
+        not_reviewed,
+        news: Vec::new(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::state::Log;
+
+    /// Space `sp1` in a new state folder.
+    fn space() -> (tempfile::TempDir, Space) {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        (state, space)
+    }
+
+    fn append(log: &Log, lines: &[Value]) {
+        for line in lines {
+            log.append(line).unwrap();
+        }
+    }
+
+    /// Round `n` of the review of the worktree at `/work/<worktree>`.
+    fn round(worktree: &str, n: u32) -> Value {
+        json!({
+            "n": n, "at": n, "root": format!("/work/{worktree}"), "base": "b1",
+            "base_from": "branch-point", "snapshot": format!("s{n}"),
+            "reference": format!("refs/heelr/sp1/{worktree}/round-{n}"), "head": null,
+        })
+    }
+
+    /// Finding `id` of round `n`, from `reviewer`, on line `line` of `a.rs`.
+    fn finding(id: &str, n: u32, reviewer: &str, line: u32) -> Value {
+        json!({
+            "record": "finding", "id": id, "round": n, "at": 1, "reviewer": reviewer,
+            "file": "a.rs", "line": line, "end_line": line, "severity": "must",
+            "summary": "s", "failure_scenario": "x", "evidence": null, "instances": [],
+            "code": "c", "key": format!("a.rs\nline {line}"),
+        })
+    }
+
+    fn vote(id: &str, real: bool, pre_existing: bool) -> Value {
+        json!({
+            "record": "vote", "finding": id, "at": 2, "real": real, "reason": "r",
+            "pre_existing": pre_existing,
+        })
+    }
+
+    fn news(run: &str, kind: &str, detail: Option<&str>) -> Value {
+        json!({ "at": 5, "kind": kind, "run": run, "address": "t2", "detail": detail })
+    }
+
+    /// A space whose run `fix-anchors` worked in `/work/fix-anchors`, which has a review of
+    /// two rounds, and which also holds a review no run worked in.
+    fn reviewed() -> (tempfile::TempDir, Space) {
+        let (state, space) = space();
+        append(
+            &space.worktrees(),
+            &[json!({
+                "run": "fix-anchors", "at": 0, "repository": "/repo",
+                "folder": "/work/fix-anchors", "branch": "fix-anchors", "commit": "abc",
+            })],
+        );
+        append(
+            &space.review("fix-anchors"),
+            &[round("fix-anchors", 1), round("fix-anchors", 2)],
+        );
+        append(
+            &space.threads("fix-anchors"),
+            &[
+                json!({ "record": "verifiers", "round": 1, "verifiers": 1 }),
+                json!({ "record": "verifiers", "round": 2, "verifiers": 1 }),
+                finding("F1", 1, "standards", 1),
+                vote("F1", true, false),
+                finding("F2", 1, "security", 2),
+                vote("F2", false, false),
+                finding("F3", 2, "standards", 3),
+                // On F3's line, so the review shows one thread, and each counts as its own.
+                finding("F4", 2, "security", 3),
+                vote("F4", true, true),
+                json!({ "record": "reply", "on": "F1", "at": 4, "proposes": "fixed", "note": "done" }),
+                json!({ "record": "reply", "on": "F2", "at": 4, "proposes": "wontfix", "note": "it can't happen" }),
+                json!({ "record": "done", "round": 1, "at": 3, "reviewer": "standards", "not_reviewed": null }),
+                json!({ "record": "done", "round": 1, "at": 3, "reviewer": "adversary", "not_reviewed": "the snapshot was empty" }),
+            ],
+        );
+        append(&space.review("orphan"), &[round("orphan", 1)]);
+        (state, space)
+    }
+
+    fn of_run<'a>(digests: &'a [Digest], run: &str) -> &'a Digest {
+        digests
+            .iter()
+            .find(|digest| digest.run.as_deref() == Some(run))
+            .unwrap()
+    }
+
+    #[test]
+    fn digest_counts_each_reviewers_findings_by_the_verdict_each_came_to() {
+        let (_state, space) = reviewed();
+
+        let digests = digest(&space, &[]).unwrap();
+
+        let fixing = of_run(&digests, "fix-anchors");
+        assert_eq!(fixing.review.as_deref(), Some("fix-anchors"));
+        assert_eq!(fixing.rounds, 2);
+        // Confirmed, pre-existing, rejected, not verified.
+        assert_eq!(
+            fixing.findings,
+            BTreeMap::from([
+                ("security".to_string(), [0, 1, 1, 0]),
+                ("standards".to_string(), [1, 0, 0, 1]),
+            ])
+        );
+    }
+
+    #[test]
+    fn digest_lists_the_replies_that_propose_wontfix() {
+        let (_state, space) = reviewed();
+
+        let digests = digest(&space, &[]).unwrap();
+
+        assert_eq!(
+            of_run(&digests, "fix-anchors").wontfix,
+            [Wontfix {
+                on: "F2".to_string(),
+                note: "it can't happen".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn digest_lists_each_reviewer_that_did_not_read_a_round_with_why() {
+        let (_state, space) = reviewed();
+
+        let digests = digest(&space, &[]).unwrap();
+
+        assert_eq!(
+            of_run(&digests, "fix-anchors").not_reviewed,
+            [NotReviewed {
+                round: 1,
+                reviewer: "adversary".to_string(),
+                reason: "the snapshot was empty".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn digest_keeps_a_runs_news_of_the_four_kinds_alone() {
+        let (_state, space) = reviewed();
+        append(
+            &space.news(),
+            &[
+                news("fix-anchors", "failed", Some("exited 1")),
+                news("fix-anchors", "ready", None),
+                news("fix-anchors", "turn-ended", None),
+                news("fix-anchors", "working-again", None),
+                news("fix-anchors", "needs-you", Some("permission")),
+                news("fix-anchors", "review-stopped", Some("rounds ran out")),
+                news("other", "failed", None),
+                news("", "drover-ended", Some("exited")),
+            ],
+        );
+
+        let digests = digest(&space, &[]).unwrap();
+
+        let kinds: Vec<(Kind, Option<&str>)> = of_run(&digests, "fix-anchors")
+            .news
+            .iter()
+            .map(|told| (told.kind, told.detail.as_deref()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (Kind::Failed, Some("exited 1")),
+                (Kind::TurnEnded, None),
+                (Kind::NeedsYou, Some("permission")),
+                (Kind::ReviewStopped, Some("rounds ran out")),
+            ]
+        );
+        assert_eq!(of_run(&digests, "other").news.len(), 1);
+        assert!(
+            digests
+                .iter()
+                .all(|digest| digest.run.as_deref() != Some(""))
+        );
+    }
+
+    #[test]
+    fn digest_lists_each_run_then_each_review_no_run_worked_in() {
+        let (_state, space) = reviewed();
+        let learning: Learning = serde_json::from_value(json!({
+            "id": "L1", "at": 1, "run": "only-learned", "folder": "/work",
+            "happened": "h", "helped": "w",
+        }))
+        .unwrap();
+
+        let digests = digest(&space, &[learning]).unwrap();
+
+        let named: Vec<(Option<&str>, Option<&str>, usize)> = digests
+            .iter()
+            .map(|digest| {
+                (
+                    digest.run.as_deref(),
+                    digest.review.as_deref(),
+                    digest.rounds,
+                )
+            })
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (Some("fix-anchors"), Some("fix-anchors"), 2),
+                (Some("only-learned"), None, 0),
+                (None, Some("orphan"), 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn digest_of_a_space_with_no_state_is_empty() {
+        let (_state, space) = space();
+
+        let digests = digest(&space, &[]).unwrap();
+
+        assert_eq!(digests, []);
+    }
+}

@@ -626,7 +626,7 @@ pub fn key(file: &str, code: &str) -> String {
     format!("{file}\n{}", collapsed.join(" "))
 }
 
-fn entries(space: &Space, worktree: &str) -> Result<Vec<Entry>, Error> {
+pub(crate) fn entries(space: &Space, worktree: &str) -> Result<Vec<Entry>, Error> {
     Ok(space.threads(worktree).read()?.records)
 }
 
@@ -1037,6 +1037,19 @@ pub(crate) fn threads_in(entries: &[Entry], n: u32) -> Vec<Thread> {
         thread.verdict = verdict(&shown, asked);
     }
     threads
+}
+
+/// Every finding in `entries`, each with the verdict its own votes come to, the oldest
+/// first. Unlike a thread's, a finding that shares a line with another keeps a verdict of
+/// its own, so each reviewer's findings count as that reviewer's.
+pub(crate) fn judged(entries: &[Entry]) -> Vec<(&Finding, Verdict)> {
+    findings_of(entries)
+        .into_iter()
+        .map(|finding| {
+            let votes = votes_on(entries, &finding.id);
+            (finding, verdict(&votes, asked_in(entries, finding.round)))
+        })
+        .collect()
 }
 
 /// How much a finding says: the length of its scenario and its evidence.
