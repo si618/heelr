@@ -1,6 +1,6 @@
 # Compared with other tools
 
-What Heelr shares with other tools and methods for running coding agents, where it differs, and what it took from each. Each section says when its subject was read. The sections are ordered closest first: the closest tool does most of Heelr's job, which is one lead agent moving a herd of coding agents, and their work through review to a merged pull request, with the engineer setting the pace.
+What Heelr shares with other tools and methods for running coding agents, where it differs, and what it took from each. Each section says when its subject was read. The sections are ordered closest first. The closest tool does most of Heelr's job: one lead agent moves a herd of coding agents and their work through review to a merged pull request. The engineer sets the pace.
 
 | Tool      | Host                                                       | Agents                                               | Lead agent          | Review loop                                   | Engineer's gate                                                | State                     | Platforms                              |
 | --------- | ---------------------------------------------------------- | ---------------------------------------------------- | ------------------- | --------------------------------------------- | -------------------------------------------------------------- | ------------------------- | -------------------------------------- |
@@ -64,7 +64,16 @@ Two of these are wanted and new, and [Decisions wanted](../PLAN.md#decisions-wan
 
 [Murmur](https://murmur.dev) by Macroscope is a cloud platform that runs Claude Code and Codex agents on cloud VMs. An agent spawns child agents, and a local Claude Code or Codex session, the director, spawns and steers them through Murmur's MCP server. Each agent clones the workspace's repositories, and opens a pull request, pushes a branch, or answers, as its `--out` flag says. Murmur delivers GitHub events into a running agent: pull request comments and reviews, CI results, conflicts with the base branch, a child ending, and a pull request merged or closed. It supports GitHub alone. The `murmur` CLI ships for macOS and Linux, with no native Windows build. Every command needs a sign-in with GitHub, and the platform is in public beta, billed by usage.
 
-Read from the docs at [docs.murmur.dev](https://docs.murmur.dev/) on 2026-12-12: the index and `llms.txt`, the concepts pages on the overview, agents, events, placement, and flights, the CLI overview and the `spawn`, `autopilot`, and `director` pages, the MCP server overview, the pricing page (last updated 2026-11-12), the security overview, the change-request page, and the guides to the dashboard, a verifier agent, and multi-agent orchestration. Also read from [macroscope.com/murmur](https://macroscope.com/murmur), where murmur.dev redirects, the Claude Code plugin [prassoai/murmur-claude-plugin](https://github.com/prassoai/murmur-claude-plugin) at [`9ee9674`](https://github.com/prassoai/murmur-claude-plugin/commit/9ee96746ee28be9728677d3b8a0b0a67c96a141f), and the CLI's Homebrew formula, at version 346.3. Murmur's source isn't public, so none of it was read, and the CLI wasn't run. The docs name Temporal once, as a link from the dashboard's debug panel to an agent's Temporal workflow.
+Read on 2026-12-12 from these sources:
+
+- **The docs at [docs.murmur.dev](https://docs.murmur.dev/):** the index and `llms.txt`, and the concepts pages on the overview, agents, events, placement, and flights.
+- **The docs' reference pages:** the CLI overview, the `spawn`, `autopilot`, and `director` pages, the MCP server overview, the pricing page (last updated 2026-11-12), the security overview, and the change-request page.
+- **The docs' guides:** to the dashboard, a verifier agent, and multi-agent orchestration.
+- **[macroscope.com/murmur](https://macroscope.com/murmur):** where murmur.dev redirects.
+- **The Claude Code plugin:** [prassoai/murmur-claude-plugin](https://github.com/prassoai/murmur-claude-plugin) at [`9ee9674`](https://github.com/prassoai/murmur-claude-plugin/commit/9ee96746ee28be9728677d3b8a0b0a67c96a141f).
+- **The CLI's Homebrew formula:** at version 346.3.
+
+Murmur's source isn't public, so none of it was read, and the CLI wasn't run. The docs name Temporal once, as a link from the dashboard's debug panel to an agent's Temporal workflow.
 
 Murmur and Heelr share a lead agent that starts workers and follows them, and a pull request as the end of a run. They differ in where the agents run, in who reviews, and in who sets the pace. Murmur's agents run in its cloud, and act on review comments and CI on their own while autopilot is on. Heelr's run on the engineer's machine, and stop at the engineer.
 
@@ -92,7 +101,7 @@ Murmur and Heelr share a lead agent that starts workers and follows them, and a 
 
 - **Autopilot.** `murmur autopilot` lets an agent act on CI, pull request comments, and conflicts on its own, until a timeout after the last human message, which can be `0` for no limit. A goal keeps an agent going for up to 50 continuations by default. Principle 3 rules out that loop: the engineer sets the pace, and a worker stops at `heelr run deliver`.
 - **Who merges.** Murmur's docs name no setting that stops an agent merging. A flight's prompt says whether it may, and the verifier guide forbids `gh pr merge` in its own persona's tools. Heelr never pushes or merges unless the engineer asks.
-- **The cloud.** Murmur runs each agent on a VM it provisions and bills, and keeps state, transcripts, and secrets in its service. "Not doing" excludes a background service and reach across machines, and Principle 2 makes the `heelr` CLI the one writer of state, on the engineer's machine.
+- **The cloud.** Murmur runs each agent on a VM it provisions and bills, and keeps state, transcripts, and secrets in its service. "Not doing" excludes a background service and reach across machines. Principle 2 makes the `heelr` CLI the one writer of state, on the engineer's machine.
 - **Agents that start agents.** A Murmur agent spawns children recursively, and a parent hears when a child ends. Principle 1 gives a space one drover, and workers start no agents.
 - **Events in the conversation.** The Claude Code plugin pushes Murmur's events into the session as a channel, and the director without it polls with `status`, `ls`, and `wait`. Heelr's watcher sends the drover news through `hc`.
 
@@ -132,9 +141,15 @@ Shepherdr and Heelr start from the same wish: delegated work that's seen, and no
 
 ## cockpit
 
-[cockpit](https://github.com/quaresc/cockpit) is a workspace for one engineer around every agent Herdr runs. It shows each agent beside its ticket, pull request, CI run, and deploy, and adds spaces for an inbox, a to-do list, runbooks, meetings, mail, a release monitor, routines, and a review of an agent's changes. It's a Rust workspace behind one `cockpit` binary, a mod and two layouts for the Herdr app, a plugin for the terminal `herdr`, plugins for Claude Code and Codex, and an Electron side browser. Its site is [quaresc.github.io/cockpit](https://quaresc.github.io/cockpit/). It's at version 1.10.4, under the MIT licence, and its README names macOS and Linux.
+[cockpit](https://github.com/quaresc/cockpit) is a workspace for one engineer around every agent Herdr runs. It shows each agent beside its ticket, pull request, CI run, and deploy. It adds spaces for an inbox, a to-do list, runbooks, meetings, mail, a release monitor, routines, and a review of an agent's changes. It's a Rust workspace behind one `cockpit` binary, a mod and two layouts for the Herdr app, a plugin for the terminal `herdr`, plugins for Claude Code and Codex, and an Electron side browser. Its site is [quaresc.github.io/cockpit](https://quaresc.github.io/cockpit/). It's at version 1.10.4, under the MIT licence, and its README names macOS and Linux.
 
-A background process, the hub, builds every view and serves it to the app's mod over TCP and to the terminal's apps over a socket. Tickets, CI, meetings, mail, and deploys come from the MCP servers the engineer's agents already use, and GitHub through `gh`. Read from its README, `AGENTS.md`, `CONTRIBUTING.md`, `docs/getting-started.md`, `docs/configuration.md`, the opening of `docs/app.md`, `plugin/commands/runbook.md`, `plugin/hooks/handoffs.ts`, and the runbook, review, agents, and hub crates' modules on runbooks, handoffs, walkthroughs, terminal status, chat, prompts, and CI news, at [`00d9975`](https://github.com/quaresc/cockpit/commit/00d9975543cc63bbc8aed3f67e0736380e6267dc) on 2026-12-12.
+A background process, the hub, builds every view and serves it to the app's mod over TCP and to the terminal's apps over a socket. Tickets, CI, meetings, mail, and deploys come from the MCP servers the engineer's agents already use, and GitHub through `gh`.
+
+Read at [`00d9975`](https://github.com/quaresc/cockpit/commit/00d9975543cc63bbc8aed3f67e0736380e6267dc) on 2026-12-12, from these files:
+
+- **Docs:** the README, `AGENTS.md`, `CONTRIBUTING.md`, `docs/getting-started.md`, `docs/configuration.md`, and the opening of `docs/app.md`.
+- **The plugin:** `plugin/commands/runbook.md` and `plugin/hooks/handoffs.ts`.
+- **Crates:** the runbook, review, agents, and hub crates' modules on runbooks, handoffs, walkthroughs, terminal status, chat, prompts, and CI news.
 
 cockpit and Heelr both sit on Herdr and show the engineer what each agent is doing. They answer different questions. cockpit gathers everything around the engineer's agents into one window, and the engineer starts and steers each agent. Heelr gives a space one drover that runs a herd, and takes each run through checks and a review to the engineer.
 
@@ -143,7 +158,7 @@ cockpit and Heelr both sit on Herdr and show the engineer what each agent is doi
 - **A lead agent.** cockpit has no drover. The engineer starts each agent from a prompt, a ticket, or a pull request, and talks to each in its own chat.
 - **A review by agents.** cockpit's review space is the engineer's: they comment an agent's changes line by line, and the comments go to that agent as one message. A model can write a walkthrough of the diff. Nothing reviews the work before the engineer, so it has no rounds, findings, verifier, or verdict.
 - **A gate before the engineer.** `heelr run deliver` runs the repository's checks and refuses on a failure. cockpit tells an agent when its pull request's CI ends red, once the work is pushed.
-- **No background service.** cockpit's hub runs all the time, and a window starts one when none answers. "Not doing" excludes a background service, and Heelr's watcher runs from `heelr up` until `heelr down`, or until its space closes.
+- **No background service.** cockpit's hub runs all the time, and a window starts one when none answers. "Not doing" excludes a background service. Heelr's watcher runs from `heelr up` until `heelr down`, or until its space closes.
 - **Windows.** cockpit's README names macOS and Linux. Its Herdr app mod on Windows can read a runner's hub on Linux or macOS, as a preview. Heelr requires Windows 11 and Linux.
 
 ### Runbooks and playbooks

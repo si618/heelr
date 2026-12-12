@@ -539,7 +539,7 @@ These come after Phase 5. Only git in the process has a design yet.
 - **git in the process:** each git call is a process, which costs about 75 ms on Windows. The library tests start about 1,600, so `just verify-windows` takes about a minute. Measured on 2026-11-23.
   - **The change:** [gitoxide](https://github.com/GitoxideLabs/gitoxide), `gix`, would read refs, blobs, and diffs inside `heelr`, which roughly halves the calls. Only `crates/heelr/src/git.rs` changes: `rev-parse`, `rev-list`, `show`, `update-ref`, and `diff --numstat` move, with tests that compare each with git's output. Freezing a round stays with the git program.
   - **Why it waits:** `gix` adds a lot to a clean build, and Rust's coming compiler work should reduce that.
-- **A clean-up of the docs and the site:** once the phases above are finished, review `docs/`, the README, and the heelr.dev site under `website/` together. Each `docs/` file keeps its dated history as it's built, so remove what no longer helps a reader, merge what repeats, and check the site's pages against the answer Phase 5 gave to [The pages of heelr.dev](#the-pages-of-heelrdev).
+- **A clean-up of the docs and the site:** once the phases above are finished, review `docs/`, the README, and the heelr.dev site under `website/` together. Each `docs/` file keeps its dated history as it's built, so some of it no longer helps a reader. Remove that, merge what repeats, and check the site's pages against the answer Phase 5 gave to [The pages of heelr.dev](#the-pages-of-heelrdev).
 
 The web and mobile views need the CLI to be reachable from outside the machine a space lives on. That is its own decision, because Heelr has no background service today.
 
