@@ -97,7 +97,7 @@ A line that names a submission writes the word before the id, such as `in submis
 - **Mod `heelr-settings`:** A dialog mod with the engineer's settings, in sections, each setting with its control. Laid out as the app's own Settings, the `frame-settings` mod, and opened the same way: as a dialog 880 wide.
 - **Mod `heelr-debug`:** A dialog mod with an overview of the space's state, which `heelr state` prints, the news, the watcher's log, and the state folder's files. Laid out as `heelr-settings` is. It took the news and `Logs` from the panel's foot: [docs/debug.md](docs/debug.md).
 - **Mod `heelr-review`:** A pane mod with the review surface for a worktree's review. Forked from the shipped `changes` mod; the gallery's `reviewer` is the closest prior art.
-- **Reavr:** The `reavr` CLI, the `reavr` pane and panel mods, and the `reavr-settings` and `reavr-debug` dialog mods: a pull request's review, beside Heelr. It has its own crate, state folder, and mods. It owns the providers, and Heelr's engine reads the change for it: [PR review](#pr-review). It replaces the `heelr-pr` mod of the first design. Its panel's foot has `Reavr Settings` and `Debug`, as the `heelr` panel's has `Heelr Settings` and `Debug`: [Reavr's settings and debug](#reavrs-settings-and-debug).
+- **Reavr:** The `reavr` CLI, the `reavr` pane and panel mods, and the `reavr-settings` and `reavr-debug` dialog mods: a pull request's review, beside Heelr. It has its own crate, state folder, and mods. It owns the providers, and Heelr's engine reads the change for it: [PR review](#pr-review). It replaces the `heelr-pr` mod of the first design. Its panel sits under the `heelr` panel in the same dock, and its foot has `Reavr Settings` and `Reavr Debug`, where the `heelr` panel's has `Heelr Settings` and `Debug`: [Reavr's settings and debug](#reavrs-settings-and-debug).
 - **Claude Code plugin:** Skills that teach an agent the `heelr` verbs, and a `SessionStart` hook recording the review baseline. Published through a Claude Code plugin marketplace once stable. Until then `heelr --skill` prints one manual for any agent, as `hc --skill` does: [docs/drover.md](docs/drover.md).
 - **Claude Code mod:** A view of a space in a Claude Code session: the herd, the inbox, and the news in a pane, and tools that let the session call `heelr`. It's planned for Phase 5. It reads `heelr status --json --space <id>`, as a Herdr mod does, so the CLI needs no change for it. The review surface stays in Herdr. [Other hosts](#other-hosts) gives the reasons.
 
@@ -367,7 +367,8 @@ Reavr takes everything that touches a provider, and Heelr keeps everything that 
 
 Reavr looks and works as Heelr does, so an engineer who knows one panel knows the other. Decided by the engineer on 2026-12-11.
 
-- **The panel's foot:** `Reavr Settings` and `Debug` on one line, with `Clean up` at its end while there's something to clean up, drawn as the `heelr` panel draws its foot: [docs/debug.md](docs/debug.md) and [DESIGN.md](DESIGN.md).
+- **A panel of its own, under Heelr's:** the `reavr` panel mod stays separate from the `heelr` panel, and sits under it in the same dock, split top and bottom, with Reavr in the bottom half. The `heelr` panel shows one space. Reavr's lists the pull requests that wait on the engineer in every repository, and works without a drover. Drawn inside the `heelr` panel, it would make Heelr's mod call `reavr`, and each program writes only its own state and calls the other's CLI with `--json`. The app's dock already splits a group: a drop either merges into a group's tabs or splits beside it, as `DockDrop` in herdr-app's `api/gpui-kit.d.ts` says, read on `master` at `3b155aa`. Decided by the engineer on 2026-12-12. Whether Reavr places it there is [a decision wanted](#where-reavrs-panel-goes-when-its-installed).
+- **The panel's foot:** `Reavr Settings` and `Reavr Debug` on one line, with `Clean up` at its end while there's something to clean up, drawn as the `heelr` panel draws its foot: [docs/debug.md](docs/debug.md) and [DESIGN.md](DESIGN.md). The `heelr` panel's foot keeps `Heelr Settings` and `Debug`, which match the names of Herdr's own. Reavr names both its buttons, so no two buttons the engineer sees at once are both `Debug`. Decided by the engineer on 2026-12-12.
 - **`Reavr Settings`** opens the `reavr-settings` dialog, laid out as `heelr-settings` is. Reavr's settings follow what [Settings levels](#settings-levels) builds for Heelr from [issue 89](https://github.com/si618/heelr/issues/89), so the two settings dialog mods and the two CLIs work the same way. Phase 3's step 2 waits on it. Decided by the engineer on 2026-12-11:
 
   | Level      | File                                                   | Whose it is                                  |
@@ -395,7 +396,7 @@ Reavr looks and works as Heelr does, so an engineer who knows one panel knows th
   - `refresh.seconds`: the least time between two fetches of one pull request, 60 by default
   - `clean.days`: how long `reavr clean` keeps a pull request's folder after it merged or closed, 14 by default
 
-- **`Debug`** opens the `reavr-debug` dialog, laid out as `heelr-debug` is, with the sections `Overview`, `News`, `Logs`, and `State`, and it opens on `Overview`:
+- **`Reavr Debug`** opens the `reavr-debug` dialog, laid out as `heelr-debug` is, with the sections `Overview`, `News`, `Logs`, and `State`, and it opens on `Overview`:
   - **Overview:** what `reavr state --json` prints, as a card for each group. The groups are the settings, each pull request Reavr holds, the deny list's counts and dismissals, and what `reavr clean` would remove. A pull request's card shows its key, provider, state, pending comments, and the run it's linked to
   - **News:** `news.jsonl`, the newest first
   - **Logs:** `log.jsonl`, the newest first
@@ -928,7 +929,8 @@ Each links to the section that holds the detail.
 - **A space's own pull request:** a reviewer's comment reaches the worker only when the engineer routes it, as a submission. A worker that has ended is started again as for a round, and the local review and the pull request stay two panes: [A space's own pull request](#a-spaces-own-pull-request). Decided on 2026-12-10.
 - **The hand-over:** whatever opens a run's pull request links it to the run by a key, and nothing else moves. The run leaves the inbox as `in PR` until Reavr reports comments, a merge, or a close: [The hand-over](#the-hand-over). Decided on 2026-12-10.
 - **Work data:** nothing from the engineer's employer reaches this repository. It lives in state folders, tests use invented names, `just leaks` and the git hooks fail on a leak, and Reavr refuses another repository's pull request in a public one: [Work data](#work-data). Decided on 2026-12-10.
-- **Reavr's own settings and debug:** Reavr's panel has `Reavr Settings` and `Debug` at its foot, as Heelr's does, and the deny list's public repositories are the engineer's list there, never a repository's word: [Reavr's settings and debug](#reavrs-settings-and-debug). Decided on 2026-12-11.
+- **Reavr's own settings and debug:** Reavr's panel has `Reavr Settings` and `Reavr Debug` at its foot, as Heelr's has `Heelr Settings` and `Debug`. The deny list's public repositories are the engineer's list there, never a repository's word. Decided on 2026-12-11, and the foot's names on 2026-12-12: [Reavr's settings and debug](#reavrs-settings-and-debug).
+- **Reavr's panel under Heelr's:** the `reavr` panel stays a panel of its own, and sits under the `heelr` panel in the same dock, split top and bottom. Heelr's shows one space, and Reavr's shows every repository's pull requests, with or without a drover: [Reavr's settings and debug](#reavrs-settings-and-debug). Decided by the engineer on 2026-12-12.
 - **Matching a run's pull request:** on the head's repository and branch both, by the provider's repository id and the remote the branch is pushed to: [The hand-over](#the-hand-over). Decided on 2026-12-11.
 - **Providers without MCP:** Reavr reaches Azure DevOps through REST 7.1 and GitHub through `gh`, and never through an MCP server: [Providers](#providers). Decided by the engineer on 2026-12-12.
 - **Playbooks:** the engineer chooses how a drover moves work for each space, and Heelr ships three playbooks to explore. A playbook guides the drover, and the CLI still enforces the checks and the review: [Playbooks](#playbooks). Decided on 2026-12-04.
@@ -978,6 +980,10 @@ On Windows the Azure CLI is `az.cmd`, a batch file, and Rust's `Command` runs a 
 
 - **Hand-written only, recommended for Phase 3:** the provider is tested on what the reference documents, and a shape it misses is found by using Reavr, then written into a fixture by hand.
 - **Recorded from an organisation made for fixtures:** the engineer makes an Azure DevOps organisation and project with invented names on the allow list, and `reavr record` refuses any other. Its comments and diffs are written for the fixtures, so nothing in them is work data. It costs an organisation to keep, and a test of the recorder's refusal.
+
+#### Where Reavr's panel goes when it's installed
+
+The `reavr` panel sits under the `heelr` panel in the same dock: [Reavr's settings and debug](#reavrs-settings-and-debug). Open: whether Reavr places it there when it's first installed, or adds it as a tab for the engineer to drag under Heelr's. Nobody has yet checked that the right dock splits top and bottom in practice. Check it in a test window once the `reavr` panel exists.
 
 #### Reviewers by the size of the change
 
