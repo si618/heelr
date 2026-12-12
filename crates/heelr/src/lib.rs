@@ -40,6 +40,7 @@ mod subjects;
 pub mod submit;
 pub mod unsent;
 pub mod up;
+pub mod usage;
 pub mod verdicts;
 pub mod verifier;
 pub mod waiting;

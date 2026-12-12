@@ -43,6 +43,11 @@ pub enum Error {
         path: PathBuf,
         source: std::io::Error,
     },
+    /// An agent's record of a session is there, and couldn't be read.
+    Usage {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     /// The progress report's page couldn't be copied to the place `heelr report file` set.
     Publish {
         path: PathBuf,
@@ -335,6 +340,13 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "couldn't use the state file {}: {source}",
+                    path.display()
+                )
+            }
+            Self::Usage { path, source } => {
+                write!(
+                    f,
+                    "couldn't read the agent's record {}: {source}",
                     path.display()
                 )
             }
@@ -763,6 +775,7 @@ impl std::error::Error for Error {
             Self::HcOutput { source, .. } => Some(source),
             Self::State { source, .. }
             | Self::Publish { source, .. }
+            | Self::Usage { source, .. }
             | Self::Brief { source, .. }
             | Self::NoFolder { source }
             | Self::GitNotStarted { source }
