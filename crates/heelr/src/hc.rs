@@ -137,13 +137,18 @@ pub fn space_shown(id: &str, name: Option<&str>) -> String {
     }
 }
 
-/// The space to act on: the one named, else the space of the terminal this runs in.
-/// The Herdr app names a space on another machine `<machine>/<id>`, and the label on
-/// that machine holds the id alone, so the machine is dropped.
+/// The id in `named`, a space as a command's `--space` takes it. The Herdr app names a
+/// space on another machine `<machine>/<id>`, and the label on that machine holds the id
+/// alone, so the machine is dropped.
+pub fn space_id(named: &str) -> &str {
+    named.rsplit_once('/').map_or(named, |(_machine, id)| id)
+}
+
+/// The space to act on: the one named, as [`space_id`] reads it, else the space of the
+/// terminal this runs in.
 pub fn space_of(hc: &impl Hc, named: Option<&str>) -> Result<String, Error> {
     if let Some(space) = named {
-        let id = space.rsplit_once('/').map_or(space, |(_machine, id)| id);
-        return Ok(id.to_string());
+        return Ok(space_id(space).to_string());
     }
     let address = hc.own_address().ok_or(Error::NoSpace)?;
     let mut labels = hc.terminal(address)?.labels;

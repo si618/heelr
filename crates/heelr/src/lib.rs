@@ -17,6 +17,7 @@ pub mod follow_ups;
 pub mod git;
 pub mod hc;
 pub mod inbox;
+pub mod learn;
 pub mod marks;
 #[cfg(test)]
 mod mod_types;

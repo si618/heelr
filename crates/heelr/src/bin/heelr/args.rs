@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
-use heelr::{findings, playbook, settings, submit};
+use heelr::{findings, learn, playbook, settings, submit};
 
 #[derive(Parser)]
 #[command(
@@ -162,6 +162,24 @@ pub(crate) enum Command {
     Review {
         #[command(subcommand)]
         command: ReviewCommand,
+    },
+    /// Record a surprise or a correction in the space's learnings, with who met it and where
+    Learn {
+        /// What happened
+        #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        happened: String,
+        /// What would have helped
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        helped: String,
+        /// Where the fix would go: Heelr itself, a prompt, the repository, or the work
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(learn::About::NAMES))]
+        about: Option<String>,
+        /// The space to record it in. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
     },
     /// Show your own settings, and change them
     Settings {
