@@ -627,8 +627,8 @@ mod tests {
     use crate::git::fixture::{repository, run as git_run};
     use crate::hc::Role;
     use crate::hc::fake::{FakeHc, reporting};
-    use crate::learn::Learning;
     use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
+    use crate::learn::Learning;
     use crate::review::{BaseFrom, reference};
     use crate::run::Progress;
     use crate::session::{AGENT, Session};
