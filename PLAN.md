@@ -353,7 +353,7 @@ Reavr takes everything that touches a provider, and Heelr keeps everything that 
 - **Its own folder:** `reavr/` in the platform's state directory, beside `heelr/`. That's `~/.local/state/reavr/` on Linux, `%LOCALAPPDATA%\reavr\` on Windows, and `~/Library/Application Support/reavr/` on macOS. On Linux, `XDG_STATE_HOME` replaces `~/.local/state`, and `REAVR_STATE` names another folder on any platform, which the tests use. It's in no worktree.
 - **A pull request has a key:** `pr-` and ten random lower-case letters and digits, made when Reavr first opens it. A hash of the pull request's URL would let anyone who guesses an organisation's name confirm it, and a random key carries nothing.
 - **The files:**
-  - `index.jsonl`: each key with its provider, host, organisation, project, repository, and number. With `repos.jsonl`, it's the only file that names them
+  - `index.jsonl`: each key with its provider, host, organisation, project, repository, and number, and once `reavr clean` removes its folder, its final state, merged or closed, and when. With `repos.jsonl`, it's the only file that names them
   - `repos.jsonl`: each remote URL `reavr repo-id` resolved, with no user name or password, and the provider's repository id, from [The hand-over](#the-hand-over)
   - `prs/<key>/pr.json`: the latest fetch, with the title, the description, the base, the head, the iterations, the votes, and the gates
   - `prs/<key>/threads.jsonl`: the provider's threads, as last fetched
