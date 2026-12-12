@@ -37,6 +37,9 @@ pub struct Digest {
     pub review: Option<String>,
     /// How many rounds the review opened.
     pub rounds: usize,
+    /// The other runs whose folder leads to the same review, by name. Their rounds, findings,
+    /// and replies are in one review, which records no run, so each digest counts them all.
+    pub shared_with: Vec<String>,
     /// How many findings each reviewer recorded, by the verdict each came to.
     pub findings: BTreeMap<String, [usize; VERDICTS.len()]>,
     /// The worker's replies that propose `wontfix`, the oldest first.
@@ -97,27 +100,45 @@ pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Erro
     runs.extend(learnings.iter().filter_map(|learning| learning.run.clone()));
 
     let folders = work_folders(space)?;
-    let mut reviews: BTreeMap<String, Vec<Round>> = review::all(space)?.into_iter().collect();
+    let reviews: BTreeMap<String, Vec<Round>> = review::all(space)?.into_iter().collect();
+    // Runs with no `--worktree` can work one after the other in one checkout, and so lead
+    // to one review.
+    let led: BTreeMap<&str, String> = runs
+        .iter()
+        .filter_map(|run| {
+            let worktree = review::worktree_name(folders.get(run)?);
+            reviews
+                .contains_key(&worktree)
+                .then_some((run.as_str(), worktree))
+        })
+        .collect();
     let mut digests = Vec::new();
-    for run in runs {
-        let review = folders
-            .get(&run)
-            .map(|folder| review::worktree_name(folder))
-            .and_then(|worktree| reviews.remove_entry(&worktree));
-        let mut digest = match review {
-            Some((worktree, rounds)) => of_review(space, worktree, &rounds)?,
+    for run in &runs {
+        let mut digest = match led.get(run.as_str()) {
+            Some(worktree) => {
+                let mut digest = of_review(space, worktree.clone(), &reviews[worktree])?;
+                digest.shared_with = led
+                    .iter()
+                    .filter(|(other, led_to)| *other != run && *led_to == worktree)
+                    .map(|(other, _)| other.to_string())
+                    .collect();
+                digest
+            }
             None => Digest::default(),
         };
         digest.news = news
             .iter()
-            .filter(|told| told.run == run && KINDS.contains(&told.kind))
+            .filter(|told| told.run == *run && KINDS.contains(&told.kind))
             .cloned()
             .collect();
-        digest.run = Some(run);
+        digest.run = Some(run.clone());
         digests.push(digest);
     }
-    for (worktree, rounds) in reviews {
-        digests.push(of_review(space, worktree, &rounds)?);
+    let taken: BTreeSet<&String> = led.values().collect();
+    for (worktree, rounds) in &reviews {
+        if !taken.contains(worktree) {
+            digests.push(of_review(space, worktree.clone(), rounds)?);
+        }
     }
     Ok(digests)
 }
@@ -159,6 +180,7 @@ fn of_review(space: &Space, worktree: String, rounds: &[Round]) -> Result<Digest
         run: None,
         review: Some(worktree),
         rounds: rounds.len(),
+        shared_with: Vec::new(),
         findings: counts,
         wontfix,
         not_reviewed,
@@ -379,6 +401,51 @@ mod tests {
                 (Some("fix-anchors"), Some("fix-anchors"), 2),
                 (Some("only-learned"), None, 0),
                 (None, Some("orphan"), 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn digest_gives_a_review_to_each_run_that_worked_in_its_checkout_and_names_the_others() {
+        let (_state, space) = reviewed();
+        // A run with no `--worktree` delivers in the checkout another run worked in.
+        append(
+            &space.progress(),
+            &[json!({
+                "run": "move-labels", "at": 3, "text": "t", "done": null, "ready": true,
+                "folder": "/work/fix-anchors",
+            })],
+        );
+
+        let digests = digest(&space, &[]).unwrap();
+
+        let shared: Vec<(Option<&str>, Option<&str>, usize, &[String])> = digests
+            .iter()
+            .map(|digest| {
+                (
+                    digest.run.as_deref(),
+                    digest.review.as_deref(),
+                    digest.rounds,
+                    digest.shared_with.as_slice(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shared,
+            [
+                (
+                    Some("fix-anchors"),
+                    Some("fix-anchors"),
+                    2,
+                    ["move-labels".to_string()].as_slice()
+                ),
+                (
+                    Some("move-labels"),
+                    Some("fix-anchors"),
+                    2,
+                    ["fix-anchors".to_string()].as_slice()
+                ),
+                (None, Some("orphan"), 1, [].as_slice()),
             ]
         );
     }

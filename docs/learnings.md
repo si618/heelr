@@ -26,7 +26,7 @@ heelr reflect [--space <id>] [--json]
 
 - **The learnings no reflection has read,** grouped by run and then by role. A learning with no run is under `No run`, and one from a terminal with no role is the engineer's. Each shows its id, its time, its `--about`, what happened, and what would have helped.
 - **A digest of each run.** A run counts when a brief, `worktrees.jsonl`, `news.jsonl`, `progress.jsonl`, `sessions.jsonl`, or a learning names it. For each, it gives:
-  - **The review:** the review of the folder the run last worked in, as `heelr state` finds it, and how many rounds it opened. A review no run's folder leads to gets a digest of its own.
+  - **The review:** the review of the folder the run last worked in, as `heelr state` finds it, and how many rounds it opened. Runs with no `--worktree` can work one after the other in one checkout, and then lead to one review. Each of them gets it, and its line names the others: the review records no run, so its rounds, findings, and replies are of all of them. A review no run's folder leads to gets a digest of its own.
   - **The findings:** a table of each reviewer's findings by verdict: confirmed, pre-existing, rejected, and not verified. Each finding counts under its own reviewer with the verdict its own votes came to, so a finding the review shows inside another's thread still counts.
   - **The replies marked `wontfix`,** with the finding or the comment each answers.
   - **Not reviewed:** each reviewer that finished a round with `--not-reviewed`, with its round and its reason.

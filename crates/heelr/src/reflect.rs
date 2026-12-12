@@ -229,8 +229,9 @@ fn digest_section(text: &mut String, digests: &[Digest]) {
         let _ = match &digest.review {
             Some(review) => writeln!(
                 text,
-                "- **Review:** `{review}`, {}",
-                count(digest.rounds, "round", "rounds")
+                "- **Review:** `{review}`, {}{}",
+                count(digest.rounds, "round", "rounds"),
+                shared(&digest.shared_with)
             ),
             None => writeln!(text, "- **Review:** none"),
         };
@@ -255,6 +256,19 @@ fn digest_section(text: &mut String, digests: &[Digest]) {
         }
         news_lines(text, digest);
     }
+}
+
+/// What a reader of a review's line needs to know when other runs share the review.
+fn shared(others: &[String]) -> String {
+    if others.is_empty() {
+        return String::new();
+    }
+    let names: Vec<String> = others.iter().map(|run| format!("`{run}`")).collect();
+    let runs = if others.len() == 1 { "run" } else { "runs" };
+    format!(
+        ", shared with {runs} {}, which worked in the same folder. The review records no run, so its rounds, findings, and replies are of every run that shares it.",
+        names.join(", ")
+    )
 }
 
 fn findings_table(text: &mut String, digest: &Digest) {

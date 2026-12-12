@@ -488,3 +488,25 @@ fn reflect_covers_again_the_learnings_of_a_reflection_with_no_file() {
         (2, vec!["L1".to_string()])
     );
 }
+
+#[test]
+fn digest_section_says_which_runs_share_a_review_and_that_it_counts_them_all() {
+    let shared = Digest {
+        run: Some("move-labels".to_string()),
+        review: Some("main".to_string()),
+        rounds: 3,
+        shared_with: vec!["fix-anchors".to_string()],
+        ..Digest::default()
+    };
+    let mut text = String::new();
+
+    digest_section(&mut text, &[shared]);
+
+    let review = text.lines().find(|line| line.starts_with("- **Review:**"));
+    assert_eq!(
+        review,
+        Some(
+            "- **Review:** `main`, 3 rounds, shared with run `fix-anchors`, which worked in the same folder. The review records no run, so its rounds, findings, and replies are of every run that shares it."
+        )
+    );
+}
