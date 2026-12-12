@@ -129,8 +129,8 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `watcher-down`: written by `heelr down`, and removed by `heelr up`, so nothing starts the watcher in between
   - `watcher.lock`: locked by `heelr down` while it holds and ends the watcher, by `heelr up` from before it lists the terminals until its drover has started, and by another command while it decides to start the watcher, so they take turns
   - `sessions.jsonl`: the agent session each terminal Heelr started began with
-  - `learnings.jsonl`: each learning `heelr learn` recorded, which `heelr clean` keeps while the space is open. Once it closes, `clean.auto` keeps the space while a learning is unread or a reflection is there
-  - `reflections/<n>.md`: each reflection `heelr reflect` wrote, counted from 1. Once the space closes, `clean.auto` keeps the space while one is there
+  - `learnings.jsonl`: each learning `heelr learn` recorded, which `heelr clean` keeps while the space is open. Once it closes, `clean.auto` keeps the space while a learning is unread
+  - `reflections/<n>.md`: each reflection `heelr reflect` wrote, counted from 1. Once the space closes, one keeps the space only until `news.days` would hide it
   - `reflections.jsonl`: the number of each reflection and the ids of the learnings it covered. `heelr reflect` reads it, numbers the next, and records what it covers under the file's lock, so two at once don't cover a learning twice
   - `worktrees.jsonl`: each worktree `heelr run start --worktree` made, with its repository and its run
   - `briefs/<run>.md`: a copy of each run's brief

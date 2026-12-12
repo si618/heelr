@@ -18,7 +18,8 @@
 //!
 //! A closed space's learnings and reflections go with its folder, and a reflection is
 //! written into that folder. So `heelr clean` names the learnings no reflection has read
-//! and the reflections the space holds, and the watcher leaves a space with either alone.
+//! and the reflections the space holds. The watcher leaves a space with an unread learning
+//! alone, and keeps one with a reflection only while the reflection is as new as the news.
 //!
 //! A run that `heelr run done` ended stays for [`DONE_KEPT_MS`] after its `done` news. The
 //! `heelr` panel closes the run's review tab when it sees that news, and it can't once the
@@ -250,9 +251,9 @@ fn newest(folder: &Path) -> io::Result<u64> {
 /// random, so a closed space doesn't come back. With `since`, a space that wrote a file
 /// at that time or later isn't listed, and neither is one whose files can't be read: a
 /// reboot ends every terminal too, and the engineer might open the space again. With
-/// `since`, a space with a learning no reflection has read, or with a reflection, isn't
-/// listed either: the reflection is in the space's folder, so it would go too. A space
-/// that runs a demo is `heelr demo end`'s to remove. Each comes with what it holds of
+/// `since`, a space with a learning no reflection has read isn't listed either, whatever
+/// its age. A reflection keeps the space only by the age rule, because it's a file in the
+/// space's folder. A space that runs a demo is `heelr demo end`'s to remove. Each comes with what it holds of
 /// learnings.
 fn closed_spaces(
     hc: &impl Hc,
@@ -286,11 +287,11 @@ fn closed_spaces(
         });
         let held = match held {
             Ok(held) => held,
-            // A learning or a reflection that might be there keeps the space from the watcher.
+            // A learning that might be unread keeps the space from the watcher.
             Err(_) if since.is_some() => continue,
             Err(error) => return Err(error),
         };
-        if since.is_some() && !(held.unread.is_empty() && held.reflections.is_empty()) {
+        if since.is_some() && !held.unread.is_empty() {
             continue;
         }
         closed.push((name, space, held));
@@ -1410,25 +1411,48 @@ mod tests {
     }
 
     #[test]
-    fn clean_hidden_leaves_a_closed_space_with_unread_learnings_or_a_reflection_alone() {
+    fn clean_hidden_leaves_a_closed_space_with_unread_learnings_alone_whatever_its_age() {
         let (state, _space) = aged_space();
         let since = NOW - 7 * DAY;
         let unread = closed(&state, "sp2");
         learned(&unread, "L1");
         all_written(unread.dir(), since - 1);
-        let reflection = closed(&state, "sp3");
-        reflected(&reflection);
-        all_written(reflection.dir(), since - 1);
-        let plain = closed(&state, "sp4");
+        let plain = closed(&state, "sp3");
         all_written(plain.dir(), since - 1);
 
         let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
 
-        assert_eq!(cleaned.closed, ["sp4"]);
+        assert_eq!(cleaned.closed, ["sp3"]);
         assert_eq!(cleaned.learnings, []);
         assert!(unread.dir().is_dir());
-        assert!(reflection.reflection(1).is_file());
         assert!(!plain.dir().exists());
+    }
+
+    #[test]
+    fn clean_hidden_removes_a_closed_space_whose_reflection_covers_every_learning_once_hidden() {
+        let (state, _space) = aged_space();
+        let since = NOW - 7 * DAY;
+        let old = closed(&state, "sp2");
+        reflected(&old);
+        all_written(old.dir(), since - 1);
+        let new = closed(&state, "sp3");
+        reflected(&new);
+        all_written(new.dir(), since - 1);
+        all_written(&new.reflections_folder(), since);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert_eq!(cleaned.closed, ["sp2"]);
+        assert_eq!(
+            cleaned.learnings,
+            [Learnings {
+                space: "sp2".to_string(),
+                unread: vec![],
+                reflections: vec![old.reflection(1)],
+            }]
+        );
+        assert!(!old.dir().exists());
+        assert!(new.reflection(1).is_file());
     }
 
     #[test]
