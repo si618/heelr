@@ -119,6 +119,21 @@ pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
     Ok(unread_of(learnings, &reflections))
 }
 
+/// The files of the reflections `space` holds, the first first.
+pub fn written(space: &Space) -> Result<Vec<PathBuf>, Error> {
+    let folder = space.reflection(1);
+    let folder = folder.parent().expect("a reflection is in a folder");
+    let mut written: Vec<(u32, PathBuf)> = crate::state::names(folder)?
+        .into_iter()
+        .filter_map(|name| {
+            let n = name.strip_suffix(".md")?.parse().ok()?;
+            Some((n, folder.join(name)))
+        })
+        .collect();
+    written.sort();
+    Ok(written.into_iter().map(|(_, path)| path).collect())
+}
+
 fn unread_of(learnings: Vec<Learning>, reflections: &[Reflection]) -> Vec<Learning> {
     let covered: BTreeSet<&str> = reflections
         .iter()

@@ -16,8 +16,9 @@
 //! A space's watcher runs the same removal on its own when `clean.auto` is on, and then it
 //! also keeps whatever is as new as the news `heelr status` still shows.
 //!
-//! A closed space's learnings that no reflection has read go with its folder, so `heelr
-//! clean` names them first, and the watcher leaves such a space alone.
+//! A closed space's learnings and reflections go with its folder, and a reflection is
+//! written into that folder. So `heelr clean` names the learnings no reflection has read
+//! and the reflections the space holds, and the watcher leaves a space with either alone.
 //!
 //! A run that `heelr run done` ended stays for [`DONE_KEPT_MS`] after its `done` news. The
 //! `heelr` panel closes the run's review tab when it sees that news, and it can't once the
@@ -82,9 +83,9 @@ pub struct Cleaned {
     /// The other spaces on the machine that have closed: each has state, and no terminal
     /// carries its label. Everything such a space left goes.
     pub closed: Vec<String>,
-    /// The learnings of each of those spaces that no reflection has read, which go with it.
-    /// A space with none isn't here.
-    pub unread: Vec<Unread>,
+    /// What each of those spaces holds of learnings, which goes with it. A space with no
+    /// unread learning and no reflection isn't here.
+    pub learnings: Vec<Learnings>,
     /// How many lines of the watcher's log are older than the newest it keeps.
     pub log: usize,
     /// The runs that are over but stay, because `heelr run done` recorded their `done` news
@@ -92,14 +93,16 @@ pub struct Cleaned {
     pub done: Vec<String>,
 }
 
-/// The learnings of a space that has closed that no reflection has read.
+/// What a space that has closed holds of learnings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "UnreadLearnings"))]
-pub struct Unread {
+#[cfg_attr(test, ts(rename = "ClosedLearnings"))]
+pub struct Learnings {
     pub space: String,
-    /// The learnings' ids, the oldest first.
-    pub learnings: Vec<String>,
+    /// The ids of the learnings no reflection has read, the oldest first.
+    pub unread: Vec<String>,
+    /// The files of the reflections `heelr reflect` wrote in the space, the first first.
+    pub reflections: Vec<PathBuf>,
 }
 
 impl Cleaned {
@@ -183,14 +186,34 @@ impl Cleaned {
                 self.closed.join(", ")
             ));
         }
-        for unread in &self.unread {
-            lines.push(format!(
-                "    space {} has {} no reflection has read, which `heelr reflect --space {}` writes out first: {}",
-                unread.space,
-                count(unread.learnings.len(), "learning", "learnings"),
-                unread.space,
-                unread.learnings.join(", ")
-            ));
+        for held in &self.learnings {
+            if !held.unread.is_empty() {
+                lines.push(format!(
+                    "    space {} has {} no reflection has read: {}. `heelr reflect --space {}` writes them to a file in the space, so read it before `heelr clean --yes`",
+                    held.space,
+                    count(held.unread.len(), "learning", "learnings"),
+                    held.unread.join(", "),
+                    held.space,
+                ));
+            }
+            if !held.reflections.is_empty() {
+                let paths: Vec<String> = held
+                    .reflections
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect();
+                lines.push(format!(
+                    "    space {} has {}, which {} with it: {}",
+                    held.space,
+                    count(held.reflections.len(), "reflection", "reflections"),
+                    if held.reflections.len() == 1 {
+                        "goes"
+                    } else {
+                        "go"
+                    },
+                    paths.join(", ")
+                ));
+            }
         }
         if self.log > 0 {
             lines.push(format!(
@@ -226,14 +249,16 @@ fn newest(folder: &Path) -> io::Result<u64> {
 /// terminal carries the label of one, live or just finished. The app makes a space's id at
 /// random, so a closed space doesn't come back. With `since`, a space that wrote a file
 /// at that time or later isn't listed, and neither is one whose files can't be read: a
-/// reboot ends every terminal too, and the engineer might open the space again, and so is
-/// one with a learning no reflection has read. A space that runs a demo is `heelr demo
-/// end`'s to remove. Each comes with the ids of its unread learnings.
+/// reboot ends every terminal too, and the engineer might open the space again. With
+/// `since`, a space with a learning no reflection has read, or with a reflection, isn't
+/// listed either: the reflection is in the space's folder, so it would go too. A space
+/// that runs a demo is `heelr demo end`'s to remove. Each comes with what it holds of
+/// learnings.
 fn closed_spaces(
     hc: &impl Hc,
     root: &Path,
     since: Option<u64>,
-) -> Result<Vec<(String, Space, Vec<String>)>, Error> {
+) -> Result<Vec<(String, Space, Learnings)>, Error> {
     let mut closed = Vec::new();
     for name in names(&root.join("spaces"))? {
         // A folder that Heelr wouldn't name a space's isn't one.
@@ -252,16 +277,23 @@ fn closed_spaces(
         if !hidden {
             continue;
         }
-        let unread: Vec<String> = match reflect::unread(&space) {
-            Ok(unread) => unread.into_iter().map(|learning| learning.id).collect(),
-            // A learning that might be unread keeps the space from the watcher.
+        let held = reflect::unread(&space).and_then(|unread| {
+            Ok(Learnings {
+                space: name.clone(),
+                unread: unread.into_iter().map(|learning| learning.id).collect(),
+                reflections: reflect::written(&space)?,
+            })
+        });
+        let held = match held {
+            Ok(held) => held,
+            // A learning or a reflection that might be there keeps the space from the watcher.
             Err(_) if since.is_some() => continue,
             Err(error) => return Err(error),
         };
-        if since.is_some() && !unread.is_empty() {
+        if since.is_some() && !(held.unread.is_empty() && held.reflections.is_empty()) {
             continue;
         }
-        closed.push((name, space, unread));
+        closed.push((name, space, held));
     }
     Ok(closed)
 }
@@ -593,13 +625,10 @@ fn sweep(
         refs: refs.iter().map(Vec::len).sum(),
         review_sessions,
         closed: closed.iter().map(|(name, _, _)| name.clone()).collect(),
-        unread: closed
+        learnings: closed
             .iter()
-            .filter(|(_, _, unread)| !unread.is_empty())
-            .map(|(name, _, unread)| Unread {
-                space: name.clone(),
-                learnings: unread.clone(),
-            })
+            .filter(|(_, _, held)| !(held.unread.is_empty() && held.reflections.is_empty()))
+            .map(|(_, _, held)| held.clone())
             .collect(),
         log: watch::old_lines(&space, since)?,
         done,
@@ -826,7 +855,7 @@ mod tests {
                 refs: 0,
                 review_sessions: 0,
                 closed: vec![],
-                unread: vec![],
+                learnings: vec![],
                 log: 0,
                 done: vec![],
             }
@@ -1351,41 +1380,71 @@ mod tests {
         let kept = gone.dir().is_dir();
         let cleaned = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
 
-        let named = [Unread {
+        let named = [Learnings {
             space: "sp2".to_string(),
-            learnings: vec!["L2".to_string(), "L3".to_string()],
+            unread: vec!["L2".to_string(), "L3".to_string()],
+            reflections: vec![],
         }];
-        assert_eq!(listed.unread, named);
+        assert_eq!(listed.learnings, named);
         assert!(kept);
-        assert_eq!(cleaned.unread, named);
+        assert_eq!(cleaned.learnings, named);
         assert_eq!(cleaned.closed, ["sp2", "sp3"]);
         assert!(!gone.dir().exists());
     }
 
-    #[test]
-    fn clean_hidden_leaves_a_closed_space_with_unread_learnings_alone() {
-        let (state, _space) = aged_space();
-        let since = NOW - 7 * DAY;
-        let unread = closed(&state, "sp2");
-        learned(&unread, "L1");
-        all_written(unread.dir(), since - 1);
-        let read = closed(&state, "sp3");
-        learned(&read, "L1");
-        read.reflections()
+    /// Records in `space` a reflection that covered learning `L1`, with its file.
+    fn reflected(space: &Space) {
+        learned(space, "L1");
+        space
+            .reflections()
             .append(&reflect::Reflection {
                 n: 1,
                 at: 2,
                 learnings: vec!["L1".to_string()],
             })
             .unwrap();
-        all_written(read.dir(), since - 1);
+        fs::create_dir_all(space.reflection(1).parent().unwrap()).unwrap();
+        fs::write(space.reflection(1), "# Reflection 1").unwrap();
+    }
+
+    #[test]
+    fn clean_hidden_leaves_a_closed_space_with_unread_learnings_or_a_reflection_alone() {
+        let (state, _space) = aged_space();
+        let since = NOW - 7 * DAY;
+        let unread = closed(&state, "sp2");
+        learned(&unread, "L1");
+        all_written(unread.dir(), since - 1);
+        let reflection = closed(&state, "sp3");
+        reflected(&reflection);
+        all_written(reflection.dir(), since - 1);
+        let plain = closed(&state, "sp4");
+        all_written(plain.dir(), since - 1);
 
         let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
 
-        assert_eq!(cleaned.closed, ["sp3"]);
-        assert_eq!(cleaned.unread, []);
+        assert_eq!(cleaned.closed, ["sp4"]);
+        assert_eq!(cleaned.learnings, []);
         assert!(unread.dir().is_dir());
-        assert!(!read.dir().exists());
+        assert!(reflection.reflection(1).is_file());
+        assert!(!plain.dir().exists());
+    }
+
+    #[test]
+    fn clean_names_a_closed_spaces_reflections_before_it_removes_the_folder() {
+        let (state, _space) = space();
+        let gone = closed(&state, "sp2");
+        reflected(&gone);
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+        assert_eq!(
+            listed.learnings,
+            [Learnings {
+                space: "sp2".to_string(),
+                unread: vec![],
+                reflections: vec![gone.reflection(1)],
+            }]
+        );
     }
 
     #[test]
@@ -1546,7 +1605,28 @@ mod tests {
             listed.to_text(),
             "space sp1: `heelr clean --yes` removes\n  \
              everything left by 1 space that has closed: sp2\n    \
-             space sp2 has 1 learning no reflection has read, which `heelr reflect --space sp2` writes out first: L1"
+             space sp2 has 1 learning no reflection has read: L1. \
+             `heelr reflect --space sp2` writes them to a file in the space, so read it before `heelr clean --yes`"
+        );
+    }
+
+    #[test]
+    fn to_text_names_a_closed_spaces_reflections() {
+        let state = tempfile::tempdir().unwrap();
+        Space::new(state.path(), "sp1").unwrap();
+        let gone = closed(&state, "sp2");
+        reflected(&gone);
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+        assert_eq!(
+            listed.to_text(),
+            format!(
+                "space sp1: `heelr clean --yes` removes\n  \
+                 everything left by 1 space that has closed: sp2\n    \
+                 space sp2 has 1 reflection, which goes with it: {}",
+                gone.reflection(1).display()
+            )
         );
     }
 

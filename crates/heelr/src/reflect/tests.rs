@@ -423,3 +423,25 @@ fn reflected_prints_the_path_and_gives_its_json_a_schema() {
         })
     );
 }
+
+#[test]
+fn written_lists_the_reflections_files_in_their_order() {
+    let state = state();
+    let space = sp1(state.path());
+    let folder = space.dir().join("reflections");
+    fs::create_dir_all(&folder).unwrap();
+    for name in ["10.md", "2.md", "notes.txt", "1.md"] {
+        fs::write(folder.join(name), "").unwrap();
+    }
+
+    let written = written(&space).unwrap();
+
+    assert_eq!(
+        written,
+        [
+            space.reflection(1),
+            space.reflection(2),
+            space.reflection(10)
+        ]
+    );
+}

@@ -231,10 +231,10 @@ review_sessions: number,
  */
 closed: Array<string>, 
 /**
- * The learnings of each of those spaces that no reflection has read, which go with it.
- * A space with none isn't here.
+ * What each of those spaces holds of learnings, which goes with it. A space with no
+ * unread learning and no reflection isn't here.
  */
-unread: Array<UnreadLearnings>, 
+learnings: Array<ClosedLearnings>, 
 /**
  * How many lines of the watcher's log are older than the newest it keeps.
  */
