@@ -28,7 +28,7 @@ fn after_waiting(mut hc: FakeHc, events: Vec<Event>) -> (String, Vec<(String, St
 }
 
 const SENT_WAITING: &str =
-    "sent S1, which waited while run `fix-anchors` was blocked, to terminal t3\n";
+    "sent submission S1, which waited while run `fix-anchors` was blocked, to terminal t3\n";
 
 #[test]
 fn watch_sends_a_submission_that_waited_when_its_worker_reports_again() {
@@ -71,7 +71,7 @@ fn watch_says_once_why_a_submission_that_waited_did_not_go() {
 
     assert_eq!(
         out,
-        "watching space sp1\ncouldn't send S1 to run `fix-anchors` yet: `hc send t3` failed: blocked\n"
+        "watching space sp1\ncouldn't send submission S1 to run `fix-anchors` yet: `hc send t3` failed: blocked\n"
     );
     assert_eq!(sent, []);
 }

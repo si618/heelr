@@ -61,7 +61,7 @@ impl Listed {
     /// One line for a person: whether it's pending, and what it says.
     pub fn to_line(&self) -> String {
         let state = match (&self.sent, self.asked) {
-            (Some(sent), _) => format!("sent in {sent}"),
+            (Some(sent), _) => format!("sent in submission {sent}"),
             (None, true) => "asked".to_string(),
             (None, false) => "pending".to_string(),
         };

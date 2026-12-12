@@ -138,7 +138,7 @@ fn show_lists_a_submission_with_its_comments_apart_from_the_ones_still_pending()
         [
             "1 comment pending on the round",
             "  C2 on new.txt: say why",
-            "S1 asked for changes on round 1, with C1: split it",
+            "submission S1 asked for changes on round 1, with C1: split it",
             "  C1 at new.txt:1: say why"
         ]
     );
@@ -175,7 +175,7 @@ fn an_unchanged_round_lists_a_submission_as_show_does() {
     assert_eq!(
         tail,
         [
-            "S1 commented on round 1, with C1",
+            "submission S1 commented on round 1, with C1",
             "  C1 at new.txt:1: say why"
         ]
     );
@@ -251,7 +251,7 @@ fn show_lists_the_workers_latest_answer_under_its_comment() {
         [
             "1 comment pending on the round",
             "  C2 on new.txt: say why",
-            "S1 commented on round 1, with C1",
+            "submission S1 commented on round 1, with C1",
             "  C1 at new.txt:1: say why",
             "    the worker proposes wontfix: the name says why"
         ]
@@ -373,7 +373,7 @@ fn show_says_a_submission_waits_for_its_blocked_worker() {
     assert_eq!(
         tail,
         [
-            "S1 asked for changes on round 1, with C1",
+            "submission S1 asked for changes on round 1, with C1",
             "  not sent yet: run `fix-anchors` was blocked, and the space's watcher sends it once the worker isn't",
             "  C1 at work.txt:2: name this"
         ]
@@ -494,5 +494,32 @@ fn show_says_a_thumb_up_tells_the_worker_to_fix_a_finding_it_was_not_handed() {
     assert_eq!(
         handed.lines().last().unwrap(),
         "    you marked the finding 👍"
+    );
+}
+
+#[test]
+fn show_names_the_submission_that_sent_your_mark() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    start(&space, "sp1", repo.path(), None, 7).unwrap();
+    findings::record(&space, repo.path(), None, a_finding(), 8).unwrap();
+    let down = Some(crate::marks::Mark::Down);
+    crate::marks::give(&space, repo.path(), "F1", down, 9).unwrap();
+    let submitted = submit::Said {
+        round: None,
+        verdict: submit::Verdict::Comment,
+        body: None,
+    };
+    let hc = crate::reviewer::fixture::shell();
+    submit::submit(&hc, &space, "sp1", repo.path(), submitted, 10).unwrap();
+
+    let shown = show(&space, "sp1", repo.path()).unwrap().to_text();
+
+    assert_eq!(
+        shown.lines().find(|line| line.contains("you marked")),
+        Some(
+            "    you marked the finding 👎: you dispute it, so the worker is told not to fix it, sent in submission S1"
+        )
     );
 }

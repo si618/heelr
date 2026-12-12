@@ -5,6 +5,7 @@ The manual for Heelr's CLI, `heelr`. Heelr gives a Herdr space one lead agent, t
 - **Space:** a Herdr space. `heelr` finds it from the terminal `$HC_TERMINAL_ID` names, and `--space <id>` names another.
 - **Run:** one unit of work that one worker finishes and checks alone.
 - **Round:** a worktree's work as one review froze it. Reviewers record findings on it, and verifiers vote on each finding.
+- **Ids:** in a review, `F1` is a finding, `C1` a comment or a question of the engineer's, and `S1` a submission: one review the engineer submitted on a round.
 - **Engineer:** the person you work for. Only they approve a run.
 
 For a command's exact arguments, run `heelr <command> --help`. `heelr --help` lists the commands. Most take `--json`.

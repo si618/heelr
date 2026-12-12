@@ -293,7 +293,7 @@ fn tell_verdicts(
             verdicts::told(space, &decided, at)?;
             if done {
                 journal.line(&format!(
-                    "review of {}: {} is no news, because run `{}` is done",
+                    "review of {}: submission {} is no news, because run `{}` is done",
                     decided.worktree, decided.submission, decided.run
                 ));
                 continue;
@@ -303,7 +303,7 @@ fn tell_verdicts(
                     match tracker.decided(&decided.run, kind, detail, at) {
                         Some(item) => news.push(item),
                         None => journal.line(&format!(
-                            "review of {}: {} is no news, because run `{}` has made none for it to follow",
+                            "review of {}: submission {} is no news, because run `{}` has made none for it to follow",
                             decided.worktree, decided.submission, decided.run
                         )),
                     }

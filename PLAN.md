@@ -39,17 +39,28 @@ The plan holds the design and the decisions. What each part does as built, with 
 
 ## Vocabulary
 
-| Term         | Meaning                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------- |
-| **Drover**   | The lead agent for a space                                                              |
-| **Herd**     | The worker and reviewer agents the drover started in that space                         |
-| **Route**    | The space's plan: an ordered list of steps with a marker each and one `next` pointer    |
-| **Playbook** | A file that says which stages a drover moves a space's work through                     |
-| **Reviewer** | An agent that reads a review's round for one thing, named for the file that says what   |
-| **Inbox**    | Everything in the space that is waiting on the engineer                                 |
-| **News**     | A status change the watcher pushes to the drover                                        |
-| **Report**   | A read-only progress page for a space, kept current as the herd moves                   |
-| **Pending**  | A comment or follow-up the engineer wrote that no submission has sent to the worker yet |
+| Term           | Meaning                                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Drover**     | The lead agent for a space                                                                                                                    |
+| **Herd**       | The worker and reviewer agents the drover started in that space                                                                               |
+| **Route**      | The space's plan: an ordered list of steps with a marker each and one `next` pointer                                                          |
+| **Playbook**   | A file that says which stages a drover moves a space's work through                                                                           |
+| **Reviewer**   | An agent that reads a review's round for one thing, named for the file that says what                                                         |
+| **Inbox**      | Everything in the space that is waiting on the engineer                                                                                       |
+| **News**       | A status change the watcher pushes to the drover                                                                                              |
+| **Report**     | A read-only progress page for a space, kept current as the herd moves                                                                         |
+| **Pending**    | A comment or follow-up the engineer wrote that no submission has sent to the worker yet                                                       |
+| **Submission** | One review the engineer submits on a round: a verdict, with what they say and the pending comments, marks, and follow-ups it sends the worker |
+
+A review gives each of three things an id: a letter that says what it is, and a number that counts across the review, whatever the round.
+
+| Id   | Names                                                         |
+| ---- | ------------------------------------------------------------- |
+| `S1` | A submission                                                  |
+| `C1` | A comment of the engineer's, or a question they asked at once |
+| `F1` | A finding a reviewer recorded                                 |
+
+A line that names a submission writes the word before the id, such as `in submission S1`. Decided on 2026-12-10, after the engineer read "the engineer approved round 3 of its review, in S1" and had to ask what `S1` was.
 
 ## Architecture
 
@@ -540,6 +551,7 @@ These come after Phase 5. Only git in the process has a design yet.
 - **git in the process:** each git call is a process, which costs about 75 ms on Windows. The library tests start about 1,600, so `just verify-windows` takes about a minute. Measured on 2026-11-23.
   - **The change:** [gitoxide](https://github.com/GitoxideLabs/gitoxide), `gix`, would read refs, blobs, and diffs inside `heelr`, which roughly halves the calls. Only `crates/heelr/src/git.rs` changes: `rev-parse`, `rev-list`, `show`, `update-ref`, and `diff --numstat` move, with tests that compare each with git's output. Freezing a round stays with the git program.
   - **Why it waits:** `gix` adds a lot to a clean build, and Rust's coming compiler work should reduce that.
+- **A clean-up of the docs and the site:** once the phases above are finished, review `docs/`, the README, and the heelr.dev site under `website/` together. Each `docs/` file keeps its dated history as it's built, so some of it no longer helps a reader. Remove that, merge what repeats, and check the site's pages against the answer Phase 5 gave to [The pages of heelr.dev](#the-pages-of-heelrdev).
 
 The web and mobile views need the CLI to be reachable from outside the machine a space lives on. That is its own decision, because Heelr has no background service today.
 
@@ -602,10 +614,12 @@ Phase 0 built a first version of each part, from the CLI to a mod, and answered 
 
 [docs/comparisons.md](docs/comparisons.md) compares Heelr with other tools and methods for running coding agents:
 
+- **[firstmate](https://github.com/kunchenguid/firstmate):** gives one engineer a first mate that runs a crew of agents over tmux, the terminal `herdr`, `hc`, or seven other backends. The comparison says where Heelr's review, checks, and status differ, and what firstmate has that the plan doesn't cover. [A run that delivers a report](#a-run-that-delivers-a-report), [A limit on the herd](#a-limit-on-the-herd), and [An effort for each role](#an-effort-for-each-role) come from it.
+- **[Murmur](https://murmur.dev):** runs Claude Code and Codex agents on cloud VMs, steered by a local director, and feeds each agent its pull request's reviews and CI. The comparison says where Heelr's review, gate, and machine differ, why its autopilot stays out, and what it has that the plan already covers.
+- **[Shepherdr](https://github.com/afogel/shepherdr):** puts a lead agent's subagents into the terminal `herdr`'s panes. The comparison says where Heelr's review, gate, and status differ, and what Shepherdr has that the plan doesn't cover.
+- **[cockpit](https://github.com/quaresc/cockpit):** gathers every agent Herdr runs into one workspace, with each agent's ticket, pull request, CI run, and deploy, in the Herdr app and the terminal `herdr`. The comparison says how its runbooks differ from Heelr's playbooks, where its review and status differ, and what it has that the plan doesn't cover. [A setup command for a run's worktree](#a-setup-command-for-a-runs-worktree) comes from it.
 - **[OpenRig](https://github.com/mvschwarz/openrig):** runs a team of Claude Code and Codex agents as one rig, over tmux. The comparison says what Heelr has that it doesn't, the gaps, and what Heelr leaves out on purpose. [Rules an agent can't override](#rules-an-agent-cant-override), [Resuming after a reboot](#resuming-after-a-reboot), and [A step's owner](#a-steps-owner) come from it.
 - **[The Elephant-Goldfish Model](https://egm.dev/):** reviews a plan with fresh readers before anyone builds it. The comparison says how Heelr's reviewers fit it, and the read of a brief came from it.
-- **[Shepherdr](https://github.com/afogel/shepherdr):** puts a lead agent's subagents into the terminal `herdr`'s panes. The comparison says where Heelr's review, gate, and status differ, and what Shepherdr has that the plan doesn't cover.
-- **[firstmate](https://github.com/kunchenguid/firstmate):** gives one engineer a first mate that runs a crew of agents over tmux, the terminal `herdr`, `hc`, or seven other backends. The comparison says where Heelr's review, checks, and status differ, and what firstmate has that the plan doesn't cover. [A run that delivers a report](#a-run-that-delivers-a-report), [A limit on the herd](#a-limit-on-the-herd), and [An effort for each role](#an-effort-for-each-role) come from it.
 
 ## Risks
 
@@ -726,6 +740,10 @@ A run's result is its diff, so a run that investigates and changes no file has n
 
 Nothing caps the agents a space runs, and a review round starts four or more. The proposal is a count in the settings that `heelr run start` refuses to pass, naming the runs that hold the places. Whether reviewers and verifiers count is open. From [Compared with firstmate](docs/comparisons.md#firstmate).
 
+#### A setup command for a run's worktree
+
+A new worktree has none of the repository's installed tools, such as `node_modules/`, so each worker installs them before it can run the checks, if its brief or the repository's `AGENTS.md` says to. The proposal is a `setup` command in `heelr.json` that `heelr run start --worktree` runs in the new worktree before the worker starts, and a run that fails it doesn't start. Open: whether Heelr asks the engineer before it runs a command that's new or changed, as cockpit does, when `heelr run deliver` already runs the checks the same file names. From [Compared with cockpit](docs/comparisons.md#cockpit).
+
 #### Removing declined work
 
 Heelr refuses to remove a worktree with work that isn't pushed, and nothing is pushed without the engineer. So Heelr can't remove a branch the engineer declined in its review. A removal that the engineer confirms discards the work is one answer. `heelr run done` ends a declined run, and leaves its worktree and branch as they are.
@@ -793,4 +811,4 @@ The engineer wants to run several playbooks, their own among them, on one task, 
 
 #### The pages of heelr.dev
 
-Whether they're built from `README.md` and `DESIGN.md` or written apart. The site is in `website/`, built with Zensical and hosted on Cloudflare.
+Whether they're built from `README.md` and `DESIGN.md` or written apart. The site is in `website/`, built with Zensical and hosted on Cloudflare. Phase 5 decides it for the first site, and [the clean-up of the docs and the site](#later) looks at the pages again after that.

@@ -57,7 +57,7 @@ fn recorded(space: &Space) -> Vec<News> {
     space.news().read::<News>().unwrap().records
 }
 
-const APPROVED: &str = "run `fix-anchors` was approved in terminal t3: the engineer approved round 1 of its review, in S1";
+const APPROVED: &str = "run `fix-anchors` was approved in terminal t3: the engineer approved round 1 of its review, in submission S1";
 
 #[test]
 fn watch_makes_an_approval_news_of_its_run_and_tells_the_drover_once() {
@@ -87,7 +87,7 @@ fn watch_makes_a_request_for_changes_news_of_its_run_at_a_status() {
 
     assert_eq!(
         out,
-        "watching space sp1\nrun `fix-anchors` has changes to make in terminal t3: the engineer asked for changes on round 1 of its review, in S1\n"
+        "watching space sp1\nrun `fix-anchors` has changes to make in terminal t3: the engineer asked for changes on round 1 of its review, in submission S1\n"
     );
     let last = recorded(&space).pop().unwrap();
     assert_eq!(last.kind, Kind::ChangesRequested);
@@ -116,7 +116,7 @@ fn watch_says_once_why_an_approval_of_an_earlier_round_is_no_news() {
     assert_eq!(
         out,
         format!(
-            "watching space sp1\nreview of {}: S1 approved round 1, and round 2 has opened since, so run `fix-anchors` isn't approved\n",
+            "watching space sp1\nreview of {}: submission S1 approved round 1, and round 2 has opened since, so run `fix-anchors` isn't approved\n",
             name_of(&repo)
         )
     );
@@ -134,7 +134,7 @@ fn watch_says_why_a_verdict_is_no_news_of_a_run_it_never_heard_of() {
     assert_eq!(
         out,
         format!(
-            "watching space sp1\nreview of {}: S1 is no news, because run `fix-anchors` has made none for it to follow\n",
+            "watching space sp1\nreview of {}: submission S1 is no news, because run `fix-anchors` has made none for it to follow\n",
             name_of(&repo)
         )
     );
@@ -162,7 +162,7 @@ fn watch_says_once_why_a_verdict_on_a_run_that_is_done_is_no_news() {
     assert_eq!(
         out,
         format!(
-            "watching space sp1\nreview of {}: S1 is no news, because run `fix-anchors` is done\n",
+            "watching space sp1\nreview of {}: submission S1 is no news, because run `fix-anchors` is done\n",
             name_of(&repo)
         )
     );

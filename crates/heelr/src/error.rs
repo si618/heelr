@@ -551,7 +551,7 @@ impl fmt::Display for Error {
             ),
             Self::SubmitRepeats { round, submission } => write!(
                 f,
-                "you already approved round {round}, in {submission}, so nothing was submitted: say something with `--body` to send the worker more, or give another verdict"
+                "you already approved round {round}, in submission {submission}, so nothing was submitted: say something with `--body` to send the worker more, or give another verdict"
             ),
             Self::SubmitEarly { run, command } => write!(
                 f,
