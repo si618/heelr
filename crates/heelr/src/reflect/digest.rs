@@ -2,6 +2,7 @@
 //! hard, counted by the CLI with no model.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use crate::error::Error;
 use crate::findings::{self, Entry, Proposal, Verdict};
@@ -37,7 +38,7 @@ pub struct Digest {
     pub review: Option<String>,
     /// How many rounds the review opened.
     pub rounds: usize,
-    /// The other runs whose folder leads to the same review, by name. Their rounds, findings,
+    /// The other runs whose folder is in the same review's checkout, by name. Their rounds, findings,
     /// and replies are in one review, which records no run, so each digest counts them all.
     pub shared_with: Vec<String>,
     /// How many findings each reviewer recorded, by the verdict each came to.
@@ -105,12 +106,7 @@ pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Erro
     // to one review.
     let led: BTreeMap<&str, String> = runs
         .iter()
-        .filter_map(|run| {
-            let worktree = review::worktree_name(folders.get(run)?);
-            reviews
-                .contains_key(&worktree)
-                .then_some((run.as_str(), worktree))
-        })
+        .filter_map(|run| Some((run.as_str(), review_of(folders.get(run)?, &reviews)?)))
         .collect();
     let mut digests = Vec::new();
     for run in &runs {
@@ -141,6 +137,19 @@ pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Erro
         }
     }
     Ok(digests)
+}
+
+/// The review whose checkout holds `folder`, by its name. A review is named for its
+/// checkout's folder, so two checkouts can share a name: the review is matched by the root
+/// its rounds froze, which every round of one review shares. When checkouts nest, the
+/// innermost wins.
+fn review_of(folder: &Path, reviews: &BTreeMap<String, Vec<Round>>) -> Option<String> {
+    reviews
+        .iter()
+        .filter_map(|(worktree, rounds)| Some((worktree, &rounds.first()?.root)))
+        .filter(|(_, root)| folder.starts_with(root))
+        .max_by_key(|(_, root)| root.components().count())
+        .map(|(worktree, _)| worktree.clone())
 }
 
 /// What the review of `worktree` says, with its `rounds`.
@@ -450,6 +459,62 @@ mod tests {
                 ),
                 (None, Some("orphan"), 1, [].as_slice()),
             ]
+        );
+    }
+
+    /// Records that `run` delivered in `folder`.
+    fn delivered(space: &Space, run: &str, folder: &str) {
+        append(
+            &space.progress(),
+            &[json!({
+                "run": run, "at": 3, "text": "t", "done": null, "ready": true, "folder": folder,
+            })],
+        );
+    }
+
+    #[test]
+    fn digest_gives_no_review_to_a_run_in_another_folder_of_the_same_name() {
+        let (_state, space) = reviewed();
+        delivered(&space, "other-repo", "/elsewhere/fix-anchors");
+
+        let digests = digest(&space, &[]).unwrap();
+
+        let other = of_run(&digests, "other-repo");
+        assert_eq!((other.review.as_deref(), other.rounds), (None, 0));
+        assert_eq!(
+            of_run(&digests, "fix-anchors").shared_with,
+            [] as [String; 0]
+        );
+    }
+
+    #[test]
+    fn digest_gives_a_run_that_delivered_in_a_subfolder_the_review_of_its_checkout() {
+        let (_state, space) = reviewed();
+        delivered(&space, "fix-anchors", "/work/fix-anchors/crates");
+
+        let digests = digest(&space, &[]).unwrap();
+
+        let fixing = of_run(&digests, "fix-anchors");
+        assert_eq!(
+            (fixing.review.as_deref(), fixing.rounds),
+            (Some("fix-anchors"), 2)
+        );
+    }
+
+    #[test]
+    fn digest_gives_a_run_the_review_of_the_innermost_checkout_its_folder_is_in() {
+        let (_state, space) = reviewed();
+        // A checkout at `/work` that holds the one at `/work/fix-anchors`, as a submodule's
+        // parent does.
+        let mut outer = round("work", 1);
+        outer["root"] = json!("/work");
+        append(&space.review("work"), &[outer]);
+
+        let digests = digest(&space, &[]).unwrap();
+
+        assert_eq!(
+            of_run(&digests, "fix-anchors").review.as_deref(),
+            Some("fix-anchors")
         );
     }
 
