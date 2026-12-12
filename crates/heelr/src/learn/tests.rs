@@ -263,13 +263,13 @@ fn record_numbers_each_learning_after_those_already_recorded() {
 fn record_refuses_when_no_space_is_named_and_the_terminal_is_in_none() {
     let state = state();
     let outside = FakeHc::default();
-    let unspaced = FakeHc {
+    let spaceless = FakeHc {
         own_address: Some("t2".to_string()),
         terminals: vec![terminal("t2", &[(ROLE_LABEL, "worker")])],
         ..FakeHc::default()
     };
 
-    for hc in [outside, unspaced] {
+    for hc in [outside, spaceless] {
         let result = record(&hc, state.path(), None, Path::new("/work"), NOTE, 7);
 
         assert!(matches!(result, Err(Error::NoSpace)), "{result:?}");
@@ -329,7 +329,7 @@ fn about_reads_each_name_it_writes() {
             format!("\"{name}\"")
         );
     }
-    assert!("heelrs".parse::<About>().is_err());
+    assert!("code".parse::<About>().is_err());
 }
 
 #[test]

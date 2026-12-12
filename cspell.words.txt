@@ -39,6 +39,7 @@ inotify
 javascripts
 Jinja
 katex
+learnings
 Linq
 llms
 llmstxt
