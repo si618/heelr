@@ -79,12 +79,12 @@
 <text xml:space="preserve" x="856" y="236" class="mono" text-anchor="start">news.jsonl  progress.jsonl</text>
 <text xml:space="preserve" x="856" y="254" class="mono" text-anchor="start">watch.jsonl  watcher.lock  report*</text>
 <text xml:space="preserve" x="856" y="272" class="mono" text-anchor="start">watcher-down, -debug, -heartbeat</text>
-<text xml:space="preserve" x="856" y="290" class="mono" text-anchor="start">sessions.jsonl  briefs/&lt;run&gt;.md</text>
+<text xml:space="preserve" x="856" y="290" class="mono" text-anchor="start">sessions.jsonl  learnings.jsonl</text>
 <text xml:space="preserve" x="856" y="308" class="mono" text-anchor="start">playbook.md  reviewers/&lt;name&gt;.md</text>
 <text xml:space="preserve" x="856" y="326" class="mono" text-anchor="start">reviews/&lt;worktree&gt;.*  logs, briefs</text>
 <text xml:space="preserve" x="856" y="344" class="mono" text-anchor="start">worktrees.jsonl  drover-taken.json</text>
-<text x="856" y="364" class="mono muted" text-anchor="start">route.md · Phase 4</text>
-<text x="856" y="383" class="small muted" text-anchor="start">planned</text>
+<text xml:space="preserve" x="856" y="362" class="mono" text-anchor="start">briefs/&lt;run&gt;.md</text>
+<text x="856" y="380" class="mono muted" text-anchor="start">route.md · Phase 4</text>
 <rect x="844" y="400" width="310" height="76" rx="10" class="inner"/>
 <text x="856" y="422" class="h3" text-anchor="start">each repository</text>
 <text xml:space="preserve" x="856" y="444" class="mono" text-anchor="start">heelr.json  checks, settings</text>
@@ -95,7 +95,7 @@
 <line x1="50" y1="552" x2="50" y2="598" class="arrow" marker-end="url(#head)"/>
 <text x="58" y="580" class="small muted" text-anchor="start">mods run heelr … --json</text>
 <line x1="470" y1="552" x2="470" y2="598" class="arrow" marker-end="url(#head)"/>
-<text x="462" y="580" class="small muted" text-anchor="end">agents run heelr run …</text>
+<text x="462" y="580" class="small muted" text-anchor="end">agents run heelr run …, learn</text>
 <line x1="510" y1="598" x2="510" y2="552" class="arrow" marker-end="url(#head)"/>
 <text x="518" y="580" class="small muted" text-anchor="start">hc run · send · label · events</text>
 <line x1="860" y1="598" x2="860" y2="552" class="arrow" marker-end="url(#head)"/>
@@ -119,11 +119,13 @@
 <text x="469" y="668" class="mono" text-anchor="start">report …</text>
 <rect x="556" y="648" width="91" height="30" rx="15" class="chip"/>
 <text x="568" y="668" class="mono" text-anchor="start">review …</text>
-<rect x="655" y="648" width="125" height="30" rx="15" class="chip planned"/>
-<text x="667" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
-<rect x="788" y="648" width="150" height="30" rx="15" class="chip planned"/>
-<text x="800" y="668" class="mono muted" text-anchor="start">route · Phase 4</text>
-<text x="954" y="668" class="mono muted" text-anchor="start">more in heelr --help</text>
+<rect x="655" y="648" width="66" height="30" rx="15" class="chip"/>
+<text x="667" y="668" class="mono" text-anchor="start">learn</text>
+<rect x="729" y="648" width="125" height="30" rx="15" class="chip planned"/>
+<text x="741" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
+<rect x="862" y="648" width="150" height="30" rx="15" class="chip planned"/>
+<text x="874" y="668" class="mono muted" text-anchor="start">route · Phase 4</text>
+<text x="1154" y="630" class="mono muted" text-anchor="end">more in heelr --help</text>
 <line x1="310" y1="696" x2="310" y2="750" class="arrow" marker-end="url(#head)"/>
 <text x="318" y="728" class="small muted" text-anchor="start">render, then publish</text>
 <line x1="890" y1="698" x2="890" y2="750" class="arrow planned" marker-start="url(#head)" marker-end="url(#head)"/>

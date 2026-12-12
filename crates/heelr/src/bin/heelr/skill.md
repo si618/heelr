@@ -78,6 +78,16 @@ heelr review more    # grant one more round to a review that stopped, when the e
 
 `heelr review start --read` opens a round by hand and starts its standards reviewer. The watcher already opens a round when a run is delivered, so use it only for work no run delivered.
 
+## Record a learning
+
+Record a surprise or a correction: an instruction that was wrong, missing, or contradictory, a failure nothing predicted, or a correction from the engineer or a review. Any terminal in the space can, the engineer's too.
+
+```sh
+heelr learn "<what happened>" --helped "<what would have helped>"
+```
+
+Heelr adds the time and, from your terminal's labels, your role and run or round. `--about heelr|prompt|repository|work` says where the fix would go.
+
 ## Other commands
 
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can move work by, and the reviewers a playbook can name. `show <name>` prints one.
