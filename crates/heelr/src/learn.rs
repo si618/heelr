@@ -112,9 +112,13 @@ pub struct Note<'a> {
     pub about: Option<About>,
 }
 
+/// The version of the JSON `heelr learn --json` prints.
+pub const SCHEMA: u32 = 1;
+
 /// What `heelr learn` recorded.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Learned {
+    pub schema: u32,
     pub space: String,
     pub learning: Learning,
 }
@@ -133,7 +137,8 @@ impl Learned {
 /// this runs in, at `at`. `folder` is the folder the command runs in. Any terminal can
 /// record one, so the engineer can too: the record takes its role and the rest from the
 /// terminal's labels, and leaves out what the terminal doesn't carry. A space with no
-/// state folder is refused, so a mistyped `--space` makes no folder.
+/// state folder is refused, so a mistyped `--space` makes no folder. The session comes
+/// from the terminal's own space, whichever space the learning goes to.
 pub fn record(
     hc: &impl Hc,
     root: &Path,
@@ -147,17 +152,20 @@ pub fn record(
         Some(address) => hc.terminal(address)?.labels,
         None => BTreeMap::new(),
     };
+    let own = labels.remove(SPACE_LABEL);
     let id = match named {
         Some(named) => space_id(named).to_string(),
-        None => labels.remove(SPACE_LABEL).ok_or(Error::NoSpace)?,
+        None => own.clone().ok_or(Error::NoSpace)?,
     };
     let space = Space::new(root, &id)?;
     if !space.dir().exists() {
         return Err(Error::NoSpaceState { space: id });
     }
-    let session = match address {
-        Some(address) => last_session_of(&space, address)?,
-        None => None,
+    // `heelr session` recorded the terminal's session in the terminal's own space, which
+    // `--space` can name another than.
+    let session = match (address, own) {
+        (Some(address), Some(own)) => last_session_of(&Space::new(root, &own)?, address)?,
+        _ => None,
     };
     let learning = space.learnings().append_after(|recorded: Vec<Learning>| {
         let learning = Learning {
@@ -180,6 +188,7 @@ pub fn record(
         Ok((Some(learning.clone()), learning))
     })?;
     Ok(Learned {
+        schema: SCHEMA,
         space: id,
         learning,
     })

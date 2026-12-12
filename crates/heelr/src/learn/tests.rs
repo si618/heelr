@@ -335,9 +335,39 @@ fn about_reads_each_name_it_writes() {
 #[test]
 fn learned_says_which_learning_it_recorded_where() {
     let learned = Learned {
+        schema: SCHEMA,
         space: "sp1".to_string(),
         learning: bare(),
     };
 
     assert_eq!(learned.to_text(), "recorded learning L1 in space sp1");
+}
+
+#[test]
+fn record_into_another_space_takes_the_session_from_the_terminals_own_space() {
+    let state = state();
+    fs::create_dir_all(state.path().join("spaces").join("sp2")).unwrap();
+    started(&sp1(state.path()), "t2", SESSION);
+    started(
+        &Space::new(state.path(), "sp2").unwrap(),
+        "t2",
+        OTHER_SESSION,
+    );
+    let hc = in_terminal(&[(ROLE_LABEL, "worker")]);
+
+    let learned = record(&hc, state.path(), Some("sp2"), Path::new("/work"), NOTE, 7).unwrap();
+
+    assert_eq!(learned.space, "sp2");
+    assert_eq!(learned.learning.session.as_deref(), Some(SESSION));
+}
+
+#[test]
+fn record_gives_its_json_a_schema() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "worker")]);
+
+    let learned = record(&hc, state.path(), None, Path::new("/work"), NOTE, 7).unwrap();
+
+    let json = serde_json::to_value(&learned).unwrap();
+    assert_eq!(json["schema"], 1);
 }
