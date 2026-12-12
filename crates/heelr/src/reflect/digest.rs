@@ -405,6 +405,9 @@ mod tests {
         );
     }
 
+    /// A digest's run, review, rounds, and the runs it shares the review with.
+    type Shared<'a> = (Option<&'a str>, Option<&'a str>, usize, &'a [String]);
+
     #[test]
     fn digest_gives_a_review_to_each_run_that_worked_in_its_checkout_and_names_the_others() {
         let (_state, space) = reviewed();
@@ -419,7 +422,7 @@ mod tests {
 
         let digests = digest(&space, &[]).unwrap();
 
-        let shared: Vec<(Option<&str>, Option<&str>, usize, &[String])> = digests
+        let shared: Vec<Shared<'_>> = digests
             .iter()
             .map(|digest| {
                 (
