@@ -1184,14 +1184,16 @@ mod tests {
 
     #[test]
     fn completion_offers_a_command_once_when_its_alias_matches_too() {
-        let command = Cli::command()
-            .mut_subcommand("reflect", |reflect| reflect.visible_alias("re"))
+        let command = clap::Command::new("heelr")
+            .subcommand(clap::Command::new("reflect").visible_alias("re"))
+            .subcommand(clap::Command::new("run"))
+            .subcommand(clap::Command::new("up").visible_alias("rise"))
             .subcommand(clap::Command::new("retired").hide(true));
         let expected = expected_completions(&command, "r");
 
         let offered = completed(command, "r");
 
-        assert_eq!(offered, ["re", "report", "review", "reviewer", "run"]);
+        assert_eq!(offered, ["re", "rise", "run"]);
         assert_eq!(offered, expected);
     }
 
