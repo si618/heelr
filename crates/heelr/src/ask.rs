@@ -265,6 +265,8 @@ pub fn follow_up(
                 at,
                 reach: Some(Reach::of(&live, &run)),
             };
+            // The watcher waits for the line's outcome before it reads the work.
+            let _handing = handed::handing(space)?;
             handed::keep(space, &handed)?;
             let sent = fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)
                 .map_err(by_hand("heelr review follow-up --now"));

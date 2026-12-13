@@ -127,6 +127,8 @@ pub fn more(
         }
         None => None,
     };
+    // The watcher waits for the line's outcome before it reads the work.
+    let _handing = handed::handing(space)?;
     if let Some(handed) = &handed {
         handed::keep(space, handed)?;
     }

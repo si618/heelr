@@ -2,11 +2,14 @@
 //! follow-up that `heelr review follow-up --now` sends, or the findings that
 //! `heelr review more` hands back. The command records it in the space's `inbox.jsonl`
 //! before the worker is sent its line, so a record that can't be written leaves nothing
-//! sent. The record is tentative until the line went: the command then records that it
-//! went, and the watcher tells only work whose line went. A line that doesn't go takes the
-//! record back. Once the line went, the command sets the drover's `heelr.verdict` label, as
+//! sent, and takes the record back when the line doesn't go. It holds the space's handing
+//! lock from the record until the line's outcome is known, and the watcher waits for that
+//! lock before it reads the work, so it never tells work whose line then fails. Once the
+//! line went, the command sets the drover's `heelr.verdict` label, as
 //! `heelr review submit` does, so the watcher hears of it at once. The watcher makes the
 //! run's news of it, tells the drover, and records that it did.
+
+use std::fs::File;
 
 use serde::{Deserialize, Serialize};
 
@@ -141,8 +144,6 @@ enum Record {
     Handed(Handed),
     /// The watcher made its news of the work, or found it had none to make, or the command
     /// took it back because its line didn't go.
-    /// The work's line went to the worker, so the watcher can tell it.
-    HandedSent { worktree: String, at: u64 },
     HandedTold {
         worktree: String,
         at: u64,
@@ -157,14 +158,15 @@ enum Record {
     Other,
 }
 
-/// Records `handed`, tentatively: the watcher tells it only once [`sent`] says its line
-/// went. The caller sends the worker its line next, and calls [`sent`] with whether it went.
+/// Records `handed` for the watcher. The caller holds [`handing`] from before this until
+/// after [`sent`], sends the worker its line in between, and calls [`sent`] with whether it
+/// went.
 pub(crate) fn keep(space: &Space, handed: &Handed) -> Result<(), Error> {
     space.inbox().append(&Record::Handed(handed.clone()))
 }
 
-/// Finishes what [`keep`] started. Work whose line went is the drover's to hear of, so it's
-/// recorded as sent, and the drover in `space_id` is labelled. The watcher reads the inbox
+/// Finishes what [`keep`] started. Work whose line went is the drover's to hear of, so the
+/// drover in `space_id` is labelled, and nothing is written that could fail. The watcher reads the inbox
 /// at its next heartbeat anyway, so a label that can't be set fails nothing. Work whose
 /// line didn't go is taken back, so the watcher makes no news of it.
 pub(crate) fn sent(
@@ -177,7 +179,6 @@ pub(crate) fn sent(
     if !went {
         return told(space, handed, false);
     }
-    went_to_worker(space, handed)?;
     let what = match handed.work {
         Work::FollowUp { .. } => "follow-up",
         Work::More { .. } => "more",
@@ -187,33 +188,47 @@ pub(crate) fn sent(
     Ok(())
 }
 
-/// Records that the line of `handed` went to its worker, so the watcher can tell it.
-pub(crate) fn went_to_worker(space: &Space, handed: &Handed) -> Result<(), Error> {
-    space.inbox().append(&Record::HandedSent {
-        worktree: handed.worktree.clone(),
-        at: handed.at,
-    })
+/// The space's handing lock, held while a command hands a worker work, until the returned
+/// file is dropped. It waits while another command holds it, and creates the space's
+/// folder when it has none.
+pub(crate) fn handing(space: &Space) -> Result<File, Error> {
+    let file = handing_file(space)?;
+    file.lock()
+        .map_err(|source| handing_failed(space, source))?;
+    Ok(file)
 }
 
-/// The work in the space whose line went and that the watcher hasn't made news of, the
-/// earliest first. Work whose line is still on its way waits, so a send that then fails
-/// makes no news.
+fn handing_file(space: &Space) -> Result<File, Error> {
+    std::fs::create_dir_all(space.dir()).map_err(|source| handing_failed(space, source))?;
+    File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(space.handing_lock())
+        .map_err(|source| handing_failed(space, source))
+}
+
+fn handing_failed(space: &Space, source: std::io::Error) -> Error {
+    Error::State {
+        path: space.handing_lock(),
+        source,
+    }
+}
+
+/// The work in the space that the watcher hasn't made news of, the earliest first. It waits
+/// while a command holds [`handing`], so work whose line is on its way is read once the
+/// command knows whether it went, and taken back if it didn't.
 pub fn untold(space: &Space) -> Result<Vec<Handed>, Error> {
-    let mut kept: Vec<Handed> = Vec::new();
+    let lock = handing_file(space)?;
+    lock.lock_shared()
+        .map_err(|source| handing_failed(space, source))?;
+    let records = space.inbox().read::<Record>()?.records;
+    drop(lock);
     let mut untold: Vec<Handed> = Vec::new();
-    for record in space.inbox().read::<Record>()?.records {
+    for record in records {
         match record {
-            Record::Handed(new) => kept.push(new),
-            Record::HandedSent { worktree, at } => {
-                if let Some(place) = kept
-                    .iter()
-                    .position(|kept| kept.worktree == worktree && kept.at == at)
-                {
-                    untold.push(kept.remove(place));
-                }
-            }
+            Record::Handed(new) => untold.push(new),
             Record::HandedTold { worktree, at, .. } => {
-                kept.retain(|kept| kept.worktree != worktree || kept.at != at);
                 untold.retain(|kept| kept.worktree != worktree || kept.at != at);
             }
             Record::Reached { .. } | Record::Other => {}
@@ -270,28 +285,55 @@ mod tests {
         );
     }
 
-    /// Keeps `handed` and records that its line went.
-    fn kept_and_sent(space: &Space, handed: &Handed) {
-        keep(space, handed).unwrap();
-        went_to_worker(space, handed).unwrap();
+    #[test]
+    fn untold_waits_while_a_command_hands_work() {
+        let (_state, space) = space();
+        keep(&space, &follow_up(9)).unwrap();
+        let held = handing(&space).unwrap();
+        let (tell, told) = std::sync::mpsc::channel();
+        let reader = space.clone();
+
+        std::thread::spawn(move || tell.send(untold(&reader).unwrap()).unwrap());
+
+        let waited = told.recv_timeout(std::time::Duration::from_millis(200));
+        told_back(&space);
+        drop(held);
+        assert!(
+            waited.is_err(),
+            "read {waited:?} while the line was on its way"
+        );
+        assert_eq!(
+            told.recv().unwrap(),
+            [],
+            "the line didn't go, so it was taken back"
+        );
+    }
+
+    /// Takes back follow-up 9, as a command does whose line didn't go.
+    fn told_back(space: &Space) {
+        told(space, &follow_up(9), false).unwrap();
     }
 
     #[test]
-    fn untold_waits_for_the_line_of_work_still_on_its_way() {
+    fn sent_writes_nothing_for_work_whose_line_went() {
         let (_state, space) = space();
         keep(&space, &follow_up(9)).unwrap();
-        kept_and_sent(&space, &follow_up(10));
+        let before = std::fs::read_to_string(space.inbox().path()).unwrap();
 
-        let untold = untold(&space).unwrap();
+        sent(&FakeHc::default(), &space, "sp1", &follow_up(9), true).unwrap();
 
-        assert_eq!(untold, [follow_up(10)]);
+        let after = std::fs::read_to_string(space.inbox().path()).unwrap();
+        assert_eq!(
+            after, before,
+            "a write that fails after the line went would lose the work"
+        );
     }
 
     #[test]
     fn untold_lists_work_until_it_was_told() {
         let (_state, space) = space();
-        kept_and_sent(&space, &follow_up(9));
-        kept_and_sent(&space, &follow_up(10));
+        keep(&space, &follow_up(9)).unwrap();
+        keep(&space, &follow_up(10)).unwrap();
 
         told(&space, &follow_up(9), false).unwrap();
 
@@ -304,7 +346,7 @@ mod tests {
         let verdict = r#"{"kind":"decided","worktree":"w","submission":"S1","round":1,"run":"r","verdict":"approve","at":3}"#;
         std::fs::create_dir_all(space.dir()).unwrap();
         std::fs::write(space.inbox().path(), format!("{verdict}\n")).unwrap();
-        kept_and_sent(&space, &follow_up(9));
+        keep(&space, &follow_up(9)).unwrap();
 
         let untold = untold(&space).unwrap();
 
