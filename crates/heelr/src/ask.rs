@@ -17,7 +17,7 @@ use crate::error::Error;
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Sent};
 use crate::follow_ups::{self, FollowUp};
-use crate::handed::{self, Handed, Work};
+use crate::handed::{self, Handed, Reach, Work};
 use crate::hc::{Hc, live_terminals, task_not_sent};
 use crate::marks::{self, Mark};
 use crate::review::{self, Round};
@@ -257,13 +257,14 @@ pub fn follow_up(
             };
             // The drover hears of the follow-up once its line went, so the record goes first,
             // and a line that doesn't go takes it back.
+            let live = live_terminals(hc, space_id)?;
             let handed = Handed {
                 worktree: worktree.clone(),
                 run: run.clone(),
                 work: Work::FollowUp { on: id.clone() },
                 at,
+                reach: Reach::of(&live, &run),
             };
-            let live = live_terminals(hc, space_id)?;
             handed::keep(space, &handed)?;
             let sent = fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)
                 .map_err(by_hand("heelr review follow-up --now"));
@@ -917,6 +918,10 @@ mod tests {
                     on: "C1".to_string()
                 },
                 at: 9,
+                reach: Some(Reach {
+                    address: "t3".to_string(),
+                    turn: 1,
+                }),
             }]
         );
     }

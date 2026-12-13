@@ -12,8 +12,8 @@ use crate::error::Error;
 use crate::findings;
 use crate::fixes::{self, Reached};
 use crate::git;
-use crate::handed::{self, Handed, Work};
-use crate::hc::{Hc, task_not_sent};
+use crate::handed::{self, Handed, Reach, Work};
+use crate::hc::{Hc, live_terminals, task_not_sent};
 use crate::review::{self, Round};
 use crate::state::Space;
 use crate::submit::started_again;
@@ -106,18 +106,27 @@ pub fn more(
     // The drover hears of the findings once their line went, so the record goes first,
     // and a line that doesn't go takes it back. A round with no run has nobody to hand
     // them to, which `hand_back` says.
-    let handed = fixes::run_in(space, round)?.map(|run| Handed {
-        worktree: worktree.clone(),
-        run,
-        work: Work::More {
-            round: round.n,
-            findings: fixes
-                .iter()
-                .map(|thread| thread.finding.id.clone())
-                .collect(),
-        },
-        at,
-    });
+    let handed = match fixes::run_in(space, round)? {
+        Some(run) => {
+            // Where the worker is, so a watcher that wasn't following can tell that its
+            // turn on the findings ended.
+            let live = live_terminals(hc, space_id)?;
+            Some(Handed {
+                worktree: worktree.clone(),
+                reach: Reach::of(&live, &run),
+                run,
+                work: Work::More {
+                    round: round.n,
+                    findings: fixes
+                        .iter()
+                        .map(|thread| thread.finding.id.clone())
+                        .collect(),
+                },
+                at,
+            })
+        }
+        None => None,
+    };
     if let Some(handed) = &handed {
         handed::keep(space, handed)?;
     }
@@ -319,6 +328,10 @@ mod tests {
                     findings: vec!["F2".to_string()]
                 },
                 at: 9,
+                reach: Some(Reach {
+                    address: "t3".to_string(),
+                    turn: 1,
+                }),
             }]
         );
     }

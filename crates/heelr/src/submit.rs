@@ -17,6 +17,7 @@ use crate::error::Error;
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Reached, Sent};
 use crate::follow_ups;
+use crate::handed::Reach;
 use crate::hc::{
     Detail, Hc, ROLE_LABEL, Role, VERDICT_LABEL, find_labelled, live_terminals, task_not_sent,
 };
@@ -526,15 +527,26 @@ pub fn submit(
             // submission that a line that can't go takes out again. A verdict the round
             // already had was news when it was first given, and only what this one sends
             // is news now.
+            // The space is listed first when the worker is sent a line, so the record says
+            // where the worker was.
+            let mut live = match (&path, &run) {
+                (Some(_), Some(_)) => Some(live_terminals(hc, space_id)?),
+                _ => None,
+            };
+            let reach = live
+                .as_deref()
+                .zip(run.as_deref())
+                .and_then(|(live, run)| Reach::of(live, run));
             let kept = match &run {
-                Some(run) => verdicts::keep(space, &worktree, &submission, run, repeats.is_some())?,
+                Some(run) => {
+                    verdicts::keep(space, &worktree, &submission, run, repeats.is_some(), reach)?
+                }
                 None => false,
             };
-            let sent = match (&path, run) {
-                (Some(path), Some(run)) => {
+            let sent = match (&path, run, live.take()) {
+                (Some(path), Some(run), Some(live)) => {
                     let text = text(&worktree, round, &submission, &said);
                     let pointer = pointer(round, &submission);
-                    let live = live_terminals(hc, space_id)?;
                     listed = Some(drover_in(&live));
                     if let Some(worker) = waiting::blocked(&live, &run) {
                         // `hc` refuses to type into a blocked program, so the submission
@@ -572,12 +584,12 @@ pub fn submit(
                         Some(sent)
                     }
                 }
-                (Some(path), None) => {
+                (Some(path), _, _) => {
                     let text = text(&worktree, round, &submission, &said);
                     write_whole(path, &text)?;
                     None
                 }
-                (None, _) => None,
+                (None, _, _) => None,
             };
             let submitted = Submitted {
                 schema: review::SCHEMA,

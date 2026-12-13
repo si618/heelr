@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::news::{Kind, News};
+use crate::handed::Reach;
 use crate::hc::{
     AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
 };
@@ -81,6 +82,9 @@ struct Tracked {
     /// it was delivered, such as one that answers the engineer, keeps the run ready and
     /// makes no news.
     held: Option<Held>,
+    /// How many turns `hc` said the worker had ended, when the tracker last took it from a
+    /// listing, until its next status.
+    listed_turn: Option<u64>,
 }
 
 /// A turn on a ready run whose news waits for the turn to end.
@@ -155,6 +159,9 @@ pub struct Tracker {
     /// The news each run had when the engineer sent its worker work, while its last news
     /// says so. The turn that leaves the work as it was delivered makes that news again.
     sent_over: BTreeMap<String, Recorded>,
+    /// Where the latest work the engineer sent each run found its worker, while the run's
+    /// last news says it was sent work.
+    reaches: BTreeMap<String, Reach>,
     drover: Option<String>,
     /// The last drover the space had, which stays when that drover ends.
     last_drover: Option<String>,
@@ -346,6 +353,7 @@ impl Tracker {
             }
             _ => {
                 self.sent_over.remove(&item.run);
+                self.reaches.remove(&item.run);
             }
         }
         self.recorded.insert(item.run.clone(), Recorded::of(item));
@@ -429,29 +437,69 @@ impl Tracker {
         Some(news)
     }
 
-    /// The news that the engineer sent the worker of `run` work, as `detail` says. It's news
-    /// only while the run's last news says it waits on the engineer: it's ready, approved,
-    /// its review stopped, or it was sent work already. The turn the worker then takes
-    /// makes news when it ends, whatever it did, so the drover hears that the run is ready
-    /// again. `None` for a run whose last news says otherwise, or that the watcher never
-    /// heard of.
-    pub fn handed(&mut self, run: &str, detail: String, at: u64) -> Option<News> {
-        let last = self.recorded.get(run)?;
+    /// The news that the engineer sent the worker of `run` work, as `detail` says, and
+    /// `reach` says where it found the worker. It's news only while the run's last news
+    /// says it waits on the engineer: it's ready, approved, its review stopped, or it was
+    /// sent work already. The turn the worker then takes makes news when it ends, whatever
+    /// it did, so the drover hears that the run is ready again. A worker whose listing says
+    /// that turn already ended, while no watcher followed it, makes that news now. Empty
+    /// for a run whose last news says otherwise, or that the watcher never heard of.
+    pub fn handed(
+        &mut self,
+        run: &str,
+        detail: String,
+        at: u64,
+        reach: Option<Reach>,
+        latest: Latest<'_>,
+    ) -> Vec<News> {
+        let Some(last) = self.recorded.get(run) else {
+            return Vec::new();
+        };
         if !matches!(
             last.kind,
             Kind::Ready | Kind::ReviewStopped | Kind::Approved | Kind::WorkSent
         ) {
-            return None;
+            return Vec::new();
         }
+        let Some(address) = self.address_of(run) else {
+            return Vec::new();
+        };
         let news = News {
             at,
             kind: Kind::WorkSent,
             run: run.to_string(),
-            address: self.address_of(run)?,
+            address: address.clone(),
             detail: Some(detail),
         };
         self.record(&news);
-        Some(news)
+        if let Some(reach) = reach {
+            self.reaches.insert(run.to_string(), reach);
+        }
+        let mut made = vec![news];
+        let before = self.sent_over.get(run).cloned();
+        let reach = self.reaches.get(run);
+        if let Some(tracked) = self.workers.get_mut(&address)
+            && tracked.phase == Some(Phase::Ready)
+            && ended_unseen(tracked, &address, reach)
+        {
+            let ended = turn_ended_unseen(tracked, &address, before.as_ref(), at, latest);
+            self.record(&ended);
+            made.push(ended);
+        }
+        made
+    }
+
+    /// Notes where the latest work the engineer sent `run` found its worker, for a tracker
+    /// that starts again: the news log doesn't hold it. It counts only while the run's last
+    /// news says it was sent work.
+    pub fn reached(&mut self, run: &str, reach: Reach) {
+        if self
+            .recorded
+            .get(run)
+            .is_some_and(|last| last.kind == Kind::WorkSent)
+        {
+            self.reaches.insert(run.to_string(), reach);
+        }
     }
 
     /// The terminal of the live worker of `run`, or the one the run's last news named
@@ -517,12 +565,18 @@ impl Tracker {
                     return Vec::new();
                 }
                 self.cleared.remove(&address);
+                tracked.listed_turn = None;
                 let last = self
                     .recorded
                     .get(&tracked.run)
                     .map(|last| (last.kind, last.at));
                 let before = self.sent_over.get(&tracked.run);
-                let runs = Before { last, before };
+                let reach = self.reaches.get(&tracked.run);
+                let runs = Before {
+                    last,
+                    before,
+                    reach,
+                };
                 report(tracked, &address, status.as_ref(), 0, at, runs, latest)
             }
             Event::Finished {
@@ -749,6 +803,7 @@ impl Tracker {
                         progress: progress.cloned(),
                         progressed: Progressed::No,
                         held: None,
+                        listed_turn: None,
                     },
                 );
             }
@@ -793,6 +848,7 @@ impl Tracker {
             return false;
         };
         self.sent_over.remove(run);
+        self.reaches.remove(run);
         self.recorded.insert(
             run.to_string(),
             Recorded {
@@ -889,6 +945,7 @@ impl Tracker {
                     Progressed::Yes
                 },
                 progress,
+                listed_turn: Some(turn),
                 ..tracked
             },
             Known::Followed(_) | Known::New => Tracked {
@@ -897,6 +954,7 @@ impl Tracker {
                 progress,
                 progressed: Progressed::No,
                 held: None,
+                listed_turn: Some(turn),
             },
             Known::Logged => Tracked {
                 run,
@@ -904,11 +962,17 @@ impl Tracker {
                 progress,
                 progressed: Progressed::Unknown,
                 held: None,
+                listed_turn: Some(turn),
             },
         };
         let last = last.map(|last| (last.kind, last.at));
         let before = self.sent_over.get(&tracked.run);
-        let runs = Before { last, before };
+        let reach = self.reaches.get(&tracked.run);
+        let runs = Before {
+            last,
+            before,
+            reach,
+        };
         let tracked = self.workers.entry(address.clone()).or_insert(tracked);
         report(tracked, &address, status.as_ref(), turn, at, runs, latest)
     }
@@ -921,6 +985,71 @@ struct Before<'a> {
     /// The news the run had when the engineer sent its worker work, while its last news
     /// says so.
     before: Option<&'a Recorded>,
+    /// Where that work found the run's worker.
+    reach: Option<&'a Reach>,
+}
+
+/// Whether the worker's turn on work the engineer sent ended while no watcher followed it:
+/// the listing the tracker took it from counts more turns than `reach` did, or it's another
+/// terminal for the run, which Heelr started for the work and which has ended a turn.
+fn ended_unseen(tracked: &Tracked, address: &str, reach: Option<&Reach>) -> bool {
+    let (Some(reach), Some(listed)) = (reach, tracked.listed_turn) else {
+        return false;
+    };
+    if reach.address == address {
+        listed > reach.turn
+    } else {
+        listed > 0
+    }
+}
+
+/// The news that the turn on work the engineer sent, which no watcher followed, has ended:
+/// the run's news from before the work when the turn left the work as it was delivered,
+/// and `turn-ended` otherwise. Its listing is used up.
+fn turn_ended_unseen(
+    tracked: &mut Tracked,
+    address: &str,
+    before: Option<&Recorded>,
+    at: u64,
+    latest: Latest<'_>,
+) -> News {
+    tracked.listed_turn = None;
+    let unchanged = latest
+        .latest(&tracked.run)
+        .filter(|progress| progress.ready)
+        .and_then(|delivered| latest.unchanged(&delivered));
+    if unchanged == Some(true) {
+        tracked.phase = Some(Phase::Ready);
+        return restored(&tracked.run, address, before, at);
+    }
+    tracked.phase = Some(Phase::TurnEnded);
+    News {
+        at,
+        kind: Kind::TurnEnded,
+        run: tracked.run.clone(),
+        address: address.to_string(),
+        detail: (unchanged == Some(false)).then(|| WORK_CHANGED.to_string()),
+    }
+}
+
+/// The news `before` the engineer sent the worker of `run` work, made again at `at`
+/// because the turn on it left the work as it was delivered. A run with no such news is
+/// ready.
+fn restored(run: &str, address: &str, before: Option<&Recorded>, at: u64) -> News {
+    let (kind, said) = before.map_or((Kind::Ready, None), |before| {
+        (before.kind, before.detail.as_deref())
+    });
+    let detail = match said {
+        Some(said) => format!("{AS_DELIVERED}; {said}"),
+        None => AS_DELIVERED.to_string(),
+    };
+    News {
+        at,
+        kind,
+        run: run.to_string(),
+        address: address.to_string(),
+        detail: Some(detail),
+    }
 }
 
 /// Moves a worker to the phase its status names, and returns the news when the phase
@@ -938,7 +1067,11 @@ fn report(
     let Some(reported) = status else {
         return Vec::new();
     };
-    let Before { last, before } = runs;
+    let Before {
+        last,
+        before,
+        reach,
+    } = runs;
     let last_news = last.map(|(_, at)| at);
     // Whether the run's last news says it's ready, so a turn that changes nothing keeps it.
     // Work the engineer sent counts, so its turn waits to end before it makes news.
@@ -972,8 +1105,15 @@ fn report(
                     .and_then(|delivered| latest.unchanged(&delivered))
                     == Some(false);
             }
-            // The turn ended once, however often the agent says so.
+            // The turn ended once, however often the agent says so. A turn on work the
+            // engineer sent that ended while no watcher followed it makes its news now.
             if !changed && matches!(tracked.phase, Some(Phase::Ready | Phase::TurnEnded)) {
+                if sent
+                    && tracked.phase == Some(Phase::Ready)
+                    && ended_unseen(tracked, address, reach)
+                {
+                    return vec![turn_ended_unseen(tracked, address, before, at, latest)];
+                }
                 return Vec::new();
             }
             // A turn on a ready run that reported nothing, and left the work as it was
@@ -990,25 +1130,17 @@ fn report(
                     Some(true) if sent => {
                         tracked.phase = Some(Phase::Ready);
                         let since = tracked.held.take().and_then(|held| held.working_again);
-                        let (kind, said) = before.map_or((Kind::Ready, None), |before| {
-                            (before.kind, before.detail.as_deref())
-                        });
-                        let detail = match said {
-                            Some(said) => format!("{AS_DELIVERED}; {said}"),
-                            None => AS_DELIVERED.to_string(),
-                        };
-                        let item = |kind, at, detail| News {
-                            at,
-                            kind,
-                            run: tracked.run.clone(),
-                            address: address.to_string(),
-                            detail,
-                        };
                         let mut made: Vec<News> = since
-                            .map(|since| item(Kind::WorkingAgain, since, None))
+                            .map(|since| News {
+                                at: since,
+                                kind: Kind::WorkingAgain,
+                                run: tracked.run.clone(),
+                                address: address.to_string(),
+                                detail: None,
+                            })
                             .into_iter()
                             .collect();
-                        made.push(item(kind, at, Some(detail)));
+                        made.push(restored(&tracked.run, address, before, at));
                         return made;
                     }
                     Some(true) if ready => {

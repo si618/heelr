@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::findings::Entry;
+use crate::handed::Reach;
 use crate::review::Round;
 use crate::state::Space;
 use crate::submit::{Submission, Verdict};
@@ -28,6 +29,10 @@ pub struct Decided {
     pub verdict: Verdict,
     /// When the engineer submitted it, in milliseconds since the Unix epoch.
     pub at: u64,
+    /// Where the submission found the run's worker, when it sent the worker something and
+    /// the worker was live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<Reach>,
 }
 
 /// A line of `inbox.jsonl`.
@@ -56,6 +61,7 @@ pub(crate) fn keep(
     submission: &Submission,
     run: &str,
     repeats: bool,
+    reach: Option<Reach>,
 ) -> Result<bool, Error> {
     let decides = submission.verdict != Verdict::Comment && !repeats;
     if !decides && sent(submission).is_none() {
@@ -68,6 +74,7 @@ pub(crate) fn keep(
         run: run.to_string(),
         verdict: submission.verdict,
         at: submission.at,
+        reach,
     }))?;
     Ok(true)
 }

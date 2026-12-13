@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::hc::Hc;
+use crate::hc::{Detail, Hc, RUN_LABEL, Role};
 use crate::state::Space;
 use crate::submit::tell_drover;
 
@@ -24,6 +24,53 @@ pub struct Handed {
     /// When the engineer handed it, in milliseconds since the Unix epoch. With the review's
     /// name, it tells one piece of work from another.
     pub at: u64,
+    /// Where the work found the run's worker, when it was live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<Reach>,
+}
+
+/// Where work the engineer sent found the run's worker: its terminal, and how many turns
+/// `hc` said it had ended. A later listing of the terminal that counts more turns, or of
+/// another terminal for the run, says the worker's turn on the work has ended, so a watcher
+/// that wasn't following then still knows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reach {
+    pub address: String,
+    pub turn: u64,
+}
+
+impl Reach {
+    /// Where the live worker of `run` is among `live`, as [`crate::hc::live_terminals`]
+    /// lists them. `None` when the run has no live worker, so Heelr starts one.
+    pub fn of(live: &[Detail], run: &str) -> Option<Self> {
+        live.iter()
+            .find(|terminal| terminal.has_role(&Role::Worker) && terminal.has_label(RUN_LABEL, run))
+            .map(|worker| Self {
+                address: worker.address.clone(),
+                turn: worker.turn,
+            })
+    }
+}
+
+/// A line of `inbox.jsonl`, with only what [`reaches`] reads of it. A verdict's line holds
+/// the same two fields.
+#[derive(Deserialize)]
+struct Reached {
+    run: Option<String>,
+    reach: Option<Reach>,
+}
+
+/// Where the latest work each run was sent found its worker, from every piece of work and
+/// every verdict in the space, told or not. A watcher that starts reads it, because the
+/// news log doesn't hold it.
+pub fn reaches(space: &Space) -> Result<std::collections::BTreeMap<String, Reach>, Error> {
+    Ok(space
+        .inbox()
+        .read::<Reached>()?
+        .records
+        .into_iter()
+        .filter_map(|line| line.run.zip(line.reach))
+        .collect())
 }
 
 /// What the engineer handed the worker.
@@ -135,6 +182,7 @@ mod tests {
                 on: "F3".to_string(),
             },
             at,
+            reach: None,
         }
     }
 
@@ -176,9 +224,71 @@ mod tests {
     }
 
     #[test]
+    fn reaches_gives_where_the_latest_work_found_each_runs_worker() {
+        let (_state, space) = space();
+        let at = |address: &str, turn| Reach {
+            address: address.to_string(),
+            turn,
+        };
+        let found = |reach| Handed {
+            reach,
+            ..follow_up(9)
+        };
+        keep(&space, &found(Some(at("t2", 1)))).unwrap();
+        keep(&space, &found(Some(at("t2", 4)))).unwrap();
+        keep(&space, &found(None)).unwrap();
+
+        let reaches = reaches(&space).unwrap();
+
+        assert_eq!(
+            reaches.into_iter().collect::<Vec<_>>(),
+            [("fix-anchors".to_string(), at("t2", 4))]
+        );
+    }
+
+    #[test]
+    fn reach_of_finds_the_live_worker_of_the_run_and_no_other() {
+        let live = [
+            crate::hc::fake::terminal("t2", &[(ROLE_LABEL, "worker"), (RUN_LABEL, "other")]),
+            Detail {
+                turn: 3,
+                ..crate::hc::fake::terminal(
+                    "t3",
+                    &[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")],
+                )
+            },
+        ];
+
+        let found = [Reach::of(&live, "fix-anchors"), Reach::of(&live, "gone")];
+
+        assert_eq!(
+            found,
+            [
+                Some(Reach {
+                    address: "t3".to_string(),
+                    turn: 3
+                }),
+                None
+            ]
+        );
+    }
+
+    /// An `hc` whose space `sp1` has a drover in `t1`.
+    fn with_drover() -> FakeHc {
+        let drover = crate::hc::fake::terminal(
+            "t1",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Drover.as_str())],
+        );
+        FakeHc {
+            terminals: vec![drover],
+            ..FakeHc::default()
+        }
+    }
+
+    #[test]
     fn sent_takes_back_work_whose_line_did_not_go_and_labels_no_drover() {
         let (_state, space) = space();
-        let hc = FakeHc::default();
+        let hc = with_drover();
         keep(&space, &follow_up(9)).unwrap();
 
         sent(&hc, &space, "sp1", &follow_up(9), false).unwrap();
@@ -190,14 +300,7 @@ mod tests {
     #[test]
     fn sent_labels_the_drover_for_work_whose_line_went() {
         let (_state, space) = space();
-        let drover = crate::hc::fake::terminal(
-            "t1",
-            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, Role::Drover.as_str())],
-        );
-        let hc = FakeHc {
-            terminals: vec![drover],
-            ..FakeHc::default()
-        };
+        let hc = with_drover();
         keep(&space, &follow_up(9)).unwrap();
 
         sent(&hc, &space, "sp1", &follow_up(9), true).unwrap();

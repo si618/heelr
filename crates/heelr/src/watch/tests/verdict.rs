@@ -383,6 +383,7 @@ fn followed_up(last: Kind) -> (TempDir, Space) {
             on: "F3".to_string(),
         },
         at: 4,
+        reach: None,
     };
     crate::handed::keep(&space, &work).unwrap();
     (state, space)
@@ -436,4 +437,70 @@ fn watch_says_why_a_follow_up_to_a_run_that_is_done_is_no_news() {
     );
     assert_eq!(sent, []);
     assert_eq!(recorded(&space).len(), 1);
+}
+
+/// `decided(Verdict::Comment)`, whose delivery records the work's tree, so the watcher can
+/// say a turn left it as it was.
+fn commented_with_tree() -> (TempDir, TempDir, Space) {
+    let (state, repo, space) = decided(Verdict::Comment);
+    let delivered = crate::run::Progress {
+        tree: crate::run::work_tree(&space, repo.path()),
+        ..crate::run::latest_progress(&space)
+            .unwrap()
+            .remove("fix-anchors")
+            .unwrap()
+    };
+    space.progress().append(&delivered).unwrap();
+    (state, repo, space)
+}
+
+const READY_AGAIN: &str = "run `fix-anchors` is ready in terminal t3: its worker's turn left the work as it was delivered";
+
+#[test]
+fn watch_that_starts_after_the_turn_on_sent_work_ended_says_the_run_is_ready_again() {
+    let (state, _repo, space) = commented_with_tree();
+    // The submission found t3 after 1 turn, and it ended another before the watcher started.
+    let events = vec![Event::Snapshot(vec![
+        drover("t1"),
+        worker("t3", "fix-anchors", Some("idle"), 2),
+    ])];
+
+    let (_, sent) = follow(&state, events);
+
+    let messages: Vec<&str> = sent.iter().map(|(_, message)| message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            format!("heelr news: {WORK_SENT}"),
+            format!("heelr news: {READY_AGAIN}")
+        ]
+    );
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready, Kind::WorkSent, Kind::Ready]);
+}
+
+#[test]
+fn watch_that_starts_again_after_the_turn_on_sent_work_ended_says_the_run_is_ready_again() {
+    let (state, _repo, space) = commented_with_tree();
+    // An earlier watcher told the submission, and ended before the worker's turn did.
+    let decided = crate::verdicts::untold(&space).unwrap().remove(0);
+    crate::verdicts::told(&space, &decided, 4).unwrap();
+    let told = News {
+        at: 4,
+        address: "t3".to_string(),
+        ..news(Kind::WorkSent, Some("sent"))
+    };
+    space.news().append(&told).unwrap();
+    let events = vec![Event::Snapshot(vec![
+        drover("t1"),
+        worker("t3", "fix-anchors", Some("idle"), 2),
+    ])];
+
+    let (_, sent) = follow(&state, events);
+
+    let messages: Vec<&str> = sent.iter().map(|(_, message)| message.as_str()).collect();
+    assert!(
+        messages.ends_with(&[format!("heelr news: {READY_AGAIN}").as_str()]),
+        "{messages:?}"
+    );
 }

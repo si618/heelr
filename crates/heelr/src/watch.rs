@@ -304,13 +304,21 @@ fn tell_verdicts(
                     Announced::News {
                         kind: Kind::WorkSent,
                         detail,
-                    } => match tracker.handed(&decided.run, detail, at) {
-                        Some(item) => news.push(item),
-                        None => journal.line(&format!(
-                            "review of {}: what submission {} sent is no news, because run `{}` doesn't wait on the engineer",
-                            decided.worktree, decided.submission, decided.run
-                        )),
-                    },
+                    } => {
+                        let mut runs = Runs {
+                            space,
+                            unread: None,
+                        };
+                        let reach = decided.reach.clone();
+                        let made = tracker.handed(&decided.run, detail, at, reach, &mut runs);
+                        if made.is_empty() {
+                            journal.line(&format!(
+                                "review of {}: what submission {} sent is no news, because run `{}` doesn't wait on the engineer",
+                                decided.worktree, decided.submission, decided.run
+                            ));
+                        }
+                        news.extend(made);
+                    }
                     Announced::News { kind, detail } => {
                         match tracker.decided(&decided.run, kind, detail, at) {
                             Some(item) => news.push(item),
@@ -354,13 +362,17 @@ fn tell_handed(
             handed::told(space, &work)?;
             let detail = work.detail();
             let made = if done {
-                None
+                Vec::new()
             } else {
-                tracker.handed(&work.run, detail.clone(), at)
+                let mut runs = Runs {
+                    space,
+                    unread: None,
+                };
+                let reach = work.reach.clone();
+                tracker.handed(&work.run, detail.clone(), at, reach, &mut runs)
             };
-            match made {
-                Some(item) => news.push(item),
-                None => journal.line(&format!(
+            if made.is_empty() {
+                journal.line(&format!(
                     "review of {}: {detail}, which is no news, because run `{}` {}",
                     work.worktree,
                     work.run,
@@ -369,8 +381,9 @@ fn tell_handed(
                     } else {
                         "doesn't wait on the engineer"
                     }
-                )),
+                ));
             }
+            news.extend(made);
         }
         Ok(())
     };
@@ -706,6 +719,11 @@ pub fn watch(
     }
     let recorded = log.read::<News>()?.records;
     let mut tracker = Tracker::new(&recorded);
+    // The news log doesn't say where work the engineer sent found its worker, which tells
+    // whether the worker's turn on it ended while no watcher ran.
+    for (run, reach) in handed::reaches(&folder).unwrap_or_default() {
+        tracker.reached(&run, reach);
+    }
     let mut pending = VecDeque::new();
     let mut shown = Shown::default();
     let mut agents = Agents::default();

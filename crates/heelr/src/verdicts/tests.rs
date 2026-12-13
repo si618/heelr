@@ -42,7 +42,7 @@ fn submit_records_an_approval_as_a_line_of_the_inbox_log() {
     assert_eq!(
         log.trim_end(),
         format!(
-            r#"{{"kind":"decided","worktree":"{}","submission":"S1","round":1,"run":"fix-anchors","verdict":"approve","at":9}}"#,
+            r#"{{"kind":"decided","worktree":"{}","submission":"S1","round":1,"run":"fix-anchors","verdict":"approve","at":9,"reach":{{"address":"t3","turn":1}}}}"#,
             name_of(&repo)
         )
     );
