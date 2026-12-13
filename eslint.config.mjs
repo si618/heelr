@@ -37,9 +37,9 @@ export default [
     },
   },
   {
-    // The tests run in Node, and the report's script in a browser. A mod runs in the
-    // app's own engine, which has neither's globals.
-    files: ["**/*.test.js", "mods/*.mjs", "eslint.config.mjs"],
+    // The tests and the scripts run in Node, and the report's script in a browser. A mod
+    // runs in the app's own engine, which has neither's globals.
+    files: ["**/*.test.js", "mods/*.mjs", "assets/*.mjs", "eslint.config.mjs"],
     languageOptions: { globals: globals.node },
   },
   {
