@@ -57,6 +57,10 @@ import {
   treeRows,
   watcherHead,
   watcherNote,
+  pageShown,
+  sourceActs,
+  sourceControl,
+  sourceOnOpen,
   wrapActs,
   wrapControl,
   wrapKept,
@@ -219,6 +223,10 @@ export default class HeelrDebug extends View {
     // and the app's storage keeps, as it keeps the list's width.
     /** @type {boolean} */
     this.wrap = wrapStored(stored(WRAP_KEY));
+    // Whether a page shows its HTML instead of rendered. Each file opens rendered, unless
+    // a search match opened it at a line.
+    /** @type {boolean} */
+    this.source = false;
     // A file's match the dialog waits to show until heelr prints the file.
     /** @type {{ path: string, match: Match, nth: number } | null} */
     this.pendingFile = null;
@@ -327,6 +335,7 @@ export default class HeelrDebug extends View {
     if (this.pendingFile?.path !== path) this.pendingFile = null;
     this.picked = path;
     this.opened = null;
+    this.source = sourceOnOpen(this.pendingFile?.match);
     this.records = new Set();
     this.fileError = null;
     cx.spawn(async (cx) => {
@@ -557,7 +566,11 @@ export default class HeelrDebug extends View {
               .text_size(12)
               .text_color(this.copied ? t.accent : t.muted)
               .hover((el) => el.bg(t.hover).text_color(t.foreground))
-              .tooltip("Copy the file's text as it's shown")
+              .tooltip(
+                pageShown(view.kind, this.source)
+                  ? "Copy the page's HTML"
+                  : "Copy the file's text as it's shown",
+              )
               .on_click((_event, cx) => {
                 cx.write_to_clipboard(
                   "copy" in view && typeof view.copy === "string"
@@ -582,50 +595,32 @@ export default class HeelrDebug extends View {
           ];
     // Beside it, a control that turns wrapping off and on, for a file drawn a line at a
     // time. It's ticked while lines wrap.
-    const wraps = wrapActs(view.kind);
     const wrap = this.wrap;
-    const control = wrapControl(wrap);
-    const wrapping = wraps
+    const wrapping = wrapActs(view.kind, this.source)
       ? [
-          h_flex()
-            .id("raw-wrap")
-            .flex_none()
-            .gap(6)
-            .px(6)
-            .py(3)
-            .items_center()
-            .rounded(6)
-            .cursor_pointer()
-            .text_size(12)
-            .text_color(t.muted)
-            .hover((el) => el.bg(t.hover).text_color(t.foreground))
-            .tooltip(control.tooltip)
-            .on_click((_event, cx) => {
-              this.wrap = !this.wrap;
-              try {
-                localStorage.setItem(WRAP_KEY, wrapKept(this.wrap));
-              } catch {
-                // The dialog keeps it until it closes.
-              }
+          this.tickControl(t, "raw-wrap", wrapControl(wrap), (cx) => {
+            this.wrap = !this.wrap;
+            try {
+              localStorage.setItem(WRAP_KEY, wrapKept(this.wrap));
+            } catch {
+              // The dialog keeps it until it closes.
+            }
+            cx.notify();
+          }),
+        ]
+      : [];
+    // Left of it, for a page, a control that shows its HTML or the page rendered.
+    const sourcing = sourceActs(view.kind)
+      ? [
+          this.tickControl(
+            t,
+            "raw-source",
+            sourceControl(this.source),
+            (cx) => {
+              this.source = !this.source;
               cx.notify();
-            })
-            .child(
-              div()
-                .size(13)
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(3)
-                .border_1()
-                .border_color(t.border)
-                .children(
-                  control.ticked
-                    ? [svg("mods/heelr-debug/check.svg").size(11)]
-                    : [],
-                ),
-            )
-            .child(control.label),
+            },
+          ),
         ]
       : [];
     const note =
@@ -645,6 +640,7 @@ export default class HeelrDebug extends View {
                   .text_color(t.muted)
                   .child(view.note ?? ""),
               )
+              .children(sourcing)
               .children(wrapping)
               .children(copy),
           ]
@@ -666,6 +662,15 @@ export default class HeelrDebug extends View {
         .text_size(12)
         .whitespace_normal()
         .child(selectable(`${id}-text`, text, t.foreground));
+    // A page is drawn with the app's `TextView.html`, which draws no styles, runs no
+    // scripts, and loads no image without a network grant, which this mod doesn't have.
+    // A link opens in the system browser on a click, and only an http or https one.
+    if (pageShown(view.kind, this.source)) {
+      return [
+        ...note,
+        TextView.html(`raw-${view.path}`, this.openedText).selectable(true),
+      ];
+    }
     if (view.kind === "markdown" && "body" in view) {
       return [
         ...note,
@@ -766,6 +771,45 @@ export default class HeelrDebug extends View {
           : row.self_start().min_w_full().whitespace_nowrap();
       }),
     ];
+  }
+
+  /**
+   * A control above a file that's ticked while its setting is on, such as `Wrap lines`.
+   * @param {Theme} t
+   * @param {string} id
+   * @param {{ label: string, ticked: boolean, tooltip: string }} control
+   * @param {(cx: Context) => void} click
+   */
+  tickControl(t, id, control, click) {
+    return h_flex()
+      .id(id)
+      .flex_none()
+      .gap(6)
+      .px(6)
+      .py(3)
+      .items_center()
+      .rounded(6)
+      .cursor_pointer()
+      .text_size(12)
+      .text_color(t.muted)
+      .hover((el) => el.bg(t.hover).text_color(t.foreground))
+      .tooltip(control.tooltip)
+      .on_click((_event, cx) => click(cx))
+      .child(
+        div()
+          .size(13)
+          .flex_none()
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded(3)
+          .border_1()
+          .border_color(t.border)
+          .children(
+            control.ticked ? [svg("mods/heelr-debug/check.svg").size(11)] : [],
+          ),
+      )
+      .child(control.label);
   }
 
   /**
@@ -1383,7 +1427,10 @@ export default class HeelrDebug extends View {
     const gap = searching || raw ? 0 : section.id === "state" ? 16 : 8;
     // A file whose lines don't wrap scrolls sideways too, to the end of its longest line.
     const sideways =
-      raw && !this.wrap && this.opened !== null && wrapActs(this.opened.kind);
+      raw &&
+      !this.wrap &&
+      this.opened !== null &&
+      wrapActs(this.opened.kind, this.source);
     const body = v_flex().id("heelr-debug-body").size_full();
     const width = compact ? Math.min(this.width, 148) : this.width;
 
