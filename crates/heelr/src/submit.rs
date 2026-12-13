@@ -13,14 +13,14 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::comments::{Comment, place};
+pub use crate::drover_label::DroverLabel;
+use crate::drover_label::tell_drover;
 use crate::error::Error;
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Reached, Sent};
 use crate::follow_ups;
 use crate::handed::Reach;
-use crate::hc::{
-    Detail, Hc, ROLE_LABEL, Role, VERDICT_LABEL, find_labelled, live_terminals, task_not_sent,
-};
+use crate::hc::{Detail, Hc, Role, live_terminals, task_not_sent};
 use crate::marks::{self, Mark, On};
 use crate::review::{self, Round};
 use crate::reviewing;
@@ -188,21 +188,6 @@ pub struct Submitted {
     /// Whether the space's drover was labelled with the verdict, so the watcher tells it at
     /// once. `None` when the submission recorded no verdict for the watcher.
     pub drover_label: Option<DroverLabel>,
-}
-
-/// What came of labelling the space's drover with a verdict that `heelr review submit`
-/// recorded. The submission stands whatever it is, and the watcher tells the verdict at its
-/// next heartbeat when the drover wasn't labelled.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "outcome", rename_all = "kebab-case")]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub enum DroverLabel {
-    /// The drover in `address` carries the verdict's label.
-    Labelled { address: String },
-    /// The space has no live drover to label.
-    NoDrover,
-    /// `hc` couldn't list the space or set the label, for `reason`.
-    Failed { reason: String },
 }
 
 /// A blocked worker that a submission waits for.
@@ -627,39 +612,6 @@ fn drover_in(live: &[Detail]) -> Option<String> {
 /// change the label.
 fn verdict_value(worktree: &str, submission: &Submission) -> String {
     format!("{worktree}:{}:{}", submission.id, submission.at)
-}
-
-/// Sets `heelr.verdict` on the space's live drover to `value`, so the watcher hears of the
-/// verdict just recorded at once, and says what came of it. `listed` is the drover a
-/// listing of the space already found, if the command made one. The verdict is already
-/// kept, and the watcher reads it at its next heartbeat anyway, so neither a space with no
-/// drover nor a label `hc` refuses fails the command.
-pub(crate) fn tell_drover(
-    hc: &impl Hc,
-    space_id: &str,
-    listed: Option<Option<String>>,
-    value: &str,
-) -> DroverLabel {
-    let drover = match listed {
-        Some(listed) => listed,
-        None => match find_labelled(hc, space_id, ROLE_LABEL, Role::Drover.as_str()) {
-            Ok(found) => found,
-            Err(error) => {
-                return DroverLabel::Failed {
-                    reason: error.to_string(),
-                };
-            }
-        },
-    };
-    let Some(address) = drover else {
-        return DroverLabel::NoDrover;
-    };
-    match hc.label(&address, VERDICT_LABEL, value) {
-        Ok(()) => DroverLabel::Labelled { address },
-        Err(error) => DroverLabel::Failed {
-            reason: error.to_string(),
-        },
-    }
 }
 
 /// An error of [`fixes::send`] as the engineer who ran `command` reads it. The watcher

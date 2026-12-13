@@ -411,6 +411,7 @@ fn followed_up_at(last: Kind, reach: Option<crate::handed::Reach>) -> (TempDir, 
         reach,
     };
     crate::handed::keep(&space, &work).unwrap();
+    crate::handed::went_to_worker(&space, &work).unwrap();
     (state, space)
 }
 
@@ -724,4 +725,36 @@ fn tell_verdicts_keeps_the_earlier_reach_for_work_recorded_with_none() {
         ["fix-anchors"],
         "a record with no reach leaves the earlier one"
     );
+}
+
+#[test]
+fn watch_makes_no_news_of_a_follow_up_whose_line_is_still_on_its_way() {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let ready = News {
+        at: 3,
+        address: "t3".to_string(),
+        ..news(Kind::Ready, None)
+    };
+    space.news().append(&ready).unwrap();
+    let work = crate::handed::Handed {
+        worktree: "fix-anchors".to_string(),
+        run: "fix-anchors".to_string(),
+        work: crate::handed::Work::FollowUp {
+            on: "F3".to_string(),
+        },
+        at: 4,
+        reach: None,
+    };
+    // `heelr review follow-up --now` kept it, and is sending the worker its line.
+    crate::handed::keep(&space, &work).unwrap();
+
+    let (_, sent) = follow(
+        &state,
+        vec![Event::Snapshot(vec![drover("t1")]), Event::Heartbeat],
+    );
+
+    assert_eq!(sent, []);
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready]);
 }

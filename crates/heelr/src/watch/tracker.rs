@@ -82,9 +82,12 @@ struct Tracked {
     /// it was delivered, such as one that answers the engineer, keeps the run ready and
     /// makes no news.
     held: Option<Held>,
-    /// How many turns `hc` said the worker had ended, when the tracker last took it from a
-    /// listing, until its next status.
-    listed_turn: Option<u64>,
+    /// How many turns `hc` counts the worker has ended: what its last listing said, and
+    /// one more for each status since that took it from working, as `hc` counts them.
+    /// `None` until a listing says.
+    turns: Option<u64>,
+    /// Whether the worker's last status said it was working.
+    working: bool,
 }
 
 /// A turn on a ready run whose news waits for the turn to end.
@@ -215,6 +218,24 @@ fn ended(exit_code: Option<i32>, reason: Option<String>) -> String {
         (None, Some(reason)) => reason,
         (None, None) => "ended".to_string(),
     }
+}
+
+/// Whether a status says its agent is working.
+fn is_working(status: Option<&Reported>) -> bool {
+    status.is_some_and(|status| status.state == AgentState::Working)
+}
+
+/// Counts the turn `status` ends for `tracked`, as `hc` does: one each time a status takes
+/// it from working, whatever it says next.
+fn count_turn(tracked: &mut Tracked, status: Option<&Reported>) {
+    let working = is_working(status);
+    if tracked.working
+        && !working
+        && let Some(turns) = &mut tracked.turns
+    {
+        *turns += 1;
+    }
+    tracked.working = working;
 }
 
 /// Whether a status says its agent has a task: it works, or it has ended a turn.
@@ -558,6 +579,7 @@ impl Tracker {
                 let Some(tracked) = self.workers.get_mut(&address) else {
                     return Vec::new();
                 };
+                count_turn(tracked, status.as_ref());
                 if status.is_none() {
                     if tracked.phase.is_some_and(Phase::is_busy) {
                         self.cleared.entry(address).or_insert(0);
@@ -565,7 +587,6 @@ impl Tracker {
                     return Vec::new();
                 }
                 self.cleared.remove(&address);
-                tracked.listed_turn = None;
                 let last = self
                     .recorded
                     .get(&tracked.run)
@@ -803,7 +824,8 @@ impl Tracker {
                         progress: progress.cloned(),
                         progressed: Progressed::No,
                         held: None,
-                        listed_turn: None,
+                        turns: None,
+                        working: false,
                     },
                 );
             }
@@ -945,7 +967,8 @@ impl Tracker {
                     Progressed::Yes
                 },
                 progress,
-                listed_turn: Some(turn),
+                turns: Some(turn),
+                working: is_working(status.as_ref()),
                 ..tracked
             },
             Known::Followed(_) | Known::New => Tracked {
@@ -954,7 +977,8 @@ impl Tracker {
                 progress,
                 progressed: Progressed::No,
                 held: None,
-                listed_turn: Some(turn),
+                turns: Some(turn),
+                working: is_working(status.as_ref()),
             },
             Known::Logged => Tracked {
                 run,
@@ -962,7 +986,8 @@ impl Tracker {
                 progress,
                 progressed: Progressed::Unknown,
                 held: None,
-                listed_turn: Some(turn),
+                turns: Some(turn),
+                working: is_working(status.as_ref()),
             },
         };
         let last = last.map(|last| (last.kind, last.at));
@@ -989,11 +1014,12 @@ struct Before<'a> {
     reach: Option<&'a Reach>,
 }
 
-/// Whether the worker's turn on work the engineer sent ended while no watcher followed it:
-/// the listing the tracker took it from counts more turns than `reach` did, or it's another
-/// terminal for the run, which Heelr started for the work and which has ended a turn.
+/// Whether the worker's turn on work the engineer sent ended before the watcher told the
+/// work: `hc` counts more turns for the worker than `reach` did, or it's another terminal
+/// for the run, which Heelr started for the work and which has ended a turn. A watcher that
+/// wasn't following, or that couldn't tell the work in time, still knows it.
 fn ended_unseen(tracked: &Tracked, address: &str, reach: Option<&Reach>) -> bool {
-    let (Some(reach), Some(listed)) = (reach, tracked.listed_turn) else {
+    let (Some(reach), Some(listed)) = (reach, tracked.turns) else {
         return false;
     };
     if reach.address == address {
@@ -1005,8 +1031,8 @@ fn ended_unseen(tracked: &Tracked, address: &str, reach: Option<&Reach>) -> bool
 
 /// The news that the turn on work the engineer sent, which no watcher followed, has ended:
 /// the run's news from before the work when the turn left the work as it was delivered,
-/// and `turn-ended` otherwise. The listing stays until the worker's next status, because a
-/// second piece of work told in the same pass might have ended in the same turns.
+/// and `turn-ended` otherwise. The count of turns stays, because a second piece of work
+/// told in the same pass might have ended in the same turns.
 fn turn_ended_unseen(
     tracked: &mut Tracked,
     address: &str,

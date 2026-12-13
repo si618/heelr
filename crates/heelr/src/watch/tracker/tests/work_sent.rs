@@ -350,8 +350,45 @@ fn handed_says_the_turn_ended_for_work_that_found_no_live_worker() {
 }
 
 #[test]
-fn handed_waits_for_the_turn_of_a_worker_that_reported_since_its_listing() {
-    let mut tracker = listed("t2", 3);
+fn handed_says_the_turn_ended_when_it_ended_before_the_work_was_told() {
+    let mut tracker = listed("t2", 2);
+    // The watcher couldn't tell the work yet, and the worker took a turn on it.
+    tracker.hear_after_delivery(status("t2", "working"), 6, 4, true);
+    tracker.hear_after_delivery(status("t2", "idle"), 7, 4, true);
+
+    let made = tracker.handed(
+        "fix-anchors",
+        SENT.to_string(),
+        8,
+        Some(reach("t2", 2)),
+        &mut delivered(true),
+    );
+
+    assert_eq!(
+        kinds_of(&made),
+        [(Kind::WorkSent, Some(SENT)), (Kind::Ready, Some(LEFT))]
+    );
+}
+
+#[test]
+fn handed_waits_for_a_turn_on_the_work_that_has_not_ended() {
+    let mut tracker = listed("t2", 2);
+    tracker.hear_after_delivery(status("t2", "working"), 6, 4, true);
+
+    let made = tracker.handed(
+        "fix-anchors",
+        SENT.to_string(),
+        7,
+        Some(reach("t2", 2)),
+        &mut delivered(true),
+    );
+
+    assert_eq!(kinds_of(&made), [(Kind::WorkSent, Some(SENT))]);
+}
+
+#[test]
+fn handed_counts_no_turn_for_a_status_that_found_the_worker_idle() {
+    let mut tracker = listed("t2", 2);
     tracker.hear_after_delivery(status("t2", "idle"), 6, 4, true);
 
     let made = tracker.handed(
@@ -362,11 +399,7 @@ fn handed_waits_for_the_turn_of_a_worker_that_reported_since_its_listing() {
         &mut delivered(true),
     );
 
-    assert_eq!(
-        kinds_of(&made),
-        [(Kind::WorkSent, Some(SENT))],
-        "a watcher that follows the worker sees its turn"
-    );
+    assert_eq!(kinds_of(&made), [(Kind::WorkSent, Some(SENT))]);
 }
 
 #[test]

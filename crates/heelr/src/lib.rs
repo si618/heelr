@@ -10,6 +10,7 @@ pub mod diff;
 pub mod dock;
 pub mod doctor;
 pub mod down;
+pub mod drover_label;
 pub mod error;
 pub mod findings;
 pub mod fixes;

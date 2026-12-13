@@ -1,17 +1,19 @@
 //! Work the engineer hands a run's worker outside a submission, as news of the run: a
 //! follow-up that `heelr review follow-up --now` sends, or the findings that
 //! `heelr review more` hands back. The command records it in the space's `inbox.jsonl`
-//! before the worker is sent its line, and takes the record back when the line doesn't
-//! go. Once the line went, it sets the drover's `heelr.verdict` label, as
+//! before the worker is sent its line, so a record that can't be written leaves nothing
+//! sent. The record is tentative until the line went: the command then records that it
+//! went, and the watcher tells only work whose line went. A line that doesn't go takes the
+//! record back. Once the line went, the command sets the drover's `heelr.verdict` label, as
 //! `heelr review submit` does, so the watcher hears of it at once. The watcher makes the
 //! run's news of it, tells the drover, and records that it did.
 
 use serde::{Deserialize, Serialize};
 
+use crate::drover_label::tell_drover;
 use crate::error::Error;
 use crate::hc::{Detail, Hc, RUN_LABEL, Role};
 use crate::state::Space;
-use crate::submit::tell_drover;
 
 /// Work the engineer handed the worker of a run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +141,8 @@ enum Record {
     Handed(Handed),
     /// The watcher made its news of the work, or found it had none to make, or the command
     /// took it back because its line didn't go.
+    /// The work's line went to the worker, so the watcher can tell it.
+    HandedSent { worktree: String, at: u64 },
     HandedTold {
         worktree: String,
         at: u64,
@@ -153,16 +157,16 @@ enum Record {
     Other,
 }
 
-/// Records `handed` for the watcher. The caller sends the worker its line next, and calls
-/// [`sent`] with whether it went.
+/// Records `handed`, tentatively: the watcher tells it only once [`sent`] says its line
+/// went. The caller sends the worker its line next, and calls [`sent`] with whether it went.
 pub(crate) fn keep(space: &Space, handed: &Handed) -> Result<(), Error> {
     space.inbox().append(&Record::Handed(handed.clone()))
 }
 
-/// Finishes what [`keep`] started. Work whose line went is the drover's to hear of, so the
-/// drover in `space_id` is labelled. The watcher reads the inbox at its next heartbeat
-/// anyway, so a label that can't be set fails nothing. Work whose line didn't go is taken
-/// back, so the watcher makes no news of it.
+/// Finishes what [`keep`] started. Work whose line went is the drover's to hear of, so it's
+/// recorded as sent, and the drover in `space_id` is labelled. The watcher reads the inbox
+/// at its next heartbeat anyway, so a label that can't be set fails nothing. Work whose
+/// line didn't go is taken back, so the watcher makes no news of it.
 pub(crate) fn sent(
     hc: &impl Hc,
     space: &Space,
@@ -173,6 +177,7 @@ pub(crate) fn sent(
     if !went {
         return told(space, handed, false);
     }
+    went_to_worker(space, handed)?;
     let what = match handed.work {
         Work::FollowUp { .. } => "follow-up",
         Work::More { .. } => "more",
@@ -182,13 +187,33 @@ pub(crate) fn sent(
     Ok(())
 }
 
-/// The work in the space that the watcher hasn't made news of, the earliest first.
+/// Records that the line of `handed` went to its worker, so the watcher can tell it.
+pub(crate) fn went_to_worker(space: &Space, handed: &Handed) -> Result<(), Error> {
+    space.inbox().append(&Record::HandedSent {
+        worktree: handed.worktree.clone(),
+        at: handed.at,
+    })
+}
+
+/// The work in the space whose line went and that the watcher hasn't made news of, the
+/// earliest first. Work whose line is still on its way waits, so a send that then fails
+/// makes no news.
 pub fn untold(space: &Space) -> Result<Vec<Handed>, Error> {
+    let mut kept: Vec<Handed> = Vec::new();
     let mut untold: Vec<Handed> = Vec::new();
     for record in space.inbox().read::<Record>()?.records {
         match record {
-            Record::Handed(new) => untold.push(new),
+            Record::Handed(new) => kept.push(new),
+            Record::HandedSent { worktree, at } => {
+                if let Some(place) = kept
+                    .iter()
+                    .position(|kept| kept.worktree == worktree && kept.at == at)
+                {
+                    untold.push(kept.remove(place));
+                }
+            }
             Record::HandedTold { worktree, at, .. } => {
+                kept.retain(|kept| kept.worktree != worktree || kept.at != at);
                 untold.retain(|kept| kept.worktree != worktree || kept.at != at);
             }
             Record::Reached { .. } | Record::Other => {}
@@ -245,11 +270,28 @@ mod tests {
         );
     }
 
+    /// Keeps `handed` and records that its line went.
+    fn kept_and_sent(space: &Space, handed: &Handed) {
+        keep(space, handed).unwrap();
+        went_to_worker(space, handed).unwrap();
+    }
+
+    #[test]
+    fn untold_waits_for_the_line_of_work_still_on_its_way() {
+        let (_state, space) = space();
+        keep(&space, &follow_up(9)).unwrap();
+        kept_and_sent(&space, &follow_up(10));
+
+        let untold = untold(&space).unwrap();
+
+        assert_eq!(untold, [follow_up(10)]);
+    }
+
     #[test]
     fn untold_lists_work_until_it_was_told() {
         let (_state, space) = space();
-        keep(&space, &follow_up(9)).unwrap();
-        keep(&space, &follow_up(10)).unwrap();
+        kept_and_sent(&space, &follow_up(9));
+        kept_and_sent(&space, &follow_up(10));
 
         told(&space, &follow_up(9), false).unwrap();
 
@@ -262,7 +304,7 @@ mod tests {
         let verdict = r#"{"kind":"decided","worktree":"w","submission":"S1","round":1,"run":"r","verdict":"approve","at":3}"#;
         std::fs::create_dir_all(space.dir()).unwrap();
         std::fs::write(space.inbox().path(), format!("{verdict}\n")).unwrap();
-        keep(&space, &follow_up(9)).unwrap();
+        kept_and_sent(&space, &follow_up(9));
 
         let untold = untold(&space).unwrap();
 
