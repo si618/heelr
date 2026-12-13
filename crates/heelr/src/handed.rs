@@ -62,20 +62,41 @@ pub fn reached(space: &Space, run: &str, reach: &Reach) -> Result<(), Error> {
     })
 }
 
+/// A line of `inbox.jsonl`, with only what [`reaches`] reads of it. A verdict told as news
+/// of its run says so in the same field as work told is.
+#[derive(Deserialize)]
+struct Line {
+    kind: String,
+    run: Option<String>,
+    reach: Option<Reach>,
+    news_of: Option<String>,
+}
+
 /// Where the latest work the watcher told the drover of found each run's worker, as
-/// [`reached`] recorded it. A watcher that starts reads it, because the news log doesn't
-/// hold it.
+/// [`reached`] recorded it. Work told as news of a run since ends the run's earlier reach,
+/// so a reach that couldn't be written leaves the run with none. A watcher that starts
+/// reads it, because the news log doesn't hold it.
 pub fn reaches(space: &Space) -> Result<std::collections::BTreeMap<String, Reach>, Error> {
-    Ok(space
-        .inbox()
-        .read::<Record>()?
-        .records
-        .into_iter()
-        .filter_map(|record| match record {
-            Record::Reached { run, reach } => Some((run, reach)),
-            _ => None,
-        })
-        .collect())
+    let mut reaches = std::collections::BTreeMap::new();
+    for line in space.inbox().read::<Line>()?.records {
+        match line {
+            Line {
+                kind,
+                run: Some(run),
+                reach: Some(reach),
+                ..
+            } if kind == "reached" => {
+                reaches.insert(run, reach);
+            }
+            Line {
+                news_of: Some(run), ..
+            } => {
+                reaches.remove(&run);
+            }
+            Line { .. } => {}
+        }
+    }
+    Ok(reaches)
 }
 
 /// What the engineer handed the worker.
@@ -109,7 +130,13 @@ enum Record {
     Handed(Handed),
     /// The watcher made its news of the work, or found it had none to make, or the command
     /// took it back because its line didn't go.
-    HandedTold { worktree: String, at: u64 },
+    HandedTold {
+        worktree: String,
+        at: u64,
+        /// The run the watcher told the work as news of, whose earlier reach it ends.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        news_of: Option<String>,
+    },
     /// The watcher told the drover of work that found the run's worker at `reach`.
     Reached { run: String, reach: Reach },
     /// A line that says something else, such as a verdict.
@@ -135,7 +162,7 @@ pub(crate) fn sent(
     went: bool,
 ) -> Result<(), Error> {
     if !went {
-        return told(space, handed);
+        return told(space, handed, false);
     }
     let what = match handed.work {
         Work::FollowUp { .. } => "follow-up",
@@ -152,7 +179,7 @@ pub fn untold(space: &Space) -> Result<Vec<Handed>, Error> {
     for record in space.inbox().read::<Record>()?.records {
         match record {
             Record::Handed(new) => untold.push(new),
-            Record::HandedTold { worktree, at } => {
+            Record::HandedTold { worktree, at, .. } => {
                 untold.retain(|kept| kept.worktree != worktree || kept.at != at);
             }
             Record::Reached { .. } | Record::Other => {}
@@ -161,11 +188,14 @@ pub fn untold(space: &Space) -> Result<Vec<Handed>, Error> {
     Ok(untold)
 }
 
-/// Records that `handed` needs no more news, so it's news once.
-pub(crate) fn told(space: &Space, handed: &Handed) -> Result<(), Error> {
+/// Records that `handed` needs no more news, so it's news once. Work told as `news` of its
+/// run ends the run's earlier reach, in the same line, so a reach that [`reached`] can't
+/// write next leaves the run with none rather than a stale one.
+pub(crate) fn told(space: &Space, handed: &Handed, news: bool) -> Result<(), Error> {
     space.inbox().append(&Record::HandedTold {
         worktree: handed.worktree.clone(),
         at: handed.at,
+        news_of: news.then(|| handed.run.clone()),
     })
 }
 
@@ -212,7 +242,7 @@ mod tests {
         keep(&space, &follow_up(9)).unwrap();
         keep(&space, &follow_up(10)).unwrap();
 
-        told(&space, &follow_up(9)).unwrap();
+        told(&space, &follow_up(9), false).unwrap();
 
         assert_eq!(untold(&space).unwrap(), [follow_up(10)]);
     }
@@ -245,7 +275,7 @@ mod tests {
             ..follow_up(9)
         };
         keep(&space, &taken_back).unwrap();
-        told(&space, &taken_back).unwrap();
+        told(&space, &taken_back, false).unwrap();
 
         let reaches = reaches(&space).unwrap();
 
@@ -253,6 +283,23 @@ mod tests {
             reaches.into_iter().collect::<Vec<_>>(),
             [("fix-anchors".to_string(), at("t2", 4))]
         );
+    }
+
+    #[test]
+    fn reaches_ends_a_runs_reach_at_later_work_told_as_its_news() {
+        let (_state, space) = space();
+        let stale = Reach {
+            address: "t2".to_string(),
+            turn: 1,
+        };
+        reached(&space, "fix-anchors", &stale).unwrap();
+        reached(&space, "other", &stale).unwrap();
+        keep(&space, &follow_up(9)).unwrap();
+
+        told(&space, &follow_up(9), true).unwrap();
+
+        let runs: Vec<String> = reaches(&space).unwrap().into_keys().collect();
+        assert_eq!(runs, ["other"]);
     }
 
     #[test]

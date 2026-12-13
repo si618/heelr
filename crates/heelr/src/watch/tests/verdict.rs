@@ -185,10 +185,24 @@ fn tell_verdicts_tells_a_verdict_again_once_it_can_read_whether_its_run_is_done(
     let mut out = Vec::new();
     let mut journal = journal(&mut out);
 
-    let unread = tell_verdicts(&space, &mut tracker, 5, &mut trouble, &mut journal);
+    let unread = tell_verdicts(
+        &space,
+        &mut tracker,
+        5,
+        &mut trouble,
+        &mut journal,
+        crate::handed::reached,
+    );
     std::fs::remove_dir(space.news().path()).unwrap();
     std::fs::write(space.news().path(), &log).unwrap();
-    let read = tell_verdicts(&space, &mut tracker, 6, &mut trouble, &mut journal);
+    let read = tell_verdicts(
+        &space,
+        &mut tracker,
+        6,
+        &mut trouble,
+        &mut journal,
+        crate::handed::reached,
+    );
 
     assert_eq!(unread, []);
     let kinds: Vec<Kind> = read.iter().map(|news| news.kind).collect();
@@ -500,7 +514,7 @@ fn watch_that_starts_again_after_the_turn_on_sent_work_ended_says_the_run_is_rea
     let (state, _repo, space) = commented_with_tree();
     // An earlier watcher told the submission, and ended before the worker's turn did.
     let decided = crate::verdicts::untold(&space).unwrap().remove(0);
-    crate::verdicts::told(&space, &decided, 4).unwrap();
+    crate::verdicts::told(&space, &decided, 4, false).unwrap();
     let told = News {
         at: 4,
         address: "t3".to_string(),
@@ -523,7 +537,7 @@ fn watch_that_starts_again_after_the_turn_on_sent_work_ended_says_the_run_is_rea
         }),
     };
     crate::handed::keep(&space, &taken_back).unwrap();
-    crate::handed::told(&space, &taken_back).unwrap();
+    crate::handed::told(&space, &taken_back, false).unwrap();
     let events = vec![Event::Snapshot(vec![
         drover("t1"),
         worker("t3", "fix-anchors", Some("idle"), 2),
@@ -538,22 +552,117 @@ fn watch_that_starts_again_after_the_turn_on_sent_work_ended_says_the_run_is_rea
     );
 }
 
-#[test]
-fn keep_reach_writes_a_line_when_the_inbox_cannot_be_written() {
-    let state = tempfile::tempdir().unwrap();
-    let space = Space::new(state.path(), "sp1").unwrap();
-    std::fs::create_dir_all(space.inbox().path()).unwrap();
-    let reach = crate::handed::Reach {
+/// A reach writer that can't write, as when `inbox.jsonl` can't be appended to.
+fn cannot_write(
+    space: &Space,
+    _: &str,
+    _: &crate::handed::Reach,
+) -> Result<(), crate::error::Error> {
+    Err(crate::error::Error::State {
+        path: space.inbox().path().to_path_buf(),
+        source: std::io::Error::other("disk full"),
+    })
+}
+
+const UNWRITTEN: &str = "couldn't record where the work sent run `fix-anchors` found its worker: ";
+
+/// A reach for `fix-anchors` that an earlier piece of work recorded.
+fn stale_reach(space: &Space) {
+    let stale = crate::handed::Reach {
         address: "t3".to_string(),
-        turn: 1,
+        turn: 0,
     };
+    crate::handed::reached(space, "fix-anchors", &stale).unwrap();
+}
+
+#[test]
+fn tell_handed_tells_the_work_with_no_trouble_when_its_reach_cannot_be_written() {
+    let (_state, space) = followed_up(Kind::Ready);
+    let mut tracker = Tracker::new(&recorded(&space));
+    let mut trouble = Complaint::default();
     let mut out = Vec::new();
 
-    keep_reach(&space, "fix-anchors", &reach, &mut journal(&mut out));
+    let told = tell_handed(
+        &space,
+        &mut tracker,
+        5,
+        &mut trouble,
+        &mut journal(&mut out),
+        cannot_write,
+    );
 
+    let kinds: Vec<Kind> = told.iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::WorkSent]);
+    assert_eq!(trouble.last, None);
     let out = String::from_utf8(out).unwrap();
-    assert!(
-        out.starts_with("couldn't record where the work sent run `fix-anchors` found its worker: "),
-        "{out}"
+    assert!(out.starts_with(UNWRITTEN), "{out}");
+}
+
+#[test]
+fn tell_verdicts_tells_the_work_with_no_trouble_when_its_reach_cannot_be_written() {
+    let (_state, _repo, space) = decided(Verdict::Comment);
+    let mut tracker = Tracker::new(&recorded(&space));
+    let mut trouble = Complaint::default();
+    let mut out = Vec::new();
+
+    let told = tell_verdicts(
+        &space,
+        &mut tracker,
+        5,
+        &mut trouble,
+        &mut journal(&mut out),
+        cannot_write,
+    );
+
+    let kinds: Vec<Kind> = told.iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::WorkSent]);
+    assert_eq!(trouble.last, None);
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.starts_with(UNWRITTEN), "{out}");
+}
+
+#[test]
+fn tell_handed_leaves_no_stale_reach_when_the_new_one_cannot_be_written() {
+    let (_state, space) = followed_up(Kind::Ready);
+    stale_reach(&space);
+    let mut tracker = Tracker::new(&recorded(&space));
+    let mut out = Vec::new();
+
+    tell_handed(
+        &space,
+        &mut tracker,
+        5,
+        &mut Complaint::default(),
+        &mut journal(&mut out),
+        cannot_write,
+    );
+
+    assert_eq!(
+        reached(&space),
+        [""; 0],
+        "a watcher that starts again would take the stale reach"
+    );
+}
+
+#[test]
+fn tell_verdicts_leaves_no_stale_reach_when_the_new_one_cannot_be_written() {
+    let (_state, _repo, space) = decided(Verdict::Comment);
+    stale_reach(&space);
+    let mut tracker = Tracker::new(&recorded(&space));
+    let mut out = Vec::new();
+
+    tell_verdicts(
+        &space,
+        &mut tracker,
+        5,
+        &mut Complaint::default(),
+        &mut journal(&mut out),
+        cannot_write,
+    );
+
+    assert_eq!(
+        reached(&space),
+        [""; 0],
+        "a watcher that starts again would take the stale reach"
     );
 }

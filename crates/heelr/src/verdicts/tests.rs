@@ -106,7 +106,7 @@ fn untold_lists_a_verdict_until_it_was_told() {
     submit_as(&with_worker(), &space, &repo, Verdict::Approve);
     let before = untold(&space).unwrap();
 
-    told(&space, &before[0], 12).unwrap();
+    told(&space, &before[0], 12, false).unwrap();
 
     let ids = |verdicts: &[Decided]| -> Vec<String> {
         let ids = verdicts.iter().map(|decided| decided.submission.clone());

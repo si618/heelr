@@ -8,7 +8,7 @@ fn after_waiting(mut hc: FakeHc, events: Vec<Event>) -> (String, Vec<(String, St
     let (state, _repo, space) = crate::waiting::fixture::kept();
     // S1 asks for changes, which is news of its own that `verdicts` tests.
     for decided in verdicts::untold(&space).unwrap() {
-        verdicts::told(&space, &decided, 4).unwrap();
+        verdicts::told(&space, &decided, 4, false).unwrap();
     }
     hc.events = events;
     let mut out = Vec::new();

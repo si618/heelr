@@ -279,6 +279,7 @@ fn tell_verdicts(
     at: u64,
     trouble: &mut Complaint,
     journal: &mut Journal<'_, impl Write>,
+    reached: Reached,
 ) -> Vec<News> {
     let mut news = Vec::new();
     let mut tell = || -> Result<(), Error> {
@@ -290,8 +291,19 @@ fn tell_verdicts(
             // for the next heartbeat.
             let done = run::done_at(space, &decided.run)?.is_some();
             // The record goes first, so a log that can't be written makes no news, and
-            // the drover isn't told the same verdict at every heartbeat.
-            verdicts::told(space, &decided, at)?;
+            // the drover isn't told the same verdict at every heartbeat. Work it sends ends
+            // the run's earlier reach, whether its own reach is then written or not.
+            let sends = !done
+                && announced.iter().any(|told| {
+                    matches!(
+                        told,
+                        Announced::News {
+                            kind: Kind::WorkSent,
+                            ..
+                        }
+                    )
+                });
+            verdicts::told(space, &decided, at, sends)?;
             if done {
                 journal.line(&format!(
                     "review of {}: submission {} is no news, because run `{}` is done",
@@ -313,7 +325,7 @@ fn tell_verdicts(
                         let made =
                             tracker.handed(&decided.run, detail, at, reach.clone(), &mut runs);
                         if let (false, Some(reach)) = (made.is_empty(), &reach) {
-                            keep_reach(space, &decided.run, reach, journal);
+                            keep_reach(reached(space, &decided.run, reach), &decided.run, journal);
                         }
                         if made.is_empty() {
                             journal.line(&format!(
@@ -348,12 +360,17 @@ fn tell_verdicts(
     news
 }
 
-/// Records where work the watcher just told the drover of found the worker of `run`. The
-/// news is made and the work told already, so a record that can't be written writes a
-/// line and fails nothing: only a watcher that starts again misses it, and it then waits
-/// for the worker's next turn.
-fn keep_reach(space: &Space, run: &str, reach: &Reach, journal: &mut Journal<'_, impl Write>) {
-    if let Err(error) = handed::reached(space, run, reach) {
+/// What records where work the watcher told the drover of found the run's worker:
+/// [`handed::reached`], unless a test says otherwise.
+type Reached = fn(&Space, &str, &Reach) -> Result<(), Error>;
+
+/// Says what came of recording where work the watcher just told the drover of found the
+/// worker of `run`. The news is made and the work told already, and its told line ended the
+/// run's earlier reach, so a record that can't be written writes a line and fails nothing:
+/// a watcher that starts again finds no reach for the run, and waits for the worker's next
+/// turn.
+fn keep_reach(written: Result<(), Error>, run: &str, journal: &mut Journal<'_, impl Write>) {
+    if let Err(error) = written {
         journal.line(&format!(
             "couldn't record where the work sent run `{run}` found its worker: {error}"
         ));
@@ -370,12 +387,15 @@ fn tell_handed(
     at: u64,
     trouble: &mut Complaint,
     journal: &mut Journal<'_, impl Write>,
+    reached: Reached,
 ) -> Vec<News> {
     let mut news = Vec::new();
     let mut tell = || -> Result<(), Error> {
         for work in handed::untold(space)? {
             let done = run::done_at(space, &work.run)?.is_some();
-            handed::told(space, &work)?;
+            // Work on a run that isn't done ends the run's earlier reach. Work that's no news
+            // is on a run that doesn't wait on the engineer, whose reach no longer counts.
+            handed::told(space, &work, !done)?;
             let detail = work.detail();
             let made = if done {
                 Vec::new()
@@ -387,7 +407,7 @@ fn tell_handed(
                 let made =
                     tracker.handed(&work.run, detail.clone(), at, work.reach.clone(), &mut runs);
                 if let (false, Some(reach)) = (made.is_empty(), &work.reach) {
-                    keep_reach(space, &work.run, reach, journal);
+                    keep_reach(reached(space, &work.run, reach), &work.run, journal);
                 }
                 made
             };
@@ -1045,6 +1065,7 @@ pub fn watch(
                     at,
                     &mut verdict_trouble,
                     &mut journal,
+                    handed::reached,
                 );
                 decided.extend(tell_handed(
                     &folder,
@@ -1052,6 +1073,7 @@ pub fn watch(
                     at,
                     &mut handed_trouble,
                     &mut journal,
+                    handed::reached,
                 ));
             }
             // A review that ended is news of its run, which the inbox and the page show.

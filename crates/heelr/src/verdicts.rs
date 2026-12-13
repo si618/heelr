@@ -46,6 +46,10 @@ enum Record {
         worktree: String,
         submission: String,
         at: u64,
+        /// The run the watcher told work the submission sent as news of, whose earlier
+        /// reach it ends.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        news_of: Option<String>,
     },
     /// A line that says something else, such as a submission that waits for its worker.
     #[serde(other)]
@@ -96,12 +100,15 @@ pub fn untold(space: &Space) -> Result<Vec<Decided>, Error> {
     Ok(untold)
 }
 
-/// Records that the watcher is done with `decided`, so it's news once.
-pub(crate) fn told(space: &Space, decided: &Decided, at: u64) -> Result<(), Error> {
+/// Records that the watcher is done with `decided`, so it's news once. A verdict whose
+/// work the watcher tells as news of its run, as `sends` says, ends the run's earlier
+/// reach, as [`crate::handed::told`] does.
+pub(crate) fn told(space: &Space, decided: &Decided, at: u64, sends: bool) -> Result<(), Error> {
     space.inbox().append(&Record::Told {
         worktree: decided.worktree.clone(),
         submission: decided.submission.clone(),
         at,
+        news_of: sends.then(|| decided.run.clone()),
     })
 }
 
