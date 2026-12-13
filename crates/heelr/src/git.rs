@@ -220,6 +220,18 @@ pub fn lines(root: &Path, commit: &str, path: &str) -> Result<Option<Vec<String>
     Ok(printed.map(|text| text.lines().map(String::from).collect()))
 }
 
+/// How many commits `to` holds that `from` doesn't, in the repository at `root`. Both
+/// are revisions that name a commit there, which the caller checks with [`commit`].
+pub fn commits_past(root: &Path, from: &str, to: &str) -> Result<u32, Error> {
+    let range = format!("{from}..{to}");
+    let printed = git(root, &["rev-list", "--count", &range], None)?;
+    printed.trim().parse().map_err(|_| Error::Git {
+        args: vec!["rev-list".to_string(), "--count".to_string(), range],
+        folder: root.to_path_buf(),
+        stderr: format!("printed `{}`, which isn't a count", printed.trim()),
+    })
+}
+
 /// Makes `reference` name `commit`, so `git gc` keeps the commit. Git runs no hooks for
 /// it: a review names a round's ref under the lock on its log, where a
 /// `reference-transaction` hook that ran `heelr review` would wait for that lock without end.
@@ -382,6 +394,25 @@ mod tests {
             found,
             [Some(false), Some(true), Some(true), Some(true), None]
         );
+    }
+
+    #[test]
+    fn commits_past_counts_the_commits_to_has_and_from_does_not() {
+        let repo = repository();
+        let first = head(repo.path()).unwrap().unwrap();
+        run(
+            repo.path(),
+            &["commit", "--quiet", "--allow-empty", "-m", "2"],
+        );
+        run(
+            repo.path(),
+            &["commit", "--quiet", "--allow-empty", "-m", "3"],
+        );
+
+        let past = commits_past(repo.path(), &first, "main").unwrap();
+        let back = commits_past(repo.path(), "main", &first).unwrap();
+
+        assert_eq!((past, back), (2, 0));
     }
 
     #[test]

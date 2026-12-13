@@ -77,6 +77,18 @@ pub const FAKE_REVIEWER_TEMPLATE: &str = "heelr-fake-reviewer";
 /// The template a round's verifier starts from when its agent is `heelr-fake-agent`.
 pub const FAKE_VERIFIER_TEMPLATE: &str = "heelr-fake-verifier";
 
+/// Every template this `heelr` starts, which are the ones `templates/` ships.
+pub const TEMPLATES: [&str; 8] = [
+    WORKER_TEMPLATE,
+    DROVER_TEMPLATE,
+    REVIEWER_TEMPLATE,
+    VERIFIER_TEMPLATE,
+    FAKE_WORKER_TEMPLATE,
+    FAKE_DROVER_TEMPLATE,
+    FAKE_REVIEWER_TEMPLATE,
+    FAKE_VERIFIER_TEMPLATE,
+];
+
 /// The template a round's reviewer starts from. `fake` chooses the one that needs no model.
 pub const fn reviewer_template(fake: bool) -> &'static str {
     if fake {
@@ -116,6 +128,24 @@ pub const fn drover_template(fake: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn templates_names_each_template_the_repository_ships() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let mut shipped: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.unwrap().file_name().into_string().unwrap();
+                name.strip_suffix(".md").map(str::to_string)
+            })
+            .collect();
+        shipped.sort();
+
+        let mut named = TEMPLATES.map(str::to_string).to_vec();
+        named.sort();
+
+        assert_eq!(named, shipped);
+    }
 
     #[test]
     fn demo_space_gives_a_demo_with_fake_agents_a_space_of_its_own() {

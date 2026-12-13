@@ -2,9 +2,9 @@
 //!
 //! It behaves as an agent does in a terminal that `hc` runs: it reports its status with
 //! OSC 7501, takes each message as one bracketed paste, and runs commands. What it does
-//! comes from a scenario, a JSON file that a message names by its path. A drover's task
-//! names its route, and a worker's names its brief, so a fake agent needs no option of its
-//! own. It also answers the engineer's question, a follow-up, and each comment of a
+//! comes from a scenario, a JSON file that a message names by its path, or a Markdown file
+//! that holds one in a fenced `json` block. A drover's task names its route, and a worker's
+//! names its brief, so a fake agent needs no option of its own. It also answers the engineer's question, a follow-up, and each comment of a
 //! submission, with an apology, so a person who tries a review in a demo sees an answer
 //! arrive.
 
@@ -226,7 +226,30 @@ fn read_scenario(path: &Path) -> Option<Scenario> {
     if !file.is_file() || file.len() > LARGEST_SCENARIO {
         return None;
     }
-    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+    scenario_of(&fs::read_to_string(path).ok()?)
+}
+
+/// The scenario `text` holds: the whole of it, or else its first fenced `json` block, as a
+/// Markdown brief holds one.
+pub fn scenario_of(text: &str) -> Option<Scenario> {
+    serde_json::from_str(text)
+        .ok()
+        .or_else(|| serde_json::from_str(&fenced_json(text)?).ok())
+}
+
+/// The text of the first fenced `json` block in `text`, without its fences.
+fn fenced_json(text: &str) -> Option<String> {
+    let mut lines = text.lines().map(str::trim_end);
+    lines.find(|line| *line == "```json")?;
+    let mut block = String::new();
+    for line in lines {
+        if line == "```" {
+            return Some(block);
+        }
+        block.push_str(line);
+        block.push('\n');
+    }
+    None
 }
 
 /// How long a fake agent waits before it answers the engineer, so a person sees that the

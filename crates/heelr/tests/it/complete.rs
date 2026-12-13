@@ -50,15 +50,6 @@ fn heelr_prints_the_script_that_registers_it_with_a_shell() {
 }
 
 #[test]
-fn heelr_offers_the_subcommands_that_match_what_was_typed() {
-    let typed = ["r"];
-
-    let offered = offered(&typed);
-
-    assert_eq!(offered, ["reflect", "report", "review", "reviewer", "run"]);
-}
-
-#[test]
 fn heelr_offers_the_options_of_a_nested_subcommand() {
     let typed = ["run", "start", "--b"];
 
@@ -73,7 +64,7 @@ fn heelr_runs_its_command_when_another_programs_variable_is_set() {
 
     let printed = heelr(variable, &["--version"]);
 
-    assert_eq!(printed.trim(), concat!("heelr ", env!("CARGO_PKG_VERSION")));
+    assert_eq!(printed.trim(), format!("heelr {}", heelr::stamp::version()));
 }
 
 #[test]

@@ -681,33 +681,35 @@ export const OPEN_DEBUG = {
 };
 
 /**
- * The two at the panel's foot, in order: `Heelr Settings`, then `Debug`. Each opens its
- * dialog on a click, as the app's `Settings` does, and closes it on a second.
+ * The two at the panel's foot, from left to right: `Heelr Debug`, then `Heelr Settings` at
+ * the right edge, where the app draws its own `Settings`. Each is an icon alone, and its
+ * `label` is its tooltip and what a screen reader announces, and starts with `Heelr`. Each
+ * opens its dialog on a click, as the app's `Settings` does, and closes it on a second.
  */
 export const FOOT = [
   {
-    id: "heelr-settings",
-    icon: "mods/workspace-chrome/settings.svg",
-    text: "Heelr Settings",
-    command: OPEN_SETTINGS,
-  },
-  {
     id: "heelr-debug",
     icon: "mods/heelr/bug.svg",
-    text: "Debug",
+    label: "Heelr Debug",
     command: OPEN_DEBUG,
+  },
+  {
+    id: "heelr-settings",
+    icon: "mods/workspace-chrome/settings.svg",
+    label: "Heelr Settings",
+    command: OPEN_SETTINGS,
   },
 ];
 
 /**
- * `Clean up`, straight after `Debug` at the foot, drawn as the two before it are, with a
- * broom.
- * It shows only while `canClean` says there's something to clean up.
+ * `Heelr Clean up`, straight before `Heelr Debug` at the foot, drawn as the two after it
+ * are: a broom, with its `label` as its tooltip. It shows only while `canClean` says there's
+ * something to clean up.
  */
 export const CLEAN = {
   id: "heelr-clean",
   icon: "mods/heelr/brush-cleaning.svg",
-  text: "Clean up",
+  label: "Heelr Clean up",
 };
 
 /**
@@ -758,4 +760,14 @@ export function terminalsKey(terminals, shownSpace) {
 export function askNow({ shown, asked, key, keyAsked, running }) {
   if (shown !== asked) return true;
   return key !== keyAsked && running !== shown;
+}
+
+/**
+ * What the panel's foot shows, from left to right.
+ *
+ * @param {boolean} clean Whether there's something to clean up.
+ * @returns {Array<typeof CLEAN | (typeof FOOT)[number]>}
+ */
+export function footItems(clean) {
+  return clean ? [CLEAN, ...FOOT] : FOOT;
 }

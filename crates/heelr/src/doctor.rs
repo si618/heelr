@@ -8,10 +8,13 @@ use crate::dock::{self, Held};
 use crate::error::Error;
 use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS, space_shown};
 use crate::review;
+use crate::stamp;
 use crate::status::{self, Entry};
 
+mod commit;
 mod herds;
 
+pub use commit::{with_commit, with_templates};
 pub use herds::{Lost, lost, with_herds};
 
 /// The version of the JSON this command prints. A mod checks it before it reads the rest.
@@ -28,8 +31,8 @@ pub struct Report {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
-    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `space`, `herds`, or
-    /// `demo`.
+    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `cli-commit`,
+    /// `templates`, `space`, `herds`, or `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
     /// One line on what the check found.
@@ -126,7 +129,7 @@ pub fn report(install: &impl Install) -> Report {
                     .map(|name| (*name, install.heelr_on(name)))
                     .collect()
             });
-            checks.push(check_reach(env!("CARGO_PKG_VERSION"), reach.as_deref()));
+            checks.push(check_reach(stamp::version(), reach.as_deref()));
             for kept in &MODS {
                 // An app home is on a machine with a window: this one, or one `hc` reaches.
                 // Each one found is read, because nothing here says which one the window
@@ -471,7 +474,8 @@ fn check_machines(version: &str, machines: Result<Vec<Machine>, Error>) -> Check
     }
 }
 
-/// `heelr` starts through `hc` on each machine `hc` reaches, and is this version. A mod
+/// `heelr` starts through `hc` on each machine `hc` reaches, and is this version and stamp,
+/// as `own` gives them after the program's name. A mod
 /// starts the CLI that way on the machine a space lives on, so a machine where it doesn't
 /// start shows no panel for its spaces. `reach` is `None` when the machines weren't listed.
 fn check_reach(own: &str, reach: Option<&[(&str, Result<String, Error>)]>) -> Check {

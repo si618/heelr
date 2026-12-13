@@ -85,11 +85,55 @@ export function wrapKept(wrap) {
 
 /**
  * Whether a file of `kind` is drawn a line at a time, so the wrap control acts on it. A
- * Markdown file and a log's records always wrap.
+ * Markdown file, a log's records, and a rendered page always wrap. A page's source is
+ * drawn a line at a time.
+ * @param {string} kind
+ * @param {boolean} source Whether the engineer asked for a page's source.
+ */
+export function wrapActs(kind, source) {
+  return kind === "json" || kind === "text" || (kind === "html" && source);
+}
+
+/**
+ * Whether the dialog draws a file of `kind` as a rendered page: an HTML file, unless the
+ * engineer asked for its source.
+ * @param {string} kind
+ * @param {boolean} source
+ */
+export function pageShown(kind, source) {
+  return kind === "html" && !source;
+}
+
+/**
+ * Whether the source control shows for a file of `kind`: only a page has a source to show.
  * @param {string} kind
  */
-export function wrapActs(kind) {
-  return kind === "json" || kind === "text";
+export function sourceActs(kind) {
+  return kind === "html";
+}
+
+/**
+ * Whether a file opens on its source: when a search match opened it at a line, so the
+ * dialog can scroll to the line. A page drawn rendered has no lines to scroll to.
+ * @param {{ line?: number | null } | null | undefined} match
+ */
+export function sourceOnOpen(match) {
+  return typeof match?.line === "number";
+}
+
+/**
+ * The control left of `Wrap lines` that shows a page's source or the page: its tick, and
+ * what a click does, for its tooltip.
+ * @param {boolean} source
+ */
+export function sourceControl(source) {
+  return {
+    label: "Show source",
+    ticked: source,
+    tooltip: source
+      ? "Shows the page's HTML. Click to show the page rendered"
+      : "Shows the page rendered, without its styles or scripts. Click to show its HTML",
+  };
 }
 
 /**

@@ -31,7 +31,9 @@ just install-completions                  # optional: Tab completes heelr's comm
 
 `just install-cli` copies the CLI to `~/.local/bin` when you can't write to the folder `hc` is in, as when a package installed `hc`. It says so when the folder it copied to isn't on your `PATH`.
 
-Run `heelr doctor` to check the install. It names the command that fixes each fault it finds. After you update Heelr, run the first three again.
+`heelr --version` prints the commit `just install-cli` built from, such as `heelr 0.0.0 (d5ce815)`. It adds `dirty` when the tree had uncommitted changes, and prints `(unknown)` for a build without the recipe.
+
+Run `heelr doctor` to check the install. It names the command that fixes each fault it finds. After you update Heelr, run the first three again. `heelr doctor` warns when `main` in the checkout has commits the CLI doesn't, or the templates come from another commit.
 
 To see all of it without a model, run `heelr demo --fake` in any terminal. It takes about 50 seconds, and `heelr demo end` removes it. [The demo](#the-demo) says more.
 
@@ -45,7 +47,7 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 - **`heelr status`** lists the space's terminals and what each last reported.
 - **`heelr --skill`** prints the manual an agent reads to use `heelr`, as `hc --skill` does for `hc`. Point an agent that Heelr didn't start at it.
 
-The `heelr` panel shows what waits on you, then the herd. A click on a row goes to its terminal. `Debug` at its foot opens a dialog with the news of the last 7 days, what the watcher did, and what the space's state holds.
+The `heelr` panel shows what waits on you, then the herd. A click on a row goes to its terminal. `Heelr Debug` at its foot opens a dialog with the news of the last 7 days, what the watcher did, and what the space's state holds.
 
 To dock the panel, run `heelr dock`. It adds the panel and one line under the list of spaces to the layout the app shows, and leaves the rest of that layout as it is. `heelr undock` takes them out again. A click on the line hides and shows the panel, and so does `Heelr: show or hide the panel` in the command palette. In a layout without them, `herdr-app do mod.open --name heelr` opens the panel as a dialog. For the details, see [docs/dock.md](docs/dock.md).
 
@@ -153,7 +155,7 @@ To change one, click `Heelr Settings` at the foot of the panel, or run `heelr se
 
 ### Cleaning up
 
-A space keeps what every run and review left. `heelr clean` lists what's left of runs that are over, and of spaces that have closed, and removes nothing. `heelr clean --yes` removes it, and so does `Clean up` in the panel. With `clean.auto` on, the watcher does it for you.
+A space keeps what every run and review left. `heelr clean` lists what's left of runs that are over, and of spaces that have closed, and removes nothing. `heelr clean --yes` removes it, and so does `Heelr Clean up` in the panel. With `clean.auto` on, the watcher does it for you.
 
 ### The demo
 

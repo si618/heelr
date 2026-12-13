@@ -206,6 +206,10 @@ types:
 vendor-prism:
     node mods/vendor-prism.mjs
 
+# Render each SVG under assets/ in light and dark, to PNGs in target/diagrams/, to look at before you commit a diagram
+diagrams:
+    node assets/render-diagrams.mjs target/diagrams
+
 # Lint the Rust workspace, denying every warning
 clippy:
     CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked
@@ -240,9 +244,21 @@ install-cli dir="":
         fi
         set -- "$dir"
     fi
-    cargo build --release --locked
+    # The commit goes into the CLI, where `heelr --version` prints it and `heelr doctor`
+    # compares it. It's `-dirty` when the tree has changes no commit holds.
+    commit="$(git rev-parse HEAD 2>/dev/null)" || commit=""
+    if [ -n "$commit" ] && [ -n "$(git status --porcelain --untracked-files=all)" ]; then commit="$commit-dirty"; fi
+    HEELR_COMMIT="$commit" cargo build --release --locked
     install -m 755 "target/release/heelr{{ exe }}" "$1/heelr{{ exe }}"
     install -m 755 "target/release/heelr-fake-agent{{ exe }}" "$1/heelr-fake-agent{{ exe }}"
+    # `heelr doctor` reads the checkout from heelr.checkout, and compares its main with the commit.
+    if [ -n "$commit" ]; then
+        checkout="$(pwd)"
+        case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) checkout="$(cygpath -w "$checkout")" ;; esac
+        echo "$checkout" > "$1/heelr.checkout"
+    else
+        rm -f "$1/heelr.checkout"
+    fi
     # A mod and an agent find heelr without it, and your own shell doesn't.
     folder="$(cd "$1" && pwd)"
     case ":$PATH:" in
@@ -320,6 +336,9 @@ install-templates dir="":
         dir="$config/herdr-core/templates"
     fi
     mkdir -p "$dir"
+    # Each template names the commit it came from, which `heelr doctor` compares with the CLI's.
+    commit="$(git rev-parse HEAD 2>/dev/null)" || commit=""
+    if [ -n "$commit" ] && [ -n "$(git status --porcelain --untracked-files=all)" ]; then commit="$commit-dirty"; fi
     for template in templates/*.md; do
         command="$(sed -n 's/^command: *//p' "$template" | head -n 1)"
         program="${command%% *}"
@@ -328,7 +347,7 @@ install-templates dir="":
         # The PATH is exported first, because a command such as `claude $(heelr session)`
         # runs heelr before the agent starts.
         line="command: export PATH=$path:\"\$PATH\"; exec $resolved${command#"$program"}"
-        awk -v line="$line" '!done && /^command:/ { print line; done = 1; next } { print }' "$template" > "$dir/$(basename "$template")"
+        awk -v line="$line" -v commit="$commit" '!done && /^command:/ { print line; if (commit != "") print "heelr-commit: " commit; done = 1; next } { print }' "$template" > "$dir/$(basename "$template")"
         echo "installed $(basename "$template" .md): $line"
     done
     if [ -n "${skipped:-}" ]; then echo "install-templates: a template was skipped, run just install-cli and try again" >&2; exit 1; fi

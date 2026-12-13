@@ -92,6 +92,34 @@ fn scenario_in_passes_a_file_that_holds_no_scenario() {
 }
 
 #[test]
+fn scenario_in_reads_the_scenario_in_a_markdown_briefs_fenced_json_block() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = folder.path().join("brief.md");
+    let text = "# Brief\n\nPlay this.\n\n```sh\n{\"steps\":[{\"say\":\"shell\"}]}\n```\n\n```json\n{\n  \"steps\": [\n    {\"say\": \"found\"}\n  ]\n}\n```\n\n```json\n{\"steps\":[]}\n```\n";
+    fs::write(&brief, text).unwrap();
+
+    let found = scenario_in(&format!("Read {}.", brief.display()), Path::new("."));
+
+    assert_eq!(
+        found,
+        Some(Scenario {
+            steps: vec![Step::Say("found".to_string())],
+        })
+    );
+}
+
+#[test]
+fn scenario_in_passes_a_markdown_file_whose_json_block_is_never_closed() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = folder.path().join("brief.md");
+    fs::write(&brief, "```json\n{\"steps\":[]}\n").unwrap();
+
+    let found = scenario_in(&format!("Read {}.", brief.display()), Path::new("."));
+
+    assert_eq!(found, None);
+}
+
+#[test]
 fn scenario_in_finds_nothing_in_a_message_that_names_no_scenario() {
     let message = "heelr news: run `alpha` is ready in terminal t2";
 

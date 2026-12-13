@@ -95,7 +95,7 @@ fn report_warns_of_a_machine_where_heelr_does_not_start() {
 #[test]
 fn report_warns_of_a_machine_with_another_heelr_version() {
     let install = FakeInstall {
-        heelr: vec![("windows", "heelr 9.9.9\n")],
+        heelr: vec![("windows", "heelr 9.9.9\n".to_string())],
         ..healthy()
     };
 
@@ -107,7 +107,7 @@ fn report_warns_of_a_machine_with_another_heelr_version() {
         reach.summary,
         format!(
             "heelr is {} here and `heelr 9.9.9` on the machine windows",
-            env!("CARGO_PKG_VERSION")
+            stamp::version()
         )
     );
 }
@@ -194,4 +194,26 @@ fn report_warns_of_every_machine_that_needs_something() {
         machines.fix.as_deref(),
         Some("hc machine login vps, then hc machine update windows")
     );
+}
+
+#[test]
+fn check_reach_warns_of_a_machine_with_the_same_version_from_another_commit() {
+    let reach = [("windows", Ok("heelr 0.0.0 (abc1234)\n".to_string()))];
+
+    let checked = check_reach("0.0.0 (d5ce815)", Some(&reach));
+
+    assert_eq!(checked.outcome, Outcome::Warn);
+    assert_eq!(
+        checked.summary,
+        "heelr is 0.0.0 (d5ce815) here and `heelr 0.0.0 (abc1234)` on the machine windows"
+    );
+}
+
+#[test]
+fn check_reach_passes_a_machine_with_the_same_version_and_commit() {
+    let reach = [("windows", Ok("heelr 0.0.0 (d5ce815)\n".to_string()))];
+
+    let checked = check_reach("0.0.0 (d5ce815)", Some(&reach));
+
+    assert_eq!(checked.outcome, Outcome::Ok);
 }
