@@ -191,6 +191,10 @@ types:
 vendor-prism:
     node mods/vendor-prism.mjs
 
+# Render each SVG under assets/ in light and dark, to PNGs in target/diagrams/, to look at before you commit a diagram
+diagrams:
+    node assets/render-diagrams.mjs target/diagrams
+
 # Lint the Rust workspace, denying every warning
 clippy:
     CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked
