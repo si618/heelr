@@ -28,6 +28,10 @@ import {
   fileView,
   frontMatter,
   jsonRuns,
+  pageShown,
+  sourceActs,
+  sourceControl,
+  sourceOnOpen,
   wrapActs,
   wrapControl,
   wrapKept,
@@ -911,6 +915,19 @@ test("fileView shows any other file as text, and a binary one by its size", () =
   });
 });
 
+test("fileView keeps an HTML file's kind, with its lines for its source", () => {
+  const page = fileView(opened("html", "<h1>Runs</h1>\n<p>alpha</p>"));
+
+  assert.deepEqual(page, {
+    path: "f",
+    kind: "html",
+    text: "<h1>Runs</h1>\n<p>alpha</p>",
+    rows: ["<h1>Runs</h1>", "<p>alpha</p>"],
+    rest: false,
+    note: "",
+  });
+});
+
 test("fileView draws a long text file's first lines one by one, then the rest as one", () => {
   const lines = Array.from({ length: TEXT_LINES + 2 }, (_, at) => `l${at}`);
 
@@ -947,11 +964,50 @@ test("wrapStored wraps unless the storage holds off, which wrapKept writes", () 
 });
 
 test("wrapActs is true for the kinds drawn a line at a time", () => {
-  assert.equal(wrapActs("json"), true);
-  assert.equal(wrapActs("text"), true);
-  assert.equal(wrapActs("markdown"), false);
-  assert.equal(wrapActs("jsonl"), false);
-  assert.equal(wrapActs("binary"), false);
+  assert.equal(wrapActs("json", false), true);
+  assert.equal(wrapActs("text", false), true);
+  assert.equal(wrapActs("markdown", false), false);
+  assert.equal(wrapActs("jsonl", false), false);
+  assert.equal(wrapActs("binary", false), false);
+});
+
+test("wrapActs acts on a page's source, and not on the page rendered", () => {
+  assert.equal(wrapActs("html", true), true);
+  assert.equal(wrapActs("html", false), false);
+});
+
+test("pageShown renders an HTML file until the engineer asks for its source", () => {
+  assert.equal(pageShown("html", false), true);
+  assert.equal(pageShown("html", true), false);
+  assert.equal(pageShown("text", false), false);
+  assert.equal(pageShown("markdown", false), false);
+});
+
+test("sourceActs shows the source control for an HTML file alone", () => {
+  assert.equal(sourceActs("html"), true);
+  assert.equal(sourceActs("text"), false);
+  assert.equal(sourceActs("markdown"), false);
+});
+
+test("sourceOnOpen opens a file on its source when a match names a line", () => {
+  assert.equal(sourceOnOpen({ line: 3 }), true);
+  assert.equal(sourceOnOpen({ line: null }), false);
+  assert.equal(sourceOnOpen({}), false);
+  assert.equal(sourceOnOpen(null), false);
+});
+
+test("sourceControl ticks its label while the source shows, and says what a click does", () => {
+  assert.deepEqual(sourceControl(true), {
+    label: "Show source",
+    ticked: true,
+    tooltip: "Shows the page's HTML. Click to show the page rendered",
+  });
+  assert.deepEqual(sourceControl(false), {
+    label: "Show source",
+    ticked: false,
+    tooltip:
+      "Shows the page rendered, without its styles or scripts. Click to show its HTML",
+  });
 });
 
 test("wrapControl ticks its label while lines wrap, and says what a click does", () => {

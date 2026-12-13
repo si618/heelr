@@ -89,6 +89,8 @@ pub enum FileKind {
     /// JSON lines: one record a line.
     Jsonl,
     Json,
+    /// A page, such as `report.html`, which the dialog draws rendered.
+    Html,
     Text,
     Binary,
 }
@@ -261,6 +263,7 @@ fn kind_of(name: &Path) -> FileKind {
         Some("md") => FileKind::Markdown,
         Some("jsonl") => FileKind::Jsonl,
         Some("json") => FileKind::Json,
+        Some("html" | "htm") => FileKind::Html,
         _ => FileKind::Text,
     }
 }
@@ -518,6 +521,8 @@ mod tests {
             ("briefs/a.md", b"# A"),
             ("news.jsonl", b"{}"),
             ("demo.json", b"{}"),
+            ("report.html", b"<p>A</p>"),
+            ("old.htm", b"<p>B</p>"),
             ("reviews/x.round-1.reviewers", b"security"),
         ]);
 
@@ -525,6 +530,8 @@ mod tests {
             "briefs/a.md",
             "news.jsonl",
             "demo.json",
+            "report.html",
+            "old.htm",
             "reviews/x.round-1.reviewers",
         ]
         .iter()
@@ -537,6 +544,8 @@ mod tests {
                 FileKind::Markdown,
                 FileKind::Jsonl,
                 FileKind::Json,
+                FileKind::Html,
+                FileKind::Html,
                 FileKind::Text
             ]
         );

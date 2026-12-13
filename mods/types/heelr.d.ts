@@ -493,7 +493,7 @@ text: string,
  */
 cut: string | null, };
 
-export type FileKind = "markdown" | "jsonl" | "json" | "text" | "binary";
+export type FileKind = "markdown" | "jsonl" | "json" | "html" | "text" | "binary";
 
 export type StateSearch = { schema: number, 
 /**
