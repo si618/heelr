@@ -415,6 +415,30 @@ function isText(bytes) {
   return !bytes.subarray(0, 8000).includes(0);
 }
 
+/**
+ * How a patch is asked for: as text whatever git attributes say, since `-diff` or a
+ * `textconv` would hide the added lines. `blob` and `isText` decide what's binary instead.
+ */
+const PATCH = ["-U0", "--text", "--no-textconv", "--no-ext-diff", "--no-color"];
+
+/** The bytes of a blob, such as `<commit>:<path>`, or null when there's none. */
+function blob(spec) {
+  try {
+    return execFileSync("git", ["cat-file", "blob", spec], {
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 1 << 30,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a blob is there, and text. */
+function isTextBlob(spec) {
+  const bytes = blob(spec);
+  return bytes !== null && isText(bytes);
+}
+
 /** The NUL-separated names git prints with -z. */
 function names(output) {
   return output.split("\0").filter((name) => name !== "");
@@ -464,16 +488,12 @@ function gather(options) {
   } else if (options.mode === "staged") {
     const listing = ["diff", "--cached", "--name-only", "--diff-filter=d"];
     names(git([...listing, "-z"])).forEach((name, index) => {
-      const diff = git([
-        "diff",
-        "--cached",
-        "--no-color",
-        "--no-ext-diff",
-        "-U0",
-        "--",
+      const diff = git(["diff", "--cached", ...PATCH, "--", name]);
+      path(
         name,
-      ]);
-      path(name, placeIn(index, `git ${listing.join(" ")}`), addedLines(diff));
+        placeIn(index, `git ${listing.join(" ")}`),
+        isTextBlob(`:${name}`) ? addedLines(diff) : [],
+      );
     });
   } else if (options.mode === "range") {
     const at = options.range.indexOf("..");
@@ -504,31 +524,15 @@ function gather(options) {
         const short = commit.slice(0, 7);
         const place = placeIn(index, `git ${listing.join(" ")} ${short}`);
         if (!changed.has(name)) changed.set(name, place);
-        const diff = git([
-          ...tree,
-          "-p",
-          "-U0",
-          "--no-color",
-          "--no-ext-diff",
-          commit,
-          "--",
-          name,
-        ]);
-        path(name, place, addedLines(diff), `${name} in commit ${short}`);
+        const diff = git([...tree, "-p", ...PATCH, commit, "--", name]);
+        const lines = isTextBlob(`${commit}:${name}`) ? addedLines(diff) : [];
+        path(name, place, lines, `${name} in commit ${short}`);
       });
     }
     // The whole of each file at the tip, as the push leaves it.
     for (const [name, place] of changed) {
-      let bytes;
-      try {
-        bytes = execFileSync("git", ["cat-file", "blob", `${tip}:${name}`], {
-          stdio: ["ignore", "pipe", "ignore"],
-          maxBuffer: 1 << 30,
-        });
-      } catch {
-        continue; // A later commit removed it.
-      }
-      file(name, place, bytes);
+      const bytes = blob(`${tip}:${name}`);
+      if (bytes) file(name, place, bytes); // Else a later commit removed it.
     }
     messages(commits);
   } else {

@@ -26,7 +26,7 @@ just install-hooks               # have git run the hooks in .githooks/
   - `deny/allow.txt` in Reavr's state folder: words and hashes the check leaves out of the other two.
   - Reavr's state folder is `REAVR_STATE` when that's set, and otherwise `reavr/` in `XDG_STATE_HOME` or `~/.local/state` on Linux, `~/Library/Application Support/reavr/` on macOS, and `%LOCALAPPDATA%\reavr\` on Windows.
 - **Paths too:** each path the check reads is checked as a line of its own. A path that matches is work data itself, so every finding in that file names it by its place in a listing instead, such as ``the path on line 3 of `git ls-files` ``.
-- **Binary files** are checked by their path alone. A file is binary when its first 8000 bytes hold a NUL, as git decides.
+- **Binary files** are checked by their path alone. A file is binary when its first 8000 bytes hold a NUL, as git decides. Git attributes don't change that: a file marked `-diff`, or given a `textconv`, still has its added lines checked.
 
 ## What it prints
 

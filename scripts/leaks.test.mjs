@@ -693,6 +693,51 @@ test("the program fails a pushed commit whose name a later commit in the push re
   );
 });
 
+test("the program reads the added lines of a file that git attributes mark -diff or give a textconv", (t) => {
+  const { repo, git, run } = repository(t);
+  writeFileSync(join(repo, ".gitattributes"), "*.txt -diff\n*.md diff=hide\n");
+  git("config", "diff.hide.textconv", "true");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "attributes");
+  const old = git("rev-parse", "HEAD").trim();
+  writeFileSync(join(repo, "e.txt"), "users/fabrikam/fix\n");
+  writeFileSync(join(repo, "f.md"), "users/fabrikam/fix\n");
+  git("add", ".");
+
+  const staged = run("--staged");
+  git("commit", "--quiet", "-m", "add");
+  git("rm", "--quiet", "e.txt", "f.md");
+  git("commit", "--quiet", "-m", "remove");
+  const pushed = run("--range", `${old}..HEAD`);
+
+  assert.equal(staged.status, 1);
+  assert.match(staged.stdout, /^e\.txt:1: matches a branch/m);
+  assert.match(staged.stdout, /^f\.md:1: matches a branch/m);
+  assert.equal(pushed.status, 1);
+  assert.match(
+    pushed.stdout,
+    /^e\.txt in commit [0-9a-f]{7}:1: matches a branch/m,
+  );
+  assert.match(
+    pushed.stdout,
+    /^f\.md in commit [0-9a-f]{7}:1: matches a branch/m,
+  );
+});
+
+test("the program reads no added lines from a binary file", (t) => {
+  const { repo, git, run } = repository(t);
+  const old = git("rev-parse", "HEAD").trim();
+  writeFileSync(join(repo, "g.bin"), Buffer.from("\0\nusers/fabrikam/fix\n"));
+  git("add", ".");
+
+  const staged = run("--staged");
+  git("commit", "--quiet", "-m", "add");
+  const pushed = run("--range", `${old}..HEAD`);
+
+  assert.equal(staged.status, 0, staged.stdout);
+  assert.equal(pushed.status, 0, pushed.stdout);
+});
+
 test("the program never prints a pushed path that's on the lines list, in its commit's findings either", (t) => {
   const { repo, state, git, run } = repository(t);
   const name = "portal-fixtures-for-the-acceptance-tests.txt";
