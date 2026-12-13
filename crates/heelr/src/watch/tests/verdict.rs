@@ -9,7 +9,8 @@ use crate::reviewer::fixture::{name_of, reviewed};
 use crate::submit::{self, Said, Verdict};
 
 /// A space where the engineer gave `verdict` on round 1 of the review of the run
-/// `fix-anchors`, whose last news is that it's ready in terminal `t3`.
+/// `fix-anchors`, whose last news is that it's ready in terminal `t3`. An approval says
+/// nothing more, and any other verdict sends a note on the round.
 fn decided(verdict: Verdict) -> (TempDir, TempDir, Space) {
     let (state, repo, space) = reviewed();
     deliver(&space, "fix-anchors", repo.path(), 0);
@@ -19,10 +20,11 @@ fn decided(verdict: Verdict) -> (TempDir, TempDir, Space) {
         ..news(Kind::Ready, None)
     };
     space.news().append(&ready).unwrap();
+    let body = (verdict != Verdict::Approve).then(|| "as a whole".to_string());
     let said = Said {
         round: None,
         verdict,
-        body: Some("as a whole".to_string()),
+        body,
     };
     submit::submit(&with_worker(), &space, "sp1", repo.path(), said, 4).unwrap();
     (state, repo, space)
@@ -87,7 +89,7 @@ fn watch_makes_a_request_for_changes_news_of_its_run_at_a_status() {
 
     assert_eq!(
         out,
-        "watching space sp1\nrun `fix-anchors` has changes to make in terminal t3: the engineer asked for changes on round 1 of its review, in submission S1\n"
+        "watching space sp1\nrun `fix-anchors` has changes to make in terminal t3: the engineer asked for changes on round 1 of its review, in submission S1, with a note on the round\n"
     );
     let last = recorded(&space).pop().unwrap();
     assert_eq!(last.kind, Kind::ChangesRequested);
@@ -248,4 +250,117 @@ fn watch_makes_no_news_of_a_verdict_when_the_app_labels_the_drover() {
     assert_eq!(out, "watching space sp1\n");
     assert_eq!(sent, []);
     assert_eq!(recorded(&space).len(), 1);
+}
+
+/// What the watcher says when the engineer's comment sends the run's worker work.
+const WORK_SENT: &str = "run `fix-anchors` has work again in terminal t3: the engineer sent its worker a note on the round, in submission S1 on round 1 of its review";
+
+#[test]
+fn watch_tells_the_drover_that_a_comment_sent_a_ready_runs_worker_work() {
+    let (state, _repo, space) = decided(Verdict::Comment);
+    let events = vec![
+        Event::Snapshot(vec![drover("t1")]),
+        Event::Heartbeat,
+        Event::Heartbeat,
+    ];
+
+    let (out, sent) = follow(&state, events);
+
+    assert_eq!(out, format!("watching space sp1\n{WORK_SENT}\n"));
+    assert_eq!(
+        sent,
+        [("t1".to_string(), format!("heelr news: {WORK_SENT}"))]
+    );
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready, Kind::WorkSent]);
+}
+
+#[test]
+fn watch_tells_the_drover_of_an_approval_then_of_the_work_it_sent() {
+    let (state, repo, space) = decided(Verdict::Comment);
+    let said = Said {
+        round: None,
+        verdict: Verdict::Approve,
+        body: Some("and thanks".to_string()),
+    };
+    // S1 sends work first, and the watcher tells both submissions at once.
+    submit::submit(&with_worker(), &space, "sp1", repo.path(), said, 4).unwrap();
+
+    let (_, sent) = follow(&state, vec![Event::Snapshot(vec![drover("t1")])]);
+
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(
+        kinds,
+        [Kind::Ready, Kind::WorkSent, Kind::Approved, Kind::WorkSent]
+    );
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    assert!(
+        sent[2].1.ends_with("the engineer sent its worker a note on the round, in submission S2 on round 1 of its review"),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn watch_says_why_work_sent_to_a_run_that_waits_on_its_worker_is_no_news() {
+    let (state, repo, space) = decided(Verdict::Comment);
+    let ended = News {
+        at: 4,
+        address: "t3".to_string(),
+        ..news(Kind::TurnEnded, None)
+    };
+    space.news().append(&ended).unwrap();
+
+    let (out, sent) = follow(&state, vec![Event::Snapshot(vec![drover("t1")])]);
+
+    assert_eq!(
+        out,
+        format!(
+            "watching space sp1\nreview of {}: what submission S1 sent is no news, because run `fix-anchors` doesn't wait on the engineer\n",
+            name_of(&repo)
+        )
+    );
+    assert_eq!(sent, []);
+}
+
+#[test]
+fn watch_tells_the_drover_a_run_is_ready_again_when_the_turn_on_its_work_leaves_it_as_delivered() {
+    let (state, repo, space) = decided(Verdict::Comment);
+    // The delivery records the work's tree, so the watcher can say the turn left it as it was.
+    let delivered = crate::run::Progress {
+        tree: crate::run::work_tree(&space, repo.path()),
+        ..crate::run::latest_progress(&space)
+            .unwrap()
+            .remove("fix-anchors")
+            .unwrap()
+    };
+    space.progress().append(&delivered).unwrap();
+    let events = vec![
+        Event::Snapshot(vec![
+            drover("t1"),
+            worker("t3", "fix-anchors", Some("idle"), 1),
+        ]),
+        status("t3", "working"),
+        status("t3", "done"),
+    ];
+
+    let (out, sent) = follow(&state, events);
+
+    let again = "run `fix-anchors` is ready in terminal t3: its worker's turn left the work as it was delivered";
+    let messages: Vec<&str> = sent.iter().map(|(_, message)| message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            format!("heelr news: {WORK_SENT}"),
+            format!("heelr news: {again}")
+        ]
+    );
+    assert!(
+        !out.contains("round 2"),
+        "the same work gets no second round: {out}"
+    );
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(
+        kinds,
+        [Kind::Ready, Kind::WorkSent, Kind::WorkingAgain, Kind::Ready]
+    );
 }

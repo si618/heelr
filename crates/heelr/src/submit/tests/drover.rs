@@ -95,18 +95,22 @@ fn submit_finds_the_drover_in_the_listing_that_reached_the_worker() {
 }
 
 #[test]
-fn submit_labels_no_drover_for_a_submission_that_only_comments() {
+fn submit_labels_the_drover_for_a_comment_because_it_sends_its_worker_something() {
     let (_state, repo, space) = commented();
     let hc = with_drover();
 
     let submitted = submit_as(&hc, &space, &repo, Verdict::Comment).unwrap();
 
-    assert_eq!(verdict_labels(&hc), []);
-    assert_eq!(submitted.drover_label, None);
+    assert_eq!(verdict_labels(&hc).len(), 1);
+    assert!(
+        matches!(submitted.drover_label, Some(DroverLabel::Labelled { .. })),
+        "{:?}",
+        submitted.drover_label
+    );
 }
 
 #[test]
-fn submit_labels_no_drover_for_a_verdict_the_round_already_has() {
+fn submit_labels_the_drover_for_a_verdict_the_round_already_has_for_what_it_sends() {
     let (_state, repo, space) = commented();
     submit_as(&with_drover(), &space, &repo, Verdict::RequestChanges).unwrap();
     comment_on(&space, &repo, 1, "and this");
@@ -114,7 +118,7 @@ fn submit_labels_no_drover_for_a_verdict_the_round_already_has() {
 
     submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
 
-    assert_eq!(verdict_labels(&hc), []);
+    assert_eq!(verdict_labels(&hc).len(), 1);
 }
 
 #[test]

@@ -298,17 +298,29 @@ fn tell_verdicts(
                 ));
                 continue;
             }
-            match announced {
-                Announced::News { kind, detail } => {
-                    match tracker.decided(&decided.run, kind, detail, at) {
+            for told in announced {
+                match told {
+                    Announced::News {
+                        kind: Kind::WorkSent,
+                        detail,
+                    } => match tracker.handed(&decided.run, detail, at) {
                         Some(item) => news.push(item),
                         None => journal.line(&format!(
-                            "review of {}: submission {} is no news, because run `{}` has made none for it to follow",
+                            "review of {}: what submission {} sent is no news, because run `{}` doesn't wait on the engineer",
                             decided.worktree, decided.submission, decided.run
                         )),
+                    },
+                    Announced::News { kind, detail } => {
+                        match tracker.decided(&decided.run, kind, detail, at) {
+                            Some(item) => news.push(item),
+                            None => journal.line(&format!(
+                                "review of {}: submission {} is no news, because run `{}` has made none for it to follow",
+                                decided.worktree, decided.submission, decided.run
+                            )),
+                        }
                     }
+                    Announced::Nothing(line) => journal.line(&line),
                 }
-                Announced::Nothing(line) => journal.line(&line),
             }
         }
         Ok(())
@@ -871,8 +883,8 @@ pub fn watch(
             // drover hears of it now and not at the next heartbeat.
             let verdict_given = tracker.take_new_verdict();
             // A run that gets a review is ready when the review ends, and the drover hears
-            // of it then.
-            for item in news.iter_mut().filter(|item| item.kind == Kind::Ready) {
+            // of it then. Ready news that isn't a delivery has no new work to review.
+            for item in news.iter_mut().filter(|item| item.is_delivery()) {
                 if reviewing::expected(&folder, &item.run) {
                     tracker.reviewing(item);
                 }
@@ -904,7 +916,7 @@ pub fn watch(
             }
             let mut closed = Vec::new();
             // A run that's ready here gets no review, and the line says why.
-            let delivered = |item: &&News| matches!(item.kind, Kind::Ready | Kind::Reviewing);
+            let delivered = |item: &&News| item.is_delivery() || item.kind == Kind::Reviewing;
             for item in news.iter().filter(delivered) {
                 let said = reviewing::of_run(hc, &folder, &space_id, &item.run, at);
                 closed.extend(keep(&mut owed, said, None, &mut journal));

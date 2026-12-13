@@ -478,6 +478,7 @@ pub(crate) const fn kind_label(kind: Kind) -> &'static str {
         Kind::WorkingAgain => "working again",
         Kind::Approved => "approved",
         Kind::ChangesRequested => "changes requested",
+        Kind::WorkSent => "work sent",
         Kind::Done => "done",
         Kind::DroverEnded => "drover ended",
     }
@@ -494,10 +495,10 @@ fn news_html(news: &News) -> String {
         Kind::NeedsYou => "needs-you",
         Kind::Failed => "failed",
         Kind::WorkingAgain => "working-again",
-        // An approved run is finished for now, and one with changes to make is its
-        // worker's again.
+        // An approved run is finished for now, and one with changes to make, or work the
+        // engineer sent, is its worker's again.
         Kind::Approved => "ready",
-        Kind::ChangesRequested => "working-again",
+        Kind::ChangesRequested | Kind::WorkSent => "working-again",
         // A run that's done is over, as a ready run is for now.
         Kind::Done => "ready",
         // The herd has nobody to bring its work in until `heelr up` starts a drover.

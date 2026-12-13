@@ -182,7 +182,7 @@ pub struct Submitted {
     /// submission went, or had nobody to go to.
     pub waits: Option<Waits>,
     /// The submission that already gave this verdict on the round, such as `S1`, when one
-    /// did. The verdict was news of the run then, so this one is no news.
+    /// did. The verdict was news of the run then, so only what this one sends is news.
     pub repeats: Option<String>,
     /// Whether the space's drover was labelled with the verdict, so the watcher tells it at
     /// once. `None` when the submission recorded no verdict for the watcher.
@@ -229,7 +229,7 @@ impl Submitted {
         if let Some(first) = &self.repeats {
             let _ = write!(
                 text,
-                "\nsubmission {first} already {} round {}, so this is no news of its run",
+                "\nsubmission {first} already {} round {}, so only what this one sends is news of its run",
                 self.submission.verdict.did(),
                 self.submission.round
             );
@@ -524,10 +524,11 @@ pub fn submit(
             // The verdict is recorded before the worker is sent its line, so a record
             // that can't be written leaves nothing sent. The watcher makes no news of a
             // submission that a line that can't go takes out again. A verdict the round
-            // already had was news when it was first given.
-            let kept = match (&run, &repeats) {
-                (Some(run), None) => verdicts::keep(space, &worktree, &submission, run)?,
-                _ => false,
+            // already had was news when it was first given, and only what this one sends
+            // is news now.
+            let kept = match &run {
+                Some(run) => verdicts::keep(space, &worktree, &submission, run, repeats.is_some())?,
+                None => false,
             };
             let sent = match (&path, run) {
                 (Some(path), Some(run)) => {
