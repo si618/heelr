@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Checks each file the pushed commits change, and their messages, for work data. It catches
+# a commit made with --no-verify, or on a machine without the hooks.
+set -euo pipefail
+command -v just >/dev/null || { echo "pre-push: just isn't on PATH, so the leak check can't run" >&2; exit 1; }
+# Git gives a line for each ref it pushes. A remote commit of zeros is a branch that's new
+# there, and a local one of zeros is a deletion, which the check skips.
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+    just leaks --range "$remote_sha..$local_sha" < /dev/null
+done

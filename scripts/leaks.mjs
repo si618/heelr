@@ -1,0 +1,482 @@
+// The leak check: fails when work data, a name from an employer's provider, reaches a file,
+// a commit message, or a pull request's text here. PLAN.md: Work data designs it, and
+// docs/leaks.md says what's built. `just leaks` and `just leaks-text` run it, and so do the
+// hooks in .githooks/. It has no dependencies, so CI can run it from any checkout.
+//
+// A match prints the file, the line, and which pattern or which list entry matched, and
+// never the text, so a CI log doesn't repeat it.
+
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+/** The file at the repository's root that holds the invented names and public domains. */
+export const ALLOW_FILE = "leaks.allow.txt";
+
+/** A line shorter than this, trimmed, isn't hashed: too many short lines are shared. */
+export const HASHED_LINE_LENGTH = 40;
+
+/** What a pull request's `--range` gives as the old commit of a branch that's new. */
+const NO_COMMIT = /^0+$/;
+
+/** What a worker reads when the check fails. */
+export const ON_MATCH =
+  "leaks: work data might have reached this repository. Remove it from the file or the message. A match that isn't work data is the engineer's to dismiss: an agent ends its turn here and says so.";
+
+/**
+ * The entries of a list file, one a line, with their line numbers. Blank lines are skipped.
+ * @param {string} text
+ * @returns {{ entry: string, line: number }[]}
+ */
+export function parseList(text) {
+  return text
+    .split(/\r?\n/)
+    .map((raw, index) => ({ entry: raw.trim(), line: index + 1 }))
+    .filter(({ entry }) => entry !== "");
+}
+
+/**
+ * The allow list: names, hosts, and domains, and the email addresses its lines hold, such as
+ * the one in `Ada Example <ada@example.com>`. Each is lower case. A line that starts with `#`
+ * is a comment.
+ * @param {string} text
+ * @returns {{ names: Set<string>, emails: Set<string> }}
+ */
+export function parseAllow(text) {
+  const names = new Set();
+  const emails = new Set();
+  for (const { entry } of parseList(text)) {
+    if (entry.startsWith("#")) continue;
+    const lower = entry.toLowerCase();
+    const email = /<([^<>\s]+@[^<>\s]+)>/.exec(lower);
+    if (email) {
+      emails.add(email[1]);
+    } else if (lower.includes("@")) {
+      emails.add(lower);
+    } else {
+      names.add(lower);
+    }
+  }
+  return { names, emails };
+}
+
+/**
+ * Whether the allow list holds a host or a domain, or a domain it's under.
+ * @param {string} host
+ * @param {Set<string>} names
+ */
+export function hostAllowed(host, names) {
+  const parts = host.toLowerCase().split(".");
+  // The host, then each domain it's under, down to the one above the top level.
+  for (let i = 0; i < Math.max(parts.length - 1, 1); i++) {
+    if (names.has(parts.slice(i).join("."))) return true;
+  }
+  return false;
+}
+
+/** Whether a host is Azure DevOps Services', whose path names the organisation. */
+function isAzureDevOps(host) {
+  const lower = host.toLowerCase();
+  return lower === "dev.azure.com" || lower === "ssh.dev.azure.com" || lower.endsWith(".visualstudio.com");
+}
+
+/**
+ * The patterns a line can match without any list of real names. Each finds the name or host
+ * it judges, and says whether the allow list lets it through.
+ * @type {{ name: string, regex: RegExp, allowed: (match: RegExpExecArray, allow: { names: Set<string>, emails: Set<string> }) => boolean }[]}
+ */
+export const PATTERNS = [
+  {
+    name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
+    regex: /(?<![\w-])(?:ssh\.dev\.azure\.com:v3|dev\.azure\.com)\/([A-Za-z0-9][\w.-]*)/gi,
+    allowed: (match, allow) => allow.names.has(match[1].toLowerCase()),
+  },
+  {
+    name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
+    // The SSH host `vs-ssh` names the organisation after it, as `vs-ssh.visualstudio.com:v3/<name>`.
+    regex: /(?<![\w.-])([A-Za-z0-9][A-Za-z0-9-]*)\.visualstudio\.com(?::v3\/([A-Za-z0-9][\w.-]*))?/gi,
+    allowed: (match, allow) => {
+      if (match[1].toLowerCase() !== "vs-ssh") return allow.names.has(match[1].toLowerCase());
+      return !match[2] || allow.names.has(match[2].toLowerCase());
+    },
+  },
+  {
+    name: "an Azure DevOps path on a host that isn't in leaks.allow.txt",
+    // A host after `//` or a user's `@` can be a bare name on a network, such as a server on
+    // premises. Elsewhere it needs a dot. Azure DevOps Services' own hosts are judged by their
+    // organisation, above.
+    regex:
+      /(?:\/\/(?:[^\s@/]+@)?([A-Za-z0-9][\w.-]*)|(?<![\w.-])((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}))(?::\d+)?(?:\/[^\s/]+)*?\/(?:_git\/|pullrequest\/\d+|_workitems\/edit\/\d+)/gi,
+    allowed: (match, allow) => {
+      const host = match[1] ?? match[2];
+      return isAzureDevOps(host) || hostAllowed(host, allow.names);
+    },
+  },
+  {
+    name: "an email address on a domain that isn't in leaks.allow.txt",
+    // A user before an SSH remote's `:path`, as in `git@<host>:<path>`, is no address. The
+    // domain runs to its end, so a shorter one can't stand in for it.
+    regex: /(?<![\w.%+-])([A-Za-z0-9][\w.%+-]*)@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w-]|\.[A-Za-z0-9]|:[\w~/])/g,
+    allowed: (match, allow) =>
+      allow.emails.has(`${match[1]}@${match[2]}`.toLowerCase()) || hostAllowed(match[2], allow.names),
+  },
+  {
+    name: "a branch of the form users/<name>/ whose name isn't in leaks.allow.txt",
+    regex: /(?<![\w.-])users\/([A-Za-z0-9][\w.-]*)\//g,
+    allowed: (match, allow) => allow.names.has(match[1].toLowerCase()),
+  },
+];
+
+/**
+ * The SHA-256 that `deny/lines.txt` holds for a line, or null for a line too short to hash.
+ * @param {string} line
+ * @returns {string | null}
+ */
+export function hashLine(line) {
+  const normal = line.trim().toLowerCase();
+  if (normal.length < HASHED_LINE_LENGTH) return null;
+  return createHash("sha256").update(normal, "utf8").digest("hex");
+}
+
+/**
+ * A word from a list, to match whole: an end that's a letter or a digit mustn't run on into one.
+ * @param {string} word
+ */
+function wordRegex(word) {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const before = /^[\p{L}\p{N}]/u.test(word) ? "(?<![\\p{L}\\p{N}])" : "";
+  const after = /[\p{L}\p{N}]$/u.test(word) ? "(?![\\p{L}\\p{N}])" : "";
+  return new RegExp(`${before}${escaped}${after}`, "iu");
+}
+
+/**
+ * A list of words or line hashes, as the check reads it.
+ * @typedef {{ label: string, path: string, kind: "words" | "lines", entries: { entry: string, line: number, regex?: RegExp }[] }} DenyList
+ */
+
+/**
+ * Builds a deny list from a file's text, leaving out what `deny/allow.txt` dismissed.
+ * @param {string} label what a match names, such as `deny/words.txt`
+ * @param {string} path
+ * @param {"words" | "lines"} kind
+ * @param {string} text
+ * @param {Set<string>} dismissed lower-case words and hashes
+ * @returns {DenyList}
+ */
+export function denyList(label, path, kind, text, dismissed) {
+  const entries = parseList(text)
+    .filter(({ entry }) => !dismissed.has(entry.toLowerCase()))
+    .map(({ entry, line }) =>
+      kind === "words" ? { entry, line, regex: wordRegex(entry) } : { entry: entry.toLowerCase(), line },
+    );
+  return { label, path, kind, entries };
+}
+
+/**
+ * A matched line: where it is, and what matched, which is a pattern or a list entry.
+ * @typedef {{ where: string, line: number, what: string }} Finding
+ */
+
+/**
+ * The findings in some lines.
+ * @param {string} where a file's path, or what the text is, such as a commit's message
+ * @param {{ line: number, text: string }[]} lines
+ * @param {{ names: Set<string>, emails: Set<string> }} allow
+ * @param {DenyList[]} deny
+ * @returns {Finding[]}
+ */
+export function checkLines(where, lines, allow, deny) {
+  /** @type {Finding[]} */
+  const findings = [];
+  for (const { line, text } of lines) {
+    for (const pattern of PATTERNS) {
+      for (const match of text.matchAll(pattern.regex)) {
+        if (!pattern.allowed(match, allow)) {
+          findings.push({ where, line, what: pattern.name });
+          break;
+        }
+      }
+    }
+    const hash = deny.some((list) => list.kind === "lines") ? hashLine(text) : null;
+    for (const list of deny) {
+      for (const entry of list.entries) {
+        const hit = list.kind === "words" ? entry.regex.test(text) : entry.entry === hash;
+        if (hit) findings.push({ where, line, what: `${list.label}:${entry.line}` });
+      }
+    }
+  }
+  return findings;
+}
+
+/**
+ * The lines of a text, numbered from 1.
+ * @param {string} text
+ */
+export function numbered(text) {
+  return text.split(/\r?\n/).map((line, index) => ({ line: index + 1, text: line }));
+}
+
+/**
+ * The lines a diff with no context adds, numbered as they are in the new file.
+ * @param {string} diff the output of `git diff -U0` for one file
+ * @returns {{ line: number, text: string }[]}
+ */
+export function addedLines(diff) {
+  const lines = [];
+  let next = 0;
+  let inHunk = false;
+  for (const raw of diff.split("\n")) {
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    if (hunk) {
+      next = Number(hunk[1]);
+      inHunk = true;
+    } else if (inHunk && raw.startsWith("+")) {
+      lines.push({ line: next, text: raw.slice(1) });
+      next += 1;
+    }
+  }
+  return lines;
+}
+
+/**
+ * Reavr's state folder, as PLAN.md: Reavr's state places it.
+ * @param {Record<string, string | undefined>} env
+ * @param {string} platform as `process.platform` gives it
+ * @param {string} home
+ * @returns {string | null}
+ */
+export function reavrState(env, platform, home) {
+  if (env.REAVR_STATE) return env.REAVR_STATE;
+  if (platform === "win32") return env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "reavr") : null;
+  if (!home) return null;
+  if (platform === "darwin") return join(home, "Library", "Application Support", "reavr");
+  return join(env.XDG_STATE_HOME || join(home, ".local", "state"), "reavr");
+}
+
+/**
+ * The deny lists on this machine: Reavr's, and the file `HEELR_DENY_LIST` names.
+ * @param {Record<string, string | undefined>} env
+ * @param {string | null} state Reavr's state folder
+ * @param {(path: string) => string | null} read a file's text, or null when there's none
+ * @returns {DenyList[]}
+ */
+export function loadDeny(env, state, read) {
+  // Step 2 of Phase 3 adds the check of deny/dismissed.jsonl: an entry in allow.txt whose
+  // latest record isn't an `add` fails, as the engineer's to confirm.
+  const dismissed = new Set();
+  if (state) {
+    const allow = read(join(state, "deny", "allow.txt"));
+    for (const { entry } of parseList(allow ?? "")) dismissed.add(entry.toLowerCase());
+  }
+  /** @type {DenyList[]} */
+  const lists = [];
+  if (state) {
+    for (const [name, kind] of /** @type {const} */ ([
+      ["words.txt", "words"],
+      ["lines.txt", "lines"],
+    ])) {
+      const path = join(state, "deny", name);
+      const text = read(path);
+      if (text !== null) lists.push(denyList(`deny/${name}`, path, kind, text, dismissed));
+    }
+  }
+  if (env.HEELR_DENY_LIST) {
+    const text = read(env.HEELR_DENY_LIST);
+    if (text === null) throw new Error(`HEELR_DENY_LIST names ${env.HEELR_DENY_LIST}, which can't be read`);
+    lists.push(denyList("HEELR_DENY_LIST", env.HEELR_DENY_LIST, "words", text, dismissed));
+  }
+  return lists;
+}
+
+/**
+ * Parses the command line.
+ * @param {string[]} args
+ * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "range", range: string } | { mode: "text", file: string, label?: string }}
+ */
+export function parseArgs(args) {
+  const [first, second, third, fourth, ...rest] = args;
+  const usage =
+    "usage: leaks.mjs [--staged | --range <old>..<new> | --text <file, or - for stdin> [--label <what it is>]]";
+  if (first === undefined) return { mode: "tracked" };
+  if (first === "--staged" && second === undefined) return { mode: "staged" };
+  if (first === "--range" && second && /^[^.]+\.\.[^.]+$/.test(second) && third === undefined) {
+    return { mode: "range", range: second };
+  }
+  if (first === "--text" && second && third === undefined) return { mode: "text", file: second };
+  if (first === "--text" && second && third === "--label" && fourth && rest.length === 0) {
+    return { mode: "text", file: second, label: fourth };
+  }
+  throw new Error(usage);
+}
+
+/** Runs git, and returns what it prints. */
+function git(args, options = {}) {
+  return execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 30, ...options });
+}
+
+/** Whether a revision names a commit here. */
+function hasCommit(rev) {
+  try {
+    git(["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { stdio: ["ignore", "pipe", "ignore"] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether bytes are text: a NUL in the first 8000 marks a binary file, as git decides. */
+function isText(bytes) {
+  return !bytes.subarray(0, 8000).includes(0);
+}
+
+/** The NUL-separated names git prints with -z. */
+function names(output) {
+  return output.split("\0").filter((name) => name !== "");
+}
+
+/** The commits `git rev-list` prints, one a line. */
+function commitsOf(output) {
+  return output.split("\n").filter((commit) => commit !== "");
+}
+
+/**
+ * What one mode checks: each unit is a name and its lines.
+ * @returns {{ where: string, lines: { line: number, text: string }[] }[]}
+ */
+function gather(options) {
+  const units = [];
+  const file = (where, bytes) => {
+    units.push({ where, lines: [{ line: 0, text: where }] });
+    if (isText(bytes)) units.push({ where, lines: numbered(bytes.toString("utf8")) });
+  };
+  const messages = (commits) => {
+    for (const commit of commits) {
+      const message = git(["log", "-1", "--format=%B", commit]);
+      units.push({ where: `the message of commit ${commit.slice(0, 7)}`, lines: numbered(message) });
+    }
+  };
+  if (options.mode === "tracked") {
+    for (const path of names(git(["ls-files", "-z"]))) {
+      if (existsSync(path)) file(path, readFileSync(path));
+    }
+    const base = ["main", "origin/main"].find(hasCommit);
+    if (!base) throw new Error("no main or origin/main here, so the branch's commit messages can't be found");
+    messages(commitsOf(git(["rev-list", `${base}..HEAD`])));
+  } else if (options.mode === "staged") {
+    for (const path of names(git(["diff", "--cached", "--name-only", "-z", "--diff-filter=d"]))) {
+      units.push({ where: path, lines: [{ line: 0, text: path }] });
+      const diff = git(["diff", "--cached", "--no-color", "--no-ext-diff", "-U0", "--", path]);
+      units.push({ where: path, lines: addedLines(diff) });
+    }
+  } else if (options.mode === "range") {
+    const [old, tip] = options.range.split("..");
+    if (NO_COMMIT.test(tip)) return units;
+    // A branch that's new to the remote has no old commit: its commits are those on no remote.
+    const listed = NO_COMMIT.test(old) ? [tip, "--not", "--remotes"] : [`${old}..${tip}`];
+    const commits = commitsOf(git(["rev-list", ...listed]));
+    const paths = new Set();
+    for (const commit of commits) {
+      const changed = git(["diff-tree", "-r", "-z", "--root", "--no-commit-id", "--name-only", "--diff-filter=d", commit]);
+      for (const path of names(changed)) paths.add(path);
+    }
+    for (const path of paths) {
+      let bytes;
+      try {
+        bytes = execFileSync("git", ["cat-file", "blob", `${tip}:${path}`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 30 });
+      } catch {
+        continue; // A later commit removed it.
+      }
+      file(path, bytes);
+    }
+    messages(commits);
+  } else {
+    const text = readFileSync(options.file === "-" ? 0 : options.file, "utf8");
+    units.push({ where: options.label ?? options.file, lines: numbered(text) });
+  }
+  return units;
+}
+
+/** Reads a file's text, or null when there's none. */
+function readOrNull(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runs the check, prints what it read and what matched, and returns the exit code.
+ * @param {string[]} args
+ */
+export function main(args) {
+  let options;
+  try {
+    options = parseArgs(args);
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  // The allow list comes from the repository the check runs in, wherever the file it reads is.
+  const root = git(["rev-parse", "--show-toplevel"]).trim();
+  const allow = parseAllow(readOrNull(join(root, ALLOW_FILE)) ?? "");
+  let deny;
+  try {
+    deny = loadDeny(process.env, reavrState(process.env, process.platform, homedir()), readOrNull);
+  } catch (error) {
+    console.error(`leaks: ${error.message}`);
+    return 2;
+  }
+  if (deny.length === 0) {
+    console.log(
+      "leaks: read no deny list, so only the patterns ran. Reavr writes deny/words.txt in its state folder, and HEELR_DENY_LIST names a file of words.",
+    );
+  } else {
+    for (const list of deny) console.log(`leaks: read ${list.label} (${list.entries.length} entries) from ${list.path}`);
+  }
+  // Step 2 of Phase 3 adds `reavr seen` here, which reports a changed deny/allow.txt or
+  // Reavr setting as news.
+  let units;
+  try {
+    // A file given to --text is read from where the caller is, before the check moves to the root.
+    if (options.mode === "text") {
+      options.label ??= options.file === "-" ? "stdin" : options.file;
+      if (options.file !== "-") options.file = resolve(options.file);
+    }
+    process.chdir(root);
+    units = gather(options);
+  } catch (error) {
+    console.error(`leaks: ${error.message}`);
+    return 2;
+  }
+  const findings = units.flatMap(({ where, lines }) => checkLines(where, lines, allow, deny));
+  for (const { where, line, what } of findings) {
+    console.log(line === 0 ? `${where}: the path matches ${what}` : `${where}:${line}: matches ${what}`);
+  }
+  if (findings.length > 0) {
+    console.log(ON_MATCH);
+    return 1;
+  }
+  console.log(`leaks: no work data found in ${units.length === 0 ? "nothing to check" : describe(options)}`);
+  return 0;
+}
+
+/** What a passing run checked, in words. */
+function describe(options) {
+  switch (options.mode) {
+    case "tracked":
+      return "the tracked files or the branch's commit messages";
+    case "staged":
+      return "the staged lines";
+    case "range":
+      return `the files and messages of ${options.range}`;
+    default:
+      return options.label ?? options.file;
+  }
+}
+
+if (import.meta.main) {
+  process.exitCode = main(process.argv.slice(2));
+}

@@ -38,8 +38,8 @@ prettier_files := '"**/*.{md,json,jsonc,yml,yaml,css,js,mjs}"'
 default:
     @just --list
 
-# Install the Node and Python tools at the versions package-lock.json and uv.lock pin
-install: install-node install-python
+# Install the Node and Python tools at the versions package-lock.json and uv.lock pin, and the git hooks
+install: install-node install-python install-hooks
 
 # Install the Node tools at the versions package-lock.json pins
 install-node:
@@ -49,6 +49,11 @@ install-node:
 install-python:
     uv sync --locked
 
+# Have git run the hooks in .githooks/, which check each commit and push for work data
+install-hooks:
+    # Git reads the path from each worktree's root, so one setting covers every worktree of a clone.
+    git config core.hooksPath .githooks
+
 # Format every file
 format:
     prettier --prose-wrap preserve --write {{ prettier_files }}
@@ -57,8 +62,8 @@ format:
     # Placeholder: turn on with the first Python file, and add ruff to website/pyproject.toml.
     # uv run ruff format
 
-# Run every check CI's check job runs on a pull request: formatting, lint, types, and spelling
-check: format-check lint typecheck spell
+# Run every check CI's check job runs on a pull request: formatting, lint, types, spelling, and work data
+check: format-check lint typecheck spell leaks
 
 # Check that the formatters leave every file unchanged
 format-check:
@@ -125,6 +130,16 @@ app-types app_home="":
 # Check spelling with cspell
 spell:
     cspell lint --no-progress --dot "**/*.{md,txt,yml,yaml,json,jsonc,toml,css,js,mjs,html,rs}" justfile
+
+# Check every tracked file and the branch's commit messages for work data, or what --staged or --range <old>..<new> names
+leaks *args:
+    # It reads Reavr's deny lists and the file HEELR_DENY_LIST names, and says which it read.
+    # Step 2 of Phase 3 adds the check of deny/dismissed.jsonl and of Reavr's settings.
+    node scripts/leaks.mjs "$@"
+
+# Check a text for work data, such as a commit message or a pull request's title, from a file or from stdin as -
+leaks-text file label="":
+    node scripts/leaks.mjs --text "$1" ${2:+--label "$2"}
 
 # Check links with lychee, which `just install-lychee` installs
 links:
@@ -206,6 +221,8 @@ test:
     node --test --experimental-test-coverage --test-coverage-include="mods/*/logic.js" \
         --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 \
         "mods/*/*.test.js"
+    # The leak check's tests, which make git repositories of their own.
+    node --test "scripts/*.test.mjs"
 
 # Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them, or into ~/.local/bin when you can't write there
 install-cli dir="":
