@@ -319,7 +319,7 @@ mod tests {
 
         more(&with_worker(), &space, "sp1", repo.path(), 9).unwrap();
 
-        let untold = handed::untold(&space).unwrap();
+        let untold = handed::went(&space);
         assert_eq!(
             untold,
             [Handed {
@@ -347,7 +347,7 @@ mod tests {
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         assert!(result.is_err(), "{result:?}");
-        assert_eq!(handed::untold(&space).unwrap(), []);
+        assert_eq!(handed::went(&space), []);
     }
 
     #[test]

@@ -411,6 +411,8 @@ fn followed_up_at(last: Kind, reach: Option<crate::handed::Reach>) -> (TempDir, 
         reach,
     };
     crate::handed::keep(&space, &work).unwrap();
+    let hc = crate::hc::fake::FakeHc::default();
+    crate::handed::sent(&hc, &space, "sp1", &work, true).unwrap();
     (state, space)
 }
 
@@ -724,4 +726,105 @@ fn tell_verdicts_keeps_the_earlier_reach_for_work_recorded_with_none() {
         ["fix-anchors"],
         "a record with no reach leaves the earlier one"
     );
+}
+
+/// A space where run `fix-anchors` is ready in `t3`, and `heelr review follow-up --now`
+/// kept a follow-up that found `t3` after 1 turn, then ended before it knew whether the
+/// line went.
+fn orphaned() -> (TempDir, Space) {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let told = News {
+        at: 3,
+        address: "t3".to_string(),
+        ..news(Kind::Ready, None)
+    };
+    space.news().append(&told).unwrap();
+    crate::handed::keep(&space, &orphan(4)).unwrap();
+    (state, space)
+}
+
+fn orphan(at: u64) -> crate::handed::Handed {
+    crate::handed::Handed {
+        worktree: "fix-anchors".to_string(),
+        run: "fix-anchors".to_string(),
+        work: crate::handed::Work::FollowUp {
+            on: "F3".to_string(),
+        },
+        at,
+        reach: Some(crate::handed::Reach {
+            address: "t3".to_string(),
+            turn: 1,
+        }),
+    }
+}
+
+fn still_untold(space: &Space) -> Vec<u64> {
+    crate::handed::untold(space)
+        .unwrap()
+        .into_iter()
+        .map(|untold| untold.handed.at)
+        .collect()
+}
+
+#[test]
+fn watch_makes_no_news_of_work_with_no_outcome_while_its_worker_shows_none() {
+    let (state, space) = orphaned();
+    let events = vec![
+        Event::Snapshot(vec![
+            drover("t1"),
+            worker("t3", "fix-anchors", Some("idle"), 1),
+        ]),
+        Event::Heartbeat,
+    ];
+
+    let (_, sent) = follow(&state, events);
+
+    assert_eq!(sent, []);
+    assert_eq!(still_untold(&space), [4], "it waits for the worker");
+}
+
+#[test]
+fn watch_tells_work_with_no_outcome_once_its_worker_works() {
+    let (state, space) = orphaned();
+    let events = vec![
+        Event::Snapshot(vec![
+            drover("t1"),
+            worker("t3", "fix-anchors", Some("idle"), 1),
+        ]),
+        status("t3", "working"),
+    ];
+
+    let (_, sent) = follow(&state, events);
+
+    assert_eq!(
+        sent,
+        [(
+            "t1".to_string(),
+            "heelr news: run `fix-anchors` has work again in terminal t3: the engineer sent its worker a follow-up on F3".to_string()
+        )]
+    );
+    assert_eq!(still_untold(&space), [0u64; 0]);
+}
+
+#[test]
+fn watch_makes_no_news_of_work_with_no_outcome_once_later_work_went_to_its_run() {
+    let (state, space) = orphaned();
+    let later = orphan(5);
+    crate::handed::keep(&space, &later).unwrap();
+    let hc = crate::hc::fake::FakeHc::default();
+    crate::handed::sent(&hc, &space, "sp1", &later, true).unwrap();
+    let events = vec![Event::Snapshot(vec![
+        drover("t1"),
+        worker("t3", "fix-anchors", Some("idle"), 1),
+    ])];
+
+    let (out, sent) = follow(&state, events);
+
+    assert!(
+        out.contains("because its command ended before it knew whether the line went, and later work went to run `fix-anchors`"),
+        "{out}"
+    );
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(still_untold(&space), [0u64; 0]);
 }

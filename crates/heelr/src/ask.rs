@@ -910,7 +910,7 @@ mod tests {
         )
         .unwrap();
 
-        let untold = handed::untold(&space).unwrap();
+        let untold = handed::went(&space);
         assert_eq!(
             untold,
             [Handed {
@@ -937,7 +937,7 @@ mod tests {
         let refused = follow_up(&hc, &space, "sp1", repo.path(), "C1", "of rows?", 9);
 
         assert!(refused.is_err(), "{refused:?}");
-        assert_eq!(handed::untold(&space).unwrap(), []);
+        assert_eq!(handed::went(&space), []);
     }
 
     #[test]

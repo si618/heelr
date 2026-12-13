@@ -2,10 +2,13 @@
 //! follow-up that `heelr review follow-up --now` sends, or the findings that
 //! `heelr review more` hands back. The command records it in the space's `inbox.jsonl`
 //! before the worker is sent its line, so a record that can't be written leaves nothing
-//! sent, and takes the record back when the line doesn't go. It holds the space's handing
-//! lock from the record until the line's outcome is known, and the watcher waits for that
-//! lock before it reads the work, so it never tells work whose line then fails. Once the
-//! line went, the command sets the drover's `heelr.verdict` label, as
+//! sent. Once it knows the line's outcome, it records that the line went, or takes the
+//! record back. It holds the space's handing lock from the record until then, and the
+//! watcher waits for that lock before it reads the work, so work it reads with no outcome
+//! is work whose command ended without one: it was stopped, or its last write failed. The
+//! watcher tells that work only once the run's worker shows it took it, by working or
+//! ending a turn since, because a worker on a ready run works only on what it was sent.
+//! Once the line went, the command sets the drover's `heelr.verdict` label, as
 //! `heelr review submit` does, so the watcher hears of it at once. The watcher makes the
 //! run's news of it, tells the drover, and records that it did.
 
@@ -144,6 +147,8 @@ enum Record {
     Handed(Handed),
     /// The watcher made its news of the work, or found it had none to make, or the command
     /// took it back because its line didn't go.
+    /// The work's line went to the worker.
+    HandedSent { worktree: String, at: u64 },
     HandedTold {
         worktree: String,
         at: u64,
@@ -179,6 +184,12 @@ pub(crate) fn sent(
     if !went {
         return told(space, handed, false);
     }
+    // The line went, so the command doesn't fail now: work with no outcome is told once
+    // its worker shows it took it.
+    let _ = space.inbox().append(&Record::HandedSent {
+        worktree: handed.worktree.clone(),
+        at: handed.at,
+    });
     let what = match handed.work {
         Work::FollowUp { .. } => "follow-up",
         Work::More { .. } => "more",
@@ -215,26 +226,59 @@ fn handing_failed(space: &Space, source: std::io::Error) -> Error {
     }
 }
 
+/// Work the watcher hasn't made news of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Untold {
+    pub handed: Handed,
+    /// Whether its command recorded that its line went. `false` when the command ended
+    /// without an outcome, so only the worker can show whether the line went.
+    pub went: bool,
+}
+
 /// The work in the space that the watcher hasn't made news of, the earliest first. It waits
 /// while a command holds [`handing`], so work whose line is on its way is read once the
 /// command knows whether it went, and taken back if it didn't.
-pub fn untold(space: &Space) -> Result<Vec<Handed>, Error> {
+pub fn untold(space: &Space) -> Result<Vec<Untold>, Error> {
     let lock = handing_file(space)?;
     lock.lock_shared()
         .map_err(|source| handing_failed(space, source))?;
     let records = space.inbox().read::<Record>()?.records;
     drop(lock);
-    let mut untold: Vec<Handed> = Vec::new();
+    let mut untold: Vec<Untold> = Vec::new();
+    let named = |kept: &Untold, worktree: &str, at: u64| {
+        kept.handed.worktree == worktree && kept.handed.at == at
+    };
     for record in records {
         match record {
-            Record::Handed(new) => untold.push(new),
+            Record::Handed(handed) => untold.push(Untold {
+                handed,
+                went: false,
+            }),
+            Record::HandedSent { worktree, at } => {
+                for kept in &mut untold {
+                    if named(kept, &worktree, at) {
+                        kept.went = true;
+                    }
+                }
+            }
             Record::HandedTold { worktree, at, .. } => {
-                untold.retain(|kept| kept.worktree != worktree || kept.at != at);
+                untold.retain(|kept| !named(kept, &worktree, at));
             }
             Record::Reached { .. } | Record::Other => {}
         }
     }
     Ok(untold)
+}
+
+/// The untold work whose command recorded that its line went.
+#[cfg(test)]
+pub(crate) fn went(space: &Space) -> Vec<Handed> {
+    untold(space)
+        .unwrap()
+        .into_iter()
+        .filter(|untold| untold.went)
+        .map(|untold| untold.handed)
+        .collect()
 }
 
 /// Records that `handed` needs no more news, so it's news once. Work told as `news` of its
@@ -253,6 +297,31 @@ mod tests {
     use super::*;
     use crate::hc::fake::FakeHc;
     use crate::hc::{ROLE_LABEL, Role, SPACE_LABEL, VERDICT_LABEL};
+
+    /// The untold work, whatever its outcome.
+    fn listed(space: &Space) -> Vec<Handed> {
+        untold(space)
+            .unwrap()
+            .into_iter()
+            .map(|untold| untold.handed)
+            .collect()
+    }
+
+    #[test]
+    fn untold_says_which_work_its_command_said_went() {
+        let (_state, space) = space();
+        keep(&space, &follow_up(9)).unwrap();
+        keep(&space, &follow_up(10)).unwrap();
+
+        sent(&FakeHc::default(), &space, "sp1", &follow_up(10), true).unwrap();
+
+        let went: Vec<(u64, bool)> = untold(&space)
+            .unwrap()
+            .into_iter()
+            .map(|untold| (untold.handed.at, untold.went))
+            .collect();
+        assert_eq!(went, [(9, false), (10, true)]);
+    }
 
     fn space() -> (tempfile::TempDir, Space) {
         let state = tempfile::tempdir().unwrap();
@@ -315,18 +384,20 @@ mod tests {
     }
 
     #[test]
-    fn sent_writes_nothing_for_work_whose_line_went() {
+    fn sent_fails_nothing_when_the_line_went_and_its_record_cannot_be_written() {
         let (_state, space) = space();
-        keep(&space, &follow_up(9)).unwrap();
-        let before = std::fs::read_to_string(space.inbox().path()).unwrap();
+        let hc = with_drover();
+        // A folder where the log should be can't be appended to.
+        std::fs::create_dir_all(space.inbox().path()).unwrap();
 
-        sent(&FakeHc::default(), &space, "sp1", &follow_up(9), true).unwrap();
+        let sent = sent(&hc, &space, "sp1", &follow_up(9), true);
 
-        let after = std::fs::read_to_string(space.inbox().path()).unwrap();
         assert_eq!(
-            after, before,
-            "a write that fails after the line went would lose the work"
+            sent.ok(),
+            Some(()),
+            "the line went, so the command doesn't fail"
         );
+        assert_eq!(hc.labelled.borrow().len(), 1);
     }
 
     #[test]
@@ -337,7 +408,7 @@ mod tests {
 
         told(&space, &follow_up(9), false).unwrap();
 
-        assert_eq!(untold(&space).unwrap(), [follow_up(10)]);
+        assert_eq!(listed(&space), [follow_up(10)]);
     }
 
     #[test]
@@ -348,7 +419,7 @@ mod tests {
         std::fs::write(space.inbox().path(), format!("{verdict}\n")).unwrap();
         keep(&space, &follow_up(9)).unwrap();
 
-        let untold = untold(&space).unwrap();
+        let untold = listed(&space);
 
         assert_eq!(untold, [follow_up(9)]);
     }
@@ -445,7 +516,7 @@ mod tests {
 
         sent(&hc, &space, "sp1", &follow_up(9), false).unwrap();
 
-        assert_eq!(untold(&space).unwrap(), []);
+        assert_eq!(listed(&space), []);
         assert_eq!(hc.labelled.borrow().len(), 0);
     }
 
@@ -457,7 +528,7 @@ mod tests {
 
         sent(&hc, &space, "sp1", &follow_up(9), true).unwrap();
 
-        assert_eq!(untold(&space).unwrap(), [follow_up(9)]);
+        assert_eq!(listed(&space), [follow_up(9)]);
         assert_eq!(
             hc.labelled.borrow().as_slice(),
             [(

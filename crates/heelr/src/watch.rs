@@ -393,7 +393,29 @@ fn tell_handed(
 ) -> Vec<News> {
     let mut news = Vec::new();
     let mut tell = || -> Result<(), Error> {
-        for work in handed::untold(space)? {
+        let untold = handed::untold(space)?;
+        for (place, handed::Untold { handed: work, went }) in untold.iter().cloned().enumerate() {
+            // Work whose command ended without an outcome waits for its worker to show it
+            // took it. Later work on the run makes it no news, because the worker's turns
+            // are then that work's.
+            if !went {
+                let later = untold[place + 1..]
+                    .iter()
+                    .any(|other| other.handed.run == work.run);
+                if later {
+                    handed::told(space, &work, false)?;
+                    journal.line(&format!(
+                        "review of {}: {}, which is no news, because its command ended before it knew whether the line went, and later work went to run `{}`",
+                        work.worktree,
+                        work.detail(),
+                        work.run
+                    ));
+                    continue;
+                }
+                if !tracker.took_work(&work.run, work.reach.as_ref()) {
+                    continue;
+                }
+            }
             let done = run::done_at(space, &work.run)?.is_some();
             // Work with a reach, on a run that isn't done, ends the run's earlier reach, which
             // its own takes over. Work that's no news is on a run that doesn't wait on the
