@@ -17,7 +17,7 @@ if grep -q "^# with '#' will be ignored, and an empty message aborts the commit\
     # can tell it from an editor's. So each comment line that matches is named by its line
     # in the message, the commit goes ahead, and pre-push refuses to push it if git kept it.
     comments="$(awk '{ print (/^#/ ? $0 : "") }' <<< "$message")"
-    if ! found="$(just leaks-text - "the commit message" <<< "$comments")"; then
+    if ! found="$(just leaks-text - "the commit message" <<< "$comments" 2> /dev/null)"; then
         grep '^the commit message:' <<< "$found" >&2 || true
         echo "commit-msg: the comment lines above match. An editor commit drops them, so the commit goes ahead. If git kept them, as with -F, check \`git log -1\`: pre-push refuses to push it." >&2
     fi
