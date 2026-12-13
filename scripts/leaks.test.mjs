@@ -13,6 +13,7 @@ import {
   addedLines,
   checkLines,
   denyList,
+  formatFindings,
   hashLine,
   hostAllowed,
   loadDeny,
@@ -317,6 +318,43 @@ test("a line whose hash is on the lines list matches it", () => {
   ]);
 });
 
+test("formatFindings names every finding in a file whose path matched by the path's place", () => {
+  const pathFinding = { where: "x", line: 0, what: "HEELR_DENY_LIST:1" };
+  const checked = [
+    {
+      where: "p",
+      path: "p",
+      place: "the path on line 2 of `l`",
+      findings: [pathFinding],
+    },
+    {
+      where: "p",
+      path: "p",
+      place: "the path on line 2 of `l`",
+      findings: [{ where: "x", line: 4, what: "HEELR_DENY_LIST:2" }],
+    },
+    {
+      where: "q",
+      path: "q",
+      place: "the path on line 3 of `l`",
+      findings: [{ where: "x", line: 1, what: "HEELR_DENY_LIST:2" }],
+    },
+    {
+      where: "the title",
+      findings: [{ where: "x", line: 1, what: "HEELR_DENY_LIST:2" }],
+    },
+  ];
+
+  const printed = formatFindings(checked);
+
+  assert.deepEqual(printed, [
+    "the path on line 2 of `l`: the path matches HEELR_DENY_LIST:1",
+    "the path on line 2 of `l`:4: matches HEELR_DENY_LIST:2",
+    "q:1: matches HEELR_DENY_LIST:2",
+    "the title:1: matches HEELR_DENY_LIST:2",
+  ]);
+});
+
 test("addedLines numbers each added line as the new file does", () => {
   const diff = [
     "diff --git a/f b/f",
@@ -532,10 +570,11 @@ test("the program fails a staged line with a word from HEELR_DENY_LIST, and not 
   assert.doesNotMatch(result.stdout, /a\.txt:1:/);
 });
 
-test("the program fails a path that holds a deny word", (t) => {
+test("the program names a path that holds a deny word by its place, and never prints it", (t) => {
   const { repo, state, git, run } = repository(t);
   writeFileSync(join(state, "deny", "words.txt"), "fabrikam\n");
-  writeFileSync(join(repo, "fabrikam.md"), "nothing\n");
+  writeFileSync(join(repo, "a.md"), "nothing\n");
+  writeFileSync(join(repo, "fabrikam.md"), "nothing\nFabrikam\n");
   git("add", ".");
 
   const staged = run("--staged");
@@ -545,13 +584,18 @@ test("the program fails a path that holds a deny word", (t) => {
   assert.equal(staged.status, 1);
   assert.match(
     staged.stdout,
-    /^fabrikam\.md: the path matches deny\/words\.txt:1$/m,
+    /^the path on line 2 of `git diff --cached --name-only --diff-filter=d`: the path matches deny\/words\.txt:1$/m,
+  );
+  assert.match(
+    staged.stdout,
+    /^the path on line 2 of `git diff --cached --name-only --diff-filter=d`:2: matches deny\/words\.txt:1$/m,
   );
   assert.equal(tracked.status, 1);
   assert.match(
     tracked.stdout,
-    /^fabrikam\.md: the path matches deny\/words\.txt:1$/m,
+    /^the path on line 2 of `git ls-files`: the path matches deny\/words\.txt:1$/m,
   );
+  assert.doesNotMatch(staged.stdout + tracked.stdout, /fabrikam\.md/i);
 });
 
 test("the program checks a pushed range's files and messages, and a new branch's commits on no remote", (t) => {
@@ -575,8 +619,42 @@ test("the program checks a pushed range's files and messages, and a new branch's
     /^b\.txt:1: matches an Azure DevOps organisation/m,
   );
   assert.equal(fresh.status, 1);
+  assert.match(
+    fresh.stdout,
+    /^b\.txt in commit [0-9a-f]{7}:1: matches an Azure DevOps organisation/m,
+  );
   assert.equal(deleted.status, 0, deleted.stdout);
   assert.match(deleted.stdout, /^leaks: nothing to check$/m);
+});
+
+test("the program fails a pushed commit whose name a later commit in the push removes", (t) => {
+  const { repo, git, run } = repository(t);
+  const old = git("rev-parse", "HEAD").trim();
+  writeFileSync(
+    join(repo, "c.txt"),
+    "one\nhttps://dev.azure.com/fabrikam/project\n",
+  );
+  git("add", ".");
+  git("commit", "--quiet", "-m", "add c");
+  writeFileSync(join(repo, "c.txt"), "one\n");
+  writeFileSync(join(repo, "d.txt"), "users/fabrikam/fix\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "edit c, add d");
+  git("rm", "--quiet", "d.txt");
+  git("commit", "--quiet", "-m", "remove d");
+  const tip = git("rev-parse", "HEAD").trim();
+
+  const result = run("--range", `${old}..${tip}`);
+
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stdout,
+    /^c\.txt in commit [0-9a-f]{7}:2: matches an Azure DevOps organisation/m,
+  );
+  assert.match(
+    result.stdout,
+    /^d\.txt in commit [0-9a-f]{7}:1: matches a branch/m,
+  );
 });
 
 test("the program reads a text from a file or stdin, and names it by its label", (t) => {

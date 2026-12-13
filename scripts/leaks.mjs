@@ -226,6 +226,31 @@ export function checkLines(where, lines, allow, deny) {
 }
 
 /**
+ * What a run prints for its findings. A path that matched is work data itself, so every
+ * finding in a unit with that path names it by its place in a listing instead.
+ * @param {{ where: string, path?: string, place?: string, findings: Finding[] }[]} checked
+ * @returns {string[]}
+ */
+export function formatFindings(checked) {
+  const matched = new Set(
+    checked
+      .filter(
+        ({ path, findings }) =>
+          path !== undefined && findings.some(({ line }) => line === 0),
+      )
+      .map(({ path }) => path),
+  );
+  return checked.flatMap(({ where, path, place, findings }) => {
+    const shown = path !== undefined && matched.has(path) ? place : where;
+    return findings.map(({ line, what }) =>
+      line === 0
+        ? `${shown}: the path matches ${what}`
+        : `${shown}:${line}: matches ${what}`,
+    );
+  });
+}
+
+/**
  * The lines of a text, numbered from 1.
  * @param {string} text
  */
@@ -397,11 +422,19 @@ function commitsOf(output) {
  */
 function gather(options) {
   const units = [];
-  const file = (where, bytes) => {
-    units.push({ where, lines: [{ line: 0, text: where }] });
-    if (isText(bytes))
-      units.push({ where, lines: numbered(bytes.toString("utf8")) });
+  // A path is checked as a line of its own. Its place in a listing names it in a finding,
+  // since a path that matched is work data itself.
+  const path = (where, place, lines) => {
+    units.push({
+      where,
+      path: where,
+      place,
+      lines: [{ line: 0, text: where }],
+    });
+    units.push({ where, path: where, place, lines });
   };
+  const file = (where, place, bytes) =>
+    path(where, place, isText(bytes) ? numbered(bytes.toString("utf8")) : []);
   const messages = (commits) => {
     for (const commit of commits) {
       const message = git(["log", "-1", "--format=%B", commit]);
@@ -412,9 +445,11 @@ function gather(options) {
     }
   };
   if (options.mode === "tracked") {
-    for (const path of names(git(["ls-files", "-z"]))) {
-      if (existsSync(path)) file(path, readFileSync(path));
-    }
+    names(git(["ls-files", "-z"])).forEach((name, index) => {
+      if (existsSync(name)) {
+        file(name, placeIn(index, "git ls-files"), readFileSync(name));
+      }
+    });
     const base = ["main", "origin/main"].find(hasCommit);
     if (!base)
       throw new Error(
@@ -422,10 +457,8 @@ function gather(options) {
       );
     messages(commitsOf(git(["rev-list", `${base}..HEAD`])));
   } else if (options.mode === "staged") {
-    for (const path of names(
-      git(["diff", "--cached", "--name-only", "-z", "--diff-filter=d"]),
-    )) {
-      units.push({ where: path, lines: [{ line: 0, text: path }] });
+    const listing = ["diff", "--cached", "--name-only", "--diff-filter=d"];
+    names(git([...listing, "-z"])).forEach((name, index) => {
       const diff = git([
         "diff",
         "--cached",
@@ -433,10 +466,10 @@ function gather(options) {
         "--no-ext-diff",
         "-U0",
         "--",
-        path,
+        name,
       ]);
-      units.push({ where: path, lines: addedLines(diff) });
-    }
+      path(name, placeIn(index, `git ${listing.join(" ")}`), addedLines(diff));
+    });
   } else if (options.mode === "range") {
     const at = options.range.indexOf("..");
     const [old, tip] = [
@@ -449,31 +482,48 @@ function gather(options) {
       ? [tip, "--not", "--remotes"]
       : [`${old}..${tip}`];
     const commits = commitsOf(git(["rev-list", ...listed]));
-    const paths = new Set();
+    // Each commit's own added lines, so a name that a later commit in the push removes
+    // still fails: the earlier commit carries it to the remote. A merge is read against
+    // its first parent.
+    const tree = ["diff-tree", "-r", "--root", "--diff-merges=first-parent"];
+    /** @type {Map<string, string>} each path's place in the first commit that changed it */
+    const changed = new Map();
     for (const commit of commits) {
-      const changed = git([
-        "diff-tree",
-        "-r",
-        "-z",
-        "--root",
+      const listing = [
+        ...tree,
         "--no-commit-id",
         "--name-only",
         "--diff-filter=d",
-        commit,
-      ]);
-      for (const path of names(changed)) paths.add(path);
+      ];
+      names(git([...listing, "-z", commit])).forEach((name, index) => {
+        const short = commit.slice(0, 7);
+        const place = placeIn(index, `git ${listing.join(" ")} ${short}`);
+        if (!changed.has(name)) changed.set(name, place);
+        const diff = git([
+          ...tree,
+          "-p",
+          "-U0",
+          "--no-color",
+          "--no-ext-diff",
+          commit,
+          "--",
+          name,
+        ]);
+        path(`${name} in commit ${short}`, place, addedLines(diff));
+      });
     }
-    for (const path of paths) {
+    // The whole of each file at the tip, as the push leaves it.
+    for (const [name, place] of changed) {
       let bytes;
       try {
-        bytes = execFileSync("git", ["cat-file", "blob", `${tip}:${path}`], {
+        bytes = execFileSync("git", ["cat-file", "blob", `${tip}:${name}`], {
           stdio: ["ignore", "pipe", "ignore"],
           maxBuffer: 1 << 30,
         });
       } catch {
         continue; // A later commit removed it.
       }
-      file(path, bytes);
+      file(name, place, bytes);
     }
     messages(commits);
   } else {
@@ -481,6 +531,11 @@ function gather(options) {
     units.push({ where: options.label ?? options.file, lines: numbered(text) });
   }
   return units;
+}
+
+/** Where a path is in what a git command lists, one path a line. */
+function placeIn(index, command) {
+  return `the path on line ${index + 1} of \`${command}\``;
 }
 
 /** Reads a file's text, or null when there's none. */
@@ -543,17 +598,13 @@ export function main(args) {
     console.error(`leaks: ${error.message}`);
     return 2;
   }
-  const findings = units.flatMap(({ where, lines }) =>
-    checkLines(where, lines, allow, deny),
-  );
-  for (const { where, line, what } of findings) {
-    console.log(
-      line === 0
-        ? `${where}: the path matches ${what}`
-        : `${where}:${line}: matches ${what}`,
-    );
-  }
-  if (findings.length > 0) {
+  const checked = units.map((unit) => ({
+    ...unit,
+    findings: checkLines(unit.where, unit.lines, allow, deny),
+  }));
+  const printed = formatFindings(checked);
+  for (const line of printed) console.log(line);
+  if (printed.length > 0) {
     console.log(ON_MATCH);
     return 1;
   }

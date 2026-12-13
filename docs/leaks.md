@@ -5,7 +5,7 @@ The leak check keeps work data out of this public repository: a name, a URL, or 
 ```sh
 just leaks                       # every tracked file, and the messages of the branch's commits since main
 just leaks --staged              # the lines the next commit adds
-just leaks --range <old>..<new>  # the files the commits in the range change, at <new>, and their messages
+just leaks --range <old>..<new>  # each commit's added lines, the files they change at <new>, and their messages
 just leaks-text <file> [label]   # one text, from a file or from stdin as -
 just install-hooks               # have git run the hooks in .githooks/
 ```
@@ -25,7 +25,7 @@ just install-hooks               # have git run the hooks in .githooks/
   - `deny/lines.txt` in Reavr's state folder: one SHA-256 a line, in hex, of a line that's 40 or more characters once trimmed and put in lower case. A checked line matches when its own hash, made the same way, is on the list.
   - `deny/allow.txt` in Reavr's state folder: words and hashes the check leaves out of the other two.
   - Reavr's state folder is `REAVR_STATE` when that's set, and otherwise `reavr/` in `XDG_STATE_HOME` or `~/.local/state` on Linux, `~/Library/Application Support/reavr/` on macOS, and `%LOCALAPPDATA%\reavr\` on Windows.
-- **Paths too:** each path the check reads is checked as a line of its own, and a match on it prints `<path>: the path matches <what>`.
+- **Paths too:** each path the check reads is checked as a line of its own. A path that matches is work data itself, so every finding in that file names it by its place in a listing instead, such as ``the path on line 3 of `git ls-files` ``.
 - **Binary files** are checked by their path alone. A file is binary when its first 8000 bytes hold a NUL, as git decides.
 
 ## What it prints
@@ -39,12 +39,14 @@ just install-hooks               # have git run the hooks in .githooks/
 | Where                                             | What it runs                                                     |
 | ------------------------------------------------- | ---------------------------------------------------------------- |
 | `.githooks/pre-commit`                            | `just leaks --staged`                                            |
-| `.githooks/commit-msg`                            | `just leaks-text - "the commit message"`, without git's comments |
+| `.githooks/commit-msg`                            | `just leaks-text - "the commit message"`, without what git cuts  |
 | `.githooks/pre-push`                              | `just leaks --range <remote>..<local>` for each ref pushed       |
 | `just check`, so `just verify`                    | `just leaks`                                                     |
 | The `check` job in `.github/workflows/checks.yml` | `just leaks`, and `just leaks-text` on the title and description |
 
 - **`just install-hooks`** sets `core.hooksPath` to `.githooks` for the clone, and `just install` runs it. Each hook fails when `just` isn't on `PATH`, so a missing tool never passes a commit.
+- **`commit-msg` checks what git commits:** it drops the comment lines, and the diff below the scissors line that `git commit -v` adds, so a commit that removes a matched line passes.
+- **`pre-push` reads each commit's own added lines,** with a merge read against its first parent, and each changed file whole at the tip. A name that a later commit in the push removes still fails, because the earlier commit carries it to the remote. A finding in a commit's lines names the file as `<path> in commit <sha>`.
 - **A branch that's new to the remote** reaches `pre-push` with an old commit of zeros. The check then reads the commits no remote has. A deleted branch has a new commit of zeros, and nothing is checked.
 - **CI** runs on `pull_request` with `edited` added to the default types, so a changed title or description runs the workflow again. The checkout fetches the whole history, so `origin/main` is there for the branch's messages. The title and description reach the step through environment variables. CI reads no deny list: [PLAN.md: CI's copy of the deny list](../PLAN.md#cis-copy-of-the-deny-list) is open.
 
