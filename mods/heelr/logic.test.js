@@ -1089,9 +1089,9 @@ test("showTerminal names a terminal on another machine as the app does", () => {
   assert.deepEqual(here, { name: "terminal.peek", args: { terminal: "t4" } });
 });
 
-test("FOOT puts Heelr Settings first, then Debug, each opening its own dialog", () => {
+test("FOOT puts Heelr Settings first, then Debug, each an icon labelled with its name", () => {
   assert.deepEqual(
-    FOOT.map((item) => [item.id, item.icon, item.text, item.command]),
+    FOOT.map((item) => [item.id, item.icon, item.label, item.command]),
     [
       [
         "heelr-settings",
@@ -1104,11 +1104,11 @@ test("FOOT puts Heelr Settings first, then Debug, each opening its own dialog", 
   );
 });
 
-test("CLEAN is drawn as a foot item, with a broom", () => {
+test("CLEAN is drawn as a foot item, a broom labelled Clean up", () => {
   assert.deepEqual(CLEAN, {
     id: "heelr-clean",
     icon: "mods/heelr/brush-cleaning.svg",
-    text: "Clean up",
+    label: "Clean up",
   });
 });
 
