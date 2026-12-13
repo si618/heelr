@@ -382,6 +382,17 @@ fn watch_tells_the_drover_a_run_is_ready_again_when_the_turn_on_its_work_leaves_
 /// A space whose run `fix-anchors` last made `last` news in terminal `t3`, and whose
 /// engineer then sent its worker a follow-up on F3.
 fn followed_up(last: Kind) -> (TempDir, Space) {
+    followed_up_at(
+        last,
+        Some(crate::handed::Reach {
+            address: "t3".to_string(),
+            turn: 1,
+        }),
+    )
+}
+
+/// `followed_up(last)`, whose follow-up found the worker at `reach`.
+fn followed_up_at(last: Kind, reach: Option<crate::handed::Reach>) -> (TempDir, Space) {
     let state = tempfile::tempdir().unwrap();
     let space = Space::new(state.path(), "sp1").unwrap();
     let told = News {
@@ -397,10 +408,7 @@ fn followed_up(last: Kind) -> (TempDir, Space) {
             on: "F3".to_string(),
         },
         at: 4,
-        reach: Some(crate::handed::Reach {
-            address: "t3".to_string(),
-            turn: 1,
-        }),
+        reach,
     };
     crate::handed::keep(&space, &work).unwrap();
     (state, space)
@@ -664,5 +672,56 @@ fn tell_verdicts_leaves_no_stale_reach_when_the_new_one_cannot_be_written() {
         reached(&space),
         [""; 0],
         "a watcher that starts again would take the stale reach"
+    );
+}
+
+#[test]
+fn tell_handed_keeps_the_earlier_reach_for_work_that_found_no_live_worker() {
+    let (_state, space) = followed_up_at(Kind::Ready, None);
+    stale_reach(&space);
+    let mut tracker = Tracker::new(&recorded(&space));
+    let mut out = Vec::new();
+
+    tell_handed(
+        &space,
+        &mut tracker,
+        5,
+        &mut Complaint::default(),
+        &mut journal(&mut out),
+        handed::reached,
+    );
+
+    assert_eq!(
+        reached(&space),
+        ["fix-anchors"],
+        "a worker Heelr started for the work counts against it"
+    );
+}
+
+#[test]
+fn tell_verdicts_keeps_the_earlier_reach_for_work_that_found_no_live_worker() {
+    let (_state, _repo, space) = decided(Verdict::Comment);
+    // The submission found no live worker, so its record has no reach.
+    let inbox = std::fs::read_to_string(space.inbox().path()).unwrap();
+    let unreached = inbox.replace(r#","reach":{"address":"t3","turn":1}"#, "");
+    assert_ne!(unreached, inbox);
+    std::fs::write(space.inbox().path(), unreached).unwrap();
+    stale_reach(&space);
+    let mut tracker = Tracker::new(&recorded(&space));
+    let mut out = Vec::new();
+
+    tell_verdicts(
+        &space,
+        &mut tracker,
+        5,
+        &mut Complaint::default(),
+        &mut journal(&mut out),
+        handed::reached,
+    );
+
+    assert_eq!(
+        reached(&space),
+        ["fix-anchors"],
+        "a worker Heelr started for the work counts against it"
     );
 }
