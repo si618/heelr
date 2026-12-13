@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
-# Checks a commit's message for work data. The diff below the scissors line that
-# `git commit -v` adds is left out, since git always cuts it. Lines that start with `#` are
-# checked: git keeps them in a message from -m or -F, and drops them only when an editor
-# opens, which the hook can't tell.
+# Checks a commit's message for work data, as git will commit it. The diff below the
+# scissors line that `git commit -v` adds is left out, since git always cuts it.
 set -euo pipefail
 command -v just >/dev/null || { echo "commit-msg: just isn't on PATH, so the leak check can't run" >&2; exit 1; }
-awk '/^# -+ >8 -+$/ { exit } { print }' "$1" | just leaks-text - "the commit message"
+message="$(awk '/^# -+ >8 -+$/ { exit } { print }' "$1")"
+# Git strips comment lines when commit.cleanup is strip, or when it's unset and an editor
+# opened, which the template's first comment line shows. Then the status lines, such as a
+# deleted path, aren't part of the message. A message from -m or -F keeps them, so they're
+# checked. A template in another language than English isn't recognised, and its comment
+# lines are checked too.
+cleanup="$(git config --get commit.cleanup || echo default)"
+if [ "$cleanup" = strip ] || { [ "$cleanup" = default ] && grep -q '^# Please enter the commit message for your changes' <<< "$message"; }; then
+    message="$(git stripspace --strip-comments <<< "$message")"
+fi
+just leaks-text - "the commit message" <<< "$message"
