@@ -510,18 +510,6 @@ impl Tracker {
         made
     }
 
-    /// Whether the worker of `run` shows it took work that found it at `reach`: it's
-    /// working, or `hc` counts a turn it ended since. A worker on a ready run works only on
-    /// what it was sent. `false` with no reach, or with no worker to show it.
-    pub fn took_work(&self, run: &str, reach: Option<&Reach>) -> bool {
-        let Some(reach) = reach else {
-            return false;
-        };
-        self.workers.iter().any(|(address, tracked)| {
-            tracked.run == run && (tracked.working || ended_unseen(tracked, address, Some(reach)))
-        })
-    }
-
     /// Notes where the latest work the engineer sent `run` found its worker, for a tracker
     /// that starts again: the news log doesn't hold it. It counts only while the run's last
     /// news says it was sent work.

@@ -6,8 +6,8 @@
 //! record back. It holds the space's handing lock from the record until then, and the
 //! watcher waits for that lock before it reads the work, so work it reads with no outcome
 //! is work whose command ended without one: it was stopped, or its last write failed. The
-//! watcher tells that work only once the run's worker shows it took it, by working or
-//! ending a turn since, because a worker on a ready run works only on what it was sent.
+//! watcher makes no news of it, because nothing shows whether its line went. A line that
+//! went still makes news when the worker's turn on it changes the work.
 //! Once the line went, the command sets the drover's `heelr.verdict` label, as
 //! `heelr review submit` does, so the watcher hears of it at once. The watcher makes the
 //! run's news of it, tells the drover, and records that it did.
@@ -184,8 +184,9 @@ pub(crate) fn sent(
     if !went {
         return told(space, handed, false);
     }
-    // The line went, so the command doesn't fail now: work with no outcome is told once
-    // its worker shows it took it.
+    // The line went, so the command doesn't fail now, which would lead the engineer to
+    // send it again. Work left with no outcome is no news, and the worker's turn on it still
+    // makes news when it changes the work.
     let _ = space.inbox().append(&Record::HandedSent {
         worktree: handed.worktree.clone(),
         at: handed.at,

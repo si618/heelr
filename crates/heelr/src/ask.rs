@@ -937,7 +937,11 @@ mod tests {
         let refused = follow_up(&hc, &space, "sp1", repo.path(), "C1", "of rows?", 9);
 
         assert!(refused.is_err(), "{refused:?}");
-        assert_eq!(handed::went(&space), []);
+        assert_eq!(
+            handed::untold(&space).unwrap(),
+            [],
+            "the record was taken back"
+        );
     }
 
     #[test]

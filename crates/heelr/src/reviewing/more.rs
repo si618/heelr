@@ -347,7 +347,11 @@ mod tests {
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         assert!(result.is_err(), "{result:?}");
-        assert_eq!(handed::went(&space), []);
+        assert_eq!(
+            handed::untold(&space).unwrap(),
+            [],
+            "the record was taken back"
+        );
     }
 
     #[test]

@@ -768,24 +768,7 @@ fn still_untold(space: &Space) -> Vec<u64> {
 }
 
 #[test]
-fn watch_makes_no_news_of_work_with_no_outcome_while_its_worker_shows_none() {
-    let (state, space) = orphaned();
-    let events = vec![
-        Event::Snapshot(vec![
-            drover("t1"),
-            worker("t3", "fix-anchors", Some("idle"), 1),
-        ]),
-        Event::Heartbeat,
-    ];
-
-    let (_, sent) = follow(&state, events);
-
-    assert_eq!(sent, []);
-    assert_eq!(still_untold(&space), [4], "it waits for the worker");
-}
-
-#[test]
-fn watch_tells_work_with_no_outcome_once_its_worker_works() {
+fn watch_makes_no_news_of_work_with_no_outcome_even_once_its_worker_works() {
     let (state, space) = orphaned();
     let events = vec![
         Event::Snapshot(vec![
@@ -795,36 +778,12 @@ fn watch_tells_work_with_no_outcome_once_its_worker_works() {
         status("t3", "working"),
     ];
 
-    let (_, sent) = follow(&state, events);
-
-    assert_eq!(
-        sent,
-        [(
-            "t1".to_string(),
-            "heelr news: run `fix-anchors` has work again in terminal t3: the engineer sent its worker a follow-up on F3".to_string()
-        )]
-    );
-    assert_eq!(still_untold(&space), [0u64; 0]);
-}
-
-#[test]
-fn watch_makes_no_news_of_work_with_no_outcome_once_later_work_went_to_its_run() {
-    let (state, space) = orphaned();
-    let later = orphan(5);
-    crate::handed::keep(&space, &later).unwrap();
-    let hc = crate::hc::fake::FakeHc::default();
-    crate::handed::sent(&hc, &space, "sp1", &later, true).unwrap();
-    let events = vec![Event::Snapshot(vec![
-        drover("t1"),
-        worker("t3", "fix-anchors", Some("idle"), 1),
-    ])];
-
     let (out, sent) = follow(&state, events);
 
+    assert_eq!(sent, [], "a question to the worker makes it work too");
     assert!(
-        out.contains("because its command ended before it knew whether the line went, and later work went to run `fix-anchors`"),
+        out.contains("review of fix-anchors: the engineer sent its worker a follow-up on F3, which is no news, because its command ended before it knew whether the line went"),
         "{out}"
     );
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    assert_eq!(still_untold(&space), [0u64; 0]);
+    assert_eq!(still_untold(&space), [0u64; 0], "it's told once");
 }
