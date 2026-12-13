@@ -3,7 +3,13 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -793,6 +799,100 @@ test("the program never prints a pushed path that's on the lines list, in its co
     /^the path on line 1 of `git diff-tree [^`]*`:2: matches deny\/words\.txt:1$/m,
   );
   assert.doesNotMatch(result.stdout, /acceptance/);
+});
+
+/** A repository that runs this one's hooks, through its `justfile` and a copy of the script. */
+function hooked(t) {
+  const setup = repository(t);
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  for (const name of [
+    "justfile",
+    "scripts/leaks.mjs",
+    ".githooks/commit-msg",
+    ".githooks/pre-commit",
+  ]) {
+    mkdirSync(join(setup.repo, name, ".."), { recursive: true });
+    copyFileSync(join(root, name), join(setup.repo, name));
+  }
+  setup.git("config", "core.hooksPath", ".githooks");
+  setup.git("add", ".");
+  setup.git("commit", "--quiet", "--no-verify", "-m", "hooks");
+  const commit = (...args) =>
+    spawnSync("git", ["commit", "--quiet", "--allow-empty", ...args], {
+      cwd: setup.repo,
+      env: setup.env,
+      encoding: "utf8",
+    });
+  return { ...setup, commit };
+}
+
+const SCISSORS = [
+  "# ------------------------ >8 ------------------------",
+  "# Do not modify or remove the line above.",
+  "# Everything below it will be ignored.",
+];
+
+test("commit-msg checks the text below a scissors line that git keeps, and leaves out git's own", (t) => {
+  const { repo, state, commit } = hooked(t);
+  writeFileSync(join(state, "deny", "words.txt"), "fabrikam\n");
+  writeFileSync(
+    join(repo, "..", "kept.txt"),
+    "fix it\n\n# ------------------------ >8 ------------------------\nFabrikam\n",
+  );
+  writeFileSync(
+    join(repo, "..", "cut.txt"),
+    ["fix it", "", ...SCISSORS, "diff --git a/x b/x", "-Fabrikam", ""].join(
+      "\n",
+    ),
+  );
+
+  const kept = commit("--cleanup=verbatim", "-F", join(repo, "..", "kept.txt"));
+  const cut = commit("--cleanup=scissors", "-F", join(repo, "..", "cut.txt"));
+
+  assert.equal(kept.status, 1, kept.stdout + kept.stderr);
+  assert.match(
+    kept.stderr,
+    /^the commit message:4: matches deny\/words\.txt:1$/m,
+  );
+  assert.equal(cut.status, 0, cut.stdout + cut.stderr);
+  assert.match(
+    cut.stderr,
+    /^the commit message:7: matches deny\/words\.txt:1$/m,
+  );
+});
+
+test("commit-msg names a matching comment line that strip mode's template drops, and checks one git keeps", (t) => {
+  const { repo, state, commit } = hooked(t);
+  writeFileSync(join(state, "deny", "words.txt"), "fabrikam\n");
+  writeFileSync(
+    join(repo, "..", "template.txt"),
+    [
+      "fix it",
+      "",
+      "# Please enter the commit message for your changes. Lines starting",
+      "# with '#' will be ignored, and an empty message aborts the commit.",
+      "#\tdeleted:    fabrikam.md",
+      "",
+    ].join("\n"),
+  );
+
+  const dropped = commit(
+    "--cleanup=strip",
+    "-F",
+    join(repo, "..", "template.txt"),
+  );
+  const kept = commit("--cleanup=verbatim", "-m", "fix it\n\n# Fabrikam");
+
+  assert.equal(dropped.status, 0, dropped.stdout + dropped.stderr);
+  assert.match(
+    dropped.stderr,
+    /^the commit message:5: matches deny\/words\.txt:1$/m,
+  );
+  assert.equal(kept.status, 1, kept.stdout + kept.stderr);
+  assert.match(
+    kept.stderr,
+    /^the commit message:3: matches deny\/words\.txt:1$/m,
+  );
 });
 
 test("the program reads a text from a file or stdin, and names it by its label", (t) => {
