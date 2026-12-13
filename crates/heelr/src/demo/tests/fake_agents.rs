@@ -43,7 +43,7 @@ fn start_with_fake_agents_names_a_scenario_in_the_drovers_task() {
     let root = tempfile::tempdir().unwrap();
     let hc = hc_with_fake_templates();
     let demo = root.path().join("demo");
-    let brief = demo.join("fake").join("alpha.json");
+    let brief = demo.join("fake").join("alpha.md");
     let text = |path: &Path| path.to_string_lossy().into_owned();
 
     start_in(&hc, root.path(), fake()).unwrap();
