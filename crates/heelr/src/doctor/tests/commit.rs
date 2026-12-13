@@ -171,6 +171,30 @@ fn with_commit_warns_of_a_checkout_with_no_main() {
     );
 }
 
+#[test]
+fn with_commit_warns_of_a_checkout_that_is_gone() {
+    let repo = repository();
+    let own = stamp(&head_of(&repo), false);
+    let gone = repo.path().join("removed");
+    let (_bin, program) = installed_from(&gone);
+
+    let checked = commit_check(Some(&own), Some(&program));
+
+    assert_eq!(checked.outcome, Outcome::Warn);
+    assert_eq!(
+        checked.summary,
+        format!(
+            "this heelr is built from {}, and the checkout {} that heelr.checkout names is gone",
+            own.short(),
+            gone.display()
+        )
+    );
+    assert_eq!(
+        checked.fix.as_deref(),
+        Some("run `just install-cli` in a checkout that's still there")
+    );
+}
+
 const SHA: &str = "d5ce8154a1b2c3d4e5f60718293a4b5c6d7e8f90";
 const OTHER: &str = "abc12345a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
@@ -263,4 +287,13 @@ fn with_templates_passes_a_build_with_no_stamp_and_says_so() {
         checked.summary,
         "this heelr has no stamp, so the templates weren't compared with it"
     );
+}
+
+#[test]
+fn with_templates_leaves_out_a_heelr_template_this_heelr_does_not_start() {
+    let folder = templates(&[("heelr-worker", Some(SHA)), ("heelr-retired", Some(OTHER))]);
+
+    let checked = templates_check(Some(&stamp(SHA, false)), Some(folder.path()));
+
+    assert_eq!(checked.outcome, Outcome::Ok);
 }

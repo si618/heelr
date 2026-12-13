@@ -59,6 +59,16 @@ fn check_commit(own: Option<&Stamp>, program: Option<&Path>) -> Check {
         );
     };
     let place = checkout.display();
+    // git fails to start in a folder that isn't there, which would read as a missing git.
+    if !checkout.is_dir() {
+        return warn(
+            format!(
+                "{built}, and the checkout {place} that {} names is gone",
+                stamp::CHECKOUT_FILE
+            ),
+            "run `just install-cli` in a checkout that's still there",
+        );
+    }
     let main = match git::commit(&checkout, MAIN) {
         Ok(Some(main)) => main,
         Ok(None) => return warn(format!("{built}, and {place} has no branch {MAIN}"), fix),

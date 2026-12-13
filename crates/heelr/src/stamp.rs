@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use crate::hc::TEMPLATES;
 use crate::state::Platform;
 
 /// The build-time variable that carries the stamp: a commit's full id, followed by
@@ -133,22 +134,18 @@ pub fn templates_folder(
     Some(config.join("herdr-core").join("templates"))
 }
 
-/// The templates Heelr installs in `folder`, the ones named `heelr-*.md`, each by its name
-/// with the stamp it holds, sorted by name.
+/// The templates this `heelr` starts that are in `folder`, each by its name with the stamp
+/// it holds, sorted by name. Any other file is left out, such as a template a later commit
+/// removed or renamed, which `just install-templates` doesn't overwrite, or one of the
+/// engineer's own.
 pub fn templates_in(folder: &Path) -> std::io::Result<Vec<(String, Option<Stamp>)>> {
     let mut found = Vec::new();
-    for entry in fs::read_dir(folder)? {
-        let path = entry?.path();
-        let Some(name) = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.strip_suffix(".md"))
-            .filter(|name| name.starts_with("heelr-"))
-        else {
-            continue;
-        };
-        let name = name.to_string();
-        found.push((name, of_template(&fs::read_to_string(&path)?)));
+    for name in TEMPLATES {
+        match fs::read_to_string(folder.join(format!("{name}.md"))) {
+            Ok(text) => found.push((name.to_string(), of_template(&text))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
     }
     found.sort_by(|(one, _), (other, _)| one.cmp(other));
     Ok(found)

@@ -148,7 +148,7 @@ fn templates_folder_is_under_dot_config_on_macos() {
 }
 
 #[test]
-fn templates_in_reads_only_heelr_templates_sorted() {
+fn templates_in_reads_only_the_templates_heelr_starts_sorted() {
     let folder = tempfile::tempdir().unwrap();
     let stamped = format!("---\ncommand: claude\n{TEMPLATE_KEY}: {SHA}\n---\n");
     fs::write(folder.path().join("heelr-worker.md"), &stamped).unwrap();
@@ -158,6 +158,11 @@ fn templates_in_reads_only_heelr_templates_sorted() {
     )
     .unwrap();
     fs::write(folder.path().join("reviewer.md"), &stamped).unwrap();
+    fs::write(
+        folder.path().join("heelr-retired.md"),
+        "---\ncommand: c\n---\n",
+    )
+    .unwrap();
 
     let found = templates_in(folder.path()).unwrap();
 
