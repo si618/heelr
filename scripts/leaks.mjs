@@ -97,8 +97,10 @@ function isAzureDevOps(host) {
 export const PATTERNS = [
   {
     name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
+    // A port can follow the host. An SSH remote names the organisation only after `v3`, as
+    // in `ssh.dev.azure.com:v3/<name>` and `ssh://ssh.dev.azure.com:22/v3/<name>`.
     regex:
-      /(?<![\w-])(?:ssh\.dev\.azure\.com:v3|dev\.azure\.com)\/([A-Za-z0-9][\w.-]*)/gi,
+      /(?:(?<![\w-])ssh\.dev\.azure\.com(?::v3|(?::\d+)?\/v3)|(?<![\w.-])dev\.azure\.com(?::\d+)?)\/([A-Za-z0-9][\w.-]*)/gi,
     allowed: (match, allow) => allow.names.has(match[1].toLowerCase()),
   },
   {
@@ -129,10 +131,11 @@ export const PATTERNS = [
   },
   {
     name: "an email address on a domain that isn't in leaks.allow.txt",
-    // A user before an SSH remote's `:path`, as in `git@<host>:<path>`, is no address. The
-    // domain runs to its end, so a shorter one can't stand in for it.
+    // A user before an SSH remote's `:path`, as in `git@<host>:<path>`, or a URL's host, as
+    // in `ssh://git@<host>/`, is no address. The domain runs to its end, so a shorter one
+    // can't stand in for it.
     regex:
-      /(?<![\w.%+-])([A-Za-z0-9][\w.%+-]*)@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w-]|\.[A-Za-z0-9]|:[\w~/])/g,
+      /(?<![\w.%+-]|:\/\/)([A-Za-z0-9][\w.%+-]*)@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w-]|\.[A-Za-z0-9]|:[\w~/])/g,
     allowed: (match, allow) =>
       allow.emails.has(`${match[1]}@${match[2]}`.toLowerCase()) ||
       hostAllowed(match[2], allow.names),

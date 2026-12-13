@@ -15,9 +15,9 @@ just install-hooks               # have git run the hooks in .githooks/
 `scripts/leaks.mjs` does the matching, with no dependencies. Its tests are in `scripts/leaks.test.mjs`, and `just test` runs them with `node --test`.
 
 - **Patterns, which need no list of real names.** Each is checked against `leaks.allow.txt`:
-  - `dev.azure.com/<name>`, `ssh.dev.azure.com:v3/<name>`, `<name>.visualstudio.com` with any service's label after the name, such as `<name>.pkgs.visualstudio.com`, and `vs-ssh.visualstudio.com:v3/<name>`, where the organisation isn't in the allow list. `app`, `www`, and `marketplace` are Microsoft's own hosts, and pass.
+  - `dev.azure.com/<name>`, `ssh.dev.azure.com:v3/<name>`, `ssh://ssh.dev.azure.com/v3/<name>`, `<name>.visualstudio.com` with any service's label after the name, such as `<name>.pkgs.visualstudio.com`, and `vs-ssh.visualstudio.com:v3/<name>`, where the organisation isn't in the allow list. A port can follow the `dev.azure.com` hosts. `app`, `www`, and `marketplace` are Microsoft's own hosts, and pass.
   - `/_git/`, `/pullrequest/<number>`, or `/_workitems/edit/<number>` on a host that isn't in the allow list. On `dev.azure.com` and `*.visualstudio.com`, the organisation decides instead. A host after `//` can be a bare name, such as a server on premises, and anywhere else it needs a dot.
-  - An email address whose domain isn't in the allow list, and that the allow list doesn't name whole. The user of an SSH remote, as in `git@<host>:<path>`, isn't an address.
+  - An email address whose domain isn't in the allow list, and that the allow list doesn't name whole. The user of an SSH remote, as in `git@<host>:<path>` or `ssh://git@<host>/<path>`, isn't an address.
   - A branch of the form `users/<name>/`, where the name isn't in the allow list.
 - **`leaks.allow.txt`** holds one name, host, domain, or person a line, sorted case-insensitively, with `#` for a comment. A host is allowed when it, or a domain it's under, is listed. A line such as `Ada Example <ada@example.com>` allows that address. It holds the invented names the plan gives, `contoso`, `fabrikam`, `example.com`, and `Ada Example <ada@example.com>`, and nothing else: on 2026-12-13, the only match in the repository was that address, in the plan.
 - **The deny lists, which only the engineer's machine has:**

@@ -83,6 +83,29 @@ test("an organisation on dev.azure.com fails unless the allow list names it", ()
   );
 });
 
+test("an organisation on dev.azure.com with a port fails unless the allow list names it", () => {
+  assert.equal(
+    patterns("https://dev.azure.com:443/fabrikam/project/_git/repo").length,
+    1,
+  );
+  assert.equal(
+    patterns("ssh://git@ssh.dev.azure.com:22/v3/fabrikam/project/repo").length,
+    1,
+  );
+  assert.deepEqual(
+    patterns("https://dev.azure.com:443/contoso/project/_git/repo", CONTOSO),
+    [],
+  );
+  assert.deepEqual(
+    patterns("ssh://git@ssh.dev.azure.com/v3/contoso/project/repo", CONTOSO),
+    [],
+  );
+  assert.deepEqual(
+    patterns("ssh://git@ssh.dev.azure.com:22/v3/contoso/project/repo", CONTOSO),
+    [],
+  );
+});
+
 test("an organisation on visualstudio.com fails unless the allow list names it", () => {
   assert.equal(patterns("https://fabrikam.visualstudio.com/project").length, 1);
   assert.equal(
@@ -118,7 +141,7 @@ test("an organisation before a service's label on visualstudio.com fails unless 
 
 test("a placeholder in angle brackets or a wildcard host matches no pattern", () => {
   const findings = patterns(
-    "`dev.azure.com/<name>`, `*.visualstudio.com`, `vs-ssh.visualstudio.com:v3/<name>`, `users/<name>/`, and `/_git/`",
+    "`dev.azure.com/<name>`, `*.visualstudio.com`, `vs-ssh.visualstudio.com:v3/<name>`, `ssh://ssh.dev.azure.com:22/v3/<name>`, `users/<name>/`, and `/_git/`",
   );
 
   assert.deepEqual(findings, []);
