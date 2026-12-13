@@ -79,7 +79,11 @@ export function hostAllowed(host, names) {
 /** Whether a host is Azure DevOps Services', whose path names the organisation. */
 function isAzureDevOps(host) {
   const lower = host.toLowerCase();
-  return lower === "dev.azure.com" || lower === "ssh.dev.azure.com" || lower.endsWith(".visualstudio.com");
+  return (
+    lower === "dev.azure.com" ||
+    lower === "ssh.dev.azure.com" ||
+    lower.endsWith(".visualstudio.com")
+  );
 }
 
 /**
@@ -90,15 +94,18 @@ function isAzureDevOps(host) {
 export const PATTERNS = [
   {
     name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
-    regex: /(?<![\w-])(?:ssh\.dev\.azure\.com:v3|dev\.azure\.com)\/([A-Za-z0-9][\w.-]*)/gi,
+    regex:
+      /(?<![\w-])(?:ssh\.dev\.azure\.com:v3|dev\.azure\.com)\/([A-Za-z0-9][\w.-]*)/gi,
     allowed: (match, allow) => allow.names.has(match[1].toLowerCase()),
   },
   {
     name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
     // The SSH host `vs-ssh` names the organisation after it, as `vs-ssh.visualstudio.com:v3/<name>`.
-    regex: /(?<![\w.-])([A-Za-z0-9][A-Za-z0-9-]*)\.visualstudio\.com(?::v3\/([A-Za-z0-9][\w.-]*))?/gi,
+    regex:
+      /(?<![\w.-])([A-Za-z0-9][A-Za-z0-9-]*)\.visualstudio\.com(?::v3\/([A-Za-z0-9][\w.-]*))?/gi,
     allowed: (match, allow) => {
-      if (match[1].toLowerCase() !== "vs-ssh") return allow.names.has(match[1].toLowerCase());
+      if (match[1].toLowerCase() !== "vs-ssh")
+        return allow.names.has(match[1].toLowerCase());
       return !match[2] || allow.names.has(match[2].toLowerCase());
     },
   },
@@ -118,9 +125,11 @@ export const PATTERNS = [
     name: "an email address on a domain that isn't in leaks.allow.txt",
     // A user before an SSH remote's `:path`, as in `git@<host>:<path>`, is no address. The
     // domain runs to its end, so a shorter one can't stand in for it.
-    regex: /(?<![\w.%+-])([A-Za-z0-9][\w.%+-]*)@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w-]|\.[A-Za-z0-9]|:[\w~/])/g,
+    regex:
+      /(?<![\w.%+-])([A-Za-z0-9][\w.%+-]*)@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w-]|\.[A-Za-z0-9]|:[\w~/])/g,
     allowed: (match, allow) =>
-      allow.emails.has(`${match[1]}@${match[2]}`.toLowerCase()) || hostAllowed(match[2], allow.names),
+      allow.emails.has(`${match[1]}@${match[2]}`.toLowerCase()) ||
+      hostAllowed(match[2], allow.names),
   },
   {
     name: "a branch of the form users/<name>/ whose name isn't in leaks.allow.txt",
@@ -169,7 +178,9 @@ export function denyList(label, path, kind, text, dismissed) {
   const entries = parseList(text)
     .filter(({ entry }) => !dismissed.has(entry.toLowerCase()))
     .map(({ entry, line }) =>
-      kind === "words" ? { entry, line, regex: wordRegex(entry) } : { entry: entry.toLowerCase(), line },
+      kind === "words"
+        ? { entry, line, regex: wordRegex(entry) }
+        : { entry: entry.toLowerCase(), line },
     );
   return { label, path, kind, entries };
 }
@@ -199,11 +210,15 @@ export function checkLines(where, lines, allow, deny) {
         }
       }
     }
-    const hash = deny.some((list) => list.kind === "lines") ? hashLine(text) : null;
+    const hash = deny.some((list) => list.kind === "lines")
+      ? hashLine(text)
+      : null;
     for (const list of deny) {
       for (const entry of list.entries) {
-        const hit = list.kind === "words" ? entry.regex.test(text) : entry.entry === hash;
-        if (hit) findings.push({ where, line, what: `${list.label}:${entry.line}` });
+        const hit =
+          list.kind === "words" ? entry.regex.test(text) : entry.entry === hash;
+        if (hit)
+          findings.push({ where, line, what: `${list.label}:${entry.line}` });
       }
     }
   }
@@ -215,7 +230,9 @@ export function checkLines(where, lines, allow, deny) {
  * @param {string} text
  */
 export function numbered(text) {
-  return text.split(/\r?\n/).map((line, index) => ({ line: index + 1, text: line }));
+  return text
+    .split(/\r?\n/)
+    .map((line, index) => ({ line: index + 1, text: line }));
 }
 
 /**
@@ -249,9 +266,11 @@ export function addedLines(diff) {
  */
 export function reavrState(env, platform, home) {
   if (env.REAVR_STATE) return env.REAVR_STATE;
-  if (platform === "win32") return env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "reavr") : null;
+  if (platform === "win32")
+    return env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "reavr") : null;
   if (!home) return null;
-  if (platform === "darwin") return join(home, "Library", "Application Support", "reavr");
+  if (platform === "darwin")
+    return join(home, "Library", "Application Support", "reavr");
   return join(env.XDG_STATE_HOME || join(home, ".local", "state"), "reavr");
 }
 
@@ -268,7 +287,8 @@ export function loadDeny(env, state, read) {
   const dismissed = new Set();
   if (state) {
     const allow = read(join(state, "deny", "allow.txt"));
-    for (const { entry } of parseList(allow ?? "")) dismissed.add(entry.toLowerCase());
+    for (const { entry } of parseList(allow ?? ""))
+      dismissed.add(entry.toLowerCase());
   }
   /** @type {DenyList[]} */
   const lists = [];
@@ -279,13 +299,25 @@ export function loadDeny(env, state, read) {
     ])) {
       const path = join(state, "deny", name);
       const text = read(path);
-      if (text !== null) lists.push(denyList(`deny/${name}`, path, kind, text, dismissed));
+      if (text !== null)
+        lists.push(denyList(`deny/${name}`, path, kind, text, dismissed));
     }
   }
   if (env.HEELR_DENY_LIST) {
     const text = read(env.HEELR_DENY_LIST);
-    if (text === null) throw new Error(`HEELR_DENY_LIST names ${env.HEELR_DENY_LIST}, which can't be read`);
-    lists.push(denyList("HEELR_DENY_LIST", env.HEELR_DENY_LIST, "words", text, dismissed));
+    if (text === null)
+      throw new Error(
+        `HEELR_DENY_LIST names ${env.HEELR_DENY_LIST}, which can't be read`,
+      );
+    lists.push(
+      denyList(
+        "HEELR_DENY_LIST",
+        env.HEELR_DENY_LIST,
+        "words",
+        text,
+        dismissed,
+      ),
+    );
   }
   return lists;
 }
@@ -301,11 +333,23 @@ export function parseArgs(args) {
     "usage: leaks.mjs [--staged | --range <old>..<new> | --text <file, or - for stdin> [--label <what it is>]]";
   if (first === undefined) return { mode: "tracked" };
   if (first === "--staged" && second === undefined) return { mode: "staged" };
-  if (first === "--range" && second && /^[^.]+\.\.[^.]+$/.test(second) && third === undefined) {
+  if (
+    first === "--range" &&
+    second &&
+    /^[^.]+\.\.[^.]+$/.test(second) &&
+    third === undefined
+  ) {
     return { mode: "range", range: second };
   }
-  if (first === "--text" && second && third === undefined) return { mode: "text", file: second };
-  if (first === "--text" && second && third === "--label" && fourth && rest.length === 0) {
+  if (first === "--text" && second && third === undefined)
+    return { mode: "text", file: second };
+  if (
+    first === "--text" &&
+    second &&
+    third === "--label" &&
+    fourth &&
+    rest.length === 0
+  ) {
     return { mode: "text", file: second, label: fourth };
   }
   throw new Error(usage);
@@ -313,13 +357,19 @@ export function parseArgs(args) {
 
 /** Runs git, and returns what it prints. */
 function git(args, options = {}) {
-  return execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 30, ...options });
+  return execFileSync("git", args, {
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+    ...options,
+  });
 }
 
 /** Whether a revision names a commit here. */
 function hasCommit(rev) {
   try {
-    git(["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { stdio: ["ignore", "pipe", "ignore"] });
+    git(["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
     return true;
   } catch {
     return false;
@@ -349,12 +399,16 @@ function gather(options) {
   const units = [];
   const file = (where, bytes) => {
     units.push({ where, lines: [{ line: 0, text: where }] });
-    if (isText(bytes)) units.push({ where, lines: numbered(bytes.toString("utf8")) });
+    if (isText(bytes))
+      units.push({ where, lines: numbered(bytes.toString("utf8")) });
   };
   const messages = (commits) => {
     for (const commit of commits) {
       const message = git(["log", "-1", "--format=%B", commit]);
-      units.push({ where: `the message of commit ${commit.slice(0, 7)}`, lines: numbered(message) });
+      units.push({
+        where: `the message of commit ${commit.slice(0, 7)}`,
+        lines: numbered(message),
+      });
     }
   };
   if (options.mode === "tracked") {
@@ -362,29 +416,56 @@ function gather(options) {
       if (existsSync(path)) file(path, readFileSync(path));
     }
     const base = ["main", "origin/main"].find(hasCommit);
-    if (!base) throw new Error("no main or origin/main here, so the branch's commit messages can't be found");
+    if (!base)
+      throw new Error(
+        "no main or origin/main here, so the branch's commit messages can't be found",
+      );
     messages(commitsOf(git(["rev-list", `${base}..HEAD`])));
   } else if (options.mode === "staged") {
-    for (const path of names(git(["diff", "--cached", "--name-only", "-z", "--diff-filter=d"]))) {
+    for (const path of names(
+      git(["diff", "--cached", "--name-only", "-z", "--diff-filter=d"]),
+    )) {
       units.push({ where: path, lines: [{ line: 0, text: path }] });
-      const diff = git(["diff", "--cached", "--no-color", "--no-ext-diff", "-U0", "--", path]);
+      const diff = git([
+        "diff",
+        "--cached",
+        "--no-color",
+        "--no-ext-diff",
+        "-U0",
+        "--",
+        path,
+      ]);
       units.push({ where: path, lines: addedLines(diff) });
     }
   } else if (options.mode === "range") {
     const [old, tip] = options.range.split("..");
     if (NO_COMMIT.test(tip)) return units;
     // A branch that's new to the remote has no old commit: its commits are those on no remote.
-    const listed = NO_COMMIT.test(old) ? [tip, "--not", "--remotes"] : [`${old}..${tip}`];
+    const listed = NO_COMMIT.test(old)
+      ? [tip, "--not", "--remotes"]
+      : [`${old}..${tip}`];
     const commits = commitsOf(git(["rev-list", ...listed]));
     const paths = new Set();
     for (const commit of commits) {
-      const changed = git(["diff-tree", "-r", "-z", "--root", "--no-commit-id", "--name-only", "--diff-filter=d", commit]);
+      const changed = git([
+        "diff-tree",
+        "-r",
+        "-z",
+        "--root",
+        "--no-commit-id",
+        "--name-only",
+        "--diff-filter=d",
+        commit,
+      ]);
       for (const path of names(changed)) paths.add(path);
     }
     for (const path of paths) {
       let bytes;
       try {
-        bytes = execFileSync("git", ["cat-file", "blob", `${tip}:${path}`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 30 });
+        bytes = execFileSync("git", ["cat-file", "blob", `${tip}:${path}`], {
+          stdio: ["ignore", "pipe", "ignore"],
+          maxBuffer: 1 << 30,
+        });
       } catch {
         continue; // A later commit removed it.
       }
@@ -424,7 +505,11 @@ export function main(args) {
   const allow = parseAllow(readOrNull(join(root, ALLOW_FILE)) ?? "");
   let deny;
   try {
-    deny = loadDeny(process.env, reavrState(process.env, process.platform, homedir()), readOrNull);
+    deny = loadDeny(
+      process.env,
+      reavrState(process.env, process.platform, homedir()),
+      readOrNull,
+    );
   } catch (error) {
     console.error(`leaks: ${error.message}`);
     return 2;
@@ -434,7 +519,10 @@ export function main(args) {
       "leaks: read no deny list, so only the patterns ran. Reavr writes deny/words.txt in its state folder, and HEELR_DENY_LIST names a file of words.",
     );
   } else {
-    for (const list of deny) console.log(`leaks: read ${list.label} (${list.entries.length} entries) from ${list.path}`);
+    for (const list of deny)
+      console.log(
+        `leaks: read ${list.label} (${list.entries.length} entries) from ${list.path}`,
+      );
   }
   // Step 2 of Phase 3 adds `reavr seen` here, which reports a changed deny/allow.txt or
   // Reavr setting as news.
@@ -451,15 +539,23 @@ export function main(args) {
     console.error(`leaks: ${error.message}`);
     return 2;
   }
-  const findings = units.flatMap(({ where, lines }) => checkLines(where, lines, allow, deny));
+  const findings = units.flatMap(({ where, lines }) =>
+    checkLines(where, lines, allow, deny),
+  );
   for (const { where, line, what } of findings) {
-    console.log(line === 0 ? `${where}: the path matches ${what}` : `${where}:${line}: matches ${what}`);
+    console.log(
+      line === 0
+        ? `${where}: the path matches ${what}`
+        : `${where}:${line}: matches ${what}`,
+    );
   }
   if (findings.length > 0) {
     console.log(ON_MATCH);
     return 1;
   }
-  console.log(`leaks: no work data found in ${units.length === 0 ? "nothing to check" : describe(options)}`);
+  console.log(
+    `leaks: no work data found in ${units.length === 0 ? "nothing to check" : describe(options)}`,
+  );
   return 0;
 }
 

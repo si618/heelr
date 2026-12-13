@@ -14,6 +14,7 @@ Reserve Important for these. Everything else is Nit at most.
 - **An unpinned tool.** A tool or dependency that isn't pinned, or a step that runs one outside the `justfile`'s recipes.
 - **A test that can't fail.** An assertion that holds whatever the code does, or a round trip that never checks the intermediate value. [AGENTS.md: Seeing tests fail](AGENTS.md#seeing-tests-fail) gives the example.
 - **A stale record.** A change to a command, a mod, a label, or a state file that leaves its `docs/` file, [PLAN.md](PLAN.md), or the diagram AGENTS.md names out of date.
+- **Work data.** A name, a URL, or text from a provider that isn't this repository's own, in a file, a fixture, a commit message, or a pull request's description: [AGENTS.md: Work data](AGENTS.md#work-data). So is a change to `leaks.allow.txt` or `scripts/leaks.mjs` that lets more through, because a real name in the allow list is itself a leak.
 - **Weaker review rules.** A change to `REVIEW.md`, `greptile.json`, or `AGENTS.md` that drops an Important item, raises the nit cap, or skips a path or a class of finding, without saying why. The agent reviewer reads these files from the pull request's own branch, so such a change can soften its own review.
 
 ## Cap the nits

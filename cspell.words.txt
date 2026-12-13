@@ -12,11 +12,13 @@ cacheinfo
 chatrooms
 clike
 compinit
+contoso
 Deque
 dialog
 dogfooding
 expiries
 extrahead
+fabrikam
 firstmate
 followable
 Forgejo
@@ -54,12 +56,14 @@ msvc
 MSYS
 nameof
 natively
+NOSYSTEM
 numstat
 Osmani
 pathspecs
 peekable
 Pocock
 prolog
+pullrequest
 pypi
 pyproject
 quot
@@ -100,6 +104,7 @@ USERPROFILE
 vars
 venv
 wordmark
+workitems
 worktrees
 wslpath
 zizmor

@@ -1,3 +1,6 @@
+// Escaped newlines and run-on names, which the tests write on purpose:
+// cspell:ignore ncontoso nfabrikam nxfabrikam fabrikamx notexample
+
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -27,7 +30,9 @@ const CONTOSO = parseAllow("contoso\nexample.com");
 
 /** What the patterns find in one line, as the names of the patterns. */
 function patterns(text, allow = NONE) {
-  return checkLines("f", [{ line: 1, text }], allow, []).map(({ what }) => what);
+  return checkLines("f", [{ line: 1, text }], allow, []).map(
+    ({ what }) => what,
+  );
 }
 
 test("parseList numbers each entry by its line and skips blank lines", () => {
@@ -40,7 +45,9 @@ test("parseList numbers each entry by its line and skips blank lines", () => {
 });
 
 test("parseAllow reads names, an address in angle brackets, a bare address, and skips comments", () => {
-  const allow = parseAllow("# a comment\nContoso\nAda Example <Ada@Example.com>\nbo@example.com");
+  const allow = parseAllow(
+    "# a comment\nContoso\nAda Example <Ada@Example.com>\nbo@example.com",
+  );
 
   assert.deepEqual([...allow.names], ["contoso"]);
   assert.deepEqual([...allow.emails], ["ada@example.com", "bo@example.com"]);
@@ -57,17 +64,42 @@ test("hostAllowed allows a host under an allowed domain and not one that only en
 });
 
 test("an organisation on dev.azure.com fails unless the allow list names it", () => {
-  assert.equal(patterns("see https://dev.azure.com/fabrikam/project").length, 1);
-  assert.equal(patterns("git@ssh.dev.azure.com:v3/fabrikam/project/repo").length, 1);
-  assert.deepEqual(patterns("https://dev.azure.com/contoso/project", CONTOSO), []);
-  assert.deepEqual(patterns("https://dev.azure.com/Contoso/project", CONTOSO), []);
+  assert.equal(
+    patterns("see https://dev.azure.com/fabrikam/project").length,
+    1,
+  );
+  assert.equal(
+    patterns("git@ssh.dev.azure.com:v3/fabrikam/project/repo").length,
+    1,
+  );
+  assert.deepEqual(
+    patterns("https://dev.azure.com/contoso/project", CONTOSO),
+    [],
+  );
+  assert.deepEqual(
+    patterns("https://dev.azure.com/Contoso/project", CONTOSO),
+    [],
+  );
 });
 
 test("an organisation on visualstudio.com fails unless the allow list names it", () => {
   assert.equal(patterns("https://fabrikam.visualstudio.com/project").length, 1);
-  assert.equal(patterns("fabrikam@vs-ssh.visualstudio.com:v3/fabrikam/project/repo").length, 1);
-  assert.deepEqual(patterns("https://contoso.visualstudio.com/project", CONTOSO), []);
-  assert.deepEqual(patterns("contoso@vs-ssh.visualstudio.com:v3/contoso/project/repo", CONTOSO), []);
+  assert.equal(
+    patterns("fabrikam@vs-ssh.visualstudio.com:v3/fabrikam/project/repo")
+      .length,
+    1,
+  );
+  assert.deepEqual(
+    patterns("https://contoso.visualstudio.com/project", CONTOSO),
+    [],
+  );
+  assert.deepEqual(
+    patterns(
+      "contoso@vs-ssh.visualstudio.com:v3/contoso/project/repo",
+      CONTOSO,
+    ),
+    [],
+  );
 });
 
 test("a placeholder in angle brackets or a wildcard host matches no pattern", () => {
@@ -79,34 +111,78 @@ test("a placeholder in angle brackets or a wildcard host matches no pattern", ()
 });
 
 test("an Azure DevOps path fails on a host the allow list doesn't name", () => {
-  assert.equal(patterns("https://ado.example.com/collection/project/_git/repo").length, 1);
-  assert.equal(patterns("example.com/collection/project/pullrequest/12").length, 1);
-  assert.equal(patterns("http://contoso:8080/tfs/collection/project/_workitems/edit/7").length, 1);
-  assert.deepEqual(patterns("http://contoso:8080/tfs/collection/project/_workitems/edit/7", CONTOSO), []);
-  assert.deepEqual(patterns("https://ado.example.com/collection/project/_git/repo", CONTOSO), []);
+  assert.equal(
+    patterns("https://ado.example.com/collection/project/_git/repo").length,
+    1,
+  );
+  assert.equal(
+    patterns("example.com/collection/project/pullrequest/12").length,
+    1,
+  );
+  assert.equal(
+    patterns("http://contoso:8080/tfs/collection/project/_workitems/edit/7")
+      .length,
+    1,
+  );
+  assert.deepEqual(
+    patterns(
+      "http://contoso:8080/tfs/collection/project/_workitems/edit/7",
+      CONTOSO,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    patterns("https://ado.example.com/collection/project/_git/repo", CONTOSO),
+    [],
+  );
 });
 
 test("an Azure DevOps path on Azure DevOps' own host is judged by its organisation", () => {
-  assert.deepEqual(patterns("https://dev.azure.com/contoso/project/_git/repo/pullrequest/12", CONTOSO), []);
-  assert.equal(patterns("https://dev.azure.com/fabrikam/project/_git/repo", CONTOSO).length, 1);
+  assert.deepEqual(
+    patterns(
+      "https://dev.azure.com/contoso/project/_git/repo/pullrequest/12",
+      CONTOSO,
+    ),
+    [],
+  );
+  assert.equal(
+    patterns("https://dev.azure.com/fabrikam/project/_git/repo", CONTOSO)
+      .length,
+    1,
+  );
 });
 
 test("an email address fails unless the allow list names its domain or the address", () => {
   assert.equal(patterns("Ada Example <ada@example.com>").length, 1);
   assert.equal(patterns("Write to ada@example.com.").length, 1);
   assert.deepEqual(patterns("ada@ado.example.com", CONTOSO), []);
-  assert.deepEqual(patterns("Ada Example <ada@example.com>", parseAllow("Ada Example <ada@example.com>")), []);
-  assert.equal(patterns("bo@example.com", parseAllow("Ada Example <ada@example.com>")).length, 1);
+  assert.deepEqual(
+    patterns(
+      "Ada Example <ada@example.com>",
+      parseAllow("Ada Example <ada@example.com>"),
+    ),
+    [],
+  );
+  assert.equal(
+    patterns("bo@example.com", parseAllow("Ada Example <ada@example.com>"))
+      .length,
+    1,
+  );
 });
 
 test("the user of an SSH remote is no email address", () => {
-  const findings = patterns("git@ado.example.com:collection/repo and git@github.com:~/repo", CONTOSO);
+  const findings = patterns(
+    "git@ado.example.com:collection/repo and git@github.com:~/repo",
+    CONTOSO,
+  );
 
   assert.deepEqual(findings, []);
 });
 
 test("a package and its version are no email address", () => {
-  const findings = patterns("tool: just@1.58.0, uses: actions/checkout@3d3c42e5 # v7.0.1");
+  const findings = patterns(
+    "tool: just@1.58.0, uses: actions/checkout@3d3c42e5 # v7.0.1",
+  );
 
   assert.deepEqual(findings, []);
 });
@@ -125,17 +201,39 @@ test("a line that matches two patterns gives a finding for each", () => {
 });
 
 test("a finding names the pattern and never the text that matched", () => {
-  const findings = checkLines("README.md", [{ line: 4, text: "https://dev.azure.com/fabrikam/project" }], NONE, []);
+  const findings = checkLines(
+    "README.md",
+    [{ line: 4, text: "https://dev.azure.com/fabrikam/project" }],
+    NONE,
+    [],
+  );
 
   assert.deepEqual(findings, [
-    { where: "README.md", line: 4, what: "an Azure DevOps organisation that isn't in leaks.allow.txt" },
+    {
+      where: "README.md",
+      line: 4,
+      what: "an Azure DevOps organisation that isn't in leaks.allow.txt",
+    },
   ]);
 });
 
 test("a deny word matches whole and in any case, and names the list and its line", () => {
-  const deny = [denyList("deny/words.txt", "/s/deny/words.txt", "words", "contoso\nfabrikam", new Set())];
+  const deny = [
+    denyList(
+      "deny/words.txt",
+      "/s/deny/words.txt",
+      "words",
+      "contoso\nfabrikam",
+      new Set(),
+    ),
+  ];
 
-  const hit = checkLines("f", [{ line: 2, text: "Fabrikam's team" }], NONE, deny);
+  const hit = checkLines(
+    "f",
+    [{ line: 2, text: "Fabrikam's team" }],
+    NONE,
+    deny,
+  );
   const runOn = checkLines("f", numbered("fabrikamx\nxfabrikam"), NONE, deny);
 
   assert.deepEqual(hit, [{ where: "f", line: 2, what: "deny/words.txt:2" }]);
@@ -161,8 +259,20 @@ test("a dismissed word or hash leaves its list", () => {
   const hash = hashLine("x".repeat(40));
   const dismissed = new Set(["fabrikam", hash]);
 
-  const words = denyList("deny/words.txt", "/w", "words", "Fabrikam\ncontoso", dismissed);
-  const lines = denyList("deny/lines.txt", "/l", "lines", hash.toUpperCase(), dismissed);
+  const words = denyList(
+    "deny/words.txt",
+    "/w",
+    "words",
+    "Fabrikam\ncontoso",
+    dismissed,
+  );
+  const lines = denyList(
+    "deny/lines.txt",
+    "/l",
+    "lines",
+    hash.toUpperCase(),
+    dismissed,
+  );
 
   assert.deepEqual(
     words.entries.map(({ entry, line }) => [entry, line]),
@@ -175,18 +285,36 @@ test("hashLine hashes a trimmed, lower-case line of 40 or more characters, and n
   const line = "  The Fabrikam Team Ships The Contoso Portal Today  ";
 
   // Reavr writes the same value: the SHA-256, in lower-case hex, of the normalised line's UTF-8.
-  assert.equal(hashLine(line), "6135fd08e4cd1bd725fcd9bcea2b35db61894d306929784a1a05077d29163bff");
+  assert.equal(
+    hashLine(line),
+    "6135fd08e4cd1bd725fcd9bcea2b35db61894d306929784a1a05077d29163bff",
+  );
   assert.equal(hashLine(`  ${"x".repeat(39)}  `), null);
   assert.notEqual(hashLine("x".repeat(40)), null);
 });
 
 test("a line whose hash is on the lines list matches it", () => {
   const copied = "The Fabrikam team ships the Contoso portal today";
-  const deny = [denyList("deny/lines.txt", "/l", "lines", `\n${hashLine(copied)}`, new Set())];
+  const deny = [
+    denyList(
+      "deny/lines.txt",
+      "/l",
+      "lines",
+      `\n${hashLine(copied)}`,
+      new Set(),
+    ),
+  ];
 
-  const findings = checkLines("f", numbered(`short\n   ${copied.toUpperCase()}  `), NONE, deny);
+  const findings = checkLines(
+    "f",
+    numbered(`short\n   ${copied.toUpperCase()}  `),
+    NONE,
+    deny,
+  );
 
-  assert.deepEqual(findings, [{ where: "f", line: 2, what: "deny/lines.txt:2" }]);
+  assert.deepEqual(findings, [
+    { where: "f", line: 2, what: "deny/lines.txt:2" },
+  ]);
 });
 
 test("addedLines numbers each added line as the new file does", () => {
@@ -211,10 +339,22 @@ test("addedLines numbers each added line as the new file does", () => {
 
 test("reavrState follows REAVR_STATE, then the platform's state folder", () => {
   assert.equal(reavrState({ REAVR_STATE: "/t" }, "linux", "/h"), "/t");
-  assert.equal(reavrState({}, "linux", "/h"), join("/h", ".local", "state", "reavr"));
-  assert.equal(reavrState({ XDG_STATE_HOME: "/x" }, "linux", "/h"), join("/x", "reavr"));
-  assert.equal(reavrState({}, "darwin", "/h"), join("/h", "Library", "Application Support", "reavr"));
-  assert.equal(reavrState({ LOCALAPPDATA: "C:\\L" }, "win32", "/h"), join("C:\\L", "reavr"));
+  assert.equal(
+    reavrState({}, "linux", "/h"),
+    join("/h", ".local", "state", "reavr"),
+  );
+  assert.equal(
+    reavrState({ XDG_STATE_HOME: "/x" }, "linux", "/h"),
+    join("/x", "reavr"),
+  );
+  assert.equal(
+    reavrState({}, "darwin", "/h"),
+    join("/h", "Library", "Application Support", "reavr"),
+  );
+  assert.equal(
+    reavrState({ LOCALAPPDATA: "C:\\L" }, "win32", "/h"),
+    join("C:\\L", "reavr"),
+  );
   assert.equal(reavrState({}, "win32", "/h"), null);
   assert.equal(reavrState({}, "linux", ""), null);
 });
@@ -226,10 +366,17 @@ test("loadDeny reads Reavr's lists, leaves out what allow.txt dismissed, and add
     "/extra.txt": "example",
   };
 
-  const lists = loadDeny({ HEELR_DENY_LIST: "/extra.txt" }, "/s", (path) => files[path] ?? null);
+  const lists = loadDeny(
+    { HEELR_DENY_LIST: "/extra.txt" },
+    "/s",
+    (path) => files[path] ?? null,
+  );
 
   assert.deepEqual(
-    lists.map(({ label, entries }) => [label, entries.map(({ entry }) => entry)]),
+    lists.map(({ label, entries }) => [
+      label,
+      entries.map(({ entry }) => entry),
+    ]),
     [
       ["deny/words.txt", ["contoso"]],
       ["HEELR_DENY_LIST", ["example"]],
@@ -249,15 +396,28 @@ test("loadDeny reads nothing when there's no list", () => {
 });
 
 test("loadDeny refuses a HEELR_DENY_LIST it can't read", () => {
-  assert.throws(() => loadDeny({ HEELR_DENY_LIST: "/gone" }, null, () => null), /HEELR_DENY_LIST names \/gone/);
+  assert.throws(
+    () => loadDeny({ HEELR_DENY_LIST: "/gone" }, null, () => null),
+    /HEELR_DENY_LIST names \/gone/,
+  );
 });
 
 test("parseArgs reads each mode and refuses anything else", () => {
   assert.deepEqual(parseArgs([]), { mode: "tracked" });
   assert.deepEqual(parseArgs(["--staged"]), { mode: "staged" });
-  assert.deepEqual(parseArgs(["--range", "a1..b2"]), { mode: "range", range: "a1..b2" });
-  assert.deepEqual(parseArgs(["--text", "m.txt"]), { mode: "text", file: "m.txt" });
-  assert.deepEqual(parseArgs(["--text", "-", "--label", "the title"]), { mode: "text", file: "-", label: "the title" });
+  assert.deepEqual(parseArgs(["--range", "a1..b2"]), {
+    mode: "range",
+    range: "a1..b2",
+  });
+  assert.deepEqual(parseArgs(["--text", "m.txt"]), {
+    mode: "text",
+    file: "m.txt",
+  });
+  assert.deepEqual(parseArgs(["--text", "-", "--label", "the title"]), {
+    mode: "text",
+    file: "-",
+    label: "the title",
+  });
   assert.throws(() => parseArgs(["--range", "main"]), /usage/);
   assert.throws(() => parseArgs(["--staged", "x"]), /usage/);
   assert.throws(() => parseArgs(["--text"]), /usage/);
@@ -286,12 +446,21 @@ function repository(t) {
     REAVR_STATE: state,
     HEELR_DENY_LIST: "",
   };
-  const git = (...args) => execFileSync("git", args, { cwd: repo, env, encoding: "utf8" });
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: repo, env, encoding: "utf8" });
   git("init", "--quiet", "--initial-branch=main");
-  writeFileSync(join(repo, "leaks.allow.txt"), "Ada Example <ada@example.com>\ncontoso\nexample.com\n");
+  writeFileSync(
+    join(repo, "leaks.allow.txt"),
+    "Ada Example <ada@example.com>\ncontoso\nexample.com\n",
+  );
   git("add", ".");
   git("commit", "--quiet", "-m", "start");
-  const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, env, encoding: "utf8" });
+  const run = (...args) =>
+    spawnSync(process.execPath, [SCRIPT, ...args], {
+      cwd: repo,
+      env,
+      encoding: "utf8",
+    });
   return { repo, state, env, git, run };
 }
 
@@ -306,14 +475,20 @@ test("the program passes a clean branch and says it read no deny list", (t) => {
 
 test("the program fails a tracked file that names an organisation outside the allow list", (t) => {
   const { repo, git, run } = repository(t);
-  writeFileSync(join(repo, "notes.md"), "one\nhttps://dev.azure.com/fabrikam/project\n");
+  writeFileSync(
+    join(repo, "notes.md"),
+    "one\nhttps://dev.azure.com/fabrikam/project\n",
+  );
   git("add", ".");
   git("commit", "--quiet", "-m", "notes");
 
   const result = run();
 
   assert.equal(result.status, 1);
-  assert.match(result.stdout, /^notes\.md:2: matches an Azure DevOps organisation/m);
+  assert.match(
+    result.stdout,
+    /^notes\.md:2: matches an Azure DevOps organisation/m,
+  );
   assert.doesNotMatch(result.stdout, /fabrikam/);
 });
 
@@ -327,7 +502,10 @@ test("the program fails a branch's commit message that holds a deny word from Re
 
   assert.equal(result.status, 1);
   assert.match(result.stdout, /read deny\/words\.txt \(1 entries\)/);
-  assert.match(result.stdout, /^the message of commit [0-9a-f]{7}:1: matches deny\/words\.txt:1$/m);
+  assert.match(
+    result.stdout,
+    /^the message of commit [0-9a-f]{7}:1: matches deny\/words\.txt:1$/m,
+  );
 });
 
 test("the program fails a staged line with a word from HEELR_DENY_LIST, and not the line before it", (t) => {
@@ -359,15 +537,24 @@ test("the program fails a path that holds a deny word", (t) => {
   const tracked = run();
 
   assert.equal(staged.status, 1);
-  assert.match(staged.stdout, /^fabrikam\.md: the path matches deny\/words\.txt:1$/m);
+  assert.match(
+    staged.stdout,
+    /^fabrikam\.md: the path matches deny\/words\.txt:1$/m,
+  );
   assert.equal(tracked.status, 1);
-  assert.match(tracked.stdout, /^fabrikam\.md: the path matches deny\/words\.txt:1$/m);
+  assert.match(
+    tracked.stdout,
+    /^fabrikam\.md: the path matches deny\/words\.txt:1$/m,
+  );
 });
 
 test("the program checks a pushed range's files and messages, and a new branch's commits on no remote", (t) => {
   const { repo, git, run } = repository(t);
   const old = git("rev-parse", "HEAD").trim();
-  writeFileSync(join(repo, "b.txt"), "https://dev.azure.com/fabrikam/project\n");
+  writeFileSync(
+    join(repo, "b.txt"),
+    "https://dev.azure.com/fabrikam/project\n",
+  );
   git("add", ".");
   git("commit", "--quiet", "-m", "b");
   const tip = git("rev-parse", "HEAD").trim();
@@ -377,7 +564,10 @@ test("the program checks a pushed range's files and messages, and a new branch's
   const deleted = run("--range", `${tip}..${"0".repeat(40)}`);
 
   assert.equal(range.status, 1);
-  assert.match(range.stdout, /^b\.txt:1: matches an Azure DevOps organisation/m);
+  assert.match(
+    range.stdout,
+    /^b\.txt:1: matches an Azure DevOps organisation/m,
+  );
   assert.equal(fresh.status, 1);
   assert.equal(deleted.status, 0, deleted.stdout);
 });
@@ -387,12 +577,16 @@ test("the program reads a text from a file or stdin, and names it by its label",
   writeFileSync(join(repo, "title.txt"), "Fix users/fabrikam/login\n");
 
   const file = run("--text", "title.txt");
-  const stdin = spawnSync(process.execPath, [SCRIPT, "--text", "-", "--label", "the title"], {
-    cwd: repo,
-    env: { ...process.env, REAVR_STATE: join(repo, "none") },
-    input: "users/contoso/login and users/fabrikam/login",
-    encoding: "utf8",
-  });
+  const stdin = spawnSync(
+    process.execPath,
+    [SCRIPT, "--text", "-", "--label", "the title"],
+    {
+      cwd: repo,
+      env: { ...process.env, REAVR_STATE: join(repo, "none") },
+      input: "users/contoso/login and users/fabrikam/login",
+      encoding: "utf8",
+    },
+  );
 
   assert.match(file.stdout, /^title\.txt:1: matches a branch/m);
   assert.equal(stdin.status, 1);

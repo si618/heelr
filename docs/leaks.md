@@ -1,0 +1,61 @@
+# The leak check
+
+The leak check keeps work data out of this public repository: a name, a URL, or text from an employer's provider that the engineer reviews with Reavr. [PLAN.md: Work data](../PLAN.md#work-data) designs it, and this is step 1 of [Phase 3's steps](../PLAN.md#phase-3s-steps). Built on 2026-12-13.
+
+```sh
+just leaks                       # every tracked file, and the messages of the branch's commits since main
+just leaks --staged              # the lines the next commit adds
+just leaks --range <old>..<new>  # the files the commits in the range change, at <new>, and their messages
+just leaks-text <file> [label]   # one text, from a file or from stdin as -
+just install-hooks               # have git run the hooks in .githooks/
+```
+
+## What it matches
+
+`scripts/leaks.mjs` does the matching, with no dependencies. Its tests are in `scripts/leaks.test.mjs`, and `just test` runs them with `node --test`.
+
+- **Patterns, which need no list of real names.** Each is checked against `leaks.allow.txt`:
+  - `dev.azure.com/<name>`, `ssh.dev.azure.com:v3/<name>`, `<name>.visualstudio.com`, and `vs-ssh.visualstudio.com:v3/<name>`, where the organisation isn't in the allow list.
+  - `/_git/`, `/pullrequest/<number>`, or `/_workitems/edit/<number>` on a host that isn't in the allow list. On `dev.azure.com` and `*.visualstudio.com`, the organisation decides instead. A host after `//` can be a bare name, such as a server on premises, and anywhere else it needs a dot.
+  - An email address whose domain isn't in the allow list, and that the allow list doesn't name whole. The user of an SSH remote, as in `git@<host>:<path>`, isn't an address.
+  - A branch of the form `users/<name>/`, where the name isn't in the allow list.
+- **`leaks.allow.txt`** holds one name, host, domain, or person a line, sorted case-insensitively, with `#` for a comment. A host is allowed when it, or a domain it's under, is listed. A line such as `Ada Example <ada@example.com>` allows that address. It holds the invented names the plan gives, `contoso`, `fabrikam`, `example.com`, and `Ada Example <ada@example.com>`, and nothing else: on 2026-12-13, the only match in the repository was that address, in the plan.
+- **The deny lists, which only the engineer's machine has:**
+  - `deny/words.txt` in Reavr's state folder, and the file `HEELR_DENY_LIST` names: one word or phrase a line, matched in any case. An end that's a letter or a digit has to stand alone, so `fabrikam` matches `Fabrikam's` and not `fabrikamx`.
+  - `deny/lines.txt` in Reavr's state folder: one SHA-256 a line, in hex, of a line that's 40 or more characters once trimmed and put in lower case. A checked line matches when its own hash, made the same way, is on the list.
+  - `deny/allow.txt` in Reavr's state folder: words and hashes the check leaves out of the other two.
+  - Reavr's state folder is `REAVR_STATE` when that's set, and otherwise `reavr/` in `XDG_STATE_HOME` or `~/.local/state` on Linux, `~/Library/Application Support/reavr/` on macOS, and `%LOCALAPPDATA%\reavr\` on Windows.
+- **Paths too:** each path the check reads is checked as a line of its own, and a match on it prints `<path>: the path matches <what>`.
+- **Binary files** are checked by their path alone. A file is binary when its first 8000 bytes hold a NUL, as git decides.
+
+## What it prints
+
+- **The lists it read,** each with its entry count and its path. With none, it says `read no deny list, so only the patterns ran`, so a machine without a list never passes without saying so.
+- **A match** as `<file>:<line>: matches <what>`, where `<what>` names the pattern or the list and its line, such as `deny/words.txt:3` or `HEELR_DENY_LIST:1`. It never prints the word or the text that matched, so a CI log doesn't repeat it. Then it says that a match that isn't work data is the engineer's to dismiss, and that an agent ends its turn there.
+- **Exit codes:** 0 when nothing matched, 1 on a match, and 2 on a usage error, a `HEELR_DENY_LIST` it can't read, or a branch with no `main` or `origin/main` to find its commits from.
+
+## Where it runs
+
+| Where                                             | What it runs                                                     |
+| ------------------------------------------------- | ---------------------------------------------------------------- |
+| `.githooks/pre-commit`                            | `just leaks --staged`                                            |
+| `.githooks/commit-msg`                            | `just leaks-text - "the commit message"`, without git's comments |
+| `.githooks/pre-push`                              | `just leaks --range <remote>..<local>` for each ref pushed       |
+| `just check`, so `just verify`                    | `just leaks`                                                     |
+| The `check` job in `.github/workflows/checks.yml` | `just leaks`, and `just leaks-text` on the title and description |
+
+- **`just install-hooks`** sets `core.hooksPath` to `.githooks` for the clone, and `just install` runs it. Each hook fails when `just` isn't on `PATH`, so a missing tool never passes a commit.
+- **A branch that's new to the remote** reaches `pre-push` with an old commit of zeros. The check then reads the commits no remote has. A deleted branch has a new commit of zeros, and nothing is checked.
+- **CI** runs on `pull_request` with `edited` added to the default types, so a changed title or description runs the workflow again. The checkout fetches the whole history, so `origin/main` is there for the branch's messages. The title and description reach the step through environment variables. CI reads no deny list: [PLAN.md: CI's copy of the deny list](../PLAN.md#cis-copy-of-the-deny-list) is open.
+
+## Agents
+
+- **`"public": true` in `heelr.json`** marks this repository public. Nothing reads it until Reavr's step 2 refuses to fetch another repository's pull request here.
+- **The worker and reviewer templates** pass Claude Code `--settings` with `permissions.deny` rules: `Edit(...)` on Reavr's state and config folders, as each platform places them. An `Edit` rule covers every built-in tool that edits a file. It also covers a shell redirect, and the file commands Claude Code recognises, such as `sed` and `tee`, in a Bash command it can analyse. It doesn't cover a program that opens the file itself, such as a script, `cp`, or `reavr`. The templates don't turn on Claude Code's sandbox, which would limit what every shell command writes: a worker's own `heelr`, `git`, and `cargo` commands write outside its worktree. A folder that `REAVR_STATE`, `XDG_STATE_HOME`, or `XDG_CONFIG_HOME` moves isn't covered. Read from [Claude Code: Configure permissions](https://code.claude.com/docs/en/permissions) and [Claude Code: Sandboxing](https://code.claude.com/docs/en/sandboxing) on 2026-12-13.
+
+## Not built yet
+
+Step 2 of Phase 3 adds these, and the code marks where:
+
+- The check of `deny/dismissed.jsonl`, which fails on an entry in `deny/allow.txt` whose latest record isn't an `add`.
+- `reavr seen` in the hooks, and the check of Reavr's settings and their log.
