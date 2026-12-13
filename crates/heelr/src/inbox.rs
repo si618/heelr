@@ -282,12 +282,16 @@ pub fn items(
             .is_some_and(|(at, reported)| reported.ready && reported.at <= *at);
         // A run under review waits on its reviewers, and is ready when they finish. One
         // the engineer approved waits on nobody, and so does one that's done. One they
-        // asked for changes on waits on its worker.
+        // asked for changes on, or sent work, waits on its worker.
         let elsewhere = approved
             || told.is_some_and(|news| {
                 matches!(
                     news.kind,
-                    Kind::Reviewing | Kind::Approved | Kind::ChangesRequested | Kind::Done
+                    Kind::Reviewing
+                        | Kind::Approved
+                        | Kind::ChangesRequested
+                        | Kind::WorkSent
+                        | Kind::Done
                 )
             });
         let told = told.and_then(|news| {
@@ -304,6 +308,7 @@ pub fn items(
                 Kind::Reviewing
                 | Kind::Approved
                 | Kind::ChangesRequested
+                | Kind::WorkSent
                 | Kind::Done
                 | Kind::DroverEnded => {
                     return None;
@@ -1183,7 +1188,7 @@ mod tests {
 
     #[test]
     fn items_leaves_out_a_run_once_the_engineer_gave_a_verdict_on_it() {
-        let listed: Vec<Vec<Item>> = [Kind::Approved, Kind::ChangesRequested]
+        let listed: Vec<Vec<Item>> = [Kind::Approved, Kind::ChangesRequested, Kind::WorkSent]
             .into_iter()
             .map(|verdict| {
                 let log = [
@@ -1194,7 +1199,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(listed, [vec![], vec![]]);
+        assert_eq!(listed, [vec![], vec![], vec![]]);
     }
 
     /// A worker in `address` whose last report is a delivery made at `at`.

@@ -160,7 +160,7 @@ fn submit_refuses_an_approval_that_repeats_one_and_says_nothing() {
 }
 
 #[test]
-fn submit_sends_a_repeated_verdict_that_says_something_and_records_no_second_verdict() {
+fn submit_sends_a_repeated_verdict_that_says_something_and_records_it_for_what_it_sends() {
     let (_state, repo, space) = delivered();
     let hc = with_worker();
     let first = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap();
@@ -172,15 +172,17 @@ fn submit_sends_a_repeated_verdict_that_says_something_and_records_no_second_ver
     assert_eq!(again.repeats.as_deref(), Some("S1"));
     assert_eq!(again.submission.id, "S2");
     assert_eq!(hc.sent.borrow().len(), 1, "the worker is sent S2's line");
-    assert_eq!(untold_ids(&space), ["S1"]);
+    assert_eq!(untold_ids(&space), ["S1", "S2"]);
     assert_eq!(
         again.to_text().lines().nth(1),
-        Some("submission S1 already approved round 1, so this is no news of its run")
+        Some(
+            "submission S1 already approved round 1, so only what this one sends is news of its run"
+        )
     );
 }
 
 #[test]
-fn submit_records_no_second_verdict_for_a_repeated_request_for_changes() {
+fn submit_records_a_repeated_request_for_changes_for_what_it_sends() {
     let (_state, repo, space) = delivered();
     let hc = with_worker();
     let ask = |body| {
@@ -192,7 +194,7 @@ fn submit_records_no_second_verdict_for_a_repeated_request_for_changes() {
 
     assert_eq!(first.repeats, None);
     assert_eq!(again.repeats.as_deref(), Some("S1"));
-    assert_eq!(untold_ids(&space), ["S1"]);
+    assert_eq!(untold_ids(&space), ["S1", "S2"]);
 }
 
 #[test]
@@ -211,7 +213,7 @@ fn submit_records_a_verdict_that_differs_from_the_one_the_round_has() {
 
     assert_eq!(changes.repeats, None);
     assert_eq!(approved.repeats, None);
-    assert_eq!(untold_ids(&space), ["S1", "S3", "S4"]);
+    assert_eq!(untold_ids(&space), ["S1", "S2", "S3", "S4"]);
 }
 
 #[test]

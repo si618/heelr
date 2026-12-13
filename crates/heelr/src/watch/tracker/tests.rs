@@ -15,6 +15,7 @@ mod review;
 mod snapshot;
 mod turns;
 mod verdicts;
+mod work_sent;
 
 /// The runs of a space, as a test sets them.
 struct Space {

@@ -237,6 +237,12 @@ impl Space {
         self.dir.join("watcher-debug")
     }
 
+    /// The file a command locks while it hands a worker work, from its record until its
+    /// line's outcome is known, and that the watcher waits for before it reads the work.
+    pub fn handing_lock(&self) -> PathBuf {
+        self.dir.join("handing.lock")
+    }
+
     /// The file a command locks while it decides whether to start or end the space's
     /// watcher, so `heelr down` and a command that starts the watcher take turns.
     pub fn watcher_lock(&self) -> PathBuf {

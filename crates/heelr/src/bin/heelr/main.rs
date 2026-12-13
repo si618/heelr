@@ -883,7 +883,7 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
             return Ok((output, ExitCode::SUCCESS));
         }
         ReviewCommand::More { .. } => {
-            let more = reviewing::more(hc, &space, &space_id, &folder)?;
+            let more = reviewing::more(hc, &space, &space_id, &folder, run::now())?;
             let output = render(&more, json, reviewing::More::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }

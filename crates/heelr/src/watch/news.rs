@@ -35,6 +35,11 @@ pub enum Kind {
     /// The engineer asked for changes on a round of the run's review, so the run waits on
     /// its worker.
     ChangesRequested,
+    /// The engineer sent the worker of a run that was ready, approved, or whose review
+    /// stopped something to act on: a submission that says something, a follow-up sent with
+    /// `heelr review follow-up --now`, or findings `heelr review more` handed back. The run
+    /// waits on its worker until its next news.
+    WorkSent,
     /// The drover ran `heelr run done` when the engineer said the run's work was accepted,
     /// merged, or dropped. The run is over, waits on nobody, and its worker's terminal was
     /// ended after this was recorded.
@@ -78,6 +83,13 @@ impl News {
         }
     }
 
+    /// Whether it's the news that the run's worker ended its turn after `heelr run deliver`.
+    /// Ready news with a detail is of a review that ended, or of a turn that left the work
+    /// as it was delivered, and neither is a delivery to review.
+    pub fn is_delivery(&self) -> bool {
+        self.kind == Kind::Ready && self.detail.is_none()
+    }
+
     /// Whether it's a run's news. The drover's end is the one piece that isn't.
     pub fn is_of_run(&self) -> bool {
         self.kind != Kind::DroverEnded
@@ -102,6 +114,7 @@ impl News {
             Kind::WorkingAgain => ("is working again", ""),
             Kind::Approved => ("was approved", ""),
             Kind::ChangesRequested => ("has changes to make", ""),
+            Kind::WorkSent => ("has work again", ""),
             Kind::Done => ("is done", ""),
             // Said above, because it names no run.
             Kind::DroverEnded => ("", ""),
@@ -284,6 +297,35 @@ mod tests {
     #[test]
     fn drover_ended_is_sent_to_the_next_drover() {
         assert!(Kind::DroverEnded.needs_judgement());
+    }
+
+    #[test]
+    fn work_sent_is_sent_to_the_drover_and_says_the_run_has_work_again() {
+        let sent = news(
+            Kind::WorkSent,
+            Some("the engineer sent its worker a follow-up on F3"),
+        );
+
+        let json = serde_json::to_string(&sent).unwrap();
+
+        assert!(Kind::WorkSent.needs_judgement());
+        assert!(json.contains(r#""kind":"work-sent""#), "{json}");
+        assert_eq!(
+            sent.to_message(),
+            "heelr news: run `fix-anchors` has work again in terminal t2: the engineer sent its worker a follow-up on F3"
+        );
+    }
+
+    #[test]
+    fn is_delivery_is_so_only_for_ready_news_without_a_detail() {
+        let delivered = [
+            news(Kind::Ready, None),
+            news(Kind::Ready, Some("its review found nothing to fix")),
+            news(Kind::Approved, None),
+        ]
+        .map(|item| item.is_delivery());
+
+        assert_eq!(delivered, [true, false, false]);
     }
 
     #[test]
