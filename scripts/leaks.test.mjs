@@ -418,7 +418,13 @@ test("parseArgs reads each mode and refuses anything else", () => {
     file: "-",
     label: "the title",
   });
+  assert.deepEqual(parseArgs(["--range", "v1.2..HEAD"]), {
+    mode: "range",
+    range: "v1.2..HEAD",
+  });
   assert.throws(() => parseArgs(["--range", "main"]), /usage/);
+  assert.throws(() => parseArgs(["--range", "main...HEAD"]), /usage/);
+  assert.throws(() => parseArgs(["--range", "main.."]), /usage/);
   assert.throws(() => parseArgs(["--staged", "x"]), /usage/);
   assert.throws(() => parseArgs(["--text"]), /usage/);
 });

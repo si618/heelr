@@ -336,7 +336,7 @@ export function parseArgs(args) {
   if (
     first === "--range" &&
     second &&
-    /^[^.]+\.\.[^.]+$/.test(second) &&
+    /^(?!.*\.\.\.).+?\.\..+$/.test(second) &&
     third === undefined
   ) {
     return { mode: "range", range: second };
@@ -438,7 +438,11 @@ function gather(options) {
       units.push({ where: path, lines: addedLines(diff) });
     }
   } else if (options.mode === "range") {
-    const [old, tip] = options.range.split("..");
+    const at = options.range.indexOf("..");
+    const [old, tip] = [
+      options.range.slice(0, at),
+      options.range.slice(at + 2),
+    ];
     if (NO_COMMIT.test(tip)) return units;
     // A branch that's new to the remote has no old commit: its commits are those on no remote.
     const listed = NO_COMMIT.test(old)
