@@ -1487,7 +1487,8 @@ Pi has no permission system, so its limits come from an extension. Recommended: 
 Two more follow from them:
 
 - **A rule in each worktree:** recommended against. The worker can edit, delete, or commit the file, and trusting the worktree loads the repository's own `.codex/` config and hooks too. Rules are also experimental in Codex.
-- **A Codex reviewer's `heelr` commands:** `--sandbox read-only` stops `heelr review finding` writing to Heelr's state folder unless an `allow` rule runs it outside the sandbox, and that rule has the same question of where it loads from. Whether `heelr` reaches `hc`'s socket from inside the sandbox is untested too. Step 4 also tests that `writable_roots` lets a Codex drover start a run with `--worktree` and a worker run `heelr run status`. Recommended: test both in step 4, and keep Codex out of the reading roles until one works.
+- **A Codex reviewer's `heelr` commands:** `--sandbox read-only` stops `heelr review finding` writing to Heelr's state folder unless an `allow` rule runs it outside the sandbox, and that rule has the same question of where it loads from. Whether `heelr` reaches `hc`'s socket from inside the sandbox is untested too. Recommended: test the `allow` rule and the socket in step 4, and keep Codex out of the reading roles until one works.
+- **The writing roles' folders:** whether `writable_roots` lets a Codex drover start a run with `--worktree`, and a worker run `heelr run status`. Step 4 tests it, and Codex takes no writing role until it works.
 
 ### Playbooks and settings
 
