@@ -103,6 +103,19 @@ test("an organisation on visualstudio.com fails unless the allow list names it",
   );
 });
 
+test("an organisation before a service's label on visualstudio.com fails unless the allow list names it", () => {
+  const feed =
+    "https://fabrikam.pkgs.visualstudio.com/_packaging/Feed/nuget/v3/index.json";
+
+  assert.equal(patterns(feed).length, 1);
+  assert.equal(
+    patterns("https://fabrikam.vsrm.visualstudio.com/project").length,
+    1,
+  );
+  assert.deepEqual(patterns(feed, parseAllow("fabrikam")), []);
+  assert.deepEqual(patterns("https://app.vssps.visualstudio.com/_signin"), []);
+});
+
 test("a placeholder in angle brackets or a wildcard host matches no pattern", () => {
   const findings = patterns(
     "`dev.azure.com/<name>`, `*.visualstudio.com`, `vs-ssh.visualstudio.com:v3/<name>`, `users/<name>/`, and `/_git/`",
@@ -655,6 +668,27 @@ test("the program fails a pushed commit whose name a later commit in the push re
     result.stdout,
     /^d\.txt in commit [0-9a-f]{7}:1: matches a branch/m,
   );
+});
+
+test("the program never prints a pushed path that's on the lines list, in its commit's findings either", (t) => {
+  const { repo, state, git, run } = repository(t);
+  const name = "portal-fixtures-for-the-acceptance-tests.txt";
+  writeFileSync(join(state, "deny", "words.txt"), "fabrikam\n");
+  writeFileSync(join(state, "deny", "lines.txt"), `${hashLine(name)}\n`);
+  const old = git("rev-parse", "HEAD").trim();
+  writeFileSync(join(repo, name), "one\nFabrikam\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "add");
+  const tip = git("rev-parse", "HEAD").trim();
+
+  const result = run("--range", `${old}..${tip}`);
+
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stdout,
+    /^the path on line 1 of `git diff-tree [^`]*`:2: matches deny\/words\.txt:1$/m,
+  );
+  assert.doesNotMatch(result.stdout, /acceptance/);
 });
 
 test("the program reads a text from a file or stdin, and names it by its label", (t) => {

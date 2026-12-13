@@ -15,7 +15,7 @@ just install-hooks               # have git run the hooks in .githooks/
 `scripts/leaks.mjs` does the matching, with no dependencies. Its tests are in `scripts/leaks.test.mjs`, and `just test` runs them with `node --test`.
 
 - **Patterns, which need no list of real names.** Each is checked against `leaks.allow.txt`:
-  - `dev.azure.com/<name>`, `ssh.dev.azure.com:v3/<name>`, `<name>.visualstudio.com`, and `vs-ssh.visualstudio.com:v3/<name>`, where the organisation isn't in the allow list.
+  - `dev.azure.com/<name>`, `ssh.dev.azure.com:v3/<name>`, `<name>.visualstudio.com` with any service's label after the name, such as `<name>.pkgs.visualstudio.com`, and `vs-ssh.visualstudio.com:v3/<name>`, where the organisation isn't in the allow list. `app`, `www`, and `marketplace` are Microsoft's own hosts, and pass.
   - `/_git/`, `/pullrequest/<number>`, or `/_workitems/edit/<number>` on a host that isn't in the allow list. On `dev.azure.com` and `*.visualstudio.com`, the organisation decides instead. A host after `//` can be a bare name, such as a server on premises, and anywhere else it needs a dot.
   - An email address whose domain isn't in the allow list, and that the allow list doesn't name whole. The user of an SSH remote, as in `git@<host>:<path>`, isn't an address.
   - A branch of the form `users/<name>/`, where the name isn't in the allow list.
@@ -39,13 +39,13 @@ just install-hooks               # have git run the hooks in .githooks/
 | Where                                             | What it runs                                                     |
 | ------------------------------------------------- | ---------------------------------------------------------------- |
 | `.githooks/pre-commit`                            | `just leaks --staged`                                            |
-| `.githooks/commit-msg`                            | `just leaks-text - "the commit message"`, without what git cuts  |
+| `.githooks/commit-msg`                            | `just leaks-text - "the commit message"`, without a verbose diff |
 | `.githooks/pre-push`                              | `just leaks --range <remote>..<local>` for each ref pushed       |
 | `just check`, so `just verify`                    | `just leaks`                                                     |
 | The `check` job in `.github/workflows/checks.yml` | `just leaks`, and `just leaks-text` on the title and description |
 
 - **`just install-hooks`** sets `core.hooksPath` to `.githooks` for the clone, and `just install` runs it. Each hook fails when `just` isn't on `PATH`, so a missing tool never passes a commit.
-- **`commit-msg` checks what git commits:** it drops the comment lines, and the diff below the scissors line that `git commit -v` adds, so a commit that removes a matched line passes.
+- **`commit-msg` checks the whole message,** lines that start with `#` included, because git keeps them in a message from `-m` or `-F`. It drops the diff below the scissors line that `git commit -v` adds, so a commit that removes a matched line passes. A template's comment line that matches, such as `# On branch users/<name>/fix`, fails too.
 - **`pre-push` reads each commit's own added lines,** with a merge read against its first parent, and each changed file whole at the tip. A name that a later commit in the push removes still fails, because the earlier commit carries it to the remote. A finding in a commit's lines names the file as `<path> in commit <sha>`.
 - **A branch that's new to the remote** reaches `pre-push` with an old commit of zeros. The check then reads the commits no remote has. A deleted branch has a new commit of zeros, and nothing is checked.
 - **CI** runs on `pull_request` with `edited` added to the default types, so a changed title or description runs the workflow again. The checkout fetches the whole history, so `origin/main` is there for the branch's messages. The title and description reach the step through environment variables. CI reads no deny list: [PLAN.md: CI's copy of the deny list](../PLAN.md#cis-copy-of-the-deny-list) is open.

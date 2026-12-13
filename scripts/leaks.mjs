@@ -76,6 +76,9 @@ export function hostAllowed(host, names) {
   return false;
 }
 
+/** The first labels of visualstudio.com hosts that are Microsoft's, and name no organisation. */
+const MICROSOFT_LABELS = new Set(["app", "www", "marketplace"]);
+
 /** Whether a host is Azure DevOps Services', whose path names the organisation. */
 function isAzureDevOps(host) {
   const lower = host.toLowerCase();
@@ -100,13 +103,16 @@ export const PATTERNS = [
   },
   {
     name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
-    // The SSH host `vs-ssh` names the organisation after it, as `vs-ssh.visualstudio.com:v3/<name>`.
+    // The host's first label is the organisation, also before a service's label, as in
+    // `<name>.pkgs.visualstudio.com`. The SSH host `vs-ssh` names it after the host, as
+    // `vs-ssh.visualstudio.com:v3/<name>`, and Microsoft's own hosts name none.
     regex:
-      /(?<![\w.-])([A-Za-z0-9][A-Za-z0-9-]*)\.visualstudio\.com(?::v3\/([A-Za-z0-9][\w.-]*))?/gi,
+      /(?<![\w.-])([A-Za-z0-9][A-Za-z0-9-]*)(?:\.[A-Za-z0-9-]+)*\.visualstudio\.com(?::v3\/([A-Za-z0-9][\w.-]*))?/gi,
     allowed: (match, allow) => {
-      if (match[1].toLowerCase() !== "vs-ssh")
-        return allow.names.has(match[1].toLowerCase());
-      return !match[2] || allow.names.has(match[2].toLowerCase());
+      const label = match[1].toLowerCase();
+      if (label === "vs-ssh")
+        return !match[2] || allow.names.has(match[2].toLowerCase());
+      return MICROSOFT_LABELS.has(label) || allow.names.has(label);
     },
   },
   {
@@ -424,14 +430,10 @@ function gather(options) {
   const units = [];
   // A path is checked as a line of its own. Its place in a listing names it in a finding,
   // since a path that matched is work data itself.
-  const path = (where, place, lines) => {
-    units.push({
-      where,
-      path: where,
-      place,
-      lines: [{ line: 0, text: where }],
-    });
-    units.push({ where, path: where, place, lines });
+  // `where` can say more than the path, such as the commit its lines come from.
+  const path = (name, place, lines, where = name) => {
+    units.push({ where, path: name, place, lines: [{ line: 0, text: name }] });
+    units.push({ where, path: name, place, lines });
   };
   const file = (where, place, bytes) =>
     path(where, place, isText(bytes) ? numbered(bytes.toString("utf8")) : []);
@@ -509,7 +511,7 @@ function gather(options) {
           "--",
           name,
         ]);
-        path(`${name} in commit ${short}`, place, addedLines(diff));
+        path(name, place, addedLines(diff), `${name} in commit ${short}`);
       });
     }
     // The whole of each file at the tip, as the push leaves it.
