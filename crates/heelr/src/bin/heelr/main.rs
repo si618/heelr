@@ -1141,6 +1141,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn completion_offers_the_commands_that_start_with_what_was_typed() {
+        let mut command = Cli::command();
+        let mut expected: Vec<String> = command
+            .get_subcommands()
+            .map(|subcommand| subcommand.get_name().to_string())
+            .filter(|name| name.starts_with('r'))
+            .collect();
+        expected.sort();
+        let args = ["heelr", "r"].map(std::ffi::OsString::from).to_vec();
+
+        let candidates = clap_complete::engine::complete(&mut command, args, 1, None).unwrap();
+
+        let mut offered: Vec<String> = candidates
+            .iter()
+            .map(|candidate| candidate.get_value().to_string_lossy().into_owned())
+            .collect();
+        offered.sort();
+        assert!(expected.contains(&"run".to_string()), "{expected:?}");
+        assert_eq!(offered, expected);
+    }
+
     /// The commands the diagram leaves out, because they don't explain the architecture.
     /// `heelr --help` lists them. A new command gets a chip in the diagram or a place here.
     const NOT_DRAWN: [&str; 10] = [
