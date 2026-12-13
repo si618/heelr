@@ -359,21 +359,18 @@ export function loadDeny(env, state, read) {
 /**
  * Parses the command line.
  * @param {string[]} args
- * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "range", range: string } | { mode: "text", file: string, label?: string }}
+ * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "range", range: string, remote?: string } | { mode: "text", file: string, label?: string }}
  */
 export function parseArgs(args) {
   const [first, second, third, fourth, ...rest] = args;
   const usage =
-    "usage: leaks.mjs [--staged | --range <old>..<new> | --text <file, or - for stdin> [--label <what it is>]]";
+    "usage: leaks.mjs [--staged | --range <old>..<new> [--remote <name or url>] | --text <file, or - for stdin> [--label <what it is>]]";
   if (first === undefined) return { mode: "tracked" };
   if (first === "--staged" && second === undefined) return { mode: "staged" };
-  if (
-    first === "--range" &&
-    second &&
-    /^(?!.*\.\.\.).+?\.\..+$/.test(second) &&
-    third === undefined
-  ) {
-    return { mode: "range", range: second };
+  if (first === "--range" && second && /^(?!.*\.\.\.).+?\.\..+$/.test(second)) {
+    if (third === undefined) return { mode: "range", range: second };
+    if (third === "--remote" && fourth && rest.length === 0)
+      return { mode: "range", range: second, remote: fourth };
   }
   if (first === "--text" && second && third === undefined)
     return { mode: "text", file: second };
@@ -502,10 +499,17 @@ function gather(options) {
       options.range.slice(at + 2),
     ];
     if (NO_COMMIT.test(tip)) return units;
-    // A branch that's new to the remote has no old commit: its commits are those on no remote.
-    const listed = NO_COMMIT.test(old)
-      ? [tip, "--not", "--remotes"]
-      : [`${old}..${tip}`];
+    // A branch that's new to the remote has no old commit: its commits are those the remote
+    // it goes to doesn't have. Only a remote with a name has branches here to show that, and
+    // another remote's history is no guide, so otherwise every commit is checked.
+    const named = git(["remote"])
+      .split("\n")
+      .includes(options.remote ?? "");
+    const listed = !NO_COMMIT.test(old)
+      ? [`${old}..${tip}`]
+      : named
+        ? [tip, "--not", `--remotes=${options.remote}`]
+        : [tip];
     const commits = commitsOf(git(["rev-list", ...listed]));
     // Each commit's own added lines, so a name that a later commit in the push removes
     // still fails: the earlier commit carries it to the remote. A merge is read against

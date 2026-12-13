@@ -4,7 +4,8 @@
 set -euo pipefail
 command -v just >/dev/null || { echo "pre-push: just isn't on PATH, so the leak check can't run" >&2; exit 1; }
 # Git gives a line for each ref it pushes. A remote commit of zeros is a branch that's new
-# there, and a local one of zeros is a deletion, which the check skips.
+# there, and a local one of zeros is a deletion, which the check skips. The first argument
+# names the remote, or is its URL when it has no name.
 while read -r _local_ref local_sha _remote_ref remote_sha; do
-    just leaks --range "$remote_sha..$local_sha" < /dev/null
+    just leaks --range "$remote_sha..$local_sha" --remote "$1" < /dev/null
 done

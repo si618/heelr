@@ -6,6 +6,7 @@ The leak check keeps work data out of this public repository: a name, a URL, or 
 just leaks                       # every tracked file, and the messages of the branch's commits since main
 just leaks --staged              # the lines the next commit adds
 just leaks --range <old>..<new>  # each commit's added lines, the files they change at <new>, and their messages
+just leaks --range <old>..<new> --remote <name>  # the same, for a push to that remote
 just leaks-text <file> [label]   # one text, from a file or from stdin as -
 just install-hooks               # have git run the hooks in .githooks/
 ```
@@ -36,18 +37,18 @@ just install-hooks               # have git run the hooks in .githooks/
 
 ## Where it runs
 
-| Where                                             | What it runs                                                     |
-| ------------------------------------------------- | ---------------------------------------------------------------- |
-| `.githooks/pre-commit`                            | `just leaks --staged`                                            |
-| `.githooks/commit-msg`                            | `just leaks-text - "the commit message"`, without a verbose diff |
-| `.githooks/pre-push`                              | `just leaks --range <remote>..<local>` for each ref pushed       |
-| `just check`, so `just verify`                    | `just leaks`                                                     |
-| The `check` job in `.github/workflows/checks.yml` | `just leaks`, and `just leaks-text` on the title and description |
+| Where                                             | What it runs                                                               |
+| ------------------------------------------------- | -------------------------------------------------------------------------- |
+| `.githooks/pre-commit`                            | `just leaks --staged`                                                      |
+| `.githooks/commit-msg`                            | `just leaks-text - "the commit message"`, without a verbose diff           |
+| `.githooks/pre-push`                              | `just leaks --range <remote>..<local> --remote <name>` for each ref pushed |
+| `just check`, so `just verify`                    | `just leaks`                                                               |
+| The `check` job in `.github/workflows/checks.yml` | `just leaks`, and `just leaks-text` on the title and description           |
 
 - **`just install-hooks`** sets `core.hooksPath` to `.githooks` for the clone, and `just install` runs it. Each hook fails when `just` isn't on `PATH`, so a missing tool never passes a commit.
 - **`commit-msg` checks the message as git will commit it.** It drops the diff below the scissors line that `git commit -v` adds, so a commit that removes a matched line passes. It drops the comment lines only when the message holds the line of git's editor template that says they'll be ignored. That template states the cleanup mode the commit uses, whether a `--cleanup` flag or `commit.cleanup` set it, so a status line such as `# deleted: <path>` doesn't fail the commit that removes the path. Every other message has its `#` lines checked: one from `-m` or `-F`, and one from an editor with `--cleanup=whitespace` or `verbatim`. With `commit.cleanup=strip`, that includes a `-m` or `-F` message's `#` lines, which git drops. One case can't be told apart: `-F` of a file that holds an old strip-mode template, such as `.git/COMMIT_EDITMSG`. Git keeps its comment lines, so the hook names each one that matches by its line in the message, lets the commit through, and `pre-push` refuses the push. A template in a language other than English isn't recognised, so its comment lines are checked.
 - **`pre-push` reads each commit's own added lines,** with a merge read against its first parent, and each changed file whole at the tip. A name that a later commit in the push removes still fails, because the earlier commit carries it to the remote. A finding in a commit's lines names the file as `<path> in commit <sha>`.
-- **A branch that's new to the remote** reaches `pre-push` with an old commit of zeros. The check then reads the commits no remote has. A deleted branch has a new commit of zeros, and nothing is checked.
+- **A branch that's new to the remote** reaches `pre-push` with an old commit of zeros. The check then reads the commits that the remote it goes to doesn't have, by that remote's branches here. Another remote's history doesn't count, since a commit on a private remote can go to a public one. A remote with no name has no branches here, so every commit is checked. Without `--remote`, `--range` checks every commit too. A deleted branch has a new commit of zeros, and nothing is checked.
 - **CI** runs on `pull_request` with `edited` added to the default types, so a changed title or description runs the workflow again. The checkout fetches the whole history, so `origin/main` is there for the branch's messages. The title and description reach the step through environment variables. CI reads no deny list: [PLAN.md: CI's copy of the deny list](../PLAN.md#cis-copy-of-the-deny-list) is open.
 
 ## Agents

@@ -496,6 +496,12 @@ test("parseArgs reads each mode and refuses anything else", () => {
     mode: "range",
     range: "v1.2..HEAD",
   });
+  assert.deepEqual(parseArgs(["--range", "a1..b2", "--remote", "origin"]), {
+    mode: "range",
+    range: "a1..b2",
+    remote: "origin",
+  });
+  assert.throws(() => parseArgs(["--range", "a1..b2", "--remote"]), /usage/);
   assert.throws(() => parseArgs(["--range", "main"]), /usage/);
   assert.throws(() => parseArgs(["--range", "main...HEAD"]), /usage/);
   assert.throws(() => parseArgs(["--range", "main.."]), /usage/);
@@ -634,7 +640,7 @@ test("the program names a path that holds a deny word by its place, and never pr
   assert.doesNotMatch(staged.stdout + tracked.stdout, /fabrikam\.md/i);
 });
 
-test("the program checks a pushed range's files and messages, and a new branch's commits on no remote", (t) => {
+test("the program checks a pushed range's files and messages, and every commit of a new branch when no remote is named", (t) => {
   const { repo, git, run } = repository(t);
   const old = git("rev-parse", "HEAD").trim();
   writeFileSync(
@@ -661,6 +667,36 @@ test("the program checks a pushed range's files and messages, and a new branch's
   );
   assert.equal(deleted.status, 0, deleted.stdout);
   assert.match(deleted.stdout, /^leaks: nothing to check$/m);
+});
+
+test("the program checks a new branch's commits that the remote it goes to doesn't have, though another remote has them", (t) => {
+  const { repo, git, run } = repository(t);
+  for (const name of ["private", "public"]) {
+    git("init", "--quiet", "--bare", join(repo, "..", `${name}.git`));
+    git("remote", "add", name, join(repo, "..", `${name}.git`));
+  }
+  git("push", "--quiet", "public", "main");
+  writeFileSync(join(repo, "h.txt"), "users/fabrikam/fix\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "h");
+  git("push", "--quiet", "private", "main");
+  const tip = git("rev-parse", "HEAD").trim();
+  const fresh = `${"0".repeat(40)}..${tip}`;
+
+  const toPublic = run("--range", fresh, "--remote", "public");
+  const toPrivate = run("--range", fresh, "--remote", "private");
+  const toUrl = run("--range", fresh, "--remote", join(repo, "..", "x.git"));
+  const unnamed = run("--range", fresh);
+
+  assert.equal(toPublic.status, 1);
+  assert.match(
+    toPublic.stdout,
+    /^h\.txt in commit [0-9a-f]{7}:1: matches a branch/m,
+  );
+  assert.equal(toPrivate.status, 0, toPrivate.stdout);
+  assert.match(toPrivate.stdout, /^leaks: nothing to check$/m);
+  assert.equal(toUrl.status, 1);
+  assert.equal(unnamed.status, 1);
 });
 
 test("the program fails a pushed commit whose name a later commit in the push removes", (t) => {
