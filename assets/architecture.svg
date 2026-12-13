@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 926" width="1200" height="926" role="img" aria-labelledby="title desc">
 <title id="title">Heelr architecture</title>
-<desc id="desc">The engineer works in the Herdr app. Its mods, and the agents in herdr-core terminals, call the heelr CLI, which is the only writer of state on disk and publishes the progress report. Reavr, planned, reviews pull requests beside it: it owns the providers, and each program runs the other's CLI. Dashed parts are planned.</desc>
+<desc id="desc">The engineer works in the Herdr app. Its mods, and the agents in herdr-core terminals, call the heelr CLI, which is the only writer of state on disk and publishes the progress report. Reavr, planned, reviews pull requests beside it: it owns the providers, and each program runs the other's CLI. Agent profiles, planned, let heelr start run Claude Code, Pi, Codex, or agy in a terminal. Dashed parts are planned.</desc>
 <style>
   svg { --bg: #f4efe6; --fg: #051737; --muted: #4a5670; --box: #ffffff; --inner: #eef1f6; --line: #6079a4; --accent: #3f5687; --chip: #e3e8f1; }
   @media (prefers-color-scheme: dark) {
@@ -69,6 +69,9 @@
 <rect x="435" y="402" width="310" height="60" rx="10" class="inner"/>
 <text x="447" y="427" class="h3" text-anchor="start">Reviewers · verifier</text>
 <text x="447" y="448" class="mono small muted" text-anchor="start">heelr.review · .round · .reviewer</text>
+<rect x="435" y="472" width="310" height="60" rx="10" class="inner planned"/>
+<text x="447" y="497" class="h3 muted" text-anchor="start">Agent profiles · Phase 5</text>
+<text x="447" y="518" class="mono small muted" text-anchor="start">heelr start · claude pi codex agy</text>
 <line x1="772" y1="292" x2="772" y2="224" class="arrow" marker-end="url(#head)"/>
 <text x="772" y="312" class="small muted" text-anchor="middle">news</text>
 <rect x="828" y="130" width="342" height="420" rx="10" class="box"/>
