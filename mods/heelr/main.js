@@ -1,5 +1,5 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
-// waits on the engineer, and the herd. At the right of its foot are the icons of `Debug`,
+// waits on the engineer, and the herd. At the right of its foot are the icons of `Heelr Debug`,
 // which opens the news, the watcher's log, and the space's state in a dialog, and `Heelr
 // Settings`.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
@@ -370,7 +370,7 @@ export default class Heelr extends View {
     );
 
     const demo = banner(this.report);
-    // The inbox and the herd scroll, so `Heelr Settings` and `Debug` stay at the panel's
+    // The inbox and the herd scroll, so `Heelr Settings` and `Heelr Debug` stay at the panel's
     // foot.
     const body = v_flex()
       .id("heelr-body")
@@ -521,10 +521,10 @@ export default class Heelr extends View {
         .on_click((_event, cx) => act(cx))
         .child(svg(icon).size(15).flex_none());
     // The items sit at the right of the panel's bottom edge, with `Heelr Settings` at the
-    // right edge, where the app draws its own `Settings`. `Debug` and `Heelr Settings` each
+    // right edge, where the app draws its own `Settings`. `Heelr Debug` and `Heelr Settings` each
     // open their dialog on a click, as the app's `Settings` does, and close it on another.
-    // `Clean up` comes straight before `Debug`, because what it removes is what the news
-    // tells of runs that are over, which `Debug` shows. heelr lists what the space's finished
+    // `Heelr Clean up` comes straight before `Heelr Debug`, because what it removes is what the news
+    // tells of runs that are over, which `Heelr Debug` shows. heelr lists what the space's finished
     // runs left, and removes it on a second click. The panel pads its content by 12; the foot
     // takes back 4 of it on the sides and the bottom, so its icons are 8 from the edge, as
     // the app's footer is.

@@ -1090,11 +1090,11 @@ test("showTerminal names a terminal on another machine as the app does", () => {
   assert.deepEqual(here, { name: "terminal.peek", args: { terminal: "t4" } });
 });
 
-test("FOOT puts Debug first, then Heelr Settings at the right edge, each an icon labelled with its name", () => {
+test("FOOT puts Heelr Debug first, then Heelr Settings at the right edge, each an icon labelled with its name", () => {
   assert.deepEqual(
     FOOT.map((item) => [item.id, item.icon, item.label, item.command]),
     [
-      ["heelr-debug", "mods/heelr/bug.svg", "Debug", OPEN_DEBUG],
+      ["heelr-debug", "mods/heelr/bug.svg", "Heelr Debug", OPEN_DEBUG],
       [
         "heelr-settings",
         "mods/workspace-chrome/settings.svg",
@@ -1123,11 +1123,11 @@ test("footItems leaves Clean up out when there's nothing to clean up", () => {
   );
 });
 
-test("CLEAN is drawn as a foot item, a broom labelled Clean up", () => {
+test("CLEAN is drawn as a foot item, a broom labelled Heelr Clean up", () => {
   assert.deepEqual(CLEAN, {
     id: "heelr-clean",
     icon: "mods/heelr/brush-cleaning.svg",
-    label: "Clean up",
+    label: "Heelr Clean up",
   });
 });
 

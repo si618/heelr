@@ -681,16 +681,17 @@ export const OPEN_DEBUG = {
 };
 
 /**
- * The two at the panel's foot, from left to right: `Debug`, then `Heelr Settings` at the
- * right edge, where the app draws its own `Settings`. Each is an icon alone, and its `label`
- * is its tooltip and what a screen reader announces. Each opens its dialog on a click, as
+ * The two at the panel's foot, from left to right: `Heelr Debug`, then `Heelr Settings` at
+ * the right edge, where the app draws its own `Settings`. Each is an icon alone, and its
+ * `label` is its tooltip and what a screen reader announces. Each label starts with `Heelr`,
+ * so it can't be taken for one of the app's own. Each opens its dialog on a click, as
  * the app's `Settings` does, and closes it on a second.
  */
 export const FOOT = [
   {
     id: "heelr-debug",
     icon: "mods/heelr/bug.svg",
-    label: "Debug",
+    label: "Heelr Debug",
     command: OPEN_DEBUG,
   },
   {
@@ -702,14 +703,14 @@ export const FOOT = [
 ];
 
 /**
- * `Clean up`, straight before `Debug` at the foot, drawn as the two after it are: a broom,
+ * `Heelr Clean up`, straight before `Heelr Debug` at the foot, drawn as the two after it are: a broom,
  * with its `label` as its tooltip. It shows only while `canClean` says there's something to
  * clean up.
  */
 export const CLEAN = {
   id: "heelr-clean",
   icon: "mods/heelr/brush-cleaning.svg",
-  label: "Clean up",
+  label: "Heelr Clean up",
 };
 
 /**
