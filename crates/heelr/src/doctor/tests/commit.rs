@@ -213,6 +213,7 @@ fn with_templates_warns_of_each_template_from_another_commit_or_none() {
     let folder = templates(&[
         ("heelr-worker", Some(OTHER)),
         ("heelr-drover", None),
+        ("heelr-verifier", Some(OTHER)),
         ("heelr-reviewer", Some(SHA)),
     ]);
 
@@ -221,7 +222,7 @@ fn with_templates_warns_of_each_template_from_another_commit_or_none() {
     assert_eq!(checked.outcome, Outcome::Warn);
     assert_eq!(
         checked.summary,
-        "the template heelr-drover names no commit; the template heelr-worker is from abc1234, and this heelr is from d5ce815"
+        "the template heelr-drover names no commit; the templates heelr-verifier, heelr-worker are from abc1234, and this heelr is from d5ce815"
     );
     assert_eq!(
         checked.fix.as_deref(),

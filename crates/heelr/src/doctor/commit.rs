@@ -153,12 +153,34 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
     if templates.is_empty() {
         return warn(format!("no Heelr template is in {place}"), fix);
     }
-    let others: Vec<String> = templates
+    // The templates that differ, grouped by the stamp they hold, so one install from
+    // another commit reads as one group and not one line for each template.
+    let mut groups: Vec<(Option<&Stamp>, Vec<&str>)> = Vec::new();
+    for (name, stamp) in templates
         .iter()
         .filter(|(_, stamp)| stamp.as_ref() != Some(own))
-        .map(|(name, stamp)| match stamp {
-            Some(stamp) => format!("the template {name} is from {stamp}"),
-            None => format!("the template {name} names no commit"),
+    {
+        match groups.iter_mut().find(|(held, _)| *held == stamp.as_ref()) {
+            Some((_, names)) => names.push(name),
+            None => groups.push((stamp.as_ref(), vec![name])),
+        }
+    }
+    let others: Vec<String> = groups
+        .iter()
+        .map(|(stamp, names)| {
+            let one = names.len() == 1;
+            let noun = if one { "template" } else { "templates" };
+            let names = names.join(", ");
+            match stamp {
+                Some(stamp) => format!(
+                    "the {noun} {names} {} from {stamp}",
+                    if one { "is" } else { "are" }
+                ),
+                None => format!(
+                    "the {noun} {names} {} no commit",
+                    if one { "names" } else { "name" }
+                ),
+            }
         })
         .collect();
     if !others.is_empty() {
