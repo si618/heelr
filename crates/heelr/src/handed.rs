@@ -3,12 +3,13 @@
 //! `heelr review more` hands back. The command records it in the space's `inbox.jsonl`
 //! before the worker is sent its line, so a record that can't be written leaves nothing
 //! sent. Once it knows the line's outcome, it records that the line went, or takes the
-//! record back. It holds the space's handing lock from the record until then, and the
-//! watcher waits for that lock before it reads the work, so work it reads with no outcome
+//! record back. It holds the space's handing lock from the record until then. The watcher
+//! tries that lock briefly before it reads the work, and while a command holds it, leaves
+//! the work for the drover's label or its next heartbeat. So work it reads with no outcome
 //! is work whose command ended without one: it was stopped, or its last write failed. The
 //! watcher makes no news of it, because nothing shows whether its line went. A line that
-//! went still makes news when the worker's turn on it changes the work.
-//! Once the line went, the command sets the drover's `heelr.verdict` label, as
+//! went still makes news when the worker's turn on it changes the work. Once the line
+//! went, the command releases the lock and sets the drover's `heelr.verdict` label, as
 //! `heelr review submit` does, so the watcher hears of it at once. The watcher makes the
 //! run's news of it, tells the drover, and records that it did.
 
