@@ -364,3 +364,75 @@ fn watch_tells_the_drover_a_run_is_ready_again_when_the_turn_on_its_work_leaves_
         [Kind::Ready, Kind::WorkSent, Kind::WorkingAgain, Kind::Ready]
     );
 }
+
+/// A space whose run `fix-anchors` last made `last` news in terminal `t3`, and whose
+/// engineer then sent its worker a follow-up on F3.
+fn followed_up(last: Kind) -> (TempDir, Space) {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let told = News {
+        at: 3,
+        address: "t3".to_string(),
+        ..news(last, None)
+    };
+    space.news().append(&told).unwrap();
+    let work = crate::handed::Handed {
+        worktree: "fix-anchors".to_string(),
+        run: "fix-anchors".to_string(),
+        work: crate::handed::Work::FollowUp {
+            on: "F3".to_string(),
+        },
+        at: 4,
+    };
+    crate::handed::keep(&space, &work).unwrap();
+    (state, space)
+}
+
+#[test]
+fn watch_tells_the_drover_once_of_a_follow_up_sent_to_a_ready_run() {
+    let (state, space) = followed_up(Kind::Ready);
+    let events = vec![
+        Event::Snapshot(vec![drover("t1")]),
+        Event::Heartbeat,
+        Event::Heartbeat,
+    ];
+
+    let (_, sent) = follow(&state, events);
+
+    assert_eq!(
+        sent,
+        [(
+            "t1".to_string(),
+            "heelr news: run `fix-anchors` has work again in terminal t3: the engineer sent its worker a follow-up on F3".to_string()
+        )]
+    );
+    let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::Ready, Kind::WorkSent]);
+}
+
+#[test]
+fn watch_says_why_a_follow_up_to_a_run_that_waits_on_its_worker_is_no_news() {
+    let (state, space) = followed_up(Kind::ChangesRequested);
+
+    let (out, sent) = follow(&state, vec![Event::Snapshot(vec![drover("t1")])]);
+
+    assert_eq!(
+        out,
+        "watching space sp1\nreview of fix-anchors: the engineer sent its worker a follow-up on F3, which is no news, because run `fix-anchors` doesn't wait on the engineer\n"
+    );
+    assert_eq!(sent, []);
+    assert_eq!(recorded(&space).len(), 1);
+}
+
+#[test]
+fn watch_says_why_a_follow_up_to_a_run_that_is_done_is_no_news() {
+    let (state, space) = followed_up(Kind::Done);
+
+    let (out, sent) = follow(&state, vec![Event::Snapshot(vec![drover("t1")])]);
+
+    assert_eq!(
+        out,
+        "watching space sp1\nreview of fix-anchors: the engineer sent its worker a follow-up on F3, which is no news, because run `fix-anchors` is done\n"
+    );
+    assert_eq!(sent, []);
+}

@@ -280,6 +280,7 @@ const COLOURS = {
   "review-stopped": "blocked",
   approved: "done",
   "changes-requested": "working",
+  "work-sent": "working",
   done: "done",
 };
 

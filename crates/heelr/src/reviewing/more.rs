@@ -12,6 +12,7 @@ use crate::error::Error;
 use crate::findings;
 use crate::fixes::{self, Reached};
 use crate::git;
+use crate::handed::{self, Handed, Work};
 use crate::hc::{Hc, task_not_sent};
 use crate::review::{self, Round};
 use crate::state::Space;
@@ -77,7 +78,13 @@ pub(crate) fn handed_back(
 /// the latest round's findings were kept for the engineer, and this hands them to the run's
 /// worker as the watcher would have. The worker's next delivery opens a round, and a round
 /// after that with findings to fix stops the review again.
-pub fn more(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Result<More, Error> {
+pub fn more(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    folder: &Path,
+    at: u64,
+) -> Result<More, Error> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
@@ -95,6 +102,24 @@ pub fn more(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resul
     let fixes = fixes::to_fix(&threads);
     if fixes.is_empty() {
         return Err(none());
+    }
+    // The drover hears of the findings once their line went, so the record goes first,
+    // and a line that doesn't go takes it back. A round with no run has nobody to hand
+    // them to, which `hand_back` says.
+    let handed = fixes::run_in(space, round)?.map(|run| Handed {
+        worktree: worktree.clone(),
+        run,
+        work: Work::More {
+            round: round.n,
+            findings: fixes
+                .iter()
+                .map(|thread| thread.finding.id.clone())
+                .collect(),
+        },
+        at,
+    });
+    if let Some(handed) = &handed {
+        handed::keep(space, handed)?;
     }
     // The watcher gives a shell a heartbeat's notice before it ends it. This command runs
     // once, and might run in that shell, so the engineer ends it.
@@ -114,8 +139,12 @@ pub fn more(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Resul
             command: "heelr review more",
         },
         other => other,
-    })?
-    .ok_or_else(none)?;
+    });
+    if let Some(handed) = &handed {
+        let went = matches!(&back, Ok(Some(back)) if back.line_sent);
+        handed::sent(hc, space, space_id, handed, went)?;
+    }
+    let back = back?.ok_or_else(none)?;
     Ok(More {
         schema: review::SCHEMA,
         worktree,
@@ -156,7 +185,7 @@ mod tests {
         let (_state, repo, space) = stopped_with_one_kept();
         let hc = with_worker();
 
-        let more = more(&hc, &space, "sp1", repo.path()).unwrap();
+        let more = more(&hc, &space, "sp1", repo.path(), 9).unwrap();
 
         let expected = More {
             schema: review::SCHEMA,
@@ -188,7 +217,7 @@ mod tests {
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
 
-        let result = more(&hc, &space, "sp1", repo.path());
+        let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         assert!(matches!(result, Err(Error::NoMore { .. })), "{result:?}");
         assert_eq!(hc.sent.borrow().len(), 1, "only the watcher's line went");
@@ -203,7 +232,7 @@ mod tests {
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);
 
-        let more = more(&hc, &space, "sp1", repo.path()).unwrap();
+        let more = more(&hc, &space, "sp1", repo.path(), 9).unwrap();
 
         assert_eq!((more.round, more.findings), (1, vec!["F1".to_string()]));
         assert_eq!(hc.sent.borrow().len(), 1, "only this command's line went");
@@ -214,7 +243,7 @@ mod tests {
         let (_state, repo, space) = third_round_confirmed();
         let hc = with_worker();
 
-        let result = more(&hc, &space, "sp1", repo.path());
+        let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         assert!(matches!(result, Err(Error::NoMore { .. })), "{result:?}");
         assert_eq!(hc.sent.borrow().len(), 0);
@@ -236,7 +265,7 @@ mod tests {
         findings::vote(&space, repo.path(), "F2", false, "nor here", false, 11).unwrap();
         let hc = with_worker();
 
-        let result = more(&hc, &space, "sp1", repo.path());
+        let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         assert!(matches!(result, Err(Error::NoMore { .. })), "{result:?}");
         assert_eq!(hc.sent.borrow().len(), 0);
@@ -250,7 +279,7 @@ mod tests {
         hc.terminals
             .push(fixes::fixture::stopped("t3", "fix-anchors"));
 
-        let result = more(&hc, &space, "sp1", repo.path());
+        let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         assert!(
             matches!(&result, Err(Error::WorkerShell { address, .. }) if address == "t3"),
@@ -266,7 +295,7 @@ mod tests {
         let hc = with_worker();
         hc.refuse_send.set(true);
 
-        let result = more(&hc, &space, "sp1", repo.path());
+        let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         let after = fs::read_to_string(space.fixes(&name_of(&repo), 3)).unwrap();
         assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
@@ -274,9 +303,42 @@ mod tests {
     }
 
     #[test]
+    fn more_records_the_findings_it_handed_back_for_the_watcher() {
+        let (_state, repo, space) = stopped_with_one_kept();
+
+        more(&with_worker(), &space, "sp1", repo.path(), 9).unwrap();
+
+        let untold = handed::untold(&space).unwrap();
+        assert_eq!(
+            untold,
+            [Handed {
+                worktree: name_of(&repo),
+                run: "fix-anchors".to_string(),
+                work: Work::More {
+                    round: 3,
+                    findings: vec!["F2".to_string()]
+                },
+                at: 9,
+            }]
+        );
+    }
+
+    #[test]
+    fn more_leaves_no_work_for_the_watcher_when_the_line_is_not_sent() {
+        let (_state, repo, space) = stopped_with_one_kept();
+        let hc = with_worker();
+        hc.refuse_send.set(true);
+
+        let result = more(&hc, &space, "sp1", repo.path(), 9);
+
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(handed::untold(&space).unwrap(), []);
+    }
+
+    #[test]
     fn more_to_text_names_the_findings_the_run_and_the_terminal() {
         let (_state, repo, space) = stopped_with_one_kept();
-        let more = more(&with_worker(), &space, "sp1", repo.path()).unwrap();
+        let more = more(&with_worker(), &space, "sp1", repo.path(), 9).unwrap();
 
         let text = more.to_text();
 

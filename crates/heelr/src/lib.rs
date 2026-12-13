@@ -15,6 +15,7 @@ pub mod findings;
 pub mod fixes;
 pub mod follow_ups;
 pub mod git;
+pub mod handed;
 pub mod hc;
 pub mod inbox;
 pub mod learn;

@@ -171,7 +171,7 @@ folder: string | null, };
 
 export type Why = "no-drover" | "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
 
-export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "changes-requested" | "done" | "drover-ended";
+export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "changes-requested" | "work-sent" | "done" | "drover-ended";
 
 export type Logged = { 
 /**
@@ -1042,7 +1042,7 @@ sent: Sent | null,
 waits: Waits | null, 
 /**
  * The submission that already gave this verdict on the round, such as `S1`, when one
- * did. The verdict was news of the run then, so this one is no news.
+ * did. The verdict was news of the run then, so only what this one sends is news.
  */
 repeats: string | null, 
 /**

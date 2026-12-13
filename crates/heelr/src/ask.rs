@@ -17,6 +17,7 @@ use crate::error::Error;
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Sent};
 use crate::follow_ups::{self, FollowUp};
+use crate::handed::{self, Handed, Work};
 use crate::hc::{Hc, live_terminals, task_not_sent};
 use crate::marks::{self, Mark};
 use crate::review::{self, Round};
@@ -254,9 +255,21 @@ pub fn follow_up(
                 text: &text,
                 pointer: &pointer,
             };
+            // The drover hears of the follow-up once its line went, so the record goes first,
+            // and a line that doesn't go takes it back.
+            let handed = Handed {
+                worktree: worktree.clone(),
+                run: run.clone(),
+                work: Work::FollowUp { on: id.clone() },
+                at,
+            };
             let live = live_terminals(hc, space_id)?;
+            handed::keep(space, &handed)?;
             let sent = fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)
-                .map_err(by_hand("heelr review follow-up --now"))?;
+                .map_err(by_hand("heelr review follow-up --now"));
+            let went = sent.as_ref().is_ok_and(|sent| sent.line_sent);
+            handed::sent(hc, space, space_id, &handed, went)?;
+            let sent = sent?;
             Ok(FollowedUp {
                 schema: review::SCHEMA,
                 worktree: worktree.clone(),
@@ -877,6 +890,47 @@ mod tests {
         assert!(matches!(refused, Error::HcFailed { .. }), "{refused}");
         assert_eq!(log(&space, &repo), before);
         assert!(!space.follow_up(&name_of(&repo), "C1").exists());
+    }
+
+    #[test]
+    fn follow_up_records_the_work_for_the_watcher_once_its_line_went() {
+        let (_state, repo, space) = answered();
+
+        follow_up(
+            &with_worker(),
+            &space,
+            "sp1",
+            repo.path(),
+            "C1",
+            "of rows?",
+            9,
+        )
+        .unwrap();
+
+        let untold = handed::untold(&space).unwrap();
+        assert_eq!(
+            untold,
+            [Handed {
+                worktree: name_of(&repo),
+                run: "fix-anchors".to_string(),
+                work: Work::FollowUp {
+                    on: "C1".to_string()
+                },
+                at: 9,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_follow_up_whose_line_cannot_be_sent_leaves_no_work_for_the_watcher() {
+        let (_state, repo, space) = answered();
+        let hc = with_worker();
+        hc.refuse_send.set(true);
+
+        let refused = follow_up(&hc, &space, "sp1", repo.path(), "C1", "of rows?", 9);
+
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(handed::untold(&space).unwrap(), []);
     }
 
     #[test]

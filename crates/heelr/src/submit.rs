@@ -622,7 +622,7 @@ fn verdict_value(worktree: &str, submission: &Submission) -> String {
 /// listing of the space already found, if the command made one. The verdict is already
 /// kept, and the watcher reads it at its next heartbeat anyway, so neither a space with no
 /// drover nor a label `hc` refuses fails the command.
-fn tell_drover(
+pub(crate) fn tell_drover(
     hc: &impl Hc,
     space_id: &str,
     listed: Option<Option<String>>,

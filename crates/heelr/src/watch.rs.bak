@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::clean;
 use crate::error::Error;
+use crate::handed;
 use crate::hc::{
     DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
     space_of, space_shown,
@@ -330,6 +331,54 @@ fn tell_verdicts(
         Err(error) => trouble.say(
             journal,
             format!("couldn't read the engineer's verdicts: {error}"),
+        ),
+    }
+    news
+}
+
+/// Makes the news of each piece of work the engineer handed a worker outside a submission
+/// since the watcher last looked, and returns it. Work that's no news writes a line that
+/// says why. Each is recorded as told, so it's news once. A log that can't be read or
+/// written says so once, and the work is tried again at the next status or heartbeat.
+fn tell_handed(
+    space: &Space,
+    tracker: &mut Tracker,
+    at: u64,
+    trouble: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+) -> Vec<News> {
+    let mut news = Vec::new();
+    let mut tell = || -> Result<(), Error> {
+        for work in handed::untold(space)? {
+            let done = run::done_at(space, &work.run)?.is_some();
+            handed::told(space, &work)?;
+            let detail = work.detail();
+            let made = if done {
+                None
+            } else {
+                tracker.handed(&work.run, detail.clone(), at)
+            };
+            match made {
+                Some(item) => news.push(item),
+                None => journal.line(&format!(
+                    "review of {}: {detail}, which is no news, because run `{}` {}",
+                    work.worktree,
+                    work.run,
+                    if done {
+                        "is done"
+                    } else {
+                        "doesn't wait on the engineer"
+                    }
+                )),
+            }
+        }
+        Ok(())
+    };
+    match tell() {
+        Ok(()) => trouble.clear(),
+        Err(error) => trouble.say(
+            journal,
+            format!("couldn't read the work the engineer handed: {error}"),
         ),
     }
     news
@@ -697,6 +746,7 @@ pub fn watch(
 
     let mut unwritten = Unwritten::default();
     let mut verdict_trouble = Complaint::default();
+    let mut handed_trouble = Complaint::default();
     // When the watcher next looks for something to clean up on its own.
     let mut clean_due = 0;
     let mut clean_trouble = Complaint::default();
@@ -958,6 +1008,13 @@ pub fn watch(
                     &mut verdict_trouble,
                     &mut journal,
                 );
+                decided.extend(tell_handed(
+                    &folder,
+                    &mut tracker,
+                    at,
+                    &mut handed_trouble,
+                    &mut journal,
+                ));
             }
             // A review that ended is news of its run, which the inbox and the page show.
             let mut ended_reviews = !decided.is_empty();
