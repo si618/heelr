@@ -58,6 +58,7 @@ fn rendered() -> String {
         watch::Logged,
         // `heelr clean --json`
         clean::Cleaned,
+        clean::Learnings,
         // `heelr settings show --json`, and `set` and `unset`
         settings::Shown,
         settings::Setting,

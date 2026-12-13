@@ -88,6 +88,8 @@ heelr learn "<what happened>" --helped "<what would have helped>"
 
 Heelr adds the time and, from your terminal's labels, your role and run or round. `--about heelr|prompt|repository|work` says where the fix would go.
 
+`heelr reflect`, from the drover or the engineer, writes the learnings no reflection has read, a digest of each run, and the paths of the space's prompts to one file, and prints its path.
+
 ## Other commands
 
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can move work by, and the reviewers a playbook can name. `show <name>` prints one.

@@ -181,6 +181,15 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Gather the learnings no reflection has read, a digest of each run, and the prompts the space used, into one file
+    Reflect {
+        /// The space to reflect on. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
     /// Show your own settings, and change them
     Settings {
         #[command(subcommand)]
