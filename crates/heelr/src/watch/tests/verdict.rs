@@ -435,4 +435,5 @@ fn watch_says_why_a_follow_up_to_a_run_that_is_done_is_no_news() {
         "watching space sp1\nreview of fix-anchors: the engineer sent its worker a follow-up on F3, which is no news, because run `fix-anchors` is done\n"
     );
     assert_eq!(sent, []);
+    assert_eq!(recorded(&space).len(), 1);
 }
