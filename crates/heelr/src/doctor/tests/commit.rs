@@ -214,7 +214,8 @@ fn templates(installed: &[(&str, Option<&str>)]) -> TempDir {
 }
 
 /// A templates folder with every template this `heelr` starts, each holding `SHA` unless
-/// `changed` gives it other stamp text, or none.
+/// `changed` gives it other stamp text, or none. A name in `changed` that isn't one of
+/// them is left out.
 fn every_template(changed: &[(&str, Option<&str>)]) -> TempDir {
     let installed: Vec<(&str, Option<&str>)> = TEMPLATES
         .iter()
@@ -370,7 +371,12 @@ fn with_templates_names_a_missing_template_beside_one_from_another_commit() {
 
 #[test]
 fn with_templates_leaves_out_a_heelr_template_this_heelr_does_not_start() {
-    let folder = every_template(&[("heelr-retired", Some(OTHER))]);
+    let folder = every_template(&[]);
+    fs::write(
+        folder.path().join("heelr-retired.md"),
+        format!("---\ncommand: claude\n{TEMPLATE_KEY}: {OTHER}\n---\nBody.\n"),
+    )
+    .unwrap();
 
     let checked = templates_check(Some(&stamp(SHA, false)), Some(folder.path()));
 
