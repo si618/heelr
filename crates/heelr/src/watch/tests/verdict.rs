@@ -383,10 +383,18 @@ fn followed_up(last: Kind) -> (TempDir, Space) {
             on: "F3".to_string(),
         },
         at: 4,
-        reach: None,
+        reach: Some(crate::handed::Reach {
+            address: "t3".to_string(),
+            turn: 1,
+        }),
     };
     crate::handed::keep(&space, &work).unwrap();
     (state, space)
+}
+
+/// The runs whose reach the watcher recorded in `space`.
+fn reached(space: &Space) -> Vec<String> {
+    crate::handed::reaches(space).unwrap().into_keys().collect()
 }
 
 #[test]
@@ -409,6 +417,7 @@ fn watch_tells_the_drover_once_of_a_follow_up_sent_to_a_ready_run() {
     );
     let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
     assert_eq!(kinds, [Kind::Ready, Kind::WorkSent]);
+    assert_eq!(reached(&space), ["fix-anchors"]);
 }
 
 #[test]
@@ -423,6 +432,7 @@ fn watch_says_why_a_follow_up_to_a_run_that_waits_on_its_worker_is_no_news() {
     );
     assert_eq!(sent, []);
     assert_eq!(recorded(&space).len(), 1);
+    assert_eq!(reached(&space), [""; 0], "work that's no news has no reach");
 }
 
 #[test]
@@ -477,6 +487,12 @@ fn watch_that_starts_after_the_turn_on_sent_work_ended_says_the_run_is_ready_aga
     );
     let kinds: Vec<Kind> = recorded(&space).iter().map(|news| news.kind).collect();
     assert_eq!(kinds, [Kind::Ready, Kind::WorkSent, Kind::Ready]);
+    let reaches: Vec<(String, u64)> = crate::handed::reaches(&space)
+        .unwrap()
+        .into_iter()
+        .map(|(run, reach)| (run, reach.turn))
+        .collect();
+    assert_eq!(reaches, [("fix-anchors".to_string(), 1)]);
 }
 
 #[test]
@@ -491,6 +507,23 @@ fn watch_that_starts_again_after_the_turn_on_sent_work_ended_says_the_run_is_rea
         ..news(Kind::WorkSent, Some("sent"))
     };
     space.news().append(&told).unwrap();
+    let reach = decided.reach.clone().unwrap();
+    crate::handed::reached(&space, "fix-anchors", &reach).unwrap();
+    // A follow-up whose line didn't go found the worker after its turn on the submission.
+    let taken_back = crate::handed::Handed {
+        worktree: decided.worktree.clone(),
+        run: "fix-anchors".to_string(),
+        work: crate::handed::Work::FollowUp {
+            on: "C1".to_string(),
+        },
+        at: 6,
+        reach: Some(crate::handed::Reach {
+            turn: reach.turn + 1,
+            ..reach
+        }),
+    };
+    crate::handed::keep(&space, &taken_back).unwrap();
+    crate::handed::told(&space, &taken_back).unwrap();
     let events = vec![Event::Snapshot(vec![
         drover("t1"),
         worker("t3", "fix-anchors", Some("idle"), 2),

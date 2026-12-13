@@ -412,3 +412,31 @@ fn handed_says_a_turn_that_ended_unseen_ended_its_turn_when_nothing_can_compare_
         [(Kind::WorkSent, Some(SENT)), (Kind::TurnEnded, None)]
     );
 }
+
+#[test]
+fn handed_says_each_piece_of_work_whose_turn_ended_unseen_ended() {
+    let mut tracker = listed("t2", 5);
+    tracker.handed(
+        "fix-anchors",
+        SENT.to_string(),
+        6,
+        Some(reach("t2", 3)),
+        &mut delivered(true),
+    );
+
+    let second = tracker.handed(
+        "fix-anchors",
+        "a follow-up on F4".to_string(),
+        7,
+        Some(reach("t2", 4)),
+        &mut delivered(true),
+    );
+
+    assert_eq!(
+        kinds_of(&second),
+        [
+            (Kind::WorkSent, Some("a follow-up on F4")),
+            (Kind::Ready, Some(LEFT))
+        ]
+    );
+}

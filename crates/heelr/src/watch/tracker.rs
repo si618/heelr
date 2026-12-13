@@ -1005,7 +1005,8 @@ fn ended_unseen(tracked: &Tracked, address: &str, reach: Option<&Reach>) -> bool
 
 /// The news that the turn on work the engineer sent, which no watcher followed, has ended:
 /// the run's news from before the work when the turn left the work as it was delivered,
-/// and `turn-ended` otherwise. Its listing is used up.
+/// and `turn-ended` otherwise. The listing stays until the worker's next status, because a
+/// second piece of work told in the same pass might have ended in the same turns.
 fn turn_ended_unseen(
     tracked: &mut Tracked,
     address: &str,
@@ -1013,7 +1014,6 @@ fn turn_ended_unseen(
     at: u64,
     latest: Latest<'_>,
 ) -> News {
-    tracked.listed_turn = None;
     let unchanged = latest
         .latest(&tracked.run)
         .filter(|progress| progress.ready)
@@ -1039,7 +1039,9 @@ fn restored(run: &str, address: &str, before: Option<&Recorded>, at: u64) -> New
     let (kind, said) = before.map_or((Kind::Ready, None), |before| {
         (before.kind, before.detail.as_deref())
     });
+    // News made again already says so, and says it once.
     let detail = match said {
+        Some(said) if said.starts_with(AS_DELIVERED) => said.to_string(),
         Some(said) => format!("{AS_DELIVERED}; {said}"),
         None => AS_DELIVERED.to_string(),
     };

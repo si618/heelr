@@ -310,7 +310,11 @@ fn tell_verdicts(
                             unread: None,
                         };
                         let reach = decided.reach.clone();
-                        let made = tracker.handed(&decided.run, detail, at, reach, &mut runs);
+                        let made =
+                            tracker.handed(&decided.run, detail, at, reach.clone(), &mut runs);
+                        if let (false, Some(reach)) = (made.is_empty(), &reach) {
+                            handed::reached(space, &decided.run, reach)?;
+                        }
                         if made.is_empty() {
                             journal.line(&format!(
                                 "review of {}: what submission {} sent is no news, because run `{}` doesn't wait on the engineer",
@@ -368,8 +372,12 @@ fn tell_handed(
                     space,
                     unread: None,
                 };
-                let reach = work.reach.clone();
-                tracker.handed(&work.run, detail.clone(), at, reach, &mut runs)
+                let made =
+                    tracker.handed(&work.run, detail.clone(), at, work.reach.clone(), &mut runs);
+                if let (false, Some(reach)) = (made.is_empty(), &work.reach) {
+                    handed::reached(space, &work.run, reach)?;
+                }
+                made
             };
             if made.is_empty() {
                 journal.line(&format!(

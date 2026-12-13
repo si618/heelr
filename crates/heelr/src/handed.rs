@@ -52,24 +52,29 @@ impl Reach {
     }
 }
 
-/// A line of `inbox.jsonl`, with only what [`reaches`] reads of it. A verdict's line holds
-/// the same two fields.
-#[derive(Deserialize)]
-struct Reached {
-    run: Option<String>,
-    reach: Option<Reach>,
+/// Records that the watcher told the drover of work that found the worker of `run` at
+/// `reach`, so a watcher that starts again knows where the work the run waits on found it.
+/// Work taken back, or told as no news, records nothing, so it can't hide that work.
+pub fn reached(space: &Space, run: &str, reach: &Reach) -> Result<(), Error> {
+    space.inbox().append(&Record::Reached {
+        run: run.to_string(),
+        reach: reach.clone(),
+    })
 }
 
-/// Where the latest work each run was sent found its worker, from every piece of work and
-/// every verdict in the space, told or not. A watcher that starts reads it, because the
-/// news log doesn't hold it.
+/// Where the latest work the watcher told the drover of found each run's worker, as
+/// [`reached`] recorded it. A watcher that starts reads it, because the news log doesn't
+/// hold it.
 pub fn reaches(space: &Space) -> Result<std::collections::BTreeMap<String, Reach>, Error> {
     Ok(space
         .inbox()
-        .read::<Reached>()?
+        .read::<Record>()?
         .records
         .into_iter()
-        .filter_map(|line| line.run.zip(line.reach))
+        .filter_map(|record| match record {
+            Record::Reached { run, reach } => Some((run, reach)),
+            _ => None,
+        })
         .collect())
 }
 
@@ -105,6 +110,8 @@ enum Record {
     /// The watcher made its news of the work, or found it had none to make, or the command
     /// took it back because its line didn't go.
     HandedTold { worktree: String, at: u64 },
+    /// The watcher told the drover of work that found the run's worker at `reach`.
+    Reached { run: String, reach: Reach },
     /// A line that says something else, such as a verdict.
     #[serde(other)]
     Other,
@@ -148,7 +155,7 @@ pub fn untold(space: &Space) -> Result<Vec<Handed>, Error> {
             Record::HandedTold { worktree, at } => {
                 untold.retain(|kept| kept.worktree != worktree || kept.at != at);
             }
-            Record::Other => {}
+            Record::Reached { .. } | Record::Other => {}
         }
     }
     Ok(untold)
@@ -224,19 +231,21 @@ mod tests {
     }
 
     #[test]
-    fn reaches_gives_where_the_latest_work_found_each_runs_worker() {
+    fn reaches_gives_where_the_latest_work_told_found_each_runs_worker() {
         let (_state, space) = space();
         let at = |address: &str, turn| Reach {
             address: address.to_string(),
             turn,
         };
-        let found = |reach| Handed {
-            reach,
+        reached(&space, "fix-anchors", &at("t2", 1)).unwrap();
+        reached(&space, "fix-anchors", &at("t2", 4)).unwrap();
+        // Work kept with a reach, but taken back, says nothing of where the worker is.
+        let taken_back = Handed {
+            reach: Some(at("t2", 9)),
             ..follow_up(9)
         };
-        keep(&space, &found(Some(at("t2", 1)))).unwrap();
-        keep(&space, &found(Some(at("t2", 4)))).unwrap();
-        keep(&space, &found(None)).unwrap();
+        keep(&space, &taken_back).unwrap();
+        told(&space, &taken_back).unwrap();
 
         let reaches = reaches(&space).unwrap();
 
