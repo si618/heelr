@@ -73,7 +73,7 @@ fn heelr_runs_its_command_when_another_programs_variable_is_set() {
 
     let printed = heelr(variable, &["--version"]);
 
-    assert_eq!(printed.trim(), concat!("heelr ", env!("CARGO_PKG_VERSION")));
+    assert_eq!(printed.trim(), format!("heelr {}", heelr::stamp::version()));
 }
 
 #[test]

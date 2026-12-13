@@ -130,6 +130,14 @@ fn main() -> ExitCode {
                 .ok()
                 .flatten();
             let mut report = doctor::report(&hc);
+            let own = heelr::stamp::own();
+            let program = std::env::current_exe().ok();
+            report = doctor::with_commit(report, own.as_ref(), program.as_deref());
+            let templates =
+                heelr::stamp::templates_folder(heelr::state::Platform::current(), |name| {
+                    std::env::var_os(name)
+                });
+            report = doctor::with_templates(report, own.as_ref(), templates.as_deref());
             // The space check needs a space, so it runs in a terminal that belongs to one.
             let here = heelr::hc::space_of(&hc, None).ok();
             if let Some(space) = &here {

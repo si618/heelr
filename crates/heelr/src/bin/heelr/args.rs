@@ -11,7 +11,7 @@ use heelr::{findings, learn, playbook, settings, submit};
 
 #[derive(Parser)]
 #[command(
-    version,
+    version = heelr::stamp::version(),
     about,
     arg_required_else_help = true,
     args_conflicts_with_subcommands = true,

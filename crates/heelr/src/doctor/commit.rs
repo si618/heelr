@@ -1,0 +1,179 @@
+//! The checks that compare the stamp `heelr` was built with: with `main` in the checkout it
+//! was built from, and with the templates `just install-templates` installed. A build
+//! with no stamp never fails them, because `cargo build` makes one.
+
+use std::path::Path;
+
+use super::{Check, INSTALL_CLI_FIX, Outcome, Report};
+use crate::git;
+use crate::stamp::{self, Stamp};
+
+/// The branch the checkout's install is compared with.
+const MAIN: &str = "main";
+
+/// `report` with the `cli-commit` check: this `heelr`, built from the stamp `own`, has every
+/// commit of `main` in the checkout that `just install-cli` recorded beside `program`. It
+/// reads the local repository alone, so it says how far behind the last `git pull` the
+/// install is. Each fault is a warning, because the CLI works, and might lack a command
+/// the templates name.
+pub fn with_commit(mut report: Report, own: Option<&Stamp>, program: Option<&Path>) -> Report {
+    report.push(check_commit(own, program));
+    report
+}
+
+fn check_commit(own: Option<&Stamp>, program: Option<&Path>) -> Check {
+    let id = "cli-commit";
+    let warn = |summary: String, fix: &str| Check {
+        id,
+        outcome: Outcome::Warn,
+        summary,
+        fix: Some(fix.to_string()),
+    };
+    let Some(own) = own else {
+        return warn(
+            "this heelr has no stamp, because `just install-cli` didn't build it, so it isn't compared with main"
+                .to_string(),
+            INSTALL_CLI_FIX,
+        );
+    };
+    let built = if own.dirty {
+        format!(
+            "this heelr is built from {} with uncommitted changes, so it can't be told apart from that commit",
+            own.short()
+        )
+    } else {
+        format!("this heelr is built from {}", own.short())
+    };
+    let fix = if own.dirty {
+        "commit the changes, then run `just install-cli`"
+    } else {
+        INSTALL_CLI_FIX
+    };
+    let Some(checkout) = program.and_then(stamp::checkout_of) else {
+        return warn(
+            format!(
+                "{built}, and no {} beside it names the checkout it came from",
+                stamp::CHECKOUT_FILE
+            ),
+            INSTALL_CLI_FIX,
+        );
+    };
+    let place = checkout.display();
+    let main = match git::commit(&checkout, MAIN) {
+        Ok(Some(main)) => main,
+        Ok(None) => return warn(format!("{built}, and {place} has no branch {MAIN}"), fix),
+        Err(error) => {
+            return warn(
+                format!("{built}, and {MAIN} in {place} wasn't read: {error}"),
+                fix,
+            );
+        }
+    };
+    let past = match git::commit(&checkout, &own.commit) {
+        Ok(Some(_)) => git::commits_past(&checkout, &own.commit, &main),
+        Ok(None) => {
+            return warn(
+                format!(
+                    "{built}, which {place} doesn't hold, so it isn't compared with {MAIN} there"
+                ),
+                fix,
+            );
+        }
+        Err(error) => Err(error),
+    };
+    let short = &main[..main.len().min(own.short().len())];
+    match past {
+        Err(error) => warn(
+            format!("{built}, and {MAIN} in {place} wasn't compared with it: {error}"),
+            fix,
+        ),
+        Ok(0) if own.dirty => warn(
+            format!("{built}, and {MAIN} in {place} has no commit past it"),
+            fix,
+        ),
+        Ok(0) => Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!("{built}, and {MAIN} in {place} has no commit past it"),
+            fix: None,
+        },
+        Ok(commits) => warn(
+            format!(
+                "{built}, and {MAIN} in {place} is at {short}, {commits} {} past it",
+                if commits == 1 { "commit" } else { "commits" }
+            ),
+            fix,
+        ),
+    }
+}
+
+/// `report` with the `templates` check: each Heelr template in `folder`, the one herdr-core
+/// reads, holds the stamp this `heelr` was built with. A template from another commit can
+/// name a command this `heelr` doesn't have. `folder` is `None` when no environment
+/// variable names a home folder.
+pub fn with_templates(mut report: Report, own: Option<&Stamp>, folder: Option<&Path>) -> Report {
+    report.push(check_templates(own, folder));
+    report
+}
+
+fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
+    let id = "templates";
+    let fix = "just install-templates";
+    let warn = |summary: String, fix: &str| Check {
+        id,
+        outcome: Outcome::Warn,
+        summary,
+        fix: Some(fix.to_string()),
+    };
+    let Some(own) = own else {
+        return Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: "this heelr has no stamp, so the templates weren't compared with it"
+                .to_string(),
+            fix: None,
+        };
+    };
+    let Some(folder) = folder else {
+        return warn(
+            "no environment variable names the folder herdr-core reads templates from".to_string(),
+            fix,
+        );
+    };
+    let place = folder.display();
+    let templates = match stamp::templates_in(folder) {
+        Ok(templates) => templates,
+        Err(error) => {
+            return warn(
+                format!("the templates in {place} weren't read: {error}"),
+                fix,
+            );
+        }
+    };
+    if templates.is_empty() {
+        return warn(format!("no Heelr template is in {place}"), fix);
+    }
+    let others: Vec<String> = templates
+        .iter()
+        .filter(|(_, stamp)| stamp.as_ref() != Some(own))
+        .map(|(name, stamp)| match stamp {
+            Some(stamp) => format!("the template {name} is from {stamp}"),
+            None => format!("the template {name} names no commit"),
+        })
+        .collect();
+    if !others.is_empty() {
+        return warn(
+            format!("{}, and this heelr is from {own}", others.join("; ")),
+            "run `just install-cli` and `just install-templates` from the same checkout",
+        );
+    }
+    Check {
+        id,
+        outcome: Outcome::Ok,
+        summary: format!(
+            "the {} Heelr templates in {place} are from {own}, as this heelr is",
+            templates.len()
+        ),
+        fix: None,
+    }
+}
