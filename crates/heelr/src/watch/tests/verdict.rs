@@ -782,7 +782,7 @@ fn watch_makes_no_news_of_work_with_no_outcome_even_once_its_worker_works() {
 
     assert_eq!(sent, [], "a question to the worker makes it work too");
     assert!(
-        out.contains("review of fix-anchors: the engineer sent its worker a follow-up on F3, which is no news, because its command ended before it knew whether the line went"),
+        out.contains("review of fix-anchors: the engineer sent its worker a follow-up on F3, which is no news, because its command recorded no outcome: it was stopped before it knew whether the line went, or the line went and that record couldn't be written"),
         "{out}"
     );
     assert_eq!(still_untold(&space), [0u64; 0], "it's told once");

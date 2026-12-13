@@ -394,13 +394,13 @@ fn tell_handed(
     let mut news = Vec::new();
     let mut tell = || -> Result<(), Error> {
         for handed::Untold { handed: work, went } in handed::untold(space)? {
-            // Work whose command ended without an outcome is no news: nothing shows whether
-            // its line went. A line that went still makes news when the worker's turn on it
+            // Work whose command recorded no outcome is no news: the record doesn't say
+            // whether the command was stopped or its line went and that record failed. A line that went still makes news when the worker's turn on it
             // changes the work, as any turn on a ready run does.
             if !went {
                 handed::told(space, &work, false)?;
                 journal.line(&format!(
-                    "review of {}: {}, which is no news, because its command ended before it knew whether the line went",
+                    "review of {}: {}, which is no news, because its command recorded no outcome: it was stopped before it knew whether the line went, or the line went and that record couldn't be written",
                     work.worktree,
                     work.detail()
                 ));

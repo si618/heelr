@@ -231,8 +231,9 @@ fn handing_failed(space: &Space, source: std::io::Error) -> Error {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Untold {
     pub handed: Handed,
-    /// Whether its command recorded that its line went. `false` when the command ended
-    /// without an outcome, so only the worker can show whether the line went.
+    /// Whether its command recorded that its line went. `false` when the command recorded
+    /// no outcome: it was stopped before it knew, or the line went and that record couldn't
+    /// be written. The watcher takes such work back as no news, and doesn't ask the worker.
     pub went: bool,
 }
 
