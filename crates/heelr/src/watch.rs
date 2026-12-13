@@ -393,10 +393,16 @@ fn tell_handed(
 ) -> Vec<News> {
     let mut news = Vec::new();
     let mut tell = || -> Result<(), Error> {
-        for handed::Untold { handed: work, went } in handed::untold(space)? {
+        // While a command hands a worker work, its outcome isn't known yet, so the work
+        // waits for the label the command sets once it is, or for the next heartbeat.
+        let Some(untold) = handed::untold(space)? else {
+            return Ok(());
+        };
+        for handed::Untold { handed: work, went } in untold {
             // Work whose command recorded no outcome is no news: the record doesn't say
-            // whether the command was stopped or its line went and that record failed. A line that went still makes news when the worker's turn on it
-            // changes the work, as any turn on a ready run does.
+            // whether the command was stopped, or its line went and that record failed. A
+            // line that went still makes news when the worker's turn on it changes the
+            // work, as any turn on a ready run does.
             if !went {
                 handed::told(space, &work, false)?;
                 journal.line(&format!(
@@ -776,10 +782,19 @@ pub fn watch(
     let recorded = log.read::<News>()?.records;
     let mut tracker = Tracker::new(&recorded);
     // The news log doesn't say where work the engineer sent found its worker, which tells
-    // whether the worker's turn on it ended while no watcher ran.
-    for (run, reach) in handed::reaches(&folder).unwrap_or_default() {
-        tracker.reached(&run, reach);
-    }
+    // whether the worker's turn on it ended while no watcher ran. A log that can't be read
+    // says so once the journal is open.
+    let unread_reaches = match handed::reaches(&folder) {
+        Ok(reaches) => {
+            for (run, reach) in reaches {
+                tracker.reached(&run, reach);
+            }
+            None
+        }
+        Err(error) => Some(format!(
+            "couldn't read where the work sent each run found its worker, so a turn on it that ended while no watcher ran waits for the worker's next turn: {error}"
+        )),
+    };
     let mut pending = VecDeque::new();
     let mut shown = Shown::default();
     let mut agents = Agents::default();
@@ -866,7 +881,7 @@ pub fn watch(
             "couldn't read what news the drover took, so none is sent again: {error}"
         )),
     }
-    for line in unread_owed {
+    for line in unread_owed.into_iter().chain(unread_reaches) {
         journal.line(&line);
     }
     if !owed.is_empty() {

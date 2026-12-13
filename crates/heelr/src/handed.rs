@@ -12,7 +12,8 @@
 //! `heelr review submit` does, so the watcher hears of it at once. The watcher makes the
 //! run's news of it, tells the drover, and records that it did.
 
-use std::fs::File;
+use std::fs::{File, TryLockError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -145,10 +146,10 @@ impl Handed {
 enum Record {
     /// The engineer handed a worker work.
     Handed(Handed),
-    /// The watcher made its news of the work, or found it had none to make, or the command
-    /// took it back because its line didn't go.
     /// The work's line went to the worker.
     HandedSent { worktree: String, at: u64 },
+    /// The watcher made its news of the work, or found it had none to make, or the command
+    /// took it back because its line didn't go.
     HandedTold {
         worktree: String,
         at: u64,
@@ -163,23 +164,25 @@ enum Record {
     Other,
 }
 
-/// Records `handed` for the watcher. The caller holds [`handing`] from before this until
-/// after [`sent`], sends the worker its line in between, and calls [`sent`] with whether it
-/// went.
+/// Records `handed` for the watcher. The caller takes [`handing`] before this, sends the
+/// worker its line, and calls [`sent`] with whether it went and the lock.
 pub(crate) fn keep(space: &Space, handed: &Handed) -> Result<(), Error> {
     space.inbox().append(&Record::Handed(handed.clone()))
 }
 
-/// Finishes what [`keep`] started. Work whose line went is the drover's to hear of, so the
-/// drover in `space_id` is labelled, and nothing is written that could fail. The watcher reads the inbox
-/// at its next heartbeat anyway, so a label that can't be set fails nothing. Work whose
-/// line didn't go is taken back, so the watcher makes no news of it.
+/// Finishes what [`keep`] started, and releases `handing` once the outcome is recorded.
+/// Work whose line didn't go is taken back, so the watcher makes no news of it. Work whose
+/// line went is recorded as sent, and a write that fails is ignored, because the line
+/// already went. The drover in `space_id` is then labelled, after the lock is released, so
+/// the watcher that wakes for the label can read the work. The watcher reads the inbox at
+/// its next heartbeat anyway, so a label that can't be set fails nothing.
 pub(crate) fn sent(
     hc: &impl Hc,
     space: &Space,
     space_id: &str,
     handed: &Handed,
     went: bool,
+    handing: File,
 ) -> Result<(), Error> {
     if !went {
         return told(space, handed, false);
@@ -191,6 +194,7 @@ pub(crate) fn sent(
         worktree: handed.worktree.clone(),
         at: handed.at,
     });
+    drop(handing);
     let what = match handed.work {
         Work::FollowUp { .. } => "follow-up",
         Work::More { .. } => "more",
@@ -237,13 +241,29 @@ pub struct Untold {
     pub went: bool,
 }
 
-/// The work in the space that the watcher hasn't made news of, the earliest first. It waits
-/// while a command holds [`handing`], so work whose line is on its way is read once the
-/// command knows whether it went, and taken back if it didn't.
-pub fn untold(space: &Space) -> Result<Vec<Untold>, Error> {
+/// How long [`untold`] tries for the handing lock. A process another one starts holds a
+/// copy of its open files, and so its locks, until the program it runs starts, which takes
+/// far less. A command that sends a worker its line holds the lock for as long as `hc`
+/// takes to start the worker, up to a minute or more.
+const HANDING_TRIED: Duration = Duration::from_millis(250);
+
+/// The work in the space that the watcher hasn't made news of, the earliest first. `None`
+/// while a command holds [`handing`], because the outcome of the work it's handing isn't
+/// known yet. The watcher doesn't wait for it: the command labels the drover once it
+/// knows, and the watcher reads again then, or at its next heartbeat.
+pub fn untold(space: &Space) -> Result<Option<Vec<Untold>>, Error> {
     let lock = handing_file(space)?;
-    lock.lock_shared()
-        .map_err(|source| handing_failed(space, source))?;
+    let tried = Instant::now();
+    loop {
+        match lock.try_lock_shared() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) if tried.elapsed() < HANDING_TRIED => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(source)) => return Err(handing_failed(space, source)),
+        }
+    }
     let records = space.inbox().read::<Record>()?.records;
     drop(lock);
     let mut untold: Vec<Untold> = Vec::new();
@@ -269,13 +289,14 @@ pub fn untold(space: &Space) -> Result<Vec<Untold>, Error> {
             Record::Reached { .. } | Record::Other => {}
         }
     }
-    Ok(untold)
+    Ok(Some(untold))
 }
 
 /// The untold work whose command recorded that its line went.
 #[cfg(test)]
 pub(crate) fn went(space: &Space) -> Vec<Handed> {
     untold(space)
+        .unwrap()
         .unwrap()
         .into_iter()
         .filter(|untold| untold.went)
@@ -304,6 +325,7 @@ mod tests {
     fn listed(space: &Space) -> Vec<Handed> {
         untold(space)
             .unwrap()
+            .unwrap()
             .into_iter()
             .map(|untold| untold.handed)
             .collect()
@@ -315,9 +337,18 @@ mod tests {
         keep(&space, &follow_up(9)).unwrap();
         keep(&space, &follow_up(10)).unwrap();
 
-        sent(&FakeHc::default(), &space, "sp1", &follow_up(10), true).unwrap();
+        sent(
+            &FakeHc::default(),
+            &space,
+            "sp1",
+            &follow_up(10),
+            true,
+            handing(&space).unwrap(),
+        )
+        .unwrap();
 
         let went: Vec<(u64, bool)> = untold(&space)
+            .unwrap()
             .unwrap()
             .into_iter()
             .map(|untold| (untold.handed.at, untold.went))
@@ -357,32 +388,21 @@ mod tests {
     }
 
     #[test]
-    fn untold_waits_while_a_command_hands_work() {
+    fn untold_leaves_work_for_later_while_a_command_hands_it() {
         let (_state, space) = space();
         keep(&space, &follow_up(9)).unwrap();
         let held = handing(&space).unwrap();
-        let (tell, told) = std::sync::mpsc::channel();
-        let reader = space.clone();
+        let started = Instant::now();
 
-        std::thread::spawn(move || tell.send(untold(&reader).unwrap()).unwrap());
+        let untold = untold(&space).unwrap();
 
-        let waited = told.recv_timeout(std::time::Duration::from_millis(200));
-        told_back(&space);
+        let waited = started.elapsed();
         drop(held);
+        assert_eq!(untold, None);
         assert!(
-            waited.is_err(),
-            "read {waited:?} while the line was on its way"
+            waited < Duration::from_secs(2),
+            "waited {waited:?} for the command"
         );
-        assert_eq!(
-            told.recv().unwrap(),
-            [],
-            "the line didn't go, so it was taken back"
-        );
-    }
-
-    /// Takes back follow-up 9, as a command does whose line didn't go.
-    fn told_back(space: &Space) {
-        told(space, &follow_up(9), false).unwrap();
     }
 
     #[test]
@@ -392,7 +412,14 @@ mod tests {
         // A folder where the log should be can't be appended to.
         std::fs::create_dir_all(space.inbox().path()).unwrap();
 
-        let sent = sent(&hc, &space, "sp1", &follow_up(9), true);
+        let sent = sent(
+            &hc,
+            &space,
+            "sp1",
+            &follow_up(9),
+            true,
+            handing(&space).unwrap(),
+        );
 
         assert_eq!(
             sent.ok(),
@@ -516,7 +543,15 @@ mod tests {
         let hc = with_drover();
         keep(&space, &follow_up(9)).unwrap();
 
-        sent(&hc, &space, "sp1", &follow_up(9), false).unwrap();
+        sent(
+            &hc,
+            &space,
+            "sp1",
+            &follow_up(9),
+            false,
+            handing(&space).unwrap(),
+        )
+        .unwrap();
 
         assert_eq!(listed(&space), []);
         assert_eq!(hc.labelled.borrow().len(), 0);
@@ -528,7 +563,15 @@ mod tests {
         let hc = with_drover();
         keep(&space, &follow_up(9)).unwrap();
 
-        sent(&hc, &space, "sp1", &follow_up(9), true).unwrap();
+        sent(
+            &hc,
+            &space,
+            "sp1",
+            &follow_up(9),
+            true,
+            handing(&space).unwrap(),
+        )
+        .unwrap();
 
         assert_eq!(listed(&space), [follow_up(9)]);
         assert_eq!(

@@ -127,11 +127,16 @@ pub fn more(
         }
         None => None,
     };
-    // The watcher waits for the line's outcome before it reads the work.
-    let _handing = handed::handing(space)?;
-    if let Some(handed) = &handed {
-        handed::keep(space, handed)?;
-    }
+    // The watcher leaves the work until the line's outcome is known. A round with no run
+    // records nothing, so it takes no lock.
+    let handing = match &handed {
+        Some(handed) => {
+            let handing = handed::handing(space)?;
+            handed::keep(space, handed)?;
+            Some(handing)
+        }
+        None => None,
+    };
     // The watcher gives a shell a heartbeat's notice before it ends it. This command runs
     // once, and might run in that shell, so the engineer ends it.
     let back = fixes::hand_back(
@@ -151,9 +156,9 @@ pub fn more(
         },
         other => other,
     });
-    if let Some(handed) = &handed {
+    if let (Some(handed), Some(handing)) = (&handed, handing) {
         let went = matches!(&back, Ok(Some(back)) if back.line_sent);
-        handed::sent(hc, space, space_id, handed, went)?;
+        handed::sent(hc, space, space_id, handed, went, handing)?;
     }
     let back = back?.ok_or_else(none)?;
     Ok(More {
@@ -348,9 +353,24 @@ mod tests {
 
         assert!(result.is_err(), "{result:?}");
         assert_eq!(
-            handed::untold(&space).unwrap(),
+            handed::untold(&space).unwrap().unwrap(),
             [],
             "the record was taken back"
+        );
+    }
+
+    #[test]
+    fn more_takes_no_handing_lock_for_a_round_with_no_run() {
+        let (_state, repo, space) = stopped_with_one_kept();
+        // No delivery records a run in the worktree.
+        fs::remove_file(space.progress().path()).unwrap();
+
+        let result = more(&with_worker(), &space, "sp1", repo.path(), 9);
+
+        assert!(matches!(result, Err(Error::NoMore { .. })), "{result:?}");
+        assert!(
+            !space.handing_lock().exists(),
+            "the watcher would leave handed work for a lock that guards none"
         );
     }
 

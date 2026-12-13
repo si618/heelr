@@ -412,7 +412,15 @@ fn followed_up_at(last: Kind, reach: Option<crate::handed::Reach>) -> (TempDir, 
     };
     crate::handed::keep(&space, &work).unwrap();
     let hc = crate::hc::fake::FakeHc::default();
-    crate::handed::sent(&hc, &space, "sp1", &work, true).unwrap();
+    crate::handed::sent(
+        &hc,
+        &space,
+        "sp1",
+        &work,
+        true,
+        crate::handed::handing(&space).unwrap(),
+    )
+    .unwrap();
     (state, space)
 }
 
@@ -762,6 +770,7 @@ fn orphan(at: u64) -> crate::handed::Handed {
 fn still_untold(space: &Space) -> Vec<u64> {
     crate::handed::untold(space)
         .unwrap()
+        .unwrap()
         .into_iter()
         .map(|untold| untold.handed.at)
         .collect()
@@ -786,4 +795,19 @@ fn watch_makes_no_news_of_work_with_no_outcome_even_once_its_worker_works() {
         "{out}"
     );
     assert_eq!(still_untold(&space), [0u64; 0], "it's told once");
+}
+
+#[test]
+fn watch_says_when_it_cannot_read_where_sent_work_found_each_worker() {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    // A folder where the inbox should be can't be read as one.
+    std::fs::create_dir_all(space.inbox().path()).unwrap();
+
+    let (out, _) = follow(&state, vec![Event::Snapshot(vec![drover("t1")])]);
+
+    assert!(
+        out.contains("couldn't read where the work sent each run found its worker, so a turn on it that ended while no watcher ran waits for the worker's next turn: "),
+        "{out}"
+    );
 }

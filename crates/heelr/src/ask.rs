@@ -265,13 +265,13 @@ pub fn follow_up(
                 at,
                 reach: Some(Reach::of(&live, &run)),
             };
-            // The watcher waits for the line's outcome before it reads the work.
-            let _handing = handed::handing(space)?;
+            // The watcher leaves the work until the line's outcome is known.
+            let handing = handed::handing(space)?;
             handed::keep(space, &handed)?;
             let sent = fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)
                 .map_err(by_hand("heelr review follow-up --now"));
             let went = sent.as_ref().is_ok_and(|sent| sent.line_sent);
-            handed::sent(hc, space, space_id, &handed, went)?;
+            handed::sent(hc, space, space_id, &handed, went, handing)?;
             let sent = sent?;
             Ok(FollowedUp {
                 schema: review::SCHEMA,
@@ -938,7 +938,7 @@ mod tests {
 
         assert!(refused.is_err(), "{refused:?}");
         assert_eq!(
-            handed::untold(&space).unwrap(),
+            handed::untold(&space).unwrap().unwrap(),
             [],
             "the record was taken back"
         );
