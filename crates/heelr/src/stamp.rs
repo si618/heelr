@@ -105,7 +105,13 @@ pub fn checkout_of(program: &Path) -> Option<PathBuf> {
 pub fn of_template(text: &str) -> Option<Stamp> {
     let text = text.replace("\r\n", "\n");
     let rest = text.strip_prefix("---\n")?;
-    let front = &rest[..rest.find("\n---")?];
+    // Empty front matter closes on the line after the opening one, with no newline before it.
+    let end = if rest.starts_with("---") {
+        0
+    } else {
+        rest.find("\n---")?
+    };
+    let front = &rest[..end];
     front.lines().find_map(|line| {
         let (key, value) = line.split_once(':')?;
         (key.trim() == TEMPLATE_KEY)

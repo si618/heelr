@@ -103,6 +103,15 @@ fn of_template_ignores_the_key_in_the_body() {
 }
 
 #[test]
+fn of_template_reads_empty_front_matter_as_holding_no_stamp() {
+    let text = format!("---\n---\n{TEMPLATE_KEY}: {SHA}\n---\n");
+
+    let read = of_template(&text);
+
+    assert_eq!(read, None);
+}
+
+#[test]
 fn templates_folder_prefers_xdg_config_home_on_every_platform() {
     let var = |name: &str| (name == "XDG_CONFIG_HOME").then(|| OsString::from("/xdg"));
 
