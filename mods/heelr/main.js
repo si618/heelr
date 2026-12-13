@@ -526,10 +526,13 @@ export default class Heelr extends View {
     // as the app's `Settings` does, and close it on another. `Clean up` comes straight after
     // `Debug`, because what it removes is what the news tells of runs that are over, which
     // `Debug` shows. heelr lists what the space's finished runs left, and removes it on a
-    // second click.
+    // second click. The panel pads its content by 12; the foot takes back 4 of it on the
+    // sides and the bottom, so its icons are 8 from the edge, as the app's footer is.
     const foot = h_flex()
       .id("heelr-foot")
       .flex_none()
+      .mx(-4)
+      .mb(-4)
       .gap(3)
       .items_center()
       .justify_end()
