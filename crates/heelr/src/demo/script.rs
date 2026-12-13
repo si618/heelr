@@ -643,7 +643,11 @@ mod tests {
         let written = written.expect("the drover writes a brief");
         assert_eq!(written.path, Path::new("/briefs").join("alpha.md"));
         let fenced = format!("\n\n```json\n{}\n```\n", fake_scenario("alpha"));
-        assert!(written.text.starts_with("# Brief: alpha\n"), "{}", written.text);
+        assert!(
+            written.text.starts_with("# Brief: alpha\n"),
+            "{}",
+            written.text
+        );
         assert!(written.text.ends_with(&fenced), "{}", written.text);
     }
 
