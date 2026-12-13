@@ -570,6 +570,7 @@ test("the program checks a pushed range's files and messages, and a new branch's
   );
   assert.equal(fresh.status, 1);
   assert.equal(deleted.status, 0, deleted.stdout);
+  assert.match(deleted.stdout, /^leaks: nothing to check$/m);
 });
 
 test("the program reads a text from a file or stdin, and names it by its label", (t) => {

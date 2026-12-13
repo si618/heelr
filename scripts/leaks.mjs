@@ -554,7 +554,9 @@ export function main(args) {
     return 1;
   }
   console.log(
-    `leaks: no work data found in ${units.length === 0 ? "nothing to check" : describe(options)}`,
+    units.length === 0
+      ? "leaks: nothing to check"
+      : `leaks: no work data found in ${describe(options)}`,
   );
   return 0;
 }
