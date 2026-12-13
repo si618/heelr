@@ -138,6 +138,9 @@ const ENGINEER_BODY: &str =
 /// runs are ready it adds a pending comment on each and asks for changes, and once both are ready
 /// again it approves each, and waits for the news that says so. Then it ends the first run
 /// with `heelr run done`, as a drover does once the engineer has merged a run's work.
+///
+/// The route is Markdown that holds the scenario in a fenced `json` block, as a brief is,
+/// so the `heelr-debug` dialog shows it as code.
 pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
     let text = |path: &Path| {
         path.to_str()
@@ -224,15 +227,25 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
                 folder.display()
             )
     }));
-    scenario(&steps)
+    fenced(
+        "Route",
+        "The fake drover plays this scenario in place of a model.",
+        &scenario(&steps),
+    )
 }
 
-/// The brief of a fake worker on `run`: Markdown that holds its [`fake_scenario`] in a
-/// fenced `json` block, which `heelr-fake-agent` reads.
+/// Markdown with `heading` and `about`, then `scenario` in a fenced `json` block, which
+/// `heelr-fake-agent` reads.
+fn fenced(heading: &str, about: &str, scenario: &str) -> String {
+    format!("# {heading}\n\n{about}\n\n```json\n{scenario}\n```\n")
+}
+
+/// The brief of a fake worker on `run`: Markdown that holds its [`fake_scenario`].
 fn fake_brief(run: &str) -> String {
-    format!(
-        "# Brief: {run}\n\nA fake worker plays this scenario in place of a model.\n\n```json\n{}\n```\n",
-        fake_scenario(run)
+    fenced(
+        &format!("Brief: {run}"),
+        "A fake worker plays this scenario in place of a model.",
+        &fake_scenario(run),
     )
 }
 
@@ -631,10 +644,28 @@ mod tests {
     }
 
     #[test]
+    fn fake_route_is_markdown_with_its_scenario_in_a_json_fence() {
+        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+
+        let (head, fence) = route.split_once("\n\n```json\n").unwrap();
+        let json = fence.strip_suffix("\n```\n").unwrap();
+
+        assert_eq!(
+            head,
+            "# Route\n\nThe fake drover plays this scenario in place of a model."
+        );
+        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            scenario.steps[0],
+            Step::Title("space\u{a0}drover".to_string())
+        );
+    }
+
+    #[test]
     fn fake_route_writes_each_brief_as_markdown_with_its_scenario_in_a_json_fence() {
         let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
 
-        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&route).unwrap();
+        let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
 
         let written = scenario.steps.iter().find_map(|step| match step {
             Step::Write(file) => Some(file),
@@ -697,7 +728,7 @@ mod tests {
     fn fake_route_ends_alpha_with_run_done_once_both_runs_are_approved() {
         let route = fake_route(Path::new("demo"), Path::new("demo/fake"));
 
-        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&route).unwrap();
+        let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
 
         let approved = scenario.steps.iter().position(
             |step| matches!(step, Step::WaitForAll(wanted) if wanted[0].contains("was approved")),
@@ -734,7 +765,7 @@ mod tests {
         let titles: Vec<Step> = scenarios
             .iter()
             .map(|text| {
-                let scenario: heelr_fake_agent::Scenario = serde_json::from_str(text).unwrap();
+                let scenario = heelr_fake_agent::scenario_of(text).unwrap();
                 scenario.steps[0].clone()
             })
             .collect();
@@ -855,7 +886,7 @@ mod tests {
         use crate::watch::Kind;
         let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
 
-        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&route).unwrap();
+        let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
 
         let waits: Vec<&Vec<String>> = scenario
             .steps
@@ -897,7 +928,7 @@ mod tests {
             })
         };
 
-        let scenario: heelr_fake_agent::Scenario = serde_json::from_str(&route).unwrap();
+        let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
 
         // What the drover does for the review, between its three waits.
         let parts: Vec<Vec<Step>> = scenario

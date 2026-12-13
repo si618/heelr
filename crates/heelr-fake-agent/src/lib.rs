@@ -231,7 +231,7 @@ fn read_scenario(path: &Path) -> Option<Scenario> {
 
 /// The scenario `text` holds: the whole of it, or else its first fenced `json` block, as a
 /// Markdown brief holds one.
-fn scenario_of(text: &str) -> Option<Scenario> {
+pub fn scenario_of(text: &str) -> Option<Scenario> {
     serde_json::from_str(text)
         .ok()
         .or_else(|| serde_json::from_str(&fenced_json(text)?).ok())
