@@ -1,7 +1,7 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
-// waits on the engineer, and the herd. At the right of its foot are the icons of `Heelr
-// Settings`, and `Debug`, which opens the news, the watcher's log, and the space's state in
-// a dialog.
+// waits on the engineer, and the herd. At the right of its foot are the icons of `Debug`,
+// which opens the news, the watcher's log, and the space's state in a dialog, and `Heelr
+// Settings`.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -20,8 +20,7 @@ import {
 import {
   LINE_NODE,
   askNow,
-  CLEAN,
-  FOOT,
+  footItems,
   banner,
   watcherNote,
   beginCall,
@@ -521,13 +520,14 @@ export default class Heelr extends View {
         .accessibility_label(label)
         .on_click((_event, cx) => act(cx))
         .child(svg(icon).size(15).flex_none());
-    // The items sit at the right of the panel's bottom edge, as the app's `Settings` sits at
-    // the right of its foot. `Heelr Settings` and `Debug` each open their dialog on a click,
-    // as the app's `Settings` does, and close it on another. `Clean up` comes straight after
-    // `Debug`, because what it removes is what the news tells of runs that are over, which
-    // `Debug` shows. heelr lists what the space's finished runs left, and removes it on a
-    // second click. The panel pads its content by 12; the foot takes back 4 of it on the
-    // sides and the bottom, so its icons are 8 from the edge, as the app's footer is.
+    // The items sit at the right of the panel's bottom edge, with `Heelr Settings` at the
+    // right edge, where the app draws its own `Settings`. `Debug` and `Heelr Settings` each
+    // open their dialog on a click, as the app's `Settings` does, and close it on another.
+    // `Clean up` comes straight before `Debug`, because what it removes is what the news
+    // tells of runs that are over, which `Debug` shows. heelr lists what the space's finished
+    // runs left, and removes it on a second click. The panel pads its content by 12; the foot
+    // takes back 4 of it on the sides and the bottom, so its icons are 8 from the edge, as
+    // the app's footer is.
     const foot = h_flex()
       .id("heelr-foot")
       .flex_none()
@@ -537,20 +537,15 @@ export default class Heelr extends View {
       .items_center()
       .justify_end()
       .children(
-        FOOT.map((item) =>
-          footItem(item.id, item.icon, item.label, () =>
-            run(item.command.name, item.command.args),
-          ),
+        footItems(Boolean(space) && canClean(report)).map((item) =>
+          footItem(item.id, item.icon, item.label, (cx) => {
+            if ("command" in item) {
+              run(item.command.name, item.command.args);
+            } else if (space) {
+              this.clean(cx, space, false);
+            }
+          }),
         ),
-      )
-      .children(
-        space && canClean(report)
-          ? [
-              footItem(CLEAN.id, CLEAN.icon, CLEAN.label, (cx) =>
-                this.clean(cx, space, false),
-              ),
-            ]
-          : [],
       );
     // What `heelr status` did about a watcher that had ended or stopped answering is a
     // message, so it's at the foot, over the items. A start that failed is a warning, and
