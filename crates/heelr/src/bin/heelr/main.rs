@@ -1186,7 +1186,7 @@ mod tests {
     fn completion_offers_a_command_once_when_its_alias_matches_too() {
         let command = Cli::command()
             .mut_subcommand("reflect", |reflect| reflect.visible_alias("re"))
-            .subcommand(clap::Command::new("rhidden").hide(true));
+            .subcommand(clap::Command::new("retired").hide(true));
         let expected = expected_completions(&command, "r");
 
         let offered = completed(command, "r");
