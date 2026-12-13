@@ -20,8 +20,9 @@ This is the first version. It records what's decided and what's built, and [Not 
   | `Clean up`, in the panel        | It acts on runs that are over, which only the news in `Debug` tells of                               |
   | The composer's bar, in a review | Only for a comment on a file, on the round, or on lines the page no longer shows, which have no row  |
 
+- **A panel's foot is a row of icons at the right of its bottom edge,** as Herdr 0.1.19 draws `Settings` under its spaces. Each item is an icon alone. It names itself in a tooltip on hover, and to a screen reader. A message at the foot shows over the icons. The `heelr` panel draws `Heelr Settings`, `Debug`, and `Clean up` this way, and the `reavr` panel draws `Reavr Settings`, `Reavr Debug`, and `Clean up` the same. Decided by the engineer on 2026-12-13. Until then each item was an icon and its name, from the left.
 - **One click for each row of a list.** The app takes no click handler from an element inside a list, so a row is one target. A row that needs several actions puts them side by side and works out which was clicked from the pointer's place. Move them into the row's own elements when the app allows it.
-- **What waits on you comes first.** The panel shows the inbox, then the herd, and at its foot `Heelr Settings`, then `Debug`, then `Clean up` when there's something to clean up. Within the inbox, the most urgent item is first.
+- **What waits on you comes first.** The panel shows the inbox, then the herd, and at the right of its foot the icons of `Heelr Settings`, then `Debug`, then `Clean up` when there's something to clean up. Within the inbox, the most urgent item is first.
 
 ## Colour
 
