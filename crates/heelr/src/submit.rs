@@ -536,7 +536,7 @@ pub fn submit(
             let reach = live
                 .as_deref()
                 .zip(run.as_deref())
-                .and_then(|(live, run)| Reach::of(live, run));
+                .map(|(live, run)| Reach::of(live, run));
             let kept = match &run {
                 Some(run) => {
                     verdicts::keep(space, &worktree, &submission, run, repeats.is_some(), reach)?

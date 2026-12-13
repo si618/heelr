@@ -293,7 +293,7 @@ fn tell_verdicts(
             // The record goes first, so a log that can't be written makes no news, and
             // the drover isn't told the same verdict at every heartbeat. Work it sends that
             // found the worker ends the run's earlier reach, whether its own reach is then
-            // written or not. Work that found no live worker keeps it, as `tell_handed` says.
+            // written or not. A record with no reach keeps it, as `tell_handed` says.
             let sends = !done
                 && decided.reach.is_some()
                 && announced.iter().any(|told| {
@@ -395,11 +395,10 @@ fn tell_handed(
     let mut tell = || -> Result<(), Error> {
         for work in handed::untold(space)? {
             let done = run::done_at(space, &work.run)?.is_some();
-            // Work that found the worker of a run that isn't done ends the run's earlier
-            // reach, which its own takes over. Work that's no news is on a run that doesn't
-            // wait on the engineer, whose reach no longer counts. Work that found no live
-            // worker keeps the earlier reach, as the tracker does, so a worker Heelr started
-            // for it still counts as another terminal for the run.
+            // Work with a reach, on a run that isn't done, ends the run's earlier reach, which
+            // its own takes over. Work that's no news is on a run that doesn't wait on the
+            // engineer, whose reach no longer counts. A record from before work had a reach
+            // keeps the earlier one, as the tracker does.
             handed::told(space, &work, !done && work.reach.is_some())?;
             let detail = work.detail();
             let made = if done {

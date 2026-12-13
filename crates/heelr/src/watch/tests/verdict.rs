@@ -676,7 +676,7 @@ fn tell_verdicts_leaves_no_stale_reach_when_the_new_one_cannot_be_written() {
 }
 
 #[test]
-fn tell_handed_keeps_the_earlier_reach_for_work_that_found_no_live_worker() {
+fn tell_handed_keeps_the_earlier_reach_for_work_recorded_with_none() {
     let (_state, space) = followed_up_at(Kind::Ready, None);
     stale_reach(&space);
     let mut tracker = Tracker::new(&recorded(&space));
@@ -694,14 +694,14 @@ fn tell_handed_keeps_the_earlier_reach_for_work_that_found_no_live_worker() {
     assert_eq!(
         reached(&space),
         ["fix-anchors"],
-        "a worker Heelr started for the work counts against it"
+        "a record with no reach leaves the earlier one"
     );
 }
 
 #[test]
-fn tell_verdicts_keeps_the_earlier_reach_for_work_that_found_no_live_worker() {
+fn tell_verdicts_keeps_the_earlier_reach_for_work_recorded_with_none() {
     let (_state, _repo, space) = decided(Verdict::Comment);
-    // The submission found no live worker, so its record has no reach.
+    // A record from before work had a reach.
     let inbox = std::fs::read_to_string(space.inbox().path()).unwrap();
     let unreached = inbox.replace(r#","reach":{"address":"t3","turn":1}"#, "");
     assert_ne!(unreached, inbox);
@@ -722,6 +722,6 @@ fn tell_verdicts_keeps_the_earlier_reach_for_work_that_found_no_live_worker() {
     assert_eq!(
         reached(&space),
         ["fix-anchors"],
-        "a worker Heelr started for the work counts against it"
+        "a record with no reach leaves the earlier one"
     );
 }

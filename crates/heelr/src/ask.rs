@@ -263,7 +263,7 @@ pub fn follow_up(
                 run: run.clone(),
                 work: Work::FollowUp { on: id.clone() },
                 at,
-                reach: Reach::of(&live, &run),
+                reach: Some(Reach::of(&live, &run)),
             };
             handed::keep(space, &handed)?;
             let sent = fixes::send(hc, space, space_id, live, &worktree, round, run, &parcel)

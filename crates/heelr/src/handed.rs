@@ -35,20 +35,29 @@ pub struct Handed {
 /// that wasn't following then still knows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reach {
+    /// The worker's terminal. Empty when the run had no live worker, so Heelr started one
+    /// for the work, and every terminal for the run is another.
     pub address: String,
     pub turn: u64,
 }
 
 impl Reach {
     /// Where the live worker of `run` is among `live`, as [`crate::hc::live_terminals`]
-    /// lists them. `None` when the run has no live worker, so Heelr starts one.
-    pub fn of(live: &[Detail], run: &str) -> Option<Self> {
+    /// lists them. A run with no live worker gets one Heelr starts for the work, so its
+    /// reach names no terminal, and the first turn that worker ends is the turn on the work.
+    pub fn of(live: &[Detail], run: &str) -> Self {
         live.iter()
             .find(|terminal| terminal.has_role(&Role::Worker) && terminal.has_label(RUN_LABEL, run))
-            .map(|worker| Self {
-                address: worker.address.clone(),
-                turn: worker.turn,
-            })
+            .map_or_else(
+                || Self {
+                    address: String::new(),
+                    turn: 0,
+                },
+                |worker| Self {
+                    address: worker.address.clone(),
+                    turn: worker.turn,
+                },
+            )
     }
 }
 
@@ -303,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn reach_of_finds_the_live_worker_of_the_run_and_no_other() {
+    fn reach_of_finds_the_live_worker_of_the_run_or_names_no_terminal() {
         let live = [
             crate::hc::fake::terminal("t2", &[(ROLE_LABEL, "worker"), (RUN_LABEL, "other")]),
             Detail {
@@ -320,11 +329,14 @@ mod tests {
         assert_eq!(
             found,
             [
-                Some(Reach {
+                Reach {
                     address: "t3".to_string(),
                     turn: 3
-                }),
-                None
+                },
+                Reach {
+                    address: String::new(),
+                    turn: 0
+                }
             ]
         );
     }

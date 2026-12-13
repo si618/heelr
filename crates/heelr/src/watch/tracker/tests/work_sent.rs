@@ -331,6 +331,25 @@ fn handed_says_the_turn_ended_when_a_worker_heelr_started_for_the_work_ended_one
 }
 
 #[test]
+fn handed_says_the_turn_ended_for_work_that_found_no_live_worker() {
+    let mut tracker = listed("t5", 1);
+
+    let made = tracker.handed(
+        "fix-anchors",
+        SENT.to_string(),
+        6,
+        Some(reach("", 0)),
+        &mut delivered(true),
+    );
+
+    assert_eq!(
+        kinds_of(&made),
+        [(Kind::WorkSent, Some(SENT)), (Kind::Ready, Some(LEFT))],
+        "work that found no live worker has a reach of its own"
+    );
+}
+
+#[test]
 fn handed_waits_for_the_turn_of_a_worker_that_reported_since_its_listing() {
     let mut tracker = listed("t2", 3);
     tracker.hear_after_delivery(status("t2", "idle"), 6, 4, true);

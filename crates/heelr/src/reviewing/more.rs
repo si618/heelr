@@ -113,7 +113,7 @@ pub fn more(
             let live = live_terminals(hc, space_id)?;
             Some(Handed {
                 worktree: worktree.clone(),
-                reach: Reach::of(&live, &run),
+                reach: Some(Reach::of(&live, &run)),
                 run,
                 work: Work::More {
                     round: round.n,
