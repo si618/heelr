@@ -4,19 +4,22 @@
 set -euo pipefail
 command -v just >/dev/null || { echo "commit-msg: just isn't on PATH, so the leak check can't run" >&2; exit 1; }
 message="$(awk '/^# -+ >8 -+$/ { exit } { print }' "$1")"
-# Git strips comment lines when commit.cleanup is strip, and when an editor opened in strip
-# mode, whose template says the lines "will be ignored". The status lines, such as a deleted
-# path, then aren't part of the message. With --cleanup=whitespace or verbatim the template
-# says they're kept, and a message from -m or -F keeps them, so they're checked.
-cleanup="$(git config --get commit.cleanup || echo default)"
-if [ "$cleanup" = strip ] || grep -q "^# with '#' will be ignored, and an empty message aborts the commit\.$" <<< "$message"; then
+# Git drops comment lines from an editor commit in strip mode, whose template says the
+# lines "will be ignored". The template states the mode the commit uses, a --cleanup flag
+# or commit.cleanup included, and nothing else here can see the flag. So the status lines,
+# such as a deleted path, are left out only then. Every other message keeps its comment
+# lines as far as the hook can tell, and they're checked: -m, -F, and an editor in another
+# mode. With commit.cleanup=strip, a -m or -F message's comment lines are checked though
+# git drops them.
+if grep -q "^# with '#' will be ignored, and an empty message aborts the commit\.$" <<< "$message"; then
     just leaks-text - "the commit message" <<< "$(git stripspace --strip-comments <<< "$message")"
     # A message from -F that holds an old template keeps its comment lines, and nothing here
-    # can tell it from an editor's. So a comment line that matches is named, and pre-push
-    # refuses to push it if git kept it.
-    comments="$(grep '^#' <<< "$message" || true)"
-    if ! just leaks-text - "a comment line of the message" <<< "$comments" > /dev/null; then
-        echo "commit-msg: a comment line matches. An editor commit drops it, so the commit goes ahead. If git kept it, as with -F, check \`git log -1\`: pre-push refuses to push it." >&2
+    # can tell it from an editor's. So each comment line that matches is named by its line
+    # in the message, the commit goes ahead, and pre-push refuses to push it if git kept it.
+    comments="$(awk '{ print (/^#/ ? $0 : "") }' <<< "$message")"
+    if ! found="$(just leaks-text - "the commit message" <<< "$comments")"; then
+        grep '^the commit message:' <<< "$found" >&2 || true
+        echo "commit-msg: the comment lines above match. An editor commit drops them, so the commit goes ahead. If git kept them, as with -F, check \`git log -1\`: pre-push refuses to push it." >&2
     fi
 else
     just leaks-text - "the commit message" <<< "$message"
