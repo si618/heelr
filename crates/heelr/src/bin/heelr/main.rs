@@ -1144,10 +1144,17 @@ mod tests {
     #[test]
     fn completion_offers_the_commands_that_start_with_what_was_typed() {
         let mut command = Cli::command();
+        // A shell is offered a visible command once, by its name or else by the first
+        // visible alias that matches.
         let mut expected: Vec<String> = command
             .get_subcommands()
-            .map(|subcommand| subcommand.get_name().to_string())
-            .filter(|name| name.starts_with('r'))
+            .filter(|subcommand| !subcommand.is_hide_set())
+            .filter_map(|subcommand| {
+                std::iter::once(subcommand.get_name())
+                    .chain(subcommand.get_visible_aliases())
+                    .find(|name| name.starts_with('r'))
+                    .map(String::from)
+            })
             .collect();
         expected.sort();
         let args = ["heelr", "r"].map(std::ffi::OsString::from).to_vec();
