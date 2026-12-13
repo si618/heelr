@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::clean;
 use crate::error::Error;
-use crate::handed;
+use crate::handed::{self, Reach};
 use crate::hc::{
     DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
     space_of, space_shown,
@@ -313,7 +313,7 @@ fn tell_verdicts(
                         let made =
                             tracker.handed(&decided.run, detail, at, reach.clone(), &mut runs);
                         if let (false, Some(reach)) = (made.is_empty(), &reach) {
-                            handed::reached(space, &decided.run, reach)?;
+                            keep_reach(space, &decided.run, reach, journal);
                         }
                         if made.is_empty() {
                             journal.line(&format!(
@@ -348,6 +348,18 @@ fn tell_verdicts(
     news
 }
 
+/// Records where work the watcher just told the drover of found the worker of `run`. The
+/// news is made and the work told already, so a record that can't be written writes a
+/// line and fails nothing: only a watcher that starts again misses it, and it then waits
+/// for the worker's next turn.
+fn keep_reach(space: &Space, run: &str, reach: &Reach, journal: &mut Journal<'_, impl Write>) {
+    if let Err(error) = handed::reached(space, run, reach) {
+        journal.line(&format!(
+            "couldn't record where the work sent run `{run}` found its worker: {error}"
+        ));
+    }
+}
+
 /// Makes the news of each piece of work the engineer handed a worker outside a submission
 /// since the watcher last looked, and returns it. Work that's no news writes a line that
 /// says why. Each is recorded as told, so it's news once. A log that can't be read or
@@ -375,7 +387,7 @@ fn tell_handed(
                 let made =
                     tracker.handed(&work.run, detail.clone(), at, work.reach.clone(), &mut runs);
                 if let (false, Some(reach)) = (made.is_empty(), &work.reach) {
-                    handed::reached(space, &work.run, reach)?;
+                    keep_reach(space, &work.run, reach, journal);
                 }
                 made
             };

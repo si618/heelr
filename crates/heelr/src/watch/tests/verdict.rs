@@ -537,3 +537,23 @@ fn watch_that_starts_again_after_the_turn_on_sent_work_ended_says_the_run_is_rea
         "{messages:?}"
     );
 }
+
+#[test]
+fn keep_reach_writes_a_line_when_the_inbox_cannot_be_written() {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    std::fs::create_dir_all(space.inbox().path()).unwrap();
+    let reach = crate::handed::Reach {
+        address: "t3".to_string(),
+        turn: 1,
+    };
+    let mut out = Vec::new();
+
+    keep_reach(&space, "fix-anchors", &reach, &mut journal(&mut out));
+
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.starts_with("couldn't record where the work sent run `fix-anchors` found its worker: "),
+        "{out}"
+    );
+}
