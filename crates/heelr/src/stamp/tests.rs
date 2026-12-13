@@ -148,7 +148,7 @@ fn templates_folder_is_under_dot_config_on_macos() {
 }
 
 #[test]
-fn templates_in_reads_only_the_templates_heelr_starts_sorted() {
+fn templates_in_reads_only_the_templates_heelr_starts_and_names_the_rest_missing() {
     let folder = tempfile::tempdir().unwrap();
     let stamped = format!("---\ncommand: claude\n{TEMPLATE_KEY}: {SHA}\n---\n");
     fs::write(folder.path().join("heelr-worker.md"), &stamped).unwrap();
@@ -164,13 +164,34 @@ fn templates_in_reads_only_the_templates_heelr_starts_sorted() {
     )
     .unwrap();
 
-    let found = templates_in(folder.path()).unwrap();
+    let templates = templates_in(folder.path()).unwrap();
 
     assert_eq!(
-        found,
+        templates.found,
         [
             ("heelr-drover".to_string(), None),
             ("heelr-worker".to_string(), Some(stamp(false))),
         ]
     );
+    assert_eq!(
+        templates.missing,
+        [
+            "heelr-fake-drover",
+            "heelr-fake-reviewer",
+            "heelr-fake-verifier",
+            "heelr-fake-worker",
+            "heelr-reviewer",
+            "heelr-verifier",
+        ]
+    );
+}
+
+#[test]
+fn templates_in_names_every_template_missing_from_a_folder_that_is_not_there() {
+    let folder = tempfile::tempdir().unwrap();
+
+    let templates = templates_in(&folder.path().join("templates")).unwrap();
+
+    assert_eq!(templates.found, []);
+    assert_eq!(templates.missing.len(), TEMPLATES.len());
 }

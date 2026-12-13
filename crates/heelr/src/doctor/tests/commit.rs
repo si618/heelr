@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::git::fixture::{repository, run};
+use crate::hc::TEMPLATES;
 use crate::stamp::{CHECKOUT_FILE, Stamp, TEMPLATE_KEY};
 
 fn empty() -> Report {
@@ -212,13 +213,29 @@ fn templates(installed: &[(&str, Option<&str>)]) -> TempDir {
     folder
 }
 
+/// A templates folder with every template this `heelr` starts, each holding `SHA` unless
+/// `changed` gives it other stamp text, or none.
+fn every_template(changed: &[(&str, Option<&str>)]) -> TempDir {
+    let installed: Vec<(&str, Option<&str>)> = TEMPLATES
+        .iter()
+        .map(|name| {
+            changed
+                .iter()
+                .find(|(other, _)| other == name)
+                .copied()
+                .unwrap_or((name, Some(SHA)))
+        })
+        .collect();
+    templates(&installed)
+}
+
 fn templates_check(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
     with_templates(empty(), own, folder).checks.remove(0)
 }
 
 #[test]
 fn with_templates_passes_templates_from_this_builds_commit() {
-    let folder = templates(&[("heelr-worker", Some(SHA)), ("heelr-drover", Some(SHA))]);
+    let folder = every_template(&[]);
 
     let checked = templates_check(Some(&stamp(SHA, false)), Some(folder.path()));
 
@@ -226,7 +243,7 @@ fn with_templates_passes_templates_from_this_builds_commit() {
     assert_eq!(
         checked.summary,
         format!(
-            "the 2 Heelr templates in {} are from d5ce815, as this heelr is",
+            "the 8 Heelr templates in {} are from d5ce815, as this heelr is",
             folder.path().display()
         )
     );
@@ -234,11 +251,10 @@ fn with_templates_passes_templates_from_this_builds_commit() {
 
 #[test]
 fn with_templates_warns_of_each_template_from_another_commit_or_none() {
-    let folder = templates(&[
+    let folder = every_template(&[
         ("heelr-worker", Some(OTHER)),
         ("heelr-drover", None),
         ("heelr-verifier", Some(OTHER)),
-        ("heelr-reviewer", Some(SHA)),
     ]);
 
     let checked = templates_check(Some(&stamp(SHA, false)), Some(folder.path()));
@@ -278,20 +294,83 @@ fn with_templates_warns_of_a_folder_with_no_heelr_template() {
 
 #[test]
 fn with_templates_passes_a_build_with_no_stamp_and_says_so() {
-    let folder = templates(&[("heelr-worker", Some(OTHER))]);
+    let folder = every_template(&[("heelr-worker", Some(OTHER))]);
 
     let checked = templates_check(None, Some(folder.path()));
 
     assert_eq!(checked.outcome, Outcome::Ok);
     assert_eq!(
         checked.summary,
-        "this heelr has no stamp, so the templates weren't compared with it"
+        format!(
+            "the 8 Heelr templates are in {}, and this heelr has no stamp, so they weren't compared with it",
+            folder.path().display()
+        )
+    );
+}
+
+#[test]
+fn with_templates_warns_of_each_template_the_folder_does_not_hold() {
+    let folder = templates(&[
+        ("heelr-fake-worker", Some(SHA)),
+        ("heelr-fake-drover", Some(SHA)),
+        ("heelr-fake-reviewer", Some(SHA)),
+        ("heelr-fake-verifier", Some(SHA)),
+    ]);
+
+    let checked = templates_check(Some(&stamp(SHA, false)), Some(folder.path()));
+
+    assert_eq!(checked.outcome, Outcome::Warn);
+    assert_eq!(
+        checked.summary,
+        format!(
+            "the templates heelr-drover, heelr-reviewer, heelr-verifier, heelr-worker aren't in {}",
+            folder.path().display()
+        )
+    );
+    assert_eq!(checked.fix.as_deref(), Some("just install-templates"));
+}
+
+#[test]
+fn with_templates_warns_of_a_missing_template_for_a_build_with_no_stamp() {
+    let folder = every_template(&[]);
+    fs::remove_file(folder.path().join("heelr-drover.md")).unwrap();
+
+    let checked = templates_check(None, Some(folder.path()));
+
+    assert_eq!(checked.outcome, Outcome::Warn);
+    assert_eq!(
+        checked.summary,
+        format!(
+            "the template heelr-drover isn't in {}",
+            folder.path().display()
+        )
+    );
+    assert_eq!(checked.fix.as_deref(), Some("just install-templates"));
+}
+
+#[test]
+fn with_templates_names_a_missing_template_beside_one_from_another_commit() {
+    let folder = every_template(&[("heelr-worker", Some(OTHER))]);
+    fs::remove_file(folder.path().join("heelr-drover.md")).unwrap();
+
+    let checked = templates_check(Some(&stamp(SHA, false)), Some(folder.path()));
+
+    assert_eq!(
+        checked.summary,
+        format!(
+            "the template heelr-drover isn't in {}; the template heelr-worker is from abc1234, and this heelr is from d5ce815",
+            folder.path().display()
+        )
+    );
+    assert_eq!(
+        checked.fix.as_deref(),
+        Some("run `just install-cli` and `just install-templates` from the same checkout")
     );
 }
 
 #[test]
 fn with_templates_leaves_out_a_heelr_template_this_heelr_does_not_start() {
-    let folder = templates(&[("heelr-worker", Some(SHA)), ("heelr-retired", Some(OTHER))]);
+    let folder = every_template(&[("heelr-retired", Some(OTHER))]);
 
     let checked = templates_check(Some(&stamp(SHA, false)), Some(folder.path()));
 

@@ -134,21 +134,35 @@ pub fn templates_folder(
     Some(config.join("herdr-core").join("templates"))
 }
 
-/// The templates this `heelr` starts that are in `folder`, each by its name with the stamp
-/// it holds, sorted by name. Any other file is left out, such as a template a later commit
-/// removed or renamed, which `just install-templates` doesn't overwrite, or one of the
-/// engineer's own.
-pub fn templates_in(folder: &Path) -> std::io::Result<Vec<(String, Option<Stamp>)>> {
-    let mut found = Vec::new();
+/// The templates this `heelr` starts, as one folder holds them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Templates {
+    /// Each template the folder holds, by its name with the stamp it holds, sorted by name.
+    pub found: Vec<(String, Option<Stamp>)>,
+    /// The name of each template the folder doesn't hold, sorted.
+    pub missing: Vec<String>,
+}
+
+/// The templates this `heelr` starts, read from `folder`: the ones it holds and the ones
+/// it doesn't. Any other file is left out, such as a template a later commit removed or
+/// renamed, which `just install-templates` doesn't overwrite, or one of the engineer's own.
+/// A folder that isn't there holds none.
+pub fn templates_in(folder: &Path) -> std::io::Result<Templates> {
+    let mut templates = Templates::default();
     for name in TEMPLATES {
         match fs::read_to_string(folder.join(format!("{name}.md"))) {
-            Ok(text) => found.push((name.to_string(), of_template(&text))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(text) => templates.found.push((name.to_string(), of_template(&text))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                templates.missing.push(name.to_string());
+            }
             Err(error) => return Err(error),
         }
     }
-    found.sort_by(|(one, _), (other, _)| one.cmp(other));
-    Ok(found)
+    templates
+        .found
+        .sort_by(|(one, _), (other, _)| one.cmp(other));
+    templates.missing.sort();
+    Ok(templates)
 }
 
 #[cfg(test)]

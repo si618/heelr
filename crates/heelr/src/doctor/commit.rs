@@ -117,10 +117,11 @@ fn check_commit(own: Option<&Stamp>, program: Option<&Path>) -> Check {
     }
 }
 
-/// `report` with the `templates` check: each Heelr template in `folder`, the one herdr-core
-/// reads, holds the stamp this `heelr` was built with. A template from another commit can
-/// name a command this `heelr` doesn't have. `folder` is `None` when no environment
-/// variable names a home folder.
+/// `report` with the `templates` check: the folder herdr-core reads holds each template
+/// this `heelr` starts, and each holds the stamp this `heelr` was built with. A missing
+/// template stops `heelr up` or a run, and one from another commit can name a command this
+/// `heelr` doesn't have. `folder` is `None` when no environment variable names a home
+/// folder. A build with no stamp is still checked for missing templates.
 pub fn with_templates(mut report: Report, own: Option<&Stamp>, folder: Option<&Path>) -> Report {
     report.push(check_templates(own, folder));
     report
@@ -134,15 +135,6 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
         outcome: Outcome::Warn,
         summary,
         fix: Some(fix.to_string()),
-    };
-    let Some(own) = own else {
-        return Check {
-            id,
-            outcome: Outcome::Ok,
-            summary: "this heelr has no stamp, so the templates weren't compared with it"
-                .to_string(),
-            fix: None,
-        };
     };
     let Some(folder) = folder else {
         return warn(
@@ -160,13 +152,38 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
             );
         }
     };
-    if templates.is_empty() {
+    if templates.found.is_empty() {
         return warn(format!("no Heelr template is in {place}"), fix);
     }
+    let mut faults = Vec::new();
+    if !templates.missing.is_empty() {
+        let one = templates.missing.len() == 1;
+        faults.push(format!(
+            "the {} {} {} in {place}",
+            if one { "template" } else { "templates" },
+            templates.missing.join(", "),
+            if one { "isn't" } else { "aren't" }
+        ));
+    }
+    let Some(own) = own else {
+        return match faults.pop() {
+            Some(missing) => warn(missing, fix),
+            None => Check {
+                id,
+                outcome: Outcome::Ok,
+                summary: format!(
+                    "the {} Heelr templates are in {place}, and this heelr has no stamp, so they weren't compared with it",
+                    templates.found.len()
+                ),
+                fix: None,
+            },
+        };
+    };
     // The templates that differ, grouped by the stamp they hold, so one install from
     // another commit reads as one group and not one line for each template.
     let mut groups: Vec<(Option<&Stamp>, Vec<&str>)> = Vec::new();
     for (name, stamp) in templates
+        .found
         .iter()
         .filter(|(_, stamp)| stamp.as_ref() != Some(own))
     {
@@ -175,36 +192,37 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
             None => groups.push((stamp.as_ref(), vec![name])),
         }
     }
-    let others: Vec<String> = groups
-        .iter()
-        .map(|(stamp, names)| {
-            let one = names.len() == 1;
-            let noun = if one { "template" } else { "templates" };
-            let names = names.join(", ");
-            match stamp {
-                Some(stamp) => format!(
-                    "the {noun} {names} {} from {stamp}",
-                    if one { "is" } else { "are" }
-                ),
-                None => format!(
-                    "the {noun} {names} {} no commit",
-                    if one { "names" } else { "name" }
-                ),
-            }
-        })
-        .collect();
-    if !others.is_empty() {
+    let stale = !groups.is_empty();
+    faults.extend(groups.iter().map(|(stamp, names)| {
+        let one = names.len() == 1;
+        let noun = if one { "template" } else { "templates" };
+        let names = names.join(", ");
+        match stamp {
+            Some(stamp) => format!(
+                "the {noun} {names} {} from {stamp}",
+                if one { "is" } else { "are" }
+            ),
+            None => format!(
+                "the {noun} {names} {} no commit",
+                if one { "names" } else { "name" }
+            ),
+        }
+    }));
+    if stale {
         return warn(
-            format!("{}, and this heelr is from {own}", others.join("; ")),
+            format!("{}, and this heelr is from {own}", faults.join("; ")),
             "run `just install-cli` and `just install-templates` from the same checkout",
         );
+    }
+    if let Some(missing) = faults.pop() {
+        return warn(missing, fix);
     }
     Check {
         id,
         outcome: Outcome::Ok,
         summary: format!(
             "the {} Heelr templates in {place} are from {own}, as this heelr is",
-            templates.len()
+            templates.found.len()
         ),
         fix: None,
     }
