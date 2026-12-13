@@ -1149,6 +1149,62 @@ mod tests {
         );
     }
 
+    /// The commands of `command` a shell is offered for `typed`, as clap_complete finds them.
+    fn completed(mut command: clap::Command, typed: &str) -> Vec<String> {
+        let args = ["heelr", typed].map(std::ffi::OsString::from).to_vec();
+        let candidates = clap_complete::engine::complete(&mut command, args, 1, None).unwrap();
+        let mut offered: Vec<String> = candidates
+            .iter()
+            .map(|candidate| candidate.get_value().to_string_lossy().into_owned())
+            .collect();
+        offered.sort();
+        offered
+    }
+
+    /// The commands of `command` a shell should be offered for `typed`: each visible one
+    /// once, by whichever of its name and visible aliases that match sorts first.
+    fn expected_completions(command: &clap::Command, typed: &str) -> Vec<String> {
+        let mut expected: Vec<String> = command
+            .get_subcommands()
+            .filter(|subcommand| !subcommand.is_hide_set())
+            .filter_map(|subcommand| {
+                std::iter::once(subcommand.get_name())
+                    .chain(subcommand.get_visible_aliases())
+                    .filter(|name| name.starts_with(typed))
+                    .min()
+                    .map(String::from)
+            })
+            .collect();
+        expected.sort();
+        expected
+    }
+
+    #[test]
+    fn completion_offers_the_commands_that_start_with_what_was_typed() {
+        let command = Cli::command();
+        let expected = expected_completions(&command, "r");
+
+        let offered = completed(command, "r");
+
+        assert!(expected.contains(&"run".to_string()), "{expected:?}");
+        assert_eq!(offered, expected);
+    }
+
+    #[test]
+    fn completion_offers_a_command_once_when_its_alias_matches_too() {
+        let command = clap::Command::new("heelr")
+            .subcommand(clap::Command::new("reflect").visible_alias("re"))
+            .subcommand(clap::Command::new("run"))
+            .subcommand(clap::Command::new("up").visible_alias("rise"))
+            .subcommand(clap::Command::new("retired").hide(true));
+        let expected = expected_completions(&command, "r");
+
+        let offered = completed(command, "r");
+
+        assert_eq!(offered, ["re", "rise", "run"]);
+        assert_eq!(offered, expected);
+    }
+
     /// The commands the diagram leaves out, because they don't explain the architecture.
     /// `heelr --help` lists them. A new command gets a chip in the diagram or a place here.
     const NOT_DRAWN: [&str; 10] = [

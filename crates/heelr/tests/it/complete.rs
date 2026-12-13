@@ -50,15 +50,6 @@ fn heelr_prints_the_script_that_registers_it_with_a_shell() {
 }
 
 #[test]
-fn heelr_offers_the_subcommands_that_match_what_was_typed() {
-    let typed = ["r"];
-
-    let offered = offered(&typed);
-
-    assert_eq!(offered, ["reflect", "report", "review", "reviewer", "run"]);
-}
-
-#[test]
 fn heelr_offers_the_options_of_a_nested_subcommand() {
     let typed = ["run", "start", "--b"];
 
