@@ -823,6 +823,8 @@ Steps 1 to 3 touch only `route` modules, `run start`, `run done`, `args.rs`, `ma
 
 A drover can be lost by accident while its herd lives on, so doctor warns of every space whose herd is live with no drover, wherever it runs, and not only in the space's own terminals: [docs/doctor.md](docs/doctor.md). Decided on 2026-12-10, from [heelr#76](https://github.com/si618/heelr/issues/76).
 
+Heelr has no releases, so the commit a binary was built from is its version. `just install-cli` stamps the commit into the CLI and records the checkout beside the binary, and `just install-templates` writes the commit into each template. Doctor compares the stamp with `main` in that checkout, with the CLI on each other machine, and with the templates. The stamp lives in the `justfile` and not a `build.rs`, so a build needs no git, and doctor reads the local repository and not the remote, so it works offline: [docs/doctor.md](docs/doctor.md). Decided on 2026-12-13, from [heelr#104](https://github.com/si618/heelr/issues/104).
+
 Reavr has a doctor of its own, which checks the providers' sign-in, its settings, its hooks and mods, and `repos.jsonl`: [Reavr's doctor](#reavrs-doctor). Heelr has no provider code, so the row of [docs/doctor.md](docs/doctor.md) that has `heelr doctor` check the provider's tool moves to `reavr doctor` when Phase 3's step 3 builds its `az` check.
 
 ## Progress report

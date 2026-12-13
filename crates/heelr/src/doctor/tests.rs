@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod commit;
 mod hc_core;
 mod herds;
 mod layout;
@@ -26,7 +27,7 @@ struct FakeInstall {
     /// Whether `hc machine ls` fails.
     unlisted: bool,
     /// What `heelr --version` prints on each machine it starts on.
-    heelr: Vec<(&'static str, &'static str)>,
+    heelr: Vec<(&'static str, String)>,
     /// The `heelr` mod's `logic.js` in each app home, with `None` for this machine.
     mods: Vec<(Option<&'static str>, &'static str)>,
     /// The `heelr-review` mod's `logic.js` in each app home.
@@ -99,7 +100,7 @@ impl Install for FakeInstall {
         self.heelr
             .iter()
             .find(|(name, _)| *name == machine)
-            .map(|(_, answer)| (*answer).to_string())
+            .map(|(_, answer)| answer.clone())
             .ok_or_else(|| Error::HcFailed {
                 args: vec!["exec".to_string()],
                 stderr: "cannot start heelr".to_string(),
@@ -147,7 +148,9 @@ fn home_showing(
 }
 
 /// What `heelr --version` prints for this build.
-const OWN: &str = concat!("heelr ", env!("CARGO_PKG_VERSION"), "\n");
+fn own() -> String {
+    format!("heelr {}\n", stamp::version())
+}
 
 /// A mod's `logic.js` that reads the status schema this build prints. The number is
 /// checked against `status::SCHEMA` in a test below.
@@ -180,7 +183,7 @@ fn healthy() -> FakeInstall {
         uptime_ms: Some(JUST_STARTED_MS),
         machines: vec![("windows", "connected", Some(TESTED_VERSIONS[0]))],
         unlisted: false,
-        heelr: vec![("windows", OWN)],
+        heelr: vec![("windows", own())],
         mods: vec![(Some("windows"), LOGIC)],
         review_mods: vec![(Some("windows"), REVIEW_LOGIC)],
         files: home_showing(
@@ -276,7 +279,7 @@ fn to_text_puts_each_fix_under_its_check() {
              ok    this heelr and the heelr-review mod on the machine windows both use review schema {review}\n\
              ok    the layout mine on the machine windows has Heelr's panel and line",
             hc = TESTED_VERSIONS[0],
-            own = OWN.trim(),
+            own = own().trim(),
             mods = reads_own("the machine windows"),
             review = review::SCHEMA,
         )
