@@ -703,13 +703,13 @@ fn demo_only(event: Event, demo: &Demo) -> Event {
 /// How long each of the watcher's calls to `hc` can take before it's ended and reported as
 /// failed, except a template's start, which gets [`START_LIMIT`](crate::hc::START_LIMIT)
 /// because `hc` waits for the agent to be ready, and except the drover's lines, which go
-/// through [`Outbox`] and don't hold the watcher. A send to a worker can meet the limit with
+/// through `Outbox` and don't hold the watcher. A send to a worker can meet the limit with
 /// nothing wrong: `hc send` waits up to 5 seconds for an agent to start a turn, and before
 /// that it holds the line while the terminal has an unfinished draft, for up to herdr-core's
 /// `draft_wait`. `hc` cancels a held send that's ended. One ended after `hc` typed the line,
 /// while it watches for the turn, is reported as failed though the line went. The other
-/// calls answer at once, so one that takes this long has hung. The watcher records that it works after each call, so a hung call costs that
-/// call, however many an event makes.
+/// calls answer at once, so one that takes this long has hung. The watcher records that it
+/// works after each call, so a hung call costs that call, however many an event makes.
 pub const HC_LIMIT: Duration = Duration::from_secs(30);
 
 /// Records in `watcher-heartbeat` that the watcher works, at each event, heartbeats
