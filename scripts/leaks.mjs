@@ -480,6 +480,13 @@ function git(args, options = {}) {
   });
 }
 
+/** The root of the worktree the check runs in, or null in a bare repository. */
+function worktree() {
+  if (git(["rev-parse", "--is-inside-work-tree"]).trim() !== "true")
+    return null;
+  return git(["rev-parse", "--show-toplevel"]).trim();
+}
+
 /** Whether a revision names a commit here. */
 function hasCommit(rev) {
   try {
@@ -770,11 +777,20 @@ export function main(args) {
     return 0;
   }
   // The allow list comes from the repository the check runs in, wherever the file it reads is.
-  const root = git(["rev-parse", "--show-toplevel"]).trim();
-  const allow = parseAllow(readOrNull(join(root, ALLOW_FILE)) ?? "");
-  const identities = parseIdentities(
-    readOrNull(join(root, IDENTITIES_FILE)) ?? "",
-  );
+  // A push can start in a bare repository, which has no worktree. The lists then come from
+  // the commit it pushes, so they're the branch's own there too.
+  const root = worktree();
+  if (root === null && options.mode !== "range") {
+    console.error("leaks: no worktree here, so run it in one");
+    return 2;
+  }
+  const list = (name) => {
+    if (root !== null) return readOrNull(join(root, name)) ?? "";
+    const tip = options.range.slice(options.range.indexOf("..") + 2);
+    return blob(`${tip}:${name}`)?.toString("utf8") ?? "";
+  };
+  const allow = parseAllow(list(ALLOW_FILE));
+  const identities = parseIdentities(list(IDENTITIES_FILE));
   let deny;
   try {
     deny = loadDeny(
@@ -806,7 +822,7 @@ export function main(args) {
       if (options.file !== "-") options.file = resolve(options.file);
     }
     if (options.mode === "event") options.file = resolve(options.file);
-    process.chdir(root);
+    if (root !== null) process.chdir(root);
     units = gather(options);
   } catch (error) {
     console.error(`leaks: ${error.message}`);

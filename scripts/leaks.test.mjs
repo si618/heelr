@@ -1138,6 +1138,44 @@ test("install-hooks in a worktree of a bare clone installs one copy for every wo
   assert.match(result.stderr, /^the commit message:1: matches a branch/m);
 });
 
+test("pre-push checks a push from a bare clone's folders by the pushed commit's lists, and lets a deletion through", (t) => {
+  const { repo, env, git, install } = hooked(t);
+  const clone = join(repo, "..", "clone");
+  const bare = join(clone, ".bare");
+  git("clone", "--quiet", "--bare", repo, bare);
+  writeFileSync(join(clone, ".git"), "gitdir: ./.bare\n");
+  const inBare = (...args) =>
+    execFileSync("git", args, { cwd: bare, env, encoding: "utf8" });
+  inBare("remote", "set-url", "origin", join(repo, "..", "remote.git"));
+  inBare("worktree", "add", "--quiet", join(clone, "main"), "main");
+  install(join(clone, "main"));
+  const commit = (message) => {
+    const tree = inBare("rev-parse", "main^{tree}").trim();
+    return inBare("commit-tree", tree, "-p", "main", "-m", message).trim();
+  };
+  const bad = commit("see users/fabrikam/fix");
+
+  for (const cwd of [bare, clone]) {
+    const push = (...args) =>
+      spawnSync("git", ["push", "origin", ...args], {
+        cwd,
+        env,
+        encoding: "utf8",
+      });
+    const clean = push("main:refs/heads/old");
+    const named = push(`${bad}:refs/heads/bad`);
+    const deleted = push("--delete", "old");
+
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.equal(named.status, 1);
+    assert.match(
+      named.stdout + named.stderr,
+      /^the message of commit [0-9a-f]{7}:1: matches a branch/m,
+    );
+    assert.equal(deleted.status, 0, deleted.stderr);
+  }
+});
+
 test("install-hooks replaces its whole folder, and leaves the clone's own hooks alone", (t) => {
   const { repo, install } = hooked(t);
   const own = join(repo, ".git", "hooks", "pre-commit");
