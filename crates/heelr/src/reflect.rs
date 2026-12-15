@@ -33,12 +33,14 @@ use crate::stamp::{self, Stamp};
 use crate::state::{Platform, Space, write_whole};
 
 pub mod digest;
+pub mod folders;
 pub mod prompts;
 pub mod reflector;
 pub mod show;
 pub mod suggestions;
 
 use digest::{Digest, KINDS, VERDICTS};
+use folders::{Folders, Of};
 use prompts::{Prompts, Templates};
 
 /// The version of the JSON `heelr reflect --json` prints.
@@ -189,6 +191,7 @@ fn write(
     at: u64,
 ) -> Result<Reflected, Error> {
     let prompts = prompts::prompts(space, installed)?;
+    let folders = folders::folders(space)?;
     let reads_for = match audience {
         Audience::Person => None,
         Audience::Reflector => Some(installed.reads_for()?),
@@ -202,8 +205,9 @@ fn write(
             let unread = unread_of(learnings, &reflections, &finished);
             let ids: Vec<String> = unread.iter().map(|learning| learning.id.clone()).collect();
             let path = space.reflection(n);
-            let mut digest = String::new();
-            let citable = digest_section(&mut digest, &digests);
+            let mut record = String::new();
+            let citable = digest_section(&mut record, &digests);
+            folders_section(&mut record, &folders);
             let brief = reads_for
                 .as_deref()
                 .map(|reads_for| brief_section(space, reads_for, &ids, citable));
@@ -213,7 +217,7 @@ fn write(
                 at,
                 brief.as_deref().unwrap_or_default(),
                 &unread,
-                &digest,
+                &record,
                 &prompts,
             );
             write_whole(&path, &page)?;
@@ -308,14 +312,15 @@ fn brief_section(space: &Space, reads_for: &str, learnings: &[String], citable: 
     )
 }
 
-/// The reflection's text. `brief` and `digest` are sections of it, already written.
+/// The reflection's text. `brief` and `record` are parts of it, already written. `record` is
+/// what the space's state says: the digest, and the folders its agents worked in.
 fn page(
     id: &str,
     n: u32,
     at: u64,
     brief: &str,
     unread: &[Learning],
-    digest: &str,
+    record: &str,
     prompts: &Prompts,
 ) -> String {
     let mut text = format!("# Reflection {n} of space {id}\n\nWritten {}.", utc(at));
@@ -331,7 +336,7 @@ fn page(
     }
     text.push_str(brief);
     learnings_section(&mut text, unread);
-    text.push_str(digest);
+    text.push_str(record);
     prompts_section(&mut text, prompts);
     text
 }
@@ -511,6 +516,39 @@ fn news_lines(text: &mut String, digest: &Digest, lines: &mut Lines) {
             let _ = write!(text, ": {}", one_line(detail));
         }
         text.push('\n');
+    }
+}
+
+/// Where the space's agents worked. A reflector starts in one folder, and the space can hold
+/// work from several repositories.
+fn folders_section(text: &mut String, folders: &Folders) {
+    text.push_str("\n## Folders\n\n");
+    if folders.drover.is_none() && folders.work.is_empty() {
+        text.push_str("The space records no folder its agents worked in.\n");
+        return;
+    }
+    text.push_str(
+        "Read a repository's files, such as `AGENTS.md`, `REVIEW.md`, and `heelr.json`, by their full path in the folder of the run or review they're about. The folder you started in can be another repository.\n\n",
+    );
+    let mut line = |label: &str, folder: &Path, repository: Option<&PathBuf>| {
+        let _ = write!(text, "- **{label}:** `{}`", folder.display());
+        if let Some(repository) = repository {
+            let _ = write!(text, ", a worktree of `{}`", repository.display());
+        }
+        if !folder.is_dir() {
+            text.push_str(". The folder is gone");
+        }
+        text.push('\n');
+    };
+    if let Some(drover) = &folders.drover {
+        line("The drover", drover, None);
+    }
+    for work in &folders.work {
+        let label = match &work.of {
+            Of::Run(run) => format!("Run `{run}`"),
+            Of::Review(review) => format!("Review `{review}`, of no run"),
+        };
+        line(&label, &work.folder, work.repository.as_ref());
     }
 }
 

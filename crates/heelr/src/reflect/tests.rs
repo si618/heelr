@@ -136,7 +136,7 @@ fn reflect_shows_a_runs_review_findings_and_news_in_the_digest() {
     let digest = text
         .split("\n## Digest\n")
         .nth(1)
-        .and_then(|rest| rest.split("\n## Prompts\n").next())
+        .and_then(|rest| rest.split("\n## Folders\n").next())
         .unwrap();
     assert_eq!(
         digest,
@@ -688,4 +688,49 @@ fn reflect_for_a_person_holds_nothing_a_reflector_reads_for() {
 
     let text = fs::read_to_string(&reflected.path).unwrap();
     assert!(!text.contains("## What to read for"), "{text}");
+}
+
+#[test]
+fn reflect_names_the_folder_of_each_run_and_says_when_it_is_gone() {
+    let state = state();
+    let space = sp1(state.path());
+    let there = tempfile::tempdir().unwrap();
+    let gone = there.path().join("gone");
+    for line in [
+        json!({ "role": "drover", "session": "s", "folder": there.path(), "at": 1 }),
+        json!({ "role": "reviewer", "review": "c", "session": "s", "folder": there.path(), "at": 1 }),
+    ] {
+        space.sessions().append(&line).unwrap();
+    }
+    space
+        .worktrees()
+        .append(&json!({
+            "run": "a", "at": 1, "repository": "/repo", "folder": gone, "branch": "a", "commit": "abc",
+        }))
+        .unwrap();
+
+    let text = fs::read_to_string(reflected(state.path()).path).unwrap();
+
+    let there = there.path().display();
+    assert!(
+        text.contains(&format!(
+            "can be another repository.\n\n- **The drover:** `{there}`\n- **Run `a`:** `{}`, a worktree of `/repo`. The folder is gone\n- **Review `c`, of no run:** `{there}`\n\n## Prompts\n",
+            gone.display()
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn reflect_says_when_the_space_records_no_folder() {
+    let state = state();
+
+    let text = fs::read_to_string(reflected(state.path()).path).unwrap();
+
+    assert!(
+        text.contains(
+            "\n## Folders\n\nThe space records no folder its agents worked in.\n\n## Prompts\n"
+        ),
+        "{text}"
+    );
 }

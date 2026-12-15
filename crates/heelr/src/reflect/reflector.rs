@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::folders::folders;
 use super::suggestions::{self, reflection_of};
 use super::{Audience, Installed, Reflected, Reflection, checked_space, is_read, unread, write};
 use crate::error::Error;
@@ -97,6 +98,9 @@ fn start(
     if let Some((n, address)) = reading(space, &live_terminals(hc, id)?)? {
         return Err(Error::ReflectorRunning { n, address });
     }
+    // `--space` runs from any folder, and the one this runs in might be another repository,
+    // or one the agent has never been trusted in.
+    let cwd = folders(space)?.start().map(Path::to_path_buf);
     let reflected = write(space, id, installed, Audience::Reflector, at)?;
     let n = reflected.n;
     let launch = Launch {
@@ -117,7 +121,7 @@ fn start(
         parent: Parent::None,
         // The number is in the name, because the last reflector's tab can still be open.
         name: Some(terminal_name(&format!("reflector-{n}"), id)),
-        cwd: None,
+        cwd,
     };
     let started = hc
         .start(&launch)

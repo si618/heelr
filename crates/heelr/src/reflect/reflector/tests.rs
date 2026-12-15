@@ -74,6 +74,21 @@ fn read_starts_one_reflector_on_the_reflection_it_wrote() {
 }
 
 #[test]
+fn read_starts_the_reflector_where_the_spaces_drover_worked_and_not_where_it_runs() {
+    let state = state();
+    let drover = tempfile::tempdir().unwrap();
+    sp1(state.path())
+        .sessions()
+        .append(&json!({ "role": "drover", "session": "s", "folder": drover.path(), "at": 1 }))
+        .unwrap();
+
+    let (hc, _) = started(state.path());
+
+    let launched = hc.launched.into_inner();
+    assert_eq!(launched[0].cwd.as_deref(), Some(drover.path()));
+}
+
+#[test]
 fn read_prints_the_file_the_terminal_and_the_command_that_shows_the_suggestions() {
     let state = state();
 

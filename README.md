@@ -183,7 +183,7 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 | `PLAN.md`                  | The design, its phases, and the decisions.                                                                         |
 | `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder.                            |
 | `reviewers/`               | The reviewers a playbook can name, which `just install-playbooks` copies too.                                      |
-| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier.                               |
+| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, the verifier, and the reflector.                |
 | `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment.                               |
 
 ## Working here
