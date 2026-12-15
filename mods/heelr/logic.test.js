@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   CLEAN,
+  CLEANED_KEY,
   age,
   askNow,
   LINE_HEIGHT,
@@ -16,8 +17,6 @@ import {
   beginCall,
   canClean,
   candidates,
-  cleanArgs,
-  cleanLine,
   DONE_KEPT,
   doneMerged,
   doneRead,
@@ -33,7 +32,6 @@ import {
   newCalls,
   nodeOf,
   onRail,
-  parseCleaned,
   parseReport,
   rowIcon,
   reviewTab,
@@ -46,6 +44,7 @@ import {
   statusColour,
   waitingLine,
 } from "./logic.js";
+import { CLEANED_KEY as DIALOG_KEY } from "../heelr-clean/logic.js";
 
 const terminal = (address, status, extra = {}) => ({
   address,
@@ -792,123 +791,6 @@ test("canClean offers a clean-up unless heelr counts nothing to remove", () => {
   assert.deepEqual(results, [true, false, true]);
 });
 
-const cleaned = (extra = {}) => ({
-  schema: 1,
-  space: "sp1",
-  removed: false,
-  runs: [],
-  news: 0,
-  progress: 0,
-  sessions: 0,
-  briefs: 0,
-  reviews: [],
-  refs: 0,
-  ...extra,
-});
-
-test("cleanArgs list what a space holds, and remove it only when told to", () => {
-  const list = cleanArgs("wsl/sp1", false);
-  const remove = cleanArgs("wsl/sp1", true);
-
-  assert.deepEqual(list, ["clean", "--json", "--space", "wsl/sp1"]);
-  assert.deepEqual(remove, ["clean", "--json", "--space", "wsl/sp1", "--yes"]);
-});
-
-test("parseCleaned reads what heelr clean prints", () => {
-  const result = parseCleaned(JSON.stringify(cleaned({ runs: ["old"] })));
-
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.cleaned.runs, ["old"]);
-});
-
-test("parseCleaned refuses another schema, and what isn't JSON", () => {
-  const newer = parseCleaned(JSON.stringify(cleaned({ schema: 2 })));
-  const broken = parseCleaned("heelr: no such command");
-  const empty = parseCleaned("null");
-
-  assert.deepEqual(newer, {
-    ok: false,
-    error: "this mod reads clean schema 1, and heelr printed schema 2",
-  });
-  assert.deepEqual(broken, {
-    ok: false,
-    error: "heelr printed something that isn't JSON",
-  });
-  assert.equal(empty.ok, false);
-});
-
-test("cleanLine asks before it removes what runs and reviews left", () => {
-  const both = cleanLine(
-    cleaned({ runs: ["old", "older"], reviews: ["gone"] }),
-  );
-  const run = cleanLine(cleaned({ runs: ["old"] }));
-  const reviews = cleanLine(cleaned({ reviews: ["gone", "lost"] }));
-
-  assert.deepEqual(both, {
-    text: "2 runs that are over and 1 review of a worktree that's gone to clean up",
-    ask: true,
-  });
-  assert.deepEqual(run, { text: "1 run that is over to clean up", ask: true });
-  assert.deepEqual(reviews, {
-    text: "2 reviews of worktrees that are gone to clean up",
-    ask: true,
-  });
-});
-
-test("cleanLine counts the old lines of the watcher's log", () => {
-  const one = cleanLine(cleaned({ log: 1 }));
-  const more = cleanLine(cleaned({ runs: ["old"], log: 3 }));
-  const removed = cleanLine(cleaned({ removed: true, log: 2 }));
-  const none = cleanLine(cleaned({ log: 0 }));
-
-  assert.deepEqual(one, {
-    text: "1 old line of the watcher's log to clean up",
-    ask: true,
-  });
-  assert.equal(
-    more.text,
-    "1 run that is over and 3 old lines of the watcher's log to clean up",
-  );
-  assert.equal(
-    removed.text,
-    "Removed what 2 old lines of the watcher's log left",
-  );
-  assert.deepEqual(none, { text: "Nothing to clean up", ask: false });
-});
-
-test("cleanLine counts the spaces that have closed", () => {
-  const one = cleanLine(cleaned({ closed: ["sp2"] }));
-  const more = cleanLine(cleaned({ runs: ["old"], closed: ["sp2", "sp3"] }));
-
-  assert.deepEqual(one, {
-    text: "1 space that has closed to clean up",
-    ask: true,
-  });
-  assert.equal(
-    more.text,
-    "1 run that is over and 2 spaces that have closed to clean up",
-  );
-});
-
-test("cleanLine says what was removed, and asks nothing more", () => {
-  const line = cleanLine(cleaned({ removed: true, runs: ["old"] }));
-
-  assert.deepEqual(line, {
-    text: "Removed what 1 run that is over left",
-    ask: false,
-  });
-});
-
-test("cleanLine says when there is nothing to clean up, removed or not", () => {
-  const listed = cleanLine(cleaned());
-  const removed = cleanLine(cleaned({ removed: true }));
-  const bare = cleanLine({ schema: 1 });
-
-  assert.deepEqual(listed, { text: "Nothing to clean up", ask: false });
-  assert.deepEqual(removed, listed);
-  assert.deepEqual(bare, listed);
-});
-
 test("waitingLine counts what waits, in the colour of the most urgent", () => {
   const inbox = [
     { why: "needs-you", label: "needs you", address: "t1", role: "drover" },
@@ -1128,6 +1010,7 @@ test("CLEAN is drawn as a foot item, a broom labelled Heelr Clean up", () => {
     id: "heelr-clean",
     icon: "mods/heelr/brush-cleaning.svg",
     label: "Heelr Clean up",
+    command: { name: "mod.open", args: { name: "heelr-clean" } },
   });
 });
 
@@ -1323,6 +1206,22 @@ test("terminalsKey changes when a terminal's status changes", () => {
   const after = terminalsKey([{ ...worker("t2"), status: "blocked" }], sp1);
 
   assert.notEqual(after, before);
+});
+
+test("terminalsKey changes when the clean-up dialog has removed something", () => {
+  const before = terminalsKey([worker("t2")], sp1);
+  const never = terminalsKey([worker("t2")], sp1, null);
+
+  const after = terminalsKey([worker("t2")], sp1, 5);
+  const again = terminalsKey([worker("t2")], sp1, 6);
+
+  assert.equal(never, before);
+  assert.notEqual(after, before);
+  assert.notEqual(again, after);
+});
+
+test("CLEANED_KEY is the key the clean-up dialog changes", () => {
+  assert.equal(CLEANED_KEY, DIALOG_KEY);
 });
 
 test("terminalsKey changes when a heelr label changes", () => {

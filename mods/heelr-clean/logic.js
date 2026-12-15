@@ -1,0 +1,669 @@
+// Everything the clean-up dialog decides. This file imports nothing from the app, so
+// `node --test` runs it. main.js only turns what these functions return into elements.
+
+// The types of what `heelr clean --json` and `heelr state --file` print, which `just types`
+// writes from the CLI's own. They're read by `just typecheck` alone: the installed mod has
+// no such file.
+/** @typedef {import("../types/heelr").Cleaned} Cleaned */
+/** @typedef {import("../types/heelr").CleanItems} CleanItems */
+/** @typedef {import("../types/heelr").CleanRun} CleanRun */
+/** @typedef {import("../types/heelr").CleanReview} CleanReview */
+/** @typedef {import("../types/heelr").CleanSpace} CleanSpace */
+/** @typedef {import("../types/heelr").CleanSession} CleanSession */
+/** @typedef {import("../types/heelr").CleanFile} CleanFile */
+/** @typedef {import("../types/heelr").StateFile} StateFile */
+/** @typedef {Cleaned & { items: CleanItems }} Listed */
+
+/**
+ * A line of a page: when it was recorded, what kind of line it is, and its text.
+ * @typedef {{ at: number | null, lead: string, text: string }} Line
+ */
+
+/**
+ * A file a page shows on a click, or at once when `open` is set.
+ * @typedef {{ space: string, path: string, name: string, about: string, open: boolean }} FileRow
+ */
+
+/**
+ * A part of a page: its heading, a sentence under it, its lines, and its files. `alert`
+ * marks a part that can't be got back and that nobody might have read.
+ * @typedef {{ id: string, title: string, note: string, alert: boolean, lines: Line[], files: FileRow[] }} Part
+ */
+
+/** The version of `heelr clean --json` this mod reads. */
+export const SCHEMA = 1;
+
+/** The version of `heelr state --file --json` this mod reads. */
+export const STATE_SCHEMA = 1;
+
+/**
+ * The key of the value every mod can read that this one changes after a removal, so the
+ * panel asks heelr again at once. The `heelr` mod names the same key.
+ */
+export const CLEANED_KEY = "heelr-cleaned";
+
+/** How many lines of a part or a file the dialog draws, and how many more a click adds. */
+export const DRAWN = 200;
+
+/**
+ * The programs to try for the CLI, in order. herdr-core runs a program with the PATH the
+ * core started with, which on Linux and macOS leaves out `~/.local/bin`, where the CLI is
+ * installed. A program runs in the machine's home folder, so the second candidate is the
+ * install path relative to it.
+ * @param {string | undefined} known The candidate that last started on this machine.
+ */
+export function candidates(known) {
+  const all = ["heelr", ".local/bin/heelr"];
+  return known && all.includes(known)
+    ? [known, ...all.filter((name) => name !== known)]
+    : all;
+}
+
+/**
+ * The arguments that have heelr list what it would remove, or remove it. A removal names
+ * the list the dialog showed, so heelr removes nothing when something changed since.
+ * @param {string} space The space's id as the app gives it.
+ * @param {string | null} listed `items.listed` of the list to remove, or null to list.
+ */
+export function cleanArgs(space, listed) {
+  const args = ["clean", "--json", "--space", space];
+  return listed === null ? args : [...args, "--yes", "--listed", listed];
+}
+
+/**
+ * The arguments that have heelr print one file of a space's state folder.
+ * @param {{ space: string, path: string }} file
+ */
+export function fileArgs({ space, path }) {
+  return ["state", "--file", path, "--json", "--space", space];
+}
+
+/**
+ * Reads JSON of `schema` that heelr printed.
+ * @param {string} stdout
+ * @param {string} what What the JSON is, for an error.
+ * @param {number} schema
+ * @returns {{ ok: true, value: any } | { ok: false, error: string }}
+ */
+function parse(stdout, what, schema) {
+  let value;
+  try {
+    value = JSON.parse(stdout);
+  } catch {
+    return { ok: false, error: "heelr printed something that isn't JSON" };
+  }
+  if (value?.schema !== schema) {
+    return {
+      ok: false,
+      error: `this mod reads ${what} schema ${schema}, and heelr printed schema ${value?.schema}`,
+    };
+  }
+  return { ok: true, value };
+}
+
+/**
+ * Reads the output of `heelr clean --json`: a list to show, or what a removal removed. A
+ * list without its items is refused, because the dialog removes only what it showed.
+ * @param {string} stdout
+ * @returns {{ ok: true, removed: Cleaned } | { ok: true, removed: null, list: Listed } | { ok: false, error: string }}
+ */
+export function parseCleaned(stdout) {
+  const parsed = parse(stdout, "clean", SCHEMA);
+  if (parsed.ok === false) return parsed;
+  if (parsed.value.removed) return { ok: true, removed: parsed.value };
+  if (!parsed.value.items) {
+    return {
+      ok: false,
+      error:
+        "this heelr doesn't say what it would remove: install the CLI and the mods from one checkout",
+    };
+  }
+  return { ok: true, removed: null, list: parsed.value };
+}
+
+/**
+ * `n` things, in words.
+ * @param {number} n
+ * @param {string} one
+ * @param {string} many
+ */
+const count = (n, one, many) =>
+  `${n.toLocaleString("en-AU")} ${n === 1 ? one : many}`;
+
+/**
+ * What a clean-up lists or removed, in words, or an empty string for nothing.
+ * @param {Cleaned} cleaned
+ */
+function counted(cleaned) {
+  const parts = [
+    [cleaned.runs.length, "run that is over", "runs that are over"],
+    [
+      cleaned.reviews.length,
+      "review of a worktree that's gone",
+      "reviews of worktrees that are gone",
+    ],
+    [cleaned.closed.length, "space that has closed", "spaces that have closed"],
+    [
+      cleaned.log,
+      "old line of the watcher's log",
+      "old lines of the watcher's log",
+    ],
+  ].flatMap(([n, one, many]) =>
+    n === 0 ? [] : [count(Number(n), String(one), String(many))],
+  );
+  const last = parts.pop() ?? "";
+  if (parts.length < 2) return [...parts, last].join(" and ");
+  return `${parts.join(", ")}, and ${last}`;
+}
+
+/**
+ * The line under the dialog's name: what `Clean up` would remove.
+ * @param {Listed} list
+ */
+export function summary(list) {
+  return counted(list) || "Nothing to clean up";
+}
+
+/**
+ * What the dialog says once heelr has removed something, or found nothing to remove.
+ * @param {Cleaned} removed
+ */
+export function removedLine(removed) {
+  const what = counted(removed);
+  return what
+    ? `Removed what's left of ${what}.`
+    : "Nothing was left to remove.";
+}
+
+/**
+ * What the dialog says about a list: that nothing was removed, when heelr refused because
+ * the list had changed.
+ * @param {Listed} list
+ */
+export function changedLine(list) {
+  if (!list.changed) return null;
+  return counted(list)
+    ? "Nothing was removed, because something changed since it was listed. This is the new list."
+    : "Nothing was removed, because what was listed is already gone.";
+}
+
+/**
+ * Whether there's something to remove, so `Clean up` takes a click.
+ * @param {Listed | null} list
+ * @param {boolean} busy Whether heelr is still listing or removing.
+ */
+export function canRemove(list, busy) {
+  return list !== null && !busy && counted(list) !== "";
+}
+
+/**
+ * How long ago `at` was, as the panel shows it: "now", "5 min", "3 h", or "2 d". Both
+ * times are in milliseconds since the Unix epoch. Empty for no time.
+ * @param {number | null | undefined} at
+ * @param {number} now
+ */
+export function age(at, now) {
+  if (!at) return "";
+  const minutes = Math.floor(Math.max(0, now - at) / 60000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
+}
+
+/**
+ * A time in full, for a tooltip: `2026-12-09 10:41:05 UTC`. Empty for no time.
+ * @param {number | null | undefined} at Milliseconds since the Unix epoch.
+ */
+export function timeText(at) {
+  if (!at) return "";
+  return `${new Date(at).toISOString().slice(0, 19).replace("T", " ")} UTC`;
+}
+
+/**
+ * A size as heelr words it: `812 B`, `256 KiB`, or `1.2 MiB`.
+ * @param {number} bytes
+ */
+export function sizeText(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.floor(bytes / 1024)} KiB`;
+  const tenths = Math.floor((bytes * 10) / (1024 * 1024));
+  return `${Math.floor(tenths / 10)}.${tenths % 10} MiB`;
+}
+
+/**
+ * The words that aren't empty, with a dot between each two.
+ * @param {string[]} words
+ */
+const dotted = (...words) => words.filter(Boolean).join(" · ");
+
+/**
+ * The newest of some times, or 0 for none.
+ * @param {number[]} times
+ */
+const newest = (times) => times.reduce((a, b) => Math.max(a, b), 0);
+
+/**
+ * The list on the left: a group for each kind of thing that has any, and an item for each
+ * thing. `alert` marks a space with learnings nobody has read.
+ * @param {Listed} list
+ * @param {number} now
+ */
+export function groups(list, now) {
+  const { runs, reviews, closed, log } = list.items;
+  return [
+    {
+      id: "runs",
+      title: "Runs that are over",
+      items: runs.map((run) => ({
+        id: `run:${run.run}`,
+        label: run.run,
+        about: dotted(
+          run.news[0]?.label ?? "",
+          age(
+            newest(
+              [...run.news, ...run.progress, ...run.sessions].map(
+                (one) => one.at,
+              ),
+            ) || run.brief?.written,
+            now,
+          ),
+        ),
+        alert: false,
+      })),
+    },
+    {
+      id: "reviews",
+      title: "Reviews, worktree gone",
+      items: reviews.map((review) => ({
+        id: `review:${review.worktree}`,
+        label: review.worktree,
+        about: dotted(
+          count(review.rounds.length, "round", "rounds"),
+          age(newest(review.rounds.map((round) => round.at)), now),
+        ),
+        alert: false,
+      })),
+    },
+    {
+      id: "closed",
+      title: "Spaces that have closed",
+      items: closed.map((space) => ({
+        id: `space:${space.space}`,
+        label: space.name ?? space.space,
+        about:
+          space.unread.length > 0
+            ? count(space.unread.length, "unread learning", "unread learnings")
+            : dotted(
+                count(space.files.length, "file", "files"),
+                age(newest(space.files.map((file) => file.written)), now),
+              ),
+        alert: space.unread.length > 0,
+      })),
+    },
+    {
+      id: "log",
+      title: "The watcher's log",
+      items:
+        log.length > 0
+          ? [
+              {
+                id: "log",
+                label: "Old lines",
+                about: count(log.length, "line", "lines"),
+                alert: false,
+              },
+            ]
+          : [],
+    },
+  ].filter((group) => group.items.length > 0);
+}
+
+/**
+ * The item the dialog shows: the one the engineer picked, or the first while they've
+ * picked none, or picked one a new list no longer has. Null when there's none.
+ * @param {ReturnType<typeof groups>} all
+ * @param {string | null} picked
+ */
+export function current(all, picked) {
+  const ids = all.flatMap((group) => group.items.map((item) => item.id));
+  return ids.find((id) => id === picked) ?? ids[0] ?? null;
+}
+
+/**
+ * A part of a page with what it leaves out filled in.
+ * @param {Partial<Part> & { id: string, title: string }} part
+ * @returns {Part}
+ */
+const part = (part) => ({
+  note: "",
+  alert: false,
+  lines: [],
+  files: [],
+  ...part,
+});
+
+/**
+ * A file as a row.
+ * @param {string} space The id of the space whose state folder holds it.
+ * @param {CleanFile} file
+ * @param {number} now
+ * @param {boolean} open Whether the page shows its content at once.
+ * @returns {FileRow}
+ */
+const fileRow = (space, file, now, open) => ({
+  space,
+  path: file.path,
+  name: file.path,
+  about: dotted(sizeText(file.size), age(file.written, now)),
+  open,
+});
+
+/**
+ * Agent sessions as lines.
+ * @param {CleanSession[]} sessions
+ * @returns {Line[]}
+ */
+const sessionLines = (sessions) =>
+  sessions.map((session) => ({
+    at: session.at,
+    lead: dotted(
+      session.role,
+      session.round === null ? "" : `round ${session.round}`,
+    ),
+    text: dotted(session.agent ?? "", session.session),
+  }));
+
+/**
+ * @param {CleanRun} run
+ * @param {string} space
+ * @param {number} now
+ */
+function runPage(run, space, now) {
+  return {
+    title: run.run,
+    about:
+      "This run is over. Its news, its progress, its sessions, and its brief go.",
+    parts: [
+      part({
+        id: "news",
+        title: "News",
+        note: run.news.length === 0 ? "None" : "",
+        lines: run.news.map((told) => ({
+          at: told.at,
+          lead: told.label,
+          text: told.detail ?? "",
+        })),
+      }),
+      part({
+        id: "progress",
+        title: "Progress",
+        note: run.progress.length === 0 ? "None" : "",
+        lines: run.progress.map((line) => ({
+          at: line.at,
+          lead: typeof line.done === "number" ? `${line.done}%` : "",
+          text: line.text,
+        })),
+      }),
+      part({
+        id: "brief",
+        title: "Brief",
+        note: run.brief === null ? "None" : "",
+        files: run.brief === null ? [] : [fileRow(space, run.brief, now, true)],
+      }),
+      part({
+        id: "sessions",
+        title: "Sessions",
+        note: run.sessions.length === 0 ? "None" : "",
+        lines: sessionLines(run.sessions),
+      }),
+    ],
+  };
+}
+
+/**
+ * @param {CleanReview} review
+ * @param {string} space
+ * @param {number} now
+ */
+function reviewPage(review, space, now) {
+  const refs =
+    review.refs === 0
+      ? ""
+      : ` ${count(review.refs, "git ref that keeps a round's commit goes", "git refs that keep its rounds' commits go")} too.`;
+  return {
+    title: review.worktree,
+    about: `This review's worktree, ${review.root}, is gone. Its rounds, its sessions, and its files go.${refs}`,
+    parts: [
+      part({
+        id: "rounds",
+        title: "Rounds",
+        lines: review.rounds
+          .map((round) => ({
+            at: round.at,
+            lead: `round ${round.n}`,
+            text: `${round.snapshot.slice(0, 7)} against ${round.base.slice(0, 7)}`,
+          }))
+          .reverse(),
+      }),
+      part({
+        id: "sessions",
+        title: "Sessions",
+        note: review.sessions.length === 0 ? "None" : "",
+        lines: sessionLines(review.sessions),
+      }),
+      part({
+        id: "files",
+        title: "Files",
+        files: review.files.map((file) => fileRow(space, file, now, false)),
+      }),
+    ],
+  };
+}
+
+/**
+ * @param {CleanSpace} space
+ * @param {number} now
+ */
+function spacePage(space, now) {
+  const { unread, reflections } = space;
+  const read = space.files.filter((file) => reflections.includes(file.path));
+  const rest = space.files.filter((file) => !reflections.includes(file.path));
+  const where =
+    space.folder === null ? "" : ` Its drover ran in ${space.folder}.`;
+  return {
+    title: space.name === null ? space.space : `${space.name} (${space.space})`,
+    about: `This space has closed. Its whole state folder goes, and can't be got back.${where}`,
+    parts: [
+      ...(unread.length === 0
+        ? []
+        : [
+            part({
+              id: "unread",
+              title: "Learnings no reflection has read",
+              note: "They go with the space.",
+              alert: true,
+              lines: unread.map((learning) => ({
+                at: learning.at,
+                lead: dotted(learning.id, learning.run ?? ""),
+                text: `${learning.happened}\nWhat would have helped: ${learning.helped}`,
+              })),
+            }),
+          ]),
+      ...(read.length === 0
+        ? []
+        : [
+            part({
+              id: "reflections",
+              title: "Reflections",
+              note: "They go with the space.",
+              alert: true,
+              files: read.map((file) => fileRow(space.space, file, now, true)),
+            }),
+          ]),
+      part({
+        id: "files",
+        title: "Files",
+        note: rest.length === 0 ? "None" : "",
+        files: rest.map((file) => fileRow(space.space, file, now, false)),
+      }),
+    ],
+  };
+}
+
+/**
+ * What the dialog shows of the item `id`: its name, what goes, and its content in parts.
+ * Null for an item the list doesn't have.
+ * @param {Listed} list
+ * @param {string | null} id
+ * @param {number} now
+ * @returns {{ title: string, about: string, parts: Part[] } | null}
+ */
+export function page(list, id, now) {
+  const { runs, reviews, closed, log } = list.items;
+  const run = runs.find((one) => id === `run:${one.run}`);
+  if (run) return runPage(run, list.space, now);
+  const review = reviews.find((one) => id === `review:${one.worktree}`);
+  if (review) return reviewPage(review, list.space, now);
+  const space = closed.find((one) => id === `space:${one.space}`);
+  if (space) return spacePage(space, now);
+  if (id !== "log") return null;
+  return {
+    title: "The watcher's log",
+    about:
+      "The log keeps its newest 500 lines, and these older ones go. A line that becomes old while this is open stays.",
+    parts: [
+      part({
+        id: "lines",
+        title: "Old lines",
+        lines: log.map((line) => ({ at: line.at, lead: "", text: line.text })),
+      }),
+    ],
+  };
+}
+
+/**
+ * The key a file's content is kept under: two spaces can hold the same path.
+ * @param {{ space: string, path: string }} file
+ */
+export function fileKey({ space, path }) {
+  return `${space}:${path}`;
+}
+
+/**
+ * The files of a page that show their content: those that are open at first and those the
+ * engineer opened, without those they closed.
+ * @param {{ parts: Part[] } | null} shown
+ * @param {Set<string>} turned The keys of the files the engineer opened or closed.
+ */
+export function openFiles(shown, turned) {
+  return (shown?.parts ?? [])
+    .flatMap((one) => one.files)
+    .filter((file) => file.open !== turned.has(fileKey(file)));
+}
+
+/**
+ * `keys` with `key` in it when it wasn't, and without it when it was.
+ * @param {Set<string>} keys
+ * @param {string} key
+ */
+export function toggled(keys, key) {
+  const next = new Set(keys);
+  if (!next.delete(key)) next.add(key);
+  return next;
+}
+
+/**
+ * The first `most` of some lines, and how many are left for `Show more`.
+ * @template T
+ * @param {T[]} lines
+ * @param {number | undefined} most
+ */
+export function drawn(lines, most) {
+  const shown = lines.slice(0, most ?? DRAWN);
+  return { shown, left: lines.length - shown.length };
+}
+
+/**
+ * A record of a log as a line: its time, then each other field that says something.
+ * @param {string} text
+ * @returns {Line}
+ */
+function recordLine(text) {
+  let record;
+  try {
+    record = JSON.parse(text);
+  } catch {
+    record = null;
+  }
+  if (record === null || typeof record !== "object")
+    return { at: null, lead: "", text };
+  const { at, ...rest } = record;
+  return {
+    at: typeof at === "number" ? at : null,
+    lead: "",
+    text: dotted(
+      ...Object.entries(rest)
+        .filter(([, value]) => value !== null && value !== "")
+        .map(
+          ([key, value]) =>
+            `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+        ),
+    ),
+  };
+}
+
+/**
+ * Reads the output of `heelr state --file --json` as the dialog shows it: Markdown as it
+ * is, with its front matter apart, and any other file as lines. A log's are the newest
+ * first. `note` says what part of the file heelr gave, or that it's binary.
+ * @param {string} stdout
+ * @returns {{ ok: true, view: { note: string, front: string, markdown: string, lines: Line[] } } | { ok: false, error: string }}
+ */
+export function parseFile(stdout) {
+  const parsed = parse(stdout, "state", STATE_SCHEMA);
+  if (parsed.ok === false) return parsed;
+  /** @type {StateFile} */
+  const file = parsed.value;
+  const view = { note: "", front: "", markdown: "", lines: [] };
+  if (file.kind === "binary")
+    return { ok: true, view: { ...view, note: "A binary file." } };
+  if (file.text.trim() === "")
+    return { ok: true, view: { ...view, note: "The file is empty." } };
+  const note = file.cut ? `Shows ${file.cut}.` : "";
+  if (file.kind === "markdown") {
+    const found = /^---\s*\n(?:([\s\S]*?)\n)?---\s*(?:\n|$)/.exec(file.text);
+    return {
+      ok: true,
+      view: {
+        ...view,
+        note,
+        front: found?.[1] ?? "",
+        markdown: file.text.slice(found?.[0].length ?? 0),
+      },
+    };
+  }
+  const lines = file.text.trimEnd().split("\n");
+  return {
+    ok: true,
+    view: {
+      ...view,
+      note,
+      lines:
+        file.kind === "jsonl"
+          ? lines.map(recordLine).reverse()
+          : lines.map((text) => ({ at: null, lead: "", text })),
+    },
+  };
+}
+
+/**
+ * The dialog's height, in the app's own pixels: 620, or less in a window too short for it,
+ * as the Heelr Settings dialog has.
+ * @param {number | undefined} viewport The window's height, before the zoom.
+ * @param {number | undefined} zoom
+ */
+export function dialogHeight(viewport, zoom) {
+  if (!viewport) return 620;
+  return Math.max(1, Math.min(620, (viewport * 0.85) / (zoom || 1) - 2));
+}

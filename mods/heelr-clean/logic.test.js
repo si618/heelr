@@ -1,0 +1,647 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  DRAWN,
+  age,
+  canRemove,
+  candidates,
+  changedLine,
+  cleanArgs,
+  current,
+  dialogHeight,
+  drawn,
+  fileArgs,
+  fileKey,
+  groups,
+  openFiles,
+  page,
+  parseCleaned,
+  parseFile,
+  removedLine,
+  sizeText,
+  summary,
+  timeText,
+  toggled,
+} from "./logic.js";
+
+const MINUTE = 60000;
+const DAY = 24 * 60 * MINUTE;
+const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
+
+const file = (path, extra = {}) => ({
+  path,
+  size: 2048,
+  written: NOW - 2 * DAY,
+  ...extra,
+});
+
+const run = (name, extra = {}) => ({
+  run: name,
+  news: [
+    {
+      at: NOW - 3 * DAY,
+      kind: "failed",
+      run: name,
+      address: "t3",
+      detail: "exited with code 1",
+      label: "failed",
+    },
+    {
+      at: NOW - 4 * DAY,
+      kind: "ready",
+      run: name,
+      address: "t3",
+      detail: null,
+      label: "ready",
+    },
+  ],
+  progress: [
+    { run: name, at: NOW - 3 * DAY, text: "Moved two anchors", done: 40 },
+    { run: name, at: NOW - 4 * DAY, text: "started", done: null },
+  ],
+  sessions: [
+    {
+      at: NOW - 4 * DAY,
+      role: "worker",
+      round: null,
+      agent: "claude-code",
+      session: "0b9f",
+    },
+  ],
+  brief: file(`briefs/${name}.md`),
+  ...extra,
+});
+
+const review = (worktree, extra = {}) => ({
+  worktree,
+  root: `/work/${worktree}`,
+  rounds: [
+    { n: 1, at: NOW - 6 * DAY, base: "aaaaaaaaaa", snapshot: "bbbbbbbbbb" },
+    { n: 2, at: NOW - 5 * DAY, base: "aaaaaaaaaa", snapshot: "cccccccccc" },
+  ],
+  refs: 2,
+  sessions: [
+    {
+      at: NOW - 5 * DAY,
+      role: "reviewer",
+      round: 2,
+      agent: null,
+      session: "7d3b",
+    },
+  ],
+  files: [file(`reviews/${worktree}.jsonl`)],
+  ...extra,
+});
+
+const space = (id, extra = {}) => ({
+  space: id,
+  name: "Notes",
+  folder: "/work/notes",
+  unread: [
+    {
+      id: "L2",
+      at: NOW - DAY,
+      run: "fix",
+      happened: "The check needs a tool",
+      helped: "Naming it in AGENTS.md",
+    },
+  ],
+  reflections: ["reflections/1.md"],
+  files: [file("reflections/1.md"), file("news.jsonl")],
+  ...extra,
+});
+
+/** What `heelr clean --json` prints for these items. */
+const listed = (items = {}, extra = {}) => {
+  const all = {
+    listed: "abc-0-0",
+    runs: [],
+    reviews: [],
+    closed: [],
+    log: [],
+    ...items,
+  };
+  return {
+    schema: 1,
+    space: "sp1",
+    removed: false,
+    changed: false,
+    runs: all.runs.map((one) => one.run),
+    reviews: all.reviews.map((one) => one.worktree),
+    closed: all.closed.map((one) => one.space),
+    log: all.log.length,
+    items: all,
+    ...extra,
+  };
+};
+
+const everything = () =>
+  listed({
+    runs: [run("old"), run("older")],
+    reviews: [review("gone")],
+    closed: [space("sp2")],
+    log: [
+      { at: NOW - 8 * DAY, text: "second" },
+      { at: NOW - 9 * DAY, text: "first\nof two" },
+    ],
+  });
+
+const partOf = (shown, id) => shown.parts.find((one) => one.id === id);
+
+test("candidates tries the program that last started first", () => {
+  const fresh = candidates(undefined);
+  const known = candidates(".local/bin/heelr");
+  const other = candidates("elsewhere");
+
+  assert.deepEqual(fresh, ["heelr", ".local/bin/heelr"]);
+  assert.deepEqual(known, [".local/bin/heelr", "heelr"]);
+  assert.deepEqual(other, fresh);
+});
+
+test("cleanArgs only lists without a list to remove, and names the list with one", () => {
+  const list = cleanArgs("wsl/sp1", null);
+  const remove = cleanArgs("wsl/sp1", "abc-2-9");
+
+  assert.deepEqual(list, ["clean", "--json", "--space", "wsl/sp1"]);
+  assert.deepEqual(remove, [...list, "--yes", "--listed", "abc-2-9"]);
+});
+
+test("cleanArgs never removes without naming a list, even an empty one", () => {
+  const args = cleanArgs("sp1", "");
+
+  assert.deepEqual(args.slice(-2), ["--listed", ""]);
+});
+
+test("fileArgs name the file and the space that holds it", () => {
+  const args = fileArgs({ space: "sp2", path: "briefs/old.md" });
+
+  assert.deepEqual(args, [
+    "state",
+    "--file",
+    "briefs/old.md",
+    "--json",
+    "--space",
+    "sp2",
+  ]);
+});
+
+test("parseCleaned reads a list, and what a removal removed", () => {
+  const list = parseCleaned(JSON.stringify(everything()));
+  const removed = parseCleaned(
+    JSON.stringify(listed({}, { removed: true, items: null })),
+  );
+
+  assert.equal(list.ok, true);
+  assert.equal(list.removed, null);
+  assert.equal(list.list.items.listed, "abc-0-0");
+  assert.equal(removed.ok, true);
+  assert.equal(removed.removed.removed, true);
+});
+
+test("parseCleaned takes a refused removal for the new list", () => {
+  const refused = parseCleaned(
+    JSON.stringify(listed({ runs: [run("old")] }, { changed: true })),
+  );
+
+  assert.equal(refused.removed, null);
+  assert.equal(refused.list.changed, true);
+});
+
+test("parseCleaned refuses another schema, what isn't JSON, and a list with no items", () => {
+  const newer = parseCleaned(JSON.stringify(listed({}, { schema: 2 })));
+  const broken = parseCleaned("heelr: no such command");
+  const empty = parseCleaned("null");
+  const older = parseCleaned(JSON.stringify(listed({}, { items: undefined })));
+
+  assert.equal(
+    newer.error,
+    "this mod reads clean schema 1, and heelr printed schema 2",
+  );
+  assert.equal(broken.error, "heelr printed something that isn't JSON");
+  assert.match(empty.error, /printed schema undefined$/);
+  assert.match(older.error, /install the CLI and the mods from one checkout$/);
+});
+
+test("summary counts each kind of thing that would go", () => {
+  const all = summary(everything());
+  const one = summary(listed({ runs: [run("old")] }));
+  const two = summary(
+    listed({ reviews: [review("a"), review("b")], closed: [space("sp2")] }),
+  );
+
+  assert.equal(
+    all,
+    "2 runs that are over, 1 review of a worktree that's gone, 1 space that has closed, and 2 old lines of the watcher's log",
+  );
+  assert.equal(one, "1 run that is over");
+  assert.equal(
+    two,
+    "2 reviews of worktrees that are gone and 1 space that has closed",
+  );
+});
+
+test("summary says when there's nothing to clean up, and nothing can be removed", () => {
+  const list = listed();
+
+  assert.equal(summary(list), "Nothing to clean up");
+  assert.equal(canRemove(list, false), false);
+  assert.deepEqual(groups(list, NOW), []);
+  assert.equal(current([], null), null);
+  assert.equal(page(list, null, NOW), null);
+});
+
+test("canRemove waits for a list, and for heelr to finish", () => {
+  const results = [
+    canRemove(null, false),
+    canRemove(everything(), true),
+    canRemove(everything(), false),
+    canRemove(listed({ log: [{ at: 1, text: "old" }] }), false),
+  ];
+
+  assert.deepEqual(results, [false, false, true, true]);
+});
+
+test("removedLine says what went", () => {
+  const removed = removedLine({ ...everything(), removed: true });
+  const none = removedLine(listed({}, { removed: true }));
+
+  assert.match(
+    removed,
+    /^Removed what's left of 2 runs that are over, .*log\.$/,
+  );
+  assert.equal(none, "Nothing was left to remove.");
+});
+
+test("changedLine says nothing was removed when the list changed", () => {
+  const same = changedLine(everything());
+  const changed = changedLine(
+    listed({ runs: [run("new")] }, { changed: true }),
+  );
+  const gone = changedLine(listed({}, { changed: true }));
+
+  assert.equal(same, null);
+  assert.match(changed, /^Nothing was removed, because something changed/);
+  assert.match(gone, /already gone\.$/);
+});
+
+test("groups list every item under its kind", () => {
+  const all = groups(everything(), NOW);
+
+  assert.deepEqual(
+    all.map((group) => [group.id, group.items.map((item) => item.id)]),
+    [
+      ["runs", ["run:old", "run:older"]],
+      ["reviews", ["review:gone"]],
+      ["closed", ["space:sp2"]],
+      ["log", ["log"]],
+    ],
+  );
+  assert.deepEqual(
+    all.flatMap((group) =>
+      group.items.map((item) => [item.label, item.about, item.alert]),
+    ),
+    [
+      ["old", "failed · 3 d", false],
+      ["older", "failed · 3 d", false],
+      ["gone", "2 rounds · 5 d", false],
+      ["Notes", "1 unread learning", true],
+      ["Old lines", "2 lines", false],
+    ],
+  );
+});
+
+test("groups leave out a kind that has nothing", () => {
+  const all = groups(listed({ reviews: [review("gone")] }), NOW);
+
+  assert.deepEqual(
+    all.map((group) => group.id),
+    ["reviews"],
+  );
+});
+
+test("groups date a run that left only a brief by the brief", () => {
+  const bare = run("bare", { news: [], progress: [], sessions: [] });
+
+  const [group] = groups(listed({ runs: [bare] }), NOW);
+
+  assert.equal(group.items[0].about, "2 d");
+});
+
+test("groups name a closed space by its id when its name isn't known", () => {
+  const bare = space("sp2", { name: null, unread: [] });
+
+  const [group] = groups(listed({ closed: [bare] }), NOW);
+
+  assert.equal(group.items[0].label, "sp2");
+  assert.equal(group.items[0].about, "2 files · 2 d");
+  assert.equal(group.items[0].alert, false);
+});
+
+test("current keeps the picked item, and falls back to the first", () => {
+  const all = groups(everything(), NOW);
+
+  assert.equal(current(all, null), "run:old");
+  assert.equal(current(all, "space:sp2"), "space:sp2");
+  assert.equal(current(all, "run:removed"), "run:old");
+});
+
+test("page shows a run's news, progress, brief, and sessions", () => {
+  const shown = page(everything(), "run:old", NOW);
+
+  assert.equal(shown.title, "old");
+  assert.deepEqual(
+    shown.parts.map((one) => one.id),
+    ["news", "progress", "brief", "sessions"],
+  );
+  assert.deepEqual(partOf(shown, "news").lines, [
+    { at: NOW - 3 * DAY, lead: "failed", text: "exited with code 1" },
+    { at: NOW - 4 * DAY, lead: "ready", text: "" },
+  ]);
+  assert.deepEqual(partOf(shown, "progress").lines, [
+    { at: NOW - 3 * DAY, lead: "40%", text: "Moved two anchors" },
+    { at: NOW - 4 * DAY, lead: "", text: "started" },
+  ]);
+  assert.deepEqual(partOf(shown, "brief").files, [
+    {
+      space: "sp1",
+      path: "briefs/old.md",
+      name: "briefs/old.md",
+      about: "2 KiB · 2 d",
+      open: true,
+    },
+  ]);
+  assert.deepEqual(partOf(shown, "sessions").lines, [
+    { at: NOW - 4 * DAY, lead: "worker", text: "claude-code · 0b9f" },
+  ]);
+});
+
+test("page says None for each thing a run didn't leave", () => {
+  const bare = run("bare", {
+    news: [],
+    progress: [],
+    sessions: [],
+    brief: null,
+  });
+
+  const shown = page(listed({ runs: [bare] }), "run:bare", NOW);
+
+  assert.deepEqual(
+    shown.parts.map((one) => one.note),
+    ["None", "None", "None", "None"],
+  );
+  assert.deepEqual(partOf(shown, "brief").files, []);
+});
+
+test("page shows a review's rounds, the newest first, its sessions, and its files", () => {
+  const shown = page(everything(), "review:gone", NOW);
+
+  assert.match(shown.about, /\/work\/gone, is gone\./);
+  assert.match(
+    shown.about,
+    /2 git refs that keep its rounds' commits go too\.$/,
+  );
+  assert.deepEqual(partOf(shown, "rounds").lines, [
+    { at: NOW - 5 * DAY, lead: "round 2", text: "ccccccc against aaaaaaa" },
+    { at: NOW - 6 * DAY, lead: "round 1", text: "bbbbbbb against aaaaaaa" },
+  ]);
+  assert.deepEqual(partOf(shown, "sessions").lines, [
+    { at: NOW - 5 * DAY, lead: "reviewer · round 2", text: "7d3b" },
+  ]);
+  assert.deepEqual(
+    partOf(shown, "files").files.map((one) => [one.path, one.open]),
+    [["reviews/gone.jsonl", false]],
+  );
+});
+
+test("page leaves out the refs and the sessions a review doesn't have", () => {
+  const bare = review("gone", { refs: 0, sessions: [] });
+
+  const shown = page(listed({ reviews: [bare] }), "review:gone", NOW);
+
+  assert.match(shown.about, /its files go\.$/);
+  assert.equal(partOf(shown, "sessions").note, "None");
+});
+
+test("page shows a closed space's unread learnings and reflections before its files", () => {
+  const shown = page(everything(), "space:sp2", NOW);
+
+  assert.equal(shown.title, "Notes (sp2)");
+  assert.match(
+    shown.about,
+    /can't be got back\. Its drover ran in \/work\/notes\.$/,
+  );
+  assert.deepEqual(
+    shown.parts.map((one) => [one.id, one.alert]),
+    [
+      ["unread", true],
+      ["reflections", true],
+      ["files", false],
+    ],
+  );
+  assert.deepEqual(partOf(shown, "unread").lines, [
+    {
+      at: NOW - DAY,
+      lead: "L2 · fix",
+      text: "The check needs a tool\nWhat would have helped: Naming it in AGENTS.md",
+    },
+  ]);
+  const [reflection] = partOf(shown, "reflections").files;
+  assert.deepEqual(
+    [reflection.space, reflection.path, reflection.open],
+    ["sp2", "reflections/1.md", true],
+  );
+  assert.deepEqual(
+    partOf(shown, "files").files.map((one) => one.path),
+    ["news.jsonl"],
+  );
+});
+
+test("page shows a closed space with no name, learnings, or files", () => {
+  const bare = space("sp2", {
+    name: null,
+    folder: null,
+    unread: [],
+    reflections: [],
+    files: [],
+  });
+
+  const shown = page(listed({ closed: [bare] }), "space:sp2", NOW);
+
+  assert.equal(shown.title, "sp2");
+  assert.match(shown.about, /can't be got back\.$/);
+  assert.deepEqual(
+    shown.parts.map((one) => [one.id, one.note]),
+    [["files", "None"]],
+  );
+});
+
+test("page leaves the run out of the lead of a learning that names none", () => {
+  const [learning] = space("sp2").unread;
+  const bare = space("sp2", { unread: [{ ...learning, run: null }] });
+
+  const shown = page(listed({ closed: [bare] }), "space:sp2", NOW);
+
+  assert.equal(partOf(shown, "unread").lines[0].lead, "L2");
+});
+
+test("page shows every old line of the watcher's log", () => {
+  const shown = page(everything(), "log", NOW);
+
+  assert.deepEqual(partOf(shown, "lines").lines, [
+    { at: NOW - 8 * DAY, lead: "", text: "second" },
+    { at: NOW - 9 * DAY, lead: "", text: "first\nof two" },
+  ]);
+});
+
+test("openFiles gives what's open at first and what was opened, without what was closed", () => {
+  const shown = page(everything(), "space:sp2", NOW);
+  const [reflection] = partOf(shown, "reflections").files;
+  const [news] = partOf(shown, "files").files;
+  const paths = (turned) => openFiles(shown, turned).map((one) => one.path);
+
+  assert.deepEqual(paths(new Set()), ["reflections/1.md"]);
+  assert.deepEqual(paths(new Set([fileKey(news)])), [
+    "reflections/1.md",
+    "news.jsonl",
+  ]);
+  assert.deepEqual(paths(new Set([fileKey(reflection)])), []);
+  assert.deepEqual(openFiles(null, new Set()), []);
+});
+
+test("fileKey tells the same path in two spaces apart", () => {
+  const one = fileKey({ space: "sp1", path: "news.jsonl" });
+  const other = fileKey({ space: "sp2", path: "news.jsonl" });
+
+  assert.notEqual(one, other);
+});
+
+test("toggled adds a key, and takes it out again, in a set of its own", () => {
+  const none = new Set();
+
+  const one = toggled(none, "a");
+  const back = toggled(one, "a");
+
+  assert.deepEqual([...one], ["a"]);
+  assert.equal(none.size, 0);
+  assert.equal(back.size, 0);
+});
+
+test("drawn gives the first lines, and says how many are left", () => {
+  const lines = Array.from({ length: DRAWN + 5 }, (_, at) => at);
+
+  const first = drawn(lines, undefined);
+  const more = drawn(lines, 2 * DRAWN);
+
+  assert.equal(first.shown.length, DRAWN);
+  assert.equal(first.left, 5);
+  assert.equal(more.shown.length, DRAWN + 5);
+  assert.equal(more.left, 0);
+});
+
+const printed = (kind, text, extra = {}) =>
+  JSON.stringify({
+    schema: 1,
+    path: "x",
+    kind,
+    size: 9,
+    text,
+    cut: null,
+    ...extra,
+  });
+
+test("parseFile gives Markdown as it is, with its front matter apart", () => {
+  const plain = parseFile(printed("markdown", "# Brief\n\n---\nDo it"));
+  const front = parseFile(
+    printed("markdown", "---\nname: a\nb: c\n---\n# Brief"),
+  );
+  const bare = parseFile(printed("markdown", "---\n---\n# Brief"));
+
+  assert.deepEqual(plain.view, {
+    note: "",
+    front: "",
+    markdown: "# Brief\n\n---\nDo it",
+    lines: [],
+  });
+  assert.equal(front.view.front, "name: a\nb: c");
+  assert.equal(front.view.markdown, "# Brief");
+  assert.equal(bare.view.markdown, "# Brief");
+});
+
+test("parseFile gives a log's records as lines, the newest first", () => {
+  const result = parseFile(
+    printed(
+      "jsonl",
+      '{"at":5,"run":"old","detail":null,"done":40}\nnot JSON\n{"run":"b","at":"x"}\n',
+      { cut: "the last 3 records of 1 MiB" },
+    ),
+  );
+
+  assert.equal(result.view.note, "Shows the last 3 records of 1 MiB.");
+  assert.deepEqual(result.view.lines, [
+    { at: null, lead: "", text: "run: b" },
+    { at: null, lead: "", text: "not JSON" },
+    { at: 5, lead: "", text: "run: old · done: 40" },
+  ]);
+});
+
+test("parseFile gives any other file line by line", () => {
+  const result = parseFile(printed("json", '{\n  "a": 1\n}\n'));
+
+  assert.deepEqual(
+    result.view.lines.map((line) => line.text),
+    ["{", '  "a": 1', "}"],
+  );
+});
+
+test("parseFile says when a file is binary or empty", () => {
+  const binary = parseFile(printed("binary", ""));
+  const empty = parseFile(printed("markdown", "\n"));
+
+  assert.equal(binary.view.note, "A binary file.");
+  assert.equal(empty.view.note, "The file is empty.");
+  assert.deepEqual([binary.view.lines, empty.view.markdown], [[], ""]);
+});
+
+test("parseFile refuses what isn't a state file", () => {
+  const broken = parseFile("no");
+  const newer = parseFile(JSON.stringify({ schema: 2 }));
+
+  assert.equal(broken.ok, false);
+  assert.equal(
+    newer.error,
+    "this mod reads state schema 1, and heelr printed schema 2",
+  );
+});
+
+test("age words a time as the panel does", () => {
+  const ages = [0, 5 * MINUTE, 3 * 60 * MINUTE, 2 * DAY].map((ago) =>
+    age(NOW - ago, NOW),
+  );
+
+  assert.deepEqual(ages, ["now", "5 min", "3 h", "2 d"]);
+  assert.equal(age(null, NOW), "");
+});
+
+test("timeText gives a time in UTC", () => {
+  assert.equal(timeText(NOW), "2026-12-15 12:00:00 UTC");
+  assert.equal(timeText(null), "");
+});
+
+test("sizeText words a size as heelr does", () => {
+  const sizes = [812, 256 * 1024, 1258292].map(sizeText);
+
+  assert.deepEqual(sizes, ["812 B", "256 KiB", "1.2 MiB"]);
+});
+
+test("dialogHeight is the settings dialog's: 620, or less in a short window", () => {
+  const heights = [
+    dialogHeight(undefined, 1),
+    dialogHeight(1200, 1),
+    dialogHeight(600, 1),
+    dialogHeight(600, 2),
+    dialogHeight(1, undefined),
+  ];
+
+  assert.deepEqual(heights, [620, 620, 508, 253, 1]);
+});
