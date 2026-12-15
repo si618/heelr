@@ -1,6 +1,7 @@
 //! `heelr reflect show`: what the space's reflectors suggested, for the engineer to read.
 
 use std::fmt::Write as _;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -106,26 +107,41 @@ impl Reading {
 
 /// What the reflectors of the space `named` suggested, else of the space of the terminal this
 /// runs in: of reflection `n` alone, or of each one. The drover and the engineer can run it.
-/// In the engineer's terminal, `as_text` records at `at` that they've been shown, so
-/// `heelr up` stops saying that they wait. JSON is for a program, and so records nothing.
+/// It records nothing, so JSON for a program doesn't count as the engineer reading.
 pub fn show(
     hc: &impl Hc,
     root: &Path,
     named: Option<&str>,
     n: Option<u32>,
-    as_text: bool,
-    at: u64,
 ) -> Result<Shown, Error> {
     let (space, id) = checked_space(hc, root, named, Command::ReflectShow)?;
-    let reflections = readings(hc, &space, &id, n)?;
-    if as_text && roles::check(hc, Command::ReflectShow, None)?.is_none() {
-        mark_shown(&space, &reflections, at)?;
-    }
     Ok(Shown {
         schema: SCHEMA,
+        reflections: readings(hc, &space, &id, n)?,
         space: id,
-        reflections,
     })
+}
+
+/// Writes what [`show`] finds to `out` as text. In the engineer's terminal, it then records
+/// at `at` that they've been shown the suggestions, so `heelr up` stops saying that they wait.
+/// When the text can't be written, such as to a pager that has closed, they still wait.
+pub fn print(
+    hc: &impl Hc,
+    root: &Path,
+    named: Option<&str>,
+    n: Option<u32>,
+    at: u64,
+    out: &mut impl Write,
+) -> Result<(), Error> {
+    let shown = show(hc, root, named, n)?;
+    let to_the_engineer = roles::check(hc, Command::ReflectShow, None)?.is_none();
+    writeln!(out, "{}", shown.to_text())
+        .and_then(|()| out.flush())
+        .map_err(|source| Error::Print { source })?;
+    if to_the_engineer {
+        mark_shown(&Space::new(root, &shown.space)?, &shown.reflections, at)?;
+    }
+    Ok(())
 }
 
 /// Each reflection of `space` written for a reflector, or `n` alone, with what came of it.

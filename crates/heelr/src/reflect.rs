@@ -580,12 +580,12 @@ fn prompts_section(text: &mut String, prompts: &Prompts) {
 }
 
 /// The templates the space's agents started from: the files of their text, and whether the
-/// installed templates are the same.
+/// installed templates are stamped with the same commit.
 fn templates_lines(text: &mut String, templates: &Templates) {
     match &templates.text {
         Some(source) => {
-            let about = if source.installed {
-                "These files are what's installed."
+            let about = if source.same_commit {
+                "Each installed template is stamped with the commit these files are from. A prompt that was edited after it was installed keeps its stamp, so it can still differ."
             } else {
                 "What's installed might differ from these files, because the two aren't known to be from one commit."
             };

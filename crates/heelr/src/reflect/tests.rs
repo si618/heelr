@@ -617,7 +617,7 @@ fn templates_said(installed: &Installed) -> String {
     text.split("- **Templates:** ").nth(1).unwrap().to_string()
 }
 
-const SAME: &str = "These files are what's installed.\n";
+const SAME_COMMIT: &str = "Each installed template is stamped with the commit these files are from. A prompt that was edited after it was installed keeps its stamp, so it can still differ.\n";
 const MIGHT_DIFFER: &str = "What's installed might differ from these files, because the two aren't known to be from one commit.\n";
 
 #[test]
@@ -630,7 +630,7 @@ fn reflect_points_at_the_templates_text_when_the_installed_ones_are_from_its_com
     assert_eq!(
         said,
         format!(
-            "{SAME}  - `{}`\n  - `{}`\n  - `{}`\n  - `{}`\n",
+            "{SAME_COMMIT}  - `{}`\n  - `{}`\n  - `{}`\n  - `{}`\n",
             folder.join("heelr-drover.md").display(),
             folder.join("heelr-worker.md").display(),
             folder.join("heelr-reviewer.md").display(),

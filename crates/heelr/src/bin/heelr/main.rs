@@ -299,7 +299,11 @@ fn main() -> ExitCode {
         Command::Reflect {
             command: Some(command),
             ..
-        } => reflection_command(&hc, command).map(|output| (output, ExitCode::SUCCESS)),
+        } => match reflection_command(&hc, command) {
+            Ok(Some(output)) => Ok((output, ExitCode::SUCCESS)),
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(error) => Err(error),
+        },
         Command::Playbook { command } => match command {
             PlaybookCommand::List { json } => playbooks()
                 .and_then(|folder| playbook::list(&folder))
@@ -1046,14 +1050,19 @@ fn reflect_command(
     Ok(render(&reflected, json, reflect::Reflected::to_text))
 }
 
-/// Runs a command on a reflection a reflector reads.
-fn reflection_command(hc: &HcCli, command: ReflectCommand) -> Result<String, Error> {
+/// Runs a command on a reflection a reflector reads. `None` is a command that has printed its
+/// own output, because what it records depends on the output being written.
+fn reflection_command(hc: &HcCli, command: ReflectCommand) -> Result<Option<String>, Error> {
     let root = state::root_from_env()?;
     let at = run::now();
     match command {
         ReflectCommand::Show { n, space, json } => {
-            let shown = show::show(hc, &root, space.as_deref(), n, !json, at)?;
-            Ok(render(&shown, json, show::Shown::to_text))
+            if !json {
+                show::print(hc, &root, space.as_deref(), n, at, &mut io::stdout())?;
+                return Ok(None);
+            }
+            let shown = show::show(hc, &root, space.as_deref(), n)?;
+            Ok(Some(render(&shown, json, show::Shown::to_text)))
         }
         ReflectCommand::Suggest {
             target,
@@ -1073,11 +1082,19 @@ fn reflection_command(hc: &HcCli, command: ReflectCommand) -> Result<String, Err
                 digest: &digest,
             };
             let suggested = suggestions::suggest(hc, &root, note, at)?;
-            Ok(render(&suggested, json, suggestions::Suggested::to_text))
+            Ok(Some(render(
+                &suggested,
+                json,
+                suggestions::Suggested::to_text,
+            )))
         }
         ReflectCommand::Done { json } => {
             let finished = suggestions::done(hc, &root, at)?;
-            Ok(render(&finished, json, suggestions::Finished::to_text))
+            Ok(Some(render(
+                &finished,
+                json,
+                suggestions::Finished::to_text,
+            )))
         }
     }
 }

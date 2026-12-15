@@ -41,23 +41,24 @@ pub struct Templates {
 pub struct Source {
     /// The checkout's `templates/`.
     pub folder: PathBuf,
-    /// Whether the installed templates are known to be what `folder` holds.
-    pub installed: bool,
+    /// Whether the installed templates are stamped with the commit `folder` is at. An installed
+    /// template edited by hand keeps its stamp, so its text can still differ.
+    pub same_commit: bool,
 }
 
 /// The folder under a checkout that holds the templates' sources.
 const TEMPLATES: &str = "templates";
 
-/// Where `installed` says the templates' text is. The text is the installed templates' when
-/// each one carries this build's commit, which is the check `heelr doctor` makes, and the
-/// checkout still has that commit's `templates/`.
+/// Where `installed` says the templates' text is. It's from the installed templates' commit
+/// when each one is stamped with this build's commit, which is the check `heelr doctor` makes,
+/// and the checkout still has that commit's `templates/`.
 fn source(installed: &Installed) -> Option<Source> {
     let checkout = installed.checkout.as_deref()?;
     let folder = checkout.join(TEMPLATES);
     if !folder.is_dir() {
         return None;
     }
-    let same = installed.own.as_ref().is_some_and(|own| {
+    let same_commit = installed.own.as_ref().is_some_and(|own| {
         // A build from a tree with changes can't be told apart from its commit.
         !own.dirty
             && installed
@@ -69,7 +70,7 @@ fn source(installed: &Installed) -> Option<Source> {
     });
     Some(Source {
         folder,
-        installed: same,
+        same_commit,
     })
 }
 

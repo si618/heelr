@@ -6,8 +6,39 @@ use crate::reflect::fixture::{
 };
 
 /// Runs `heelr reflect show` in `hc`.
-fn shown(hc: &FakeHc, root: &Path, n: Option<u32>, as_text: bool) -> Shown {
-    show(hc, root, None, n, as_text, AT).unwrap()
+fn shown(hc: &FakeHc, root: &Path, n: Option<u32>) -> Shown {
+    show(hc, root, None, n).unwrap()
+}
+
+/// Runs `heelr reflect show` in `hc` as text, and gives what it printed.
+fn printed(hc: &FakeHc, root: &Path, n: Option<u32>) -> String {
+    let mut out = Vec::new();
+    print(hc, root, None, n, AT, &mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+/// The ids of the suggestions in `space` that the engineer hasn't been shown.
+fn waiting_ids(space: &Space) -> Vec<String> {
+    let waiting = waiting(space).unwrap();
+    waiting.into_iter().map(|it| it.id).collect()
+}
+
+/// An output that fails: at the first write, or only once it's flushed.
+struct Closed {
+    takes_writes: bool,
+}
+
+impl Write for Closed {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.takes_writes {
+            return Ok(bytes.len());
+        }
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
 }
 
 #[test]
@@ -18,7 +49,7 @@ fn show_prints_each_suggestion_with_its_target_place_change_and_what_it_cites() 
     suggested(&space, "1.1", 1);
     is_done(&space, 1);
 
-    let shown = shown(&in_terminal(None), state.path(), None, true);
+    let shown = shown(&in_terminal(None), state.path(), None);
 
     assert_eq!(
         shown.to_text(),
@@ -56,7 +87,7 @@ fn show_says_how_far_each_reflector_got() {
         ));
     }
 
-    let shown = shown(&hc, state.path(), None, true);
+    let shown = shown(&hc, state.path(), None);
 
     assert_eq!(
         shown.to_text(),
@@ -75,7 +106,7 @@ fn show_gives_its_json_the_records_fields_and_a_state() {
     for_reflector(&space, 1, &["L1"], 1);
     suggested(&space, "1.1", 1);
 
-    let shown = shown(&in_terminal(None), state.path(), None, false);
+    let shown = shown(&in_terminal(None), state.path(), None);
 
     assert_eq!(
         serde_json::to_value(&shown).unwrap(),
@@ -106,8 +137,8 @@ fn show_of_one_reflection_leaves_out_the_others_and_refuses_one_no_reflector_rea
         .unwrap();
     let hc = in_terminal(None);
 
-    let second = shown(&hc, state.path(), Some(2), true);
-    let for_a_person = show(&hc, state.path(), None, Some(3), true, AT);
+    let second = shown(&hc, state.path(), Some(2));
+    let for_a_person = show(&hc, state.path(), None, Some(3));
 
     let numbers: Vec<u32> = second.reflections.iter().map(|it| it.n).collect();
     assert_eq!(numbers, [2]);
@@ -121,7 +152,7 @@ fn show_of_one_reflection_leaves_out_the_others_and_refuses_one_no_reflector_rea
 fn show_says_how_to_start_a_reflector_when_none_has_read_the_space() {
     let state = state();
 
-    let shown = shown(&in_terminal(None), state.path(), None, true);
+    let shown = shown(&in_terminal(None), state.path(), None);
 
     assert_eq!(
         shown.to_text(),
@@ -130,49 +161,66 @@ fn show_says_how_to_start_a_reflector_when_none_has_read_the_space() {
 }
 
 #[test]
-fn show_in_the_engineers_terminal_marks_what_it_printed_as_shown() {
+fn print_in_the_engineers_terminal_marks_what_it_printed_as_shown() {
     let state = state();
     let space = sp1(state.path());
     for_reflector(&space, 1, &["L1"], 1);
     for_reflector(&space, 2, &["L1"], 1);
     suggested(&space, "1.1", 1);
     suggested(&space, "2.1", 2);
+    let hc = in_terminal(None);
 
-    shown(&in_terminal(None), state.path(), Some(1), true);
+    let text = printed(&hc, state.path(), Some(1));
 
-    let waiting: Vec<String> = waiting(&space)
-        .unwrap()
-        .into_iter()
-        .map(|it| it.id)
-        .collect();
-    assert_eq!(waiting, ["2.1"]);
+    let found = shown(&hc, state.path(), Some(1));
+    assert_eq!(text, format!("{}\n", found.to_text()));
+    assert_eq!(waiting_ids(&space), ["2.1"]);
 }
 
 #[test]
-fn show_marks_nothing_as_json_or_for_the_drover() {
+fn print_marks_nothing_when_its_output_cannot_be_written() {
+    for takes_writes in [false, true] {
+        let state = state();
+        let space = sp1(state.path());
+        for_reflector(&space, 1, &["L1"], 1);
+        suggested(&space, "1.1", 1);
+        let mut out = Closed { takes_writes };
+
+        let result = print(&in_terminal(None), state.path(), None, None, AT, &mut out);
+
+        assert!(
+            matches!(&result, Err(Error::Print { .. })),
+            "takes writes: {takes_writes}: {result:?}"
+        );
+        assert_eq!(waiting_ids(&space), ["1.1"], "takes writes: {takes_writes}");
+    }
+}
+
+#[test]
+fn show_and_the_drovers_print_mark_nothing() {
     let state = state();
     let space = sp1(state.path());
     for_reflector(&space, 1, &["L1"], 1);
     suggested(&space, "1.1", 1);
 
-    shown(&in_terminal(None), state.path(), None, false);
-    let after_json = waiting(&space).unwrap().len();
-    shown(&in_terminal(Some("drover")), state.path(), None, true);
-    let after_the_drover = waiting(&space).unwrap().len();
+    shown(&in_terminal(None), state.path(), None);
+    let after_show = waiting_ids(&space).len();
+    printed(&in_terminal(Some("drover")), state.path(), None);
+    let after_the_drover = waiting_ids(&space).len();
 
-    assert_eq!([after_json, after_the_drover], [1, 1]);
+    assert_eq!([after_show, after_the_drover], [1, 1]);
 }
 
 #[test]
-fn show_records_nothing_when_nothing_waits() {
+fn print_records_nothing_when_nothing_waits() {
     let state = state();
     let space = sp1(state.path());
     for_reflector(&space, 1, &["L1"], 1);
     suggested(&space, "1.1", 1);
     let hc = in_terminal(None);
 
-    shown(&hc, state.path(), None, true);
-    shown(&hc, state.path(), None, true);
+    printed(&hc, state.path(), None);
+    printed(&hc, state.path(), None);
 
     assert_eq!(records(&space).unwrap().len(), 2);
 }
@@ -182,7 +230,7 @@ fn show_refuses_every_role_but_the_drover() {
     for role in ["worker", "reviewer", "verifier", "reflector"] {
         let state = state();
 
-        let result = show(&in_terminal(Some(role)), state.path(), None, None, true, AT);
+        let result = show(&in_terminal(Some(role)), state.path(), None, None);
 
         assert!(
             matches!(&result, Err(Error::EngineerOrRole { command, .. }) if *command == "heelr reflect show"),

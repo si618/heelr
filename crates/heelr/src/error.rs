@@ -53,6 +53,8 @@ pub enum Error {
         path: PathBuf,
         source: std::io::Error,
     },
+    /// A command's text couldn't be written to its output, such as to a pager that has closed.
+    Print { source: std::io::Error },
     /// A run name can't be a terminal label value and a file name.
     RunName { run: String },
     /// A live terminal in the space is already doing a run with this name.
@@ -389,6 +391,7 @@ impl fmt::Display for Error {
                     path.display()
                 )
             }
+            Self::Print { source } => write!(f, "couldn't print the output: {source}"),
             Self::RunName { run } => write!(
                 f,
                 "`{run}` isn't a run name: use 1 to 32 lowercase letters, digits, `-`, and `_`"
@@ -876,6 +879,7 @@ impl std::error::Error for Error {
             | Self::Publish { source, .. }
             | Self::Usage { source, .. }
             | Self::Brief { source, .. }
+            | Self::Print { source }
             | Self::NoFolder { source }
             | Self::GitNotStarted { source }
             | Self::CheckNotStarted { source, .. } => Some(source),
