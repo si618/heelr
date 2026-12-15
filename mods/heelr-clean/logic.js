@@ -45,6 +45,9 @@ export const CLEANED_KEY = "heelr-cleaned";
 /** How many lines of a part or a file the dialog draws, and how many more a click adds. */
 export const DRAWN = 200;
 
+/** The same for a part's files, whose rows each take more to draw than a line. */
+export const FILES_DRAWN = 50;
+
 /**
  * The programs to try for the CLI, in order. herdr-core runs a program with the PATH the
  * core started with, which on Linux and macOS leaves out `~/.local/bin`, where the CLI is
@@ -57,6 +60,27 @@ export function candidates(known) {
   return known && all.includes(known)
     ? [known, ...all.filter((name) => name !== known)]
     : all;
+}
+
+/**
+ * Whether the next of the programs is tried after `exec` refused one. One that was stopped
+ * at its time limit did start, so it isn't run again. Neither is a removal: the program
+ * that listed is tried first and does start, and a second call after part of it went would
+ * find a changed list and say that nothing was removed.
+ * @param {string} refused What `exec` said.
+ * @param {boolean} removing
+ */
+export function triesNext(refused, removing) {
+  return !removing && !/took longer than .* and was stopped/.test(refused);
+}
+
+/**
+ * Whether the dialog closes when it's asked to. It stays while heelr removes, because
+ * closing wouldn't stop that, and what went or an error would go unseen.
+ * @param {"list" | "remove" | null} busy What heelr is doing now.
+ */
+export function canClose(busy) {
+  return busy !== "remove";
 }
 
 /**
@@ -268,7 +292,7 @@ const newest = (times) => times.reduce((a, b) => Math.max(a, b), 0);
  * @param {number} now
  */
 export function groups(list, now) {
-  const { runs, reviews, closed, log } = list.items;
+  const { runs, reviews, closed } = list.items;
   return [
     {
       id: "runs",
@@ -323,12 +347,12 @@ export function groups(list, now) {
       id: "log",
       title: "The watcher's log",
       items:
-        log.length > 0
+        list.log > 0
           ? [
               {
                 id: "log",
                 label: "Old lines",
-                about: count(log.length, "line", "lines"),
+                about: count(list.log, "line", "lines"),
                 alert: false,
               },
             ]
@@ -546,6 +570,7 @@ export function page(list, id, now) {
   const space = closed.find((one) => id === `space:${one.space}`);
   if (space) return spacePage(space, now);
   if (id !== "log") return null;
+  const unlisted = list.log - log.length;
   return {
     title: "The watcher's log",
     about:
@@ -554,6 +579,10 @@ export function page(list, id, now) {
       part({
         id: "lines",
         title: "Old lines",
+        note:
+          unlisted > 0
+            ? `${count(unlisted, "older line goes", "older lines go")} too. The log is too long to show them.`
+            : "",
         lines: log.map((line) => ({ at: line.at, lead: "", text: line.text })),
       }),
     ],
@@ -592,14 +621,21 @@ export function toggled(keys, key) {
 }
 
 /**
- * The first `most` of some lines, and how many are left for `Show more`.
+ * The first `most` of some lines or files, and what `Show more` says and shows next. Its
+ * `label` is null when none are left.
  * @template T
- * @param {T[]} lines
- * @param {number | undefined} most
+ * @param {T[]} all
+ * @param {number | undefined} most How many the engineer asked for, or none at first.
+ * @param {number} step How many show at first, and how many more a click adds.
  */
-export function drawn(lines, most) {
-  const shown = lines.slice(0, most ?? DRAWN);
-  return { shown, left: lines.length - shown.length };
+export function drawn(all, most, step) {
+  const shown = all.slice(0, most ?? step);
+  const left = all.length - shown.length;
+  return {
+    shown,
+    next: shown.length + step,
+    label: left > 0 ? `Show ${Math.min(left, step)} more of ${left}` : null,
+  };
 }
 
 /**

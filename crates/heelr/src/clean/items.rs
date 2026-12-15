@@ -23,6 +23,10 @@ use crate::state::Space;
 use crate::status::Told;
 use crate::watch::{self, Logged, News};
 
+/// The most of the watcher's log a list carries, in bytes of JSON. The app keeps 8 MiB of
+/// what a program prints, and a watcher that runs with `--debug` can write more than that.
+const MOST_LOG_BYTES: usize = 1024 * 1024;
+
 /// Everything `heelr clean --yes` would remove, with what a person reads to decide.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -34,7 +38,8 @@ pub struct Items {
     pub runs: Vec<RunLeft>,
     pub reviews: Vec<ReviewLeft>,
     pub closed: Vec<SpaceLeft>,
-    /// The lines of the watcher's log that would go, the newest first.
+    /// The lines of the watcher's log that would go, the newest first, up to 1 MiB of them.
+    /// The `log` beside the items counts them all.
     pub log: Vec<Logged>,
 }
 
@@ -190,14 +195,15 @@ impl Items {
         // The log's lines stay out of the digest: `OldLines` follows it instead.
         let mut hasher = DefaultHasher::new();
         format!("{items:?}").hash(&mut hasher);
-        items.log = watch::old_lines(space, None)?;
-        items.log.reverse();
+        let mut old = watch::old_lines(space, None)?;
+        old.reverse();
         items.listed = format!(
             "{:016x}-{}-{}",
             hasher.finish(),
-            items.log.len(),
-            items.log.first().map_or(0, |line| line.at)
+            old.len(),
+            old.first().map_or(0, |line| line.at)
         );
+        items.log = first_of(old, MOST_LOG_BYTES);
         Ok(items)
     }
 
@@ -212,6 +218,20 @@ impl Items {
         let same = self.listed.split('-').next() == Some(digest) && parts.next().is_none();
         same.then_some(OldLines { count, newest })
     }
+}
+
+/// The first of `lines` that take at most `most` bytes as JSON. A line counts as it's
+/// printed, because an escape can make a line of JSON twice as long.
+fn first_of(lines: Vec<Logged>, most: usize) -> Vec<Logged> {
+    let mut left = most;
+    lines
+        .into_iter()
+        .map_while(|line| {
+            let size = serde_json::to_vec(&line).map_or(usize::MAX, |json| json.len());
+            left = left.checked_sub(size)?;
+            Some(line)
+        })
+        .collect()
 }
 
 /// The sessions `picks` picks, the newest first.
@@ -330,4 +350,27 @@ fn files(space: &Space) -> Result<Vec<FileLeft>, Error> {
     let mut out = Vec::new();
     walk(space.dir(), raw::entries(space.dir(), "")?, &mut out);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_of_counts_a_lines_bytes_as_they_are_printed() {
+        let line = |at| Logged {
+            at,
+            text: "\"\"".to_string(),
+        };
+        // `{"at":1,"text":"\"\""}` is 22 bytes, with each quote escaped.
+        let lines = vec![line(1), line(2), line(3)];
+
+        let two = first_of(lines.clone(), 44);
+        let one = first_of(lines.clone(), 43);
+        let none = first_of(lines, 21);
+
+        assert_eq!(two, [line(1), line(2)]);
+        assert_eq!(one, [line(1)]);
+        assert_eq!(none, []);
+    }
 }

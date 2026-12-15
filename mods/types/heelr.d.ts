@@ -271,7 +271,8 @@ export type CleanItems = {
  */
 listed: string, runs: Array<CleanRun>, reviews: Array<CleanReview>, closed: Array<CleanSpace>, 
 /**
- * The lines of the watcher's log that would go, the newest first.
+ * The lines of the watcher's log that would go, the newest first, up to 1 MiB of them.
+ * The `log` beside the items counts them all.
  */
 log: Array<Logged>, };
 

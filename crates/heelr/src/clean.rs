@@ -1125,6 +1125,32 @@ mod tests {
     }
 
     #[test]
+    fn clean_gives_the_newest_old_lines_of_a_long_log_and_still_counts_and_removes_them_all() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        logged(&space, (1..=watch::LINES_KEPT as u64).map(|n| NOW + n));
+        let newer = fs::read_to_string(space.watch_log().path()).unwrap();
+        let long = "x".repeat(300 * 1024);
+        let old: String = (1..=30)
+            .map(|at| format!("{{\"at\":{at},\"text\":\"{long}\"}}\n"))
+            .collect();
+        fs::write(space.watch_log().path(), old + &newer).unwrap();
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        let printed = serde_json::to_string(&listed).unwrap().len();
+        let items = listed.items.unwrap();
+        let cleaned = remove_listed(&state, &items.listed);
+
+        let times: Vec<u64> = items.log.iter().map(|line| line.at).collect();
+        assert_eq!(times, [30, 29, 28]);
+        assert_eq!(listed.log, 30);
+        assert!(printed < 2 * 1024 * 1024, "{printed}");
+        assert_eq!(cleaned.log, 30);
+        let kept = space.watch_log().read::<OfLog>().unwrap().records;
+        assert_eq!(kept.len(), watch::LINES_KEPT);
+    }
+
+    #[test]
     fn clean_listed_removes_what_was_listed_when_nothing_changed() {
         let (state, space) = space();
         let gone = closed(&state, "sp2");

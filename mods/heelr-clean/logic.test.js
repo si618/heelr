@@ -3,7 +3,9 @@ import test from "node:test";
 
 import {
   DRAWN,
+  FILES_DRAWN,
   age,
+  canClose,
   canRemove,
   candidates,
   changedLine,
@@ -23,6 +25,7 @@ import {
   summary,
   timeText,
   toggled,
+  triesNext,
   unreadableLine,
 } from "./logic.js";
 
@@ -549,16 +552,69 @@ test("toggled adds a key, and takes it out again, in a set of its own", () => {
   assert.equal(back.size, 0);
 });
 
-test("drawn gives the first lines, and says how many are left", () => {
-  const lines = Array.from({ length: DRAWN + 5 }, (_, at) => at);
+test("drawn gives the first lines, and says how many more a click shows", () => {
+  const lines = Array.from({ length: 2 * DRAWN + 5 }, (_, at) => at);
 
-  const first = drawn(lines, undefined);
-  const more = drawn(lines, 2 * DRAWN);
+  const first = drawn(lines, undefined, DRAWN);
+  const more = drawn(lines, first.next, DRAWN);
+  const all = drawn(lines, more.next, DRAWN);
 
-  assert.equal(first.shown.length, DRAWN);
-  assert.equal(first.left, 5);
-  assert.equal(more.shown.length, DRAWN + 5);
-  assert.equal(more.left, 0);
+  assert.deepEqual(first.shown, lines.slice(0, DRAWN));
+  assert.equal(first.label, "Show 200 more of 205");
+  assert.equal(more.shown.length, 2 * DRAWN);
+  assert.equal(more.label, "Show 5 more of 5");
+  assert.equal(all.shown.length, lines.length);
+  assert.equal(all.label, null);
+});
+
+test("drawn takes fewer files than lines", () => {
+  const files = Array.from({ length: 300 }, (_, at) => at);
+
+  const { shown, next } = drawn(files, undefined, FILES_DRAWN);
+
+  assert.equal(shown.length, 50);
+  assert.equal(next, 100);
+});
+
+test("triesNext goes on to the next program only when the first didn't start", () => {
+  const missing = "cannot run heelr: No such file or directory";
+  const local = "heelr took longer than 120 s and was stopped";
+  const remote = "heelr took longer than 120 s on windows and was stopped";
+
+  assert.equal(triesNext(missing, false), true);
+  assert.equal(triesNext(local, false), false);
+  assert.equal(triesNext(remote, false), false);
+});
+
+test("triesNext never runs a removal again, whatever stopped it", () => {
+  const results = [
+    "heelr took longer than 120 s and was stopped",
+    "hc exec: the machine went away",
+  ].map((refused) => triesNext(refused, true));
+
+  assert.deepEqual(results, [false, false]);
+});
+
+test("canClose keeps the dialog open only while heelr removes", () => {
+  const results = [null, "list", "remove"].map(canClose);
+
+  assert.deepEqual(results, [true, true, false]);
+});
+
+test("page and groups count the old lines of a log too long to show", () => {
+  const list = { ...everything(), log: 1202 };
+
+  const [line] = groups(list, NOW).at(-1).items;
+  const shown = partOf(page(list, "log", NOW), "lines");
+  const one = partOf(page({ ...list, log: 3 }, "log", NOW), "lines");
+  const none = { ...list, items: { ...list.items, log: [] } };
+
+  assert.equal(line.about, "1,202 lines");
+  assert.equal(shown.lines.length, 2);
+  assert.match(shown.note, /^1,200 older lines go too\./);
+  assert.match(one.note, /^1 older line goes too\./);
+  assert.equal(groups(none, NOW).at(-1).id, "log");
+  assert.equal(partOf(page(everything(), "log", NOW), "lines").note, "");
 });
 
 const printed = (kind, text, extra = {}) =>

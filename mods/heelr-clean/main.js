@@ -17,7 +17,9 @@ import {
 import {
   CLEANED_KEY,
   DRAWN,
+  FILES_DRAWN,
   age,
+  canClose,
   canRemove,
   candidates,
   changedLine,
@@ -36,6 +38,7 @@ import {
   summary,
   timeText,
   toggled,
+  triesNext,
   unreadableLine,
 } from "./logic.js";
 
@@ -106,10 +109,11 @@ export default class HeelrClean extends View {
    * Runs the CLI on the machine the space lives on, so no path crosses to this one.
    * @param {string[]} args
    * @param {number} timeout
+   * @param {boolean} [removing]
    * @returns {Promise<{ ok: true, stdout: string } | { ok: false, error: string }>}
    */
-  async heelr(args, timeout) {
-    let failure = null;
+  async heelr(args, timeout, removing = false) {
+    let failure = "";
     for (const program of candidates(this.program)) {
       try {
         const result = await exec(program, args, { on: this.machine, timeout });
@@ -118,12 +122,13 @@ export default class HeelrClean extends View {
           ? { ok: true, stdout: result.stdout }
           : { ok: false, error: result.stderr.trim() };
       } catch (error) {
-        failure = /** @type {Error} */ (error);
+        failure = String(/** @type {Error} */ (error)?.message ?? error);
+        if (!triesNext(failure, removing)) break;
       }
     }
     return {
       ok: false,
-      error: `couldn't run heelr: ${failure?.message ?? failure}`,
+      error: `couldn't run heelr: ${failure}`,
     };
   }
 
@@ -135,7 +140,11 @@ export default class HeelrClean extends View {
    */
   async run(space, listed) {
     const timeout = listed === null ? LIST_MS : REMOVE_MS;
-    const ran = await this.heelr(cleanArgs(space, listed), timeout);
+    const ran = await this.heelr(
+      cleanArgs(space, listed),
+      timeout,
+      listed !== null,
+    );
     return ran.ok === true
       ? parseCleaned(ran.stdout)
       : { ok: false, error: ran.error };
@@ -256,7 +265,7 @@ export default class HeelrClean extends View {
    * @param {boolean} code Whether they're a file's, drawn in the terminals' font.
    */
   lines(t, id, all, code) {
-    const { shown, left } = drawn(all, this.most.get(id));
+    const { shown, next, label } = drawn(all, this.most.get(id), DRAWN);
     const now = Date.now();
     const aged = shown.some((line) => line.at !== null);
     const rows = shown.map((line, at) =>
@@ -300,24 +309,30 @@ export default class HeelrClean extends View {
     const list = v_flex()
       .w_full()
       .gap(code ? 0 : 4);
-    return (code ? list.font_family(mono()) : list).children(rows).children(
-      left > 0
-        ? [
-            div()
-              .id(`${id}-more`)
-              .self_start()
-              .pt(4)
-              .cursor_pointer()
-              .text_size(12.5)
-              .text_color(t.accent)
-              .on_click((_event, cx) => {
-                this.most.set(id, shown.length + DRAWN);
-                cx.notify();
-              })
-              .child(`Show ${Math.min(left, DRAWN)} more of ${left}`),
-          ]
-        : [],
-    );
+    return (code ? list.font_family(mono()) : list)
+      .children(rows)
+      .children(label ? [this.more(t, id, label, next).pt(4)] : []);
+  }
+
+  /**
+   * `Show more`, under the lines or the files of `id`.
+   * @param {Theme} t
+   * @param {string} id
+   * @param {string} label
+   * @param {number} next How many a click draws.
+   */
+  more(t, id, label, next) {
+    return div()
+      .id(`${id}-more`)
+      .self_start()
+      .cursor_pointer()
+      .text_size(12.5)
+      .text_color(t.accent)
+      .on_click((_event, cx) => {
+        this.most.set(id, next);
+        cx.notify();
+      })
+      .child(label);
   }
 
   /**
@@ -423,6 +438,8 @@ export default class HeelrClean extends View {
         .border_color(part.alert ? t.blocked : t.border)
         .bg(t.surface)
         .overflow_hidden();
+    const id = `${item}-${part.id}`;
+    const files = drawn(part.files, this.most.get(id), FILES_DRAWN);
     return v_flex()
       .w_full()
       .pt(16)
@@ -447,15 +464,15 @@ export default class HeelrClean extends View {
               card()
                 .px(12)
                 .py(10)
-                .child(this.lines(t, `${item}-${part.id}`, part.lines, false)),
+                .child(this.lines(t, id, part.lines, false)),
             ]
           : [],
       )
       .children(
-        part.files.length > 0
+        files.shown.length > 0
           ? [
               card().children(
-                part.files.map((file, at) =>
+                files.shown.map((file, at) =>
                   at === 0
                     ? this.file(t, file)
                     : this.file(t, file).border_t(1).border_color(t.border),
@@ -463,6 +480,9 @@ export default class HeelrClean extends View {
               ),
             ]
           : [],
+      )
+      .children(
+        files.label ? [this.more(t, id, files.label, files.next).px(12)] : [],
       );
   }
 
@@ -532,7 +552,10 @@ export default class HeelrClean extends View {
     const compact = viewport ? viewport.width / zoom < 700 : false;
     const list = this.list;
     const { groups: all, id, page: shown } = this.shown();
-    const close = () => closeOverlay(props()?.overlay);
+    // Null while heelr removes, which closing wouldn't stop.
+    const close = canClose(this.busy)
+      ? () => closeOverlay(props()?.overlay)
+      : null;
 
     // One line under the name says what would go, what went, or what heelr is doing.
     const line = this.removed
@@ -572,14 +595,7 @@ export default class HeelrClean extends View {
       .children(
         all.length > 0
           ? [
-              // A removal that's under way can't be cancelled.
-              this.button(
-                t,
-                "clean-cancel",
-                "Cancel",
-                false,
-                this.busy === "remove" ? null : close,
-              ),
+              this.button(t, "clean-cancel", "Cancel", false, close),
               this.button(
                 t,
                 "clean-up",
@@ -687,8 +703,9 @@ export default class HeelrClean extends View {
       .min_h(0)
       .on_key_down((event, cx) => {
         if (event.key !== "escape") return;
+        // Stopped while heelr removes too, so the app doesn't close it either.
         cx.stop_propagation();
-        close();
+        close?.();
       })
       .child(header)
       .children(message)
