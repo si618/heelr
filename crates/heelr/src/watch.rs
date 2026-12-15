@@ -14,7 +14,7 @@ use crate::hc::{
     DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
     space_of, space_shown,
 };
-use crate::publish_artifact::Asker;
+use crate::publish_artifact::{self, Asker};
 use crate::publish_file;
 use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
@@ -769,10 +769,47 @@ fn earlier_watcher(hc: &impl Hc, terminals: &[Detail]) -> Option<String> {
         .map(|detail| detail.address.clone())
 }
 
+/// Cancels the request to publish that `hc` holds once the publisher or the report is off,
+/// and returns whether it did. The request stays owed, so the drover is asked again when
+/// both are on. Settings that can't be read leave it with `hc`.
+fn cancel_unwanted_request(
+    space: &Space,
+    outbox: &mut Outbox<'_>,
+    journal: &mut Journal<'_, impl Write>,
+    complaint: &mut Complaint,
+) -> bool {
+    if !outbox.is_holding_request() {
+        return false;
+    }
+    match publish_artifact::is_on(space) {
+        Ok(true) => {
+            complaint.clear();
+            false
+        }
+        Ok(false) => {
+            complaint.clear();
+            let Some(drover) = outbox.cancel_request() else {
+                return false;
+            };
+            journal.line(&format!(
+                "cancelled the request to publish `hc` held for {drover}: publishing is off"
+            ));
+            true
+        }
+        Err(error) => {
+            complaint.say(
+                journal,
+                format!("couldn't check whether to cancel the request to publish: {error}"),
+            );
+            false
+        }
+    }
+}
+
 /// Sends the drover the request to publish the progress report, when one is due and the
 /// drover can take it, and returns whether `hc` refused it. The news goes first, so
-/// nothing is asked while news waits, or while `hc` holds an earlier request. A drover that hasn't got its task yet isn't asked:
-/// the request would arrive ahead of the task.
+/// nothing is asked while news waits, or while `hc` holds an earlier line. A drover that
+/// hasn't got its task yet isn't asked: the request would arrive ahead of the task.
 #[expect(clippy::too_many_arguments, reason = "what a request is made from")]
 fn ask_to_publish<'h>(
     hc: &'h impl Hc,
@@ -1019,16 +1056,6 @@ pub fn watch(
             let at = now();
             journal.during(at);
             record_alive(&folder, &mut beat_trouble, &mut journal);
-            // A line that `hc` held is asked about at each event, heartbeats included. One
-            // that didn't go is tried again now, because nothing else might say when to.
-            let held_ended = settle_held(
-                &folder,
-                &mut outbox,
-                &mut pending,
-                &mut asker,
-                at,
-                &mut journal,
-            );
             let quiet = match &event {
                 // A heartbeat every 15 seconds would bury the rest, so it isn't written. It
                 // still goes to the tracker, which counts heartbeats to settle a cleared
@@ -1046,6 +1073,19 @@ pub fn watch(
             if quiet.is_some() {
                 journal.detail(&format!("event: {raw}"));
             }
+            // A line that `hc` held is asked about at each event, heartbeats included. One
+            // that didn't go is tried again now, because nothing else might say when to.
+            let mut held_ended = settle_held(
+                &folder,
+                &mut outbox,
+                &mut pending,
+                &mut asker,
+                at,
+                &mut journal,
+            );
+            // The news behind a cancelled request goes now, as it does behind a line that went.
+            held_ended |=
+                cancel_unwanted_request(&folder, &mut outbox, &mut journal, &mut ask_trouble);
             // A drover that was blocked takes a send again once its own status changes.
             // New labels on its terminal say nothing about that, and the Herdr app sets
             // them often.

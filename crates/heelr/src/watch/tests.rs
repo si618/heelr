@@ -4,7 +4,7 @@
 use super::*;
 use crate::hc::fake::{FakeHc, reported, status};
 use crate::hc::{PROGRESS_LABEL, ROLE_LABEL, RUN_LABEL, WATCHED_LABEL};
-use crate::publish_artifact::{self, fixture::publishing};
+use crate::publish_artifact::fixture::publishing;
 use crate::watch::fixture::*;
 
 mod blocked_worker;

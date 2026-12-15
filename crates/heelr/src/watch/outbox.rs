@@ -84,6 +84,26 @@ impl<'h> Outbox<'h> {
         }
     }
 
+    /// Whether the line `hc` holds is a request to publish.
+    pub(super) const fn is_holding_request(&self) -> bool {
+        matches!(
+            self.held,
+            Some(Held {
+                carried: Carried::Publish { .. },
+                ..
+            })
+        )
+    }
+
+    /// Cancels the request to publish that `hc` holds, and returns the drover it was for.
+    /// Held news stays.
+    pub(super) fn cancel_request(&mut self) -> Option<String> {
+        if !self.is_holding_request() {
+            return None;
+        }
+        self.held.take().map(|held| held.drover)
+    }
+
     /// Notes that the page was rendered again, for a request that `hc` holds.
     pub(super) fn page_changed(&mut self) {
         if let Some(Held {
