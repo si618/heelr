@@ -37,9 +37,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: just@1.58.0
+          tool: just@1.59.0
 
       - name: List what the changes affect
         id: changes
@@ -77,9 +77,9 @@ jobs:
 
       # The justfile is every entry point, so the steps below call its recipes, never npm
       # or uv.
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: just@1.58.0
+          tool: just@1.59.0
 
       # npm ci and uv sync --locked, not npm install and uv sync: each honours its lockfile
       # exactly and fails if the lock and manifest disagree, so CI can't float a version.
@@ -146,10 +146,10 @@ jobs:
           node-version-file: .node-version
           cache: npm
 
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         if: env.RUST_AFFECTED == 'true'
         with:
-          tool: just@1.58.0
+          tool: just@1.59.0
 
       - name: Install the Node tools
         if: env.RUST_AFFECTED == 'true'
@@ -198,9 +198,9 @@ jobs:
 
       # lychee isn't in the action's own list, so it installs the pinned release with
       # cargo-binstall. The justfile's install-lychee recipe names the same version.
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: just@1.58.0,lychee@0.24.2
+          tool: just@1.59.0,lychee@0.24.2
 
       - name: Check links
         env:
