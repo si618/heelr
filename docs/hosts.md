@@ -58,7 +58,7 @@ Each signal says what Heelr uses it for, where the code reads it, and what Heelr
   - **Without it:** Nothing reaches an agent after it starts. Without the hold, a line is submitted with whatever the engineer has half typed.
 - **Starting a template with a task, labels, a name, and a folder, under a parent it outlives (`--parent`, `--outlive-parent`, `--no-notify`), saying whether the task reached the agent, and the list of templates**
   - **Used for:** Workers, reviewers, verifiers, and the drover.
-  - **Read in:** `hc/launch.rs` `Launch::args`, `run.rs` `start`, `reviewer.rs` `read`, `verifier.rs` `judge`, `up.rs` `up_with`, `hc.rs` `require_template`.
+  - **Read in:** `hc/launch.rs` `Launch::args`, `run.rs` `start`, `reviewer.rs` `read`, `verifier.rs` `judge`, `reflect/reflector.rs` `start`, `up.rs` `up_with`, `hc.rs` `require_template`.
   - **Without it:** Without a parent to outlive, a drover that ends takes its workers with it, and the app lists a reviewer under nobody.
 - **Starting a program with no parent**
   - **Used for:** The watcher.

@@ -17,9 +17,10 @@
 //! also keeps whatever is as new as the news `heelr status` still shows.
 //!
 //! A closed space's learnings and reflections go with its folder, and a reflection is
-//! written into that folder. So `heelr clean` names the learnings no reflection has read
-//! and the reflections the space holds. The watcher leaves a space with an unread learning
-//! alone, and keeps one with a reflection only while the reflection is as new as the news.
+//! written into that folder. So `heelr clean` names the learnings no reflection has read,
+//! the suggestions the engineer hasn't been shown, and the reflections the space holds. The
+//! watcher leaves a space with an unread learning or suggestion alone, and keeps one with a
+//! reflection only while the reflection is as new as the news.
 //!
 //! A run that `heelr run done` ended stays for [`DONE_KEPT_MS`] after its `done` news. The
 //! `heelr` panel closes the run's review tab when it sees that news, and it can't once the
@@ -104,7 +105,7 @@ pub struct Cleaned {
     /// carries its label. Everything such a space left goes.
     pub closed: Vec<String>,
     /// What each of those spaces holds of learnings, which goes with it. A space with no
-    /// unread learning and no reflection isn't here.
+    /// unread learning, no reflection, and no unread suggestion isn't here.
     pub learnings: Vec<Learnings>,
     /// How many lines of the watcher's log are older than the newest it keeps.
     pub log: usize,
@@ -126,6 +127,22 @@ pub struct Learnings {
     pub unread: Vec<String>,
     /// The files of the reflections `heelr reflect` wrote in the space, the first first.
     pub reflections: Vec<PathBuf>,
+    /// The ids of the suggestions the engineer hasn't been shown, the oldest first.
+    pub suggestions: Vec<String>,
+}
+
+impl Learnings {
+    /// Whether there's nothing to name before the space goes. It takes the fields apart, so a
+    /// new one can't be left out here.
+    fn is_empty(&self) -> bool {
+        let Self {
+            space: _,
+            unread,
+            reflections,
+            suggestions,
+        } = self;
+        unread.is_empty() && reflections.is_empty() && suggestions.is_empty()
+    }
 }
 
 impl Cleaned {
@@ -231,6 +248,15 @@ impl Cleaned {
                     held.space,
                 ));
             }
+            if !held.suggestions.is_empty() {
+                lines.push(format!(
+                    "    space {} has {} you haven't read: {}. `heelr reflect show --space {}` prints them",
+                    held.space,
+                    count(held.suggestions.len(), "suggestion", "suggestions"),
+                    held.suggestions.join(", "),
+                    held.space,
+                ));
+            }
             if !held.reflections.is_empty() {
                 let paths: Vec<String> = held
                     .reflections
@@ -317,15 +343,19 @@ fn closed_spaces(
                 space: name.clone(),
                 unread: unread.into_iter().map(|learning| learning.id).collect(),
                 reflections: reflect::written(&space)?,
+                suggestions: reflect::suggestions::waiting(&space)?
+                    .into_iter()
+                    .map(|suggestion| suggestion.id)
+                    .collect(),
             })
         });
         let held = match held {
             Ok(held) => held,
-            // A learning that might be unread keeps the space from the watcher.
+            // A learning or a suggestion that might be unread keeps the space from the watcher.
             Err(_) if since.is_some() => continue,
             Err(error) => return Err(error),
         };
-        if since.is_some() && !held.unread.is_empty() {
+        if since.is_some() && !(held.unread.is_empty() && held.suggestions.is_empty()) {
             continue;
         }
         closed.push((name, space, held));
@@ -777,7 +807,7 @@ fn sweep(
         closed: closed.iter().map(|(name, _, _)| name.clone()).collect(),
         learnings: closed
             .iter()
-            .filter(|(_, _, held)| !(held.unread.is_empty() && held.reflections.is_empty()))
+            .filter(|(_, _, held)| !held.is_empty())
             .map(|(_, _, held)| held.clone())
             .collect(),
         log: old.len(),

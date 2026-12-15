@@ -68,6 +68,9 @@ pub(crate) fn is_session_id(session: &str) -> bool {
 /// each space.
 pub(crate) const DROVER_TITLE: &str = "space\u{a0}drover";
 
+/// The title of a reflector's terminal, joined as [`DROVER_TITLE`] is.
+pub(crate) const REFLECTOR_TITLE: &str = "space\u{a0}reflector";
+
 /// The word a verifier's title ends with, where a reviewer's has its name.
 pub(crate) const VERIFIER_TITLE: &str = "verifier";
 
@@ -90,7 +93,8 @@ fn is_title_word(word: &str) -> bool {
 /// The title of a terminal: what its tab reads in the Herdr app. `role` is the terminal's
 /// role, `reviewer` says which reviewer it is when that role is `reviewer`, and `labels`
 /// holds the rest of its labels. A worker's title is its run, a reviewer's and a verifier's
-/// are [`round_title`], and the drover's is [`DROVER_TITLE`]. A round's title names
+/// are [`round_title`], the drover's is [`DROVER_TITLE`], and a reflector's is
+/// [`REFLECTOR_TITLE`]. A round's title names
 /// `delivered`, the run whose work the round reads. A review goes by its worktree's folder,
 /// which isn't the run's name when the run has no worktree of its own, so the review's name
 /// stands in only when no run is known. `None` for any other role, and for a run or a
@@ -112,6 +116,7 @@ fn title(
         Role::Worker => word(RUN_LABEL).cloned(),
         Role::Reviewer => Some(round_title(reviewed()?, reviewer?.name())),
         Role::Verifier => reviewed().map(|run| round_title(run, VERIFIER_TITLE)),
+        Role::Reflector => Some(REFLECTOR_TITLE.to_string()),
         Role::Watch | Role::Other(_) => None,
     }
 }
@@ -144,7 +149,7 @@ pub fn start(
     let space = Space::new(root, &space)?;
     let delivered = match role {
         Role::Reviewer | Role::Verifier => delivered(&space, folder),
-        Role::Drover | Role::Worker | Role::Watch | Role::Other(_) => None,
+        Role::Drover | Role::Worker | Role::Reflector | Role::Watch | Role::Other(_) => None,
     };
     let title = title(&role, reviewer, &labels, delivered.as_ref());
     let (session, mut arguments) = match resumes {

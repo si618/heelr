@@ -16,6 +16,7 @@ use crate::state::Space;
 
 /// Where the fix for a learning would be written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum About {
     /// Heelr's code, or its shipped templates, playbooks, and reviewers.

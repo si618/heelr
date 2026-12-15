@@ -129,9 +129,11 @@ const space = (id, extra = {}) => ({
       helped: "Naming it in AGENTS.md",
     },
   ],
+  suggestions: [],
   reflections: ["reflections/1.md"],
   files: [file("reflections/1.md"), file("news.jsonl")],
   more_unread: 0,
+  more_suggestions: 0,
   more_files: 0,
   ...extra,
 });
@@ -391,6 +393,30 @@ test("groups name a closed space by its id when its name isn't known", () => {
   assert.equal(group.items[0].alert, false);
 });
 
+const suggestion = {
+  id: "1.2",
+  at: NOW - DAY,
+  target: "repository",
+  where: "AGENTS.md",
+  summary: "It names no tool",
+  change: "Name the tool",
+};
+
+test("groups count a closed space's unread suggestions, with its learnings and alone", () => {
+  const both = space("sp2", { suggestions: [suggestion], more_suggestions: 1 });
+  const alone = space("sp3", { unread: [], suggestions: [suggestion] });
+
+  const [group] = groups(listed({ closed: [both, alone] }), NOW);
+
+  assert.deepEqual(
+    group.items.map((item) => [item.about, item.alert]),
+    [
+      ["1 unread learning · 2 unread suggestions", true],
+      ["1 unread suggestion", true],
+    ],
+  );
+});
+
 test("current keeps the picked item, and falls back to the first", () => {
   const all = groups(everything(), NOW);
 
@@ -508,6 +534,31 @@ test("page shows a closed space's unread learnings and reflections before its fi
     partOf(shown, "files").files.map((one) => one.path),
     ["news.jsonl"],
   );
+});
+
+test("page shows a closed space's unread suggestions after its learnings", () => {
+  const one = space("sp2", { suggestions: [suggestion] });
+
+  const shown = page(listed({ closed: [one] }), "space:sp2", NOW);
+
+  assert.deepEqual(
+    shown.parts.map((part) => [part.id, part.alert]),
+    [
+      ["unread", true],
+      ["suggestions", true],
+      ["reflections", true],
+      ["files", false],
+    ],
+  );
+  const { note, lines } = partOf(shown, "suggestions");
+  assert.equal(note, "They go with the space.");
+  assert.deepEqual(lines, [
+    {
+      at: NOW - DAY,
+      lead: "1.2 · repository · AGENTS.md",
+      text: "It names no tool\nWhat to change: Name the tool",
+    },
+  ]);
 });
 
 test("page shows a closed space with no name, learnings, or files", () => {
@@ -755,7 +806,13 @@ test("page says how many lines and files the list left out of each part", () => 
     reviews: [
       cut(review("gone"), { more_rounds: 3, more_sessions: 1, more_files: 4 }),
     ],
-    closed: [cut(space("sp2"), { more_unread: 5, more_files: 6 })],
+    closed: [
+      cut(space("sp2"), {
+        more_unread: 5,
+        more_suggestions: 7,
+        more_files: 6,
+      }),
+    ],
   });
   const note = (id, part) => partOf(page(list, id, NOW), part).note;
   const tail = "too. There are too many to show.";
@@ -767,6 +824,10 @@ test("page says how many lines and files the list left out of each part", () => 
   assert.equal(note("review:gone", "sessions"), `1 older session goes ${tail}`);
   assert.equal(note("review:gone", "files"), `4 files go ${tail}`);
   assert.equal(note("space:sp2", "unread"), `5 later learnings go ${tail}`);
+  assert.equal(
+    note("space:sp2", "suggestions"),
+    `7 later suggestions go ${tail}`,
+  );
   assert.equal(note("space:sp2", "files"), `6 files go ${tail}`);
 });
 

@@ -13,7 +13,7 @@ use crate::hc::{
     DEMO_LABEL, Detail, Hc, Program, ROLE_LABEL, Role, WATCHED_LABEL, is_name_taken,
     live_terminals, space_of,
 };
-use crate::state::{Space, write_whole};
+use crate::state::{Space, lock_file, write_whole};
 
 /// The name of the watcher's terminal for the space with the id `space`: `w` and the id's
 /// last 31 characters. `hc` takes 1 to 32 of `a-z`, `0-9`, `-`, `_`, and `.` for a name, and
@@ -110,14 +110,14 @@ enum Need {
     Replace(Vec<String>),
 }
 
-/// What `space` needs at `at`. `None` when it has no live terminal with a `heelr.role`
-/// but a watcher, or a watcher that isn't stuck. A herd whose drover is lost still makes
+/// What `space` needs at `at`. `None` when it has no live drover and no herd, or it has a
+/// watcher that isn't stuck. A reflector alone needs none, because it makes no news. A herd whose drover is lost still makes
 /// news, which waits for the next drover.
 fn need(hc: &impl Hc, space: &str, folder: &Space, at: u64) -> Result<Option<Need>, Error> {
     let terminals = live_terminals(hc, space)?;
-    let followed = terminals
-        .iter()
-        .any(|detail| Role::of(&detail.labels).is_some_and(|role| role != Role::Watch));
+    let followed = terminals.iter().any(|detail| {
+        Role::of(&detail.labels).is_some_and(|role| role == Role::Drover || role.is_herd())
+    });
     if !followed {
         return Ok(None);
     }
@@ -245,20 +245,7 @@ pub fn revive(
 /// Locks `space`'s watcher until the returned file is dropped, and waits while another
 /// command holds it. It creates the space's folder when it has none.
 pub(crate) fn lock(space: &Space) -> Result<File, Error> {
-    let path = space.watcher_lock();
-    let state = |source| Error::State {
-        path: path.clone(),
-        source,
-    };
-    std::fs::create_dir_all(space.dir()).map_err(state)?;
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-        .map_err(state)?;
-    file.lock().map_err(state)?;
-    Ok(file)
+    lock_file(&space.watcher_lock())
 }
 
 /// Records that the engineer ended `space`'s watcher, so no command starts it on its own.
@@ -368,6 +355,23 @@ mod tests {
             *hc.watched.borrow(),
             [("ls", false), ("ls", true), ("run", true)]
         );
+    }
+
+    #[test]
+    fn revive_starts_nothing_for_a_reflector_alone() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = FakeHc {
+            terminals: vec![terminal(
+                "t1",
+                &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "reflector")],
+            )],
+            ..FakeHc::default()
+        };
+
+        let revived = revive(&hc, state.path(), Some("sp1"), Path::new("/bin/heelr"), 0);
+
+        assert_eq!(revived, None);
+        assert!(hc.programs.borrow().is_empty());
     }
 
     #[test]

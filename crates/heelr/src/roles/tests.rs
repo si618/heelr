@@ -4,11 +4,12 @@ use super::*;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{FAKE_DEMO_SPACE, ROLE_LABEL};
 
-const ROLES: [Role; 5] = [
+const ROLES: [Role; 6] = [
     Role::Drover,
     Role::Worker,
     Role::Reviewer,
     Role::Verifier,
+    Role::Reflector,
     Role::Watch,
 ];
 
@@ -119,6 +120,9 @@ fn runs_follows_the_table_each_command_is_built_for() {
             ("heelr review mark", vec!["the engineer"]),
             ("heelr review follow-up", vec!["the engineer"]),
             ("heelr reflect", vec!["the engineer", "drover"]),
+            ("heelr reflect show", vec!["the engineer", "drover"]),
+            ("heelr reflect suggest", vec!["reflector"]),
+            ("heelr reflect done", vec!["reflector"]),
             ("heelr watch", vec!["watch"]),
         ]
     );
@@ -338,13 +342,15 @@ fn engineers_command_says_it_is_the_engineers_and_names_the_role_it_found() {
 }
 
 #[test]
-fn check_runs_reflect_in_the_engineers_terminal_and_the_drovers() {
-    for (role, expected) in [(None, None), (Some("drover"), Some(Role::Drover))] {
-        let hc = with_role(role);
+fn check_runs_reflect_and_its_show_in_the_engineers_terminal_and_the_drovers() {
+    for command in [Command::Reflect, Command::ReflectShow] {
+        for (role, expected) in [(None, None), (Some("drover"), Some(Role::Drover))] {
+            let hc = with_role(role);
 
-        let checked = check(&hc, Command::Reflect, None);
+            let checked = check(&hc, command, None);
 
-        assert_eq!(checked.ok(), Some(expected), "{role:?}");
+            assert_eq!(checked.ok(), Some(expected), "{command:?} as {role:?}");
+        }
     }
 }
 
@@ -358,21 +364,27 @@ fn check_runs_reflect_outside_an_hc_terminal() {
 }
 
 #[test]
-fn check_refuses_reflect_in_a_terminal_of_every_other_role() {
-    let others = ROLES.iter().filter(|role| **role != Role::Drover);
-    for role in others.chain(&[Role::Other("tester".to_string())]) {
-        let hc = with_role(Some(role.as_str()));
+fn check_refuses_reflect_and_its_show_in_a_terminal_of_every_other_role() {
+    let commands = [
+        (Command::Reflect, "heelr reflect"),
+        (Command::ReflectShow, "heelr reflect show"),
+    ];
+    for (command, name) in commands {
+        let others = ROLES.iter().filter(|role| **role != Role::Drover);
+        for role in others.chain(&[Role::Other("tester".to_string())]) {
+            let hc = with_role(Some(role.as_str()));
 
-        let checked = check(&hc, Command::Reflect, None);
+            let checked = check(&hc, command, None);
 
-        let error = checked.expect_err(role.as_str());
-        let expected = Error::EngineerOrRole {
-            command: "heelr reflect",
-            needs: &[Role::Drover],
-            found: role.clone(),
+            let error = checked.expect_err(role.as_str());
+            let expected = Error::EngineerOrRole {
+                command: name,
+                needs: &[Role::Drover],
+                found: role.clone(),
+            }
+            .to_string();
+            assert_eq!(error.to_string(), expected, "{name} as {role:?}");
         }
-        .to_string();
-        assert_eq!(error.to_string(), expected, "{role:?}");
     }
 }
 

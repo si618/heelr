@@ -84,6 +84,7 @@ fn clean_names_a_closed_spaces_unread_learnings_before_it_removes_the_folder() {
             n: 1,
             at: 2,
             learnings: vec!["L1".to_string()],
+            citable: None,
         })
         .unwrap();
     fs::create_dir_all(gone.reflections_folder()).unwrap();
@@ -98,6 +99,7 @@ fn clean_names_a_closed_spaces_unread_learnings_before_it_removes_the_folder() {
         space: "sp2".to_string(),
         unread: vec!["L2".to_string(), "L3".to_string()],
         reflections: vec![gone.reflection(1)],
+        suggestions: vec![],
     }];
     assert_eq!(listed.learnings, named);
     assert!(kept);
@@ -125,6 +127,80 @@ fn clean_hidden_leaves_a_closed_space_with_unread_learnings_alone_whatever_its_a
 }
 
 #[test]
+fn clean_hidden_leaves_a_closed_space_with_a_suggestion_nobody_has_read_alone() {
+    let (state, _space) = aged_space();
+    let since = NOW - 7 * DAY;
+    let waits = closed(&state, "sp2");
+    reflected(&waits);
+    suggested(&waits, "1.1", 1);
+    all_written(waits.dir(), since - 1);
+
+    let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+    assert_eq!(cleaned.closed, Vec::<String>::new());
+    assert!(waits.dir().is_dir());
+}
+
+#[test]
+fn clean_hidden_removes_a_closed_space_whose_suggestions_were_shown() {
+    let (state, _space) = aged_space();
+    let since = NOW - 7 * DAY;
+    let read = closed(&state, "sp2");
+    reflected(&read);
+    suggested(&read, "1.1", 1);
+    read.suggestions()
+        .append(&serde_json::json!({ "record": "shown", "suggestions": ["1.1"], "at": 1 }))
+        .unwrap();
+    all_written(read.dir(), since - 1);
+
+    let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+    assert_eq!(cleaned.closed, ["sp2"]);
+    assert!(!read.dir().exists());
+}
+
+#[test]
+fn clean_names_a_closed_spaces_suggestions_and_the_command_that_prints_them() {
+    let (state, _space) = space();
+    let gone = closed(&state, "sp2");
+    reflected(&gone);
+    suggested(&gone, "1.1", 1);
+    suggested(&gone, "1.2", 1);
+
+    let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+    assert_eq!(listed.learnings[0].suggestions, ["1.1", "1.2"]);
+    let text = listed.to_text();
+    assert!(
+        text.contains(
+            "\n    space sp2 has 2 suggestions you haven't read: 1.1, 1.2. `heelr reflect show --space sp2` prints them\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn clean_names_a_closed_spaces_suggestion_when_its_reflections_file_is_gone() {
+    let (state, _space) = space();
+    let gone = closed(&state, "sp2");
+    reflected(&gone);
+    suggested(&gone, "1.1", 1);
+    fs::remove_file(gone.reflection(1)).unwrap();
+
+    let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+    assert_eq!(
+        listed.learnings,
+        [Learnings {
+            space: "sp2".to_string(),
+            unread: vec![],
+            reflections: vec![],
+            suggestions: vec!["1.1".to_string()],
+        }]
+    );
+}
+
+#[test]
 fn clean_hidden_removes_a_closed_space_whose_reflection_covers_every_learning_once_hidden() {
     let (state, _space) = aged_space();
     let since = NOW - 7 * DAY;
@@ -145,6 +221,7 @@ fn clean_hidden_removes_a_closed_space_whose_reflection_covers_every_learning_on
             space: "sp2".to_string(),
             unread: vec![],
             reflections: vec![old.reflection(1)],
+            suggestions: vec![],
         }]
     );
     assert!(!old.dir().exists());
@@ -165,6 +242,7 @@ fn clean_names_a_closed_spaces_reflections_before_it_removes_the_folder() {
             space: "sp2".to_string(),
             unread: vec![],
             reflections: vec![gone.reflection(1)],
+            suggestions: vec![],
         }]
     );
 }

@@ -130,13 +130,25 @@ pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Erro
         digest.run = Some(run.clone());
         digests.push(digest);
     }
-    let taken: BTreeSet<&String> = led.values().collect();
-    for (worktree, rounds) in &reviews {
-        if !taken.contains(worktree) {
-            digests.push(of_review(space, worktree.clone(), rounds)?);
-        }
+    for (worktree, rounds) in of_no_run(&folders, &reviews) {
+        digests.push(of_review(space, worktree.clone(), rounds)?);
     }
     Ok(digests)
+}
+
+/// The `reviews` that none of the runs' `folders` leads to, by name.
+pub(super) fn of_no_run<'a>(
+    folders: &BTreeMap<String, PathBuf>,
+    reviews: &'a BTreeMap<String, Vec<Round>>,
+) -> Vec<(&'a String, &'a Vec<Round>)> {
+    let taken: BTreeSet<String> = folders
+        .values()
+        .filter_map(|folder| review_of(folder, reviews))
+        .collect();
+    reviews
+        .iter()
+        .filter(|(worktree, _)| !taken.contains(*worktree))
+        .collect()
 }
 
 /// The review whose checkout holds `folder`, by its name. A review is named for its
@@ -155,7 +167,7 @@ fn review_of(folder: &Path, reviews: &BTreeMap<String, Vec<Round>>) -> Option<St
 /// Whether `folder` is `root` or inside it. git prints a root's real path, and the folder
 /// a worker ran in can spell it another way: through a link, or on Windows with a short
 /// name or another case. So both are compared as the file system resolves them.
-fn inside(folder: &Path, root: &Path) -> bool {
+pub(super) fn inside(folder: &Path, root: &Path) -> bool {
     resolved(folder).starts_with(resolved(root))
 }
 

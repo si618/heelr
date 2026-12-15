@@ -17,7 +17,7 @@ For a command's exact arguments, run `heelr <command> --help`. `heelr --help` li
 - Read an agent's status from `heelr status` or `hc get <address>`. Don't read its screen to guess it.
 - A line that starts `heelr news` or `heelr report` comes from the space's watcher. Don't reply to it.
 - `heelr review comment`, `ask`, `submit`, `mark`, and `follow-up` speak for the engineer. They refuse a terminal Heelr started. In any other, run one only when the engineer tells you to, with their words.
-- If Heelr started you as a drover, a worker, a reviewer, or a verifier, your own instructions name your commands. Follow them, and run no other role's commands.
+- If Heelr started you as a drover, a worker, a reviewer, a verifier, or a reflector, your own instructions name your commands. Follow them, and run no other role's commands.
 - A command for one role refuses a terminal of any other, and one Heelr didn't start. The error names the role it needs.
 
 ## See what a space is doing
@@ -38,6 +38,8 @@ heelr up --playbook <name>    # give the drover a playbook: heelr playbook list
 heelr up --prompt "<request>" # end a new drover's task with the engineer's first request
 heelr down                    # end the watcher until heelr up, and keep the drover
 ```
+
+`heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read, a reflector still reads, or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says.
 
 `heelr down --drover` ends the drover too and loses its conversation, so run it only when the engineer asks. The engineer talks to the drover in its terminal. Don't start a second drover in a space.
 
@@ -88,7 +90,7 @@ heelr learn "<what happened>" --helped "<what would have helped>"
 
 Heelr adds the time and, from your terminal's labels, your role and run or round. `--about heelr|prompt|repository|work` says where the fix would go.
 
-`heelr reflect`, from the drover or the engineer, writes the learnings no reflection has read, a digest of each run, and the paths of the space's prompts to one file, and prints its path.
+`heelr reflect`, from the drover or the engineer, writes the learnings no reflection has read, a digest of each run, and the paths of the space's prompts to one file, and prints its path. `--read` also starts a reflector on it: an agent session that suggests changes, so run it only when the engineer asks. `heelr reflect show` prints the suggestions. Act on one only when the engineer says so. `heelr reflect suggest` and `heelr reflect done` are the reflector's own.
 
 ## Other commands
 
