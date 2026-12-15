@@ -18,7 +18,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | [docs/dock.md](docs/dock.md)                     | `heelr dock` and `heelr undock`, the panel's place in a layout, and when it refreshes |
 | [docs/report.md](docs/report.md)                 | The progress report and its publishers                                                |
 | [docs/demo.md](docs/demo.md)                     | `heelr demo`, with real and with fake agents                                          |
-| [docs/cleaning-up.md](docs/cleaning-up.md)       | `heelr clean` and what the watcher cleans                                             |
+| [docs/cleaning-up.md](docs/cleaning-up.md)       | `heelr clean`, the `heelr-clean` dialog, and what the watcher cleans                  |
 | [docs/learnings.md](docs/learnings.md)           | `heelr learn`, what a learning records, and `heelr reflect`, which gathers them       |
 | [docs/settings.md](docs/settings.md)             | The engineer's settings and the `heelr-settings` mod                                  |
 | [docs/debug.md](docs/debug.md)                   | The `heelr-debug` dialog, and `heelr state`                                           |
@@ -99,6 +99,7 @@ A line that names a submission writes the word before the id, such as `in submis
 - **`heelr dock`:** Adds the `heelr` panel, on the right of the shown tab, and one line under the list of spaces to a layout the engineer already uses. `heelr undock` takes them out. A click on the line hides and shows the panel. The line gets no height in a space Heelr has nothing in. A layout has one tab bar and names its own mods, so a layout of Heelr's own replaced the engineer's Files, Changes, and tab bar. Heelr's two blocks are found by their ids, and nothing else in the layout changes. A layout the app ships is copied to `heelr` first, because the app replaces its own on every start. [docs/dock.md](docs/dock.md) has it as built.
 - **Mod `heelr-settings`:** A dialog mod with the engineer's settings, in sections, each setting with its control. Laid out as the app's own Settings, the `frame-settings` mod, and opened the same way: as a dialog 880 wide.
 - **Mod `heelr-debug`:** A dialog mod with an overview of the space's state, which `heelr state` prints, the news, the watcher's log, and the state folder's files. Laid out as `heelr-settings` is. It took the news and `Logs` from the panel's foot: [docs/debug.md](docs/debug.md).
+- **Mod `heelr-clean`:** A dialog mod that shows each thing `heelr clean` would remove, with its content, and removes it on `Clean up`. Laid out as `heelr-settings` is: [docs/cleaning-up.md](docs/cleaning-up.md#the-clean-up-dialog).
 - **Mod `heelr-review`:** A pane mod with the review surface for a worktree's review. Forked from the shipped `changes` mod; the gallery's `reviewer` is the closest prior art.
 - **Reavr:** The `reavr` CLI, the `reavr` pane and panel mods, and the `reavr-settings` and `reavr-debug` dialog mods: a pull request's review, beside Heelr. It has its own crate, state folder, and mods. It owns the providers, and Heelr's engine reads the change for it: [PR review](#pr-review). It replaces the `heelr-pr` mod of the first design. Its panel sits under the `heelr` panel in the same dock. Its foot has `Reavr Debug` and `Reavr Settings` as icons at its right, each named in a tooltip, as the `heelr` panel's has `Heelr Debug` and `Heelr Settings`: [Reavr's settings and debug](#reavrs-settings-and-debug).
 - **Claude Code plugin:** Skills that teach an agent the `heelr` verbs, and a `SessionStart` hook recording the review baseline. Published through a Claude Code plugin marketplace once stable. Until then `heelr --skill` prints one manual for any agent, as `hc --skill` does: [docs/drover.md](docs/drover.md).
@@ -906,7 +907,7 @@ Reavr gets a demo of its own, on the `fake` provider. The engineer asked for it 
 
 ## Cleaning up
 
-`heelr clean` lists what's left of runs that are over and of spaces that have closed, and `heelr clean --yes` removes it. With `clean.auto` on, the watcher does it. For each rule, see [docs/cleaning-up.md](docs/cleaning-up.md).
+`heelr clean` lists what's left of runs that are over and of spaces that have closed, and `heelr clean --yes` removes it. `Heelr Clean up` shows each thing with its content in a dialog before it goes. With `clean.auto` on, the watcher does it. For each rule, see [docs/cleaning-up.md](docs/cleaning-up.md).
 
 ## Heelr's settings
 

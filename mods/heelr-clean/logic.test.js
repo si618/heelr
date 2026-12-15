@@ -23,6 +23,7 @@ import {
   summary,
   timeText,
   toggled,
+  unshownLine,
 } from "./logic.js";
 
 const MINUTE = 60000;
@@ -131,6 +132,10 @@ const listed = (items = {}, extra = {}) => {
     reviews: all.reviews.map((one) => one.worktree),
     closed: all.closed.map((one) => one.space),
     log: all.log.length,
+    news: all.runs.flatMap((one) => one.news).length,
+    progress: all.runs.flatMap((one) => one.progress).length,
+    sessions: all.runs.flatMap((one) => one.sessions).length,
+    review_sessions: all.reviews.flatMap((one) => one.sessions).length,
     items: all,
     ...extra,
   };
@@ -283,6 +288,23 @@ test("changedLine says nothing was removed when the list changed", () => {
   assert.equal(same, null);
   assert.match(changed, /^Nothing was removed, because something changed/);
   assert.match(gone, /already gone\.$/);
+});
+
+test("unshownLine counts the lines that go and that heelr couldn't read", () => {
+  const list = everything();
+
+  const all = unshownLine(list);
+  const news = unshownLine({ ...list, news: list.news + 1 });
+  const more = unshownLine({
+    ...list,
+    progress: list.progress + 1,
+    sessions: list.sessions + 1,
+    review_sessions: list.review_sessions + 1,
+  });
+
+  assert.equal(all, null);
+  assert.match(news, /^1 line that this heelr can't read goes too/);
+  assert.match(more, /^3 lines that this heelr can't read go too/);
 });
 
 test("groups list every item under its kind", () => {

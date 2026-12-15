@@ -1,7 +1,7 @@
 //! The types of the JSON the mods read, written as TypeScript in `mods/types/heelr.d.ts`.
 //! `just typecheck` checks each mod against that file, so a field the CLI renames fails
 //! the check before it breaks a pane. The test here fails when the file is out of date,
-//! and `just types` writes it again. Three more tests fail when a mod in this checkout reads
+//! and `just types` writes it again. The other tests fail when a mod in this checkout reads
 //! another schema number than the CLI prints.
 
 use std::fmt::Write as _;
@@ -150,6 +150,13 @@ const PANEL: &str = include_str!("../../../mods/heelr/logic.js");
 const REVIEW: &str = include_str!("../../../mods/heelr-review/logic.js");
 const SETTINGS: &str = include_str!("../../../mods/heelr-settings/logic.js");
 const DEBUG: &str = include_str!("../../../mods/heelr-debug/logic.js");
+const CLEAN: &str = include_str!("../../../mods/heelr-clean/logic.js");
+
+/// The number `source` sets the constant `name` to.
+fn constant(source: &str, name: &str) -> Option<u32> {
+    let (_, rest) = source.split_once(&format!("export const {name} ="))?;
+    rest.split(';').next()?.trim().parse().ok()
+}
 
 #[test]
 fn the_panel_reads_the_status_schema_the_cli_prints() {
@@ -176,11 +183,18 @@ fn the_settings_mod_reads_the_settings_schema_the_cli_prints() {
 fn the_debug_mod_reads_the_state_and_status_schemas_the_cli_prints() {
     let reads = mod_schema(DEBUG);
 
-    let status_reads = DEBUG
-        .split("export const STATUS_SCHEMA =")
-        .nth(1)
-        .and_then(|rest| rest.split(';').next()?.trim().parse::<u32>().ok());
+    let status_reads = constant(DEBUG, "STATUS_SCHEMA");
 
     assert_eq!(reads, Some(space_state::SCHEMA));
     assert_eq!(status_reads, Some(status::SCHEMA));
+}
+
+#[test]
+fn the_clean_mod_reads_the_clean_and_state_schemas_the_cli_prints() {
+    let reads = mod_schema(CLEAN);
+
+    let state_reads = constant(CLEAN, "STATE_SCHEMA");
+
+    assert_eq!(reads, Some(clean::SCHEMA));
+    assert_eq!(state_reads, Some(space_state::SCHEMA));
 }

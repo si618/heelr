@@ -188,6 +188,24 @@ export function changedLine(list) {
 }
 
 /**
+ * What the dialog says when lines would go that heelr counts and can't read, such as ones a
+ * newer heelr wrote, so nothing goes unsaid. Null when every line is shown.
+ * @param {Listed} list
+ */
+export function unshownLine(list) {
+  const { runs, reviews } = list.items;
+  const shown = [
+    ...runs.flatMap((run) => [run.news, run.progress, run.sessions]),
+    ...reviews.map((review) => review.sessions),
+  ].reduce((sum, lines) => sum + lines.length, 0);
+  const n =
+    list.news + list.progress + list.sessions + list.review_sessions - shown;
+  return n > 0
+    ? `${count(n, "line that this heelr can't read goes", "lines that this heelr can't read go")} too, and can't be shown.`
+    : null;
+}
+
+/**
  * Whether there's something to remove, so `Clean up` takes a click.
  * @param {Listed | null} list
  * @param {boolean} busy Whether heelr is still listing or removing.

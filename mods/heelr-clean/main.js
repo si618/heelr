@@ -36,6 +36,7 @@ import {
   summary,
   timeText,
   toggled,
+  unshownLine,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -591,9 +592,10 @@ export default class HeelrClean extends View {
             ]
           : [this.button(t, "clean-close", "Close", false, close)],
       );
-    // Why nothing was removed is straight under the header, beside the button that was
-    // clicked.
-    const trouble = this.error ?? (list ? changedLine(list) : null);
+    // Why nothing was removed, or what isn't shown, is straight under the header, beside
+    // the button.
+    const trouble =
+      this.error ?? (list ? (changedLine(list) ?? unshownLine(list)) : null);
     const message = trouble
       ? [
           div()

@@ -1266,6 +1266,21 @@ mod tests {
     }
 
     #[test]
+    fn clean_listed_keeps_a_line_that_became_old_since_and_is_as_old_as_a_listed_one() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        logged(&space, vec![5; watch::LINES_KEPT + 2]);
+        let listed = items_of(&state).listed;
+        logged(&space, vec![5; watch::LINES_KEPT + 3]);
+
+        let cleaned = remove_listed(&state, &listed);
+
+        let kept = space.watch_log().read::<OfLog>().unwrap().records;
+        assert_eq!(cleaned.log, 2);
+        assert_eq!(kept.len(), watch::LINES_KEPT + 1);
+    }
+
+    #[test]
     fn to_text_says_nothing_was_removed_when_the_list_changed() {
         let (state, _space) = space();
 
