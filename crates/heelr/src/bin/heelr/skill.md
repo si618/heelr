@@ -39,7 +39,7 @@ heelr up --prompt "<request>" # end a new drover's task with the engineer's firs
 heelr down                    # end the watcher until heelr up, and keep the drover
 ```
 
-`heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says.
+`heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read, a reflector still reads, or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says.
 
 `heelr down --drover` ends the drover too and loses its conversation, so run it only when the engineer asks. The engineer talks to the drover in its terminal. Don't start a second drover in a space.
 

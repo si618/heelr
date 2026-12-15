@@ -92,7 +92,7 @@ fn show_says_how_far_each_reflector_got() {
     assert_eq!(
         shown.to_text(),
         concat!(
-            "reflection 1: 0 suggestions, and its reflector ended before it was done, so the next reflection covers the same learnings\n\n",
+            "reflection 1: 0 suggestions, and its reflector didn't finish, so the next reflection covers the same learnings\n\n",
             "reflection 2: 0 suggestions\n\n",
             "reflection 3: 0 suggestions so far, and its reflector still reads in terminal t5",
         )

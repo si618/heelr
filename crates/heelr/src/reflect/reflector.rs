@@ -175,7 +175,8 @@ pub(crate) fn something_to_read(space: &Space) -> Result<bool, Error> {
         .any(|told| last.is_none_or(|last| told.at > last)))
 }
 
-/// The last reflection of `space` when its reflector ended without `heelr reflect done`.
+/// The last reflection of `space` when its reflector never started, or ended without
+/// `heelr reflect done`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Unfinished {
     pub n: u32,

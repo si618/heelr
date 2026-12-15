@@ -72,7 +72,7 @@ heelr reflect done                                  # these two, the reflector a
 - **Its learnings are read once it's done.** `heelr reflect done` adds a line to `suggestions.jsonl`, and the reflection covers its learnings from then on. A reflector that couldn't start, or that ended early, leaves them unread. So the next reflection covers them again, `heelr clean` names them, and `clean.auto` keeps the space. The suggestions it did record stay. A plain `heelr reflect` still covers its learnings at once, because whoever ran it has the file.
 - **One reflector reads in a space at a time.** While one hasn't finished, another start is refused, and the refusal names its terminal. `reflector.lock` makes two starts at once take turns. One that's done stops no other, even while its tab is open.
 - **A start that `hc` refuses** leaves the reflection's file, and the error gives its path. A missing template is refused before anything is written.
-- **`heelr reflect show` prints the suggestions** of each reflection a reflector read, or of reflection `<n>` alone: each with its target, its place, what's wrong, the change, and what it cites. It also says whether the reflector still reads, and in which terminal, or ended before it was done.
+- **`heelr reflect show` prints the suggestions** of each reflection a reflector read, or of reflection `<n>` alone: each with its target, its place, what's wrong, the change, and what it cites. It also says whether the reflector still reads, and in which terminal, or didn't finish.
 - **A suggestion waits until the engineer has seen it.** Text printed in a terminal with no `heelr.role` records the suggestions as shown, once all of it is written. When it can't be written, such as to a pager that has closed, they still wait. The drover's reading doesn't count, and nor does `--json`, which a program reads. `heelr clean` names a closed space's waiting suggestions, and `clean.auto` keeps that space.
 - **The inputs are Heelr's own state and the prompts.** A reflector reads no agent's transcript and no diff. `reflect.transcripts` and `reflect.diffs` in [#83](https://github.com/si618/heelr/issues/83) are to allow each, and neither is built, so neither is a setting yet.
 
@@ -81,7 +81,8 @@ heelr reflect done                                  # these two, the reflector a
 `heelr down` ends the watcher, and the drover with `--drover`, and then starts a reflection as `heelr reflect --read` does. It returns once the reflector has started, and doesn't wait for it to read. Built on 2026-12-15.
 
 - **It skips when there's nothing to read:** no learning is unread, and no run has made `failed` or `review-stopped` news since the last reflection that was read. Older news was in that reflection, so one failure doesn't start a reflector each time.
-- **`reflect.on_down` turns it off,** and it's on without it: [Heelr's settings](settings.md). `heelr down --reflect` starts one whatever the setting says. The skip applies to both, so `--reflect` with nothing to read starts none.
+- **It skips while a reflector of the space still reads.** The check is under `reflector.lock`, so of two `heelr down` at once, the second skips.
+- **`reflect.on_down` turns it off,** and it's on without it: [Heelr's settings](settings.md). `heelr down --reflect` starts one whatever the setting says. Both skips apply to `--reflect` too.
 - **It never fails `heelr down`.** The watcher and the drover have ended by then, so whatever stops a reflection, a settings file that can't be read included, becomes the reason in the line.
 - **It prints one line after what it ended,** in each case:
 
@@ -90,9 +91,10 @@ heelr reflect done                                  # these two, the reflector a
   | It started one    | ``started reflection 3 on 2 unread learnings, in terminal t9: `heelr reflect show --space <id>` prints what it suggests`` |
   | Nothing to read   | `skipped the reflection: no learning is unread, and no run has failed or stopped since the last one`                      |
   | The setting's off | ``skipped the reflection: `reflect.on_down` is off, and `heelr down --reflect` starts one anyway``                        |
+  | One still reads   | `skipped the reflection: a reflector already reads reflection 3, in terminal t9`                                          |
   | It couldn't start | `couldn't start a reflection: <why>`                                                                                      |
 
   When the reflector started and its task didn't reach it, a second line says so, as for every agent Heelr starts.
 
-- **`--json` carries the same as `reflection`,** beside what ended. Its `state` is `started`, with `n`, `learnings`, `address`, `task_sent`, `reason`, and `show`, or `skipped`, with `why` as `nothing-to-read` or `off`, or `not-started`, with the `reason`.
-- **`heelr up` says what waits.** One line names the suggestions the engineer hasn't seen, with the command that prints them. Another says when the last reflector ended before it was done, and how many of its learnings are still unread. Its JSON has them as `suggestions` and `unfinished`.
+- **`--json` carries the same as `reflection`,** beside what ended. Its `state` is `started`, with `n`, `learnings`, `address`, `task_sent`, `reason`, and `show`, or `skipped`, with `why` as `nothing-to-read`, `off`, or `reading`, or `not-started`, with the `reason`. `reading` adds that reflection's `n` and its reflector's `address`.
+- **`heelr up` says what waits.** One line names the suggestions the engineer hasn't seen, with the command that prints them. Another says when the last reflector didn't finish, because it ended early or never started, and how many of its learnings are still unread. Its JSON has them as `suggestions` and `unfinished`.

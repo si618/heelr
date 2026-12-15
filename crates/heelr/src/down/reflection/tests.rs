@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{FirstMessage, ROLE_LABEL, SPACE_LABEL};
+use crate::hc::{FirstMessage, REFLECTION_LABEL, ROLE_LABEL, SPACE_LABEL};
 use crate::reflect::fixture::{AT, for_reflector, learned, ready, sp1, state};
 
 /// The engineer's terminal in `sp1`, which has a watcher and a drover.
@@ -162,6 +162,42 @@ fn down_and_reflect_starts_one_when_asked_whatever_the_setting_says() {
 }
 
 #[test]
+fn down_and_reflect_skips_while_a_reflector_still_reads_also_when_asked() {
+    for reflect in [false, true] {
+        let state = state();
+        let space = sp1(state.path());
+        learned(&space, "L1", Some("worker"), None);
+        for_reflector(&space, 3, &["L1"], 0);
+        let mut hc = hc();
+        hc.terminals.push(terminal(
+            "t5",
+            &[
+                (SPACE_LABEL, "sp1"),
+                (ROLE_LABEL, "reflector"),
+                (REFLECTION_LABEL, "3"),
+            ],
+        ));
+        let options = Options {
+            reflect,
+            ..Options::default()
+        };
+
+        let ended = down_and_reflect(&hc, state.path(), None, &options, AT).unwrap();
+
+        assert_eq!(
+            last_line(&ended),
+            "skipped the reflection: a reflector already reads reflection 3, in terminal t5"
+        );
+        assert_eq!(
+            serde_json::to_value(&ended.reflection).unwrap(),
+            json!({ "state": "skipped", "why": "reading", "n": 3, "address": "t5" })
+        );
+        assert!(hc.launched.borrow().is_empty());
+        assert!(!space.reflection(4).exists());
+    }
+}
+
+#[test]
 fn down_and_reflect_ends_the_watcher_and_says_why_a_reflection_did_not_start() {
     let state = state();
     let space = sp1(state.path());
@@ -191,7 +227,7 @@ fn down_and_reflect_ends_the_watcher_and_says_why_a_reflection_did_not_start() {
 }
 
 #[test]
-fn down_and_reflect_never_fails_over_settings_a_role_or_a_reflector_that_still_reads() {
+fn down_and_reflect_never_fails_over_settings_or_a_role() {
     let unreadable = {
         let state = state();
         let (_folder, options) = with_settings("{ half");
@@ -203,22 +239,6 @@ fn down_and_reflect_never_fails_over_settings_a_role_or_a_reflector_that_still_r
         let hc = ready(Some("worker"));
         last_line(&down_and_reflect(&hc, state.path(), None, &Options::default(), AT).unwrap())
     };
-    let still_reading = {
-        let state = state();
-        let space = sp1(state.path());
-        learned(&space, "L1", Some("worker"), None);
-        for_reflector(&space, 1, &["L1"], 0);
-        let mut hc = hc();
-        hc.terminals.push(terminal(
-            "t5",
-            &[
-                (SPACE_LABEL, "sp1"),
-                (ROLE_LABEL, "reflector"),
-                ("heelr.reflection", "1"),
-            ],
-        ));
-        last_line(&down_and_reflect(&hc, state.path(), None, &Options::default(), AT).unwrap())
-    };
 
     for (line, why) in [
         (unreadable, "couldn't read the settings in"),
@@ -226,7 +246,6 @@ fn down_and_reflect_never_fails_over_settings_a_role_or_a_reflector_that_still_r
             as_a_worker,
             "`heelr reflect` runs only in the engineer's terminal",
         ),
-        (still_reading, "a reflector still reads reflection 1"),
     ] {
         assert!(
             line.starts_with(&format!("couldn't start a reflection: {why}")),

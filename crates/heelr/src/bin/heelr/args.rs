@@ -146,7 +146,7 @@ pub(crate) enum Command {
         /// End the space's drover as well, which loses its conversation
         #[arg(long)]
         drover: bool,
-        /// Start a reflection even when your `reflect.on_down` is off. With nothing to read, it starts none
+        /// Start a reflection even when your `reflect.on_down` is off. With nothing to read, or while a reflector still reads, it starts none
         #[arg(long)]
         reflect: bool,
         /// Print JSON instead of text

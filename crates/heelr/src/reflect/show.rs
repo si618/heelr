@@ -77,7 +77,7 @@ impl Reading {
                 let _ = write!(text, " so far, and its reflector still reads in terminal {address}");
             }
             Progress::Unfinished => text.push_str(
-                ", and its reflector ended before it was done, so the next reflection covers the same learnings",
+                ", and its reflector didn't finish, so the next reflection covers the same learnings",
             ),
         }
         for suggestion in &self.suggestions {

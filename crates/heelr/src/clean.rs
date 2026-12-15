@@ -19,7 +19,8 @@
 //! A closed space's learnings and reflections go with its folder, and a reflection is
 //! written into that folder. So `heelr clean` names the learnings no reflection has read,
 //! the suggestions the engineer hasn't been shown, and the reflections the space holds. The
-//! watcher leaves a space with an unread learning or suggestion alone, and keeps one with a reflection only while the reflection is as new as the news.
+//! watcher leaves a space with an unread learning or suggestion alone, and keeps one with a
+//! reflection only while the reflection is as new as the news.
 //!
 //! A run that `heelr run done` ended stays for [`DONE_KEPT_MS`] after its `done` news. The
 //! `heelr` panel closes the run's review tab when it sees that news, and it can't once the

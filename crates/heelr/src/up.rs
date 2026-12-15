@@ -62,7 +62,7 @@ pub struct Up {
     pub watcher_started: bool,
     /// The ids of the suggestions the engineer hasn't been shown, the oldest first.
     pub suggestions: Vec<String>,
-    /// The last reflection, when its reflector ended before it was done.
+    /// The last reflection, when its reflector didn't finish.
     pub unfinished: Option<Unfinished>,
 }
 
@@ -124,7 +124,7 @@ impl Up {
         if let Some(Unfinished { n, learnings }) = &self.unfinished {
             let _ = write!(
                 text,
-                "\nthe reflector of reflection {n} ended before it was done{}",
+                "\nthe reflector of reflection {n} didn't finish{}",
                 match learnings {
                     0 => String::new(),
                     1 => ", so 1 learning is unread, and the next reflection covers it".to_string(),
@@ -629,7 +629,7 @@ mod tests {
     }
 
     #[test]
-    fn up_says_when_the_last_reflector_ended_early_and_what_it_left_unread() {
+    fn up_says_when_the_last_reflector_did_not_finish_and_what_it_left_unread() {
         let text_with = |ids: &[&str]| {
             let state = reflected::state();
             let space = reflected::sp1(state.path());
@@ -648,9 +648,9 @@ mod tests {
         assert_eq!(
             last,
             [
-                "the reflector of reflection 2 ended before it was done",
-                "the reflector of reflection 2 ended before it was done, so 1 learning is unread, and the next reflection covers it",
-                "the reflector of reflection 2 ended before it was done, so 2 learnings are unread, and the next reflection covers them",
+                "the reflector of reflection 2 didn't finish",
+                "the reflector of reflection 2 didn't finish, so 1 learning is unread, and the next reflection covers it",
+                "the reflector of reflection 2 didn't finish, so 2 learnings are unread, and the next reflection covers them",
             ]
         );
     }

@@ -41,19 +41,24 @@ pub enum Outcome {
         show: String,
     },
     /// It didn't start one, and that's no failure.
-    Skipped { why: Why },
+    Skipped {
+        #[serde(flatten)]
+        why: Why,
+    },
     /// It couldn't start one.
     NotStarted { reason: String },
 }
 
 /// Why `heelr down` started no reflection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "why", rename_all = "kebab-case")]
 pub enum Why {
     /// `reflect.on_down` is off, and `--reflect` wasn't given.
     Off,
     /// No learning is unread, and no run has failed or stopped since the last reflection.
     NothingToRead,
+    /// A reflector of the space still reads reflection `n`, in terminal `address`.
+    Reading { n: u32, address: String },
 }
 
 impl Ended {
@@ -93,6 +98,11 @@ impl Outcome {
             } => {
                 "skipped the reflection: no learning is unread, and no run has failed or stopped since the last one".to_string()
             }
+            Self::Skipped {
+                why: Why::Reading { n, address },
+            } => format!(
+                "skipped the reflection: a reflector already reads reflection {n}, in terminal {address}"
+            ),
             Self::NotStarted { reason } => format!("couldn't start a reflection: {reason}"),
         }
     }
@@ -145,7 +155,16 @@ fn reflect(
             why: Why::NothingToRead,
         });
     }
-    let read = reflector::read(hc, root, Some(id), &options.installed, at)?;
+    // `read` looks for a reflector under its lock, so of two `heelr down` at once, the second
+    // finds the one the first started.
+    let read = match reflector::read(hc, root, Some(id), &options.installed, at) {
+        Err(Error::ReflectorRunning { n, address }) => {
+            return Ok(Outcome::Skipped {
+                why: Why::Reading { n, address },
+            });
+        }
+        read => read?,
+    };
     Ok(Outcome::Started {
         n: read.reflected.n,
         learnings: read.reflected.learnings.len(),
