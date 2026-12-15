@@ -2,6 +2,8 @@ name: Checks
 
 on:
   pull_request:
+    # The default types, and edited, so a changed title or description is checked for work data.
+    types: [opened, synchronize, reopened, edited]
   # A pull request can only restore caches saved on its own ref or on main, so
   # without a run on main after each merge, every pull request restores the cache
   # from the last weekly run and discards it as older than --max-cache-age.
@@ -59,8 +61,10 @@ jobs:
     if: github.event_name != 'schedule' && github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
+      # The whole history, so the leak check finds origin/main and reads the branch's messages.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       # Node at the version .node-version pins, which Renovate bumps.
@@ -108,6 +112,20 @@ jobs:
 
       - name: Check spelling
         run: just spell
+
+      # The patterns alone, since CI reads no deny list. The pull request's title and
+      # description reach the script through the environment, never pasted into it.
+      - name: Check for work data
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          just leaks
+          if [ "$EVENT" = pull_request ]; then
+            printf '%s\n' "$PR_TITLE" | just leaks-text - "the pull request's title"
+            printf '%s\n' "$PR_BODY" | just leaks-text - "the pull request's description"
+          fi
 
   test:
     # The Rust lint and the tests, on Linux and Windows, because the CLI runs on both.

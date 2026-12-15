@@ -33,7 +33,7 @@ import {
   askArgs,
   candidates,
   current,
-  dialogHeight,
+  dialogSize,
   dragWidth,
   fileTarget,
   fileView,
@@ -995,6 +995,8 @@ export default class HeelrDebug extends View {
     // state is asked for, so a match's place in the section stays the same.
     const head = h_flex()
       .id("log-watcher")
+      // A narrow dialog, as at a high zoom, puts the label under the address.
+      .flex_wrap()
       .px(10)
       .py(6)
       .mb(4)
@@ -1014,7 +1016,7 @@ export default class HeelrDebug extends View {
       )
       .child(
         div()
-          .flex_none()
+          .max_w_full()
           .font_semibold()
           .text_color(watcher?.live ? t.foreground : t.blocked)
           .child(watcher?.label ?? "Watcher"),
@@ -1168,12 +1170,14 @@ export default class HeelrDebug extends View {
       marked(text, query).map((run) =>
         run.hit
           ? div()
+              .min_w(0)
+              .max_w_full()
               .rounded(3)
               .bg(t.raised)
               .text_color(t.accent)
               .font_semibold()
               .child(run.text)
-          : div().child(run.text),
+          : div().min_w(0).max_w_full().child(run.text),
       );
     return groups.map((group) =>
       v_flex()
@@ -1229,7 +1233,7 @@ export default class HeelrDebug extends View {
                   ? [
                       div()
                         .flex_none()
-                        .max_w(220)
+                        .max_w("40%")
                         .truncate()
                         .font_family(mono())
                         .text_color(t.dim)
@@ -1273,8 +1277,8 @@ export default class HeelrDebug extends View {
     const t = colours();
     const zoom = /** @type {number | undefined} */ (settings().zoom) || 1;
     // `herdr-app check` draws a mod with no window to measure.
-    const viewport = globalThis.window?.viewport_size?.();
-    const compact = viewport ? viewport.width / zoom < 700 : false;
+    const size = dialogSize(globalThis.window?.viewport_size?.(), zoom);
+    const compact = size.compact;
     const section = current(this.section);
     const now = Date.now();
     const query = this.search.value().trim();
@@ -1438,8 +1442,10 @@ export default class HeelrDebug extends View {
       h_flex()
         .id("heelr-debug")
         .track_focus(this.handle)
+        // The app sizes the width, from `mod.json`. The height is the mod's, less the
+        // dialog's border, a window pixel at the top and the bottom.
         .w_full()
-        .h(dialogHeight(viewport?.height, zoom))
+        .h(size.height - 2 / zoom)
         .min_h(0)
         .items_start()
         .on_key_down((event, cx) => {

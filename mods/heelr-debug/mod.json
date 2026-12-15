@@ -1,7 +1,7 @@
 {
   "place": "none",
   "title": "Heelr Debug",
-  "overlay": { "kind": "dialog", "width": 880 },
+  "overlay": { "kind": "dialog", "width": 0.8 },
   "palette": [
     {
       "title": "Heelr: debug",
