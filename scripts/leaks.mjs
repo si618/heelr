@@ -500,16 +500,21 @@ function gather(options) {
     ];
     if (NO_COMMIT.test(tip)) return units;
     // A branch that's new to the remote has no old commit: its commits are those the remote
-    // it goes to doesn't have. Only a remote with a name has branches here to show that, and
-    // another remote's history is no guide, so otherwise every commit is checked.
-    const named = git(["remote"])
-      .split("\n")
-      .includes(options.remote ?? "");
+    // it goes to doesn't have, by its branches here. Another remote's history is no guide,
+    // since a commit on a private remote can go to a public one. A remote with no name has no
+    // branches here, so the default branch's upstream stands for what's public, and with
+    // none every commit is checked.
+    const named =
+      options.remote !== undefined &&
+      git(["remote"]).split("\n").includes(options.remote);
+    const upstream = ["main@{upstream}", "origin/main"].find(hasCommit);
     const listed = !NO_COMMIT.test(old)
       ? [`${old}..${tip}`]
       : named
         ? [tip, "--not", `--remotes=${options.remote}`]
-        : [tip];
+        : upstream
+          ? [tip, "--not", upstream]
+          : [tip];
     const commits = commitsOf(git(["rev-list", ...listed]));
     // Each commit's own added lines, so a name that a later commit in the push removes
     // still fails: the earlier commit carries it to the remote. A merge is read against

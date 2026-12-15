@@ -646,7 +646,7 @@ test("the program names a path that holds a deny word by its place, and never pr
   assert.doesNotMatch(staged.stdout + tracked.stdout, /fabrikam\.md/i);
 });
 
-test("the program checks a pushed range's files and messages, and every commit of a new branch when no remote is named", (t) => {
+test("the program checks a pushed range's files and messages, and every commit of a new branch when nothing says what is public", (t) => {
   const { repo, git, run } = repository(t);
   const old = git("rev-parse", "HEAD").trim();
   writeFileSync(
@@ -673,6 +673,29 @@ test("the program checks a pushed range's files and messages, and every commit o
   );
   assert.equal(deleted.status, 0, deleted.stdout);
   assert.match(deleted.stdout, /^leaks: nothing to check$/m);
+});
+
+test("the program skips what the default branch's upstream holds when a new branch's remote has no name", (t) => {
+  const { repo, git, run } = repository(t);
+  git("init", "--quiet", "--bare", join(repo, "..", "public.git"));
+  git("remote", "add", "public", join(repo, "..", "public.git"));
+  git("commit", "--quiet", "--allow-empty", "-m", "see users/fabrikam/fix");
+  git("push", "--quiet", "--set-upstream", "public", "main");
+  git("checkout", "--quiet", "-b", "work");
+  git("commit", "--quiet", "--allow-empty", "-m", "work");
+  const fresh = `${"0".repeat(40)}..HEAD`;
+
+  const unnamed = run("--range", fresh);
+  const toUrl = run("--range", fresh, "--remote", join(repo, "..", "x.git"));
+  git("branch", "--unset-upstream", "main");
+  const noUpstream = run("--range", fresh);
+  git("update-ref", "refs/remotes/origin/main", "main");
+  const originMain = run("--range", fresh);
+
+  assert.equal(unnamed.status, 0, unnamed.stdout);
+  assert.equal(toUrl.status, 0, toUrl.stdout);
+  assert.equal(noUpstream.status, 1, noUpstream.stdout);
+  assert.equal(originMain.status, 0, originMain.stdout);
 });
 
 test("the program checks a new branch's commits that the remote it goes to doesn't have, though another remote has them", (t) => {
