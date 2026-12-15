@@ -368,6 +368,10 @@ folder: string | null,
  */
 unread: Array<CleanLearning>, 
 /**
+ * The suggestions the engineer hasn't been shown, the oldest first.
+ */
+suggestions: Array<CleanSuggestion>, 
+/**
  * The reflections `heelr reflect` wrote, as paths in `files`, the first first.
  */
 reflections: Array<string>, 
@@ -375,7 +379,7 @@ reflections: Array<string>,
  * The files it holds. The watcher's heartbeat and the locks hold nothing to read, so
  * they aren't here.
  */
-files: Array<CleanFile>, more_unread: number, more_files: number, };
+files: Array<CleanFile>, more_unread: number, more_suggestions: number, more_files: number, };
 
 export type CleanSession = { 
 /**
@@ -401,6 +405,30 @@ export type CleanLearning = { id: string,
  * When it was recorded, in milliseconds since the Unix epoch.
  */
 at: number, run: string | null, happened: string, helped: string, };
+
+export type CleanSuggestion = { id: string, 
+/**
+ * When it was recorded, in milliseconds since the Unix epoch.
+ */
+at: number, 
+/**
+ * Where the fix would be written.
+ */
+target: About, 
+/**
+ * The file or the command to change.
+ */
+where: string, 
+/**
+ * What's wrong, in one sentence.
+ */
+summary: string, 
+/**
+ * What to add or change.
+ */
+change: string, };
+
+export type About = "heelr" | "prompt" | "repository" | "work";
 
 export type CleanFile = { 
 /**

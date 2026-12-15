@@ -84,6 +84,11 @@ fn clean_listed_removes_nothing_when_a_closed_space_has_a_new_learning() {
 }
 
 #[test]
+fn clean_listed_removes_nothing_when_a_closed_space_has_a_new_suggestion() {
+    refused_after(|state, _| suggested(&Space::new(state.path(), "sp2").unwrap(), "1.1", 1));
+}
+
+#[test]
 fn clean_listed_removes_nothing_for_a_value_no_list_gave() {
     let (state, space) = space();
     let listed = items_of(&state).listed;

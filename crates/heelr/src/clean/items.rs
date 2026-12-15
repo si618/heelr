@@ -14,6 +14,7 @@ use super::of_review;
 use crate::error::Error;
 use crate::findings::Reviewer;
 use crate::hc::Role;
+use crate::learn::About;
 use crate::reflect;
 use crate::review::Round;
 use crate::run::Progress;
@@ -110,12 +111,15 @@ pub struct SpaceLeft {
     pub folder: Option<PathBuf>,
     /// The learnings no reflection has read, the oldest first.
     pub unread: Vec<LearningLeft>,
+    /// The suggestions the engineer hasn't been shown, the oldest first.
+    pub suggestions: Vec<SuggestionLeft>,
     /// The reflections `heelr reflect` wrote, as paths in `files`, the first first.
     pub reflections: Vec<String>,
     /// The files it holds. The watcher's heartbeat and the locks hold nothing to read, so
     /// they aren't here.
     pub files: Vec<FileLeft>,
     pub more_unread: usize,
+    pub more_suggestions: usize,
     pub more_files: usize,
 }
 
@@ -149,6 +153,25 @@ pub struct LearningLeft {
     pub run: Option<String>,
     pub happened: String,
     pub helped: String,
+}
+
+/// A change a reflector suggested, which the engineer hasn't been shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CleanSuggestion"))]
+pub struct SuggestionLeft {
+    pub id: String,
+    /// When it was recorded, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// Where the fix would be written.
+    pub target: About,
+    /// The file or the command to change.
+    #[serde(rename = "where")]
+    pub place: String,
+    /// What's wrong, in one sentence.
+    pub summary: String,
+    /// What to add or change.
+    pub change: String,
 }
 
 /// A file in a space's state folder.
@@ -374,6 +397,7 @@ impl Item for SpaceLeft {
     fn lists(&mut self) -> Vec<Box<dyn Cut + '_>> {
         vec![
             Box::new((&mut self.unread, &mut self.more_unread)),
+            Box::new((&mut self.suggestions, &mut self.more_suggestions)),
             Box::new((&mut self.files, &mut self.more_files)),
         ]
     }
@@ -479,9 +503,21 @@ fn space_left(id: &str, space: &Space) -> Result<SpaceLeft, Error> {
                 helped: learning.helped,
             })
             .collect(),
+        suggestions: reflect::suggestions::waiting(space)?
+            .into_iter()
+            .map(|suggestion| SuggestionLeft {
+                id: suggestion.id,
+                at: suggestion.at,
+                target: suggestion.target,
+                place: suggestion.place,
+                summary: suggestion.summary,
+                change: suggestion.change,
+            })
+            .collect(),
         reflections,
         files: files(space)?,
         more_unread: 0,
+        more_suggestions: 0,
         more_files: 0,
     })
 }
@@ -599,6 +635,14 @@ mod tests {
             happened: "h".repeat(90),
             helped: String::new(),
         };
+        let suggestion = SuggestionLeft {
+            id: "1.1".to_string(),
+            at: 1,
+            target: About::Repository,
+            place: "AGENTS.md".to_string(),
+            summary: "s".repeat(90),
+            change: String::new(),
+        };
         let round = RoundState {
             n: 1,
             at: 1,
@@ -624,9 +668,11 @@ mod tests {
                 name: None,
                 folder: None,
                 unread: vec![learning; 200],
+                suggestions: vec![suggestion; 200],
                 reflections: Vec::new(),
                 files: vec![file("news.jsonl"); 200],
                 more_unread: 0,
+                more_suggestions: 0,
                 more_files: 0,
             }],
             more_runs: 0,
@@ -672,6 +718,7 @@ mod tests {
             (review.sessions.len(), review.more_sessions, 200),
             (review.files.len(), review.more_files, 200),
             (space.unread.len(), space.more_unread, 200),
+            (space.suggestions.len(), space.more_suggestions, 200),
             (space.files.len(), space.more_files, 200),
         ] {
             assert_eq!(kept + more, all);

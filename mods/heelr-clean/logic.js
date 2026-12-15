@@ -386,8 +386,25 @@ const dotted = (...words) => words.filter(Boolean).join(" · ");
 const newest = (times) => times.reduce((a, b) => Math.max(a, b), 0);
 
 /**
+ * How many learnings and suggestions of a closed space nobody has read, or nothing for none.
+ * @param {CleanSpace} space
+ */
+function unreadLine(space) {
+  const learnings = space.unread.length + space.more_unread;
+  const suggestions = space.suggestions.length + space.more_suggestions;
+  return dotted(
+    learnings > 0
+      ? count(learnings, "unread learning", "unread learnings")
+      : "",
+    suggestions > 0
+      ? count(suggestions, "unread suggestion", "unread suggestions")
+      : "",
+  );
+}
+
+/**
  * The list on the left: a group for each kind of thing that has any, and an item for each
- * thing. `alert` marks a space with learnings nobody has read.
+ * thing. `alert` marks a space with learnings or suggestions nobody has read.
  * @param {Listed} list
  * @param {number} now
  */
@@ -430,22 +447,20 @@ export function groups(list, now) {
     {
       id: "closed",
       title: "Spaces that have closed",
-      items: closed.map((space) => ({
-        id: `space:${space.space}`,
-        label: space.name ?? space.space,
-        about:
-          space.unread.length + space.more_unread > 0
-            ? count(
-                space.unread.length + space.more_unread,
-                "unread learning",
-                "unread learnings",
-              )
-            : dotted(
-                count(space.files.length + space.more_files, "file", "files"),
-                age(newest(space.files.map((file) => file.written)), now),
-              ),
-        alert: space.unread.length + space.more_unread > 0,
-      })),
+      items: closed.map((space) => {
+        const unread = unreadLine(space);
+        return {
+          id: `space:${space.space}`,
+          label: space.name ?? space.space,
+          about:
+            unread ||
+            dotted(
+              count(space.files.length + space.more_files, "file", "files"),
+              age(newest(space.files.map((file) => file.written)), now),
+            ),
+          alert: unread !== "",
+        };
+      }),
     },
     {
       id: "log",
@@ -640,7 +655,7 @@ function reviewPage(review, space, now) {
  * @param {number} now
  */
 function spacePage(space, now) {
-  const { unread, reflections } = space;
+  const { unread, suggestions, reflections } = space;
   // The list can leave a reflection's file out for its size, and never its path. A
   // reflection can't be got back, so each is named, and its path is enough to show it.
   const read = reflections.map((path) => {
@@ -678,6 +693,33 @@ function spacePage(space, now) {
                 at: learning.at,
                 lead: dotted(learning.id, learning.run ?? ""),
                 text: `${learning.happened}\nWhat would have helped: ${learning.helped}`,
+              })),
+            }),
+          ]),
+      ...(suggestions.length + space.more_suggestions === 0
+        ? []
+        : [
+            part({
+              id: "suggestions",
+              title: "Suggestions you haven't read",
+              note:
+                space.more_suggestions > 0
+                  ? partNote(
+                      suggestions,
+                      space.more_suggestions,
+                      "later suggestion",
+                      "later suggestions",
+                    )
+                  : "They go with the space.",
+              alert: true,
+              lines: suggestions.map((suggestion) => ({
+                at: suggestion.at,
+                lead: dotted(
+                  suggestion.id,
+                  suggestion.target,
+                  suggestion.where,
+                ),
+                text: `${suggestion.summary}\nWhat to change: ${suggestion.change}`,
               })),
             }),
           ]),
