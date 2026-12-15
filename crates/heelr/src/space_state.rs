@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::error::Error;
+use crate::findings::Reviewer;
 use crate::hc::{AgentState, Hc, Role, space_shown};
 use crate::playbook;
 use crate::review::{self, Round};
@@ -77,6 +78,10 @@ pub struct Seat {
     /// Whether `hc` lists the terminal now.
     pub live: bool,
     pub role: Option<Role>,
+    /// Which reviewer it is, by name, such as `security`. Empty for any other role.
+    pub reviewer: Option<Reviewer>,
+    /// What a panel calls that reviewer, such as `security reviewer`.
+    pub reviewer_title: Option<String>,
     /// The program in it, as herdr-core names it.
     pub agent: Option<String>,
     /// What it reports now. `None` for a terminal that isn't live, and for a shell.
@@ -215,6 +220,8 @@ fn live_seat(entry: &Entry, sessions: &[Session]) -> Seat {
         address: Some(entry.address.clone()),
         live: true,
         role: entry.role.clone(),
+        reviewer: entry.reviewer,
+        reviewer_title: entry.reviewer_title.clone(),
         agent: entry.agent.clone(),
         status: entry.status.clone(),
         session: session.map(|session| session.session.clone()),
@@ -232,6 +239,8 @@ fn recorded_seat(session: &Session) -> Seat {
         address: session.address.clone(),
         live: false,
         role: Some(session.role.clone()),
+        reviewer: session.reviewer,
+        reviewer_title: session.reviewer.map(Reviewer::title),
         agent: session.agent.clone(),
         status: None,
         session: Some(session.session.clone()),
@@ -407,7 +416,7 @@ mod tests {
 
     use super::*;
     use crate::hc::fake::{FakeHc, reporting};
-    use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL};
+    use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, RUN_LABEL, SPACE_LABEL};
 
     const SPACE: &str = "sp1";
 
@@ -441,7 +450,11 @@ mod tests {
                     "t4",
                     "working",
                     None,
-                    &[(SPACE_LABEL, SPACE), (ROLE_LABEL, "security")],
+                    &[
+                        (SPACE_LABEL, SPACE),
+                        (ROLE_LABEL, "reviewer"),
+                        (REVIEWER_LABEL, "security"),
+                    ],
                 ),
             ],
             ..FakeHc::default()
@@ -648,9 +661,22 @@ mod tests {
         let others: Vec<_> = shown
             .others
             .iter()
-            .filter_map(|seat| seat.address.as_deref())
+            .map(|seat| {
+                (
+                    seat.address.as_deref(),
+                    seat.reviewer,
+                    seat.reviewer_title.as_deref(),
+                )
+            })
             .collect();
-        assert_eq!(others, ["t4"]);
+        assert_eq!(
+            others,
+            [(
+                Some("t4"),
+                Some(Reviewer::Security),
+                Some("security reviewer")
+            )]
+        );
     }
 
     #[test]

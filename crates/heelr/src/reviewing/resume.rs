@@ -82,8 +82,8 @@ mod tests {
         retry(&hc, &space, "sp1", &owed, 6);
 
         assert_eq!(
-            roles_of(&hc.launched.borrow()),
-            ["security", "adversary", "reviewer"]
+            agents_of(&hc.launched.borrow()),
+            ["security", "adversary", "standards"]
         );
     }
 }

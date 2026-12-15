@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::clean;
 use crate::demo::{self, Notice};
 use crate::error::Error;
+use crate::findings::{Reviewer, role_title};
 use crate::hc::{AgentState, Hc, RUN_LABEL, Role, space_of, space_shown};
 use crate::inbox::{self, Item};
 use crate::report::kind_label;
@@ -92,6 +93,10 @@ pub struct Entry {
     pub cwd: Option<String>,
     /// What Heelr started the terminal for: `drover`, `worker`, `reviewer`, or `watch`.
     pub role: Option<Role>,
+    /// Which reviewer it is, by name, such as `security`. Empty for any other role.
+    pub reviewer: Option<Reviewer>,
+    /// What a panel calls that reviewer, such as `security reviewer`.
+    pub reviewer_title: Option<String>,
     /// The run a worker is doing.
     pub run: Option<String>,
     /// What the worker last reported about its run with `heelr run status`.
@@ -134,7 +139,10 @@ impl Report {
                 entry.address,
                 entry.agent.as_deref().unwrap_or("-"),
                 entry.status.as_ref().map_or("-", AgentState::as_str),
-                entry.role.as_ref().map_or("", Role::as_str),
+                entry
+                    .role
+                    .as_ref()
+                    .map_or_else(String::new, |role| role_title(role, entry.reviewer)),
             );
             if let Some(run) = &entry.run {
                 let _ = write!(line, " {run}");
@@ -161,8 +169,11 @@ pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
         .map(|listed| {
             // `hc ls` leaves the labels out, so each terminal takes one more call.
             let mut detail = hc.terminal(&listed.address)?;
+            let reviewer = Reviewer::of(&detail.labels);
             Ok(Entry {
                 role: Role::of(&detail.labels),
+                reviewer,
+                reviewer_title: reviewer.map(Reviewer::title),
                 run: detail.labels.remove(RUN_LABEL),
                 progress: None,
                 own: false,
@@ -291,9 +302,8 @@ pub fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hc::ROLE_LABEL;
     use crate::hc::fake::{FakeHc, reporting};
-    use crate::hc::{SPACE_LABEL, WHERE_LABEL};
+    use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WHERE_LABEL};
 
     /// A state folder with nothing in it. No test writes to it.
     fn root() -> std::path::PathBuf {
@@ -323,6 +333,51 @@ mod tests {
                 reporting("t3", "blocked", None, &[(SPACE_LABEL, "sp2")]),
             ],
             ..FakeHc::default()
+        }
+    }
+
+    #[test]
+    fn report_says_which_reviewer_each_of_a_rounds_reviewers_is() {
+        let names = ["security", "adversary", "standards", "spec"];
+        let reviewers = names.map(|name| {
+            reporting(
+                &format!("t-{name}"),
+                "blocked",
+                None,
+                &[
+                    (SPACE_LABEL, "sp1"),
+                    (ROLE_LABEL, "reviewer"),
+                    (REVIEWER_LABEL, name),
+                ],
+            )
+        });
+        let hc = FakeHc {
+            terminals: reviewers.to_vec(),
+            ..FakeHc::default()
+        };
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        let titles = [
+            "security reviewer",
+            "adversarial reviewer",
+            "standards reviewer",
+            "`spec` reviewer",
+        ];
+        let json = serde_json::to_value(&report).unwrap();
+        for (at, (name, title)) in names.into_iter().zip(titles).enumerate() {
+            let terminal = &json["terminals"][at];
+            assert_eq!(terminal["role"], "reviewer");
+            assert_eq!(terminal["reviewer"], name);
+            assert_eq!(terminal["reviewer_title"], title);
+        }
+        let text = report.to_text();
+        for title in titles {
+            assert!(
+                text.lines()
+                    .any(|line| line.ends_with(&format!(" {title}"))),
+                "{title}: {text}"
+            );
         }
     }
 

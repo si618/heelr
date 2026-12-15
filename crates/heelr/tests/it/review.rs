@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::common::{HEELR, Herd, SPACE, inbox_of, news_of, with_role};
+use crate::common::{HEELR, Herd, SPACE, inbox_of, news_of, with_reviewer, with_role};
 
 /// A repository of its own in the herd's folder, with a watcher on the space.
 fn work_with_a_watcher(herd: &Herd) -> PathBuf {
@@ -25,22 +25,27 @@ pub(crate) fn start_run_in(herd: &Herd, folder: &Path, run: &str, steps: &Value)
     assert!(started.status.success(), "{started:?}");
 }
 
-/// Waits for the watcher to start an agent with the role `role` in a terminal other than
-/// `after`, then has that agent play `steps`. It gives the agent's terminal. A reviewer is
+/// Waits for the watcher to start `agent`, which is `verifier` or a reviewer's name, in a
+/// terminal other than `after`, then has that agent play `steps`. It gives the agent's terminal. A reviewer is
 /// a fake agent here, and its brief is no scenario, so it waits until it's sent one.
-fn play_as(herd: &Herd, role: &str, after: Option<&str>, steps: &Value) -> String {
-    let status = herd.wait_for(&format!("the watcher starting a {role}"), |status| {
-        with_role(status, role)
+fn play_as(herd: &Herd, agent: &str, after: Option<&str>, steps: &Value) -> String {
+    let started = |status: &Value| -> Vec<String> {
+        let entries = match agent {
+            "verifier" => with_role(status, agent),
+            reviewer => with_reviewer(status, reviewer),
+        };
+        entries
             .iter()
-            .any(|entry| entry["address"].as_str() != after)
+            .filter_map(|entry| entry["address"].as_str())
+            .filter(|address| Some(*address) != after)
+            .map(str::to_string)
+            .collect()
+    };
+    let status = herd.wait_for(&format!("the watcher starting {agent}"), |status| {
+        !started(status).is_empty()
     });
-    let address = with_role(&status, role)
-        .iter()
-        .filter_map(|entry| entry["address"].as_str())
-        .find(|address| Some(*address) != after)
-        .unwrap()
-        .to_string();
-    let scenario = herd.scenario(&format!("{role}-{address}"), steps);
+    let address = started(&status).remove(0);
+    let scenario = herd.scenario(&format!("{agent}-{address}"), steps);
     herd.hc(&["send", &address, &scenario]);
     address
 }
@@ -111,6 +116,10 @@ fn review_start_with_read_starts_one_reviewer_in_the_worktree() {
     assert_eq!(read["reviewer"]["round"], 1, "{read:#}");
     assert_eq!(terminal["labels"]["herdr.space"], SPACE, "{terminal:#}");
     assert_eq!(terminal["labels"]["heelr.role"], "reviewer", "{terminal:#}");
+    assert_eq!(
+        terminal["labels"]["heelr.reviewer"], "standards",
+        "{terminal:#}"
+    );
     assert_eq!(terminal["labels"]["heelr.review"], "work", "{terminal:#}");
     assert_eq!(
         fs::canonicalize(terminal["cwd"].as_str().unwrap()).unwrap(),
@@ -349,15 +358,15 @@ fn watcher_starts_the_reviewer_of_a_run_that_is_delivered() {
 
     start_run_in(&herd, &work, "deliver", &steps);
     let status = herd.wait_for("the watcher starting the run's reviewer", |status| {
-        !with_role(status, "reviewer").is_empty()
+        !with_reviewer(status, "standards").is_empty()
     });
 
     // The run is ready when its review ends, so its news says only that the review starts.
     assert_eq!(news_of(&status, "deliver"), ["reviewing"]);
-    let reviewers = with_role(&status, "reviewer");
+    let reviewers = with_reviewer(&status, "standards");
     assert_eq!(reviewers.len(), 1, "{status:#}");
-    assert_eq!(with_role(&status, "security").len(), 1, "{status:#}");
-    assert_eq!(with_role(&status, "adversary").len(), 1, "{status:#}");
+    assert_eq!(with_reviewer(&status, "security").len(), 1, "{status:#}");
+    assert_eq!(with_reviewer(&status, "adversary").len(), 1, "{status:#}");
     let address = reviewers[0]["address"].as_str().unwrap();
     let terminal: Value = serde_json::from_str(&herd.hc(&["get", address, "--json"])).unwrap();
     assert_eq!(terminal["labels"]["heelr.review"], "work", "{terminal:#}");
@@ -387,12 +396,12 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
         ]),
     );
 
-    let reviewer = play_as(&herd, "reviewer", None, &finds_one());
-    // Neither names a reviewer: each one's terminal's role says which it is.
+    let reviewer = play_as(&herd, "standards", None, &finds_one());
+    // Neither names a reviewer: each one's terminal's label says which it is.
     let security = play_as(&herd, "security", None, &finds_nothing());
     let adversary = play_as(&herd, "adversary", None, &finds_nothing());
     play_as(&herd, "verifier", None, &confirms_f1());
-    play_as(&herd, "reviewer", Some(&reviewer), &finds_nothing());
+    play_as(&herd, "standards", Some(&reviewer), &finds_nothing());
     play_as(&herd, "security", Some(&security), &finds_nothing());
     play_as(&herd, "adversary", Some(&adversary), &finds_nothing());
     let status = herd.wait_for("the news that the run is ready", |status| {
@@ -411,8 +420,6 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
     );
     assert_eq!(inbox_of(&status, "fix"), ["ready"]);
     assert_eq!(with_role(&status, "reviewer").len(), 0, "{status:#}");
-    assert_eq!(with_role(&status, "security").len(), 0, "{status:#}");
-    assert_eq!(with_role(&status, "adversary").len(), 0, "{status:#}");
     assert_eq!(with_role(&status, "verifier").len(), 0, "{status:#}");
     let show = ["review", "show", "--space", SPACE, "--json"];
     let shown = herd.in_folder(&work, HEELR, &show);
@@ -464,12 +471,12 @@ fn review_starts_a_stopped_worker_again_to_take_its_findings() {
         .to_string();
     herd.hc(&["kill", &first]);
 
-    let reviewer = play_as(&herd, "reviewer", None, &finds_one());
-    // Neither names a reviewer: each one's terminal's role says which it is.
+    let reviewer = play_as(&herd, "standards", None, &finds_one());
+    // Neither names a reviewer: each one's terminal's label says which it is.
     let security = play_as(&herd, "security", None, &finds_nothing());
     let adversary = play_as(&herd, "adversary", None, &finds_nothing());
     play_as(&herd, "verifier", None, &confirms_f1());
-    play_as(&herd, "reviewer", Some(&reviewer), &finds_nothing());
+    play_as(&herd, "standards", Some(&reviewer), &finds_nothing());
     play_as(&herd, "security", Some(&security), &finds_nothing());
     play_as(&herd, "adversary", Some(&adversary), &finds_nothing());
     let status = herd.wait_for("the news that the run is ready", |status| {
@@ -508,7 +515,7 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
             deliver,
         ]),
     );
-    let reviewer = play_as(&herd, "reviewer", None, &finds_nothing());
+    let reviewer = play_as(&herd, "standards", None, &finds_nothing());
     let security = play_as(&herd, "security", None, &finds_nothing());
     let adversary = play_as(&herd, "adversary", None, &finds_nothing());
     herd.wait_for("the news that the run is ready", |status| {
@@ -541,7 +548,7 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
         "--json",
     ];
     let submitted = herd.in_folder(&work, HEELR, &submit);
-    play_as(&herd, "reviewer", Some(&reviewer), &finds_nothing());
+    play_as(&herd, "standards", Some(&reviewer), &finds_nothing());
     play_as(&herd, "security", Some(&security), &finds_nothing());
     play_as(&herd, "adversary", Some(&adversary), &finds_nothing());
     herd.wait_for("the news that the run is ready again", |status| {
@@ -584,7 +591,7 @@ fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat
             { "run": ["heelr", "run", "deliver"] },
         ]),
     );
-    play_as(&herd, "reviewer", None, &finds_nothing());
+    play_as(&herd, "standards", None, &finds_nothing());
     play_as(&herd, "security", None, &finds_nothing());
     play_as(&herd, "adversary", None, &finds_nothing());
     herd.wait_for("the news that the run is ready", |status| {

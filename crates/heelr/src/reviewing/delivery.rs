@@ -101,7 +101,7 @@ mod tests {
 
         let launched = hc.launched.borrow();
         assert_eq!(rounds_of(&space, &repo).len(), 1);
-        assert_eq!(roles_of(&launched), ["security", "adversary", "reviewer"]);
+        assert_eq!(agents_of(&launched), ["security", "adversary", "standards"]);
         for launch in launched.iter() {
             assert_eq!(launch.template, "heelr-reviewer");
             assert_eq!(launch.cwd, Some(git::root(repo.path()).unwrap()));
@@ -110,7 +110,7 @@ mod tests {
             line,
             format!(
                 "run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
-                 review of {name}, round 1: started the adversary in terminal t99\n\
+                 review of {name}, round 1: started the adversarial reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
@@ -131,20 +131,6 @@ mod tests {
         .unwrap();
     }
 
-    /// The `heelr.reviewer` of each terminal that was started, where it has one.
-    fn names_of(launched: &[crate::hc::Launch]) -> Vec<Option<String>> {
-        launched
-            .iter()
-            .map(|launch| {
-                let named = launch
-                    .labels
-                    .iter()
-                    .find(|(key, _)| key == "heelr.reviewer");
-                named.map(|(_, name)| name.clone())
-            })
-            .collect()
-    }
-
     #[test]
     fn of_run_starts_the_reviewers_the_spaces_playbook_names_in_its_order() {
         let (_state, repo, space) = delivered();
@@ -154,8 +140,7 @@ mod tests {
         let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
 
         let launched = hc.launched.borrow();
-        assert_eq!(roles_of(&launched), ["reviewer", "reviewer"]);
-        assert_eq!(names_of(&launched), [Some("spec".to_string()), None]);
+        assert_eq!(agents_of(&launched), ["spec", "standards"]);
         assert_eq!(
             line,
             format!(
@@ -175,7 +160,7 @@ mod tests {
 
         let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
 
-        assert_eq!(roles_of(&hc.launched.borrow()), ["security"]);
+        assert_eq!(agents_of(&hc.launched.borrow()), ["security"]);
         assert!(
             line.contains(
                 "round 1: no `spec` reviewer, because the base's `heelr.json` turns it off"
@@ -194,8 +179,7 @@ mod tests {
         let again = of_run(&hc, &space, "sp1", "fix-anchors", 6).line;
 
         let launched = hc.launched.borrow();
-        assert_eq!(roles_of(&launched), ["reviewer"]);
-        assert_eq!(names_of(&launched), [Some("spec".to_string())]);
+        assert_eq!(agents_of(&launched), ["spec"]);
         assert!(!again.contains("started"), "{again}");
     }
 
@@ -209,7 +193,7 @@ mod tests {
         let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
         let again = of_run(&hc, &space, "sp1", "fix-anchors", 6).line;
 
-        assert_eq!(names_of(&hc.launched.borrow()), [Some("spec".to_string())]);
+        assert_eq!(agents_of(&hc.launched.borrow()), ["spec"]);
         assert_eq!(
             line,
             format!(
@@ -242,12 +226,12 @@ mod tests {
 
         let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
 
-        assert_eq!(roles_of(&hc.launched.borrow()), ["adversary", "reviewer"]);
+        assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
         assert_eq!(
             line,
             format!(
                 "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `heelr.json` turns it off\n\
-                 review of {name}, round 1: started the adversary in terminal t99\n\
+                 review of {name}, round 1: started the adversarial reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
@@ -336,9 +320,9 @@ mod tests {
 
         of_run(&hc, &space, "sp1", "fix-anchors", 5);
 
-        // `standards` reads as the role `reviewer`. Starting it last means a reviewer whose
-        // start fails ends the step before `standards` has a brief that names it.
-        assert_eq!(roles_of(&hc.launched.borrow()), ["security", "reviewer"]);
+        // Starting `standards` last means a reviewer whose start fails ends the step before
+        // `standards` has a brief that names it.
+        assert_eq!(agents_of(&hc.launched.borrow()), ["security", "standards"]);
     }
 
     #[test]
@@ -368,8 +352,8 @@ mod tests {
         of_run(&hc, &space, "sp1", "fix-anchors", 5);
 
         assert_eq!(
-            roles_of(&hc.launched.borrow()),
-            ["security", "adversary", "reviewer"]
+            agents_of(&hc.launched.borrow()),
+            ["security", "adversary", "standards"]
         );
     }
 
@@ -381,11 +365,11 @@ mod tests {
 
         let line = of_run(&hc, &space, "sp1", "fix-anchors", 5).line;
 
-        assert_eq!(roles_of(&hc.launched.borrow()), ["security", "reviewer"]);
+        assert_eq!(agents_of(&hc.launched.borrow()), ["security", "standards"]);
         assert_eq!(
             line,
             format!(
-                "run `fix-anchors`: review of {name}, round 1: no adversary, because the base's `heelr.json` turns it off\n\
+                "run `fix-anchors`: review of {name}, round 1: no adversarial reviewer, because the base's `heelr.json` turns it off\n\
                  review of {name}, round 1: started the security reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
@@ -406,8 +390,8 @@ mod tests {
         of_run(&hc, &space, "sp1", "fix-anchors", 5);
 
         assert_eq!(
-            roles_of(&hc.launched.borrow()),
-            ["security", "adversary", "reviewer"]
+            agents_of(&hc.launched.borrow()),
+            ["security", "adversary", "standards"]
         );
     }
 
@@ -431,7 +415,7 @@ mod tests {
 
         of_run(&hc, &space, "sp1", "fix-anchors", 5);
 
-        assert_eq!(roles_of(&hc.launched.borrow()), ["adversary", "reviewer"]);
+        assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
     }
 
     #[test]
@@ -618,8 +602,8 @@ mod tests {
 
         assert_eq!(rounds_of(&space, &repo).len(), 1);
         assert_eq!(
-            roles_of(&hc.launched.borrow()),
-            ["security", "adversary", "reviewer"]
+            agents_of(&hc.launched.borrow()),
+            ["security", "adversary", "standards"]
         );
     }
 

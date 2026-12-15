@@ -1292,14 +1292,15 @@ mod tests {
     fn reviews_diagram_names_every_reviewer() {
         let drawn = REVIEWS.to_lowercase();
 
-        let missing: Vec<&str> = findings::Reviewer::NAMES
+        let missing: Vec<String> = findings::Reviewer::NAMES
             .into_iter()
-            .filter(|name| !drawn.contains(&format!(">{name}")))
+            .map(|name| findings::Reviewer::named(name).unwrap().title())
+            .filter(|title| !drawn.contains(&format!(">{title}<")))
             .collect();
 
         assert_eq!(
             missing,
-            Vec::<&str>::new(),
+            Vec::<String>::new(),
             "assets/reviews.svg has no box for these reviewers"
         );
     }

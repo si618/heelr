@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use heelr::state::Space;
 use heelr::watch::HC_LIMIT;
 
-use crate::common::{HEELR, Herd, PATIENCE, SPACE, news_of, with_role};
+use crate::common::{HEELR, Herd, PATIENCE, SPACE, news_of, with_reviewer, with_role};
 use crate::review::start_run_in;
 
 /// The address of the space's one live watcher, once the status lists exactly one.
@@ -442,11 +442,11 @@ fn watcher_started_again_retries_what_a_review_owed_at_its_first_heartbeat() {
 
     herd.status();
     let status = herd.wait_for("the new watcher starting the reviewers", |status| {
-        !with_role(status, "reviewer").is_empty()
+        !with_reviewer(status, "standards").is_empty()
     });
 
-    assert_eq!(with_role(&status, "security").len(), 1, "{status:#}");
-    assert_eq!(with_role(&status, "adversary").len(), 1, "{status:#}");
+    assert_eq!(with_reviewer(&status, "security").len(), 1, "{status:#}");
+    assert_eq!(with_reviewer(&status, "adversary").len(), 1, "{status:#}");
     let wrote: Vec<&str> = status["log"]
         .as_array()
         .unwrap()

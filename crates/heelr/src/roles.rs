@@ -55,7 +55,7 @@ pub enum Runs {
 
 const WORKER: &[Role] = &[Role::Worker];
 const DROVER: &[Role] = &[Role::Drover];
-const REVIEWER: &[Role] = &[Role::Reviewer, Role::Security, Role::Adversary];
+const REVIEWER: &[Role] = &[Role::Reviewer];
 const VERIFIER: &[Role] = &[Role::Verifier];
 const WATCH: &[Role] = &[Role::Watch];
 

@@ -10,6 +10,7 @@ const OTHER_SESSION: &str = "7d3b605e-2c8f-4a41-9d38-7c1e0b9f6a52";
 fn worker_session(run: &str, session: &str, folder: &str, at: u64) -> Session {
     Session {
         role: Role::Worker,
+        reviewer: None,
         run: Some(run.to_string()),
         review: None,
         round: None,
@@ -125,6 +126,7 @@ fn work_folders_leaves_out_a_session_that_names_no_run() {
     let space = Space::new(folder.path(), "sp1").unwrap();
     let drover = Session {
         role: Role::Drover,
+        reviewer: None,
         run: None,
         ..worker_session("fix-anchors", SESSION, "/work/drover", 1)
     };

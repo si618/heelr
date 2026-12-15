@@ -1,0 +1,7 @@
+# The names `just leaks` lets through: invented organisations, hosts, and people, and the
+# public domains this repository uses. One per line, sorted case-insensitively. A real name
+# from an employer added here is itself a leak, so REVIEW.md makes any change here Important.
+Ada Example <ada@example.com>
+contoso
+example.com
+fabrikam

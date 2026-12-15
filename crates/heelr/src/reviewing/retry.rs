@@ -56,7 +56,7 @@ mod tests {
 
         retry(&hc, &space, "sp1", &owed, 6);
 
-        assert_eq!(roles_of(&hc.launched.borrow()), ["adversary", "reviewer"]);
+        assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
     }
 
     #[test]
@@ -88,8 +88,8 @@ mod tests {
 
         assert_eq!(rounds_of(&space, &repo).len(), 1);
         assert_eq!(
-            roles_of(&hc.launched.borrow()),
-            ["security", "adversary", "reviewer"]
+            agents_of(&hc.launched.borrow()),
+            ["security", "adversary", "standards"]
         );
         assert_eq!(said.owed, None);
         assert_eq!(
@@ -97,7 +97,7 @@ mod tests {
             format!(
                 "review of {name}, round 1: nothing changed since it opened\n\
                  review of {name}, round 1: started the security reviewer in terminal t99\n\
-                 review of {name}, round 1: started the adversary in terminal t99\n\
+                 review of {name}, round 1: started the adversarial reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
