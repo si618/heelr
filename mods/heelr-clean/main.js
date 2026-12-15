@@ -26,7 +26,7 @@ import {
   cleanArgs,
   closedNotice,
   current,
-  dialogHeight,
+  dialogSize,
   drawn,
   fileArgs,
   fileKey,
@@ -575,9 +575,8 @@ export default class HeelrClean extends View {
   render(_cx) {
     const t = colours();
     const zoom = /** @type {number | undefined} */ (settings().zoom) || 1;
-    // `herdr-app check` draws a mod with no window to measure.
-    const viewport = globalThis.window?.viewport_size?.();
-    const compact = viewport ? viewport.width / zoom < 700 : false;
+    const size = dialogSize(globalThis.window?.viewport_size?.(), zoom);
+    const compact = size.compact;
     const list = this.list;
     const { groups: all, id, page: shown } = this.shown();
     // Null while heelr removes, which closing wouldn't stop.
@@ -722,16 +721,20 @@ export default class HeelrClean extends View {
           ),
       );
 
-    return v_flex()
-      .id("heelr-clean")
-      .key_context(CONTEXT)
-      .on_action(ESCAPE, () => close?.())
-      .track_focus(this.handle)
-      .w_full()
-      .h(dialogHeight(viewport?.height, zoom))
-      .min_h(0)
-      .child(header)
-      .children(message)
-      .children(all.length > 0 ? [body] : []);
+    return (
+      v_flex()
+        .id("heelr-clean")
+        .key_context(CONTEXT)
+        .on_action(ESCAPE, () => close?.())
+        .track_focus(this.handle)
+        // The app sizes the width, from `mod.json`. The height is the mod's, less the
+        // dialog's border, a window pixel at the top and the bottom.
+        .w_full()
+        .h(size.height - 2 / zoom)
+        .min_h(0)
+        .child(header)
+        .children(message)
+        .children(all.length > 0 ? [body] : [])
+    );
   }
 }

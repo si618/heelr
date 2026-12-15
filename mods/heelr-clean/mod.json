@@ -1,7 +1,7 @@
 {
   "place": "none",
   "title": "Heelr Clean up",
-  "overlay": { "kind": "dialog", "width": 880, "modal": true },
+  "overlay": { "kind": "dialog", "width": 0.8, "modal": true },
   "palette": [
     {
       "title": "Heelr: clean up",

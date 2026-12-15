@@ -744,13 +744,39 @@ export function parseFile(stdout) {
   };
 }
 
+// The dialog is sized as the Heelr Debug dialog is. A mod can't import another's file, so
+// these are copies of the names in `heelr-debug`'s `logic.js`, and a test compares the two.
+
 /**
- * The dialog's height, in the app's own pixels: 620, or less in a window too short for it,
- * as the Heelr Settings dialog has.
- * @param {number | undefined} viewport The window's height, before the zoom.
- * @param {number | undefined} zoom
+ * The dialog's share of the window's width. The app sizes the width itself, from `width` in
+ * `mod.json`, which a test compares with this too.
  */
-export function dialogHeight(viewport, zoom) {
-  if (!viewport) return 620;
-  return Math.max(1, Math.min(620, (viewport * 0.85) / (zoom || 1) - 2));
+export const WIDTH_SHARE = 0.8;
+
+/** The most of the window's height the dialog takes. */
+export const HEIGHT_SHARE = 0.8;
+
+/** The dialog's tallest shape, as its width over its height. */
+export const TALLEST_SHAPE = 4 / 3;
+
+/** The height, in the app's own pixels, that the shape alone never takes the dialog under. */
+export const HEIGHT_FLOOR = 480;
+
+/** The window's width under which the dialog is compact, in the app's own pixels. */
+export const COMPACT_UNDER = 700;
+
+/**
+ * The dialog's size in a window, in the app's own pixels, and whether it's compact: drawn
+ * with a narrower list and less padding.
+ * @param {{ width: number, height: number } | undefined} window The window's size, before
+ *   the zoom. `herdr-app check` has none, so it gets a common one.
+ * @param {number} zoom
+ */
+export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
+  const width = (window.width * WIDTH_SHARE) / zoom;
+  const height = Math.min(
+    (window.height * HEIGHT_SHARE) / zoom,
+    Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),
+  );
+  return { width, height, compact: window.width / zoom < COMPACT_UNDER };
 }

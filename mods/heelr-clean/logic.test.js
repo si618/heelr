@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
   DRAWN,
   FILES_DRAWN,
+  WIDTH_SHARE,
   age,
   canClose,
   canRemove,
@@ -12,7 +14,7 @@ import {
   cleanArgs,
   closedNotice,
   current,
-  dialogHeight,
+  dialogSize,
   drawn,
   fileArgs,
   fileKey,
@@ -30,6 +32,7 @@ import {
   triesNext,
   unreadableLine,
 } from "./logic.js";
+import { dialogSize as debugSize } from "../heelr-debug/logic.js";
 
 const MINUTE = 60000;
 const DAY = 24 * 60 * MINUTE;
@@ -759,14 +762,66 @@ test("sizeText words a size as heelr does", () => {
   assert.deepEqual(sizes, ["812 B", "256 KiB", "1.2 MiB"]);
 });
 
-test("dialogHeight is the settings dialog's: 620, or less in a short window", () => {
-  const heights = [
-    dialogHeight(undefined, 1),
-    dialogHeight(1200, 1),
-    dialogHeight(600, 1),
-    dialogHeight(600, 2),
-    dialogHeight(1, undefined),
-  ];
+/**
+ * The dialog's width and height in window pixels, rounded.
+ * @param {number} width
+ * @param {number} height
+ * @param {number} zoom
+ */
+function dialogIn(width, height, zoom) {
+  const size = dialogSize({ width, height }, zoom);
+  return [Math.round(size.width * zoom), Math.round(size.height * zoom)];
+}
 
-  assert.deepEqual(heights, [620, 620, 508, 253, 1]);
+test("dialogSize is 80% of a landscape window, and no taller than 4:3 in a tall one", () => {
+  assert.deepEqual(dialogIn(1920, 1080, 1), [1536, 864]);
+  assert.deepEqual(dialogIn(1476, 2100, 1), [1181, 886]);
+});
+
+test("dialogSize keeps a floor of 480 in a narrow window, and not in a short one", () => {
+  assert.deepEqual(dialogIn(600, 1200, 1), [480, 480]);
+  assert.deepEqual(dialogIn(600, 400, 1), [480, 320]);
+});
+
+test("dialogSize keeps its shape at a zoom, and its floor grows with it", () => {
+  assert.deepEqual(dialogIn(1920, 1080, 2), [1536, 864]);
+  assert.deepEqual(dialogIn(1476, 2100, 2), [1181, 960]);
+});
+
+test("dialogSize is compact in a window under 700 wide in the app's own pixels", () => {
+  const compact = [
+    [699, 1],
+    [700, 1],
+    [1399, 2],
+    [1400, 2],
+  ].map(([width, zoom]) => dialogSize({ width, height: 800 }, zoom).compact);
+
+  assert.deepEqual(compact, [true, false, true, false]);
+});
+
+test("the dialog is the size of the Heelr Debug dialog in every window", () => {
+  const overlayOf = (mod) =>
+    JSON.parse(
+      readFileSync(new URL(`../${mod}/mod.json`, import.meta.url), "utf8"),
+    ).overlay;
+  const windows = [300, 600, 699, 700, 1280, 1476, 1920, 3840].flatMap(
+    (width) => [300, 480, 800, 1080, 2100].map((height) => ({ width, height })),
+  );
+
+  assert.equal(overlayOf("heelr-clean").width, WIDTH_SHARE);
+  assert.equal(overlayOf("heelr-clean").width, overlayOf("heelr-debug").width);
+  assert.equal(
+    overlayOf("heelr-clean").height,
+    overlayOf("heelr-debug").height,
+  );
+  assert.deepEqual(dialogSize(undefined, 1), debugSize(undefined, 1));
+  for (const window of windows) {
+    for (const zoom of [0.5, 1, 1.5, 2]) {
+      assert.deepEqual(
+        dialogSize(window, zoom),
+        debugSize(window, zoom),
+        `${window.width} by ${window.height} at ${zoom}`,
+      );
+    }
+  }
 });
