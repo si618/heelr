@@ -65,6 +65,7 @@ NOSYSTEM
 Noto
 numstat
 Osmani
+pathspec
 pathspecs
 peekable
 Pocock

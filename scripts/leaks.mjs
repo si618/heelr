@@ -386,11 +386,15 @@ export function parseArgs(args) {
   throw new Error(usage);
 }
 
-/** Runs git, and returns what it prints. */
+/**
+ * Runs git, and returns what it prints. Each path is read as itself, since a file's name
+ * can hold a pathspec's wildcard or magic, such as `*` or `:(exclude)`.
+ */
 function git(args, options = {}) {
   return execFileSync("git", args, {
     encoding: "utf8",
     maxBuffer: 1 << 30,
+    env: { ...process.env, GIT_LITERAL_PATHSPECS: "1" },
     ...options,
   });
 }

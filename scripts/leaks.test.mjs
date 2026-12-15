@@ -773,6 +773,25 @@ test("the program fails a pushed commit whose name a later commit in the push re
   );
 });
 
+test("the program reads each path as itself, never as a pathspec", (t) => {
+  const { repo, git, run } = repository(t);
+  const old = git("rev-parse", "HEAD").trim();
+  writeFileSync(join(repo, "..", "clean.txt"), "nothing\n");
+  const blob = git("hash-object", "-w", join(repo, "..", "clean.txt")).trim();
+  git("update-index", "--add", "--cacheinfo", `100644,${blob},*.txt`);
+  writeFileSync(join(repo, "a.txt"), "users/fabrikam/fix\n");
+  git("add", "a.txt");
+
+  const staged = run("--staged");
+  git("commit", "--quiet", "-m", "add");
+  const pushed = run("--range", `${old}..HEAD`);
+
+  assert.match(staged.stdout, /^a\.txt:1: matches a branch/m);
+  assert.doesNotMatch(staged.stdout, /^\*\.txt:/m);
+  assert.match(pushed.stdout, /^a\.txt in commit [0-9a-f]{7}:1: matches/m);
+  assert.doesNotMatch(pushed.stdout, /^\*\.txt in commit/m);
+});
+
 test("the program reads the added lines of a file that git attributes mark -diff or give a textconv", (t) => {
   const { repo, git, run } = repository(t);
   writeFileSync(join(repo, ".gitattributes"), "*.txt -diff\n*.md diff=hide\n");
