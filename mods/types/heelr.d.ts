@@ -379,6 +379,15 @@ export type CleanSession = {
  */
 at: number, role: Role, 
 /**
+ * Which reviewer it was, by name, such as `security`. `None` for any other role, and for
+ * a reviewer's session recorded before 2026-12-15.
+ */
+reviewer: Reviewer | null, 
+/**
+ * What a panel calls that reviewer, such as `security reviewer`.
+ */
+reviewer_title: string | null, 
+/**
  * The round of the review it was started for. `None` for a worker.
  */
 round: number | null, agent: string | null, session: string, };

@@ -76,6 +76,8 @@ const run = (name, extra = {}) => ({
     {
       at: NOW - 4 * DAY,
       role: "worker",
+      reviewer: null,
+      reviewer_title: null,
       round: null,
       agent: "claude-code",
       session: "0b9f",
@@ -100,6 +102,8 @@ const review = (worktree, extra = {}) => ({
     {
       at: NOW - 5 * DAY,
       role: "reviewer",
+      reviewer: "security",
+      reviewer_title: "security reviewer",
       round: 2,
       agent: null,
       session: "7d3b",
@@ -455,7 +459,7 @@ test("page shows a review's rounds, the newest first, its sessions, and its file
     { at: NOW - 6 * DAY, lead: "round 1", text: "bbbbbbb against aaaaaaa" },
   ]);
   assert.deepEqual(partOf(shown, "sessions").lines, [
-    { at: NOW - 5 * DAY, lead: "reviewer · round 2", text: "7d3b" },
+    { at: NOW - 5 * DAY, lead: "security reviewer · round 2", text: "7d3b" },
   ]);
   assert.deepEqual(
     partOf(shown, "files").files.map((one) => [one.path, one.open]),
@@ -541,6 +545,29 @@ test("page shows every old line of the watcher's log", () => {
     { at: NOW - 8 * DAY, lead: "", text: "second" },
     { at: NOW - 9 * DAY, lead: "", text: "first\nof two" },
   ]);
+});
+
+test("page calls a session by which reviewer it was, and any other by its role", () => {
+  const session = { at: NOW, round: 1, agent: null, session: "7d3b" };
+  const sessions = [
+    { role: "reviewer", reviewer: "spec", reviewer_title: "`spec` reviewer" },
+    { role: "reviewer", reviewer: null, reviewer_title: null },
+    { role: "security", reviewer: null, reviewer_title: null },
+    { role: "verifier", reviewer: null, reviewer_title: null },
+  ].map((who) => ({ ...session, ...who }));
+  const list = listed({ reviews: [review("gone", { sessions })] });
+
+  const shown = page(list, "review:gone", NOW);
+
+  assert.deepEqual(
+    partOf(shown, "sessions").lines.map((line) => line.lead),
+    [
+      "`spec` reviewer · round 1",
+      "reviewer · round 1",
+      "security · round 1",
+      "verifier · round 1",
+    ],
+  );
 });
 
 test("openFiles gives what's open at first and what was opened, without what was closed", () => {

@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use super::of_review;
 use crate::error::Error;
+use crate::findings::Reviewer;
 use crate::hc::Role;
 use crate::reflect;
 use crate::review::Round;
@@ -126,6 +127,11 @@ pub struct SessionLeft {
     /// When it started or was taken up again, in milliseconds since the Unix epoch.
     pub at: u64,
     pub role: Role,
+    /// Which reviewer it was, by name, such as `security`. `None` for any other role, and for
+    /// a reviewer's session recorded before 2026-12-15.
+    pub reviewer: Option<Reviewer>,
+    /// What a panel calls that reviewer, such as `security reviewer`.
+    pub reviewer_title: Option<String>,
     /// The round of the review it was started for. `None` for a worker.
     pub round: Option<u32>,
     pub agent: Option<String>,
@@ -400,6 +406,8 @@ fn sessions_of(sessions: &[Session], picks: impl Fn(&Session) -> bool) -> Vec<Se
         .map(|session| SessionLeft {
             at: session.at,
             role: session.role.clone(),
+            reviewer: session.reviewer,
+            reviewer_title: session.reviewer.map(Reviewer::title),
             round: session.round,
             agent: session.agent.clone(),
             session: session.session.clone(),
@@ -578,6 +586,8 @@ mod tests {
         let session = SessionLeft {
             at: 1,
             role: Role::Reviewer,
+            reviewer: None,
+            reviewer_title: None,
             round: None,
             agent: None,
             session: "s".repeat(90),

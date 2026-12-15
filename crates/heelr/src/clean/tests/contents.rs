@@ -90,6 +90,52 @@ fn clean_gives_a_gone_reviews_rounds_sessions_and_files_and_no_other_reviews() {
 }
 
 #[test]
+fn clean_gives_which_reviewer_each_session_of_a_gone_review_was() {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let repository = repository();
+    let gone = repository.path().join("gone");
+    let head = head_of(repository.path());
+    reviewed(&space, repository.path(), &gone, "gone", &head);
+    // The third is as heelr wrote a security reviewer's session before 2026-12-15.
+    let lines: String = [
+        r#""role":"reviewer","reviewer":"adversary""#,
+        r#""role":"reviewer","reviewer":"spec""#,
+        r#""role":"security""#,
+        r#""role":"verifier""#,
+    ]
+    .map(|who| {
+        format!(
+            "{{{who},\"review\":\"gone\",\"round\":1,\"session\":\"7d3b\",\"folder\":\"/work\",\"at\":3}}\n"
+        )
+    })
+    .concat();
+    fs::write(space.sessions().path(), lines).unwrap();
+
+    let items = serde_json::to_value(items_of(&state)).unwrap();
+
+    let who: Vec<_> = items["reviews"][0]["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|session| ["role", "reviewer", "reviewer_title"].map(|field| session[field].as_str()))
+        .collect();
+    assert_eq!(
+        who,
+        [
+            [Some("verifier"), None, None],
+            [Some("security"), None, None],
+            [Some("reviewer"), Some("spec"), Some("`spec` reviewer")],
+            [
+                Some("reviewer"),
+                Some("adversary"),
+                Some("adversarial reviewer")
+            ],
+        ]
+    );
+}
+
+#[test]
 fn clean_gives_a_closed_spaces_name_folder_learnings_and_files() {
     let (state, _space) = space();
     let gone = closed(&state, "sp2");

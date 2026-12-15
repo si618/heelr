@@ -29,7 +29,7 @@ A space keeps what every run left, and nothing else removes it. `heelr clean` li
 - **The list on the left has each item under its kind:** the runs that are over, the reviews whose worktree is gone, the spaces that have closed, and the old lines of the watcher's log. A space that has closed shows its name, or its id when its name isn't known, and how many of its learnings no reflection has read.
 - **The right shows the picked item's content:**
   - **A run:** its news, its progress, its brief, and its sessions.
-  - **A review:** its rounds, its sessions, and its files, such as each round's brief and the threads.
+  - **A review:** its rounds, its sessions, and its files, such as each round's brief and the threads. A session says which reviewer it was, such as `security reviewer`, as the panel does. One recorded before 2026-12-15 has only its role.
   - **A closed space:** the learnings no reflection has read and its reflections first, because they can't be got back, then every other file it holds.
   - **The watcher's log:** each line that would go, the newest first. The dialog says how many older ones go too, when the list left some out.
 - **A click on a file shows what's in it,** which `heelr state --file` prints. A brief and a reflection show at once. `heelr state --file` gives the first 256 KiB of a file, or a log's last 500 records, and the dialog says so when it cut one.

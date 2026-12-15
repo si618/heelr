@@ -506,7 +506,8 @@ const fileRow = (space, file, now, open) => ({
 });
 
 /**
- * Agent sessions as lines.
+ * Agent sessions as lines. A reviewer is called by which one it was, in heelr's words, and
+ * any other agent by its role.
  * @param {CleanSession[]} sessions
  * @returns {Line[]}
  */
@@ -514,7 +515,7 @@ const sessionLines = (sessions) =>
   sessions.map((session) => ({
     at: session.at,
     lead: dotted(
-      session.role,
+      session.reviewer_title ?? session.role,
       session.round === null ? "" : `round ${session.round}`,
     ),
     text: dotted(session.agent ?? "", session.session),
