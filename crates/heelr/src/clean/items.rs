@@ -213,7 +213,10 @@ impl Items {
             more_lines: 0,
             log: Vec::new(),
         };
-        // The log's lines stay out of the digest: `OldLines` follows it instead.
+        // The log's lines stay out of the digest: `OldLines` follows it instead. Both use
+        // `DefaultHasher`, whose algorithm can change between Rust releases. Upgrading heelr
+        // between a list and its removal can then make the removal report a change and remove
+        // nothing, which is safe.
         let mut hasher = DefaultHasher::new();
         format!("{items:?}").hash(&mut hasher);
         let OldLines { count, digest } = OldLines::of(old);
