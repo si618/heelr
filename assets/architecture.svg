@@ -86,7 +86,7 @@
 <text xml:space="preserve" x="856" y="300" class="mono" text-anchor="start">playbook.md  reviewers/&lt;name&gt;.md</text>
 <text xml:space="preserve" x="856" y="316" class="mono" text-anchor="start">reviews/&lt;worktree&gt;.*  logs, briefs</text>
 <text xml:space="preserve" x="856" y="332" class="mono" text-anchor="start">worktrees.jsonl  drover-taken.json</text>
-<text xml:space="preserve" x="856" y="348" class="mono" text-anchor="start">briefs/&lt;run&gt;.md  handing.lock</text>
+<text xml:space="preserve" x="856" y="348" class="mono" text-anchor="start">briefs/…  handing.lock  clean.lock</text>
 <text xml:space="preserve" x="856" y="364" class="mono" text-anchor="start">reflections/  reflections.jsonl</text>
 <text x="856" y="380" class="mono muted" text-anchor="start">route.md · Phase 4</text>
 <rect x="844" y="400" width="310" height="76" rx="10" class="inner"/>

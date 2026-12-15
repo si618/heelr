@@ -17,6 +17,7 @@ import {
   fileArgs,
   fileKey,
   groups,
+  listLine,
   openFiles,
   page,
   parseCleaned,
@@ -132,6 +133,8 @@ const listed = (items = {}, extra = {}) => {
     space: "sp1",
     removed: false,
     changed: false,
+    removing: false,
+    failed: null,
     runs: all.runs.map((one) => one.run),
     reviews: all.reviews.map((one) => one.worktree),
     closed: all.closed.map((one) => one.space),
@@ -600,6 +603,35 @@ test("canClose keeps the dialog open only while heelr removes", () => {
   const results = [null, "list", "remove"].map(canClose);
 
   assert.deepEqual(results, [true, true, false]);
+});
+
+test("parseCleaned tells a removal that runs from a list", () => {
+  const running = { schema: 1, removed: false, removing: true, items: null };
+
+  const result = parseCleaned(JSON.stringify(running));
+
+  assert.deepEqual(result, { ok: true, removed: null, removing: true });
+});
+
+test("listLine says how the last clean-up failed, beside what can't be shown", () => {
+  const list = everything();
+  const failed = { ...list, failed: "git refused." };
+
+  const lines = [
+    list,
+    failed,
+    { ...failed, news: list.news + 1 },
+    { ...failed, changed: true },
+  ].map(listLine);
+
+  const said = "The last clean-up failed: git refused. This is what's left.";
+  assert.equal(lines[0], null);
+  assert.equal(lines[1], said);
+  assert.equal(
+    lines[2],
+    `${said} 1 line that this heelr can't read goes too, and can't be shown.`,
+  );
+  assert.match(lines[3], /^Nothing was removed/);
 });
 
 test("closedNotice says a removal goes on, and nothing at any other time", () => {

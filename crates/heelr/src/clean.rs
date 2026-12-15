@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::git;
-use crate::hc::{Hc, live_terminals, space_shown};
+use crate::hc::{Hc, live_terminals, space_of, space_shown};
 use crate::inbox;
 use crate::reflect;
 use crate::review::{self, Round};
@@ -49,8 +49,10 @@ use crate::waiting::Waiting;
 use crate::watch::{self, Kind, News};
 
 use items::{Items, OldLines};
+use under_way::{Removing, UnderWay};
 
 pub mod items;
+mod under_way;
 
 /// The version of the JSON `heelr clean --json` prints.
 pub const SCHEMA: u32 = 1;
@@ -76,6 +78,12 @@ pub struct Cleaned {
     /// Whether nothing was removed because something changed since `--listed` was given
     /// out. What's here is then the new list.
     pub changed: bool,
+    /// Whether a removal runs in the space now. Nothing is listed then, because part of it
+    /// is gone, so every count is 0 and `items` is `None`.
+    pub removing: bool,
+    /// Why the last removal in the space failed, or that it was stopped. `None` once one
+    /// succeeds, and when nothing is left to remove.
+    pub failed: Option<String>,
     /// The runs that are over: none has a live terminal, and none waits on the engineer.
     pub runs: Vec<String>,
     /// How many pieces of news those runs have.
@@ -103,7 +111,8 @@ pub struct Cleaned {
     /// The runs that are over but stay, because `heelr run done` recorded their `done` news
     /// less than an hour ago and the `heelr` panel might not have closed their review tabs.
     pub done: Vec<String>,
-    /// Each thing the command would remove, with its content. `None` once it's removed.
+    /// Each thing the command would remove, with its content. `None` once it's removed, and
+    /// while `removing`.
     pub items: Option<Items>,
 }
 
@@ -134,6 +143,11 @@ impl Cleaned {
     /// The result as a person reads it in a terminal.
     pub fn to_text(&self) -> String {
         let space = space_shown(&self.space, self.space_name.as_deref());
+        if self.removing {
+            return format!(
+                "space {space}: another `heelr clean --yes` is removing now. Run `heelr clean` again once it ends"
+            );
+        }
         let count = |n: usize, one: &str, many: &str| match n {
             1 => format!("1 {one}"),
             n => format!("{n} {many}"),
@@ -165,6 +179,11 @@ impl Cleaned {
                 "`heelr clean --yes` removes"
             }
         )];
+        if let Some(failed) = &self.failed {
+            lines.push(format!(
+                "  this is what's left, because the last removal failed: {failed}"
+            ));
+        }
         if !self.runs.is_empty() {
             lines.push(format!(
                 "  {} that {} over: {}",
@@ -608,6 +627,19 @@ fn sweep(
         Removal::Hidden { since } => Some(since),
         Removal::Nothing | Removal::All | Removal::Listed(_) => None,
     };
+    // What's under way is settled first, so nothing is read while another removal takes it.
+    let own = Space::new(root, &space_of(hc, space)?)?;
+    let mut removing = None;
+    let mut under_way = UnderWay::Ended {
+        failed: None,
+        _hold: None,
+    };
+    match removal {
+        Removal::Nothing => under_way = under_way::find(&own)?,
+        Removal::All | Removal::Listed(_) => removing = Some(Removing::hold(&own)?),
+        // The watcher doesn't wait for the engineer's removal.
+        Removal::Hidden { .. } => {}
+    }
     let Gathered {
         space: space_id,
         space_name,
@@ -618,6 +650,33 @@ fn sweep(
         unsent,
         ..
     } = status::gather(hc, root, space)?;
+    let failed = match &under_way {
+        UnderWay::Running => {
+            return Ok(Cleaned {
+                schema: SCHEMA,
+                space: space_id,
+                space_name,
+                removed: false,
+                changed: false,
+                removing: true,
+                failed: None,
+                runs: Vec::new(),
+                news: 0,
+                progress: 0,
+                sessions: 0,
+                briefs: 0,
+                reviews: Vec::new(),
+                refs: 0,
+                review_sessions: 0,
+                closed: Vec::new(),
+                learnings: Vec::new(),
+                log: 0,
+                done: Vec::new(),
+                items: None,
+            });
+        }
+        UnderWay::Ended { failed, .. } => failed.clone(),
+    };
     let space = Space::new(root, &space_id)?;
     // A run the engineer has something to submit to is in the inbox, so it isn't over.
     let mut waits = inbox::items(&terminals, &news, &places, at);
@@ -691,6 +750,8 @@ fn sweep(
         space_name,
         removed: remove,
         changed: !remove && matches!(removal, Removal::Listed(_)),
+        removing: false,
+        failed: None,
         news: found.told,
         progress: found.reported,
         sessions: found.started,
@@ -714,32 +775,39 @@ fn sweep(
         items: items.filter(|_| !remove),
     };
     if !remove {
+        cleaned.failed = failed.filter(|_| !cleaned.is_empty());
         return Ok(cleaned);
     }
 
-    forget_runs(&space, &cleaned.runs, &found.briefs, at)?;
-    space
-        .sessions()
-        .retain(|line: &OfReview| !gone.contains(line.review.as_str()))?;
-    let reviews = space.reviews();
-    let files = names(&reviews)?;
-    for ((worktree, _), refs) in found.gone.iter().zip(&refs) {
-        for (repository, reference) in refs {
-            git::forget(repository, reference)?;
+    let remove = || -> Result<usize, Error> {
+        forget_runs(&space, &cleaned.runs, &found.briefs, at)?;
+        space
+            .sessions()
+            .retain(|line: &OfReview| !gone.contains(line.review.as_str()))?;
+        let reviews = space.reviews();
+        let files = names(&reviews)?;
+        for ((worktree, _), refs) in found.gone.iter().zip(&refs) {
+            for (repository, reference) in refs {
+                git::forget(repository, reference)?;
+            }
+            for name in files.iter().filter(|name| of_review(name, worktree)) {
+                remove_file(&reviews.join(name))?;
+            }
         }
-        for name in files.iter().filter(|name| of_review(name, worktree)) {
-            remove_file(&reviews.join(name))?;
+        for (name, closed, _) in &closed {
+            // A watcher that hasn't ended itself yet would write to the folder again.
+            for watcher in live_terminals(hc, name)? {
+                hc.kill(&watcher.address)?;
+            }
+            remove_space(closed)?;
         }
-    }
-    for (name, closed, _) in &closed {
-        // A watcher that hasn't ended itself yet would write to the folder again.
-        for watcher in live_terminals(hc, name)? {
-            hc.kill(&watcher.address)?;
-        }
-        remove_space(closed)?;
-    }
-    let most = lines.map(|OldLines { count, newest }| (count, newest));
-    cleaned.log = watch::trim(&space, since, most)?;
+        let most = lines.map(|OldLines { count, newest }| (count, newest));
+        watch::trim(&space, since, most)
+    };
+    cleaned.log = match removing {
+        Some(removing) => removing.run(remove),
+        None => remove(),
+    }?;
     Ok(cleaned)
 }
 
@@ -928,6 +996,8 @@ mod tests {
                 space_name: None,
                 removed: false,
                 changed: false,
+                removing: false,
+                failed: None,
                 runs: vec!["old".to_string(), "older".to_string()],
                 news: 2,
                 progress: 4,
@@ -1184,6 +1254,93 @@ mod tests {
         assert!(space.brief("old").exists());
         assert!(runs_of(&space.news()).contains(&"old".to_string()));
         assert!(gone.dir().is_dir());
+    }
+
+    #[test]
+    fn clean_lists_nothing_while_a_removal_runs_and_everything_once_it_ends() {
+        let (state, space) = space();
+        let removing = Removing::hold(&space).unwrap();
+
+        let during = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        drop(removing);
+        let after = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+        assert!(during.removing);
+        assert_eq!((during.runs.len(), during.items.clone()), (0, None));
+        assert!(
+            during.to_text().contains("is removing now"),
+            "{}",
+            during.to_text()
+        );
+        assert!(!after.removing);
+        assert_eq!(after.runs, ["old", "older"]);
+        assert_eq!(after.failed, None);
+    }
+
+    #[test]
+    fn clean_holds_the_space_while_it_removes() {
+        let (_state, space) = space();
+
+        let found = Removing::hold(&space)
+            .unwrap()
+            .run(|| under_way::find(&space));
+
+        assert!(matches!(found.unwrap(), UnderWay::Running));
+    }
+
+    #[test]
+    fn clean_says_why_the_last_removal_failed_until_one_succeeds() {
+        let (state, space) = space();
+        let list = || clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        // A folder where the brief was can't be removed as a file.
+        fs::remove_file(space.brief("old")).unwrap();
+        fs::create_dir(space.brief("old")).unwrap();
+
+        let error = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap_err();
+        let after = list();
+        let refused = remove_listed(&state, "0-0-0");
+        let still = list();
+        fs::remove_dir(space.brief("old")).unwrap();
+        fs::write(space.brief("old"), "brief").unwrap();
+        let removed = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+        left(&space, "later", Kind::Ready, 8);
+        let next = list();
+
+        assert_eq!(after.failed, Some(error.to_string()));
+        assert!(after.to_text().contains(&error.to_string()));
+        assert!(refused.changed);
+        assert_eq!(still.failed, after.failed);
+        assert!(removed.removed);
+        assert_eq!(next.runs, ["later"]);
+        assert_eq!(next.failed, None);
+    }
+
+    #[test]
+    fn clean_says_that_the_last_removal_was_stopped_only_while_something_is_left() {
+        let (state, space) = space();
+        let list = || clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        let stopped = std::panic::catch_unwind(|| {
+            Removing::hold(&space)
+                .unwrap()
+                .run(|| -> Result<(), Error> { panic!("stopped") })
+        });
+
+        let left = list();
+        for run in ["old", "older"] {
+            fs::remove_file(space.brief(run)).unwrap();
+        }
+        for log in [space.news(), space.progress(), space.sessions()] {
+            fs::remove_file(log.path()).unwrap();
+        }
+        let empty = list();
+
+        assert!(stopped.is_err());
+        assert_eq!(
+            left.failed.as_deref(),
+            Some("it was stopped before it finished")
+        );
+        assert!(empty.is_empty());
+        assert_eq!(empty.failed, None);
     }
 
     #[test]

@@ -23,7 +23,6 @@ import {
   canClose,
   canRemove,
   candidates,
-  changedLine,
   cleanArgs,
   closedNotice,
   current,
@@ -32,6 +31,7 @@ import {
   fileArgs,
   fileKey,
   groups,
+  listLine,
   openFiles,
   page,
   parseCleaned,
@@ -41,7 +41,6 @@ import {
   timeText,
   toggled,
   triesNext,
-  unreadableLine,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -63,6 +62,8 @@ const ESCAPE = "heelr_clean_escape";
 // A list that names many things takes heelr a moment, and a removal asks git for each ref.
 const LIST_MS = 30000;
 const REMOVE_MS = 120000;
+// How long to wait before asking whether a removal this dialog didn't start has ended.
+const WATCH_MS = 1000;
 
 // The font a file that isn't Markdown is drawn in: the terminals' own.
 const mono = () =>
@@ -186,6 +187,17 @@ export default class HeelrClean extends View {
         this.error = result.error;
         result = await this.run(space, null);
       }
+      // A removal that a closed dialog or a terminal started goes on without this one. A
+      // list would hold what it's about to take, so the dialog waits for it as for its own.
+      let removed = listed !== null;
+      while ("removing" in result) {
+        removed = true;
+        this.busy = "remove";
+        this.list = null;
+        cx.notify();
+        await cx.sleep(WATCH_MS);
+        result = await this.run(space, null);
+      }
       this.busy = null;
       if (result.ok === false) {
         this.error ??= result.error;
@@ -199,7 +211,7 @@ export default class HeelrClean extends View {
       this.files = new Map();
       this.most = new Map();
       // The panel's broom goes as soon as there's nothing left for it.
-      if (listed !== null) setShared(CLEANED_KEY, Date.now());
+      if (removed) setShared(CLEANED_KEY, Date.now());
       this.askFiles(cx);
       cx.notify();
     });
@@ -623,8 +635,7 @@ export default class HeelrClean extends View {
       );
     // Why nothing was removed, or what isn't shown, is straight under the header, beside
     // the button.
-    const trouble =
-      this.error ?? (list ? (changedLine(list) ?? unreadableLine(list)) : null);
+    const trouble = this.error ?? (list ? listLine(list) : null);
     const message = trouble
       ? [
           div()

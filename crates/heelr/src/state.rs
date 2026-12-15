@@ -243,6 +243,12 @@ impl Space {
         self.dir.join("handing.lock")
     }
 
+    /// The file `heelr clean --yes` locks while it removes, and that says why the last
+    /// removal failed, when it did.
+    pub fn clean_lock(&self) -> PathBuf {
+        self.dir.join("clean.lock")
+    }
+
     /// The file a command locks while it decides whether to start or end the space's
     /// watcher, so `heelr down` and a command that starts the watcher take turns.
     pub fn watcher_lock(&self) -> PathBuf {

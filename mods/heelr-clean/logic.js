@@ -143,14 +143,16 @@ function parse(stdout, what, schema) {
 
 /**
  * Reads the output of `heelr clean --json`: a list to show, or what a removal removed. A
- * list without its items is refused, because the dialog removes only what it showed.
+ * list without its items is refused, because the dialog removes only what it showed. While
+ * a removal that something else started runs, there's neither.
  * @param {string} stdout
- * @returns {{ ok: true, removed: Cleaned } | { ok: true, removed: null, list: Listed } | { ok: false, error: string }}
+ * @returns {{ ok: true, removed: null, removing: true } | { ok: true, removed: Cleaned } | { ok: true, removed: null, list: Listed } | { ok: false, error: string }}
  */
 export function parseCleaned(stdout) {
   const parsed = parse(stdout, "clean", SCHEMA);
   if (parsed.ok === false) return parsed;
   if (parsed.value.removed) return { ok: true, removed: parsed.value };
+  if (parsed.value.removing) return { ok: true, removed: null, removing: true };
   if (!parsed.value.items) {
     return {
       ok: false,
@@ -243,6 +245,21 @@ export function unreadableLine(list) {
   return n > 0
     ? `${count(n, "line that this heelr can't read goes", "lines that this heelr can't read go")} too, and can't be shown.`
     : null;
+}
+
+/**
+ * What the dialog says under its header about a list, or null for nothing: why nothing was
+ * removed, or how the last removal failed and what can't be shown.
+ * @param {Listed} list
+ */
+export function listLine(list) {
+  const failed = list.failed
+    ? `The last clean-up failed: ${list.failed.replace(/\.$/, "")}. This is what's left.`
+    : null;
+  return (
+    changedLine(list) ??
+    ([failed, unreadableLine(list)].filter(Boolean).join(" ") || null)
+  );
 }
 
 /**

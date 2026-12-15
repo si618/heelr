@@ -199,6 +199,16 @@ removed: boolean,
  */
 changed: boolean, 
 /**
+ * Whether a removal runs in the space now. Nothing is listed then, because part of it
+ * is gone, so every count is 0 and `items` is `None`.
+ */
+removing: boolean, 
+/**
+ * Why the last removal in the space failed, or that it was stopped. `None` once one
+ * succeeds, and when nothing is left to remove.
+ */
+failed: string | null, 
+/**
  * The runs that are over: none has a live terminal, and none waits on the engineer.
  */
 runs: Array<string>, 
@@ -250,7 +260,8 @@ log: number,
  */
 done: Array<string>, 
 /**
- * Each thing the command would remove, with its content. `None` once it's removed.
+ * Each thing the command would remove, with its content. `None` once it's removed, and
+ * while `removing`.
  */
 items: CleanItems | null, };
 
