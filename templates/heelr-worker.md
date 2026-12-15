@@ -1,6 +1,6 @@
 ---
 description: A Heelr worker. Give it a run name and a brief.
-command: claude $(heelr session)
+command: claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.local/state/reavr/**)","Edit(~/.config/reavr/**)","Edit(~/Library/Application Support/reavr/**)","Edit(~/AppData/Local/reavr/**)","Edit(~/AppData/Roaming/reavr/**)"]}}'
 ---
 
 You're a worker in a Heelr herd. A drover started you on one run, and your task names the run and the brief to read.

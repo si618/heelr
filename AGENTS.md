@@ -35,10 +35,20 @@ The SVG is hand-written: keep its light and dark colours and its own background,
 
 [assets/playbooks.svg](assets/playbooks.svg) draws the stages of each playbook Heelr ships. Update it when a change adds a playbook to `playbooks/`, or adds, removes, or renames a stage of one. A test beside the others fails when it leaves out a shipped playbook or one of its stages.
 
+## Work data
+
+Work data is anything from a provider, or from a repository the engineer reviews with Reavr, that isn't this repository's own. That's an organisation, project, or repository name, a URL, a person's user name, display name, or email, a pull request's number, and any title, description, comment, or diff text. This repository is public, so work data never reaches a file, a fixture, a commit message, an issue, a pull request, or a comment here. [PLAN.md: Work data](PLAN.md#work-data) has the design.
+
+- **Take every name from `leaks.allow.txt`:** `contoso`, `fabrikam`, `example.com`, and `Ada Example <ada@example.com>`. Write a test's text for the test.
+- **Run Reavr here only with the `fake` provider,** and with `REAVR_STATE` set to a temporary folder.
+- **Run `just install-hooks` in a new worktree.** The hooks check each commit and push for work data, and `just check` runs the same check as `just leaks`. [docs/leaks.md](docs/leaks.md) says what it matches.
+- **Never paste output from a space whose work isn't this repository's** into a file, an issue, a pull request, or a comment. No check sees a comment.
+- **When the leak check fails,** remove what matched. If it isn't work data, end your turn and say so: dismissing a match is the engineer's.
+
 ## Build and check
 
 ```sh
-just install      # the Node and Python tools, at the versions the lock files pin
+just install      # the Node and Python tools, at the versions the lock files pin, and the git hooks
 just format       # format every file
 just check        # formatting, lint, types, and spelling
 just verify       # just check, the Rust lint, and the tests

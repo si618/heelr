@@ -1,0 +1,6 @@
+# Who may author, commit, or tag here, apart from leaks.allow.txt, so these addresses pass
+# nowhere in a file. A line is a whole identity, `Name <address>`, an address that may go
+# with any name, or a domain whose addresses may. docs/leaks.md says more.
+GitHub <noreply@github.com>
+Simon McKenna <sshnug.si+github@gmail.com>
+users.noreply.github.com

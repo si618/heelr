@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Checks a commit's message for work data, as git will commit it.
+set -euo pipefail
+command -v just >/dev/null || { echo "commit-msg: just isn't on PATH, so the leak check can't run" >&2; exit 1; }
+# Git cuts the message at a scissors line with `git commit -v` or --cleanup=scissors, and
+# then writes its own explanation below the line. So the text from the line on is left out
+# only when that explanation follows it. A scissors line of the message's own, as with -F
+# and --cleanup=verbatim, is checked with the rest.
+cut="$(awk '
+    two == "# ------------------------ >8 ------------------------" &&
+        one == "# Do not modify or remove the line above." &&
+        $0 == "# Everything below it will be ignored." { print NR - 2; exit }
+    { two = one; one = $0 }' "$1")"
+cut="${cut:-0}"
+message="$(awk -v cut="$cut" 'cut && NR >= cut { exit } { print }' "$1")"
+# Git drops comment lines from an editor commit in strip mode, whose template says the
+# lines "will be ignored". The template states the mode the commit uses, a --cleanup flag
+# or commit.cleanup included, and nothing else here can see the flag. So the status lines,
+# such as a deleted path, are left out only then. Every other message keeps its comment
+# lines as far as the hook can tell, and they're checked: -m, -F, and an editor in another
+# mode. With commit.cleanup=strip, a -m or -F message's comment lines are checked though
+# git drops them.
+strip=0
+if grep -q "^# with '#' will be ignored, and an empty message aborts the commit\.$" <<< "$message"; then
+    strip=1
+    just leaks-text - "the commit message" <<< "$(git stripspace --strip-comments <<< "$message")"
+else
+    just leaks-text - "the commit message" <<< "$message"
+fi
+# A message from -F that holds an old template keeps what the template says git drops, and
+# nothing here can tell it from an editor's. So each line left out that matches is named by
+# its line in the message, the commit goes ahead, and pre-push refuses to push it if git
+# kept it.
+dropped="$(awk -v cut="$cut" -v strip="$strip" '{ print ((cut && NR >= cut) || (strip && /^#/) ? $0 : "") }' "$1")"
+if ! found="$(just leaks-text - "the commit message" <<< "$dropped" 2> /dev/null)"; then
+    grep '^the commit message:' <<< "$found" >&2 || true
+    echo "commit-msg: the lines above match, in what git drops from an editor's message: its comment lines, or the text below its scissors line. So the commit goes ahead. If git kept them, as with -F, check \`git log -1\`: pre-push refuses to push it." >&2
+fi
