@@ -97,7 +97,7 @@ mod tests {
             format!(
                 "review of {name}, round 1: nothing changed since it opened\n\
                  review of {name}, round 1: started the security reviewer in terminal t99\n\
-                 review of {name}, round 1: started the adversary in terminal t99\n\
+                 review of {name}, round 1: started the adversarial reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )

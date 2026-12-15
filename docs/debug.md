@@ -32,7 +32,7 @@
 | `others`   | The live terminals that are neither the drover, the watcher, nor a run's worker, such as a round's reviewers                                                                                                           |
 | `cleaning` | `auto`, which `clean.auto` sets, and `briefs`, the runs whose briefs the space still holds                                                                                                                             |
 
-- **A seat** has `address`, `live`, `role`, `reviewer`, `reviewer_title`, `agent`, `status`, `session`, and `folder`. A seat that isn't live has no `status`.
+- **A seat** has `address`, `live`, `role`, `reviewer`, `reviewer_title`, `agent`, `status`, `session`, and `folder`. For the security reviewer, `role` is `reviewer`, `reviewer` is `security`, and `reviewer_title` is `security reviewer`: the name, and the words a view shows for it. Both are `null` for any other role, such as a worker. A seat that isn't live has no `status`.
 - **A run's review is the one of its folder:** the review whose name `heelr review` gives the run's work folder. A run whose worker works in a folder another run shares shows that folder's review.
 - **A run's `done`** is when `heelr run done` recorded that the run is over, as the watcher reads it.
 - **`heelr state` isn't drawn in the architecture diagram,** as `heelr settings` isn't: only its dialog calls it.

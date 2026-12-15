@@ -98,8 +98,8 @@ pub(super) fn security_of(repo: &TempDir) -> Ended {
 }
 
 /// A delivered run whose round 1 has every reviewer started, and F1 from its reviewer.
-/// `standards` and the adversary said they're done, so the security reviewer is the
-/// one still reading.
+/// `standards` and the adversarial reviewer said they're done, so the security reviewer is
+/// the one still reading.
 pub(super) fn reviewer_done_first() -> (TempDir, TempDir, Space) {
     let (state, repo, space) = delivered();
     of_run(&watcher(), &space, "sp1", "fix-anchors", 5);

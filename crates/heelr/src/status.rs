@@ -360,7 +360,7 @@ mod tests {
 
         let titles = [
             "security reviewer",
-            "adversary",
+            "adversarial reviewer",
             "standards reviewer",
             "`spec` reviewer",
         ];

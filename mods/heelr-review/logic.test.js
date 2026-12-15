@@ -3175,11 +3175,11 @@ test("headline says which reviewers haven't finished the round, and counts the f
   );
   assert.equal(
     read(["adversary", "standards"]),
-    "1 file · 0 findings so far · the adversary and the standards reviewer haven't finished",
+    "1 file · 0 findings so far · the adversarial reviewer and the standards reviewer haven't finished",
   );
   assert.equal(
     read(["security", "adversary", "standards"]),
-    "1 file · 0 findings so far · the security reviewer, the adversary, and the standards reviewer haven't finished",
+    "1 file · 0 findings so far · the security reviewer, the adversarial reviewer, and the standards reviewer haven't finished",
   );
   assert.equal(
     read(["spec"]).split(" · ")[2],

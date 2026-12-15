@@ -134,7 +134,7 @@ fn reviewer_gives_its_name_and_what_a_person_calls_it() {
 
     let expected = [
         ("security", "security reviewer"),
-        ("adversary", "adversary"),
+        ("adversary", "adversarial reviewer"),
         ("standards", "standards reviewer"),
         ("ponytail", "`ponytail` reviewer"),
     ]

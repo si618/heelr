@@ -124,11 +124,11 @@ impl Reviewer {
     }
 
     /// What a line for a person calls it.
-    pub(crate) fn title(self) -> String {
+    pub fn title(self) -> String {
         match self {
             Self::Standards => "standards reviewer".to_string(),
             Self::Security => "security reviewer".to_string(),
-            Self::Adversary => "adversary".to_string(),
+            Self::Adversary => "adversarial reviewer".to_string(),
             Self::Named(name) => format!("`{name}` reviewer"),
         }
     }

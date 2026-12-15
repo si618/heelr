@@ -168,7 +168,7 @@ test("rows carries the role and the agent's message", () => {
 // The default playbook's three reviewers and one a playbook named, as heelr says them.
 const reviewers = [
   ["security", "security reviewer"],
-  ["adversary", "adversary"],
+  ["adversary", "adversarial reviewer"],
   ["standards", "standards reviewer"],
   ["spec", "`spec` reviewer"],
 ].map(([reviewer, reviewer_title]) => ({
@@ -186,7 +186,12 @@ test("rows tells a round's reviewers apart", () => {
 
   assert.deepEqual(
     result.map((row) => row.line),
-    ["security reviewer", "adversary", "standards reviewer", "`spec` reviewer"],
+    [
+      "security reviewer",
+      "adversarial reviewer",
+      "standards reviewer",
+      "`spec` reviewer",
+    ],
   );
 });
 

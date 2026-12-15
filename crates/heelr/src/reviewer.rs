@@ -1,9 +1,10 @@
 //! Starting a round's reviewers: fresh agents that read what the round froze, and record
-//! each defect they find with `heelr review finding`. The standards reviewer judges the change by the
-//! repository's rules, the security reviewer reads it for security alone, and the adversary
-//! is told it's wrong and looks for the case that shows it. A playbook can name others,
-//! each with a file that says what it reads for. Each has the brief Heelr writes for it and
-//! the code, and none of the conversation that made the change.
+//! each defect they find with `heelr review finding`. The standards reviewer judges the
+//! change by the repository's rules, the security reviewer reads it for security alone, and
+//! the adversarial reviewer is told it's wrong and looks for the case that shows it. A
+//! playbook can name others, each with a file that says what it reads for. Each has the
+//! brief Heelr writes for it and the code, and none of the conversation that made the
+//! change.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -207,7 +208,7 @@ pub(crate) fn read(
     };
     let file = reviewers::of_reviewer(space, reviewer)?;
     // Only a reviewer whose file asks for it judges the change against what its run was
-    // asked for. Of the ones Heelr builds in, that's the adversary.
+    // asked for. Of the ones Heelr builds in, that's the adversarial reviewer.
     let asked = if file.brief {
         fixes::last_delivered(space, root)?
             .map(|run| (space.brief(&run), run))

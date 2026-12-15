@@ -110,7 +110,7 @@ mod tests {
             line,
             format!(
                 "run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
-                 review of {name}, round 1: started the adversary in terminal t99\n\
+                 review of {name}, round 1: started the adversarial reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
@@ -231,7 +231,7 @@ mod tests {
             line,
             format!(
                 "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `heelr.json` turns it off\n\
-                 review of {name}, round 1: started the adversary in terminal t99\n\
+                 review of {name}, round 1: started the adversarial reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )
@@ -369,7 +369,7 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "run `fix-anchors`: review of {name}, round 1: no adversary, because the base's `heelr.json` turns it off\n\
+                "run `fix-anchors`: review of {name}, round 1: no adversarial reviewer, because the base's `heelr.json` turns it off\n\
                  review of {name}, round 1: started the security reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)

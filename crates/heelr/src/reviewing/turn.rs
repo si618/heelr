@@ -583,7 +583,7 @@ mod tests {
             format!(
                 "review of {name}, round 2: 1 rejected, 1 not verified\n\
                  review of {name}, round 2: started the security reviewer in terminal t99\n\
-                 review of {name}, round 2: started the adversary in terminal t99\n\
+                 review of {name}, round 2: started the adversarial reviewer in terminal t99\n\
                  review of {name}, round 2: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
             )

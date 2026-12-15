@@ -1,4 +1,4 @@
-//! The security reviewer and the adversary, each with a label and a brief of its own.
+//! The security reviewer and the adversarial reviewer, each with a label and a brief of its own.
 
 use super::*;
 
@@ -57,7 +57,7 @@ fn read_starts_the_adversary_with_a_label_that_names_it_and_a_brief_of_its_own()
     assert_eq!(
         launched[0].task,
         format!(
-            "You read round 1 of the review of `{}` as its adversary. Read your brief at {} before you start.",
+            "You read round 1 of the review of `{}` as its adversarial reviewer. Read your brief at {} before you start.",
             name_of(&repo),
             expected.display()
         )
