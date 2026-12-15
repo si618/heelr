@@ -42,27 +42,52 @@ pub fn core_config_from_env() -> Option<PathBuf> {
         .map(|folder| folder.join("config.toml"))
 }
 
-/// The `draft_wait` that the settings file `config` gives herdr-core. A file that isn't
-/// there, or doesn't set it, gives the default. A negative value is zero, as the core takes
-/// it. The error says why the file can't be read, and the core then uses its defaults.
-pub fn draft_wait(config: &Path) -> Result<Duration, String> {
-    #[derive(Deserialize)]
-    struct Config {
-        draft_wait: Option<f64>,
+/// herdr-core's settings, with each key's type as `Config` in its `config.rs` has it at
+/// `74d904e`. The core uses its default for every key when one has the wrong type, so each
+/// is here though Heelr reads only `draft_wait`. A key the core doesn't know is ignored, by
+/// both.
+#[derive(Deserialize)]
+#[expect(dead_code, reason = "read for their types alone")]
+struct CoreConfig {
+    shell: Option<Vec<String>>,
+    detach_key: Option<String>,
+    wait_timeout: Option<f64>,
+    notes: Option<bool>,
+    notes_quiet: Option<f64>,
+    draft_wait: Option<f64>,
+    headless: Option<String>,
+    history_mb: Option<f64>,
+    restore_screen: Option<bool>,
+    socket: Option<String>,
+    machine_timeout: Option<f64>,
+    cloud_url: Option<String>,
+}
+
+/// `seconds` as the core reads the setting `name`: a negative value is zero, and one that
+/// isn't finite or doesn't fit in a duration is refused.
+fn seconds(name: &str, seconds: f64) -> Result<Duration, String> {
+    if !seconds.is_finite() {
+        return Err(format!("{name} is {seconds}, which isn't a time"));
     }
+    Duration::try_from_secs_f64(seconds.max(0.0)).map_err(|error| format!("{name}: {error}"))
+}
+
+/// The `draft_wait` that the settings file `config` gives herdr-core. A file that isn't
+/// there, or doesn't set it, gives the default. The error says why the core can't read the
+/// file, whichever key is at fault, and it then uses its defaults.
+pub fn draft_wait(config: &Path) -> Result<Duration, String> {
     let text = match fs::read_to_string(config) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(DRAFT_WAIT_DEFAULT),
         Err(error) => return Err(error.to_string()),
     };
-    let parsed: Config = toml::from_str(&text).map_err(|error| error.message().to_string())?;
-    let Some(seconds) = parsed.draft_wait else {
-        return Ok(DRAFT_WAIT_DEFAULT);
-    };
-    if !seconds.is_finite() {
-        return Err(format!("draft_wait is {seconds}, which isn't a time"));
+    let parsed: CoreConfig = toml::from_str(&text).map_err(|error| error.message().to_string())?;
+    if let Some(quiet) = parsed.notes_quiet {
+        seconds("notes_quiet", quiet)?;
     }
-    Duration::try_from_secs_f64(seconds.max(0.0)).map_err(|error| format!("draft_wait: {error}"))
+    parsed
+        .draft_wait
+        .map_or(Ok(DRAFT_WAIT_DEFAULT), |wait| seconds("draft_wait", wait))
 }
 
 #[cfg(test)]
@@ -113,5 +138,36 @@ mod tests {
         ] {
             assert!(read(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn draft_wait_refuses_a_file_with_any_key_the_core_refuses() {
+        for other in [
+            "shell = \"nu\"",
+            "detach_key = 1",
+            "wait_timeout = \"180\"",
+            "notes = \"off\"",
+            "notes_quiet = \"3\"",
+            "notes_quiet = inf",
+            "headless = 200",
+            "history_mb = \"5\"",
+            "restore_screen = 1",
+            "socket = 1",
+            "machine_timeout = \"30\"",
+            "cloud_url = 1",
+        ] {
+            let text = format!("draft_wait = 1800\n{other}\n");
+            assert!(read(&text).is_err(), "{other}");
+        }
+    }
+
+    #[test]
+    fn draft_wait_reads_a_file_that_sets_every_key_the_core_knows() {
+        let every = "shell = [\"nu\"]\ndetach_key = \"ctrl+]\"\nwait_timeout = 180\nnotes = true\n\
+                     notes_quiet = -1\ndraft_wait = 1800\nheadless = \"200x120\"\nhistory_mb = 5\n\
+                     restore_screen = false\nsocket = \"/run/hc.sock\"\nmachine_timeout = 30\n\
+                     cloud_url = \"https://cloud.herdr.dev\"\na_key_the_core_ignores = 1\n";
+
+        assert_eq!(read(every), Ok(Duration::from_secs(1800)));
     }
 }
