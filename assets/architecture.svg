@@ -68,7 +68,8 @@
 <text x="447" y="378" class="mono small muted" text-anchor="start">agents · heelr.run · .session · .done</text>
 <rect x="435" y="402" width="310" height="60" rx="10" class="inner"/>
 <text x="447" y="427" class="h3" text-anchor="start">Reviewers · verifier · reflector</text>
-<text x="447" y="448" class="mono small muted" text-anchor="start">heelr.review .round .reflection …</text>
+<text x="733" y="427" class="mono small muted" text-anchor="end">heelr.role</text>
+<text x="447" y="448" class="mono small muted" text-anchor="start">heelr.review* .round .reflection</text>
 <rect x="435" y="472" width="310" height="60" rx="10" class="inner planned"/>
 <text x="447" y="497" class="h3 muted" text-anchor="start">Agent profiles · Phase 5</text>
 <text x="447" y="518" class="mono small muted" text-anchor="start">heelr start · claude pi codex agy</text>

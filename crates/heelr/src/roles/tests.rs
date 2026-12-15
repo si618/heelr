@@ -4,12 +4,10 @@ use super::*;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{FAKE_DEMO_SPACE, ROLE_LABEL};
 
-const ROLES: [Role; 8] = [
+const ROLES: [Role; 6] = [
     Role::Drover,
     Role::Worker,
     Role::Reviewer,
-    Role::Security,
-    Role::Adversary,
     Role::Verifier,
     Role::Reflector,
     Role::Watch,
@@ -112,15 +110,9 @@ fn runs_follows_the_table_each_command_is_built_for() {
             ("heelr run status", vec!["worker"]),
             ("heelr run deliver", vec!["worker"]),
             ("heelr run done", vec!["drover"]),
-            (
-                "heelr review finding",
-                vec!["reviewer", "security", "adversary"]
-            ),
+            ("heelr review finding", vec!["reviewer"]),
             ("heelr review vote", vec!["verifier"]),
-            (
-                "heelr review done",
-                vec!["reviewer", "security", "adversary"]
-            ),
+            ("heelr review done", vec!["reviewer"]),
             ("heelr review reply", vec!["worker"]),
             ("heelr review comment", vec!["the engineer"]),
             ("heelr review ask", vec!["the engineer"]),
@@ -330,12 +322,12 @@ fn wrong_role_says_run_done_is_the_drovers_when_a_worker_runs_it() {
 }
 
 #[test]
-fn wrong_role_lists_each_reviewer_role_and_says_when_it_found_none() {
+fn wrong_role_names_the_role_a_reviewer_command_needs_and_says_when_it_found_none() {
     let error = refusal(Command::ReviewFinding, None);
 
     assert_eq!(
         error,
-        "`heelr review finding` runs only in a terminal whose `heelr.role` is `reviewer`, `security`, or `adversary`, and this terminal has none: only an agent Heelr started runs it"
+        "`heelr review finding` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal has none: only an agent Heelr started runs it"
     );
 }
 

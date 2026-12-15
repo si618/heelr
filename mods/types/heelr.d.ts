@@ -56,6 +56,14 @@ kind: string | null, cwd: string | null,
  */
 role: Role | null, 
 /**
+ * Which reviewer it is, by name, such as `security`. Empty for any other role.
+ */
+reviewer: Reviewer | null, 
+/**
+ * What a panel calls that reviewer, such as `security reviewer`.
+ */
+reviewer_title: string | null, 
+/**
  * The run a worker is doing.
  */
 run: string | null, 
@@ -355,6 +363,14 @@ address: string | null,
  * Whether `hc` lists the terminal now.
  */
 live: boolean, role: Role | null, 
+/**
+ * Which reviewer it is, by name, such as `security`. Empty for any other role.
+ */
+reviewer: Reviewer | null, 
+/**
+ * What a panel calls that reviewer, such as `security reviewer`.
+ */
+reviewer_title: string | null, 
 /**
  * The program in it, as herdr-core names it.
  */

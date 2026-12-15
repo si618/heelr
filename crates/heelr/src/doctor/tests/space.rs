@@ -11,6 +11,8 @@ fn entry(address: &str, role: Option<&str>) -> Entry {
         kind: None,
         cwd: None,
         role: role.map(Role::from),
+        reviewer: None,
+        reviewer_title: None,
         run: None,
         progress: None,
         own: false,

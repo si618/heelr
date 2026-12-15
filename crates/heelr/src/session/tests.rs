@@ -1,6 +1,6 @@
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{REVIEWER_LABEL, WORKER_TEMPLATE};
+use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, WORKER_TEMPLATE};
 
 const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
 const OTHER_SESSION: &str = "7d3b605e-2c8f-4a41-9d38-7c1e0b9f6a52";
@@ -31,6 +31,15 @@ fn resumed_worker(session: &str) -> FakeHc {
         (RUN_LABEL, "fix-anchors"),
         (SESSION_LABEL, session),
     ])
+}
+
+/// The terminal of the reviewer `name` of round 2 of the review of `fix-anchors`.
+fn reviewing(name: &str) -> FakeHc {
+    let mut hc = of_round("reviewer");
+    hc.terminals[0]
+        .labels
+        .insert(REVIEWER_LABEL.to_string(), name.to_string());
+    hc
 }
 
 /// A terminal of round 2 of the review of `fix-anchors` with the role `role`.
@@ -72,6 +81,7 @@ fn started(hc: &FakeHc) -> (String, Vec<Session>) {
 fn line(role: Role) -> Session {
     Session {
         role,
+        reviewer: None,
         run: None,
         review: None,
         round: None,
@@ -118,40 +128,25 @@ fn start_records_the_drover_without_a_run_or_a_review() {
 }
 
 #[test]
-fn start_records_the_review_and_round_of_a_reviewer() {
-    let (arguments, lines) = started(&of_round("reviewer"));
+fn start_records_the_review_and_round_of_each_reviewer_and_which_one_it_is() {
+    for (name, reviewer) in [
+        ("standards", Reviewer::Standards),
+        ("security", Reviewer::Security),
+        ("adversary", Reviewer::Adversary),
+        ("sceptic", Reviewer::Named("sceptic")),
+    ] {
+        let (arguments, lines) = started(&reviewing(name));
 
-    assert_eq!(
-        arguments,
-        format!("--session-id {SESSION} -n fix-anchors\u{a0}standards")
-    );
-    assert_eq!(lines, [round_line(Role::Reviewer)]);
-}
-
-#[test]
-fn start_records_a_named_reviewer_as_a_reviewer() {
-    let mut hc = of_round("reviewer");
-    hc.terminals[0]
-        .labels
-        .insert(REVIEWER_LABEL.to_string(), "sceptic".to_string());
-
-    let (_, lines) = started(&hc);
-
-    assert_eq!(lines, [round_line(Role::Reviewer)]);
-}
-
-#[test]
-fn start_records_the_security_reviewer_by_its_role() {
-    let (_, lines) = started(&of_round("security"));
-
-    assert_eq!(lines, [round_line(Role::Security)]);
-}
-
-#[test]
-fn start_records_the_adversary_by_its_role() {
-    let (_, lines) = started(&of_round("adversary"));
-
-    assert_eq!(lines, [round_line(Role::Adversary)]);
+        assert_eq!(
+            arguments,
+            format!("--session-id {SESSION} -n fix-anchors\u{a0}{name}")
+        );
+        let expected = Session {
+            reviewer: Some(reviewer),
+            ..round_line(Role::Reviewer)
+        };
+        assert_eq!(lines, [expected], "{name}");
+    }
 }
 
 #[test]
@@ -165,40 +160,18 @@ fn start_records_the_review_and_round_of_a_verifier() {
     assert_eq!(lines, [round_line(Role::Verifier)]);
 }
 
-/// The title `heelr session` gives the terminal of round 2 of `fix-anchors` with `role`,
-/// and with `heelr.reviewer=<reviewer>` when there's one.
-fn round_title_of(role: &str, reviewer: Option<&str>) -> Option<String> {
-    let mut hc = of_round(role);
-    if let Some(reviewer) = reviewer {
-        hc.terminals[0]
-            .labels
-            .insert(REVIEWER_LABEL.to_string(), reviewer.to_string());
-    }
-    let (arguments, _) = started(&hc);
-    arguments
-        .split_once(" -n ")
-        .map(|(_, title)| title.to_string())
-}
-
-#[test]
-fn start_titles_each_reviewer_with_its_review_and_then_its_name() {
-    let standards = round_title_of("reviewer", None);
-    let named = round_title_of("reviewer", Some("sceptic"));
-    let security = round_title_of("security", None);
-    let adversary = round_title_of("adversary", None);
-
-    assert_eq!(standards.as_deref(), Some("fix-anchors\u{a0}standards"));
-    assert_eq!(named.as_deref(), Some("fix-anchors\u{a0}sceptic"));
-    assert_eq!(security.as_deref(), Some("fix-anchors\u{a0}security"));
-    assert_eq!(adversary.as_deref(), Some("fix-anchors\u{a0}adversary"));
-}
-
-/// The title `heelr session` gives the terminal with `role` of round 2 of the review
-/// `main`, which starts in `/work`, when `run` was the last delivered there.
-fn title_after_delivery(role: &str, run: Option<&str>) -> Option<String> {
+/// The title `heelr session` gives the terminal of `agent`, which is `verifier` or a
+/// reviewer's name, of round 2 of the review `main`, which starts in `/work`, when `run` was
+/// the last delivered there.
+fn title_after_delivery(agent: &str, run: Option<&str>) -> Option<String> {
     let state = tempfile::tempdir().unwrap();
+    let (role, reviewer) = match agent {
+        "verifier" => (ROLE_LABEL, "verifier"),
+        name => (REVIEWER_LABEL, name),
+    };
     let hc = in_terminal(&[
-        (ROLE_LABEL, role),
+        (ROLE_LABEL, "reviewer"),
+        (role, reviewer),
         (REVIEW_LABEL, "main"),
         (ROUND_LABEL, "2"),
     ]);
@@ -224,7 +197,7 @@ fn title_after_delivery(role: &str, run: Option<&str>) -> Option<String> {
 
 #[test]
 fn start_titles_a_reviewer_with_the_run_delivered_where_it_starts_and_not_the_folder() {
-    let reviewer = title_after_delivery("reviewer", Some("drover-lost"));
+    let reviewer = title_after_delivery("standards", Some("drover-lost"));
     let security = title_after_delivery("security", Some("drover-lost"));
     let adversary = title_after_delivery("adversary", Some("drover-lost"));
 
@@ -292,7 +265,7 @@ fn start_titles_a_reflector_after_the_space() {
 
 #[test]
 fn start_gives_a_title_that_a_shell_keeps_as_one_word() {
-    let (arguments, _) = started(&of_round("security"));
+    let (arguments, _) = started(&reviewing("security"));
 
     let words: Vec<&str> = arguments.split_ascii_whitespace().collect();
 
@@ -486,6 +459,32 @@ fn session_reads_a_line_written_before_heelr_session_as_a_workers() {
         ..line(Role::Worker)
     };
     assert_eq!(read, expected);
+}
+
+#[test]
+fn session_writes_which_reviewer_it_is() {
+    let session = Session {
+        reviewer: Some(Reviewer::Security),
+        ..round_line(Role::Reviewer)
+    };
+
+    let written = serde_json::to_string(&session).unwrap();
+
+    assert!(
+        written.starts_with(r#"{"role":"reviewer","reviewer":"security","review":"fix-anchors""#),
+        "{written}"
+    );
+}
+
+#[test]
+fn session_reads_a_line_whose_role_is_no_longer_set_as_a_role_heelr_does_not_know() {
+    let old = format!(
+        r#"{{"role":"security","review":"fix-anchors","round":2,"address":"t2","agent":"claude-code","session":"{SESSION}","folder":"/work","at":7}}"#
+    );
+
+    let read: Session = serde_json::from_str(&old).unwrap();
+
+    assert_eq!(read, round_line(Role::Other("security".to_string())));
 }
 
 #[test]

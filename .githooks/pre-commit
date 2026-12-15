@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Checks the lines a commit adds for work data, before anything is committed.
+# `just install-hooks` turns the hooks on. PLAN.md: Work data says what each one checks.
+set -euo pipefail
+# Step 2 of Phase 3 runs `reavr seen` here first, which reports a changed deny/allow.txt or
+# Reavr setting as news.
+command -v just >/dev/null || { echo "pre-commit: just isn't on PATH, so the leak check can't run" >&2; exit 1; }
+exec just leaks --staged

@@ -160,7 +160,7 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     assert_eq!(suggestions[0]["target"], "prompt", "{reflected:#}");
     assert_eq!(suggestions[0]["learnings"], json!(["L1"]), "{reflected:#}");
     // The watcher ends each reviewer and verifier once it's done.
-    for role in ["reviewer", "security", "adversary", "verifier"] {
+    for role in ["reviewer", "verifier"] {
         assert_eq!(with_role(&status, role).len(), 0, "{status:#}");
     }
     assert!(page.contains("Demo"), "{page}");

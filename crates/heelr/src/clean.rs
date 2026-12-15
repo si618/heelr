@@ -785,6 +785,7 @@ mod tests {
             .sessions()
             .append(&Session {
                 role: Role::Worker,
+                reviewer: None,
                 run: Some(run.to_string()),
                 review: None,
                 round: None,
@@ -1095,6 +1096,7 @@ mod tests {
             .sessions()
             .append(&Session {
                 role,
+                reviewer: None,
                 run: None,
                 review: review.map(str::to_string),
                 round: review.map(|_| 1),

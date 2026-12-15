@@ -17,12 +17,8 @@ pub enum Role {
     Drover,
     /// The agent on a run, which `heelr run start` starts.
     Worker,
-    /// The reviewer of a review round.
+    /// A reviewer of a review round. The terminal's `heelr.reviewer` label says which.
     Reviewer,
-    /// The reviewer of a review round that reads for security alone.
-    Security,
-    /// The reviewer of a review round that's told the change is wrong.
-    Adversary,
     /// The agent that judges a round's findings.
     Verifier,
     /// The agent that reads a reflection and suggests changes.
@@ -39,8 +35,6 @@ impl Role {
             Self::Drover => "drover",
             Self::Worker => "worker",
             Self::Reviewer => "reviewer",
-            Self::Security => "security",
-            Self::Adversary => "adversary",
             Self::Verifier => "verifier",
             Self::Reflector => "reflector",
             Self::Watch => "watch",
@@ -70,8 +64,6 @@ impl From<&str> for Role {
             "drover" => Self::Drover,
             "worker" => Self::Worker,
             "reviewer" => Self::Reviewer,
-            "security" => Self::Security,
-            "adversary" => Self::Adversary,
             "verifier" => Self::Verifier,
             "reflector" => Self::Reflector,
             "watch" => Self::Watch,
@@ -387,8 +379,6 @@ mod tests {
             "drover",
             "worker",
             "reviewer",
-            "security",
-            "adversary",
             "verifier",
             "reflector",
             "watch",
@@ -401,8 +391,6 @@ mod tests {
             Role::Drover,
             Role::Worker,
             Role::Reviewer,
-            Role::Security,
-            Role::Adversary,
             Role::Verifier,
             Role::Reflector,
             Role::Watch,
@@ -417,8 +405,6 @@ mod tests {
             "drover",
             "worker",
             "reviewer",
-            "security",
-            "adversary",
             "verifier",
             "reflector",
             "watch",

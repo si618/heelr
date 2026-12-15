@@ -44,7 +44,8 @@ export function parseReport(stdout) {
 
 /**
  * The terminals as rows, the most urgent first. `sort` is stable, so terminals with the
- * same status keep the order heelr gave them. The watcher has no row: the debug dialog's
+ * same status keep the order heelr gave them. A reviewer is called by which one it is, in
+ * heelr's words, and any other agent by its role. The watcher has no row: the debug dialog's
  * Logs shows it.
  * @param {StatusReport} report
  */
@@ -56,7 +57,9 @@ export function rows(report) {
   return report.terminals
     .filter((terminal) => terminal.role !== "watch")
     .map((terminal) => {
-      const role = [terminal.role, terminal.run].filter(Boolean).join(" ");
+      const role = [terminal.reviewer_title ?? terminal.role, terminal.run]
+        .filter(Boolean)
+        .join(" ");
       const message = progressLine(terminal.progress) ?? terminal.message ?? "";
       return {
         address: terminal.address,

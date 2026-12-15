@@ -592,7 +592,7 @@ export function stateGroups(state, report, now) {
       id: "others",
       title: "Other terminals",
       lines: state.others.map((seat) => ({
-        label: shown(seat.role),
+        label: shown(seat.reviewer_title ?? seat.role),
         value: seatLine(seat),
       })),
     });
@@ -630,14 +630,41 @@ export function stateGroups(state, report, now) {
 }
 
 /**
- * The dialog's height, in the app's own pixels: 620, or less in a window too short for it,
- * as the app's Settings has.
- * @param {number | undefined} viewport The window's height, before the zoom.
- * @param {number | undefined} zoom
+ * The dialog's share of the window's width. The app sizes the width itself, from `width` in
+ * `mod.json`, which a mod can't import, so this is a copy of it that a test compares.
  */
-export function dialogHeight(viewport, zoom) {
-  if (!viewport) return 620;
-  return Math.max(1, Math.min(620, (viewport * 0.85) / (zoom || 1) - 2));
+export const WIDTH_SHARE = 0.8;
+
+/** The most of the window's height the dialog takes. */
+export const HEIGHT_SHARE = 0.8;
+
+/** The dialog's tallest shape, as its width over its height. */
+export const TALLEST_SHAPE = 4 / 3;
+
+/**
+ * The height, in the app's own pixels, that the shape alone never takes the dialog under.
+ * It's room for the list's sections and the first files under `State` without a scroll.
+ */
+export const HEIGHT_FLOOR = 480;
+
+/** The window's width under which the dialog is compact, in the app's own pixels. */
+export const COMPACT_UNDER = 700;
+
+/**
+ * The dialog's size in a window, in the app's own pixels, and whether it's compact:
+ * drawn with a narrower list, whatever width the engineer dragged it to, and less padding,
+ * which leaves the room to the output.
+ * @param {{ width: number, height: number } | undefined} window The window's size, before
+ *   the zoom. `herdr-app check` has none, so it gets a common one.
+ * @param {number} zoom
+ */
+export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
+  const width = (window.width * WIDTH_SHARE) / zoom;
+  const height = Math.min(
+    (window.height * HEIGHT_SHARE) / zoom,
+    Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),
+  );
+  return { width, height, compact: window.width / zoom < COMPACT_UNDER };
 }
 
 /**
@@ -717,11 +744,13 @@ export function timeText(at) {
 
 /**
  * What kind of record a line of a log is, for its row's lead: the first of its `kind`,
- * `why`, `role`, round number, and `run` that it has, else `record`.
+ * `why`, `role`, round number, and `run` that it has, else `record`. A reviewer's record is
+ * led by its name, `security`, because `reviewer` says it of every reviewer.
  * @param {Record<string, unknown>} record
  */
 function recordKind(record) {
-  for (const key of ["kind", "why", "role"]) {
+  const role = record.role === "reviewer" ? ["reviewer", "role"] : ["role"];
+  for (const key of ["kind", "why", ...role]) {
     if (typeof record[key] === "string" && record[key] !== "")
       return String(record[key]);
   }

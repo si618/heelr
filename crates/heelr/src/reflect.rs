@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::demo;
 use crate::error::Error;
+use crate::findings::role_title;
 use crate::hc::{Hc, space_of};
 use crate::learn::Learning;
 use crate::playbook;
@@ -347,12 +348,12 @@ fn learnings_section(text: &mut String, unread: &[Learning]) {
         text.push_str("\nNone.\n");
         return;
     }
-    let mut groups: BTreeMap<(Option<&str>, &str), Vec<&Learning>> = BTreeMap::new();
+    let mut groups: BTreeMap<(Option<&str>, String), Vec<&Learning>> = BTreeMap::new();
     for learning in unread {
-        let role = learning
-            .role
-            .as_ref()
-            .map_or("the engineer", |role| role.as_str());
+        let role = learning.role.as_ref().map_or_else(
+            || "the engineer".to_string(),
+            |role| role_title(role, learning.reviewer),
+        );
         groups
             .entry((learning.run.as_deref(), role))
             .or_default()

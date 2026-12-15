@@ -106,7 +106,7 @@ Each check is a program and its arguments, and no shell reads it. A worker ends 
 
 When a worker delivers a run, the watcher starts its review, with no command from you:
 
-1. The watcher freezes the worktree as a round, and starts three fresh agents to read it: a reviewer, a security reviewer, and an adversary.
+1. The watcher freezes the worktree as a round, and starts three fresh agents to read it: a reviewer, a security reviewer, and an adversarial reviewer.
 2. A verifier tries to refute each finding, and votes.
 3. The confirmed findings of `should` or `must` go back to the worker.
 4. The worker fixes or declines each, and delivers again, which opens the next round.
@@ -130,7 +130,7 @@ A repository's `heelr.json` can turn parts of a review off, and set its numbers:
 | -------------------------------- | ----------------------------------------------------- | ------- |
 | `"review": false`                | Turns reviews off                                     | On      |
 | `"review": {"security": false}`  | Turns the security reviewer off                       | On      |
-| `"review": {"adversary": false}` | Turns the adversary off                               | On      |
+| `"review": {"adversary": false}` | Turns the adversarial reviewer off                    | On      |
 | `"review": {"rounds": 2}`        | Rounds in a row with findings before a review stops   | 3       |
 | `"review": {"clean_rounds": 2}`  | Rounds in a row with nothing to fix that end a review | 1       |
 | `"review": {"verifiers": 3}`     | Verifiers that vote on each finding                   | 1       |

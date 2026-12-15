@@ -22,6 +22,12 @@
       "groupName": "github actions"
     },
     {
+      "description": "Leave uv to its custom manager below. The github-actions manager also reads setup-uv's version input, and would offer a release without the two-week hold.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["astral-sh/uv"],
+      "enabled": false
+    },
+    {
       "description": "Hold the custom managers' tools to releases at least two weeks old, so a release gets time to show problems before CI installs it. strict keeps a younger release from being offered at all.",
       "matchManagers": ["custom.regex"],
       "matchDepNames": ["uv", "just", "lychee"],
@@ -31,10 +37,16 @@
   ],
   "customManagers": [
     {
-      "description": "uv's required-version, which setup-uv reads in CI. The pep621 manager reads only dependency fields, so it misses this.",
+      "description": "uv, which setup-uv installs in CI from its version input, and the floor that website/pyproject.toml requires of a local uv. One pull request bumps both, so the floor stays at CI's version.",
       "customType": "regex",
-      "managerFilePatterns": ["/^website/pyproject\\.toml$/"],
-      "matchStrings": ["required-version = \"==(?<currentValue>[^\"]+)\""],
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^website/pyproject\\.toml$/"
+      ],
+      "matchStrings": [
+        "astral-sh/setup-uv@[^\\n]+\\n\\s+with:\\n\\s+version: \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\"",
+        "required-version = \">=(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
       "depNameTemplate": "uv",
       "datasourceTemplate": "pypi"
     },

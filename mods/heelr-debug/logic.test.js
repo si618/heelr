@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -24,7 +25,7 @@ import {
   askArgs,
   candidates,
   current,
-  dialogHeight,
+  dialogSize,
   fileView,
   frontMatter,
   jsonRuns,
@@ -39,6 +40,7 @@ import {
   wrapPieces,
   wrapStored,
   JSON_PIECES,
+  WIDTH_SHARE,
   WRAP_KEY,
   logSection,
   newsSection,
@@ -531,7 +533,19 @@ test("stateGroups says none for what a run doesn't have", () => {
 });
 
 test("stateGroups lists the other terminals, a demo, and a space with no drover", () => {
-  const others = [seat("t4", { role: "security" })];
+  const others = [
+    seat("t4", {
+      role: "reviewer",
+      reviewer: "security",
+      reviewer_title: "security reviewer",
+    }),
+    seat("t5", {
+      role: "reviewer",
+      reviewer: "spec",
+      reviewer_title: "`spec` reviewer",
+    }),
+    seat("t6", { role: "verifier", reviewer: null, reviewer_title: null }),
+  ];
   const shown = state({
     others,
     drover: null,
@@ -542,7 +556,9 @@ test("stateGroups lists the other terminals, a demo, and a space with no drover"
   const groups = stateGroups(shown, report(), 0);
 
   assert.deepEqual(group(groups, "others").lines, [
-    { label: "security", value: "t4, working" },
+    { label: "security reviewer", value: "t4, working" },
+    { label: "`spec` reviewer", value: "t5, working" },
+    { label: "verifier", value: "t6, working" },
   ]);
   assert.equal(value(group(groups, "space"), "Demo"), "/state/demo");
   assert.equal(value(group(groups, "space"), "Name"), "none");
@@ -588,13 +604,64 @@ test("stateGroups takes the inbox and what to clean up from the status", () => {
   );
 });
 
-test("dialogHeight is 620, or less in a short window", () => {
-  assert.equal(dialogHeight(undefined, 1), 620);
-  assert.equal(dialogHeight(1000, 1), 620);
-  assert.equal(dialogHeight(400, 1), 338);
-  assert.equal(dialogHeight(400, 2), 168);
-  assert.equal(dialogHeight(400, undefined), 338);
-  assert.equal(dialogHeight(1, 1), 1);
+/**
+ * The dialog's width and height in window pixels, rounded.
+ * @param {number} width
+ * @param {number} height
+ * @param {number} zoom
+ */
+function dialogIn(width, height, zoom) {
+  const size = dialogSize({ width, height }, zoom);
+  return [Math.round(size.width * zoom), Math.round(size.height * zoom)];
+}
+
+test("mod.json gives the width dialogSize works from, and leaves the height to the mod", () => {
+  const { overlay } = JSON.parse(
+    readFileSync(new URL("./mod.json", import.meta.url), "utf8"),
+  );
+
+  assert.equal(overlay.width, WIDTH_SHARE);
+  assert.equal(overlay.height, undefined);
+});
+
+test("dialogSize is 80% of a landscape window each way", () => {
+  assert.deepEqual(dialogIn(1920, 1080, 1), [1536, 864]);
+  assert.deepEqual(dialogIn(2560, 1440, 1), [2048, 1152]);
+});
+
+test("dialogSize is no taller than 4:3 in a tall or a square window", () => {
+  assert.deepEqual(dialogIn(1476, 2100, 1), [1181, 886]);
+  assert.deepEqual(dialogIn(1200, 1200, 1), [960, 720]);
+});
+
+test("dialogSize keeps a floor of 480 in a narrow window", () => {
+  assert.deepEqual(dialogIn(600, 1200, 1), [480, 480]);
+});
+
+test("dialogSize never passes 80% of a short window's height for the floor", () => {
+  assert.deepEqual(dialogIn(600, 400, 1), [480, 320]);
+  assert.deepEqual(dialogIn(1280, 300, 1), [1024, 240]);
+});
+
+test("dialogSize keeps its shape at a zoom, and its floor grows with it", () => {
+  assert.deepEqual(dialogIn(1476, 2100, 0.5), [1181, 886]);
+  assert.deepEqual(dialogIn(1476, 2100, 2), [1181, 960]);
+  assert.deepEqual(dialogIn(1920, 1080, 2), [1536, 864]);
+});
+
+test("dialogSize is compact in a window under 700 wide in the app's own pixels", () => {
+  assert.equal(dialogSize({ width: 699, height: 800 }, 1).compact, true);
+  assert.equal(dialogSize({ width: 700, height: 800 }, 1).compact, false);
+  assert.equal(dialogSize({ width: 1399, height: 800 }, 2).compact, true);
+  assert.equal(dialogSize({ width: 1400, height: 800 }, 2).compact, false);
+});
+
+test("dialogSize takes a common window when there's none to measure", () => {
+  assert.deepEqual(dialogSize(undefined, 1), {
+    width: 1024,
+    height: 640,
+    compact: false,
+  });
 });
 
 test("rawArgs lists the state folder, or prints one file of it", () => {
@@ -768,6 +835,24 @@ test("records names a record's kind by kind, why, role, round, then run", () => 
     "round 3",
     "fix",
     "record",
+  ]);
+});
+
+test("records leads a reviewer's record with which reviewer it is", () => {
+  const kinds = [
+    { role: "reviewer", reviewer: "security", round: 1 },
+    { role: "reviewer", reviewer: "spec", round: 1 },
+    { role: "reviewer", round: 1 },
+    { role: "security", round: 1 },
+    { role: "worker", reviewer: "security" },
+  ].map((record) => records(JSON.stringify(record))[0].kind);
+
+  assert.deepEqual(kinds, [
+    "security",
+    "spec",
+    "reviewer",
+    "security",
+    "worker",
   ]);
 });
 

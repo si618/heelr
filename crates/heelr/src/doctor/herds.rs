@@ -20,13 +20,7 @@ pub struct Lost {
 
 /// The roles `hc` is asked for, by label, to find each herd. A role Heelr doesn't set has no
 /// label value to ask for.
-const HERD: [Role; 5] = [
-    Role::Worker,
-    Role::Reviewer,
-    Role::Security,
-    Role::Adversary,
-    Role::Verifier,
-];
+const HERD: [Role; 3] = [Role::Worker, Role::Reviewer, Role::Verifier];
 
 /// Every space on the machine whose herd lives and whose drover doesn't, by id.
 pub fn lost(hc: &impl Hc) -> Result<Vec<Lost>, Error> {

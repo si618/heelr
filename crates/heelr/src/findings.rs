@@ -124,44 +124,37 @@ impl Reviewer {
     }
 
     /// What a line for a person calls it.
-    pub(crate) fn title(self) -> String {
+    pub fn title(self) -> String {
         match self {
             Self::Standards => "standards reviewer".to_string(),
             Self::Security => "security reviewer".to_string(),
-            Self::Adversary => "adversary".to_string(),
+            Self::Adversary => "adversarial reviewer".to_string(),
             Self::Named(name) => format!("`{name}` reviewer"),
         }
     }
 
-    /// The `heelr.role` of the terminal Heelr starts it in. A reviewer a playbook named is a
-    /// reviewer, and its `heelr.reviewer` label says which.
-    pub(crate) const fn role(self) -> Role {
-        match self {
-            Self::Standards | Self::Named(_) => Role::Reviewer,
-            Self::Security => Role::Security,
-            Self::Adversary => Role::Adversary,
-        }
-    }
-
-    /// The reviewer that a terminal with `labels` is, when it's one.
+    /// The reviewer that a terminal with `labels` is, when it's one: the one its
+    /// `heelr.reviewer` label names, and `standards` without a label it can read.
     pub(crate) fn of(labels: &BTreeMap<String, String>) -> Option<Self> {
-        match Role::of(labels)? {
-            Role::Reviewer => Some(
-                labels
-                    .get(REVIEWER_LABEL)
-                    .and_then(|name| Self::named(name).ok())
-                    .unwrap_or(Self::Standards),
-            ),
-            Role::Security => Some(Self::Security),
-            Role::Adversary => Some(Self::Adversary),
-            _ => None,
+        if Role::of(labels)? != Role::Reviewer {
+            return None;
         }
+        let named = labels
+            .get(REVIEWER_LABEL)
+            .and_then(|name| Self::named(name).ok());
+        Some(named.unwrap_or(Self::Standards))
     }
 
     /// Whether the live terminal with `labels` is this reviewer.
     pub(crate) fn is(self, labels: &BTreeMap<String, String>) -> bool {
         Self::of(labels) == Some(self)
     }
+}
+
+/// What a line for a person calls the agent with `role`: a reviewer by which one it is, when
+/// that's known, and any other by its role.
+pub(crate) fn role_title(role: &Role, reviewer: Option<Reviewer>) -> String {
+    reviewer.map_or_else(|| role.as_str().to_string(), Reviewer::title)
 }
 
 /// `name` as text that lasts as long as the process. Each name is kept once.
@@ -516,7 +509,7 @@ pub struct Assigned {
     /// The review, by its worktree's name.
     pub review: String,
     pub round: u32,
-    /// Which reviewer the terminal's role makes it. A terminal that's no reviewer counts as
+    /// Which reviewer the terminal's labels make it. A terminal that's no reviewer counts as
     /// `standards`, as a command run by hand does.
     pub reviewer: Reviewer,
 }
