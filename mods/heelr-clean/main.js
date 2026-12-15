@@ -193,6 +193,9 @@ export default class HeelrClean extends View {
       while ("removing" in result) {
         removed = true;
         this.busy = "remove";
+        // An error of this dialog's own call, such as one that waited for that removal until
+        // its time limit, says nothing of how it ends. The next list does.
+        this.error = null;
         this.list = null;
         cx.notify();
         await cx.sleep(WATCH_MS);

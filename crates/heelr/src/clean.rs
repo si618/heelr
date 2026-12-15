@@ -49,7 +49,7 @@ use crate::waiting::Waiting;
 use crate::watch::{self, Kind, News};
 
 use items::{Items, OldLines};
-use under_way::{Removing, UnderWay};
+use under_way::{Removing, Taking, UnderWay};
 
 pub mod items;
 mod under_way;
@@ -82,7 +82,7 @@ pub struct Cleaned {
     /// is gone, so every count is 0 and `items` is `None`.
     pub removing: bool,
     /// Why the last removal in the space failed, or that it was stopped. `None` once one
-    /// succeeds, and when nothing is left to remove.
+    /// succeeds, and when nothing that removal was to take is left.
     pub failed: Option<String>,
     /// The runs that are over: none has a live terminal, and none waits on the engineer.
     pub runs: Vec<String>,
@@ -537,16 +537,21 @@ fn recent(space: &Space, since: u64) -> Result<BTreeSet<String>, Error> {
         let Some(run) = name.strip_suffix(".md") else {
             continue;
         };
-        let written = fs::metadata(space.brief(run))
-            .and_then(|brief| brief.modified())
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .and_then(|age| u64::try_from(age.as_millis()).ok());
-        if written.is_none_or(|written| written >= since) {
+        if brief_time(space, run).is_none_or(|written| written >= since) {
             runs.insert(run.to_string());
         }
     }
     Ok(runs)
+}
+
+/// When the brief of `run` was written, in milliseconds since the Unix epoch. `None` when it
+/// has none, or its time can't be read.
+fn brief_time(space: &Space, run: &str) -> Option<u64> {
+    fs::metadata(space.brief(run))
+        .and_then(|brief| brief.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .and_then(|age| u64::try_from(age.as_millis()).ok())
 }
 
 /// Removes from `space` what `heelr clean --yes` removes, except what is as new as the news
@@ -744,6 +749,10 @@ fn sweep(
         _ => (true, None),
     };
 
+    let old = watch::old_lines(&space, since)?;
+    let failed = failed
+        .zip(items.as_ref())
+        .and_then(|(failure, items)| failure.why(items, old.first().map(|line| line.at)));
     let mut cleaned = Cleaned {
         schema: SCHEMA,
         space: space_id,
@@ -751,7 +760,7 @@ fn sweep(
         removed: remove,
         changed: !remove && matches!(removal, Removal::Listed(_)),
         removing: false,
-        failed: None,
+        failed,
         news: found.told,
         progress: found.reported,
         sessions: found.started,
@@ -770,15 +779,28 @@ fn sweep(
             .filter(|(_, _, held)| !(held.unread.is_empty() && held.reflections.is_empty()))
             .map(|(_, _, held)| held.clone())
             .collect(),
-        log: watch::old_lines(&space, since)?.len(),
+        log: old.len(),
         done,
         items: items.filter(|_| !remove),
     };
     if !remove {
-        cleaned.failed = failed.filter(|_| !cleaned.is_empty());
         return Ok(cleaned);
     }
 
+    let taking = Taking {
+        at,
+        runs: cleaned
+            .runs
+            .iter()
+            .map(|run| (run.clone(), brief_time(&space, run)))
+            .collect(),
+        reviews: cleaned.reviews.clone(),
+        closed: cleaned.closed.clone(),
+        log: match &lines {
+            Some(OldLines { count, newest }) => (*count > 0).then_some(*newest),
+            None => old.last().map(|line| line.at),
+        },
+    };
     let remove = || -> Result<usize, Error> {
         forget_runs(&space, &cleaned.runs, &found.briefs, at)?;
         space
@@ -805,7 +827,7 @@ fn sweep(
         watch::trim(&space, since, most)
     };
     cleaned.log = match removing {
-        Some(removing) => removing.run(remove),
+        Some(removing) => removing.run(taking, remove),
         None => remove(),
     }?;
     Ok(cleaned)
@@ -1283,7 +1305,7 @@ mod tests {
 
         let found = Removing::hold(&space)
             .unwrap()
-            .run(|| under_way::find(&space));
+            .run(taking(&[]), || under_way::find(&space));
 
         assert!(matches!(found.unwrap(), UnderWay::Running));
     }
@@ -1311,36 +1333,166 @@ mod tests {
         assert!(refused.changed);
         assert_eq!(still.failed, after.failed);
         assert!(removed.removed);
+        assert_eq!(fs::read_to_string(space.clean_lock()).unwrap(), "");
         assert_eq!(next.runs, ["later"]);
         assert_eq!(next.failed, None);
     }
 
-    #[test]
-    fn clean_says_that_the_last_removal_was_stopped_only_while_something_is_left() {
-        let (state, space) = space();
-        let list = || clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
-        let stopped = std::panic::catch_unwind(|| {
-            Removing::hold(&space)
-                .unwrap()
-                .run(|| -> Result<(), Error> { panic!("stopped") })
-        });
-
-        let left = list();
-        for run in ["old", "older"] {
-            fs::remove_file(space.brief(run)).unwrap();
+    /// What a removal at `NOW` was to take, when that was `runs`, which had no brief.
+    fn taking(runs: &[&str]) -> Taking {
+        Taking {
+            at: NOW,
+            runs: runs.iter().map(|run| (run.to_string(), None)).collect(),
+            reviews: Vec::new(),
+            closed: Vec::new(),
+            log: None,
         }
+    }
+
+    /// Leaves `space` as a removal of `taking` does when it's killed before it removes
+    /// anything.
+    fn stopped(space: &Space, taking: Taking) {
+        let run = std::panic::AssertUnwindSafe(|| {
+            Removing::hold(space)
+                .unwrap()
+                .run(taking, || -> Result<(), Error> { panic!("stopped") })
+        });
+        std::panic::catch_unwind(run).unwrap_err();
+    }
+
+    /// Why the last removal in `sp1` failed, as a list says it after `NOW`.
+    fn failed_of(state: &TempDir) -> Option<String> {
+        let later = NOW + 2 * DAY;
+        clean(&hc(), state.path(), Some("sp1"), false, later)
+            .unwrap()
+            .failed
+    }
+
+    const STOPPED: &str = "it was stopped before it finished";
+
+    #[test]
+    fn clean_says_that_the_last_removal_was_stopped_until_what_it_was_to_take_is_gone() {
+        let (state, space) = space();
+        stopped(&space, taking(&["old"]));
+
+        let before = failed_of(&state);
+        // The watcher's own removal takes what's left, and a run of the same name ends later.
+        clean_hidden(&hc(), state.path(), "sp1", 0, u64::MAX).unwrap();
+        left(&space, "old", Kind::Ready, NOW);
+        let after = clean(&hc(), state.path(), Some("sp1"), false, NOW + 2 * DAY).unwrap();
+
+        assert_eq!(before.as_deref(), Some(STOPPED));
+        assert_eq!(after.runs, ["old"]);
+        assert_eq!(after.failed, None);
+    }
+
+    #[test]
+    fn clean_knows_what_a_stopped_removal_left_by_a_brief_a_space_or_a_log_line() {
+        let (state, space) = space();
         for log in [space.news(), space.progress(), space.sessions()] {
             fs::remove_file(log.path()).unwrap();
         }
-        let empty = list();
+        closed(&state, "sp2");
+        logged(&space, 1..=watch::LINES_KEPT as u64 + 5);
+        let written = brief_time(&space, "old");
+        let said = |taking| {
+            stopped(&space, taking);
+            failed_of(&state).is_some()
+        };
+        let brief = |written| Taking {
+            runs: vec![("old".to_string(), written)],
+            ..taking(&[])
+        };
+        let space_closed = |name: &str| Taking {
+            closed: vec![name.to_string()],
+            ..taking(&[])
+        };
+        let log = |newest| Taking {
+            log: newest,
+            ..taking(&[])
+        };
 
-        assert!(stopped.is_err());
-        assert_eq!(
-            left.failed.as_deref(),
-            Some("it was stopped before it finished")
-        );
-        assert!(empty.is_empty());
-        assert_eq!(empty.failed, None);
+        assert!(said(brief(written)));
+        assert!(!said(brief(written.map(|at| at - 1))), "another brief");
+        assert!(!said(brief(None)), "a brief written since");
+        let other = Taking {
+            runs: vec![("another".to_string(), written)],
+            ..taking(&[])
+        };
+        assert!(!said(other), "the brief of a run with another name");
+        assert!(said(space_closed("sp2")));
+        assert!(!said(space_closed("sp3")));
+        assert!(said(log(Some(1))));
+        assert!(!said(log(Some(0))), "lines that are all newer");
+        assert!(!said(log(None)));
+    }
+
+    #[test]
+    fn clean_knows_a_review_a_stopped_removal_left_from_a_later_one_of_its_name() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let repository = repository();
+        let head = head_of(repository.path());
+        let gone = repository.path().join("gone");
+        reviewed(&space, repository.path(), &gone, "gone", &head);
+        let round = items_of(&state).reviews[0].rounds[0].at;
+        let said = |at, name: &str| {
+            let reviews = vec![name.to_string()];
+            stopped(
+                &space,
+                Taking {
+                    at,
+                    reviews,
+                    ..taking(&[])
+                },
+            );
+            failed_of(&state).is_some()
+        };
+
+        assert!(said(round + 1, "gone"));
+        assert!(!said(round, "gone"), "a round frozen since");
+        assert!(!said(round + 1, "other"));
+    }
+
+    #[test]
+    fn a_failed_removal_of_a_list_records_the_old_lines_that_were_listed() {
+        let (state, space) = space();
+        logged(&space, 1..=watch::LINES_KEPT as u64 + 5);
+        fs::remove_file(space.brief("old")).unwrap();
+        fs::create_dir(space.brief("old")).unwrap();
+        let listed = items_of(&state).listed;
+        logged(&space, NOW..NOW + 3);
+
+        clean_listed(&hc(), state.path(), Some("sp1"), &listed, NOW).unwrap_err();
+
+        let said = fs::read_to_string(space.clean_lock()).unwrap();
+        let said: serde_json::Value = serde_json::from_str(&said).unwrap();
+        assert_eq!(said["taking"]["log"], 5);
+    }
+
+    #[test]
+    fn a_failed_removal_records_everything_it_was_to_take() {
+        let (state, space) = space();
+        let repository = repository();
+        let head = head_of(repository.path());
+        let gone = repository.path().join("gone");
+        reviewed(&space, repository.path(), &gone, "gone", &head);
+        closed(&state, "sp2");
+        logged(&space, 1..=watch::LINES_KEPT as u64 + 5);
+        let written = brief_time(&space, "older");
+        fs::remove_file(space.brief("old")).unwrap();
+        fs::create_dir(space.brief("old")).unwrap();
+
+        clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap_err();
+
+        let said = fs::read_to_string(space.clean_lock()).unwrap();
+        let said: serde_json::Value = serde_json::from_str(&said).unwrap();
+        let taking = &said["taking"];
+        assert_eq!(taking["at"], NOW);
+        assert_eq!(taking["runs"][1], serde_json::json!(["older", written]));
+        assert_eq!(taking["reviews"], serde_json::json!(["gone"]));
+        assert_eq!(taking["closed"], serde_json::json!(["sp2"]));
+        assert_eq!(taking["log"], 5);
     }
 
     #[test]

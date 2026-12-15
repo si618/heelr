@@ -205,7 +205,7 @@ changed: boolean,
 removing: boolean, 
 /**
  * Why the last removal in the space failed, or that it was stopped. `None` once one
- * succeeds, and when nothing is left to remove.
+ * succeeds, and when nothing that removal was to take is left.
  */
 failed: string | null, 
 /**
