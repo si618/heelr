@@ -528,12 +528,12 @@ fn folders_section(text: &mut String, folders: &Folders) {
         return;
     }
     text.push_str(
-        "Read a repository's files, such as `AGENTS.md`, `REVIEW.md`, and `heelr.json`, by their full path in the folder of the run or review they're about. The folder you started in can be another repository.\n\n",
+        "Read a repository's files, such as `AGENTS.md`, `REVIEW.md`, and `heelr.json`, by their full path in the checkout that holds the folder of the run or review they're about. The folder you started in can be another repository.\n\n",
     );
     let mut line = |label: &str, folder: &Path, repository: Option<&PathBuf>| {
         let _ = write!(text, "- **{label}:** `{}`", folder.display());
         if let Some(repository) = repository {
-            let _ = write!(text, ", a worktree of `{}`", repository.display());
+            let _ = write!(text, ", in a worktree of `{}`", repository.display());
         }
         if !folder.is_dir() {
             text.push_str(". The folder is gone");

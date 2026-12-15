@@ -696,12 +696,19 @@ fn reflect_names_the_folder_of_each_run_and_says_when_it_is_gone() {
     let space = sp1(state.path());
     let there = tempfile::tempdir().unwrap();
     let gone = there.path().join("gone");
-    for line in [
-        json!({ "role": "drover", "session": "s", "folder": there.path(), "at": 1 }),
-        json!({ "role": "reviewer", "review": "c", "session": "s", "folder": there.path(), "at": 1 }),
-    ] {
-        space.sessions().append(&line).unwrap();
-    }
+    let checkout = there.path().join("c");
+    fs::create_dir(&checkout).unwrap();
+    space
+        .sessions()
+        .append(&json!({ "role": "drover", "session": "s", "folder": there.path(), "at": 1 }))
+        .unwrap();
+    space
+        .review("c")
+        .append(&json!({
+            "n": 1, "at": 2, "root": checkout, "base": "b", "base_from": "branch-point",
+            "snapshot": "s", "reference": "r", "head": null,
+        }))
+        .unwrap();
     space
         .worktrees()
         .append(&json!({
@@ -714,8 +721,9 @@ fn reflect_names_the_folder_of_each_run_and_says_when_it_is_gone() {
     let there = there.path().display();
     assert!(
         text.contains(&format!(
-            "can be another repository.\n\n- **The drover:** `{there}`\n- **Run `a`:** `{}`, a worktree of `/repo`. The folder is gone\n- **Review `c`, of no run:** `{there}`\n\n## Prompts\n",
-            gone.display()
+            "can be another repository.\n\n- **The drover:** `{there}`\n- **Run `a`:** `{}`, in a worktree of `/repo`. The folder is gone\n- **Review `c`, of no run:** `{}`\n\n## Prompts\n",
+            gone.display(),
+            checkout.display()
         )),
         "{text}"
     );
