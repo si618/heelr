@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   addedLines,
@@ -1132,7 +1132,7 @@ test("install-hooks in a worktree of a bare clone installs one copy for every wo
 
   assert.match(
     inBare("config", "core.hooksPath"),
-    /^(?:\/|[A-Za-z]:\/).*\/clone\/\.bare\/heelr-hooks$/m,
+    /^(?:\/|[A-Za-z]:\/).*\/clone\/\.bare\/heelr-hooks\/[^/]+$/m,
   );
   assert.equal(result.status, 1);
   assert.match(result.stderr, /^the commit message:1: matches a branch/m);
@@ -1149,11 +1149,32 @@ test("pre-push checks a push from a bare clone's folders by the pushed commit's 
   inBare("remote", "set-url", "origin", join(repo, "..", "remote.git"));
   inBare("worktree", "add", "--quiet", join(clone, "main"), "main");
   install(join(clone, "main"));
-  const commit = (message) => {
-    const tree = inBare("rev-parse", "main^{tree}").trim();
-    return inBare("commit-tree", tree, "-p", "main", "-m", message).trim();
+  // Each pushed commit's lists differ from main's, which the bare repository's HEAD names
+  // too. One allows a name and an author that main's don't, and one drops a name they do.
+  const work = join(clone, "work");
+  inBare("worktree", "add", "--quiet", "--detach", work, "main");
+  const commit = (allow, identities, message, author) => {
+    writeFileSync(join(work, "leaks.allow.txt"), allow);
+    writeFileSync(join(work, "leaks.identities.txt"), identities);
+    const none = `core.hooksPath=${join(clone, "none")}`;
+    const args = ["-c", none, "commit", "--quiet", "--all", "-m", message];
+    execFileSync("git", [...args, "--author", author], { cwd: work, env });
+    const tip = { cwd: work, env, encoding: "utf8" };
+    return execFileSync("git", ["rev-parse", "HEAD"], tip).trim();
   };
-  const bad = commit("see users/fabrikam/fix");
+  const ada = "Ada Example <ada@example.com>";
+  const bo = "Bo Example <bo@example.com>";
+  const good = commit(
+    "example.com\nfabrikam\n",
+    `${ada}\n${bo}\n`,
+    "see users/fabrikam/fix",
+    bo,
+  );
+  execFileSync("git", ["checkout", "--quiet", "main", "--detach"], {
+    cwd: work,
+    env,
+  });
+  const bad = commit("example.com\n", `${ada}\n`, "see users/contoso/fix", ada);
 
   for (const cwd of [bare, clone]) {
     const push = (...args) =>
@@ -1162,7 +1183,7 @@ test("pre-push checks a push from a bare clone's folders by the pushed commit's 
         env,
         encoding: "utf8",
       });
-    const clean = push("main:refs/heads/old");
+    const clean = push(`${good}:refs/heads/old`);
     const named = push(`${bad}:refs/heads/bad`);
     const deleted = push("--delete", "old");
 
@@ -1176,49 +1197,156 @@ test("pre-push checks a push from a bare clone's folders by the pushed commit's 
   }
 });
 
-test("install-hooks replaces its whole folder, and leaves the clone's own hooks alone", (t) => {
-  const { repo, install } = hooked(t);
+/** The files in the folder git runs hooks from, by name. */
+function configuredHooks(git) {
+  const folder = git("config", "core.hooksPath").trim();
+  return Object.fromEntries(
+    readdirSync(folder)
+      .sort()
+      .map((name) => [name, readFileSync(join(folder, name), "utf8")]),
+  );
+}
+
+test("install-hooks has git run only what it copied, and leaves the clone's own hooks alone", (t) => {
+  const { repo, git, install } = hooked(t);
   const own = join(repo, ".git", "hooks", "pre-commit");
   mkdirSync(join(own, ".."), { recursive: true });
   writeFileSync(own, "mine");
-  const installed = join(repo, ".git", "heelr-hooks");
-  writeFileSync(join(installed, "post-checkout"), "removed since");
-  writeFileSync(join(installed, "pre-push"), "old");
+  const before = git("config", "core.hooksPath").trim();
+  writeFileSync(join(before, "post-checkout"), "removed since");
+  writeFileSync(join(before, "pre-push"), "old");
 
   install();
 
-  assert.deepEqual(readdirSync(installed).sort(), [
+  const hooks = configuredHooks(git);
+  assert.deepEqual(Object.keys(hooks), [
     "commit-msg",
     "leaks.mjs",
     "pre-commit",
     "pre-push",
   ]);
   assert.equal(
-    readFileSync(join(installed, "pre-push"), "utf8"),
+    hooks["pre-push"],
     readFileSync(join(repo, ".githooks", "pre-push"), "utf8"),
   );
   assert.equal(readFileSync(own, "utf8"), "mine");
 });
 
-test("install-hooks --if-missing keeps an installed copy, and replaces the old relative setting", (t) => {
+test("install-hooks --if-missing keeps an installed copy, and replaces the old relative setting and a folder that's gone", (t) => {
   const { repo, env, git } = hooked(t);
-  const installed = join(repo, ".git", "heelr-hooks");
   const ifMissing = () =>
     execFileSync(
       process.execPath,
       [join(repo, "scripts", "install-hooks.mjs"), "--if-missing"],
       { cwd: repo, env, encoding: "utf8" },
     );
-  writeFileSync(join(installed, "pre-push"), "kept");
+  const first = git("config", "core.hooksPath").trim();
+  writeFileSync(join(first, "pre-push"), "kept");
 
   ifMissing();
-  const kept = readFileSync(join(installed, "pre-push"), "utf8");
+  const kept = configuredHooks(git)["pre-push"];
   git("config", "core.hooksPath", ".githooks");
+  ifMissing();
+  const replaced = git("config", "core.hooksPath").trim();
+  rmSync(replaced, { recursive: true });
   ifMissing();
 
   assert.equal(kept, "kept");
-  assert.notEqual(readFileSync(join(installed, "pre-push"), "utf8"), "kept");
-  assert.match(git("config", "core.hooksPath"), /\/heelr-hooks$/m);
+  assert.match(replaced, /\/heelr-hooks\/[^/]+$/);
+  assert.notEqual(configuredHooks(git)["pre-push"], "kept");
+});
+
+/**
+ * Runs install-hooks with `action`, the text of some JavaScript, run just before its step
+ * `at`: each change it makes to a file or a folder, and each git command. Says whether the
+ * install had that many steps.
+ */
+function installWith({ repo, env }, at, action) {
+  const marker = join(repo, "..", "reached.txt");
+  const preload = join(repo, "..", "preload.mjs");
+  rmSync(marker, { force: true });
+  writeFileSync(
+    preload,
+    `import fs from "node:fs";
+import child from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const { writeFileSync } = fs;
+const { spawnSync } = child;
+let step = 0;
+let acting = false;
+for (const [from, name] of [
+  ...["chmodSync", "copyFileSync", "cpSync", "mkdirSync", "mkdtempSync", "renameSync", "rmSync", "writeFileSync"].map((name) => [fs, name]),
+  [child, "execFileSync"],
+]) {
+  const real = from[name];
+  from[name] = (...args) => {
+    if (!acting && step++ === ${at}) {
+      acting = true;
+      writeFileSync(${JSON.stringify(marker)}, "");
+      ${action}
+      acting = false;
+    }
+    return real(...args);
+  };
+}
+syncBuiltinESMExports();
+`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      pathToFileURL(preload).href,
+      join(repo, "scripts", "install-hooks.mjs"),
+    ],
+    { cwd: repo, env, encoding: "utf8" },
+  );
+  return { ...result, reached: existsSync(marker) };
+}
+
+test("an install that's stopped before any of its steps leaves the old hooks on", (t) => {
+  const setup = hooked(t);
+  const before = configuredHooks(setup.git);
+  writeFileSync(join(setup.repo, ".githooks", "pre-push"), "new");
+
+  let steps = 0;
+  while (installWith(setup, steps, "process.exit(3);").reached) {
+    assert.deepEqual(configuredHooks(setup.git), before, `step ${steps}`);
+    steps += 1;
+  }
+
+  // The last run had no step left to stop at, so it installed.
+  assert.ok(steps > 5, `only ${steps} steps`);
+  assert.equal(configuredHooks(setup.git)["pre-push"], "new");
+});
+
+test("an install that can't change git's setting fails and leaves the old hooks on", (t) => {
+  const setup = hooked(t);
+  const before = configuredHooks(setup.git);
+  writeFileSync(join(setup.repo, ".githooks", "pre-push"), "new");
+  writeFileSync(join(setup.repo, ".git", "config.lock"), "");
+
+  const result = installWith(setup, -1, "");
+
+  assert.notEqual(result.status, 0);
+  assert.deepEqual(configuredHooks(setup.git), before);
+});
+
+test("an install that runs during any step of another leaves whole hooks on, and both succeed", (t) => {
+  const setup = hooked(t);
+  const whole = configuredHooks(setup.git);
+  const script = JSON.stringify(
+    join(setup.repo, "scripts", "install-hooks.mjs"),
+  );
+  const other = `if (spawnSync(process.execPath, [${script}]).status !== 0) process.exit(4);`;
+
+  for (let step = 0; ; step += 1) {
+    const { reached, status, stderr } = installWith(setup, step, other);
+
+    assert.equal(status, 0, `step ${step}: ${stderr}`);
+    assert.deepEqual(configuredHooks(setup.git), whole, `step ${step}`);
+    if (!reached) break;
+  }
 });
 
 test("a hook that git runs from a worktree fails, and says to install the hooks", (t) => {
