@@ -57,24 +57,24 @@
 <rect x="419" y="130" width="380" height="420" rx="10" class="box"/>
 <text x="435" y="158" class="h2" text-anchor="start">herdr-core (hc)</text>
 <text x="435" y="178" class="small muted mono" text-anchor="start">terminals labelled herdr.space=&lt;id&gt;</text>
-<rect x="435" y="192" width="310" height="60" rx="10" class="inner"/>
-<text x="447" y="217" class="h3" text-anchor="start">Drover</text>
-<text x="447" y="238" class="mono small muted" text-anchor="start">heelr.role · heelr.verdict</text>
-<rect x="435" y="262" width="310" height="60" rx="10" class="inner"/>
-<text x="447" y="287" class="h3" text-anchor="start">Watcher</text>
-<text x="447" y="308" class="mono small muted" text-anchor="start">heelr watch · heelr.space · no tab</text>
-<rect x="435" y="332" width="310" height="60" rx="10" class="inner"/>
-<text x="447" y="357" class="h3" text-anchor="start">Workers</text>
-<text x="447" y="378" class="mono small muted" text-anchor="start">agents · heelr.run · .session · .done</text>
-<rect x="435" y="402" width="310" height="60" rx="10" class="inner"/>
-<text x="447" y="427" class="h3" text-anchor="start">Reviewers · verifier · reflector</text>
-<text x="733" y="427" class="mono small muted" text-anchor="end">heelr.role</text>
-<text x="447" y="448" class="mono small muted" text-anchor="start">heelr.review* .round .reflection</text>
-<rect x="435" y="472" width="310" height="60" rx="10" class="inner planned"/>
-<text x="447" y="497" class="h3 muted" text-anchor="start">Agent profiles · Phase 5</text>
-<text x="447" y="518" class="mono small muted" text-anchor="start">heelr start · claude pi codex agy</text>
-<line x1="772" y1="292" x2="772" y2="224" class="arrow" marker-end="url(#head)"/>
-<text x="772" y="312" class="small muted" text-anchor="middle">news</text>
+<rect x="435" y="192" width="310" height="54" rx="10" class="inner"/>
+<text x="447" y="214" class="h3" text-anchor="start">Drover</text>
+<text x="447" y="234" class="mono small muted" text-anchor="start">heelr.role · heelr.verdict</text>
+<rect x="435" y="254" width="310" height="54" rx="10" class="inner"/>
+<text x="447" y="276" class="h3" text-anchor="start">Watcher</text>
+<text x="447" y="296" class="mono small muted" text-anchor="start">heelr watch · heelr.space · no tab</text>
+<rect x="435" y="316" width="310" height="54" rx="10" class="inner"/>
+<text x="447" y="338" class="h3" text-anchor="start">Workers</text>
+<text x="447" y="358" class="mono small muted" text-anchor="start">agents · heelr.run .session .done</text>
+<rect x="435" y="378" width="310" height="74" rx="10" class="inner"/>
+<text x="447" y="400" class="h3" text-anchor="start">Reviewers · verifier · reflector</text>
+<text x="447" y="420" class="mono small muted" text-anchor="start">heelr.role · heelr.reviewer</text>
+<text x="447" y="438" class="mono small muted" text-anchor="start">heelr.review .round .reflection</text>
+<rect x="435" y="460" width="310" height="54" rx="10" class="inner planned"/>
+<text x="447" y="482" class="h3 muted" text-anchor="start">Agent profiles · Phase 5</text>
+<text x="447" y="502" class="mono small muted" text-anchor="start">heelr start · claude pi codex agy</text>
+<line x1="772" y1="281" x2="772" y2="219" class="arrow" marker-end="url(#head)"/>
+<text x="772" y="301" class="small muted" text-anchor="middle">news</text>
 <rect x="828" y="130" width="342" height="420" rx="10" class="box"/>
 <text x="844" y="158" class="h2" text-anchor="start">Disk</text>
 <text x="844" y="178" class="small muted" text-anchor="start">written by the CLI alone</text>
