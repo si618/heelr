@@ -723,6 +723,33 @@ test("groups and page show a closed space whose learnings were all left out", ()
   assert.match(shown.note, /^5 later learnings go too\./);
 });
 
+test("page names every reflection, though its file was left out of the list", () => {
+  const cut = space("sp2", {
+    reflections: ["reflections/1.md", "reflections/2.md"],
+    files: [file("briefs/a.md"), file("reflections/1.md")],
+    more_files: 4,
+  });
+  const only = { ...cut, more_files: 1 };
+  const pageOf = (one) => page(listed({ closed: [one] }), "space:sp2", NOW);
+
+  const reflections = partOf(pageOf(cut), "reflections");
+
+  assert.deepEqual(
+    reflections.files.map(({ space, path, open }) => [space, path, open]),
+    [
+      ["sp2", "reflections/1.md", true],
+      ["sp2", "reflections/2.md", true],
+    ],
+  );
+  assert.deepEqual(
+    reflections.files.map((one) => one.about),
+    ["2 KiB · 2 d", ""],
+  );
+  // The reflection is named, so it isn't one of the files that go unnamed.
+  assert.match(partOf(pageOf(cut), "files").note, /^3 files go too\./);
+  assert.equal(partOf(pageOf(only), "files").note, "");
+});
+
 test("groups counts a closed space's files with the ones left out", () => {
   const list = listed({
     closed: [space("sp2", { unread: [], more_files: 40 })],

@@ -628,8 +628,17 @@ function reviewPage(review, space, now) {
  */
 function spacePage(space, now) {
   const { unread, reflections } = space;
-  const read = space.files.filter((file) => reflections.includes(file.path));
+  // The list can leave a reflection's file out for its size, and never its path. A
+  // reflection can't be got back, so each is named, and its path is enough to show it.
+  const read = reflections.map((path) => {
+    const file = space.files.find((one) => one.path === path);
+    return file
+      ? fileRow(space.space, file, now, true)
+      : { space: space.space, path, name: path, about: "", open: true };
+  });
   const rest = space.files.filter((file) => !reflections.includes(file.path));
+  const unnamed =
+    space.files.length + space.more_files - read.length - rest.length;
   const where =
     space.folder === null ? "" : ` Its drover ran in ${space.folder}.`;
   return {
@@ -667,13 +676,13 @@ function spacePage(space, now) {
               title: "Reflections",
               note: "They go with the space.",
               alert: true,
-              files: read.map((file) => fileRow(space.space, file, now, true)),
+              files: read,
             }),
           ]),
       part({
         id: "files",
         title: "Files",
-        note: partNote(rest, space.more_files, "file", "files"),
+        note: partNote(rest, unnamed, "file", "files"),
         files: rest.map((file) => fileRow(space.space, file, now, false)),
       }),
     ],
