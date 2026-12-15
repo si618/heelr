@@ -78,7 +78,7 @@ pub struct Seat {
     /// Whether `hc` lists the terminal now.
     pub live: bool,
     pub role: Option<Role>,
-    /// Which reviewer it is, by name, such as `security`. `None` for any other role.
+    /// Which reviewer it is, by name, such as `security`. Empty for any other role.
     pub reviewer: Option<Reviewer>,
     /// What a panel calls that reviewer, such as `security reviewer`.
     pub reviewer_title: Option<String>,

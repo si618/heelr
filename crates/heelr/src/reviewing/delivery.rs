@@ -320,8 +320,8 @@ mod tests {
 
         of_run(&hc, &space, "sp1", "fix-anchors", 5);
 
-        // Starting `standards` last means a reviewer whose
-        // start fails ends the step before `standards` has a brief that names it.
+        // Starting `standards` last means a reviewer whose start fails ends the step before
+        // `standards` has a brief that names it.
         assert_eq!(agents_of(&hc.launched.borrow()), ["security", "standards"]);
     }
 

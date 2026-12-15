@@ -56,7 +56,7 @@ kind: string | null, cwd: string | null,
  */
 role: Role | null, 
 /**
- * Which reviewer it is, by name, such as `security`. `None` for any other role.
+ * Which reviewer it is, by name, such as `security`. Empty for any other role.
  */
 reviewer: Reviewer | null, 
 /**
@@ -360,7 +360,7 @@ address: string | null,
  */
 live: boolean, role: Role | null, 
 /**
- * Which reviewer it is, by name, such as `security`. `None` for any other role.
+ * Which reviewer it is, by name, such as `security`. Empty for any other role.
  */
 reviewer: Reviewer | null, 
 /**

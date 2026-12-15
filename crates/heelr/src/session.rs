@@ -87,13 +87,14 @@ fn is_title_word(word: &str) -> bool {
     word.starts_with(|c: char| c.is_ascii_alphanumeric()) && word.chars().all(allowed)
 }
 
-/// The title of the terminal with `role` and the rest of its `labels`, which is `reviewer`
-/// when it's one: what its tab reads in the Herdr app. A worker's is its run, a reviewer's
-/// and a verifier's are [`round_title`], and the drover's is [`DROVER_TITLE`]. A round's
-/// title names `delivered`, the run whose work the round reads. A review goes by its
-/// worktree's folder, which isn't the run's name when the run has no worktree of its own, so
-/// the review's name stands in only when no run is known. `None` for any other role, and for
-/// a run or a review whose name [`is_title_word`] refuses.
+/// The title of a terminal: what its tab reads in the Herdr app. `role` is the terminal's
+/// role, `reviewer` says which reviewer it is when that role is `reviewer`, and `labels`
+/// holds the rest of its labels. A worker's title is its run, a reviewer's and a verifier's
+/// are [`round_title`], and the drover's is [`DROVER_TITLE`]. A round's title names
+/// `delivered`, the run whose work the round reads. A review goes by its worktree's folder,
+/// which isn't the run's name when the run has no worktree of its own, so the review's name
+/// stands in only when no run is known. `None` for any other role, and for a run or a
+/// review whose name [`is_title_word`] refuses.
 fn title(
     role: &Role,
     reviewer: Option<Reviewer>,
