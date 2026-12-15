@@ -33,10 +33,10 @@ import {
   askArgs,
   candidates,
   current,
+  dialogSize,
   dragWidth,
   fileTarget,
   fileView,
-  isCompact,
   listWidth,
   marked,
   logSection,
@@ -176,9 +176,6 @@ export default class HeelrDebug extends View {
     this.width = listWidth(stored(WIDTH_KEY));
     /** @type {{ start: number, from: number } | null} */
     this.drag = null;
-    // The dialog's own width in window pixels, once the app has laid it out.
-    /** @type {number | undefined} */
-    this.across = undefined;
     // The search: its box, the text heelr was last asked to find, what it found or why it
     // couldn't, and whether a search runs. Each change counts, so only the last change of
     // a pause searches.
@@ -1280,10 +1277,8 @@ export default class HeelrDebug extends View {
     const t = colours();
     const zoom = /** @type {number | undefined} */ (settings().zoom) || 1;
     // `herdr-app check` draws a mod with no window to measure.
-    const compact = isCompact(
-      this.across ?? globalThis.window?.viewport_size?.().width,
-      zoom,
-    );
+    const size = dialogSize(globalThis.window?.viewport_size?.(), zoom);
+    const compact = size.compact;
     const section = current(this.section);
     const now = Date.now();
     const query = this.search.value().trim();
@@ -1447,15 +1442,12 @@ export default class HeelrDebug extends View {
       h_flex()
         .id("heelr-debug")
         .track_focus(this.handle)
-        // `mod.json` sizes the dialog as a share of the window, and the app sizes it again
-        // as the window changes. The mod fills it.
-        .size_full()
+        // The app sizes the width, from `mod.json`. The height is the mod's, less the
+        // dialog's border, a window pixel at the top and the bottom.
+        .w_full()
+        .h(size.height - 2 / zoom)
         .min_h(0)
         .items_start()
-        .on_size_change((size, cx) => {
-          this.across = size.width;
-          cx.notify();
-        })
         .on_key_down((event, cx) => {
           // Ctrl+F, or Cmd+F on macOS, puts the keyboard in the search box.
           if (

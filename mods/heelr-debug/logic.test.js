@@ -8,7 +8,6 @@ import {
   LIST_WIDTH,
   TEXT_LINES,
   dragWidth,
-  isCompact,
   fileTarget,
   listWidth,
   marked,
@@ -26,6 +25,7 @@ import {
   askArgs,
   candidates,
   current,
+  dialogSize,
   fileView,
   frontMatter,
   jsonRuns,
@@ -40,6 +40,7 @@ import {
   wrapPieces,
   wrapStored,
   JSON_PIECES,
+  WIDTH_SHARE,
   WRAP_KEY,
   logSection,
   newsSection,
@@ -590,63 +591,63 @@ test("stateGroups takes the inbox and what to clean up from the status", () => {
 });
 
 /**
- * The dialog's size in window pixels, as the app works it out from `mod.json`: up to 1 is a
- * share of the window, and more is pixels that grow with the zoom.
- * @param {[number, number]} window
+ * The dialog's width and height in window pixels, rounded.
+ * @param {number} width
+ * @param {number} height
  * @param {number} zoom
  */
-function dialogIn([width, height], zoom) {
+function dialogIn(width, height, zoom) {
+  const size = dialogSize({ width, height }, zoom);
+  return [Math.round(size.width * zoom), Math.round(size.height * zoom)];
+}
+
+test("mod.json gives the width dialogSize works from, and leaves the height to the mod", () => {
   const { overlay } = JSON.parse(
     readFileSync(new URL("./mod.json", import.meta.url), "utf8"),
   );
-  const span = (/** @type {number} */ size, /** @type {number} */ full) =>
-    size <= 1 ? full * size : size * zoom;
-  return {
-    width: span(overlay.width, width),
-    height: span(overlay.height, height),
-  };
-}
 
-test("mod.json sizes the dialog as the same share of any window at any zoom", () => {
-  const first = dialogIn([1000, 1000], 1);
-
-  for (const [width, height] of /** @type {[number, number][]} */ ([
-    [600, 800],
-    [1280, 400],
-    [1280, 800],
-    [2400, 2025],
-  ]))
-    for (const zoom of [0.5, 1, 2]) {
-      const dialog = dialogIn([width, height], zoom);
-
-      const at = `${width}x${height} at zoom ${zoom}`;
-      assert.ok(dialog.width < width && dialog.height < height, at);
-      assert.ok(
-        Math.abs(dialog.width / width - first.width / 1000) < 1e-9,
-        `the width's share in ${at}`,
-      );
-      assert.ok(
-        Math.abs(dialog.height / height - first.height / 1000) < 1e-9,
-        `the height's share in ${at}`,
-      );
-    }
+  assert.equal(overlay.width, WIDTH_SHARE);
+  assert.equal(overlay.height, undefined);
 });
 
-test("mod.json's dialog is larger than the old 880 by 620 in a window of 1920 by 1080", () => {
-  const dialog = dialogIn([1920, 1080], 1);
-
-  assert.ok(dialog.width > 880, `${dialog.width} wide`);
-  assert.ok(dialog.height > 620, `${dialog.height} high`);
+test("dialogSize is 80% of a landscape window each way", () => {
+  assert.deepEqual(dialogIn(1920, 1080, 1), [1536, 864]);
+  assert.deepEqual(dialogIn(2560, 1440, 1), [2048, 1152]);
 });
 
-test("isCompact goes by the dialog's width in the app's own pixels", () => {
-  assert.equal(isCompact(699, 1), true);
-  assert.equal(isCompact(700, 1), false);
-  assert.equal(isCompact(1399, 2), true);
-  assert.equal(isCompact(1400, 2), false);
-  assert.equal(isCompact(350, 0.5), false);
-  assert.equal(isCompact(699, undefined), true);
-  assert.equal(isCompact(undefined, 1), false);
+test("dialogSize is no taller than 4:3 in a tall or a square window", () => {
+  assert.deepEqual(dialogIn(1476, 2100, 1), [1181, 886]);
+  assert.deepEqual(dialogIn(1200, 1200, 1), [960, 720]);
+});
+
+test("dialogSize keeps a floor of 480 in a narrow window", () => {
+  assert.deepEqual(dialogIn(600, 1200, 1), [480, 480]);
+});
+
+test("dialogSize never passes 80% of a short window's height for the floor", () => {
+  assert.deepEqual(dialogIn(600, 400, 1), [480, 320]);
+  assert.deepEqual(dialogIn(1280, 300, 1), [1024, 240]);
+});
+
+test("dialogSize keeps its shape at a zoom, and its floor grows with it", () => {
+  assert.deepEqual(dialogIn(1476, 2100, 0.5), [1181, 886]);
+  assert.deepEqual(dialogIn(1476, 2100, 2), [1181, 960]);
+  assert.deepEqual(dialogIn(1920, 1080, 2), [1536, 864]);
+});
+
+test("dialogSize is compact under 700 wide in the app's own pixels", () => {
+  assert.equal(dialogSize({ width: 874, height: 800 }, 1).compact, true);
+  assert.equal(dialogSize({ width: 875, height: 800 }, 1).compact, false);
+  assert.equal(dialogSize({ width: 1749, height: 800 }, 2).compact, true);
+  assert.equal(dialogSize({ width: 1750, height: 800 }, 2).compact, false);
+});
+
+test("dialogSize takes a common window when there's none to measure", () => {
+  assert.deepEqual(dialogSize(undefined, 1), {
+    width: 1024,
+    height: 640,
+    compact: false,
+  });
 });
 
 test("rawArgs lists the state folder, or prints one file of it", () => {

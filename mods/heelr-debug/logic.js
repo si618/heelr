@@ -629,19 +629,42 @@ export function stateGroups(state, report, now) {
   return groups;
 }
 
+/**
+ * The dialog's share of the window's width. The app sizes the width itself, from `width` in
+ * `mod.json`, which a mod can't import, so this is a copy of it that a test compares.
+ */
+export const WIDTH_SHARE = 0.8;
+
+/** The most of the window's height the dialog takes. */
+export const HEIGHT_SHARE = 0.8;
+
+/** The dialog's tallest shape, as its width over its height. */
+export const TALLEST_SHAPE = 4 / 3;
+
+/**
+ * The height, in the app's own pixels, that the shape alone never takes the dialog under.
+ * It's room for the list's sections and the first files under `State` without a scroll.
+ */
+export const HEIGHT_FLOOR = 480;
+
 /** The dialog's width under which it's drawn compact, in the app's own pixels. */
 export const COMPACT_UNDER = 700;
 
 /**
- * Whether the dialog is too narrow for its usual list and padding, so it's drawn with a
- * narrower list and less padding, which leaves the room to the output. It goes by the
- * dialog's own width, which `mod.json` sets as a share of the window.
- * @param {number | undefined} width The dialog's width in window pixels, or the window's
- *   until the dialog is measured, or nothing when neither is known.
- * @param {number | undefined} zoom
+ * The dialog's size in a window, in the app's own pixels, and whether it's compact: too
+ * narrow for its usual list and padding, so it's drawn with less of both, which leaves the
+ * room to the output.
+ * @param {{ width: number, height: number } | undefined} window The window's size, before
+ *   the zoom. `herdr-app check` has none, so it gets a common one.
+ * @param {number} zoom
  */
-export function isCompact(width, zoom) {
-  return width !== undefined && width / (zoom || 1) < COMPACT_UNDER;
+export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
+  const width = (window.width * WIDTH_SHARE) / zoom;
+  const height = Math.min(
+    (window.height * HEIGHT_SHARE) / zoom,
+    Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),
+  );
+  return { width, height, compact: width < COMPACT_UNDER };
 }
 
 /**
