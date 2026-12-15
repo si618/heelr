@@ -12,9 +12,11 @@ use crate::stamp;
 use crate::status::{self, Entry};
 
 mod commit;
+mod draft;
 mod herds;
 
 pub use commit::{with_commit, with_templates};
+pub use draft::with_draft_wait;
 pub use herds::{Lost, lost, with_herds};
 
 /// The version of the JSON this command prints. A mod checks it before it reads the rest.
@@ -32,7 +34,7 @@ pub struct Report {
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
     /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `cli-commit`,
-    /// `templates`, `space`, `herds`, or `demo`.
+    /// `templates`, `draft-wait`, `space`, `herds`, or `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
     /// One line on what the check found.

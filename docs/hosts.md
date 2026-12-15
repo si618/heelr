@@ -52,10 +52,10 @@ Each signal says what Heelr uses it for, where the code reads it, and what Heelr
   - **Used for:** Failing a worker whose status went, trying a review's owed step again, the verdicts and submissions a label or status didn't bring, ending the watcher once its space closes, and telling a dead stream from a quiet one.
   - **Read in:** `watch.rs` `watch` and `has_closed`, `watch/tracker.rs` `settle`, `hc/event.rs` `SILENCE`.
   - **Without it:** The watcher would need a timer of its own. A stream that died would look quiet for ever.
-- **Sending a line to a terminal (`hc send`), refused for a blocked program, saying whether the agent started a turn**
+- **Sending a line to a terminal (`hc send`), refused for a blocked program, held while a person has an unfinished draft there, saying whether the agent started a turn**
   - **Used for:** News for the drover, findings and submissions for a worker, and a reviewer's task.
-  - **Read in:** `watch.rs` `deliver`, `fixes.rs` `send`, `reviewer.rs` `read`.
-  - **Without it:** Nothing reaches an agent after it starts.
+  - **Read in:** `watch.rs` `deliver`, `watch/outbox.rs` `Outbox`, `fixes.rs` `send`, `reviewer.rs` `read`.
+  - **Without it:** Nothing reaches an agent after it starts. Without the hold, a line is submitted with whatever the engineer has half typed.
 - **Starting a template with a task, labels, a name, and a folder, under a parent it outlives (`--parent`, `--outlive-parent`, `--no-notify`), saying whether the task reached the agent, and the list of templates**
   - **Used for:** Workers, reviewers, verifiers, and the drover.
   - **Read in:** `hc/launch.rs` `Launch::args`, `run.rs` `start`, `reviewer.rs` `read`, `verifier.rs` `judge`, `reflect/reflector.rs` `start`, `up.rs` `up_with`, `hc.rs` `require_template`.
@@ -80,3 +80,15 @@ Each signal says what Heelr uses it for, where the code reads it, and what Heelr
   - **Used for:** `heelr doctor`.
   - **Read in:** `hc/cli.rs` `version`, `machines`, and `heelr_on`.
   - **Without it:** `heelr doctor` can't check the host.
+
+## What Heelr waits on from Herdr
+
+Each entry is something herdr-core doesn't do yet that would let Heelr drop a part of its own. Look at an entry when you move Heelr to a new `hc` version, and say in it which commit you read.
+
+- **A draft that `hc` reports, or a send with no time limit.** Last read in herdr-core at `74d904e`, on 2026-12-15, which has neither.
+  - **What to look for:** either one is enough.
+    - **A draft it reports:** a field in `hc get --json` or an event in `hc events` that says a terminal has an unfinished draft. The core already counts a draft's characters, as `draft` in `Gate` in `crates/herdr-core/src/input.rs`, and shows the count to nobody.
+    - **A send that holds:** an option of `hc send` that waits until the draft is sent or cleared, however long that takes, or one that refuses at once while there's a draft. Look at `hc send --help`, and at `terminal.send` in `hc schema`.
+  - **What Heelr could then drop:** the `draft_wait` setting it asks for, the `draft-wait` check in `heelr doctor`, and `hc/draft.rs`, which reads the setting. With a reported draft, or a refusal, the watcher could keep the news itself, and `watch/outbox.rs` could go too.
+  - **What to check first:** whether a line that ends with a backslash and Enter, and a prompt recalled with the up arrow, count as a draft by then. Neither does at `74d904e`.
+  - **Why it's here:** [heelr#107](https://github.com/si618/heelr/issues/107). Nothing is open in herdr-core for it.

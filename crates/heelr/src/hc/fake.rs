@@ -3,10 +3,11 @@
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use super::{
     AgentState, Detail, Event, Events, FirstMessage, Hc, Launch, Line, Listed, Program, RUN_LABEL,
-    Reported, Role, SPACE_LABEL, Started, Typed, WATCHED_LABEL,
+    Reported, Role, SPACE_LABEL, Sending, Started, Typed, WATCHED_LABEL,
 };
 use crate::error::Error;
 
@@ -110,6 +111,13 @@ pub(crate) struct FakeHc {
     pub sent: RefCell<Vec<(String, String)>>,
     /// Whether `send` fails, as it does for a blocked program.
     pub refuse_send: Cell<bool>,
+    /// For each call to `start_send`, in order, how many times `ended` finds the line held
+    /// before `hc` types it. After the last, a line is typed at once.
+    pub hold_sends: RefCell<std::collections::VecDeque<u32>>,
+    /// The text of every line `start_send` was asked for, in order.
+    pub send_starts: RefCell<Vec<String>>,
+    /// The text of every held line whose send was dropped before `hc` typed it.
+    pub cancelled: RefCell<Vec<String>>,
     /// Whether `send` reports that the agent didn't start a turn on the line, as `hc` does
     /// when the line waits in the agent's prompt.
     pub not_started: Cell<bool>,
@@ -171,6 +179,34 @@ impl FakeHc {
                 cwd: Some("/work".to_string()),
             })
             .collect()
+    }
+}
+
+/// A line [`FakeHc`] types once `ended` has found it held `looks` times.
+struct HeldSend<'a> {
+    hc: &'a FakeHc,
+    address: String,
+    text: String,
+    looks: u32,
+    over: bool,
+}
+
+impl Sending for HeldSend<'_> {
+    fn ended(&mut self, _wait: Duration) -> Option<Result<Typed, Error>> {
+        if self.looks > 0 {
+            self.looks -= 1;
+            return None;
+        }
+        self.over = true;
+        Some(self.hc.send(&self.address, &self.text))
+    }
+}
+
+impl Drop for HeldSend<'_> {
+    fn drop(&mut self) {
+        if !self.over {
+            self.hc.cancelled.borrow_mut().push(self.text.clone());
+        }
     }
 }
 
@@ -312,6 +348,17 @@ impl Hc for FakeHc {
         Ok(Typed {
             started: Some(!self.not_started.get()),
         })
+    }
+
+    fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error> {
+        self.send_starts.borrow_mut().push(text.to_string());
+        Ok(Box::new(HeldSend {
+            hc: self,
+            address: address.to_string(),
+            text: text.to_string(),
+            looks: self.hold_sends.borrow_mut().pop_front().unwrap_or_default(),
+            over: false,
+        }))
     }
 
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
