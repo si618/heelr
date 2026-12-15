@@ -19,6 +19,7 @@ import {
   fileArgs,
   fileKey,
   groups,
+  headerLine,
   listLine,
   openFiles,
   page,
@@ -647,6 +648,29 @@ test("listLine says how the last clean-up failed, beside what can't be shown", (
     `${said} 1 line that this heelr can't read goes too, and can't be shown.`,
   );
   assert.match(lines[3], /^Nothing was removed/);
+});
+
+test("headerLine has a spinner while heelr lists or removes, and at no other time", () => {
+  const list = everything();
+  const removed = { ...list, removed: true };
+
+  const lines = [
+    { busy: "list", list: null, removed: null },
+    { busy: "remove", list, removed: null },
+    { busy: "remove", list: null, removed: null },
+    { busy: null, list, removed: null },
+    { busy: null, list: null, removed },
+    { busy: null, list: null, removed: null },
+  ].map(headerLine);
+
+  assert.deepEqual(lines, [
+    { text: "Asking heelr", waits: true },
+    { text: "Removing", waits: true },
+    { text: "Removing", waits: true },
+    { text: summary(list), waits: false },
+    { text: removedLine(removed), waits: false },
+    { text: "", waits: false },
+  ]);
 });
 
 test("closedNotice says a removal goes on, and nothing at any other time", () => {

@@ -31,13 +31,12 @@ import {
   fileArgs,
   fileKey,
   groups,
+  headerLine,
   listLine,
   openFiles,
   page,
   parseCleaned,
   parseFile,
-  removedLine,
-  summary,
   timeText,
   toggled,
   triesNext,
@@ -69,6 +68,17 @@ const WATCH_MS = 1000;
 const mono = () =>
   /** @type {string | undefined} */ (settings().font_family) ??
   "JetBrains Mono";
+
+// The frames of a spinner, which the app's own mods draw the same way.
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/**
+ * A spinner, for something the dialog waits for, as `heelr-review` draws one. The app draws
+ * its frames itself, so it costs no render.
+ * @param {Theme} t
+ */
+const spinner = (t) =>
+  div().flex_none().text_color(t.working).child(" ").frames(SPINNER, 90);
 
 export default class HeelrClean extends View {
   /**
@@ -584,16 +594,7 @@ export default class HeelrClean extends View {
       ? () => closeOverlay(props()?.overlay)
       : null;
 
-    // One line under the name says what would go, what went, or what heelr is doing.
-    const line = this.removed
-      ? removedLine(this.removed)
-      : this.busy === "remove"
-        ? "Removing"
-        : list
-          ? summary(list)
-          : this.busy === "list"
-            ? "Asking heelr"
-            : "";
+    const line = headerLine(this);
     const listed = list?.items.listed ?? null;
     const header = h_flex()
       .flex_none()
@@ -616,7 +617,14 @@ export default class HeelrClean extends View {
               .text_color(t.foreground)
               .child("Heelr Clean up"),
           )
-          .child(div().text_size(12.5).text_color(t.muted).child(line)),
+          .child(
+            h_flex()
+              .gap(6)
+              .text_size(12.5)
+              .text_color(t.muted)
+              .when(line.waits, (el) => el.child(spinner(t)))
+              .child(div().min_w(0).child(line.text)),
+          ),
       )
       // Once there's nothing to remove, closing is all that's left to do.
       .children(

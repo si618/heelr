@@ -207,6 +207,20 @@ export function summary(list) {
 }
 
 /**
+ * The line under the dialog's name: what would go, what went, or what heelr is doing, and
+ * whether a spinner is beside it because the dialog waits.
+ * @param {{ busy: "list" | "remove" | null, list: Listed | null, removed: Cleaned | null }} state
+ */
+export function headerLine({ busy, list, removed }) {
+  if (busy === "remove") return { text: "Removing", waits: true };
+  if (busy === "list") {
+    return { text: list ? summary(list) : "Asking heelr", waits: true };
+  }
+  if (removed) return { text: removedLine(removed), waits: false };
+  return { text: list ? summary(list) : "", waits: false };
+}
+
+/**
  * What the dialog says once heelr has removed something, or found nothing to remove.
  * @param {Cleaned} removed
  */
