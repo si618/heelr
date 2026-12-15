@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
+  readFileSync,
   mkdtempSync,
   rmSync,
   symlinkSync,
@@ -23,10 +24,12 @@ import {
   formatFindings,
   hashLine,
   hostAllowed,
+  identityAllowed,
   loadDeny,
   numbered,
   parseAllow,
   parseArgs,
+  parseIdentities,
   parseList,
   reavrState,
 } from "./leaks.mjs";
@@ -516,6 +519,49 @@ test("parseArgs reads each mode and refuses anything else", () => {
   assert.throws(() => parseArgs(["--text"]), /usage/);
 });
 
+test("identityAllowed passes a listed identity, a listed address under any name, and any address under a listed domain", () => {
+  const list = parseIdentities(
+    "# ops@example.com\nAda Example <ada@example.com>\nbuild@example.com\nusers.example.com\n",
+  );
+
+  assert.equal(identityAllowed("Ada Example <ADA@example.com>", list), true);
+  assert.equal(identityAllowed("Ada <ada@example.com>", list), false);
+  assert.equal(identityAllowed("Build Robot <build@example.com>", list), true);
+  assert.equal(identityAllowed("Ada Example <ops@example.com>", list), false);
+  assert.equal(
+    identityAllowed("bot[bot] <1+bot@users.example.com>", list),
+    true,
+  );
+  assert.equal(identityAllowed("Ada <ada@sub.users.example.com>", list), true);
+  assert.equal(identityAllowed("Ada <ada@notusers.example.com>", list), false);
+  assert.equal(identityAllowed("Ada Example", list), false);
+  assert.equal(
+    identityAllowed("Ada Example <ada@example.com>", parseIdentities("")),
+    false,
+  );
+});
+
+test("every author and committer in this repository's history is in leaks.identities.txt", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const list = parseIdentities(
+    readFileSync(join(root, "leaks.identities.txt"), "utf8"),
+  );
+  const history = execFileSync(
+    "git",
+    ["log", "--format=%an <%ae>%n%cn <%ce>", "HEAD"],
+    { cwd: root, encoding: "utf8" },
+  );
+
+  const missing = new Set(
+    history
+      .split("\n")
+      .filter((identity) => identity !== "")
+      .filter((identity) => !identityAllowed(identity, list)),
+  );
+
+  assert.equal(missing.size, 0, "an identity in git log isn't listed");
+});
+
 // The script as a program, in a repository of its own.
 
 const SCRIPT = fileURLToPath(new URL("./leaks.mjs", import.meta.url));
@@ -545,6 +591,10 @@ function repository(t) {
   writeFileSync(
     join(repo, "leaks.allow.txt"),
     "Ada Example <ada@example.com>\ncontoso\nexample.com\n",
+  );
+  writeFileSync(
+    join(repo, "leaks.identities.txt"),
+    "Ada Example <ada@example.com>\n",
   );
   git("add", ".");
   git("commit", "--quiet", "-m", "start");
@@ -985,6 +1035,108 @@ test("commit-msg names a matching comment line that strip mode's template drops,
     kept.stderr,
     /^the commit message:3: matches deny\/words\.txt:1$/m,
   );
+});
+
+test("the program fails a branch's commit whose author or committer isn't in leaks.identities.txt, and never prints who", (t) => {
+  const { env, git, run } = repository(t);
+  git("checkout", "--quiet", "-b", "work");
+  env.GIT_AUTHOR_EMAIL = "ada@fabrikam.example.com";
+  git("commit", "--quiet", "--allow-empty", "-m", "by another address");
+  env.GIT_AUTHOR_EMAIL = "ada@example.com";
+  env.GIT_COMMITTER_NAME = "Contoso Build";
+  git("commit", "--quiet", "--allow-empty", "-m", "by another committer");
+  env.GIT_COMMITTER_NAME = "Ada Example";
+  git("commit", "--quiet", "--allow-empty", "-m", "by Ada");
+
+  const result = run();
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(
+    result.stdout,
+    /^the author of commit [0-9a-f]{7}: isn't in leaks\.identities\.txt$/m,
+  );
+  assert.match(
+    result.stdout,
+    /^the committer of commit [0-9a-f]{7}: isn't in leaks\.identities\.txt$/m,
+  );
+  assert.equal(result.stdout.match(/isn't in leaks\.identities/g).length, 2);
+  assert.doesNotMatch(result.stdout, /contoso/i);
+});
+
+test("the program fails a staged commit whose author or committer, as git var gives them, isn't in leaks.identities.txt", (t) => {
+  const { env, run } = repository(t);
+
+  const listed = run("--staged");
+  env.GIT_AUTHOR_EMAIL = "ada@fabrikam.example.com";
+  const author = run("--staged");
+  env.GIT_AUTHOR_EMAIL = "ada@example.com";
+  env.GIT_COMMITTER_EMAIL = "ada@fabrikam.example.com";
+  const committer = run("--staged");
+
+  assert.equal(listed.status, 0, listed.stdout);
+  assert.equal(author.status, 1, author.stdout);
+  assert.match(
+    author.stdout,
+    /^the author of the next commit: isn't in leaks\.identities\.txt$/m,
+  );
+  assert.equal(committer.status, 1, committer.stdout);
+  assert.match(
+    committer.stdout,
+    /^the committer of the next commit: isn't in leaks\.identities\.txt$/m,
+  );
+});
+
+test("the program checks a pushed annotated tag's message and tagger", (t) => {
+  const { env, state, git, run } = repository(t);
+  writeFileSync(join(state, "deny", "words.txt"), "fabrikam\n");
+  git("tag", "--annotate", "-m", "release\n\nfor Fabrikam", "v1");
+  env.GIT_COMMITTER_EMAIL = "ada@fabrikam.example.com";
+  git("tag", "--annotate", "-m", "release", "v2");
+  env.GIT_COMMITTER_EMAIL = "ada@example.com";
+  git("tag", "--annotate", "-m", "release", "v3");
+  const sha = (tag) => git("rev-parse", tag).trim();
+  const head = git("rev-parse", "HEAD").trim();
+
+  const message = run("--range", `${head}..${sha("v1")}`);
+  const tagger = run("--range", `${"0".repeat(40)}..${sha("v2")}`);
+  const clean = run("--range", `${head}..${sha("v3")}`);
+
+  assert.equal(message.status, 1, message.stdout);
+  assert.match(
+    message.stdout,
+    /^the message of tag [0-9a-f]{7}:3: matches deny\/words\.txt:1$/m,
+  );
+  assert.equal(tagger.status, 1, tagger.stdout);
+  assert.match(
+    tagger.stdout,
+    /^the tagger of tag [0-9a-f]{7}: isn't in leaks\.identities\.txt$/m,
+  );
+  assert.equal(clean.status, 0, clean.stdout);
+});
+
+test("the program checks leaks.identities.txt against the deny lists alone, since the patterns would fail its addresses", (t) => {
+  const { repo, state, git, run } = repository(t);
+  writeFileSync(join(state, "deny", "words.txt"), "fabrikam\n");
+  writeFileSync(join(repo, "leaks.allow.txt"), "contoso\n");
+  writeFileSync(
+    join(repo, "leaks.identities.txt"),
+    "Ada Example <ada@example.com>\nbuild@users.example.com\n",
+  );
+  git("add", ".");
+  git("commit", "--quiet", "-m", "identities");
+  const listed = run();
+  writeFileSync(join(repo, "leaks.identities.txt"), "Fabrikam Build\n");
+  writeFileSync(join(repo, "notes.txt"), "build@users.example.com\n");
+  git("add", ".");
+
+  const denied = run("--staged");
+
+  assert.equal(listed.status, 0, listed.stdout);
+  assert.match(
+    denied.stdout,
+    /^leaks\.identities\.txt:1: matches deny\/words\.txt:1$/m,
+  );
+  assert.match(denied.stdout, /^notes\.txt:1: matches an email address/m);
 });
 
 test("the program reads a text from a file or stdin, and names it by its label", (t) => {

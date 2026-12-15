@@ -55,6 +55,7 @@ lossy
 lycheecache
 lycheeverse
 Macroscope
+McKenna
 Menlo
 msvc
 MSYS

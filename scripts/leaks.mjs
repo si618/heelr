@@ -15,6 +15,12 @@ import { join, resolve } from "node:path";
 /** The file at the repository's root that holds the invented names and public domains. */
 export const ALLOW_FILE = "leaks.allow.txt";
 
+/**
+ * The file at the repository's root that holds who may author, commit, or tag here. It's
+ * apart from the allow list, so the addresses it holds pass nowhere in a file.
+ */
+export const IDENTITIES_FILE = "leaks.identities.txt";
+
 /** A line shorter than this, trimmed, isn't hashed: too many short lines are shared. */
 export const HASHED_LINE_LENGTH = 40;
 
@@ -60,6 +66,49 @@ export function parseAllow(text) {
     }
   }
   return { names, emails };
+}
+
+/**
+ * The identity list: each line a whole identity, such as `Ada Example <ada@example.com>`,
+ * an address that may go with any name, or a domain whose addresses may. Each is lower
+ * case. A line that starts with `#` is a comment.
+ * @param {string} text
+ * @returns {{ identities: Set<string>, emails: Set<string>, domains: Set<string> }}
+ */
+export function parseIdentities(text) {
+  const list = { identities: new Set(), emails: new Set(), domains: new Set() };
+  for (const { entry } of parseList(text)) {
+    if (entry.startsWith("#")) continue;
+    const identity = splitIdentity(entry);
+    if (identity) list.identities.add(`${identity.name} <${identity.email}>`);
+    else if (entry.includes("@")) list.emails.add(entry.toLowerCase());
+    else list.domains.add(entry.toLowerCase());
+  }
+  return list;
+}
+
+/** The name and address of `Name <address>`, each lower case, or null. */
+function splitIdentity(text) {
+  const match = /^(.*?)\s*<([^<>\s]+@[^<>\s]+)>$/.exec(text.trim());
+  return match
+    ? { name: match[1].toLowerCase(), email: match[2].toLowerCase() }
+    : null;
+}
+
+/**
+ * Whether the identity list lets an author, a committer, or a tagger through.
+ * @param {string} identity as `Name <address>`
+ * @param {ReturnType<typeof parseIdentities>} list
+ */
+export function identityAllowed(identity, list) {
+  const split = splitIdentity(identity);
+  if (!split) return false;
+  const { name, email } = split;
+  return (
+    list.identities.has(`${name} <${email}>`) ||
+    list.emails.has(email) ||
+    hostAllowed(email.slice(email.lastIndexOf("@") + 1), list.domains)
+  );
 }
 
 /**
@@ -195,8 +244,9 @@ export function denyList(label, path, kind, text, dismissed) {
 }
 
 /**
- * A matched line: where it is, and what matched, which is a pattern or a list entry.
- * @typedef {{ where: string, line: number, what: string }} Finding
+ * A matched line: where it is, and what matched, which is a pattern or a list entry. A line
+ * of null is a whole unit, such as an identity.
+ * @typedef {{ where: string, line: number | null, what: string }} Finding
  */
 
 /**
@@ -205,13 +255,14 @@ export function denyList(label, path, kind, text, dismissed) {
  * @param {{ line: number, text: string }[]} lines
  * @param {{ names: Set<string>, emails: Set<string> }} allow
  * @param {DenyList[]} deny
+ * @param {typeof PATTERNS} [patterns] the patterns to run, all of them unless given
  * @returns {Finding[]}
  */
-export function checkLines(where, lines, allow, deny) {
+export function checkLines(where, lines, allow, deny, patterns = PATTERNS) {
   /** @type {Finding[]} */
   const findings = [];
   for (const { line, text } of lines) {
-    for (const pattern of PATTERNS) {
+    for (const pattern of patterns) {
       for (const match of text.matchAll(pattern.regex)) {
         if (!pattern.allowed(match, allow)) {
           findings.push({ where, line, what: pattern.name });
@@ -252,9 +303,11 @@ export function formatFindings(checked) {
   return checked.flatMap(({ where, path, place, findings }) => {
     const shown = path !== undefined && matched.has(path) ? place : where;
     return findings.map(({ line, what }) =>
-      line === 0
-        ? `${shown}: the path matches ${what}`
-        : `${shown}:${line}: matches ${what}`,
+      line === null
+        ? `${shown}: ${what}`
+        : line === 0
+          ? `${shown}: the path matches ${what}`
+          : `${shown}:${line}: matches ${what}`,
     );
   });
 }
@@ -465,11 +518,23 @@ function gather(options) {
   };
   const file = (where, place, bytes) =>
     path(where, place, isText(bytes) ? numbered(bytes.toString("utf8")) : []);
+  // An identity is checked whole against its own list, and never printed.
+  const identity = (where, text) =>
+    units.push({ where, identity: text, lines: [] });
   const messages = (commits) => {
     for (const commit of commits) {
-      const message = git(["log", "-1", "--format=%B", commit]);
+      const short = commit.slice(0, 7);
+      const format = "--format=%an <%ae>%x00%cn <%ce>%x00%B";
+      const [author, committer, message] = git([
+        "log",
+        "-1",
+        format,
+        commit,
+      ]).split("\0");
+      identity(`the author of commit ${short}`, author);
+      identity(`the committer of commit ${short}`, committer);
       units.push({
-        where: `the message of commit ${commit.slice(0, 7)}`,
+        where: `the message of commit ${short}`,
         lines: numbered(message),
       });
     }
@@ -492,6 +557,16 @@ function gather(options) {
       );
     messages(commitsOf(git(["rev-list", `${base}..HEAD`])));
   } else if (options.mode === "staged") {
+    // `git var` gives who the next commit is by, as git will record it.
+    for (const [who, variable] of [
+      ["author", "GIT_AUTHOR_IDENT"],
+      ["committer", "GIT_COMMITTER_IDENT"],
+    ]) {
+      const ident = git(["var", variable])
+        .trim()
+        .replace(/ \d+ [+-]\d{4}$/, "");
+      identity(`the ${who} of the next commit`, ident);
+    }
     const listing = ["diff", "--cached", "--name-only", "--diff-filter=d"];
     names(git([...listing, "-z"])).forEach((name, index) => {
       const diff = git(["diff", "--cached", ...PATCH, "--", name]);
@@ -555,6 +630,19 @@ function gather(options) {
       if (bytes) file(name, place, bytes); // Else a later commit removed it.
     }
     messages(commits);
+    // A pushed annotated tag carries a message and a tagger of its own.
+    if (git(["cat-file", "-t", tip]).trim() === "tag") {
+      const raw = git(["cat-file", "tag", tip]);
+      const split = raw.indexOf("\n\n");
+      const header = split === -1 ? raw : raw.slice(0, split);
+      const short = git(["rev-parse", tip]).trim().slice(0, 7);
+      const tagger = /^tagger (.*>) \d+ [+-]\d{4}$/m.exec(header);
+      identity(`the tagger of tag ${short}`, tagger ? tagger[1] : "");
+      units.push({
+        where: `the message of tag ${short}`,
+        lines: split === -1 ? [] : numbered(raw.slice(split + 2)),
+      });
+    }
   } else {
     const text = readFileSync(options.file === "-" ? 0 : options.file, "utf8");
     units.push({ where: options.label ?? options.file, lines: numbered(text) });
@@ -600,6 +688,9 @@ export function main(args) {
   // The allow list comes from the repository the check runs in, wherever the file it reads is.
   const root = git(["rev-parse", "--show-toplevel"]).trim();
   const allow = parseAllow(readOrNull(join(root, ALLOW_FILE)) ?? "");
+  const identities = parseIdentities(
+    readOrNull(join(root, IDENTITIES_FILE)) ?? "",
+  );
   let deny;
   try {
     deny = loadDeny(
@@ -638,7 +729,26 @@ export function main(args) {
   }
   const checked = units.map((unit) => ({
     ...unit,
-    findings: checkLines(unit.where, unit.lines, allow, deny),
+    findings:
+      unit.identity === undefined
+        ? checkLines(
+            unit.where,
+            unit.lines,
+            allow,
+            deny,
+            // The identity list holds addresses that pass nowhere else, so only the deny
+            // lists read it.
+            unit.path === IDENTITIES_FILE ? [] : PATTERNS,
+          )
+        : identityAllowed(unit.identity, identities)
+          ? []
+          : [
+              {
+                where: unit.where,
+                line: null,
+                what: `isn't in ${IDENTITIES_FILE}`,
+              },
+            ],
   }));
   const printed = formatFindings(checked);
   for (const line of printed) console.log(line);

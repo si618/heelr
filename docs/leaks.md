@@ -3,9 +3,9 @@
 The leak check keeps work data out of this public repository: a name, a URL, or text from an employer's provider that the engineer reviews with Reavr. [PLAN.md: Work data](../PLAN.md#work-data) designs it, and this is step 1 of [Phase 3's steps](../PLAN.md#phase-3s-steps). Built on 2026-12-13.
 
 ```sh
-just leaks                       # every tracked file, and the messages of the branch's commits since main
-just leaks --staged              # the lines the next commit adds
-just leaks --range <old>..<new>  # each commit's added lines, the files they change at <new>, and their messages
+just leaks                       # every tracked file, and the messages and identities of the branch's commits since main
+just leaks --staged              # the lines the next commit adds, and who it's by
+just leaks --range <old>..<new>  # each commit's added lines, the files they change at <new>, their messages and identities, and a tag's message and tagger
 just leaks --range <old>..<new> --remote <name>  # the same, for a push to that remote
 just leaks-text <file> [label]   # one text, from a file or from stdin as -
 just install-hooks               # have git run the hooks in .githooks/
@@ -21,6 +21,9 @@ just install-hooks               # have git run the hooks in .githooks/
   - An email address whose domain isn't in the allow list, and that the allow list doesn't name whole. The user of an SSH remote, as in `git@<host>:<path>` or `ssh://git@<host>/<path>`, isn't an address.
   - A branch of the form `users/<name>/`, where the name isn't in the allow list.
 - **`leaks.allow.txt`** holds one name, host, domain, or person a line, sorted case-insensitively, with `#` for a comment. A host is allowed when it, or a domain it's under, is listed. A line such as `Ada Example <ada@example.com>` allows that address. It holds the invented names the plan gives, `contoso`, `fabrikam`, `example.com`, and `Ada Example <ada@example.com>`, and nothing else: on 2026-12-13, the only match in the repository was that address, in the plan.
+- **Identities against `leaks.identities.txt`:** each commit's author and committer, as `%an <%ae>` and `%cn <%ce>`, and a pushed annotated tag's tagger. `--staged` reads the next commit's from `git var GIT_AUTHOR_IDENT` and `GIT_COMMITTER_IDENT`. An identity passes only when the list holds it whole, as `Name <address>`, holds its address alone, which may go with any name, or holds a domain its address is under. A finding names whose identity it is, such as `the author of commit <sha>: isn't in leaks.identities.txt`, and never the identity.
+- **`leaks.identities.txt`** holds the engineer's own identity, GitHub's `noreply` committer, and `users.noreply.github.com`, which Renovate and GitHub's private addresses use. It's kept apart from `leaks.allow.txt`, so its addresses pass nowhere in a file. The patterns would fail its own lines, so only the deny lists check it. A test fails when an author or committer in `git log` isn't on it. A commit by anyone else fails the check until the engineer adds them.
+- **A pushed annotated tag's message** is checked as a text, as `the message of tag <sha>`.
 - **The deny lists, which only the engineer's machine has:**
   - `deny/words.txt` in Reavr's state folder, and the file `HEELR_DENY_LIST` names: one word or phrase a line, matched in any case. An end that's a letter or a digit has to stand alone, so `fabrikam` matches `Fabrikam's` and not `fabrikamx`.
   - `deny/lines.txt` in Reavr's state folder: one SHA-256 a line, in hex, of a line that's 40 or more characters once trimmed and put in lower case. A checked line matches when its own hash, made the same way, is on the list.
@@ -34,6 +37,7 @@ just install-hooks               # have git run the hooks in .githooks/
 
 - **The lists it read,** each with its entry count and its path. With none, it says `read no deny list, so only the patterns ran`, so a machine without a list never passes without saying so.
 - **A match** as `<file>:<line>: matches <what>`, where `<what>` names the pattern or the list and its line, such as `deny/words.txt:3` or `HEELR_DENY_LIST:1`. It never prints the word or the text that matched, so a CI log doesn't repeat it. Then it says that a match that isn't work data is the engineer's to dismiss, and that an agent ends its turn there.
+- **An identity that isn't listed** as `<whose>: isn't in leaks.identities.txt`, such as `the committer of commit <sha>`.
 - **Exit codes:** 0 when nothing matched, 1 on a match, and 2 on a usage error, a `HEELR_DENY_LIST` it can't read, or a branch with no `main` or `origin/main` to find its commits from.
 
 ## Where it runs
