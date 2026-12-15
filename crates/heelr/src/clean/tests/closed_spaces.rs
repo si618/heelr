@@ -180,6 +180,27 @@ fn clean_names_a_closed_spaces_suggestions_and_the_command_that_prints_them() {
 }
 
 #[test]
+fn clean_names_a_closed_spaces_suggestion_when_its_reflections_file_is_gone() {
+    let (state, _space) = space();
+    let gone = closed(&state, "sp2");
+    reflected(&gone);
+    suggested(&gone, "1.1", 1);
+    fs::remove_file(gone.reflection(1)).unwrap();
+
+    let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+    assert_eq!(
+        listed.learnings,
+        [Learnings {
+            space: "sp2".to_string(),
+            unread: vec![],
+            reflections: vec![],
+            suggestions: vec!["1.1".to_string()],
+        }]
+    );
+}
+
+#[test]
 fn clean_hidden_removes_a_closed_space_whose_reflection_covers_every_learning_once_hidden() {
     let (state, _space) = aged_space();
     let since = NOW - 7 * DAY;

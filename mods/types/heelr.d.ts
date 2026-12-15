@@ -255,7 +255,7 @@ review_sessions: number,
 closed: Array<string>, 
 /**
  * What each of those spaces holds of learnings, which goes with it. A space with no
- * unread learning and no reflection isn't here.
+ * unread learning, no reflection, and no unread suggestion isn't here.
  */
 learnings: Array<ClosedLearnings>, 
 /**
