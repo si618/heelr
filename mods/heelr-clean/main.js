@@ -281,7 +281,7 @@ export default class HeelrClean extends View {
         )
         .children(
           line.lead
-            ? [div().flex_none().text_color(t.muted).child(line.lead)]
+            ? [div().flex_none().min_w(32).text_color(t.muted).child(line.lead)]
             : [],
         )
         .child(
