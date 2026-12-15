@@ -124,7 +124,7 @@ pub struct ReviewState {
 }
 
 /// One round of a review.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RoundState {
     /// Counted from 1.

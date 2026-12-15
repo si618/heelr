@@ -6,7 +6,7 @@ import {
   applied,
   candidates,
   current,
-  dialogHeight,
+  dialogSize,
   kept,
   parseSettings,
   sections,
@@ -264,21 +264,23 @@ test("kept names the file, and the machine when the space is on another", () => 
   assert.equal(there, "Kept in /home/me/.config/heelr/settings.json on wsl.");
 });
 
-test("dialogHeight is 620 in a window tall enough, and with no window", () => {
-  assert.equal(dialogHeight(1000, 1), 620);
-  assert.equal(dialogHeight(undefined, 1), 620);
-});
+test("dialogSize is 80% of the window, no taller than 4:3, with a floor of 480", () => {
+  const sizes = [
+    [{ width: 1920, height: 1080 }, 1],
+    [{ width: 1476, height: 2100 }, 1],
+    [{ width: 600, height: 1200 }, 1],
+    [{ width: 600, height: 400 }, 1],
+    [{ width: 1920, height: 1080 }, 2],
+  ].map(([window, zoom]) => {
+    const { width, height, compact } = dialogSize(window, zoom);
+    return [Math.round(width), Math.round(height), compact];
+  });
 
-test("dialogHeight leaves a short window a margin, counted in the app's zoom", () => {
-  const short = dialogHeight(600, 1);
-  const zoomed = dialogHeight(1000, 2);
-  const unknown = dialogHeight(600, undefined);
-
-  assert.equal(short, 508);
-  assert.equal(zoomed, 423);
-  assert.equal(unknown, 508);
-});
-
-test("dialogHeight is never less than 1", () => {
-  assert.equal(dialogHeight(1, 1), 1);
+  assert.deepEqual(sizes, [
+    [1536, 864, false],
+    [1181, 886, false],
+    [480, 480, true],
+    [480, 320, true],
+    [768, 432, false],
+  ]);
 });

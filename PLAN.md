@@ -18,7 +18,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | [docs/dock.md](docs/dock.md)                     | `heelr dock` and `heelr undock`, the panel's place in a layout, and when it refreshes |
 | [docs/report.md](docs/report.md)                 | The progress report and its publishers                                                |
 | [docs/demo.md](docs/demo.md)                     | `heelr demo`, with real and with fake agents                                          |
-| [docs/cleaning-up.md](docs/cleaning-up.md)       | `heelr clean` and what the watcher cleans                                             |
+| [docs/cleaning-up.md](docs/cleaning-up.md)       | `heelr clean`, the `heelr-clean` dialog, and what the watcher cleans                  |
 | [docs/learnings.md](docs/learnings.md)           | `heelr learn`, what a learning records, and `heelr reflect`, which gathers them       |
 | [docs/settings.md](docs/settings.md)             | The engineer's settings and the `heelr-settings` mod                                  |
 | [docs/debug.md](docs/debug.md)                   | The `heelr-debug` dialog, and `heelr state`                                           |
@@ -98,8 +98,9 @@ A line that names a submission writes the word before the id, such as `in submis
 - **Playbooks:** Markdown files in `playbooks/` in Heelr's config folder, three of them shipped. `heelr up --playbook <name>` copies one into the space for its drover. A playbook names its reviewers, which are files in `reviewers/` beside it. A playbook guides the drover, and sets no rule: [Playbooks](#playbooks).
 - **Mod `heelr`:** A side panel with the herd, the inbox, the route, and a "start drover" action when the space has none. Forked from the shipped `agents` mod. Docked by the `heelr` layout, and a dialog in any other. It runs `heelr status` again when a status or a `heelr.*` label in the space changes, which the app's `terminals()` tells it, and every 5 seconds for the rest: [docs/dock.md](docs/dock.md#when-the-panel-asks-heelr-again).
 - **`heelr dock`:** Adds the `heelr` panel, on the right of the shown tab, and one line under the list of spaces to a layout the engineer already uses. `heelr undock` takes them out. A click on the line hides and shows the panel. The line gets no height in a space Heelr has nothing in. A layout has one tab bar and names its own mods, so a layout of Heelr's own replaced the engineer's Files, Changes, and tab bar. Heelr's two blocks are found by their ids, and nothing else in the layout changes. A layout the app ships is copied to `heelr` first, because the app replaces its own on every start. [docs/dock.md](docs/dock.md) has it as built.
-- **Mod `heelr-settings`:** A dialog mod with the engineer's settings, in sections, each setting with its control. Laid out as the app's own Settings, the `frame-settings` mod, and opened the same way: as a dialog 880 wide.
+- **Mod `heelr-settings`:** A dialog mod with the engineer's settings, in sections, each setting with its control. Laid out as the app's own Settings, the `frame-settings` mod, and opened the same way, as a dialog. Its size is a share of the window since 2026-12-15, as `heelr-debug`'s and `heelr-clean`'s are: [docs/settings.md](docs/settings.md#heelrs-settings).
 - **Mod `heelr-debug`:** A dialog mod with an overview of the space's state, which `heelr state` prints, the news, the watcher's log, and the state folder's files. Laid out as `heelr-settings` is. It took the news and `Logs` from the panel's foot: [docs/debug.md](docs/debug.md).
+- **Mod `heelr-clean`:** A dialog mod that shows each thing `heelr clean` would remove, with its content, and removes it on `Clean up`. Laid out as `heelr-settings` is: [docs/cleaning-up.md](docs/cleaning-up.md#the-clean-up-dialog).
 - **Mod `heelr-review`:** A pane mod with the review surface for a worktree's review. Forked from the shipped `changes` mod; the gallery's `reviewer` is the closest prior art.
 - **Reavr:** The `reavr` CLI, the `reavr` pane and panel mods, and the `reavr-settings` and `reavr-debug` dialog mods: a pull request's review, beside Heelr. It has its own crate, state folder, and mods. It owns the providers, and Heelr's engine reads the change for it: [PR review](#pr-review). It replaces the `heelr-pr` mod of the first design. Its panel sits under the `heelr` panel in the same dock. Its foot has `Reavr Debug` and `Reavr Settings` as icons at its right, each named in a tooltip, as the `heelr` panel's has `Heelr Debug` and `Heelr Settings`: [Reavr's settings and debug](#reavrs-settings-and-debug).
 - **Claude Code plugin:** Skills that teach an agent the `heelr` verbs, and a `SessionStart` hook recording the review baseline. Published through a Claude Code plugin marketplace once stable. Until then `heelr --skill` prints one manual for any agent, as `hc --skill` does: [docs/drover.md](docs/drover.md).
@@ -129,6 +130,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `watcher-debug`: written by `heelr up --debug`, and removed by `heelr up` without it, so a watcher started again runs with `--debug` as `heelr up` started it
   - `watcher-down`: written by `heelr down`, and removed by `heelr up`, so nothing starts the watcher in between
   - `handing.lock`: locked by `heelr review follow-up --now` and `heelr review more` from the record of the work they hand a worker until they know whether its line went, and shared by the watcher while it reads that work, so it never reads work whose outcome is still coming. The watcher tries for it for 250 ms and doesn't wait longer: while a command holds it, the watcher leaves handed work for the label the command sets once it releases the lock, or for its next heartbeat. A command takes it after the review's log, as `follow-up` does, and takes `inbox.jsonl` only inside it, as the watcher does, so none waits on another in a circle
+  - `clean.lock`: locked by `heelr clean --yes` while it removes, so a list taken meanwhile says so. It holds why the last removal failed and what it was to take, and nothing once one succeeds
   - `watcher.lock`: locked by `heelr down` while it holds and ends the watcher, by `heelr up` from before it lists the terminals until its drover has started, and by another command while it decides to start the watcher, so they take turns
   - `sessions.jsonl`: the agent session each terminal Heelr started began with
   - `learnings.jsonl`: each learning `heelr learn` recorded, which `heelr clean` keeps while the space is open. Once it closes, `clean.auto` keeps the space while a learning is unread
@@ -909,7 +911,7 @@ Reavr gets a demo of its own, on the `fake` provider. The engineer asked for it 
 
 ## Cleaning up
 
-`heelr clean` lists what's left of runs that are over and of spaces that have closed, and `heelr clean --yes` removes it. With `clean.auto` on, the watcher does it. For each rule, see [docs/cleaning-up.md](docs/cleaning-up.md).
+`heelr clean` lists what's left of runs that are over and of spaces that have closed, and `heelr clean --yes` removes it. `Heelr Clean up` shows each thing with its content in a dialog before it goes. With `clean.auto` on, the watcher does it. For each rule, see [docs/cleaning-up.md](docs/cleaning-up.md).
 
 ## Heelr's settings
 

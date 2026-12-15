@@ -1,8 +1,7 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
 // waits on the engineer, and the herd. At the right of its foot are the icons of `Heelr
-// Debug`, which opens the news, the watcher's log, and the space's state in a dialog, and
-// `Heelr Settings`. Every decision is in logic.js; this file asks the CLI and builds
-// elements.
+// Clean up`, `Heelr Debug`, and `Heelr Settings`, which each open a dialog. Every decision
+// is in logic.js; this file asks the CLI and builds elements.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
@@ -12,6 +11,7 @@ import {
   panes,
   props,
   run,
+  shared,
   spaces,
   terminals,
   theme,
@@ -26,8 +26,7 @@ import {
   beginCall,
   canClean,
   candidates,
-  cleanArgs,
-  cleanLine,
+  CLEANED_KEY,
   DONE_KEY,
   doneMerged,
   doneRead,
@@ -41,7 +40,6 @@ import {
   newCalls,
   nodeOf,
   onRail,
-  parseCleaned,
   parseReport,
   rowIcon,
   rows,
@@ -101,9 +99,6 @@ export default class Heelr extends View {
     // The program that last started the CLI, for each machine.
     /** @type {Record<string, string>} */
     this.program = {};
-    // A clean-up the engineer asked for: what heelr found or removed, or why it couldn't.
-    /** @type {{ space: string, line?: ReturnType<typeof cleanLine>, error?: string } | null} */
-    this.cleaning = null;
     // Each piece of `done` news the panel has acted on. The app's storage keeps it, so a
     // new copy of the panel doesn't close a review tab the engineer opened again.
     /** @type {Set<string>} */
@@ -130,7 +125,7 @@ export default class Heelr extends View {
     // A call can take longer than the timer's interval. Wait for it instead of starting another.
     const ticket = beginCall(this.calls, space.id);
     if (ticket === null) return;
-    this.keyAsked = terminalsKey(terminals(), space);
+    this.keyAsked = terminalsKey(terminals(), space, shared(CLEANED_KEY));
     cx.spawn(async (cx) => {
       const started = Date.now();
       const ran = await this.heelr(space, [
@@ -208,30 +203,6 @@ export default class Heelr extends View {
     };
   }
 
-  /**
-   * Asks heelr what a space still holds about runs that are over, or has it removed.
-   * @param {Context} cx
-   * @param {{ id: string, machine: string | null }} space
-   * @param {boolean} remove
-   */
-  clean(cx, space, remove) {
-    cx.spawn(async (cx) => {
-      const ran = await this.heelr(space, cleanArgs(space.id, remove));
-      /** @type {ReturnType<typeof parseCleaned>} */
-      const parsed =
-        ran.ok === true
-          ? parseCleaned(ran.stdout)
-          : { ok: false, error: ran.error };
-      this.cleaning =
-        parsed.ok === true
-          ? { space: space.id, line: cleanLine(parsed.cleaned) }
-          : { space: space.id, error: parsed.error };
-      // What was removed is out of the status too, so the next render asks again.
-      if (remove) this.asked = null;
-      cx.notify();
-    });
-  }
-
   /** @param {Context} cx */
   render(cx) {
     const t = colours();
@@ -243,7 +214,7 @@ export default class Heelr extends View {
       askNow({
         shown: space.id,
         asked: this.asked,
-        key: terminalsKey(terminals(), space),
+        key: terminalsKey(terminals(), space, shared(CLEANED_KEY)),
         keyAsked: this.keyAsked,
         running: this.calls.pending?.space ?? null,
       })
@@ -343,25 +314,6 @@ export default class Heelr extends View {
         .children(
           row.detail ? [div().text_color(t.muted).child(row.detail)] : [],
         );
-    // A clean-up belongs to the space it was asked for.
-    const cleaning =
-      this.cleaning && this.cleaning.space === space?.id ? this.cleaning : null;
-    const link = (
-      /** @type {string} */ id,
-      /** @type {string} */ text,
-      /** @type {(cx: Context) => void} */ act,
-    ) =>
-      div()
-        .id(id)
-        .px(6)
-        .rounded(4)
-        .flex_none()
-        .cursor_pointer()
-        .text_color(t.accent)
-        .hover((el) => el.bg(t.selected))
-        // A render's context is stale once the render ends, so the click's own is used.
-        .on_click((_event, cx) => act(cx))
-        .child(text);
     const waiting = inboxRows(
       this.report,
       now,
@@ -465,46 +417,13 @@ export default class Heelr extends View {
             );
         }),
       );
-    const cleaned = cleaning
-      ? [
-          // The text wraps beside the links, which keep their width. Without `min_w(0)`
-          // the text is as wide as its one line, and the panel cuts it and the links off.
-          h_flex()
-            .flex_none()
-            .items_start()
-            .px(8)
-            .gap(8)
-            .child(
-              div()
-                .flex_1()
-                .min_w(0)
-                .text_color(cleaning.error ? t.blocked : t.muted)
-                .child(cleaning.error ?? cleaning.line?.text ?? ""),
-            )
-            .children(
-              space && cleaning.line?.ask
-                ? [
-                    link("clean-yes", "remove", (cx) =>
-                      this.clean(cx, space, true),
-                    ),
-                  ]
-                : [],
-            )
-            .child(
-              link("clean-no", cleaning.line?.ask ? "cancel" : "ok", (cx) => {
-                this.cleaning = null;
-                cx.notify();
-              }),
-            ),
-        ]
-      : [];
     // An item at the panel's foot: an icon alone, drawn as the app draws `Settings` under
     // its spaces. Its name shows in a tooltip on hover, and a screen reader announces it.
     const footItem = (
       /** @type {string} */ id,
       /** @type {string} */ icon,
       /** @type {string} */ label,
-      /** @type {(cx: import("gpui-kit").Context) => void} */ act,
+      /** @type {() => void} */ act,
     ) =>
       h_flex()
         .id(id)
@@ -518,15 +437,14 @@ export default class Heelr extends View {
         .cursor_pointer()
         .tooltip(label)
         .accessibility_label(label)
-        .on_click((_event, cx) => act(cx))
+        .on_click(() => act())
         .child(svg(icon).size(15).flex_none());
     // The items sit at the right of the panel's bottom edge, with `Heelr Settings` at the
-    // right edge, where the app draws its own `Settings`. `Heelr Debug` and `Heelr
-    // Settings` each open their dialog on a click, as the app's `Settings` does, and
-    // close it on another. `Heelr Clean up` comes straight before `Heelr Debug`, because
-    // what it removes is what the news tells of runs that are over, which `Heelr Debug`
-    // shows. heelr lists what the space's finished runs left, and removes it on a second
-    // click. The panel pads its content by 12; the foot takes back 4 of it on the sides
+    // right edge, where the app draws its own `Settings`. `Heelr Clean up`, `Heelr Debug`,
+    // and `Heelr Settings` each open their dialog on a click, as the app's `Settings` does.
+    // `Heelr Clean up` comes straight before `Heelr Debug`, because what it removes is what
+    // the news tells of runs that are over, which `Heelr Debug` shows. The panel pads its
+    // content by 12; the foot takes back 4 of it on the sides
     // and the bottom, so its icons are 8 from the edge, as the app's footer is.
     const foot = h_flex()
       .id("heelr-foot")
@@ -538,13 +456,9 @@ export default class Heelr extends View {
       .justify_end()
       .children(
         footItems(Boolean(space) && canClean(report)).map((item) =>
-          footItem(item.id, item.icon, item.label, (cx) => {
-            if ("command" in item) {
-              run(item.command.name, item.command.args);
-            } else if (space) {
-              this.clean(cx, space, false);
-            }
-          }),
+          footItem(item.id, item.icon, item.label, () =>
+            run(item.command.name, item.command.args),
+          ),
         ),
       );
     // What `heelr status` did about a watcher that had ended or stopped answering is a
@@ -565,7 +479,6 @@ export default class Heelr extends View {
       .child(content)
       .child(div().flex_none().border_t(1).border_color(t.border))
       .children(watcherRow)
-      .children(cleaned)
       .child(foot);
   }
 }

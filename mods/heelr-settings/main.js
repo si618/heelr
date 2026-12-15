@@ -7,10 +7,11 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { closeOverlay, exec, props, settings, spaces, theme } from "herdr";
 import {
+  ROW_WIDTH,
   applied,
   candidates,
   current,
-  dialogHeight,
+  dialogSize,
   kept,
   parseSettings,
   sections,
@@ -280,9 +281,8 @@ export default class HeelrSettings extends View {
   render(_cx) {
     const t = colours();
     const zoom = /** @type {number | undefined} */ (settings().zoom) || 1;
-    // `herdr-app check` draws a mod with no window to measure.
-    const viewport = globalThis.window?.viewport_size?.();
-    const compact = viewport ? viewport.width / zoom < 700 : false;
+    const size = dialogSize(globalThis.window?.viewport_size?.(), zoom);
+    const compact = size.compact;
     const all = this.shown ? sections(this.shown) : [];
     const section = current(all, this.section);
 
@@ -332,7 +332,7 @@ export default class HeelrSettings extends View {
         }),
       );
 
-    const page = v_flex().w_full();
+    const page = v_flex().w_full().max_w(ROW_WIDTH);
     const body = this.error
       ? page.child(
           div()
@@ -385,56 +385,60 @@ export default class HeelrSettings extends View {
               : [div().text_size(13).text_color(t.dim).child("Asking heelr")],
           );
 
-    return h_flex()
-      .id("heelr-settings")
-      .track_focus(this.handle)
-      .w_full()
-      .h(dialogHeight(viewport?.height, zoom))
-      .min_h(0)
-      .items_start()
-      .on_key_down((event, cx) => {
-        if (event.key !== "escape") return;
-        cx.stop_propagation();
-        closeOverlay(props()?.overlay);
-      })
-      .child(
-        div()
-          .id("heelr-settings-nav")
-          .flex_none()
-          .w(compact ? 148 : 190)
-          .h_full()
-          .min_h(0)
-          .border_r(1)
-          .border_color(t.border)
-          .overflow_y_scroll()
-          .child(nav),
-      )
-      .child(
-        // A bar that always shows, as the app's Settings has, so a page taller than the
-        // dialog is seen to scroll.
-        div()
-          .relative()
-          .flex_1()
-          .min_w(0)
-          .h_full()
-          .child(
-            div()
-              .id("heelr-settings-body")
-              .size_full()
-              .overflow_y_scroll()
-              .child(
-                div()
-                  .px(compact ? 14 : 28)
-                  .py(compact ? 16 : 22)
-                  .child(content),
-              ),
-          )
-          .child(
-            Scrollbar.vertical("heelr-settings-body")
-              .mode("always")
-              .absolute()
-              .inset_0(),
-          ),
-      );
+    return (
+      h_flex()
+        .id("heelr-settings")
+        .track_focus(this.handle)
+        // The app sizes the width, from `mod.json`. The height is the mod's, less the
+        // dialog's border, a window pixel at the top and the bottom.
+        .w_full()
+        .h(size.height - 2 / zoom)
+        .min_h(0)
+        .items_start()
+        .on_key_down((event, cx) => {
+          if (event.key !== "escape") return;
+          cx.stop_propagation();
+          closeOverlay(props()?.overlay);
+        })
+        .child(
+          div()
+            .id("heelr-settings-nav")
+            .flex_none()
+            .w(compact ? 148 : 190)
+            .h_full()
+            .min_h(0)
+            .border_r(1)
+            .border_color(t.border)
+            .overflow_y_scroll()
+            .child(nav),
+        )
+        .child(
+          // A bar that always shows, as the app's Settings has, so a page taller than the
+          // dialog is seen to scroll.
+          div()
+            .relative()
+            .flex_1()
+            .min_w(0)
+            .h_full()
+            .child(
+              div()
+                .id("heelr-settings-body")
+                .size_full()
+                .overflow_y_scroll()
+                .child(
+                  div()
+                    .px(compact ? 14 : 28)
+                    .py(compact ? 16 : 22)
+                    .child(content),
+                ),
+            )
+            .child(
+              Scrollbar.vertical("heelr-settings-body")
+                .mode("always")
+                .absolute()
+                .inset_0(),
+            ),
+        )
+    );
   }
 }

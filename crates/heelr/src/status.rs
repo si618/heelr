@@ -60,7 +60,7 @@ pub struct Report {
 
 /// A piece of news, with the words a panel shows for its kind. The CLI owns the wording,
 /// so a mod doesn't keep a copy of it.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Told {
     #[serde(flatten)]

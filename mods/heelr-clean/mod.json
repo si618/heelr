@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Heelr Clean up",
+  "overlay": { "kind": "dialog", "width": 0.8, "modal": true },
+  "palette": [
+    {
+      "title": "Heelr: clean up",
+      "command": "mod.open",
+      "args": { "name": "heelr-clean" },
+      "words": "broom remove runs reviews closed spaces"
+    }
+  ]
+}
