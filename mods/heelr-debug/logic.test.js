@@ -635,11 +635,11 @@ test("dialogSize keeps its shape at a zoom, and its floor grows with it", () => 
   assert.deepEqual(dialogIn(1920, 1080, 2), [1536, 864]);
 });
 
-test("dialogSize is compact under 700 wide in the app's own pixels", () => {
-  assert.equal(dialogSize({ width: 874, height: 800 }, 1).compact, true);
-  assert.equal(dialogSize({ width: 875, height: 800 }, 1).compact, false);
-  assert.equal(dialogSize({ width: 1749, height: 800 }, 2).compact, true);
-  assert.equal(dialogSize({ width: 1750, height: 800 }, 2).compact, false);
+test("dialogSize is compact in a window under 700 wide in the app's own pixels", () => {
+  assert.equal(dialogSize({ width: 699, height: 800 }, 1).compact, true);
+  assert.equal(dialogSize({ width: 700, height: 800 }, 1).compact, false);
+  assert.equal(dialogSize({ width: 1399, height: 800 }, 2).compact, true);
+  assert.equal(dialogSize({ width: 1400, height: 800 }, 2).compact, false);
 });
 
 test("dialogSize takes a common window when there's none to measure", () => {

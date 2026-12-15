@@ -647,13 +647,13 @@ export const TALLEST_SHAPE = 4 / 3;
  */
 export const HEIGHT_FLOOR = 480;
 
-/** The dialog's width under which it's drawn compact, in the app's own pixels. */
+/** The window's width under which the dialog is compact, in the app's own pixels. */
 export const COMPACT_UNDER = 700;
 
 /**
- * The dialog's size in a window, in the app's own pixels, and whether it's compact: too
- * narrow for its usual list and padding, so it's drawn with less of both, which leaves the
- * room to the output.
+ * The dialog's size in a window, in the app's own pixels, and whether it's compact:
+ * drawn with a narrower list, whatever width the engineer dragged it to, and less padding,
+ * which leaves the room to the output.
  * @param {{ width: number, height: number } | undefined} window The window's size, before
  *   the zoom. `herdr-app check` has none, so it gets a common one.
  * @param {number} zoom
@@ -664,7 +664,7 @@ export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
     (window.height * HEIGHT_SHARE) / zoom,
     Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),
   );
-  return { width, height, compact: width < COMPACT_UNDER };
+  return { width, height, compact: window.width / zoom < COMPACT_UNDER };
 }
 
 /**
