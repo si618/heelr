@@ -153,21 +153,42 @@ fn goes(line: &Logged, newer: usize, since: Option<u64>) -> bool {
     newer >= LINES_KEPT && since.is_none_or(|since| line.at < since)
 }
 
-/// How many lines of the log of `space` [`trim`] would remove.
-pub(crate) fn old_lines(space: &Space, since: Option<u64>) -> Result<usize, Error> {
+/// The name the space `id` had when its watcher last started under one, from the line the
+/// watcher writes then: `watching space Heelr (sp1)`. `None` when the log holds no such line.
+pub(crate) fn space_called(space: &Space, id: &str) -> Result<Option<String>, Error> {
+    let mut called = None;
+    space.watch_log().back(|line: Logged| {
+        called = line
+            .text
+            .strip_prefix(STARTED)
+            .and_then(|shown| shown.strip_suffix(&format!(" ({id})")))
+            .map(str::to_string);
+        called.is_none()
+    })?;
+    Ok(called)
+}
+
+/// The lines of the log of `space` that [`trim`] would remove, the oldest first.
+pub(crate) fn old_lines(space: &Space, since: Option<u64>) -> Result<Vec<Logged>, Error> {
     let lines = space.watch_log().read::<Logged>()?.records;
     let count = lines.len();
-    let old = lines
-        .iter()
+    Ok(lines
+        .into_iter()
         .enumerate()
-        .filter(|(place, line)| goes(line, count - 1 - place, since));
-    Ok(old.count())
+        .filter(|(place, line)| goes(line, count - 1 - place, since))
+        .map(|(_, line)| line)
+        .collect())
 }
 
 /// Removes the lines of the log of `space` that are older than its newest [`LINES_KEPT`],
 /// under the log's lock, and says how many went. With `since`, a line written at that time
-/// or later stays too.
-pub(crate) fn trim(space: &Space, since: Option<u64>) -> Result<usize, Error> {
+/// or later stays too. With `most`, a count and a time, no more lines than that go, and none
+/// written after that time.
+pub(crate) fn trim(
+    space: &Space,
+    since: Option<u64>,
+    most: Option<(usize, u64)>,
+) -> Result<usize, Error> {
     let count = Cell::new(0);
     let mut place = 0;
     let mut removed = 0;
@@ -178,7 +199,8 @@ pub(crate) fn trim(space: &Space, since: Option<u64>) -> Result<usize, Error> {
         },
         |line| {
             place += 1;
-            if goes(line, count.get() - place, since) {
+            let listed = most.is_none_or(|(most, newest)| removed < most && line.at <= newest);
+            if listed && goes(line, count.get() - place, since) {
                 removed += 1;
                 Amend::Remove
             } else {
@@ -399,9 +421,9 @@ mod tests {
         logged(&space, 1..=last);
 
         let counted = old_lines(&space, None).unwrap();
-        let removed = trim(&space, None).unwrap();
+        let removed = trim(&space, None, None).unwrap();
 
-        assert_eq!(counted, 2);
+        assert_eq!(counted.len(), 2);
         assert_eq!(removed, 2);
         assert_eq!(times(&space), (3..=last).collect::<Vec<_>>());
     }
@@ -412,10 +434,10 @@ mod tests {
         logged(&space, 1..=LINES_KEPT as u64);
 
         let counted = old_lines(&space, None).unwrap();
-        let removed = trim(&space, None).unwrap();
-        let missing = trim(&Space::new(space.dir(), "sp2").unwrap(), None).unwrap();
+        let removed = trim(&space, None, None).unwrap();
+        let missing = trim(&Space::new(space.dir(), "sp2").unwrap(), None, None).unwrap();
 
-        assert_eq!((counted, removed, missing), (0, 0, 0));
+        assert_eq!((counted.len(), removed, missing), (0, 0, 0));
         assert_eq!(times(&space).len(), LINES_KEPT);
     }
 
@@ -426,9 +448,9 @@ mod tests {
         logged(&space, 1..=last);
 
         let counted = old_lines(&space, Some(2)).unwrap();
-        let removed = trim(&space, Some(2)).unwrap();
+        let removed = trim(&space, Some(2), None).unwrap();
 
-        assert_eq!(counted, 1);
+        assert_eq!(counted.len(), 1);
         assert_eq!(removed, 1);
         assert_eq!(times(&space), (2..=last).collect::<Vec<_>>());
     }

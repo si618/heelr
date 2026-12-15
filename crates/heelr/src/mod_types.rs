@@ -59,6 +59,13 @@ fn rendered() -> String {
         // `heelr clean --json`
         clean::Cleaned,
         clean::Learnings,
+        clean::items::Items,
+        clean::items::RunLeft,
+        clean::items::ReviewLeft,
+        clean::items::SpaceLeft,
+        clean::items::SessionLeft,
+        clean::items::LearningLeft,
+        clean::items::FileLeft,
         // `heelr settings show --json`, and `set` and `unset`
         settings::Shown,
         settings::Setting,

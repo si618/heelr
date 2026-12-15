@@ -24,6 +24,10 @@
 //! A run that `heelr run done` ended stays for [`DONE_KEPT_MS`] after its `done` news. The
 //! `heelr` panel closes the run's review tab when it sees that news, and it can't once the
 //! news is gone.
+//!
+//! The list gives each thing it names with its content, and a value that stands for all of
+//! it. A removal that's given that value removes nothing when something changed since, so
+//! the `heelr-clean` dialog removes only what it showed.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -43,6 +47,10 @@ use crate::state::{Space, names};
 use crate::status::{self, Entry, Gathered};
 use crate::waiting::Waiting;
 use crate::watch::{self, Kind, News};
+
+use items::{Items, OldLines};
+
+pub mod items;
 
 /// The version of the JSON `heelr clean --json` prints.
 pub const SCHEMA: u32 = 1;
@@ -65,6 +73,9 @@ pub struct Cleaned {
     pub space_name: Option<String>,
     /// Whether it was removed. `false` when the command only listed it.
     pub removed: bool,
+    /// Whether nothing was removed because something changed since `--listed` was given
+    /// out. What's here is then the new list.
+    pub changed: bool,
     /// The runs that are over: none has a live terminal, and none waits on the engineer.
     pub runs: Vec<String>,
     /// How many pieces of news those runs have.
@@ -92,6 +103,8 @@ pub struct Cleaned {
     /// The runs that are over but stay, because `heelr run done` recorded their `done` news
     /// less than an hour ago and the `heelr` panel might not have closed their review tabs.
     pub done: Vec<String>,
+    /// Each thing the command would remove, with its content. `None` once it's removed.
+    pub items: Option<Items>,
 }
 
 /// What a space that has closed holds of learnings.
@@ -146,6 +159,8 @@ impl Cleaned {
             "space {space}: {}",
             if self.removed {
                 "removed"
+            } else if self.changed {
+                "something changed since you listed it, so nothing was removed. `heelr clean --yes` removes"
             } else {
                 "`heelr clean --yes` removes"
             }
@@ -528,7 +543,7 @@ pub fn clean_hidden(
     at: u64,
 ) -> Result<Cleaned, Error> {
     let since = at.saturating_sub(u64::from(days) * DAY_MS);
-    sweep(hc, root, Some(space), true, at, Some(since))
+    sweep(hc, root, Some(space), Removal::Hidden { since }, at)
 }
 
 /// Lists what `space`, or the space this runs in, still holds about runs that are over, and
@@ -547,18 +562,52 @@ pub fn clean(
     remove: bool,
     at: u64,
 ) -> Result<Cleaned, Error> {
-    sweep(hc, root, space, remove, at, None)
+    let removal = if remove {
+        Removal::All
+    } else {
+        Removal::Nothing
+    };
+    sweep(hc, root, space, removal, at)
 }
 
-/// What [`clean`] does. With `since`, whatever was recorded at that time or later stays.
+/// Removes what [`clean`] listed when it gave out `listed`, which is [`Items::listed`].
+/// When something changed since, it removes nothing, and gives the new list with `changed`
+/// set. A line of the watcher's log that became old since stays, and is no such change.
+pub fn clean_listed(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    listed: &str,
+    at: u64,
+) -> Result<Cleaned, Error> {
+    sweep(hc, root, space, Removal::Listed(listed), at)
+}
+
+/// What a sweep removes.
+#[derive(Clone, Copy)]
+enum Removal<'a> {
+    /// Nothing: it only lists.
+    Nothing,
+    /// Everything it finds.
+    All,
+    /// Everything it finds, when that's still what `heelr clean` listed.
+    Listed(&'a str),
+    /// What nothing was recorded about at `since` or later.
+    Hidden { since: u64 },
+}
+
+/// What [`clean`], [`clean_listed`], and [`clean_hidden`] do.
 fn sweep(
     hc: &impl Hc,
     root: &Path,
     space: Option<&str>,
-    remove: bool,
+    removal: Removal,
     at: u64,
-    since: Option<u64>,
 ) -> Result<Cleaned, Error> {
+    let since = match removal {
+        Removal::Hidden { since } => Some(since),
+        Removal::Nothing | Removal::All | Removal::Listed(_) => None,
+    };
     let Gathered {
         space: space_id,
         space_name,
@@ -608,11 +657,40 @@ fn sweep(
         .filter(|line| gone.contains(line.review.as_str()))
         .count();
 
-    let cleaned = Cleaned {
+    // The items are for a person to read, so a sweep that only removes makes none.
+    let items = match removal {
+        Removal::Nothing | Removal::Listed(_) => {
+            let counts: Vec<usize> = refs.iter().map(Vec::len).collect();
+            let spaces: Vec<(&str, &Space)> = closed
+                .iter()
+                .map(|(name, space, _)| (name.as_str(), space))
+                .collect();
+            Some(Items::of(
+                &space,
+                &found.runs,
+                &found.gone,
+                &counts,
+                &spaces,
+            )?)
+        }
+        Removal::All | Removal::Hidden { .. } => None,
+    };
+    // The lines of the watcher's log to remove: the ones that were listed, or all the old ones.
+    let (remove, lines) = match (removal, &items) {
+        (Removal::Listed(listed), Some(items)) => {
+            let lines = items.still(listed);
+            (lines.is_some(), lines)
+        }
+        (Removal::Nothing, _) => (false, None),
+        _ => (true, None),
+    };
+
+    let mut cleaned = Cleaned {
         schema: SCHEMA,
         space: space_id,
         space_name,
         removed: remove,
+        changed: !remove && matches!(removal, Removal::Listed(_)),
         news: found.told,
         progress: found.reported,
         sessions: found.started,
@@ -631,8 +709,9 @@ fn sweep(
             .filter(|(_, _, held)| !(held.unread.is_empty() && held.reflections.is_empty()))
             .map(|(_, _, held)| held.clone())
             .collect(),
-        log: watch::old_lines(&space, since)?,
+        log: watch::old_lines(&space, since)?.len(),
         done,
+        items: items.filter(|_| !remove),
     };
     if !remove {
         return Ok(cleaned);
@@ -659,7 +738,8 @@ fn sweep(
         }
         remove_space(closed)?;
     }
-    watch::trim(&space, since)?;
+    let most = lines.map(|OldLines { count, newest }| (count, newest));
+    cleaned.log = watch::trim(&space, since, most)?;
     Ok(cleaned)
 }
 
@@ -847,6 +927,7 @@ mod tests {
                 space: "sp1".to_string(),
                 space_name: None,
                 removed: false,
+                changed: false,
                 runs: vec!["old".to_string(), "older".to_string()],
                 news: 2,
                 progress: 4,
@@ -859,12 +940,344 @@ mod tests {
                 learnings: vec![],
                 log: 0,
                 done: vec![],
+                items: cleaned.items.clone(),
             }
         );
         assert_eq!(runs_of(&space.news()), ["old", "live", "older"]);
         assert_eq!(runs_of(&space.progress()).len(), 6);
         assert_eq!(runs_of(&space.sessions()).len(), 3);
         assert!(space.brief("old").exists());
+    }
+
+    /// What `clean` lists for `sp1` now, item by item.
+    fn items_of(state: &TempDir) -> Items {
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        listed.items.unwrap()
+    }
+
+    /// Removes what was listed as `listed`.
+    fn remove_listed(state: &TempDir, listed: &str) -> Cleaned {
+        clean_listed(&hc(), state.path(), Some("sp1"), listed, NOW).unwrap()
+    }
+
+    #[test]
+    fn clean_gives_each_run_its_own_lines_the_newest_first_and_its_brief() {
+        let (state, space) = space();
+        left(&space, "old", Kind::Failed, 7);
+
+        let items = items_of(&state);
+
+        let runs: Vec<&str> = items.runs.iter().map(|run| run.run.as_str()).collect();
+        assert_eq!(runs, ["old", "older"]);
+        let old = &items.runs[0];
+        let news: Vec<_> = old
+            .news
+            .iter()
+            .map(|told| (told.news.at, told.label))
+            .collect();
+        assert_eq!(news, [(7, "failed"), (5, "ready")]);
+        let progress: Vec<_> = old
+            .progress
+            .iter()
+            .map(|line| (line.at, line.text.as_str()))
+            .collect();
+        assert_eq!(
+            progress,
+            [
+                (7, "moved an anchor"),
+                (7, "started"),
+                (5, "moved an anchor"),
+                (5, "started"),
+            ]
+        );
+        let sessions: Vec<u64> = old.sessions.iter().map(|session| session.at).collect();
+        assert_eq!(sessions, [7, 5]);
+        let brief = old.brief.as_ref().unwrap();
+        assert_eq!((brief.path.as_str(), brief.size), ("briefs/old.md", 5));
+        assert!(brief.written > 0);
+    }
+
+    #[test]
+    fn clean_gives_no_brief_for_a_run_that_has_none() {
+        let (state, space) = space();
+        fs::remove_file(space.brief("old")).unwrap();
+
+        let items = items_of(&state);
+
+        assert_eq!(items.runs[0].brief, None);
+        assert!(items.runs[1].brief.is_some());
+    }
+
+    #[test]
+    fn clean_gives_a_gone_reviews_rounds_sessions_and_files_and_no_other_reviews() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let repository = repository();
+        let head = head_of(repository.path());
+        let gone = repository.path().join("gone");
+        reviewed(&space, repository.path(), &gone, "gone", &head);
+        reviewed(&space, repository.path(), repository.path(), "here", &head);
+        session_of(&space, Role::Reviewer, Some("gone"), 3);
+        session_of(&space, Role::Verifier, Some("gone"), 4);
+        session_of(&space, Role::Reviewer, Some("here"), 5);
+
+        let items = items_of(&state);
+
+        let [review] = items.reviews.as_slice() else {
+            panic!("{:?}", items.reviews);
+        };
+        assert_eq!(review.worktree, "gone");
+        assert_eq!(review.root, gone);
+        assert_eq!((review.rounds.len(), review.refs), (1, 1));
+        assert_eq!(review.rounds[0].snapshot, head);
+        let sessions: Vec<_> = review
+            .sessions
+            .iter()
+            .map(|session| (session.role.clone(), session.round))
+            .collect();
+        assert_eq!(
+            sessions,
+            [(Role::Verifier, Some(1)), (Role::Reviewer, Some(1))]
+        );
+        let files: Vec<&str> = review.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(files.len(), 5, "{files:?}");
+        assert!(
+            files.iter().all(|path| path.starts_with("reviews/gone.")),
+            "{files:?}"
+        );
+    }
+
+    #[test]
+    fn clean_gives_a_closed_spaces_name_folder_learnings_and_files() {
+        let (state, _space) = space();
+        let gone = closed(&state, "sp2");
+        reflected(&gone);
+        learned(&gone, "L2");
+        session_of(&gone, Role::Drover, None, 2);
+        fs::write(
+            gone.watch_log().path(),
+            "{\"at\":1,\"text\":\"watching space Old name (sp2)\"}\n\
+             {\"at\":2,\"text\":\"watching space Notes (sp2)\"}\n\
+             {\"at\":3,\"text\":\"watching space sp2\"}\n",
+        )
+        .unwrap();
+        fs::write(gone.watcher_heartbeat(), "1").unwrap();
+        fs::write(gone.watcher_lock(), "").unwrap();
+
+        let items = items_of(&state);
+
+        let [space] = items.closed.as_slice() else {
+            panic!("{:?}", items.closed);
+        };
+        assert_eq!(space.space, "sp2");
+        assert_eq!(space.name.as_deref(), Some("Notes"));
+        assert_eq!(space.folder.as_deref(), Some(Path::new("/work")));
+        let unread: Vec<_> = space
+            .unread
+            .iter()
+            .map(|left| {
+                (
+                    left.id.as_str(),
+                    left.happened.as_str(),
+                    left.helped.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(unread, [("L2", "h", "w")]);
+        assert_eq!(space.reflections, ["reflections/1.md"]);
+        let files: Vec<&str> = space.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(
+            files,
+            [
+                "briefs/done.md",
+                "reflections/1.md",
+                "learnings.jsonl",
+                "news.jsonl",
+                "progress.jsonl",
+                "reflections.jsonl",
+                "sessions.jsonl",
+                "watch.jsonl",
+            ]
+        );
+    }
+
+    #[test]
+    fn clean_gives_no_name_for_a_closed_space_whose_log_names_none() {
+        let (state, _space) = space();
+        closed(&state, "sp2");
+
+        let items = items_of(&state);
+
+        assert_eq!(items.closed[0].name, None);
+        assert_eq!(items.closed[0].folder, None);
+    }
+
+    #[test]
+    fn clean_gives_the_old_lines_of_the_watchers_log_the_newest_first() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        logged(&space, 1..=watch::LINES_KEPT as u64 + 2);
+
+        let items = items_of(&state);
+
+        let lines: Vec<&str> = items.log.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(lines, ["line 2", "line 1"]);
+    }
+
+    #[test]
+    fn clean_listed_removes_what_was_listed_when_nothing_changed() {
+        let (state, space) = space();
+        let gone = closed(&state, "sp2");
+        let listed = items_of(&state).listed;
+
+        let cleaned = remove_listed(&state, &listed);
+
+        assert!(cleaned.removed);
+        assert!(!cleaned.changed);
+        assert_eq!(cleaned.items, None);
+        assert_eq!(cleaned.runs, ["old", "older"]);
+        assert_eq!(runs_of(&space.news()), ["live"]);
+        assert!(!gone.dir().exists());
+    }
+
+    /// Asserts that a removal of what was listed before `change` removes nothing, and gives
+    /// the list as it is after.
+    fn refused_after(change: impl FnOnce(&TempDir, &Space)) {
+        let (state, space) = space();
+        let gone = closed(&state, "sp2");
+        let listed = items_of(&state).listed;
+        change(&state, &space);
+        let now = items_of(&state);
+
+        let cleaned = remove_listed(&state, &listed);
+
+        assert!(cleaned.changed, "the change wasn't seen");
+        assert!(!cleaned.removed);
+        assert_ne!(now.listed, listed);
+        assert_eq!(cleaned.items, Some(now));
+        assert!(space.brief("old").exists());
+        assert!(runs_of(&space.news()).contains(&"old".to_string()));
+        assert!(gone.dir().is_dir());
+    }
+
+    #[test]
+    fn clean_listed_removes_nothing_when_another_run_is_over() {
+        refused_after(|_, space| left(space, "later", Kind::Ready, 8));
+    }
+
+    #[test]
+    fn clean_listed_removes_nothing_when_a_listed_run_has_a_new_line() {
+        refused_after(|_, space| {
+            space
+                .progress()
+                .append(&Progress {
+                    run: "old".to_string(),
+                    at: 8,
+                    text: "one more".to_string(),
+                    done: None,
+                    ready: false,
+                    folder: None,
+                    tree: None,
+                })
+                .unwrap();
+        });
+    }
+
+    #[test]
+    fn clean_listed_removes_nothing_when_a_brief_was_written_again() {
+        refused_after(|_, space| fs::write(space.brief("old"), "do it all").unwrap());
+    }
+
+    #[test]
+    fn clean_listed_removes_nothing_when_a_brief_changed_and_kept_its_size() {
+        refused_after(|_, space| brief_written(space, "old", 1));
+    }
+
+    #[test]
+    fn clean_listed_removes_nothing_when_another_space_has_closed() {
+        refused_after(|state, _| {
+            closed(state, "sp3");
+        });
+    }
+
+    #[test]
+    fn clean_listed_removes_nothing_when_a_closed_space_has_a_new_learning() {
+        refused_after(|state, _| learned(&Space::new(state.path(), "sp2").unwrap(), "L1"));
+    }
+
+    #[test]
+    fn clean_listed_removes_nothing_for_a_value_no_list_gave() {
+        let (state, space) = space();
+        let listed = items_of(&state).listed;
+
+        for wrong in ["", "1", "0-0-0", &format!("{listed}-1"), "a-b-c"] {
+            let cleaned = remove_listed(&state, wrong);
+
+            assert!(cleaned.changed && !cleaned.removed, "{wrong}");
+        }
+        assert!(space.brief("old").exists());
+    }
+
+    #[test]
+    fn clean_listed_takes_a_closed_spaces_heartbeat_for_no_change() {
+        let (state, _space) = space();
+        let gone = closed(&state, "sp2");
+        fs::write(gone.watcher_heartbeat(), "1").unwrap();
+        let listed = items_of(&state).listed;
+        fs::write(gone.watcher_heartbeat(), "1000").unwrap();
+
+        let cleaned = remove_listed(&state, &listed);
+
+        assert!(cleaned.removed);
+        assert!(!gone.dir().exists());
+    }
+
+    #[test]
+    fn clean_listed_keeps_a_line_of_the_watchers_log_that_became_old_since() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let last = watch::LINES_KEPT as u64 + 2;
+        logged(&space, 1..=last);
+        let listed = items_of(&state).listed;
+        logged(&space, 1..=last + 3);
+
+        let cleaned = remove_listed(&state, &listed);
+
+        let kept = space.watch_log().read::<OfLog>().unwrap().records;
+        assert!(cleaned.removed);
+        assert_eq!(cleaned.log, 2);
+        assert_eq!(kept[0].at, 3);
+    }
+
+    #[test]
+    fn clean_listed_keeps_the_lines_after_the_listed_ones_once_another_clean_up_removed_those() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let last = watch::LINES_KEPT as u64 + 2;
+        logged(&space, 1..=last);
+        let listed = items_of(&state).listed;
+        logged(&space, 3..=last + 3);
+
+        let cleaned = remove_listed(&state, &listed);
+
+        assert_eq!(cleaned.log, 0);
+        let kept = space.watch_log().read::<OfLog>().unwrap().records;
+        assert_eq!(kept[0].at, 3);
+    }
+
+    #[test]
+    fn to_text_says_nothing_was_removed_when_the_list_changed() {
+        let (state, _space) = space();
+
+        let text = remove_listed(&state, "0-0-0").to_text();
+
+        assert!(
+            text.starts_with(
+                "space sp1: something changed since you listed it, so nothing was removed. \
+                 `heelr clean --yes` removes\n  2 runs that are over: old, older"
+            ),
+            "{text}"
+        );
     }
 
     #[test]

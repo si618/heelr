@@ -194,6 +194,11 @@ space_name: string | null,
  */
 removed: boolean, 
 /**
+ * Whether nothing was removed because something changed since `--listed` was given
+ * out. What's here is then the new list.
+ */
+changed: boolean, 
+/**
  * The runs that are over: none has a live terminal, and none waits on the engineer.
  */
 runs: Array<string>, 
@@ -243,7 +248,11 @@ log: number,
  * The runs that are over but stay, because `heelr run done` recorded their `done` news
  * less than an hour ago and the `heelr` panel might not have closed their review tabs.
  */
-done: Array<string>, };
+done: Array<string>, 
+/**
+ * Each thing the command would remove, with its content. `None` once it's removed.
+ */
+items: CleanItems | null, };
 
 export type ClosedLearnings = { space: string, 
 /**
@@ -254,6 +263,115 @@ unread: Array<string>,
  * The files of the reflections `heelr reflect` wrote in the space, the first first.
  */
 reflections: Array<string>, };
+
+export type CleanItems = { 
+/**
+ * What `--listed` takes, so that `--yes` removes only what's here. It's made from
+ * everything below, so it changes when any of it does.
+ */
+listed: string, runs: Array<CleanRun>, reviews: Array<CleanReview>, closed: Array<CleanSpace>, 
+/**
+ * The lines of the watcher's log that would go, the newest first.
+ */
+log: Array<Logged>, };
+
+export type CleanRun = { run: string, 
+/**
+ * Its news, the newest first.
+ */
+news: Array<Told>, 
+/**
+ * What its worker reported, the newest first.
+ */
+progress: Array<Progress>, 
+/**
+ * The agent sessions its worker had, the newest first.
+ */
+sessions: Array<CleanSession>, 
+/**
+ * The brief it started with. `None` when it has none.
+ */
+brief: CleanFile | null, };
+
+export type CleanReview = { 
+/**
+ * The name it goes by: the worktree's folder name.
+ */
+worktree: string, 
+/**
+ * The folder the worktree was in.
+ */
+root: string, 
+/**
+ * Its rounds, the oldest first.
+ */
+rounds: Array<RoundState>, 
+/**
+ * How many of those rounds still have a ref in a repository.
+ */
+refs: number, 
+/**
+ * The agent sessions its reviewers and verifiers had, the newest first.
+ */
+sessions: Array<CleanSession>, 
+/**
+ * Its rounds, threads, briefs, submissions, and questions, as files.
+ */
+files: Array<CleanFile>, };
+
+export type CleanSpace = { space: string, 
+/**
+ * The name the space had when its watcher last started. `None` when the watcher's log
+ * doesn't say.
+ */
+name: string | null, 
+/**
+ * The folder its drover last started in. `None` when no drover was recorded.
+ */
+folder: string | null, 
+/**
+ * The learnings no reflection has read, the oldest first.
+ */
+unread: Array<CleanLearning>, 
+/**
+ * The reflections `heelr reflect` wrote, as paths in `files`, the first first.
+ */
+reflections: Array<string>, 
+/**
+ * The files it holds. The watcher's heartbeat and the locks hold nothing to read, so
+ * they aren't here.
+ */
+files: Array<CleanFile>, };
+
+export type CleanSession = { 
+/**
+ * When it started or was taken up again, in milliseconds since the Unix epoch.
+ */
+at: number, role: Role, 
+/**
+ * The round of the review it was started for. `None` for a worker.
+ */
+round: number | null, agent: string | null, session: string, };
+
+export type CleanLearning = { id: string, 
+/**
+ * When it was recorded, in milliseconds since the Unix epoch.
+ */
+at: number, run: string | null, happened: string, helped: string, };
+
+export type CleanFile = { 
+/**
+ * The path `heelr state --file` takes for it, with `/` between its parts.
+ */
+path: string, 
+/**
+ * Its size in bytes.
+ */
+size: number, 
+/**
+ * When it was last written, in milliseconds since the Unix epoch.
+ */
+written: number, };
 
 export type SettingsShown = { schema: number, 
 /**
