@@ -263,6 +263,7 @@ test("newsSection gives each kind of news the panel's colour", () => {
     "review-stopped",
     "approved",
     "changes-requested",
+    "work-sent",
     "done",
   ];
   const news = kinds.map((kind) => ({ at: 0, kind, label: kind, run: "a" }));
@@ -280,6 +281,7 @@ test("newsSection gives each kind of news the panel's colour", () => {
       "working",
       "blocked",
       "done",
+      "working",
       "working",
       "done",
     ],

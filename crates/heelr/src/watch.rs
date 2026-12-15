@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::clean;
 use crate::error::Error;
+use crate::handed::{self, Reach};
 use crate::hc::{
     DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
     space_of, space_shown,
@@ -278,6 +279,7 @@ fn tell_verdicts(
     at: u64,
     trouble: &mut Complaint,
     journal: &mut Journal<'_, impl Write>,
+    reached: Reached,
 ) -> Vec<News> {
     let mut news = Vec::new();
     let mut tell = || -> Result<(), Error> {
@@ -289,8 +291,21 @@ fn tell_verdicts(
             // for the next heartbeat.
             let done = run::done_at(space, &decided.run)?.is_some();
             // The record goes first, so a log that can't be written makes no news, and
-            // the drover isn't told the same verdict at every heartbeat.
-            verdicts::told(space, &decided, at)?;
+            // the drover isn't told the same verdict at every heartbeat. Work it sends that
+            // found the worker ends the run's earlier reach, whether its own reach is then
+            // written or not. A record with no reach keeps it, as `tell_handed` says.
+            let sends = !done
+                && decided.reach.is_some()
+                && announced.iter().any(|told| {
+                    matches!(
+                        told,
+                        Announced::News {
+                            kind: Kind::WorkSent,
+                            ..
+                        }
+                    )
+                });
+            verdicts::told(space, &decided, at, sends)?;
             if done {
                 journal.line(&format!(
                     "review of {}: submission {} is no news, because run `{}` is done",
@@ -298,17 +313,41 @@ fn tell_verdicts(
                 ));
                 continue;
             }
-            match announced {
-                Announced::News { kind, detail } => {
-                    match tracker.decided(&decided.run, kind, detail, at) {
-                        Some(item) => news.push(item),
-                        None => journal.line(&format!(
-                            "review of {}: submission {} is no news, because run `{}` has made none for it to follow",
-                            decided.worktree, decided.submission, decided.run
-                        )),
+            for told in announced {
+                match told {
+                    Announced::News {
+                        kind: Kind::WorkSent,
+                        detail,
+                    } => {
+                        let mut runs = Runs {
+                            space,
+                            unread: None,
+                        };
+                        let reach = decided.reach.clone();
+                        let made =
+                            tracker.handed(&decided.run, detail, at, reach.clone(), &mut runs);
+                        if let (false, Some(reach)) = (made.is_empty(), &reach) {
+                            keep_reach(reached(space, &decided.run, reach), &decided.run, journal);
+                        }
+                        if made.is_empty() {
+                            journal.line(&format!(
+                                "review of {}: what submission {} sent is no news, because run `{}` doesn't wait on the engineer",
+                                decided.worktree, decided.submission, decided.run
+                            ));
+                        }
+                        news.extend(made);
                     }
+                    Announced::News { kind, detail } => {
+                        match tracker.decided(&decided.run, kind, detail, at) {
+                            Some(item) => news.push(item),
+                            None => journal.line(&format!(
+                                "review of {}: submission {} is no news, because run `{}` has made none for it to follow",
+                                decided.worktree, decided.submission, decided.run
+                            )),
+                        }
+                    }
+                    Announced::Nothing(line) => journal.line(&line),
                 }
-                Announced::Nothing(line) => journal.line(&line),
             }
         }
         Ok(())
@@ -318,6 +357,103 @@ fn tell_verdicts(
         Err(error) => trouble.say(
             journal,
             format!("couldn't read the engineer's verdicts: {error}"),
+        ),
+    }
+    news
+}
+
+/// What records where work the watcher told the drover of found the run's worker:
+/// [`handed::reached`], unless a test says otherwise.
+type Reached = fn(&Space, &str, &Reach) -> Result<(), Error>;
+
+/// Says what came of recording where work the watcher just told the drover of found the
+/// worker of `run`. The news is made and the work told already, and its told line ended the
+/// run's earlier reach, so a record that can't be written writes a line and fails nothing:
+/// a watcher that starts again finds no reach for the run, and waits for the worker's next
+/// turn.
+fn keep_reach(written: Result<(), Error>, run: &str, journal: &mut Journal<'_, impl Write>) {
+    if let Err(error) = written {
+        journal.line(&format!(
+            "couldn't record where the work sent run `{run}` found its worker: {error}"
+        ));
+    }
+}
+
+/// Makes the news of each piece of work the engineer handed a worker outside a submission
+/// since the watcher last looked, and returns it. Work that's no news writes a line that
+/// says why. Each is recorded as told, so it's news once. A log that can't be read or
+/// written says so once, and the work is tried again at the next status or heartbeat.
+fn tell_handed(
+    space: &Space,
+    tracker: &mut Tracker,
+    at: u64,
+    trouble: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+    reached: Reached,
+) -> Vec<News> {
+    let mut news = Vec::new();
+    let mut tell = || -> Result<(), Error> {
+        // While a command hands a worker work, its outcome isn't known yet, so the work
+        // waits for the label the command sets once it is, or for the next heartbeat.
+        let Some(untold) = handed::untold(space)? else {
+            return Ok(());
+        };
+        for handed::Untold { handed: work, went } in untold {
+            // Work whose command recorded no outcome is no news: the record doesn't say
+            // whether the command was stopped, or its line went and that record failed. A
+            // line that went still makes news when the worker's turn on it changes the
+            // work, as any turn on a ready run does.
+            if !went {
+                handed::told(space, &work, false)?;
+                journal.line(&format!(
+                    "review of {}: {}, which is no news, because its command recorded no outcome: it was stopped before it knew whether the line went, or the line went and that record couldn't be written",
+                    work.worktree,
+                    work.detail()
+                ));
+                continue;
+            }
+            let done = run::done_at(space, &work.run)?.is_some();
+            // Work with a reach, on a run that isn't done, ends the run's earlier reach, which
+            // its own takes over. Work that's no news is on a run that doesn't wait on the
+            // engineer, whose reach no longer counts. A record from before work had a reach
+            // keeps the earlier one, as the tracker does.
+            handed::told(space, &work, !done && work.reach.is_some())?;
+            let detail = work.detail();
+            let made = if done {
+                Vec::new()
+            } else {
+                let mut runs = Runs {
+                    space,
+                    unread: None,
+                };
+                let made =
+                    tracker.handed(&work.run, detail.clone(), at, work.reach.clone(), &mut runs);
+                if let (false, Some(reach)) = (made.is_empty(), &work.reach) {
+                    keep_reach(reached(space, &work.run, reach), &work.run, journal);
+                }
+                made
+            };
+            if made.is_empty() {
+                journal.line(&format!(
+                    "review of {}: {detail}, which is no news, because run `{}` {}",
+                    work.worktree,
+                    work.run,
+                    if done {
+                        "is done"
+                    } else {
+                        "doesn't wait on the engineer"
+                    }
+                ));
+            }
+            news.extend(made);
+        }
+        Ok(())
+    };
+    match tell() {
+        Ok(()) => trouble.clear(),
+        Err(error) => trouble.say(
+            journal,
+            format!("couldn't read the work the engineer handed: {error}"),
         ),
     }
     news
@@ -645,6 +781,20 @@ pub fn watch(
     }
     let recorded = log.read::<News>()?.records;
     let mut tracker = Tracker::new(&recorded);
+    // The news log doesn't say where work the engineer sent found its worker, which tells
+    // whether the worker's turn on it ended while no watcher ran. A log that can't be read
+    // says so once the journal is open.
+    let unread_reaches = match handed::reaches(&folder) {
+        Ok(reaches) => {
+            for (run, reach) in reaches {
+                tracker.reached(&run, reach);
+            }
+            None
+        }
+        Err(error) => Some(format!(
+            "couldn't read where the work sent each run found its worker, so a turn on it that ended while no watcher ran waits for the worker's next turn: {error}"
+        )),
+    };
     let mut pending = VecDeque::new();
     let mut shown = Shown::default();
     let mut agents = Agents::default();
@@ -685,6 +835,7 @@ pub fn watch(
 
     let mut unwritten = Unwritten::default();
     let mut verdict_trouble = Complaint::default();
+    let mut handed_trouble = Complaint::default();
     // When the watcher next looks for something to clean up on its own.
     let mut clean_due = 0;
     let mut clean_trouble = Complaint::default();
@@ -730,7 +881,7 @@ pub fn watch(
             "couldn't read what news the drover took, so none is sent again: {error}"
         )),
     }
-    for line in unread_owed {
+    for line in unread_owed.into_iter().chain(unread_reaches) {
         journal.line(&line);
     }
     if !owed.is_empty() {
@@ -871,8 +1022,8 @@ pub fn watch(
             // drover hears of it now and not at the next heartbeat.
             let verdict_given = tracker.take_new_verdict();
             // A run that gets a review is ready when the review ends, and the drover hears
-            // of it then.
-            for item in news.iter_mut().filter(|item| item.kind == Kind::Ready) {
+            // of it then. Ready news that isn't a delivery has no new work to review.
+            for item in news.iter_mut().filter(|item| item.is_delivery()) {
                 if reviewing::expected(&folder, &item.run) {
                     tracker.reviewing(item);
                 }
@@ -904,7 +1055,7 @@ pub fn watch(
             }
             let mut closed = Vec::new();
             // A run that's ready here gets no review, and the line says why.
-            let delivered = |item: &&News| matches!(item.kind, Kind::Ready | Kind::Reviewing);
+            let delivered = |item: &&News| item.is_delivery() || item.kind == Kind::Reviewing;
             for item in news.iter().filter(delivered) {
                 let said = reviewing::of_run(hc, &folder, &space_id, &item.run, at);
                 closed.extend(keep(&mut owed, said, None, &mut journal));
@@ -945,7 +1096,16 @@ pub fn watch(
                     at,
                     &mut verdict_trouble,
                     &mut journal,
+                    handed::reached,
                 );
+                decided.extend(tell_handed(
+                    &folder,
+                    &mut tracker,
+                    at,
+                    &mut handed_trouble,
+                    &mut journal,
+                    handed::reached,
+                ));
             }
             // A review that ended is news of its run, which the inbox and the page show.
             let mut ended_reviews = !decided.is_empty();
