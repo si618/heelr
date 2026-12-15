@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -772,6 +773,40 @@ test("the program fails a pushed commit whose name a later commit in the push re
     /^d\.txt in commit [0-9a-f]{7}:1: matches a branch/m,
   );
 });
+
+test("the program checks a submodule's path and reads no file there", (t) => {
+  const { repo, git, run } = repository(t);
+  const head = git("rev-parse", "HEAD").trim();
+  git("update-index", "--add", "--cacheinfo", `160000,${head},sub`);
+  mkdirSync(join(repo, "sub"));
+  git("commit", "--quiet", "-m", "sub");
+
+  const result = run();
+
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test(
+  "the program reads a symbolic link by its target",
+  {
+    skip:
+      process.platform === "win32" &&
+      "Windows makes a link only with a privilege",
+  },
+  (t) => {
+    const { repo, git, run } = repository(t);
+    mkdirSync(join(repo, "users", "fabrikam"), { recursive: true });
+    writeFileSync(join(repo, "users", "fabrikam", "x.txt"), "nothing\n");
+    symlinkSync("users/fabrikam/", join(repo, "link"));
+    git("add", ".");
+    git("commit", "--quiet", "-m", "link");
+
+    const result = run();
+
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /^link:1: matches a branch/m);
+  },
+);
 
 test("the program reads each path as itself, never as a pathspec", (t) => {
   const { repo, git, run } = repository(t);

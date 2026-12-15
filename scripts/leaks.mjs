@@ -8,7 +8,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -475,10 +475,15 @@ function gather(options) {
     }
   };
   if (options.mode === "tracked") {
+    // A symbolic link is read by its target, as git stores it. A submodule's folder has
+    // only its path checked.
     names(git(["ls-files", "-z"])).forEach((name, index) => {
-      if (existsSync(name)) {
-        file(name, placeIn(index, "git ls-files"), readFileSync(name));
-      }
+      const place = placeIn(index, "git ls-files");
+      const stat = lstatOrNull(name);
+      if (stat?.isSymbolicLink())
+        file(name, place, Buffer.from(readlinkSync(name)));
+      else if (stat?.isFile()) file(name, place, readFileSync(name));
+      else if (stat) path(name, place, []);
     });
     const base = ["main", "origin/main"].find(hasCommit);
     if (!base)
@@ -560,6 +565,15 @@ function gather(options) {
 /** Where a path is in what a git command lists, one path a line. */
 function placeIn(index, command) {
   return `the path on line ${index + 1} of \`${command}\``;
+}
+
+/** What `lstat` says of a path, or null when there's nothing there. */
+function lstatOrNull(path) {
+  try {
+    return lstatSync(path);
+  } catch {
+    return null;
+  }
 }
 
 /** Reads a file's text, or null when there's none. */
