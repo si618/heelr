@@ -34,6 +34,7 @@ import {
   unreadableLine,
 } from "./logic.js";
 import { dialogSize as debugSize } from "../heelr-debug/logic.js";
+import { dialogSize as settingsSize } from "../heelr-settings/logic.js";
 
 const MINUTE = 60000;
 const DAY = 24 * 60 * MINUTE;
@@ -907,29 +908,25 @@ test("dialogSize is compact in a window under 700 wide in the app's own pixels",
   assert.deepEqual(compact, [true, false, true, false]);
 });
 
-test("the dialog is the size of the Heelr Debug dialog in every window", () => {
+test("Heelr Debug, Heelr Clean up, and Heelr Settings are one size in every window", () => {
+  const windows = [300, 600, 699, 700, 1280, 1476, 1920, 3840].flatMap(
+    (width) => [300, 480, 800, 1080, 2100].map((height) => ({ width, height })),
+  );
+  const sizesOf = (size) =>
+    [undefined, ...windows].flatMap((window) =>
+      [0.5, 1, 1.5, 2].map((zoom) => size(window, zoom)),
+    );
   const overlayOf = (mod) =>
     JSON.parse(
       readFileSync(new URL(`../${mod}/mod.json`, import.meta.url), "utf8"),
     ).overlay;
-  const windows = [300, 600, 699, 700, 1280, 1476, 1920, 3840].flatMap(
-    (width) => [300, 480, 800, 1080, 2100].map((height) => ({ width, height })),
-  );
 
-  assert.equal(overlayOf("heelr-clean").width, WIDTH_SHARE);
-  assert.equal(overlayOf("heelr-clean").width, overlayOf("heelr-debug").width);
-  assert.equal(
-    overlayOf("heelr-clean").height,
-    overlayOf("heelr-debug").height,
-  );
-  assert.deepEqual(dialogSize(undefined, 1), debugSize(undefined, 1));
-  for (const window of windows) {
-    for (const zoom of [0.5, 1, 1.5, 2]) {
-      assert.deepEqual(
-        dialogSize(window, zoom),
-        debugSize(window, zoom),
-        `${window.width} by ${window.height} at ${zoom}`,
-      );
-    }
+  const debug = sizesOf(debugSize);
+
+  assert.deepEqual(sizesOf(dialogSize), debug);
+  assert.deepEqual(sizesOf(settingsSize), debug);
+  for (const mod of ["heelr-debug", "heelr-clean", "heelr-settings"]) {
+    const { width, height } = overlayOf(mod);
+    assert.deepEqual([width, height], [WIDTH_SHARE, undefined], mod);
   }
 });
