@@ -79,6 +79,9 @@ const run = (name, extra = {}) => ({
     },
   ],
   brief: file(`briefs/${name}.md`),
+  more_news: 0,
+  more_progress: 0,
+  more_sessions: 0,
   ...extra,
 });
 
@@ -100,6 +103,9 @@ const review = (worktree, extra = {}) => ({
     },
   ],
   files: [file(`reviews/${worktree}.jsonl`)],
+  more_rounds: 0,
+  more_sessions: 0,
+  more_files: 0,
   ...extra,
 });
 
@@ -118,6 +124,8 @@ const space = (id, extra = {}) => ({
   ],
   reflections: ["reflections/1.md"],
   files: [file("reflections/1.md"), file("news.jsonl")],
+  more_unread: 0,
+  more_files: 0,
   ...extra,
 });
 
@@ -129,6 +137,10 @@ const listed = (items = {}, extra = {}) => {
     reviews: [],
     closed: [],
     log: [],
+    more_runs: 0,
+    more_reviews: 0,
+    more_closed: 0,
+    more_lines: 0,
     ...items,
   };
   return {
@@ -649,6 +661,78 @@ test("closedNotice says a removal goes on, and nothing at any other time", () =>
     name: "mod.open",
     args: { name: "heelr-clean" },
   });
+});
+
+test("page says how many lines and files the list left out of each part", () => {
+  const cut = (item, counts) => ({ ...item, ...counts });
+  const list = listed({
+    runs: [
+      cut(run("old"), { more_news: 1, more_progress: 1200, more_sessions: 2 }),
+    ],
+    reviews: [
+      cut(review("gone"), { more_rounds: 3, more_sessions: 1, more_files: 4 }),
+    ],
+    closed: [cut(space("sp2"), { more_unread: 5, more_files: 6 })],
+  });
+  const note = (id, part) => partOf(page(list, id, NOW), part).note;
+  const tail = "too. There are too many to show.";
+
+  assert.equal(note("run:old", "news"), `1 older piece of news goes ${tail}`);
+  assert.equal(note("run:old", "progress"), `1,200 older lines go ${tail}`);
+  assert.equal(note("run:old", "sessions"), `2 older sessions go ${tail}`);
+  assert.equal(note("review:gone", "rounds"), `3 later rounds go ${tail}`);
+  assert.equal(note("review:gone", "sessions"), `1 older session goes ${tail}`);
+  assert.equal(note("review:gone", "files"), `4 files go ${tail}`);
+  assert.equal(note("space:sp2", "unread"), `5 later learnings go ${tail}`);
+  assert.equal(note("space:sp2", "files"), `6 files go ${tail}`);
+});
+
+test("groups and page show a closed space whose learnings were all left out", () => {
+  const bare = space("sp2", { unread: [], more_unread: 5 });
+  const list = listed({ closed: [bare] });
+
+  const [item] = groups(list, NOW)[0].items;
+  const shown = partOf(page(list, "space:sp2", NOW), "unread");
+
+  assert.deepEqual([item.about, item.alert], ["5 unread learnings", true]);
+  assert.match(shown.note, /^5 later learnings go too\./);
+});
+
+test("groups counts a closed space's files with the ones left out", () => {
+  const list = listed({
+    closed: [space("sp2", { unread: [], more_files: 40 })],
+  });
+
+  const [item] = groups(list, NOW)[0].items;
+
+  assert.match(item.about, /^42 files/);
+});
+
+test("listLine says what whole items the list left out, and calls none of it unreadable", () => {
+  const list = everything();
+  const cut = {
+    ...list,
+    progress: list.progress + 900,
+    sessions: list.sessions + 7,
+    items: { ...list.items, more_runs: 2, more_closed: 1, more_lines: 7 },
+  };
+  cut.items.runs = [
+    { ...list.items.runs[0], more_progress: 900 },
+    list.items.runs[1],
+  ];
+  const one = {
+    ...list,
+    review_sessions: list.review_sessions + 3,
+    items: {
+      ...list.items,
+      reviews: [{ ...list.items.reviews[0], more_sessions: 3 }],
+      more_reviews: 1,
+    },
+  };
+
+  const tail = "too, with everything in them. There are too many to show.";
+  assert.equal(listLine(cut), `2 more runs, 1 more closed space go ${tail}`);
+  assert.equal(listLine(one), `1 more review goes ${tail}`);
 });
 
 test("page and groups count the old lines of a log too long to show", () => {

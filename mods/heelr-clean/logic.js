@@ -231,20 +231,58 @@ export function changedLine(list) {
 
 /**
  * What the dialog says when lines would go that heelr counts and can't read, such as ones a
- * newer heelr wrote, so nothing goes unsaid. Null when every line is shown.
+ * newer heelr wrote, so nothing goes unsaid. Null when it can read every line. A line the
+ * list left out for its size isn't one of these.
  * @param {Listed} list
  */
 export function unreadableLine(list) {
-  const { runs, reviews } = list.items;
-  const shown = [
-    ...runs.flatMap((run) => [run.news, run.progress, run.sessions]),
-    ...reviews.map((review) => review.sessions),
-  ].reduce((sum, lines) => sum + lines.length, 0);
+  const { runs, reviews, more_lines } = list.items;
+  const read = [
+    ...runs.flatMap((run) => [
+      run.news.length + run.more_news,
+      run.progress.length + run.more_progress,
+      run.sessions.length + run.more_sessions,
+    ]),
+    ...reviews.map((review) => review.sessions.length + review.more_sessions),
+  ].reduce((sum, lines) => sum + lines, more_lines);
   const n =
-    list.news + list.progress + list.sessions + list.review_sessions - shown;
+    list.news + list.progress + list.sessions + list.review_sessions - read;
   return n > 0
     ? `${count(n, "line that this heelr can't read goes", "lines that this heelr can't read go")} too, and can't be shown.`
     : null;
+}
+
+/**
+ * What the dialog says when whole runs, reviews, or spaces go that the list left out for
+ * its size. Null when it names every one.
+ * @param {Listed} list
+ */
+export function unlistedLine(list) {
+  const { more_runs, more_reviews, more_closed } = list.items;
+  const parts = [
+    more_runs && count(more_runs, "more run", "more runs"),
+    more_reviews && count(more_reviews, "more review", "more reviews"),
+    more_closed &&
+      count(more_closed, "more closed space", "more closed spaces"),
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
+  const go = more_runs + more_reviews + more_closed === 1 ? "goes" : "go";
+  return `${parts.join(", ")} ${go} too, with everything in them. There are too many to show.`;
+}
+
+/**
+ * The note over a part's lines or files: how many more go that the list left out for its
+ * size, or that there are none.
+ * @param {unknown[]} shown
+ * @param {number} more
+ * @param {string} one What one that isn't shown is, such as "older line".
+ * @param {string} many
+ */
+function partNote(shown, more, one, many) {
+  if (more > 0) {
+    return `${count(more, `${one} goes`, `${many} go`)} too. There are too many to show.`;
+  }
+  return shown.length === 0 ? "None" : "";
 }
 
 /**
@@ -258,7 +296,10 @@ export function listLine(list) {
     : null;
   return (
     changedLine(list) ??
-    ([failed, unreadableLine(list)].filter(Boolean).join(" ") || null)
+    ([failed, unlistedLine(list), unreadableLine(list)]
+      .filter(Boolean)
+      .join(" ") ||
+      null)
   );
 }
 
@@ -367,13 +408,17 @@ export function groups(list, now) {
         id: `space:${space.space}`,
         label: space.name ?? space.space,
         about:
-          space.unread.length > 0
-            ? count(space.unread.length, "unread learning", "unread learnings")
+          space.unread.length + space.more_unread > 0
+            ? count(
+                space.unread.length + space.more_unread,
+                "unread learning",
+                "unread learnings",
+              )
             : dotted(
-                count(space.files.length, "file", "files"),
+                count(space.files.length + space.more_files, "file", "files"),
                 age(newest(space.files.map((file) => file.written)), now),
               ),
-        alert: space.unread.length > 0,
+        alert: space.unread.length + space.more_unread > 0,
       })),
     },
     {
@@ -463,7 +508,12 @@ function runPage(run, space, now) {
       part({
         id: "news",
         title: "News",
-        note: run.news.length === 0 ? "None" : "",
+        note: partNote(
+          run.news,
+          run.more_news,
+          "older piece of news",
+          "older pieces of news",
+        ),
         lines: run.news.map((told) => ({
           at: told.at,
           lead: told.label,
@@ -473,7 +523,12 @@ function runPage(run, space, now) {
       part({
         id: "progress",
         title: "Progress",
-        note: run.progress.length === 0 ? "None" : "",
+        note: partNote(
+          run.progress,
+          run.more_progress,
+          "older line",
+          "older lines",
+        ),
         lines: run.progress.map((line) => ({
           at: line.at,
           lead: typeof line.done === "number" ? `${line.done}%` : "",
@@ -489,7 +544,12 @@ function runPage(run, space, now) {
       part({
         id: "sessions",
         title: "Sessions",
-        note: run.sessions.length === 0 ? "None" : "",
+        note: partNote(
+          run.sessions,
+          run.more_sessions,
+          "older session",
+          "older sessions",
+        ),
         lines: sessionLines(run.sessions),
       }),
     ],
@@ -513,6 +573,12 @@ function reviewPage(review, space, now) {
       part({
         id: "rounds",
         title: "Rounds",
+        note: partNote(
+          review.rounds,
+          review.more_rounds,
+          "later round",
+          "later rounds",
+        ),
         lines: review.rounds
           .map((round) => ({
             at: round.at,
@@ -524,12 +590,18 @@ function reviewPage(review, space, now) {
       part({
         id: "sessions",
         title: "Sessions",
-        note: review.sessions.length === 0 ? "None" : "",
+        note: partNote(
+          review.sessions,
+          review.more_sessions,
+          "older session",
+          "older sessions",
+        ),
         lines: sessionLines(review.sessions),
       }),
       part({
         id: "files",
         title: "Files",
+        note: partNote(review.files, review.more_files, "file", "files"),
         files: review.files.map((file) => fileRow(space, file, now, false)),
       }),
     ],
@@ -550,13 +622,21 @@ function spacePage(space, now) {
     title: space.name === null ? space.space : `${space.name} (${space.space})`,
     about: `This space has closed. Its whole state folder goes, and can't be got back.${where}`,
     parts: [
-      ...(unread.length === 0
+      ...(unread.length + space.more_unread === 0
         ? []
         : [
             part({
               id: "unread",
               title: "Learnings no reflection has read",
-              note: "They go with the space.",
+              note:
+                space.more_unread > 0
+                  ? partNote(
+                      unread,
+                      space.more_unread,
+                      "later learning",
+                      "later learnings",
+                    )
+                  : "They go with the space.",
               alert: true,
               lines: unread.map((learning) => ({
                 at: learning.at,
@@ -579,7 +659,7 @@ function spacePage(space, now) {
       part({
         id: "files",
         title: "Files",
-        note: rest.length === 0 ? "None" : "",
+        note: partNote(rest, space.more_files, "file", "files"),
         files: rest.map((file) => fileRow(space.space, file, now, false)),
       }),
     ],

@@ -23,9 +23,13 @@ use crate::state::Space;
 use crate::status::Told;
 use crate::watch::{self, Logged, News, OldLines};
 
-/// The most of the watcher's log a list carries, in bytes of JSON. The app keeps 8 MiB of
-/// what a program prints, and a watcher that runs with `--debug` can write more than that.
-const MOST_LOG_BYTES: usize = 1024 * 1024;
+/// The most `heelr clean --json` prints of a list, in bytes. The app keeps 8 MiB of what a
+/// program prints, and drops the rest without an error. `hc exec` carries what one on
+/// another machine prints as base64, which takes a third more.
+pub(super) const MOST_BYTES: usize = 4 * 1024 * 1024;
+
+/// Room for the names of [`Items`]' own fields, its counts, and each count's digits.
+const KEYS: usize = 1024;
 
 /// Everything `heelr clean --yes` would remove, with what a person reads to decide.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -38,7 +42,15 @@ pub struct Items {
     pub runs: Vec<RunLeft>,
     pub reviews: Vec<ReviewLeft>,
     pub closed: Vec<SpaceLeft>,
-    /// The lines of the watcher's log that would go, the newest first, up to 1 MiB of them.
+    /// How many runs go that aren't in `runs`, because the list would be too long. Each
+    /// `more_` count here says the same of the items or lines it's named for.
+    pub more_runs: usize,
+    pub more_reviews: usize,
+    pub more_closed: usize,
+    /// How many lines of news, progress, and sessions those runs and reviews have.
+    pub more_lines: usize,
+    /// The lines of the watcher's log that would go, the newest first, up to a quarter of the
+    /// list's size.
     /// The `log` beside the items counts them all.
     pub log: Vec<Logged>,
 }
@@ -57,6 +69,9 @@ pub struct RunLeft {
     pub sessions: Vec<SessionLeft>,
     /// The brief it started with. `None` when it has none.
     pub brief: Option<FileLeft>,
+    pub more_news: usize,
+    pub more_progress: usize,
+    pub more_sessions: usize,
 }
 
 /// A review whose worktree is gone, and what it left.
@@ -76,6 +91,9 @@ pub struct ReviewLeft {
     pub sessions: Vec<SessionLeft>,
     /// Its rounds, threads, briefs, submissions, and questions, as files.
     pub files: Vec<FileLeft>,
+    pub more_rounds: usize,
+    pub more_sessions: usize,
+    pub more_files: usize,
 }
 
 /// A space that has closed. Its whole state folder goes.
@@ -96,6 +114,8 @@ pub struct SpaceLeft {
     /// The files it holds. The watcher's heartbeat and the locks hold nothing to read, so
     /// they aren't here.
     pub files: Vec<FileLeft>,
+    pub more_unread: usize,
+    pub more_files: usize,
 }
 
 /// An agent session a terminal recorded.
@@ -178,12 +198,19 @@ impl Items {
                         })
                         .cloned()
                         .collect(),
+                    more_rounds: 0,
+                    more_sessions: 0,
+                    more_files: 0,
                 })
                 .collect(),
             closed: closed
                 .iter()
                 .map(|(name, space)| space_left(name, space))
                 .collect::<Result<_, _>>()?,
+            more_runs: 0,
+            more_reviews: 0,
+            more_closed: 0,
+            more_lines: 0,
             log: Vec::new(),
         };
         // The log's lines stay out of the digest: `OldLines` follows it instead.
@@ -191,8 +218,45 @@ impl Items {
         format!("{items:?}").hash(&mut hasher);
         let OldLines { count, digest } = OldLines::of(old);
         items.listed = format!("{:016x}-{count}-{digest:016x}", hasher.finish());
-        items.log = first_of(old.iter().rev().cloned(), MOST_LOG_BYTES);
+        items.log = old.iter().rev().cloned().collect();
         Ok(items)
+    }
+
+    /// Cuts the items to `most` bytes as they're printed, and counts what it leaves out. The
+    /// items' names come before their lines, and the longest lists are cut first. `listed`
+    /// still stands for everything.
+    pub(super) fn fit(&mut self, most: usize) {
+        self.log = first_of(std::mem::take(&mut self.log), most / 4);
+        let used = self.log.iter().map(printed).sum::<usize>() + printed(&self.listed) + KEYS;
+        let most = most.saturating_sub(used);
+
+        let sizes = vec![
+            shells(&mut self.runs),
+            shells(&mut self.reviews),
+            shells(&mut self.closed),
+        ];
+        let each = share(sizes, most / 2);
+        let runs = cut_items(&mut self.runs, each);
+        let reviews = cut_items(&mut self.reviews, each);
+        self.more_runs = runs.len();
+        self.more_reviews = reviews.len();
+        self.more_closed = cut_items(&mut self.closed, each).len();
+        self.more_lines = runs
+            .iter()
+            .map(|run| run.news.len() + run.progress.len() + run.sessions.len())
+            .chain(reviews.iter().map(|review| review.sessions.len()))
+            .sum();
+
+        let used = shells(&mut self.runs) + shells(&mut self.reviews) + shells(&mut self.closed);
+        let mut lists: Vec<_> = (self.runs.iter_mut().flat_map(Item::lists))
+            .chain(self.reviews.iter_mut().flat_map(Item::lists))
+            .chain(self.closed.iter_mut().flat_map(Item::lists))
+            .collect();
+        let sizes = lists.iter().map(|list| list.size()).collect();
+        let each = share(sizes, most.saturating_sub(used));
+        for list in &mut lists {
+            list.cut(each);
+        }
     }
 
     /// The lines of the watcher's log that `listed` named, when they're still the first of
@@ -212,18 +276,116 @@ impl Items {
     }
 }
 
-/// The first of `lines` that take at most `most` bytes as JSON. A line counts as it's
-/// printed, because an escape can make a line of JSON twice as long.
-fn first_of(lines: impl IntoIterator<Item = Logged>, most: usize) -> Vec<Logged> {
+/// How many bytes `value` takes in a list of JSON, with the comma after it. It counts as
+/// it's printed, because an escape can make a line of JSON twice as long.
+pub(super) fn printed(value: &impl Serialize) -> usize {
+    serde_json::to_vec(value).map_or(usize::MAX, |json| json.len() + 1)
+}
+
+/// The first of `lines` that take at most `most` bytes as JSON.
+fn first_of<T: Serialize>(lines: impl IntoIterator<Item = T>, most: usize) -> Vec<T> {
     let mut left = most;
     lines
         .into_iter()
         .map_while(|line| {
-            let size = serde_json::to_vec(&line).map_or(usize::MAX, |json| json.len());
-            left = left.checked_sub(size)?;
+            left = left.checked_sub(printed(&line))?;
             Some(line)
         })
         .collect()
+}
+
+/// The size each list can be, so that lists of `sizes` take at most `most` together. A list
+/// that's smaller stays whole and leaves its room to the others, so one long history
+/// doesn't hide the rest.
+fn share(mut sizes: Vec<usize>, most: usize) -> usize {
+    sizes.sort_unstable();
+    let mut left = most;
+    for (place, size) in sizes.iter().enumerate() {
+        let share = left / (sizes.len() - place);
+        if *size > share {
+            return share;
+        }
+        left -= size;
+    }
+    usize::MAX
+}
+
+/// A list that can be cut to a size, and the count of what that left out.
+trait Cut {
+    fn size(&self) -> usize;
+    fn cut(&mut self, most: usize);
+}
+
+impl<T: Serialize> Cut for (&mut Vec<T>, &mut usize) {
+    fn size(&self) -> usize {
+        self.0.iter().map(printed).sum()
+    }
+
+    fn cut(&mut self, most: usize) {
+        let all = std::mem::take(self.0);
+        let before = all.len();
+        *self.0 = first_of(all, most);
+        *self.1 += before - self.0.len();
+    }
+}
+
+/// An item, with the lists it holds.
+trait Item: Serialize + Sized {
+    fn lists(&mut self) -> Vec<Box<dyn Cut + '_>>;
+
+    /// How many bytes it prints with its lists empty, and its three counts at their longest.
+    fn shell(&mut self) -> usize {
+        let whole = printed(self);
+        let lists: usize = self.lists().iter().map(|list| list.size()).sum();
+        whole.saturating_sub(lists) + 3 * 20
+    }
+}
+
+impl Item for RunLeft {
+    fn lists(&mut self) -> Vec<Box<dyn Cut + '_>> {
+        vec![
+            Box::new((&mut self.news, &mut self.more_news)),
+            Box::new((&mut self.progress, &mut self.more_progress)),
+            Box::new((&mut self.sessions, &mut self.more_sessions)),
+        ]
+    }
+}
+
+impl Item for ReviewLeft {
+    fn lists(&mut self) -> Vec<Box<dyn Cut + '_>> {
+        vec![
+            Box::new((&mut self.rounds, &mut self.more_rounds)),
+            Box::new((&mut self.sessions, &mut self.more_sessions)),
+            Box::new((&mut self.files, &mut self.more_files)),
+        ]
+    }
+}
+
+impl Item for SpaceLeft {
+    fn lists(&mut self) -> Vec<Box<dyn Cut + '_>> {
+        vec![
+            Box::new((&mut self.unread, &mut self.more_unread)),
+            Box::new((&mut self.files, &mut self.more_files)),
+        ]
+    }
+}
+
+/// Takes out the items of `all` after the first whose shells take at most `most` bytes.
+fn cut_items<T: Item>(all: &mut Vec<T>, most: usize) -> Vec<T> {
+    let mut left = most;
+    let kept = all
+        .iter_mut()
+        .map_while(|item| {
+            left = left.checked_sub(item.shell())?;
+            Some(())
+        })
+        .count();
+    all.split_off(kept)
+}
+
+/// How many bytes the items of `all` print with their lists empty.
+fn shells<T: Item>(all: &mut [T]) -> usize {
+    all.iter_mut().map(Item::shell).sum()
 }
 
 /// The sessions `picks` picks, the newest first.
@@ -272,6 +434,9 @@ fn runs_left(
                 .find(|file| file.path == format!("briefs/{run}.md"))
                 .cloned(),
             run: run.clone(),
+            more_news: 0,
+            more_progress: 0,
+            more_sessions: 0,
         })
         .collect())
 }
@@ -305,6 +470,8 @@ fn space_left(id: &str, space: &Space) -> Result<SpaceLeft, Error> {
             .collect(),
         reflections,
         files: files(space)?,
+        more_unread: 0,
+        more_files: 0,
     })
 }
 
@@ -354,15 +521,168 @@ mod tests {
             at,
             text: "\"\"".to_string(),
         };
-        // `{"at":1,"text":"\"\""}` is 22 bytes, with each quote escaped.
+        // `{"at":1,"text":"\"\""},` is 23 bytes, with each quote escaped.
         let lines = vec![line(1), line(2), line(3)];
 
-        let two = first_of(lines.clone(), 44);
-        let one = first_of(lines.clone(), 43);
-        let none = first_of(lines, 21);
+        let two = first_of(lines.clone(), 46);
+        let one = first_of(lines.clone(), 45);
+        let none = first_of(lines, 22);
 
         assert_eq!(two, [line(1), line(2)]);
         assert_eq!(one, [line(1)]);
         assert_eq!(none, []);
+    }
+
+    #[test]
+    fn share_leaves_small_lists_whole_and_gives_the_rest_their_room() {
+        assert_eq!(share(vec![10, 20, 30], 60), usize::MAX);
+        assert_eq!(share(vec![900, 10, 500], 210), 100);
+        assert_eq!(share(vec![900, 800], 100), 50);
+        assert_eq!(share(Vec::new(), 0), usize::MAX);
+    }
+
+    fn file(path: &str) -> FileLeft {
+        FileLeft {
+            path: path.to_string(),
+            size: 1,
+            written: 1,
+        }
+    }
+
+    fn run(name: &str, progress: usize) -> RunLeft {
+        let line = |at| Progress {
+            run: name.to_string(),
+            at,
+            text: "x".repeat(90),
+            done: None,
+            ready: false,
+            folder: None,
+            tree: None,
+        };
+        RunLeft {
+            run: name.to_string(),
+            news: Vec::new(),
+            progress: (0..progress as u64).map(line).collect(),
+            sessions: Vec::new(),
+            brief: None,
+            more_news: 0,
+            more_progress: 0,
+            more_sessions: 0,
+        }
+    }
+
+    fn items(runs: Vec<RunLeft>) -> Items {
+        let session = SessionLeft {
+            at: 1,
+            role: Role::Reviewer,
+            round: None,
+            agent: None,
+            session: "s".repeat(90),
+        };
+        let learning = LearningLeft {
+            id: "L1".to_string(),
+            at: 1,
+            run: None,
+            happened: "h".repeat(90),
+            helped: String::new(),
+        };
+        let round = RoundState {
+            n: 1,
+            at: 1,
+            base: "b".repeat(40),
+            snapshot: "c".repeat(40),
+        };
+        Items {
+            listed: "all".to_string(),
+            runs,
+            reviews: vec![ReviewLeft {
+                worktree: "gone".to_string(),
+                root: PathBuf::from("/gone"),
+                rounds: vec![round; 200],
+                refs: 0,
+                sessions: vec![session; 200],
+                files: vec![file("reviews/gone.jsonl"); 200],
+                more_rounds: 0,
+                more_sessions: 0,
+                more_files: 0,
+            }],
+            closed: vec![SpaceLeft {
+                space: "sp2".to_string(),
+                name: None,
+                folder: None,
+                unread: vec![learning; 200],
+                reflections: Vec::new(),
+                files: vec![file("news.jsonl"); 200],
+                more_unread: 0,
+                more_files: 0,
+            }],
+            more_runs: 0,
+            more_reviews: 0,
+            more_closed: 0,
+            more_lines: 0,
+            log: (0..200)
+                .map(|at| Logged {
+                    at,
+                    text: "l".repeat(90),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn fit_changes_nothing_that_fits() {
+        let mut fitted = items(vec![run("a", 200)]);
+        let before = fitted.clone();
+
+        fitted.fit(MOST_BYTES);
+
+        assert_eq!(fitted, before);
+    }
+
+    #[test]
+    fn fit_cuts_every_kind_of_list_to_the_size_and_counts_what_it_left_out() {
+        let mut fitted = items(vec![run("long", 500), run("short", 2)]);
+
+        fitted.fit(30_000);
+
+        let size = serde_json::to_vec(&fitted).unwrap().len();
+        assert!((20_000..=30_000).contains(&size), "{size}");
+        assert_eq!((fitted.more_runs, fitted.more_lines), (0, 0));
+        let [long, short] = fitted.runs.as_slice() else {
+            panic!("{:?}", fitted.runs);
+        };
+        assert_eq!((short.progress.len(), short.more_progress), (2, 0));
+        let (review, space) = (&fitted.reviews[0], &fitted.closed[0]);
+        for (kept, more, all) in [
+            (long.progress.len(), long.more_progress, 500),
+            (review.rounds.len(), review.more_rounds, 200),
+            (review.sessions.len(), review.more_sessions, 200),
+            (review.files.len(), review.more_files, 200),
+            (space.unread.len(), space.more_unread, 200),
+            (space.files.len(), space.more_files, 200),
+        ] {
+            assert_eq!(kept + more, all);
+            assert!(kept > 0 && more > 0, "{kept} and {more}");
+        }
+        assert!(!fitted.log.is_empty() && fitted.log.len() < 200);
+        assert_eq!(
+            long.progress[0].at, 0,
+            "the first lines are the ones that stay"
+        );
+    }
+
+    #[test]
+    fn fit_leaves_out_whole_items_only_when_their_names_alone_are_too_long() {
+        let runs = (0..1_000).map(|n| run(&format!("run-{n}"), 1)).collect();
+        let mut fitted = items(runs);
+
+        fitted.fit(30_000);
+
+        let size = serde_json::to_vec(&fitted).unwrap().len();
+        assert!(size <= 30_000, "{size}");
+        assert!(fitted.more_runs > 0 && !fitted.runs.is_empty());
+        assert_eq!(fitted.runs.len() + fitted.more_runs, 1_000);
+        assert_eq!(fitted.more_lines, fitted.more_runs);
+        assert_eq!((fitted.reviews.len(), fitted.closed.len()), (1, 1));
     }
 }

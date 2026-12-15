@@ -785,6 +785,11 @@ fn sweep(
         items: items.filter(|_| !remove),
     };
     if !remove {
+        // The names and counts beside the items are printed whole, so they go first.
+        if let Some(mut items) = cleaned.items.take() {
+            items.fit(items::MOST_BYTES.saturating_sub(items::printed(&cleaned)));
+            cleaned.items = Some(items);
+        }
         return Ok(cleaned);
     }
 
@@ -1239,6 +1244,25 @@ mod tests {
         assert_eq!(cleaned.log, 30);
         let kept = space.watch_log().read::<OfLog>().unwrap().records;
         assert_eq!(kept.len(), watch::LINES_KEPT);
+    }
+
+    #[test]
+    fn clean_bounds_a_long_history_and_still_removes_all_of_it() {
+        let (state, space) = space();
+        let long = "x".repeat(4096);
+        let lines: String = (0..3_000)
+            .map(|at| format!("{{\"run\":\"old\",\"at\":{at},\"text\":\"{long}\"}}\n"))
+            .collect();
+        fs::write(space.progress().path(), lines).unwrap();
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+        let printed = serde_json::to_string(&listed).unwrap().len();
+        let cleaned = remove_listed(&state, &listed.items.as_ref().unwrap().listed);
+
+        assert!(printed <= items::MOST_BYTES, "{printed}");
+        assert_eq!(listed.progress, 3_000);
+        assert!(cleaned.removed);
+        assert_eq!(runs_of(&space.progress()), Vec::<String>::new());
     }
 
     #[test]

@@ -31,7 +31,7 @@ A space keeps what every run left, and nothing else removes it. `heelr clean` li
   - **A run:** its news, its progress, its brief, and its sessions.
   - **A review:** its rounds, its sessions, and its files, such as each round's brief and the threads.
   - **A closed space:** the learnings no reflection has read and its reflections first, because they can't be got back, then every other file it holds.
-  - **The watcher's log:** each line that would go, the newest first. A list carries 1 MiB of them, because the app keeps 8 MiB of what a program prints, and the dialog says how many older ones go too.
+  - **The watcher's log:** each line that would go, the newest first. The dialog says how many older ones go too, when the list left some out.
 - **A click on a file shows what's in it,** which `heelr state --file` prints. A brief and a reflection show at once. `heelr state --file` gives the first 256 KiB of a file, or a log's last 500 records, and the dialog says so when it cut one.
 - **It draws 200 lines or 50 files of a part at first,** and `Show more` adds as many, because a mod has 50 ms to render.
 - **It removes only what it showed.** It passes `items.listed` to `heelr clean --yes --listed`. When something changed since, such as another run that ended or a brief that was written again, heelr removes nothing. The dialog then says so under its header and shows the new list.
@@ -48,9 +48,10 @@ A space keeps what every run left, and nothing else removes it. `heelr clean` li
 | `runs`    | Each run's news, progress, and sessions, the newest first, and its brief's path, size, and time                             |
 | `reviews` | Each review's folder, rounds, sessions, and files, and how many refs it has                                                 |
 | `closed`  | Each closed space's id, name, and drover's folder, its unread learnings in full, and the paths of its reflections and files |
-| `log`     | The old lines of the watcher's log, the newest first, up to 1 MiB of them                                                   |
+| `log`     | The old lines of the watcher's log, the newest first                                                                        |
 | `listed`  | A value that stands for all of these, which `--listed` takes                                                                |
 
+- **A list is 4 MiB at most.** The app keeps 8 MiB of what a program prints, and gets what one on another machine prints as base64, which takes a third more. The watcher's log gets up to a quarter, and the longest of the other lists are cut first, so one long history doesn't hide the rest. Each thing that was cut has a count, such as `more_progress` for a run's lines or `more_runs` for whole runs, and the dialog says those go too. `listed` still stands for everything, and `Clean up` removes everything. The names and counts beside `items` are never cut, so only a space with a hundred thousand runs or so could pass the limit.
 - **A run's lines are in `items`, and a file's text isn't.** `heelr state --file` prints a whole log, cut to its newest 500 records, so it can't give one run's lines or the old lines of the watcher's log. It does give a brief, so the dialog asks it for each file it shows, and the list stays small.
 - **A closed space's name comes from its watcher's log,** whose `watching space <name> (<id>)` line is the one place the state folder keeps it. No terminal carries a closed space's name.
 - **`--listed` compares, and then removes.** `listed` is made from each line, and from each file's path, size, and time. With `--yes --listed <value>`, heelr lists again and removes only when the value is the same. Otherwise it removes nothing, and prints the new list with `changed` set to `true`.

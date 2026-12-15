@@ -282,7 +282,17 @@ export type CleanItems = {
  */
 listed: string, runs: Array<CleanRun>, reviews: Array<CleanReview>, closed: Array<CleanSpace>, 
 /**
- * The lines of the watcher's log that would go, the newest first, up to 1 MiB of them.
+ * How many runs go that aren't in `runs`, because the list would be too long. Each
+ * `more_` count here says the same of the items or lines it's named for.
+ */
+more_runs: number, more_reviews: number, more_closed: number, 
+/**
+ * How many lines of news, progress, and sessions those runs and reviews have.
+ */
+more_lines: number, 
+/**
+ * The lines of the watcher's log that would go, the newest first, up to a quarter of the
+ * list's size.
  * The `log` beside the items counts them all.
  */
 log: Array<Logged>, };
@@ -303,7 +313,7 @@ sessions: Array<CleanSession>,
 /**
  * The brief it started with. `None` when it has none.
  */
-brief: CleanFile | null, };
+brief: CleanFile | null, more_news: number, more_progress: number, more_sessions: number, };
 
 export type CleanReview = { 
 /**
@@ -329,7 +339,7 @@ sessions: Array<CleanSession>,
 /**
  * Its rounds, threads, briefs, submissions, and questions, as files.
  */
-files: Array<CleanFile>, };
+files: Array<CleanFile>, more_rounds: number, more_sessions: number, more_files: number, };
 
 export type CleanSpace = { space: string, 
 /**
@@ -353,7 +363,7 @@ reflections: Array<string>,
  * The files it holds. The watcher's heartbeat and the locks hold nothing to read, so
  * they aren't here.
  */
-files: Array<CleanFile>, };
+files: Array<CleanFile>, more_unread: number, more_files: number, };
 
 export type CleanSession = { 
 /**
