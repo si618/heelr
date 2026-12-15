@@ -728,6 +728,21 @@ test("the program checks a new branch's commits that the remote it goes to doesn
   assert.equal(unnamed.status, 1);
 });
 
+test("the program reads a push whose remote commit isn't here as a new branch's", (t) => {
+  const { repo, git, run } = repository(t);
+  writeFileSync(join(repo, "i.txt"), "users/fabrikam/fix\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "i");
+
+  const result = run("--range", `${"1".repeat(40)}..HEAD`);
+
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(
+    result.stdout,
+    /^i\.txt in commit [0-9a-f]{7}:1: matches a branch/m,
+  );
+});
+
 test("the program fails a pushed commit whose name a later commit in the push removes", (t) => {
   const { repo, git, run } = repository(t);
   const old = git("rev-parse", "HEAD").trim();
