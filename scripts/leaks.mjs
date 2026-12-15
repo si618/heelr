@@ -1,14 +1,15 @@
 // The leak check: fails when work data, a name from an employer's provider, reaches a file,
 // a commit message, or a pull request's text here. PLAN.md: Work data designs it, and
-// docs/leaks.md says what's built. `just leaks` and `just leaks-text` run it, and so do the
-// hooks in .githooks/. It has no dependencies, so CI can run it from any checkout.
+// docs/leaks.md says what's built. `just leaks`, `just leaks-text`, and `just leaks-event`
+// run it. The git hooks run the copy `just install-hooks` made, so it imports nothing but
+// Node's own modules.
 //
 // A match prints the file, the line, and which pattern or which list entry matched, and
 // never the text, so a CI log doesn't repeat it.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -164,6 +165,21 @@ export const PATTERNS = [
       if (label === "vs-ssh")
         return !match[2] || allow.names.has(match[2].toLowerCase());
       return MICROSOFT_LABELS.has(label) || allow.names.has(label);
+    },
+  },
+  {
+    name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
+    // An SSH URL on `vs-ssh` names the organisation after `v3`, as in
+    // `ssh://vs-ssh.visualstudio.com/v3/<name>/<repository>`, or as the user when it has a
+    // port, as in `ssh://<name>@vs-ssh.visualstudio.com:22/<repository>`. `git` is no
+    // organisation there, and a user such as `<name>` or `$USER` is a placeholder.
+    regex:
+      /ssh:\/\/(?:([^\s@/:]*)(?::[^\s@/]*)?@)?vs-ssh\.visualstudio\.com(:\d+)?\/(?:v3\/([A-Za-z0-9][\w.-]*))?/gi,
+    allowed: ([, user, port, name], allow) => {
+      const named = name ? [name] : [];
+      if (port && /^[a-z0-9]/i.test(user ?? "") && user.toLowerCase() !== "git")
+        named.push(user);
+      return named.every((one) => allow.names.has(one.toLowerCase()));
     },
   },
   {
@@ -412,18 +428,30 @@ export function loadDeny(env, state, read) {
 /**
  * Parses the command line.
  * @param {string[]} args
- * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "range", range: string, remote?: string } | { mode: "text", file: string, label?: string }}
+ * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "installed" } | { mode: "event", file: string } | { mode: "range", range: string, remote?: string, ref?: string } | { mode: "text", file: string, label?: string }}
  */
 export function parseArgs(args) {
   const [first, second, third, fourth, ...rest] = args;
   const usage =
-    "usage: leaks.mjs [--staged | --range <old>..<new> [--remote <name or url>] | --text <file, or - for stdin> [--label <what it is>]]";
+    "usage: leaks.mjs [--staged | --range <old>..<new> [--remote <name or url> [--ref <the name it's pushed to>]] | --text <file, or - for stdin> [--label <what it is>] | --event <GitHub's event file> | --installed]";
   if (first === undefined) return { mode: "tracked" };
   if (first === "--staged" && second === undefined) return { mode: "staged" };
+  if (first === "--installed" && second === undefined)
+    return { mode: "installed" };
+  if (first === "--event" && second && third === undefined)
+    return { mode: "event", file: second };
   if (first === "--range" && second && /^(?!.*\.\.\.).+?\.\..+$/.test(second)) {
     if (third === undefined) return { mode: "range", range: second };
     if (third === "--remote" && fourth && rest.length === 0)
       return { mode: "range", range: second, remote: fourth };
+    if (
+      third === "--remote" &&
+      fourth &&
+      rest[0] === "--ref" &&
+      rest[1] &&
+      rest.length === 2
+    )
+      return { mode: "range", range: second, remote: fourth, ref: rest[1] };
   }
   if (first === "--text" && second && third === undefined)
     return { mode: "text", file: second };
@@ -583,6 +611,12 @@ function gather(options) {
       options.range.slice(at + 2),
     ];
     if (NO_COMMIT.test(tip)) return units;
+    // The name the ref is pushed to is public too. A finding names it by its commit.
+    if (options.ref !== undefined)
+      units.push({
+        where: `the name of the ref pushed at ${tip.slice(0, 7)}`,
+        lines: numbered(options.ref.replace(/^refs\/(?:heads|tags)\//, "")),
+      });
     // A branch that's new to the remote has no old commit: its commits are those the remote
     // it goes to doesn't have, by its branches here. Another remote's history is no guide,
     // since a commit on a private remote can go to a public one. A remote with no name has no
@@ -643,11 +677,44 @@ function gather(options) {
         lines: split === -1 ? [] : numbered(raw.slice(split + 2)),
       });
     }
+  } else if (options.mode === "event") {
+    const pull = JSON.parse(readFileSync(options.file, "utf8")).pull_request;
+    // An event with no pull request, such as a run by hand, has nothing to check. GitHub
+    // gives null for an empty description.
+    if (pull) {
+      for (const [where, text] of [
+        ["the pull request's title", pull.title],
+        ["the pull request's description", pull.body],
+      ])
+        units.push({ where, lines: numbered(text ?? "") });
+    }
   } else {
     const text = readFileSync(options.file === "-" ? 0 : options.file, "utf8");
     units.push({ where: options.label ?? options.file, lines: numbered(text) });
   }
   return units;
+}
+
+/**
+ * Whether the folder this copy of the script is in holds the hooks and the script that
+ * `origin/main` does, by git's object ids. True with no `origin/main` to compare with.
+ */
+function installedIsMain() {
+  if (!hasCommit("origin/main")) return true;
+  const tree = ["ls-tree", "--full-tree", "-z", "origin/main", "--"];
+  const onMain = names(git([...tree, ".githooks/", "scripts/leaks.mjs"])).map(
+    (entry) => {
+      // `<mode> <type> <id>`, a tab, then the path.
+      const [about, path] = entry.split("\t");
+      const id = about.split(" ")[2];
+      return `${path.slice(path.lastIndexOf("/") + 1)} ${id}`;
+    },
+  );
+  const files = readdirSync(import.meta.dirname);
+  const paths = files.map((name) => join(import.meta.dirname, name));
+  const ids = git(["hash-object", "--no-filters", "--", ...paths]).split("\n");
+  const here = files.map((name, index) => `${name} ${ids[index]}`);
+  return onMain.sort().join("\n") === here.sort().join("\n");
 }
 
 /** Where a path is in what a git command lists, one path a line. */
@@ -685,6 +752,23 @@ export function main(args) {
     console.error(error.message);
     return 2;
   }
+  // On Windows, starting `git` looks in the current folder first, which would run a
+  // branch's own git.exe. This has Windows look on PATH alone.
+  process.env.NoDefaultCurrentDirectoryInExePath = "1";
+  if (options.mode === "installed") {
+    // It only tells the engineer, so nothing here fails a commit or a push.
+    let same = false;
+    try {
+      same = installedIsMain();
+    } catch {
+      // What can't be compared is reported as different.
+    }
+    if (!same)
+      console.log(
+        "leaks: the installed hooks aren't origin/main's. The engineer updates them: pull main, then run `just install-hooks` in its worktree.",
+      );
+    return 0;
+  }
   // The allow list comes from the repository the check runs in, wherever the file it reads is.
   const root = git(["rev-parse", "--show-toplevel"]).trim();
   const allow = parseAllow(readOrNull(join(root, ALLOW_FILE)) ?? "");
@@ -721,6 +805,7 @@ export function main(args) {
       options.label ??= options.file === "-" ? "stdin" : options.file;
       if (options.file !== "-") options.file = resolve(options.file);
     }
+    if (options.mode === "event") options.file = resolve(options.file);
     process.chdir(root);
     units = gather(options);
   } catch (error) {
@@ -773,6 +858,8 @@ function describe(options) {
       return "the staged lines";
     case "range":
       return `the files and messages of ${options.range}`;
+    case "event":
+      return "the pull request's title or description";
     default:
       return options.label ?? options.file;
   }

@@ -41,7 +41,7 @@ Work data is anything from a provider, or from a repository the engineer reviews
 
 - **Take every name from `leaks.allow.txt`:** `contoso`, `fabrikam`, `example.com`, and `Ada Example <ada@example.com>`. Write a test's text for the test.
 - **Run Reavr here only with the `fake` provider,** and with `REAVR_STATE` set to a temporary folder.
-- **Run `just install-hooks` in a new worktree.** The hooks check each commit and push for work data, and `just check` runs the same check as `just leaks`. [docs/leaks.md](docs/leaks.md) says what it matches.
+- **The git hooks check each commit and push for work data,** and `just check` runs the same check as `just leaks`. One installed copy serves every worktree of a clone, so a new worktree needs nothing. When a hook says the copy isn't `origin/main`'s, leave `just install-hooks` to the engineer, who runs it on `main`. [docs/leaks.md](docs/leaks.md) says what the check matches.
 - **Never paste output from a space whose work isn't this repository's** into a file, an issue, a pull request, or a comment. No check sees a comment.
 - **When the leak check fails,** remove what matched. If it isn't work data, end your turn and say so: dismissing a match is the engineer's.
 

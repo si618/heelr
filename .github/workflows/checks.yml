@@ -113,19 +113,14 @@ jobs:
       - name: Check spelling
         run: just spell
 
-      # The patterns alone, since CI reads no deny list. The pull request's title and
-      # description reach the script through the environment, never pasted into it.
+      # The patterns alone, since CI reads no deny list. The script reads the pull request's
+      # title and description from GitHub's event file. GitHub prints a step's env and its
+      # script in the public log, so neither may hold them. A run by hand has no pull
+      # request, and the second check passes.
       - name: Check for work data
-        env:
-          EVENT: ${{ github.event_name }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           just leaks
-          if [ "$EVENT" = pull_request ]; then
-            printf '%s\n' "$PR_TITLE" | just leaks-text - "the pull request's title"
-            printf '%s\n' "$PR_BODY" | just leaks-text - "the pull request's description"
-          fi
+          just leaks-event "$GITHUB_EVENT_PATH"
 
   test:
     # The Rust lint and the tests, on Linux and Windows, because the CLI runs on both.

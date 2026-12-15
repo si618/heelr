@@ -38,8 +38,9 @@ prettier_files := '"**/*.{md,json,jsonc,yml,yaml,css,js,mjs}"'
 default:
     @just --list
 
-# Install the Node and Python tools at the versions package-lock.json and uv.lock pin, and the git hooks
-install: install-node install-python install-hooks
+# Install the Node and Python tools at the versions package-lock.json and uv.lock pin, and the git hooks in a clone that has none
+install: install-node install-python
+    node scripts/install-hooks.mjs --if-missing
 
 # Install the Node tools at the versions package-lock.json pins
 install-node:
@@ -49,10 +50,10 @@ install-node:
 install-python:
     uv sync --locked
 
-# Have git run the hooks in .githooks/, which check each commit and push for work data
+# Copy the hooks in .githooks/ and the script they run into the clone's git folder, and have git run them in every worktree
 install-hooks:
-    # Git reads the path from each worktree's root, so one setting covers every worktree of a clone.
-    git config core.hooksPath .githooks
+    # Git never runs a hook from a worktree, so a branch you check out can't bring one.
+    node scripts/install-hooks.mjs
 
 # Format every file
 format:
@@ -140,6 +141,10 @@ leaks *args:
 # Check a text for work data, such as a commit message or a pull request's title, from a file or from stdin as -
 leaks-text file label="":
     node scripts/leaks.mjs --text "$1" ${2:+--label "$2"}
+
+# Check a pull request's title and description for work data, from the event file GitHub gives a job
+leaks-event file:
+    node scripts/leaks.mjs --event "$1"
 
 # Check links with lychee, which `just install-lychee` installs
 links:
