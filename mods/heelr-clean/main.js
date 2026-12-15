@@ -8,6 +8,7 @@ import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
 import {
   closeOverlay,
   exec,
+  notify,
   props,
   setShared,
   settings,
@@ -24,6 +25,7 @@ import {
   candidates,
   changedLine,
   cleanArgs,
+  closedNotice,
   current,
   dialogHeight,
   drawn,
@@ -54,6 +56,10 @@ import {
 const colours = () => /** @type {Theme} */ (theme());
 
 const CLEAR = "#00000000";
+// The app's own Esc closes a dialog before a key handler in it runs. A binding of the
+// dialog's own, in a context deeper than the app's, comes first.
+const CONTEXT = "HeelrClean";
+const ESCAPE = "heelr_clean_escape";
 // A list that names many things takes heelr a moment, and a removal asks git for each ref.
 const LIST_MS = 30000;
 const REMOVE_MS = 120000;
@@ -98,11 +104,18 @@ export default class HeelrClean extends View {
     // The program that last started the CLI.
     /** @type {string | undefined} */
     this.program = undefined;
+    cx.bind_keys([{ keystroke: "escape", action: ESCAPE, context: CONTEXT }]);
     // Esc reaches the dialog once it has the keyboard, as the app's Settings takes it.
     /** @type {ReturnType<Context["focus_handle"]>} */
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.ask(cx);
+  }
+
+  /** The app calls this as the dialog closes, however it was closed. */
+  async close() {
+    const notice = closedNotice(this.busy);
+    if (notice) notify(notice);
   }
 
   /**
@@ -697,16 +710,12 @@ export default class HeelrClean extends View {
 
     return v_flex()
       .id("heelr-clean")
+      .key_context(CONTEXT)
+      .on_action(ESCAPE, () => close?.())
       .track_focus(this.handle)
       .w_full()
       .h(dialogHeight(viewport?.height, zoom))
       .min_h(0)
-      .on_key_down((event, cx) => {
-        if (event.key !== "escape") return;
-        // Stopped while heelr removes too, so the app doesn't close it either.
-        cx.stop_propagation();
-        close?.();
-      })
       .child(header)
       .children(message)
       .children(all.length > 0 ? [body] : []);

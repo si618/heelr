@@ -10,6 +10,7 @@ import {
   candidates,
   changedLine,
   cleanArgs,
+  closedNotice,
   current,
   dialogHeight,
   drawn,
@@ -599,6 +600,20 @@ test("canClose keeps the dialog open only while heelr removes", () => {
   const results = [null, "list", "remove"].map(canClose);
 
   assert.deepEqual(results, [true, true, false]);
+});
+
+test("closedNotice says a removal goes on, and nothing at any other time", () => {
+  const idle = closedNotice(null);
+  const listing = closedNotice("list");
+  const removing = closedNotice("remove");
+
+  assert.equal(idle, null);
+  assert.equal(listing, null);
+  assert.equal(removing.title, "Heelr is still cleaning up");
+  assert.deepEqual(removing.action, {
+    name: "mod.open",
+    args: { name: "heelr-clean" },
+  });
 });
 
 test("page and groups count the old lines of a log too long to show", () => {

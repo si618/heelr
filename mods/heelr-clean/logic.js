@@ -75,12 +75,28 @@ export function triesNext(refused, removing) {
 }
 
 /**
- * Whether the dialog closes when it's asked to. It stays while heelr removes, because
+ * Whether `Cancel` and Esc close the dialog. It stays while heelr removes, because
  * closing wouldn't stop that, and what went or an error would go unseen.
  * @param {"list" | "remove" | null} busy What heelr is doing now.
  */
 export function canClose(busy) {
   return busy !== "remove";
+}
+
+/**
+ * The notification to post when the dialog closes, or null for none. The app has other
+ * ways to close a dialog, such as the key for `tab.close`, and a mod can't refuse those. So
+ * closing while heelr removes says that the removal goes on.
+ * @param {"list" | "remove" | null} busy What heelr is doing now.
+ */
+export function closedNotice(busy) {
+  if (canClose(busy)) return null;
+  return {
+    title: "Heelr is still cleaning up",
+    body: "Closing the dialog didn't stop it. Click here to see what's left.",
+    level: /** @type {const} */ ("warning"),
+    action: { name: "mod.open", args: { name: "heelr-clean" } },
+  };
 }
 
 /**
