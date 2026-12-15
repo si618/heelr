@@ -232,6 +232,13 @@ pub fn commits_past(root: &Path, from: &str, to: &str) -> Result<u32, Error> {
     })
 }
 
+/// Whether the files under `path` in the working tree at `root` are as `commit` has them. A
+/// file git doesn't track isn't looked at.
+pub fn is_as_in(root: &Path, commit: &str, path: &str) -> Result<bool, Error> {
+    let changed = git(root, &["diff", "--name-only", commit, "--", path], None)?;
+    Ok(changed.trim().is_empty())
+}
+
 /// Makes `reference` name `commit`, so `git gc` keeps the commit. Git runs no hooks for
 /// it: a review names a round's ref under the lock on its log, where a
 /// `reference-transaction` hook that ran `heelr review` would wait for that lock without end.

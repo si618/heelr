@@ -1,7 +1,8 @@
 //! `heelr down`: ends a space's watcher, and its drover when asked. It undoes `heelr up`.
 //!
 //! The watcher has no tab to close, because it carries no `herdr.space` label, so this is
-//! how the engineer ends one, or makes room for `heelr up` to start another.
+//! how the engineer ends one, or makes room for `heelr up` to start another. Then
+//! [`reflection`] starts an agent on what the space's agents learned.
 
 use std::path::Path;
 
@@ -11,6 +12,8 @@ use crate::error::Error;
 use crate::hc::{DONE_LABEL, Detail, Hc, Role, live_terminals, space_name, space_of, space_shown};
 use crate::state::Space;
 use crate::up;
+
+pub mod reflection;
 
 /// What `heelr down` ended.
 #[derive(Debug, PartialEq, Eq, Serialize)]

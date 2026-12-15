@@ -137,7 +137,8 @@ const ENGINEER_BODY: &str =
 /// A demo has no engineer, so the drover then plays the engineer's round too. Once both
 /// runs are ready it adds a pending comment on each and asks for changes, and once both are ready
 /// again it approves each, and waits for the news that says so. Then it ends the first run
-/// with `heelr run done`, as a drover does once the engineer has merged a run's work.
+/// with `heelr run done`, as a drover does once the engineer has merged a run's work, and
+/// starts a reflector with `heelr reflect --read`.
 ///
 /// The route is Markdown that holds the scenario in a fenced `json` block, as a brief is,
 /// so the `heelr-debug` dialog shows it as code.
@@ -220,6 +221,11 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
         "say": format!("Both runs are approved. A demo has no engineer to merge one, so the drover stands in again, and ends `{done}` as if its work were merged.")
     }));
     steps.push(json!({ "run": ["heelr", "run", "done", done] }));
+    // Last, so the reflection covers what every agent of the demo learned.
+    steps.push(json!({
+        "say": "Starting a reflector, which reads what the two workers learned. `heelr reflect show` prints what it suggests."
+    }));
+    steps.push(json!({ "run": ["heelr", "reflect", "--read"] }));
     steps.push(json!({
         "say":
             format!(
@@ -359,6 +365,30 @@ pub(crate) fn fake_verifying(review: &str, ids: &[String]) -> String {
         ] }));
     }
     steps.push(json!({ "say": format!("Voted on {}.", ids.join(", ")) }));
+    scenario(&steps)
+}
+
+/// The scenario a fake reflector plays: it makes one suggestion, which cites what `cited`
+/// holds, an option of `heelr reflect suggest` and an id, then says it's done. With nothing
+/// to cite it makes none.
+pub(crate) fn fake_reflecting(cited: Option<(&str, &str)>) -> String {
+    let mut steps = vec![
+        json!({ "title": session::REFLECTOR_TITLE }),
+        json!({ "say": "Reading the reflection." }),
+        json!({ "sleep_ms": FAKE_READ_MS }),
+    ];
+    if let Some((option, id)) = cited {
+        steps.push(json!({ "run": [
+            "heelr", "reflect", "suggest",
+            "--target", "prompt",
+            "--where", "the drover's briefs",
+            "--summary", "A demo's fake reflector makes one suggestion in each reflection.",
+            "--change", "Name the files a run changes in its brief.",
+            option, id,
+        ] }));
+    }
+    steps.push(json!({ "run": ["heelr", "reflect", "done"] }));
+    steps.push(json!({ "say": "Recorded what I suggest." }));
     scenario(&steps)
 }
 
@@ -606,6 +636,45 @@ mod tests {
             .to_vec()
         };
         assert_eq!(runs(&scenario), [vote("F1"), vote("F3")]);
+    }
+
+    #[test]
+    fn fake_reflecting_makes_one_suggestion_that_cites_what_it_is_given_then_is_done() {
+        let scenario = fake_reflecting(Some(("--learning", "L1")));
+
+        let runs = runs(&scenario);
+        let (suggest, done) = (&runs[0], &runs[1]);
+        assert_eq!(
+            suggest[..5],
+            ["heelr", "reflect", "suggest", "--target", "prompt"]
+        );
+        assert_eq!(suggest[suggest.len() - 2..], ["--learning", "L1"]);
+        assert_eq!(done, &["heelr", "reflect", "done"]);
+        assert_eq!(runs.len(), 2);
+    }
+
+    #[test]
+    fn fake_reflecting_with_nothing_to_cite_is_done_at_once() {
+        let scenario = fake_reflecting(None);
+
+        assert_eq!(runs(&scenario), [["heelr", "reflect", "done"]]);
+    }
+
+    #[test]
+    fn fake_route_starts_a_reflector_last() {
+        let route = fake_route(Path::new("/demo"), Path::new("/briefs"));
+
+        let scenario = heelr_fake_agent::scenario_of(&route).unwrap();
+
+        let last = scenario.steps.iter().rev().find_map(|step| match step {
+            Step::Run(argv) => Some(argv.clone()),
+            Step::RunIn(run) => Some(run.command.clone()),
+            _ => None,
+        });
+        assert_eq!(
+            last,
+            Some(["heelr", "reflect", "--read"].map(String::from).to_vec())
+        );
     }
 
     #[test]

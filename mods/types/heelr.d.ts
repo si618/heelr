@@ -253,7 +253,11 @@ unread: Array<string>,
 /**
  * The files of the reflections `heelr reflect` wrote in the space, the first first.
  */
-reflections: Array<string>, };
+reflections: Array<string>, 
+/**
+ * The ids of the suggestions the engineer hasn't been shown, the oldest first.
+ */
+suggestions: Array<string>, };
 
 export type SettingsShown = { schema: number, 
 /**

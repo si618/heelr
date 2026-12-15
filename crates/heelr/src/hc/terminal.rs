@@ -25,6 +25,8 @@ pub enum Role {
     Adversary,
     /// The agent that judges a round's findings.
     Verifier,
+    /// The agent that reads a reflection and suggests changes.
+    Reflector,
     /// The space's watcher.
     Watch,
     Other(String),
@@ -40,16 +42,18 @@ impl Role {
             Self::Security => "security",
             Self::Adversary => "adversary",
             Self::Verifier => "verifier",
+            Self::Reflector => "reflector",
             Self::Watch => "watch",
             Self::Other(value) => value,
         }
     }
 
     /// Whether it's one of the herd: an agent the drover's work started, such as a worker
-    /// or a reviewer, which goes on without the drover. A role Heelr doesn't know counts,
-    /// because only Heelr sets `heelr.role`.
+    /// or a reviewer, which goes on without the drover. A reflector isn't: it makes no news,
+    /// and its suggestions reach the engineer with no drover. A role Heelr doesn't know
+    /// counts, because only Heelr sets `heelr.role`.
     pub const fn is_herd(&self) -> bool {
-        !matches!(self, Self::Drover | Self::Watch)
+        !matches!(self, Self::Drover | Self::Watch | Self::Reflector)
     }
 
     /// The role that `labels` name, when they name one.
@@ -69,6 +73,7 @@ impl From<&str> for Role {
             "security" => Self::Security,
             "adversary" => Self::Adversary,
             "verifier" => Self::Verifier,
+            "reflector" => Self::Reflector,
             "watch" => Self::Watch,
             other => Self::Other(other.to_string()),
         }
@@ -385,6 +390,7 @@ mod tests {
             "security",
             "adversary",
             "verifier",
+            "reflector",
             "watch",
             "scribe",
         ];
@@ -398,6 +404,7 @@ mod tests {
             Role::Security,
             Role::Adversary,
             Role::Verifier,
+            Role::Reflector,
             Role::Watch,
             Role::Other("scribe".to_string()),
         ];
@@ -413,6 +420,7 @@ mod tests {
             "security",
             "adversary",
             "verifier",
+            "reflector",
             "watch",
             "scribe",
         ];
@@ -424,6 +432,22 @@ mod tests {
 
         let quoted: Vec<String> = values.iter().map(|value| format!("\"{value}\"")).collect();
         assert_eq!(written, quoted);
+    }
+
+    #[test]
+    fn is_herd_leaves_out_the_drover_the_watcher_and_the_reflector() {
+        let values = [
+            "worker",
+            "verifier",
+            "scribe",
+            "drover",
+            "watch",
+            "reflector",
+        ];
+
+        let herd = values.map(|value| Role::from(value).is_herd());
+
+        assert_eq!(herd, [true, true, true, false, false, false]);
     }
 
     #[test]

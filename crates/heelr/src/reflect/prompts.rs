@@ -3,8 +3,11 @@
 
 use std::path::PathBuf;
 
+use super::Installed;
 use crate::error::Error;
+use crate::git;
 use crate::hc::{drover_template, reviewer_template, verifier_template, worker_template};
+use crate::stamp;
 use crate::state::{Space, names};
 
 /// The prompts of a space. Each path is one that's there.
@@ -20,13 +23,58 @@ pub struct Prompts {
     pub briefs: Vec<PathBuf>,
     /// The brief of each round's reviewers and verifier, and the findings handed back.
     pub rounds: Vec<PathBuf>,
-    /// The `hc` templates the space's agents start from. `hc` gives a template's name and
-    /// not its file, so these are names.
-    pub templates: [&'static str; 4],
+    /// The `hc` templates the space's agents start from.
+    pub templates: Templates,
 }
 
-/// The prompts `space` holds.
-pub fn prompts(space: &Space) -> Result<Prompts, Error> {
+/// The templates a space's agents start from. `hc` gives a template's name and not its
+/// file, so their text is read from the `templates/` folder of Heelr's checkout.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Templates {
+    pub names: [&'static str; 4],
+    /// `None` when Heelr's checkout isn't on the machine.
+    pub text: Option<Source>,
+}
+
+/// Where the templates' text is.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Source {
+    /// The checkout's `templates/`.
+    pub folder: PathBuf,
+    /// Whether the installed templates are known to be what `folder` holds.
+    pub installed: bool,
+}
+
+/// The folder under a checkout that holds the templates' sources.
+const TEMPLATES: &str = "templates";
+
+/// Where `installed` says the templates' text is. The text is the installed templates' when
+/// each one carries this build's commit, which is the check `heelr doctor` makes, and the
+/// checkout still has that commit's `templates/`.
+fn source(installed: &Installed) -> Option<Source> {
+    let checkout = installed.checkout.as_deref()?;
+    let folder = checkout.join(TEMPLATES);
+    if !folder.is_dir() {
+        return None;
+    }
+    let same = installed.own.as_ref().is_some_and(|own| {
+        // A build from a tree with changes can't be told apart from its commit.
+        !own.dirty
+            && installed
+                .templates
+                .as_deref()
+                .and_then(|folder| stamp::templates_in(folder).ok())
+                .is_some_and(|templates| templates.are_from(own))
+            && git::is_as_in(checkout, &own.commit, TEMPLATES).unwrap_or(false)
+    });
+    Some(Source {
+        folder,
+        installed: same,
+    })
+}
+
+/// The prompts `space` holds, with the templates that `installed` leads to.
+pub fn prompts(space: &Space, installed: &Installed) -> Result<Prompts, Error> {
     let there = |path: PathBuf| path.is_file().then_some(path);
     let reviewers_folder = space.reviewers_folder();
     let reviewers = names(&reviewers_folder)?
@@ -51,11 +99,14 @@ pub fn prompts(space: &Space) -> Result<Prompts, Error> {
         route: there(space.route()),
         briefs,
         rounds,
-        templates: [
-            drover_template(fake),
-            worker_template(fake),
-            reviewer_template(fake),
-            verifier_template(fake),
-        ],
+        templates: Templates {
+            names: [
+                drover_template(fake),
+                worker_template(fake),
+                reviewer_template(fake),
+                verifier_template(fake),
+            ],
+            text: source(installed),
+        },
     })
 }

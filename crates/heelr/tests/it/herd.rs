@@ -28,6 +28,12 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
             last("alpha") == "done" && !alpha_live && last("beta") == "approved"
         },
     );
+    let reflected = herd.wait_for_json(
+        FAKE_DEMO_SPACE,
+        &["reflect", "show"],
+        "the reflector being done",
+        |shown| shown["reflections"][0]["state"] == "done",
+    );
     let cleanable = herd.json_in(FAKE_DEMO_SPACE, &["clean"]);
     let demo = herd.state().join("demo");
     let alpha = fs::read_to_string(demo.join("alpha/alpha.txt")).unwrap();
@@ -143,6 +149,16 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
         .collect();
     ids.sort_unstable();
     assert_eq!(ids, ["L1", "L2"], "{learnings}");
+    // The drover starts a reflector last, which reads both learnings, suggests one change
+    // that cites the first, and says it's done.
+    let reflections = reflected["reflections"].as_array().unwrap();
+    assert_eq!(reflections.len(), 1, "{reflected:#}");
+    assert_eq!(reflections[0]["learnings"], json!(["L1", "L2"]));
+    let suggestions = reflections[0]["suggestions"].as_array().unwrap();
+    assert_eq!(suggestions.len(), 1, "{reflected:#}");
+    assert_eq!(suggestions[0]["id"], "1.1", "{reflected:#}");
+    assert_eq!(suggestions[0]["target"], "prompt", "{reflected:#}");
+    assert_eq!(suggestions[0]["learnings"], json!(["L1"]), "{reflected:#}");
     // The watcher ends each reviewer and verifier once it's done.
     for role in ["reviewer", "security", "adversary", "verifier"] {
         assert_eq!(with_role(&status, role).len(), 0, "{status:#}");
@@ -155,12 +171,58 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     assert_eq!(typed_in["terminals"], json!([]));
     assert!(typed_in["demo"].is_null(), "{typed_in:#}");
     assert_eq!(ended["space"], FAKE_DEMO_SPACE);
-    // The drover, the watcher, and beta's worker: `heelr run done` already ended alpha's.
-    assert_eq!(ended["stopped"].as_array().unwrap().len(), 3, "{ended:#}");
+    // The drover, the watcher, the reflector, and beta's worker: `heelr run done` already
+    // ended alpha's.
+    assert_eq!(ended["stopped"].as_array().unwrap().len(), 4, "{ended:#}");
     assert_eq!(after["terminals"], json!([]));
     assert!(after["demo"].is_null(), "{after:#}");
     assert!(!demo.exists());
     assert!(!herd.state().join("spaces").join(FAKE_DEMO_SPACE).exists());
+}
+
+#[test]
+fn down_starts_a_reflector_when_a_learning_is_unread_and_the_setting_is_on() {
+    let herd = Herd::start();
+    herd.heelr(&["up", "--space", SPACE]);
+    let down = |args: &[&str]| -> Value {
+        let args = [&["down", "--space", SPACE, "--json"], args].concat();
+        serde_json::from_str(&herd.heelr(&args)).unwrap()
+    };
+
+    let nothing = down(&["--reflect"]);
+    herd.heelr(&[
+        "learn",
+        "the brief named no test",
+        "--helped",
+        "its name",
+        "--space",
+        SPACE,
+    ]);
+    herd.heelr(&["settings", "set", "reflect.on_down", "off"]);
+    let off = down(&[]);
+    let asked = down(&["--reflect"]);
+    let status = herd.status();
+
+    assert_eq!(
+        nothing["watchers"].as_array().unwrap().len(),
+        1,
+        "{nothing:#}"
+    );
+    assert_eq!(
+        nothing["reflection"],
+        json!({ "state": "skipped", "why": "nothing-to-read" })
+    );
+    assert_eq!(
+        off["reflection"],
+        json!({ "state": "skipped", "why": "off" })
+    );
+    assert_eq!(asked["reflection"]["state"], "started", "{asked:#}");
+    assert_eq!(asked["reflection"]["learnings"], 1, "{asked:#}");
+    let reflectors = with_role(&status, "reflector");
+    assert_eq!(reflectors.len(), 1, "{status:#}");
+    assert_eq!(reflectors[0]["address"], asked["reflection"]["address"]);
+    // Nothing starts a watcher for it: `heelr down` holds the space's down.
+    assert_eq!(with_role(&status, "watch").len(), 0, "{status:#}");
 }
 
 #[test]

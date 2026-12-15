@@ -12,6 +12,7 @@ use clap_complete::CompleteEnv;
 use heelr::error::Error;
 use heelr::hc::{CLI_LIMIT, HcCli};
 use heelr::publish_artifact::{self, Change};
+use heelr::reflect::{reflector, show, suggestions};
 use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
@@ -24,8 +25,8 @@ use serde::Serialize;
 mod args;
 
 use args::{
-    Cli, Command, DemoCommand, PlaybookCommand, ReportCommand, ReviewCommand, ReviewerCommand,
-    RunCommand, SettingsCommand,
+    Cli, Command, DemoCommand, PlaybookCommand, ReflectCommand, ReportCommand, ReviewCommand,
+    ReviewerCommand, RunCommand, SettingsCommand,
 };
 
 /// The environment variable a shell sets to ask for completions, as `just
@@ -227,12 +228,27 @@ fn main() -> ExitCode {
         Command::Down {
             space,
             drover,
+            reflect,
             json,
         } => state::root_from_env()
-            .and_then(|root| down::down(&hc, &root, space.as_deref(), drover, run::now()))
+            .and_then(|root| {
+                let options = down::reflection::Options {
+                    drover,
+                    reflect,
+                    settings: settings::file_from_env(),
+                    installed: reflect::Installed::from_env(),
+                };
+                down::reflection::down_and_reflect(
+                    &hc,
+                    &root,
+                    space.as_deref(),
+                    &options,
+                    run::now(),
+                )
+            })
             .map(|result| {
                 (
-                    render(&result, json, down::Down::to_text),
+                    render(&result, json, down::reflection::Ended::to_text),
                     ExitCode::SUCCESS,
                 )
             }),
@@ -263,14 +279,17 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS,
                 )
             }),
-        Command::Reflect { space, json } => state::root_from_env()
-            .and_then(|root| reflect::reflect(&hc, &root, space.as_deref(), run::now()))
-            .map(|reflected| {
-                (
-                    render(&reflected, json, reflect::Reflected::to_text),
-                    ExitCode::SUCCESS,
-                )
-            }),
+        Command::Reflect {
+            command: None,
+            read,
+            space,
+            json,
+        } => reflect_command(&hc, space.as_deref(), read, json)
+            .map(|output| (output, ExitCode::SUCCESS)),
+        Command::Reflect {
+            command: Some(command),
+            ..
+        } => reflection_command(&hc, command).map(|output| (output, ExitCode::SUCCESS)),
         Command::Playbook { command } => match command {
             PlaybookCommand::List { json } => playbooks()
                 .and_then(|folder| playbook::list(&folder))
@@ -997,6 +1016,60 @@ fn report_command(hc: &HcCli, command: ReportCommand) -> Result<(String, ExitCod
     };
     // Every report command says first that the space runs a demo, so none can leave it out.
     Ok((with_notice(hc, &root, space.as_deref(), json, output), exit))
+}
+
+/// Writes a reflection, and starts a reflector on it when `read` is set.
+fn reflect_command(
+    hc: &HcCli,
+    space: Option<&str>,
+    read: bool,
+    json: bool,
+) -> Result<String, Error> {
+    let root = state::root_from_env()?;
+    let installed = reflect::Installed::from_env();
+    let at = run::now();
+    if read {
+        let read = reflector::read(hc, &root, space, &installed, at)?;
+        return Ok(render(&read, json, reflector::Read::to_text));
+    }
+    let reflected = reflect::reflect(hc, &root, space, &installed, at)?;
+    Ok(render(&reflected, json, reflect::Reflected::to_text))
+}
+
+/// Runs a command on a reflection a reflector reads.
+fn reflection_command(hc: &HcCli, command: ReflectCommand) -> Result<String, Error> {
+    let root = state::root_from_env()?;
+    let at = run::now();
+    match command {
+        ReflectCommand::Show { n, space, json } => {
+            let shown = show::show(hc, &root, space.as_deref(), n, !json, at)?;
+            Ok(render(&shown, json, show::Shown::to_text))
+        }
+        ReflectCommand::Suggest {
+            target,
+            place,
+            summary,
+            change,
+            learnings,
+            digest,
+            json,
+        } => {
+            let note = suggestions::Note {
+                target: target.parse().expect("clap checked the name"),
+                place: &place,
+                summary: &summary,
+                change: &change,
+                learnings: &learnings,
+                digest: &digest,
+            };
+            let suggested = suggestions::suggest(hc, &root, note, at)?;
+            Ok(render(&suggested, json, suggestions::Suggested::to_text))
+        }
+        ReflectCommand::Done { json } => {
+            let finished = suggestions::done(hc, &root, at)?;
+            Ok(render(&finished, json, suggestions::Finished::to_text))
+        }
+    }
 }
 
 /// The reviewers folder in Heelr's config folder.

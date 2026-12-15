@@ -114,6 +114,21 @@ fn start_with_fake_agents_refuses_without_the_fake_verifiers_template() {
 }
 
 #[test]
+fn start_with_fake_agents_refuses_without_the_fake_reflectors_template() {
+    let root = tempfile::tempdir().unwrap();
+    let mut hc = hc_with_fake_templates();
+    hc.templates.retain(|name| name != FAKE_REFLECTOR_TEMPLATE);
+
+    let result = start_in(&hc, root.path(), fake());
+
+    assert!(
+        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-reflector"),
+        "{result:?}"
+    );
+    assert!(hc.launched.borrow().is_empty());
+}
+
+#[test]
 fn start_with_fake_agents_refuses_when_their_templates_are_not_installed() {
     let root = tempfile::tempdir().unwrap();
     let hc = hc();

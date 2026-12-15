@@ -104,6 +104,8 @@ pub struct Learnings {
     pub unread: Vec<String>,
     /// The files of the reflections `heelr reflect` wrote in the space, the first first.
     pub reflections: Vec<PathBuf>,
+    /// The ids of the suggestions the engineer hasn't been shown, the oldest first.
+    pub suggestions: Vec<String>,
 }
 
 impl Cleaned {
@@ -197,6 +199,15 @@ impl Cleaned {
                     held.space,
                 ));
             }
+            if !held.suggestions.is_empty() {
+                lines.push(format!(
+                    "    space {} has {} you haven't read: {}. `heelr reflect show --space {}` prints them",
+                    held.space,
+                    count(held.suggestions.len(), "suggestion", "suggestions"),
+                    held.suggestions.join(", "),
+                    held.space,
+                ));
+            }
             if !held.reflections.is_empty() {
                 let paths: Vec<String> = held
                     .reflections
@@ -283,15 +294,19 @@ fn closed_spaces(
                 space: name.clone(),
                 unread: unread.into_iter().map(|learning| learning.id).collect(),
                 reflections: reflect::written(&space)?,
+                suggestions: reflect::suggestions::waiting(&space)?
+                    .into_iter()
+                    .map(|suggestion| suggestion.id)
+                    .collect(),
             })
         });
         let held = match held {
             Ok(held) => held,
-            // A learning that might be unread keeps the space from the watcher.
+            // A learning or a suggestion that might be unread keeps the space from the watcher.
             Err(_) if since.is_some() => continue,
             Err(error) => return Err(error),
         };
-        if since.is_some() && !held.unread.is_empty() {
+        if since.is_some() && !(held.unread.is_empty() && held.suggestions.is_empty()) {
             continue;
         }
         closed.push((name, space, held));
@@ -704,6 +719,7 @@ mod tests {
     use crate::hc::fake::{FakeHc, reporting};
     use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
     use crate::learn::Learning;
+    use crate::reflect::fixture::suggested;
     use crate::review::{BaseFrom, reference};
     use crate::run::Progress;
     use crate::session::{AGENT, Session};
@@ -1373,6 +1389,7 @@ mod tests {
                 n: 1,
                 at: 2,
                 learnings: vec!["L1".to_string()],
+                citable: None,
             })
             .unwrap();
         fs::create_dir_all(gone.reflections_folder()).unwrap();
@@ -1387,6 +1404,7 @@ mod tests {
             space: "sp2".to_string(),
             unread: vec!["L2".to_string(), "L3".to_string()],
             reflections: vec![gone.reflection(1)],
+            suggestions: vec![],
         }];
         assert_eq!(listed.learnings, named);
         assert!(kept);
@@ -1404,6 +1422,7 @@ mod tests {
                 n: 1,
                 at: 2,
                 learnings: vec!["L1".to_string()],
+                citable: None,
             })
             .unwrap();
         fs::create_dir_all(space.reflections_folder()).unwrap();
@@ -1429,6 +1448,59 @@ mod tests {
     }
 
     #[test]
+    fn clean_hidden_leaves_a_closed_space_with_a_suggestion_nobody_has_read_alone() {
+        let (state, _space) = aged_space();
+        let since = NOW - 7 * DAY;
+        let waits = closed(&state, "sp2");
+        reflected(&waits);
+        suggested(&waits, "1.1", 1);
+        all_written(waits.dir(), since - 1);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert_eq!(cleaned.closed, Vec::<String>::new());
+        assert!(waits.dir().is_dir());
+    }
+
+    #[test]
+    fn clean_hidden_removes_a_closed_space_whose_suggestions_were_shown() {
+        let (state, _space) = aged_space();
+        let since = NOW - 7 * DAY;
+        let read = closed(&state, "sp2");
+        reflected(&read);
+        suggested(&read, "1.1", 1);
+        read.suggestions()
+            .append(&serde_json::json!({ "record": "shown", "suggestions": ["1.1"], "at": 1 }))
+            .unwrap();
+        all_written(read.dir(), since - 1);
+
+        let cleaned = clean_hidden(&hc(), state.path(), "sp1", 7, NOW).unwrap();
+
+        assert_eq!(cleaned.closed, ["sp2"]);
+        assert!(!read.dir().exists());
+    }
+
+    #[test]
+    fn clean_names_a_closed_spaces_suggestions_and_the_command_that_prints_them() {
+        let (state, _space) = space();
+        let gone = closed(&state, "sp2");
+        reflected(&gone);
+        suggested(&gone, "1.1", 1);
+        suggested(&gone, "1.2", 1);
+
+        let listed = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+
+        assert_eq!(listed.learnings[0].suggestions, ["1.1", "1.2"]);
+        let text = listed.to_text();
+        assert!(
+            text.contains(
+                "\n    space sp2 has 2 suggestions you haven't read: 1.1, 1.2. `heelr reflect show --space sp2` prints them\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn clean_hidden_removes_a_closed_space_whose_reflection_covers_every_learning_once_hidden() {
         let (state, _space) = aged_space();
         let since = NOW - 7 * DAY;
@@ -1449,6 +1521,7 @@ mod tests {
                 space: "sp2".to_string(),
                 unread: vec![],
                 reflections: vec![old.reflection(1)],
+                suggestions: vec![],
             }]
         );
         assert!(!old.dir().exists());
@@ -1469,6 +1542,7 @@ mod tests {
                 space: "sp2".to_string(),
                 unread: vec![],
                 reflections: vec![gone.reflection(1)],
+                suggestions: vec![],
             }]
         );
     }

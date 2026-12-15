@@ -38,6 +38,13 @@ pub enum Command {
     /// `heelr reflect`, which gathers what a reflection reads, for the drover or the
     /// engineer.
     Reflect,
+    /// `heelr reflect show`, which prints what the reflectors suggested, for the drover or
+    /// the engineer.
+    ReflectShow,
+    /// `heelr reflect suggest`, which a reflector runs for each change it suggests.
+    ReflectSuggest,
+    /// `heelr reflect done`, which a reflector runs when it has read its reflection.
+    ReflectDone,
     /// `heelr watch`, which `heelr up` starts as the space's watcher.
     Watch,
 }
@@ -57,11 +64,12 @@ const WORKER: &[Role] = &[Role::Worker];
 const DROVER: &[Role] = &[Role::Drover];
 const REVIEWER: &[Role] = &[Role::Reviewer, Role::Security, Role::Adversary];
 const VERIFIER: &[Role] = &[Role::Verifier];
+const REFLECTOR: &[Role] = &[Role::Reflector];
 const WATCH: &[Role] = &[Role::Watch];
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 17] = [
         Self::RunStatus,
         Self::RunDeliver,
         Self::RunDone,
@@ -75,6 +83,9 @@ impl Command {
         Self::ReviewMark,
         Self::ReviewFollowUp,
         Self::Reflect,
+        Self::ReflectShow,
+        Self::ReflectSuggest,
+        Self::ReflectDone,
         Self::Watch,
     ];
 
@@ -94,6 +105,9 @@ impl Command {
             Self::ReviewMark => "heelr review mark",
             Self::ReviewFollowUp => "heelr review follow-up",
             Self::Reflect => "heelr reflect",
+            Self::ReflectShow => "heelr reflect show",
+            Self::ReflectSuggest => "heelr reflect suggest",
+            Self::ReflectDone => "heelr reflect done",
             Self::Watch => "heelr watch",
         }
     }
@@ -105,8 +119,9 @@ impl Command {
             Self::RunDone => Runs::In(DROVER),
             Self::ReviewFinding | Self::ReviewDone => Runs::In(REVIEWER),
             Self::ReviewVote => Runs::In(VERIFIER),
+            Self::ReflectSuggest | Self::ReflectDone => Runs::In(REFLECTOR),
             Self::Watch => Runs::In(WATCH),
-            Self::Reflect => Runs::EngineerOr(DROVER),
+            Self::Reflect | Self::ReflectShow => Runs::EngineerOr(DROVER),
             Self::ReviewComment
             | Self::ReviewAsk
             | Self::ReviewSubmit

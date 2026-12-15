@@ -7,9 +7,9 @@ use super::fixture::*;
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{
-    DROVER_TEMPLATE, Detail, FAKE_DROVER_TEMPLATE, FAKE_REVIEWER_TEMPLATE, FAKE_VERIFIER_TEMPLATE,
-    FAKE_WORKER_TEMPLATE, FirstMessage, REVIEWER_TEMPLATE, Reported, SPACE_LABEL,
-    VERIFIER_TEMPLATE, WORKER_TEMPLATE,
+    DROVER_TEMPLATE, Detail, FAKE_DROVER_TEMPLATE, FAKE_REFLECTOR_TEMPLATE, FAKE_REVIEWER_TEMPLATE,
+    FAKE_VERIFIER_TEMPLATE, FAKE_WORKER_TEMPLATE, FirstMessage, REVIEWER_TEMPLATE, Reported,
+    SPACE_LABEL, VERIFIER_TEMPLATE, WORKER_TEMPLATE,
 };
 use crate::hc::{ROLE_LABEL, WATCHED_LABEL};
 use crate::run;
@@ -173,6 +173,7 @@ fn hc_with_fake_templates() -> FakeHc {
         FAKE_WORKER_TEMPLATE.to_string(),
         FAKE_REVIEWER_TEMPLATE.to_string(),
         FAKE_VERIFIER_TEMPLATE.to_string(),
+        FAKE_REFLECTOR_TEMPLATE.to_string(),
     ]);
     hc
 }

@@ -186,9 +186,11 @@ fn templates_in_reads_only_the_templates_heelr_starts_and_names_the_rest_missing
         templates.missing,
         [
             "heelr-fake-drover",
+            "heelr-fake-reflector",
             "heelr-fake-reviewer",
             "heelr-fake-verifier",
             "heelr-fake-worker",
+            "heelr-reflector",
             "heelr-reviewer",
             "heelr-verifier",
         ]

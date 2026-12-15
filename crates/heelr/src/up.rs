@@ -13,6 +13,8 @@ use crate::hc::{
     task_not_sent,
 };
 use crate::playbook::{self, Playbook};
+use crate::reflect::reflector::{self, Unfinished, show_command};
+use crate::reflect::suggestions;
 use crate::reviewers::{self, ReviewerFile};
 use crate::run;
 use crate::state::{Space, write_whole};
@@ -58,6 +60,10 @@ pub struct Up {
     pub watcher: String,
     /// False when the space already had a live watcher, which is left as it was.
     pub watcher_started: bool,
+    /// The ids of the suggestions the engineer hasn't been shown, the oldest first.
+    pub suggestions: Vec<String>,
+    /// The last reflection, when its reflector ended before it was done.
+    pub unfinished: Option<Unfinished>,
 }
 
 impl Up {
@@ -102,6 +108,31 @@ impl Up {
         if !self.task_sent {
             text.push('\n');
             text.push_str(&task_not_sent(&self.address, self.reason.as_deref()));
+        }
+        if !self.suggestions.is_empty() {
+            let (wait, them) = match self.suggestions.len() {
+                1 => ("1 suggestion waits".to_string(), "it"),
+                n => (format!("{n} suggestions wait"), "them"),
+            };
+            let _ = write!(
+                text,
+                "\n{wait} for you, {}: `{}` prints {them}",
+                self.suggestions.join(", "),
+                show_command(&self.space)
+            );
+        }
+        if let Some(Unfinished { n, learnings }) = &self.unfinished {
+            let _ = write!(
+                text,
+                "\nthe reflector of reflection {n} ended before it was done{}",
+                match learnings {
+                    0 => String::new(),
+                    1 => ", so 1 learning is unread, and the next reflection covers it".to_string(),
+                    many => format!(
+                        ", so {many} learnings are unread, and the next reflection covers them"
+                    ),
+                }
+            );
         }
         text
     }
@@ -311,6 +342,11 @@ pub(crate) fn up_with(
     // The engineer's own terminal is in one of the app's tabs, so the space's name is known
     // before the drover's terminal exists.
     let space_name = space_name(&terminals);
+    let suggestions: Vec<String> = suggestions::waiting(&folder)?
+        .into_iter()
+        .map(|suggestion| suggestion.id)
+        .collect();
+    let unfinished = reflector::unfinished(&folder, &terminals)?;
     let drover = with_role(&terminals, &Role::Drover);
     let template = drover_template(extras.fake);
     match (&drover, extras.playbook) {
@@ -414,6 +450,8 @@ pub(crate) fn up_with(
             reason: None,
             watcher,
             watcher_started,
+            suggestions,
+            unfinished,
         });
     }
 
@@ -463,6 +501,8 @@ pub(crate) fn up_with(
         reviewers,
         watcher,
         watcher_started,
+        suggestions,
+        unfinished,
     })
 }
 
@@ -474,6 +514,7 @@ mod tests {
         DROVER_TEMPLATE, Detail, FirstMessage, Program, RUN_LABEL, WATCHED_LABEL, WHERE_LABEL,
         WORKER_TEMPLATE,
     };
+    use crate::reflect::fixture as reflected;
 
     /// The engineer's shell in space `sp1`, in terminal `t1`, with both templates installed.
     fn shell() -> FakeHc {
@@ -548,6 +589,89 @@ mod tests {
             result.to_text().lines().next(),
             Some("started the drover for space Heelr (sp1) in terminal t99")
         );
+    }
+
+    #[test]
+    fn up_says_which_suggestions_wait_for_the_engineer() {
+        let text_with = |ids: &[&str]| {
+            let state = reflected::state();
+            let space = reflected::sp1(state.path());
+            reflected::for_reflector(&space, 3, &[], 1);
+            for id in ids {
+                reflected::suggested(&space, id, 3);
+            }
+            reflected::finished(&space, 3);
+            up(&shell(), state.path(), None, Path::new("/bin/heelr"), false)
+                .unwrap()
+                .to_text()
+        };
+
+        let (none, one, two) = (
+            text_with(&[]),
+            text_with(&["3.1"]),
+            text_with(&["3.1", "3.2"]),
+        );
+
+        assert_eq!(
+            none.lines().last(),
+            Some("started its watcher in terminal t98")
+        );
+        assert_eq!(
+            one.lines().last(),
+            Some("1 suggestion waits for you, 3.1: `heelr reflect show --space sp1` prints it")
+        );
+        assert_eq!(
+            two.lines().last(),
+            Some(
+                "2 suggestions wait for you, 3.1, 3.2: `heelr reflect show --space sp1` prints them"
+            )
+        );
+    }
+
+    #[test]
+    fn up_says_when_the_last_reflector_ended_early_and_what_it_left_unread() {
+        let text_with = |ids: &[&str]| {
+            let state = reflected::state();
+            let space = reflected::sp1(state.path());
+            for id in ids {
+                reflected::learned(&space, id, None, None);
+            }
+            reflected::for_reflector(&space, 2, ids, 1);
+            up(&shell(), state.path(), None, Path::new("/bin/heelr"), false)
+                .unwrap()
+                .to_text()
+        };
+
+        let last = [&[][..], &["L1"], &["L1", "L2"]]
+            .map(|ids| text_with(ids).lines().last().unwrap().to_string());
+
+        assert_eq!(
+            last,
+            [
+                "the reflector of reflection 2 ended before it was done",
+                "the reflector of reflection 2 ended before it was done, so 1 learning is unread, and the next reflection covers it",
+                "the reflector of reflection 2 ended before it was done, so 2 learnings are unread, and the next reflection covers them",
+            ]
+        );
+    }
+
+    #[test]
+    fn up_beside_a_live_drover_says_what_waits_too() {
+        let state = reflected::state();
+        let space = reflected::sp1(state.path());
+        reflected::for_reflector(&space, 1, &[], 1);
+        reflected::suggested(&space, "1.1", 1);
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t2",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false).unwrap();
+
+        assert!(!result.started);
+        assert_eq!(result.suggestions, ["1.1"]);
+        assert_eq!(result.unfinished, Some(Unfinished { n: 1, learnings: 0 }));
     }
 
     #[test]

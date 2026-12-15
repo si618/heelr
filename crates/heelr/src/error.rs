@@ -286,6 +286,29 @@ pub enum Error {
     UnknownSpace { space: String },
     /// `heelr learn` found no state of the space it was given or runs in.
     NoSpaceState { space: String },
+    /// `heelr reflect show` was given the number of a reflection no reflector reads.
+    NoReflection { space: String, n: u32 },
+    /// A reflector's terminal names no reflection the space holds.
+    NoReflectionLabel,
+    /// A reflector of the space hasn't finished the reflection it reads.
+    ReflectorRunning { n: u32, address: String },
+    /// The reflection was written, and the reflector couldn't start.
+    ReflectorNotStarted {
+        n: u32,
+        path: PathBuf,
+        source: Box<Error>,
+    },
+    /// The reflector already said it's done with the reflection.
+    ReflectionDone { n: u32 },
+    /// A suggestion cites no learning and no line of the digest.
+    NothingCited,
+    /// A suggestion cites ids its reflection doesn't hold.
+    NotCitable {
+        n: u32,
+        ids: Vec<String>,
+        learnings: Vec<String>,
+        digest: usize,
+    },
     /// `heelr down` recorded that the engineer ended the space's watcher, and then failed.
     DownHeld { space: String, source: Box<Error> },
     /// `heelr run done` couldn't end the run's worker, whose `heelr.done` label `hc` had
@@ -755,6 +778,54 @@ impl fmt::Display for Error {
                 f,
                 "space {space} has no Heelr state: check the id you passed to --space, or start the space's drover with `heelr up`"
             ),
+            Self::NoReflection { space, n } => write!(
+                f,
+                "no reflector reads a reflection {n} of space {space}: `heelr reflect show --space {space}` lists the ones a reflector read"
+            ),
+            Self::NoReflectionLabel => write!(
+                f,
+                "this terminal's `heelr.reflection` names no reflection of its space: only a reflector that `heelr reflect --read` or `heelr down` started runs this"
+            ),
+            Self::ReflectorRunning { n, address } => write!(
+                f,
+                "a reflector still reads reflection {n}, in terminal {address}: wait for it, or close its tab to end it"
+            ),
+            Self::ReflectorNotStarted { n, path, source } => write!(
+                f,
+                "wrote reflection {n} to {}, and couldn't start a reflector on it: {source}. Any learnings in it stay unread, and the next reflection covers them again",
+                path.display()
+            ),
+            Self::ReflectionDone { n } => write!(
+                f,
+                "reflection {n} is done: `heelr reflect done` has recorded it, so it takes nothing more"
+            ),
+            Self::NothingCited => write!(
+                f,
+                "a suggestion cites what it rests on: pass --learning with a learning's id, or --digest with the id of a line of the digest"
+            ),
+            Self::NotCitable {
+                n,
+                ids,
+                learnings,
+                digest,
+            } => {
+                let held = match (learnings.is_empty(), digest) {
+                    (true, 0) => "nothing to cite".to_string(),
+                    (true, _) => format!("no learning, and the digest's lines D1 to D{digest}"),
+                    (false, 0) => {
+                        format!("the learnings {}, and no digest line", learnings.join(", "))
+                    }
+                    (false, _) => format!(
+                        "the learnings {}, and the digest's lines D1 to D{digest}",
+                        learnings.join(", ")
+                    ),
+                };
+                write!(
+                    f,
+                    "reflection {n} doesn't hold {}: it holds {held}",
+                    ids.join(", ")
+                )
+            }
             Self::NotEndedNorLabelled { source, unlabelled } => {
                 write!(f, "{source}\n{unlabelled}")
             }
@@ -808,12 +879,18 @@ impl std::error::Error for Error {
             | Self::NoFolder { source }
             | Self::GitNotStarted { source }
             | Self::CheckNotStarted { source, .. } => Some(source),
-            Self::DownHeld { source, .. } | Self::NotEndedNorLabelled { source, .. } => {
-                Some(source.as_ref())
-            }
+            Self::DownHeld { source, .. }
+            | Self::ReflectorNotStarted { source, .. }
+            | Self::NotEndedNorLabelled { source, .. } => Some(source.as_ref()),
             Self::HcFailed { .. }
             | Self::UnknownSpace { .. }
             | Self::NoSpaceState { .. }
+            | Self::NoReflection { .. }
+            | Self::NoReflectionLabel
+            | Self::ReflectorRunning { .. }
+            | Self::ReflectionDone { .. }
+            | Self::NothingCited
+            | Self::NotCitable { .. }
             | Self::HcVersion { .. }
             | Self::NoSpace
             | Self::SpaceClosed { .. }

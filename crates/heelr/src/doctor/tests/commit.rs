@@ -244,7 +244,7 @@ fn with_templates_passes_templates_from_this_builds_commit() {
     assert_eq!(
         checked.summary,
         format!(
-            "the 8 Heelr templates in {} are from d5ce815, as this heelr is",
+            "the 10 Heelr templates in {} are from d5ce815, as this heelr is",
             folder.path().display()
         )
     );
@@ -303,7 +303,7 @@ fn with_templates_passes_a_build_with_no_stamp_and_says_so() {
     assert_eq!(
         checked.summary,
         format!(
-            "the 8 Heelr templates are in {}, and this heelr has no stamp, so they weren't compared with it",
+            "the 10 Heelr templates are in {}, and this heelr has no stamp, so they weren't compared with it",
             folder.path().display()
         )
     );
@@ -324,7 +324,7 @@ fn with_templates_warns_of_each_template_the_folder_does_not_hold() {
     assert_eq!(
         checked.summary,
         format!(
-            "the templates heelr-drover, heelr-reviewer, heelr-verifier, heelr-worker aren't in {}",
+            "the templates heelr-drover, heelr-fake-reflector, heelr-reflector, heelr-reviewer, heelr-verifier, heelr-worker aren't in {}",
             folder.path().display()
         )
     );
