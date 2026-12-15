@@ -75,9 +75,17 @@ export function triesNext(refused, removing) {
 }
 
 /**
- * Whether `Cancel` and Esc close the dialog. It stays while heelr removes, because
- * closing wouldn't stop that, and what went or an error would go unseen.
- * @param {"list" | "remove" | null} busy What heelr is doing now.
+ * What the dialog waits for, or null for nothing: `list` for a list, `remove` for the
+ * removal its own call runs, and `watch` for a removal it only watches, which a closed
+ * dialog, a terminal, or a call of its own that gave up left running.
+ * @typedef {"list" | "remove" | "watch" | null} Busy
+ */
+
+/**
+ * Whether `Cancel`, `Close`, and Esc close the dialog. It stays while its own call removes,
+ * because closing wouldn't stop that, and what went or an error would go unseen. A removal
+ * it only watches has no time limit, so the dialog closes then.
+ * @param {Busy} busy
  */
 export function canClose(busy) {
   return busy !== "remove";
@@ -86,11 +94,11 @@ export function canClose(busy) {
 /**
  * The notification to post when the dialog closes, or null for none. The app has other
  * ways to close a dialog, such as the key for `tab.close`, and a mod can't refuse those. So
- * closing while heelr removes says that the removal goes on.
- * @param {"list" | "remove" | null} busy What heelr is doing now.
+ * closing while heelr removes says that the removal goes on, whoever started it.
+ * @param {Busy} busy
  */
 export function closedNotice(busy) {
-  if (canClose(busy)) return null;
+  if (busy !== "remove" && busy !== "watch") return null;
   return {
     title: "Heelr is still cleaning up",
     body: "Closing the dialog didn't stop it. Click here to see what's left.",
@@ -209,10 +217,12 @@ export function summary(list) {
 /**
  * The line under the dialog's name: what would go, what went, or what heelr is doing, and
  * whether a spinner is beside it because the dialog waits.
- * @param {{ busy: "list" | "remove" | null, list: Listed | null, removed: Cleaned | null }} state
+ * @param {{ busy: Busy, list: Listed | null, removed: Cleaned | null }} state
  */
 export function headerLine({ busy, list, removed }) {
-  if (busy === "remove") return { text: "Removing", waits: true };
+  if (busy === "remove" || busy === "watch") {
+    return { text: "Removing", waits: true };
+  }
   if (busy === "list") {
     return { text: list ? summary(list) : "Asking heelr", waits: true };
   }
@@ -320,10 +330,10 @@ export function listLine(list) {
 /**
  * Whether there's something to remove, so `Clean up` takes a click.
  * @param {Listed | null} list
- * @param {boolean} busy Whether heelr is still listing or removing.
+ * @param {Busy} busy
  */
 export function canRemove(list, busy) {
-  return list !== null && !busy && counted(list) !== "";
+  return list !== null && busy === null && counted(list) !== "";
 }
 
 /**

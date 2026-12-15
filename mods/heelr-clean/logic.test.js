@@ -274,7 +274,7 @@ test("summary says when there's nothing to clean up, and nothing can be removed"
   const list = listed();
 
   assert.equal(summary(list), "Nothing to clean up");
-  assert.equal(canRemove(list, false), false);
+  assert.equal(canRemove(list, null), false);
   assert.deepEqual(groups(list, NOW), []);
   assert.equal(current([], null), null);
   assert.equal(page(list, null, NOW), null);
@@ -282,13 +282,15 @@ test("summary says when there's nothing to clean up, and nothing can be removed"
 
 test("canRemove waits for a list, and for heelr to finish", () => {
   const results = [
-    canRemove(null, false),
-    canRemove(everything(), true),
-    canRemove(everything(), false),
-    canRemove(listed({ log: [{ at: 1, text: "old" }] }), false),
+    canRemove(null, null),
+    canRemove(everything(), "list"),
+    canRemove(everything(), "remove"),
+    canRemove(everything(), "watch"),
+    canRemove(everything(), null),
+    canRemove(listed({ log: [{ at: 1, text: "old" }] }), null),
   ];
 
-  assert.deepEqual(results, [false, false, true, true]);
+  assert.deepEqual(results, [false, false, false, false, true, true]);
 });
 
 test("removedLine says what went", () => {
@@ -616,10 +618,10 @@ test("triesNext never runs a removal again, whatever stopped it", () => {
   assert.deepEqual(results, [false, false]);
 });
 
-test("canClose keeps the dialog open only while heelr removes", () => {
-  const results = [null, "list", "remove"].map(canClose);
+test("canClose keeps the dialog open only while its own call removes", () => {
+  const results = [null, "list", "remove", "watch"].map(canClose);
 
-  assert.deepEqual(results, [true, true, false]);
+  assert.deepEqual(results, [true, true, false, true]);
 });
 
 test("parseCleaned tells a removal that runs from a list", () => {
@@ -651,7 +653,7 @@ test("listLine says how the last clean-up failed, beside what can't be shown", (
   assert.match(lines[3], /^Nothing was removed/);
 });
 
-test("headerLine has a spinner while heelr lists or removes, and at no other time", () => {
+test("headerLine has a spinner while heelr lists or removes, whoever started it, and at no other time", () => {
   const list = everything();
   const removed = { ...list, removed: true };
 
@@ -659,6 +661,7 @@ test("headerLine has a spinner while heelr lists or removes, and at no other tim
     { busy: "list", list: null, removed: null },
     { busy: "remove", list, removed: null },
     { busy: "remove", list: null, removed: null },
+    { busy: "watch", list: null, removed: null },
     { busy: null, list, removed: null },
     { busy: null, list: null, removed },
     { busy: null, list: null, removed: null },
@@ -666,6 +669,7 @@ test("headerLine has a spinner while heelr lists or removes, and at no other tim
 
   assert.deepEqual(lines, [
     { text: "Asking heelr", waits: true },
+    { text: "Removing", waits: true },
     { text: "Removing", waits: true },
     { text: "Removing", waits: true },
     { text: summary(list), waits: false },
@@ -678,6 +682,7 @@ test("closedNotice says a removal goes on, and nothing at any other time", () =>
   const idle = closedNotice(null);
   const listing = closedNotice("list");
   const removing = closedNotice("remove");
+  const watching = closedNotice("watch");
 
   assert.equal(idle, null);
   assert.equal(listing, null);
@@ -686,6 +691,7 @@ test("closedNotice says a removal goes on, and nothing at any other time", () =>
     name: "mod.open",
     args: { name: "heelr-clean" },
   });
+  assert.deepEqual(watching, removing);
 });
 
 test("page says how many lines and files the list left out of each part", () => {

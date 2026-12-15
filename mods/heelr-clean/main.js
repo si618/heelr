@@ -97,9 +97,10 @@ export default class HeelrClean extends View {
     this.removed = null;
     /** @type {string | null} */
     this.error = null;
-    // What heelr is doing now, if anything.
-    /** @type {"list" | "remove" | null} */
+    /** @type {import("./logic.js").Busy} */
     this.busy = null;
+    // Whether the dialog has closed, so a wait that's under way ends.
+    this.closed = false;
     // The item the engineer picked, or none while the first one shows.
     /** @type {string | null} */
     this.picked = null;
@@ -125,6 +126,7 @@ export default class HeelrClean extends View {
 
   /** The app calls this as the dialog closes, however it was closed. */
   async close() {
+    this.closed = true;
     const notice = closedNotice(this.busy);
     if (notice) notify(notice);
   }
@@ -197,19 +199,23 @@ export default class HeelrClean extends View {
         this.error = result.error;
         result = await this.run(space, null);
       }
-      // A removal that a closed dialog or a terminal started goes on without this one. A
-      // list would hold what it's about to take, so the dialog waits for it as for its own.
+      // A removal that a closed dialog or a terminal started goes on without this one, and so
+      // might this dialog's own once its call gave up. A list would hold what it's about to
+      // take, so the dialog waits until it ends, or until the dialog closes.
       let removed = listed !== null;
       while ("removing" in result) {
+        if (this.closed) return;
         removed = true;
-        this.busy = "remove";
+        this.busy = "watch";
         // An error of this dialog's own call, such as one that waited for that removal until
         // its time limit, says nothing of how it ends. The next list does.
         this.error = null;
         this.list = null;
         cx.notify();
         await cx.sleep(WATCH_MS);
+        if (this.closed) return;
         result = await this.run(space, null);
+        if (this.closed) return;
       }
       this.busy = null;
       if (result.ok === false) {
@@ -589,7 +595,7 @@ export default class HeelrClean extends View {
     const compact = size.compact;
     const list = this.list;
     const { groups: all, id, page: shown } = this.shown();
-    // Null while heelr removes, which closing wouldn't stop.
+    // Null while the dialog's own call removes, which closing wouldn't stop.
     const close = canClose(this.busy)
       ? () => closeOverlay(props()?.overlay)
       : null;
@@ -636,7 +642,7 @@ export default class HeelrClean extends View {
                 "clean-up",
                 "Clean up",
                 true,
-                canRemove(list, this.busy !== null)
+                canRemove(list, this.busy)
                   ? (cx) => this.ask(cx, listed)
                   : null,
               ),
