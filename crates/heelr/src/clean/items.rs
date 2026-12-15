@@ -21,7 +21,7 @@ use crate::space_state::RoundState;
 use crate::space_state::raw::{self, EntryKind};
 use crate::state::Space;
 use crate::status::Told;
-use crate::watch::{self, Logged, News};
+use crate::watch::{self, Logged, News, OldLines};
 
 /// The most of the watcher's log a list carries, in bytes of JSON. The app keeps 8 MiB of
 /// what a program prints, and a watcher that runs with `--debug` can write more than that.
@@ -138,23 +138,17 @@ pub struct FileLeft {
     pub written: u64,
 }
 
-/// The old lines of the watcher's log that were listed: how many, and when the newest was
-/// written. The log grows while the list is open, so a line it made old since isn't one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct OldLines {
-    pub count: usize,
-    pub newest: u64,
-}
-
 impl Items {
     /// The items of `space` for the `runs` that are over, the reviews in `gone` with how
-    /// many refs each still has, and the spaces that have `closed`.
+    /// many refs each still has, the spaces that have `closed`, and the `old` lines of the
+    /// watcher's log, the oldest first.
     pub(super) fn of(
         space: &Space,
         runs: &BTreeSet<String>,
         gone: &[(String, Vec<Round>)],
         refs: &[usize],
         closed: &[(&str, &Space)],
+        old: &[Logged],
     ) -> Result<Self, Error> {
         let files = files(space)?;
         let sessions = space.sessions().read::<Session>()?.records;
@@ -195,34 +189,32 @@ impl Items {
         // The log's lines stay out of the digest: `OldLines` follows it instead.
         let mut hasher = DefaultHasher::new();
         format!("{items:?}").hash(&mut hasher);
-        let mut old = watch::old_lines(space, None)?;
-        old.reverse();
-        items.listed = format!(
-            "{:016x}-{}-{}",
-            hasher.finish(),
-            old.len(),
-            old.first().map_or(0, |line| line.at)
-        );
-        items.log = first_of(old, MOST_LOG_BYTES);
+        let OldLines { count, digest } = OldLines::of(old);
+        items.listed = format!("{:016x}-{count}-{digest:016x}", hasher.finish());
+        items.log = first_of(old.iter().rev().cloned(), MOST_LOG_BYTES);
         Ok(items)
     }
 
-    /// The old lines of the watcher's log that `listed` named, when everything else it
-    /// named is as it is here. `None` when something changed since, or when `listed` isn't
-    /// what a list gave.
-    pub(super) fn still(&self, listed: &str) -> Option<OldLines> {
+    /// The lines of the watcher's log that `listed` named, when they're still the first of
+    /// the `old` ones, and everything else it named is as it is here. `None` when something
+    /// changed since, or when `listed` isn't what a list gave. The log grows while the list
+    /// is open, so a line that became old since is no change, and isn't one of them.
+    pub(super) fn still(&self, listed: &str, old: &[Logged]) -> Option<OldLines> {
         let mut parts = listed.split('-');
         let digest = parts.next()?;
         let count = parts.next()?.parse().ok()?;
-        let newest = parts.next()?.parse().ok()?;
+        let lines = OldLines {
+            count,
+            digest: u64::from_str_radix(parts.next()?, 16).ok()?,
+        };
         let same = self.listed.split('-').next() == Some(digest) && parts.next().is_none();
-        same.then_some(OldLines { count, newest })
+        (same && lines.start(old)).then_some(lines)
     }
 }
 
 /// The first of `lines` that take at most `most` bytes as JSON. A line counts as it's
 /// printed, because an escape can make a line of JSON twice as long.
-fn first_of(lines: Vec<Logged>, most: usize) -> Vec<Logged> {
+fn first_of(lines: impl IntoIterator<Item = Logged>, most: usize) -> Vec<Logged> {
     let mut left = most;
     lines
         .into_iter()

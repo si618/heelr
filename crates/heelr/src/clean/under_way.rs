@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::items::Items;
 use crate::error::Error;
 use crate::state::Space;
+use crate::watch::Logged;
 
 /// What the file says while a removal runs, so it's what's left when one is stopped.
 const STOPPED: &str = "it was stopped before it finished";
@@ -35,15 +36,16 @@ pub(super) struct Taking {
     pub(super) reviews: Vec<String>,
     /// The spaces that had closed. The app makes an id at random, so none comes back.
     pub(super) closed: Vec<String>,
-    /// When the newest old line of the watcher's log was written, if it had any.
+    /// The newest old line of the watcher's log, as [`Logged::digest`] tells it, if it had
+    /// any. The oldest go first, so it's the last of them to go.
     pub(super) log: Option<u64>,
 }
 
 impl Taking {
-    /// Whether any of it is among `items`. `oldest` is when the oldest line of the
-    /// watcher's log that would go was written. A run or a worktree can have the name of one
+    /// Whether any of it is among `items`. `old` holds the lines of the
+    /// watcher's log that would go. A run or a worktree can have the name of one
     /// that went, so a name alone doesn't count.
-    fn is_left(&self, items: &Items, oldest: Option<u64>) -> bool {
+    fn is_left(&self, items: &Items, old: &[Logged]) -> bool {
         let before = |at: u64| at < self.at;
         items.runs.iter().any(|run| {
             self.runs.iter().any(|(name, brief)| {
@@ -62,9 +64,7 @@ impl Taking {
             .closed
             .iter()
             .any(|space| self.closed.contains(&space.space))
-            || oldest
-                .zip(self.log)
-                .is_some_and(|(oldest, newest)| oldest <= newest)
+            || old.iter().any(|line| Some(line.digest()) == self.log)
     }
 }
 
@@ -77,8 +77,8 @@ pub(super) struct Failure {
 
 impl Failure {
     /// Why the removal failed, while anything it was to take is among `items`.
-    pub(super) fn why(self, items: &Items, oldest: Option<u64>) -> Option<String> {
-        self.taking.is_left(items, oldest).then_some(self.why)
+    pub(super) fn why(self, items: &Items, old: &[Logged]) -> Option<String> {
+        self.taking.is_left(items, old).then_some(self.why)
     }
 }
 

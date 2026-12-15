@@ -46,9 +46,9 @@ use crate::review::{self, Round};
 use crate::state::{Space, names};
 use crate::status::{self, Entry, Gathered};
 use crate::waiting::Waiting;
-use crate::watch::{self, Kind, News};
+use crate::watch::{self, Kind, Logged, News};
 
-use items::{Items, OldLines};
+use items::Items;
 use under_way::{Removing, Taking, UnderWay};
 
 pub mod items;
@@ -721,6 +721,7 @@ fn sweep(
         .filter(|line| gone.contains(line.review.as_str()))
         .count();
 
+    let old = watch::old_lines(&space, since)?;
     // The items are for a person to read, so a sweep that only removes makes none.
     let items = match removal {
         Removal::Nothing | Removal::Listed(_) => {
@@ -735,6 +736,7 @@ fn sweep(
                 &found.gone,
                 &counts,
                 &spaces,
+                &old,
             )?)
         }
         Removal::All | Removal::Hidden { .. } => None,
@@ -742,17 +744,16 @@ fn sweep(
     // The lines of the watcher's log to remove: the ones that were listed, or all the old ones.
     let (remove, lines) = match (removal, &items) {
         (Removal::Listed(listed), Some(items)) => {
-            let lines = items.still(listed);
+            let lines = items.still(listed, &old);
             (lines.is_some(), lines)
         }
         (Removal::Nothing, _) => (false, None),
         _ => (true, None),
     };
 
-    let old = watch::old_lines(&space, since)?;
     let failed = failed
         .zip(items.as_ref())
-        .and_then(|(failure, items)| failure.why(items, old.first().map(|line| line.at)));
+        .and_then(|(failure, items)| failure.why(items, &old));
     let mut cleaned = Cleaned {
         schema: SCHEMA,
         space: space_id,
@@ -796,10 +797,9 @@ fn sweep(
             .collect(),
         reviews: cleaned.reviews.clone(),
         closed: cleaned.closed.clone(),
-        log: match &lines {
-            Some(OldLines { count, newest }) => (*count > 0).then_some(*newest),
-            None => old.last().map(|line| line.at),
-        },
+        log: old[..lines.map_or(old.len(), |lines| lines.count)]
+            .last()
+            .map(Logged::digest),
     };
     let remove = || -> Result<usize, Error> {
         forget_runs(&space, &cleaned.runs, &found.briefs, at)?;
@@ -823,8 +823,7 @@ fn sweep(
             }
             remove_space(closed)?;
         }
-        let most = lines.map(|OldLines { count, newest }| (count, newest));
-        watch::trim(&space, since, most)
+        watch::trim(&space, since, lines)
     };
     cleaned.log = match removing {
         Some(removing) => removing.run(taking, remove),
@@ -1407,8 +1406,12 @@ mod tests {
             closed: vec![name.to_string()],
             ..taking(&[])
         };
-        let log = |newest| Taking {
-            log: newest,
+        let line = |at: u64| Logged {
+            at,
+            text: format!("line {at}"),
+        };
+        let log = |line: Option<Logged>| Taking {
+            log: line.as_ref().map(Logged::digest),
             ..taking(&[])
         };
 
@@ -1422,8 +1425,8 @@ mod tests {
         assert!(!said(other), "the brief of a run with another name");
         assert!(said(space_closed("sp2")));
         assert!(!said(space_closed("sp3")));
-        assert!(said(log(Some(1))));
-        assert!(!said(log(Some(0))), "lines that are all newer");
+        assert!(said(log(Some(line(5)))));
+        assert!(!said(log(Some(line(6)))), "a line that stays");
         assert!(!said(log(None)));
     }
 
@@ -1460,14 +1463,15 @@ mod tests {
         logged(&space, 1..=watch::LINES_KEPT as u64 + 5);
         fs::remove_file(space.brief("old")).unwrap();
         fs::create_dir(space.brief("old")).unwrap();
+        let fifth = watch::old_lines(&space, None).unwrap()[4].clone();
         let listed = items_of(&state).listed;
-        logged(&space, NOW..NOW + 3);
+        logged(&space, 1..=watch::LINES_KEPT as u64 + 8);
 
         clean_listed(&hc(), state.path(), Some("sp1"), &listed, NOW).unwrap_err();
 
         let said = fs::read_to_string(space.clean_lock()).unwrap();
         let said: serde_json::Value = serde_json::from_str(&said).unwrap();
-        assert_eq!(said["taking"]["log"], 5);
+        assert_eq!(said["taking"]["log"], fifth.digest());
     }
 
     #[test]
@@ -1479,6 +1483,7 @@ mod tests {
         reviewed(&space, repository.path(), &gone, "gone", &head);
         closed(&state, "sp2");
         logged(&space, 1..=watch::LINES_KEPT as u64 + 5);
+        let fifth = watch::old_lines(&space, None).unwrap()[4].clone();
         let written = brief_time(&space, "older");
         fs::remove_file(space.brief("old")).unwrap();
         fs::create_dir(space.brief("old")).unwrap();
@@ -1492,7 +1497,7 @@ mod tests {
         assert_eq!(taking["runs"][1], serde_json::json!(["older", written]));
         assert_eq!(taking["reviews"], serde_json::json!(["gone"]));
         assert_eq!(taking["closed"], serde_json::json!(["sp2"]));
-        assert_eq!(taking["log"], 5);
+        assert_eq!(taking["log"], fifth.digest());
     }
 
     #[test]
@@ -1585,7 +1590,7 @@ mod tests {
     }
 
     #[test]
-    fn clean_listed_keeps_the_lines_after_the_listed_ones_once_another_clean_up_removed_those() {
+    fn clean_listed_removes_nothing_once_another_clean_up_removed_the_listed_lines() {
         let state = tempfile::tempdir().unwrap();
         let space = Space::new(state.path(), "sp1").unwrap();
         let last = watch::LINES_KEPT as u64 + 2;
@@ -1595,7 +1600,8 @@ mod tests {
 
         let cleaned = remove_listed(&state, &listed);
 
-        assert_eq!(cleaned.log, 0);
+        assert!(cleaned.changed);
+        assert_eq!(cleaned.log, 3);
         let kept = space.watch_log().read::<OfLog>().unwrap().records;
         assert_eq!(kept[0].at, 3);
     }
@@ -1613,6 +1619,53 @@ mod tests {
         let kept = space.watch_log().read::<OfLog>().unwrap().records;
         assert_eq!(cleaned.log, 2);
         assert_eq!(kept.len(), watch::LINES_KEPT + 1);
+    }
+
+    /// Writes the watcher's log of `space` as lines of one event, so they share a time.
+    fn logged_at_once(space: &Space, names: impl IntoIterator<Item = usize>) {
+        let lines: String = names
+            .into_iter()
+            .map(|name| format!("{{\"at\":5,\"text\":\"line {name}\"}}\n"))
+            .collect();
+        fs::create_dir_all(space.dir()).unwrap();
+        fs::write(space.watch_log().path(), lines).unwrap();
+    }
+
+    #[test]
+    fn clean_listed_removes_nothing_when_another_removal_took_the_listed_old_line() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        logged_at_once(&space, 0..=watch::LINES_KEPT);
+        let listed = items_of(&state).listed;
+        // Line 0 was listed. It went, and a new line made line 1 old, which wasn't listed.
+        logged_at_once(&space, 1..=watch::LINES_KEPT + 1);
+
+        let cleaned = remove_listed(&state, &listed);
+
+        let kept = space.watch_log().read::<OfLog>().unwrap().records;
+        assert_eq!(kept.len(), watch::LINES_KEPT + 1);
+        assert!(cleaned.changed);
+    }
+
+    #[test]
+    fn clean_ties_no_failure_to_a_line_as_old_as_one_the_failed_removal_was_to_take() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        logged_at_once(&space, 0..watch::LINES_KEPT + 2);
+        // A folder where a brief would be can't be removed as a file.
+        fs::create_dir_all(space.brief("old")).unwrap();
+        clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap_err();
+        fs::remove_dir(space.brief("old")).unwrap();
+
+        let both_left = failed_of(&state);
+        logged_at_once(&space, 1..watch::LINES_KEPT + 3);
+        let one_left = failed_of(&state);
+        logged_at_once(&space, 2..watch::LINES_KEPT + 4);
+        let none_left = failed_of(&state);
+
+        assert!(both_left.is_some());
+        assert!(one_left.is_some());
+        assert_eq!(none_left, None);
     }
 
     #[test]

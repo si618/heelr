@@ -2,6 +2,7 @@
 //! `watch.jsonl`, so closing the terminal loses nothing.
 
 use std::cell::Cell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,42 @@ pub struct Logged {
     pub at: u64,
     /// What the watcher wrote to its terminal. What a clean-up removed takes several lines.
     pub text: String,
+}
+
+impl Logged {
+    /// What tells this line from another. Lines of one event share a time, so a time
+    /// doesn't.
+    pub(crate) fn digest(&self) -> u64 {
+        OldLines::of(std::slice::from_ref(self)).digest
+    }
+}
+
+/// Some lines at the start of a space's log: how many, and what they say. The watcher adds
+/// to the log's end, so they stay its first lines until one of them goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OldLines {
+    pub(crate) count: usize,
+    pub(crate) digest: u64,
+}
+
+impl OldLines {
+    pub(crate) fn of(lines: &[Logged]) -> Self {
+        let mut hasher = DefaultHasher::new();
+        for line in lines {
+            (line.at, &line.text).hash(&mut hasher);
+        }
+        Self {
+            count: lines.len(),
+            digest: hasher.finish(),
+        }
+    }
+
+    /// Whether `lines` starts with these.
+    pub(crate) fn start(&self, lines: &[Logged]) -> bool {
+        lines
+            .get(..self.count)
+            .is_some_and(|first| Self::of(first) == *self)
+    }
 }
 
 /// Where a [`Journal`] keeps what it writes, and the clock it reads.
@@ -182,25 +219,31 @@ pub(crate) fn old_lines(space: &Space, since: Option<u64>) -> Result<Vec<Logged>
 
 /// Removes the lines of the log of `space` that are older than its newest [`LINES_KEPT`],
 /// under the log's lock, and says how many went. With `since`, a line written at that time
-/// or later stays too. With `most`, a count and a time, no more lines than that go, and none
-/// written after that time.
+/// or later stays too. With `listed`, only those lines go, and none does when the log no
+/// longer starts with them.
 pub(crate) fn trim(
     space: &Space,
     since: Option<u64>,
-    most: Option<(usize, u64)>,
+    listed: Option<OldLines>,
 ) -> Result<usize, Error> {
     let count = Cell::new(0);
+    // How many of the first lines can go.
+    let most = Cell::new(0);
     let mut place = 0;
     let mut removed = 0;
     space.watch_log().amend(
         |lines: &[Logged]| {
             count.set(lines.len());
+            most.set(match listed {
+                Some(listed) if listed.start(lines) => listed.count,
+                Some(_) => 0,
+                None => lines.len(),
+            });
             Ok(())
         },
         |line| {
             place += 1;
-            let listed = most.is_none_or(|(most, newest)| removed < most && line.at <= newest);
-            if listed && goes(line, count.get() - place, since) {
+            if place <= most.get() && goes(line, count.get() - place, since) {
                 removed += 1;
                 Amend::Remove
             } else {
@@ -439,6 +482,23 @@ mod tests {
 
         assert_eq!((counted.len(), removed, missing), (0, 0, 0));
         assert_eq!(times(&space).len(), LINES_KEPT);
+    }
+
+    #[test]
+    fn trim_removes_only_the_listed_lines_and_none_once_one_of_them_went() {
+        let (_state, space) = space();
+        let last = LINES_KEPT as u64 + 3;
+        logged(&space, 1..=last);
+        let listed = OldLines::of(&old_lines(&space, None).unwrap()[..2]);
+
+        let removed = trim(&space, None, Some(listed)).unwrap();
+        let after = times(&space);
+        let again = trim(&space, None, Some(listed)).unwrap();
+
+        assert_eq!(removed, 2);
+        assert_eq!(after, (3..=last).collect::<Vec<_>>());
+        assert_eq!(again, 0);
+        assert_eq!(times(&space), after);
     }
 
     #[test]
