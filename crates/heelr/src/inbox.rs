@@ -500,6 +500,8 @@ mod tests {
             kind: None,
             cwd: None,
             role: role.map(Role::from),
+            reviewer: None,
+            reviewer_title: None,
             run: run.map(str::to_string),
             progress: None,
             own: false,

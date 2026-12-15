@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn apply_tells_an_adversary_whose_turn_ends() {
         let (mut agents, hc) = (Agents::default(), watcher());
-        agents.apply(&Event::Created(agent("t8", "adversary", None, 0)), &hc);
+        agents.apply(&Event::Created(reviewer("t8", "adversary", None, 0)), &hc);
         agents.apply(&status("t8", "working"), &hc);
 
         let ended = agents.apply(&status("t8", "done"), &hc);
@@ -247,7 +247,7 @@ mod tests {
     fn apply_tells_a_security_reviewer_whose_turn_ends() {
         let mut agents = Agents::default();
         let hc = FakeHc::default();
-        agents.apply(&Event::Created(agent("t7", "security", None, 0)), &hc);
+        agents.apply(&Event::Created(reviewer("t7", "security", None, 0)), &hc);
         agents.apply(&status("t7", "working"), &hc);
 
         let ended = agents.apply(&status("t7", "done"), &hc);

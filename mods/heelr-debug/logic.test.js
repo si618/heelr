@@ -531,7 +531,19 @@ test("stateGroups says none for what a run doesn't have", () => {
 });
 
 test("stateGroups lists the other terminals, a demo, and a space with no drover", () => {
-  const others = [seat("t4", { role: "security" })];
+  const others = [
+    seat("t4", {
+      role: "reviewer",
+      reviewer: "security",
+      reviewer_title: "security reviewer",
+    }),
+    seat("t5", {
+      role: "reviewer",
+      reviewer: "spec",
+      reviewer_title: "`spec` reviewer",
+    }),
+    seat("t6", { role: "verifier", reviewer: null, reviewer_title: null }),
+  ];
   const shown = state({
     others,
     drover: null,
@@ -542,7 +554,9 @@ test("stateGroups lists the other terminals, a demo, and a space with no drover"
   const groups = stateGroups(shown, report(), 0);
 
   assert.deepEqual(group(groups, "others").lines, [
-    { label: "security", value: "t4, working" },
+    { label: "security reviewer", value: "t4, working" },
+    { label: "`spec` reviewer", value: "t5, working" },
+    { label: "verifier", value: "t6, working" },
   ]);
   assert.equal(value(group(groups, "space"), "Demo"), "/state/demo");
   assert.equal(value(group(groups, "space"), "Name"), "none");
@@ -768,6 +782,24 @@ test("records names a record's kind by kind, why, role, round, then run", () => 
     "round 3",
     "fix",
     "record",
+  ]);
+});
+
+test("records leads a reviewer's record with which reviewer it is", () => {
+  const kinds = [
+    { role: "reviewer", reviewer: "security", round: 1 },
+    { role: "reviewer", reviewer: "spec", round: 1 },
+    { role: "reviewer", round: 1 },
+    { role: "security", round: 1 },
+    { role: "worker", reviewer: "security" },
+  ].map((record) => records(JSON.stringify(record))[0].kind);
+
+  assert.deepEqual(kinds, [
+    "security",
+    "spec",
+    "reviewer",
+    "security",
+    "worker",
   ]);
 });
 

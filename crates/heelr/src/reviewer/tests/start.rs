@@ -82,6 +82,7 @@ fn start_labels_the_reviewer_with_its_space_role_review_and_round() {
         [
             ("herdr.space".to_string(), "sp1".to_string()),
             ("heelr.role".to_string(), "reviewer".to_string()),
+            ("heelr.reviewer".to_string(), "standards".to_string()),
             ("heelr.review".to_string(), name_of(&repo)),
             ("heelr.round".to_string(), "1".to_string()),
         ]
@@ -101,7 +102,7 @@ fn start_in_a_demo_with_fake_agents_launches_the_fake_reviewer_with_the_demos_la
         launched[0].labels.last(),
         Some(&("heelr.demo".to_string(), "7".to_string()))
     );
-    assert_eq!(launched[0].labels.len(), 5, "{:?}", launched[0].labels);
+    assert_eq!(launched[0].labels.len(), 6, "{:?}", launched[0].labels);
 }
 
 #[test]
@@ -473,7 +474,8 @@ fn start_names_a_reviewer_that_reads_the_round_in_a_live_terminal() {
         "t5",
         &[
             (SPACE_LABEL, "sp1"),
-            (ROLE_LABEL, "security"),
+            (ROLE_LABEL, "reviewer"),
+            (REVIEWER_LABEL, "security"),
             (REVIEW_LABEL, &name),
             (ROUND_LABEL, "1"),
         ],
@@ -500,7 +502,8 @@ fn start_names_no_reviewer_that_said_it_could_not_read_the_round_while_its_termi
         "t5",
         &[
             (SPACE_LABEL, "sp1"),
-            (ROLE_LABEL, "security"),
+            (ROLE_LABEL, "reviewer"),
+            (REVIEWER_LABEL, "security"),
             (REVIEW_LABEL, &name),
             (ROUND_LABEL, "1"),
         ],

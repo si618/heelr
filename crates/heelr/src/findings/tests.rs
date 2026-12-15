@@ -51,26 +51,36 @@ fn a_vote(real: bool, pre_existing: bool) -> Vote {
     }
 }
 
-/// An `hc` whose own terminal has the role `role` and reads round 1 of the review `work`.
-fn in_terminal_of(role: &str) -> crate::hc::fake::FakeHc {
-    use crate::hc::ROLE_LABEL;
-    use crate::hc::fake::{FakeHc, terminal};
-    let labels = [
-        (ROLE_LABEL, role),
-        (REVIEW_LABEL, "work"),
-        (ROUND_LABEL, "1"),
-    ];
-    FakeHc {
-        own_address: Some("t5".to_string()),
-        terminals: vec![terminal("t5", &labels)],
-        ..FakeHc::default()
-    }
+/// The labels of a terminal with the role `role`, and with `heelr.reviewer=<reviewer>`
+/// when there's one.
+fn labelled(role: &str, reviewer: Option<&str>) -> BTreeMap<String, String> {
+    [(ROLE_LABEL, Some(role)), (REVIEWER_LABEL, reviewer)]
+        .into_iter()
+        .filter_map(|(key, value)| Some((key.to_string(), value?.to_string())))
+        .collect()
 }
 
 #[test]
-fn own_reads_which_reviewer_a_terminal_is_from_its_role() {
-    let reviewers = ["security", "adversary", "reviewer", "worker"]
-        .map(|role| Assigned::own(&in_terminal_of(role)).unwrap().reviewer);
+fn own_reads_which_reviewer_a_terminal_is_from_its_label() {
+    use crate::hc::fake::{FakeHc, terminal};
+    let own = |role: &str, reviewer: &str| {
+        let labels = [
+            (ROLE_LABEL, role),
+            (REVIEWER_LABEL, reviewer),
+            (REVIEW_LABEL, "work"),
+            (ROUND_LABEL, "1"),
+        ];
+        let hc = FakeHc {
+            own_address: Some("t5".to_string()),
+            terminals: vec![terminal("t5", &labels)],
+            ..FakeHc::default()
+        };
+        Assigned::own(&hc).unwrap().reviewer
+    };
+
+    let reviewers =
+        ["security", "adversary", "standards", "lean"].map(|name| own("reviewer", name));
+    let worker = own("worker", "security");
 
     assert_eq!(
         reviewers,
@@ -78,58 +88,58 @@ fn own_reads_which_reviewer_a_terminal_is_from_its_role() {
             Reviewer::Security,
             Reviewer::Adversary,
             Reviewer::Standards,
-            Reviewer::Standards
+            Reviewer::Named("lean")
         ]
     );
+    assert_eq!(worker, Reviewer::Standards);
 }
 
 #[test]
-fn reviewer_names_its_role_its_brief_and_itself() {
-    let security = Reviewer::Security;
+fn reviewer_of_reads_the_label_only_of_a_terminal_with_the_role_reviewer() {
+    let read = [
+        ("reviewer", Some("security")),
+        ("reviewer", Some("ponytail")),
+        ("reviewer", None),
+        ("reviewer", Some("Bad Name")),
+        ("verifier", Some("security")),
+    ]
+    .map(|(role, reviewer)| Reviewer::of(&labelled(role, reviewer)));
 
-    assert_eq!(security.role().as_str(), "security");
-    assert_eq!(Reviewer::Standards.role().as_str(), "reviewer");
-    assert_eq!(Reviewer::Adversary.role().as_str(), "adversary");
-    let labelled = |role: &str| BTreeMap::from([(ROLE_LABEL.to_string(), role.to_string())]);
     assert_eq!(
-        Reviewer::of(&labelled("adversary")),
-        Some(Reviewer::Adversary)
+        read,
+        [
+            Some(Reviewer::Security),
+            Some(Reviewer::Named("ponytail")),
+            Some(Reviewer::Standards),
+            Some(Reviewer::Standards),
+            None
+        ]
     );
-    assert_eq!(Reviewer::of(&labelled("security")), Some(security));
-    assert_eq!(
-        Reviewer::of(&labelled("reviewer")),
-        Some(Reviewer::Standards)
-    );
-    assert_eq!(Reviewer::of(&labelled("verifier")), None);
     assert_eq!(Reviewer::of(&BTreeMap::new()), None);
-    assert_eq!(
-        (security.name(), security.title().as_str()),
-        ("security", "security reviewer")
-    );
-    assert_eq!(
-        (
-            Reviewer::Standards.name(),
-            Reviewer::Standards.title().as_str()
-        ),
-        ("standards", "standards reviewer")
-    );
 }
 
 #[test]
-fn reviewer_a_playbook_named_is_a_reviewer_with_a_label_that_names_it() {
-    let ponytail = Reviewer::named("ponytail").unwrap();
-    let mut labels = BTreeMap::from([(ROLE_LABEL.to_string(), "reviewer".to_string())]);
-    labels.insert(REVIEWER_LABEL.to_string(), "ponytail".to_string());
+fn reviewer_is_so_only_for_the_one_its_label_names() {
+    let labels = labelled("reviewer", Some("ponytail"));
 
-    assert_eq!(ponytail, Reviewer::Named("ponytail"));
-    assert_eq!(ponytail.role().as_str(), "reviewer");
-    assert_eq!(
-        (ponytail.name(), ponytail.title().as_str()),
-        ("ponytail", "`ponytail` reviewer")
-    );
-    assert_eq!(Reviewer::of(&labels), Some(ponytail));
-    assert!(ponytail.is(&labels));
+    assert!(Reviewer::Named("ponytail").is(&labels));
     assert!(!Reviewer::Standards.is(&labels));
+}
+
+#[test]
+fn reviewer_gives_its_name_and_what_a_person_calls_it() {
+    let reviewers = ["security", "adversary", "standards", "ponytail"]
+        .map(|name| Reviewer::named(name).unwrap())
+        .map(|reviewer| (reviewer.name(), reviewer.title()));
+
+    let expected = [
+        ("security", "security reviewer"),
+        ("adversary", "adversary"),
+        ("standards", "standards reviewer"),
+        ("ponytail", "`ponytail` reviewer"),
+    ]
+    .map(|(name, title)| (name, title.to_string()));
+    assert_eq!(reviewers, expected);
 }
 
 #[test]

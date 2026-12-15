@@ -42,7 +42,7 @@ const COMMANDS: [(&str, &[&str], &str); 7] = [
             "--space",
             SPACE,
         ],
-        "`reviewer`, `security`, or `adversary`",
+        "`reviewer`",
     ),
     (
         "heelr review vote",
@@ -61,7 +61,7 @@ const COMMANDS: [(&str, &[&str], &str); 7] = [
     (
         "heelr review done",
         &["review", "done", "--space", SPACE],
-        "`reviewer`, `security`, or `adversary`",
+        "`reviewer`",
     ),
     (
         "heelr review reply",

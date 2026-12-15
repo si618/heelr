@@ -78,7 +78,7 @@ A line that names a submission writes the word before the id, such as `in submis
 │ │ spaces │ drover  │ heelr │ │   │  drover   heelr.role=drover    │   │     route.md             │
 │ │        │ terminal│ panel │ │   │   ├ worker    heelr.run=<name> │   │     inbox.jsonl          │
 │ │        │         │ herd  │ │   │   ├ worker    heelr.run=<name> │   │     news.jsonl           │
-│ │        │         │ inbox │ │   │   ├ reviewer  heelr.role=…     │   │     reviews/<id>.jsonl   │
+│ │        │         │ inbox │ │   │   ├ reviewer  heelr.reviewer=… │   │     reviews/<id>.jsonl   │
 │ │        │         │ route │ │   │   └ watcher   heelr.role=watch │   │ <git-dir>/heelr/         │
 │ └────────┴─────────┴───────┘ │   │                                │   │   baselines/<session>    │
 │ pane mods: review, pr        │   │ events ─► watcher ─► heelr CLI │   │ refs/heelr/…/round-N     │
@@ -240,7 +240,7 @@ A reviewer reads a round for one thing, a Markdown file says what that is, and a
   - `spec` from Matt Pocock's spec axis
   - **The shipped playbooks' reviewers:** each names the ones its own review skill asks for, and none of the default's: `five-axes` for `addy-osmani`, `sceptic`, `architect`, and `minimalist` for `lauren-tan`, and `standards` and `spec` for `matt-pocock`. Until 2026-12-07 each added its own to `security`, `adversary`, and `standards`.
 - **Commands:** `heelr reviewer list` and `heelr reviewer show <name>`, as for playbooks. `heelr up --playbook` refuses a playbook that names a reviewer that isn't there, before anything starts. `--reviewer` on `heelr review finding` and `heelr review done` replaces `--reader`, which still works.
-- **How a named reviewer is told apart:** its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, so whatever follows a reviewer follows it. Its findings record under its name. `standards` records as `standards`. State written before 2026-12-06 named the field `reader` and the built-in one `reviewer` or `rules`, and Heelr reads each.
+- **How a reviewer is told apart:** its terminal has the role `reviewer` and the label `heelr.reviewer=<name>`, so whatever follows a reviewer follows it. Its findings record under its name. Since 2026-12-15 that's so of every reviewer, `standards`, `security`, and `adversary` among them. Until then `security` and `adversary` were roles of their own, from before the label, so two labels each said which reviewer an agent was. The engineer decided on 2026-12-15 that Heelr doesn't read those two roles in older labels and records as reviewers. State written before 2026-12-06 named the field `reader` and the built-in one `reviewer` or `rules`, and Heelr reads each.
 - **Not the same as a slice:** [The reviewer](#the-reviewer) plans reviewers that `heelr.json` names for the paths of a large diff. That isn't built, and it divides one reviewer's reading. A playbook's reviewers each read the whole change for one thing.
 
 [Models](#models) designs a reviewer on another model, and [Reviewers by the size of the change](#reviewers-by-the-size-of-the-change) is still open.
@@ -274,18 +274,18 @@ Every run is read by a reviewer agent before the engineer looks at it. The revie
 
 The design:
 
-| Part                      | Decision                                                                                                                                                                                     |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Who reads it              | A reviewer for each slice, a security reviewer, and an adversary. The security reviewer is built in, and each of the three has a setting                                                     |
-| Who starts it             | Heelr, when `heelr run deliver` passes the checks. The worker doesn't start it and can't skip it                                                                                             |
-| Who it is                 | A fresh agent from the `heelr-reviewer` template, labelled `heelr.role=reviewer`, `heelr.review=<worktree>`, and `heelr.run=<run>` when a run made the work, in the worktree. It never edits |
-| What it reads             | The run's brief, and the diff from the review's baseline to the working tree, with uncommitted and untracked files                                                                           |
-| What it judges by         | The repository's own rules. Heelr carries none                                                                                                                                               |
-| What a finding is         | A defect the author must act on, with a failure scenario and the evidence the reviewer read. No praise, no style, nothing on code the diff didn't change                                     |
-| How a finding is recorded | With `heelr review finding`, one call for each. Nothing reads the reviewer's screen                                                                                                          |
-| Who checks it             | A verifier agent that tries to refute it. Only a finding that survives reaches anyone                                                                                                        |
-| Where it goes             | Into the worktree's review, as a thread the reviewer wrote. The worker gets the ones at or above the must-fix level at once                                                                  |
-| How many rounds           | Until one round is clean, or three have run. Then the run waits in the inbox for the engineer. Both numbers are settings                                                                     |
+| Part                      | Decision                                                                                                                                                                                                              |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who reads it              | A reviewer for each slice, a security reviewer, and an adversary. The security reviewer is built in, and each of the three has a setting                                                                              |
+| Who starts it             | Heelr, when `heelr run deliver` passes the checks. The worker doesn't start it and can't skip it                                                                                                                      |
+| Who it is                 | A fresh agent from the `heelr-reviewer` template, labelled `heelr.role=reviewer`, `heelr.reviewer=<name>`, `heelr.review=<worktree>`, and `heelr.run=<run>` when a run made the work, in the worktree. It never edits |
+| What it reads             | The run's brief, and the diff from the review's baseline to the working tree, with uncommitted and untracked files                                                                                                    |
+| What it judges by         | The repository's own rules. Heelr carries none                                                                                                                                                                        |
+| What a finding is         | A defect the author must act on, with a failure scenario and the evidence the reviewer read. No praise, no style, nothing on code the diff didn't change                                                              |
+| How a finding is recorded | With `heelr review finding`, one call for each. Nothing reads the reviewer's screen                                                                                                                                   |
+| Who checks it             | A verifier agent that tries to refute it. Only a finding that survives reaches anyone                                                                                                                                 |
+| Where it goes             | Into the worktree's review, as a thread the reviewer wrote. The worker gets the ones at or above the must-fix level at once                                                                                           |
+| How many rounds           | Until one round is clean, or three have run. Then the run waits in the inbox for the engineer. Both numbers are settings                                                                                              |
 
 Each finding is its own record, which a program can sort and follow between rounds.
 

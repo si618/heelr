@@ -9,10 +9,8 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::hc::{
-    Hc, REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, ROUND_LABEL, RUN_LABEL, Role, SPACE_LABEL,
-    space_id,
-};
+use crate::findings::Reviewer;
+use crate::hc::{Hc, REVIEW_LABEL, ROUND_LABEL, RUN_LABEL, Role, SPACE_LABEL, space_id};
 use crate::session::Session;
 use crate::state::Space;
 
@@ -84,9 +82,9 @@ pub struct Learning {
     /// The round of that review it was started for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<u32>,
-    /// The reviewer a playbook named, by the name of its file.
+    /// Which reviewer a reviewer is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reviewer: Option<String>,
+    pub reviewer: Option<Reviewer>,
     /// The `hc` address of the terminal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
@@ -152,6 +150,7 @@ pub fn record(
         Some(address) => hc.terminal(address)?.labels,
         None => BTreeMap::new(),
     };
+    let (role, reviewer) = (Role::of(&labels), Reviewer::of(&labels));
     let own = labels.remove(SPACE_LABEL);
     let id = match named {
         Some(named) => space_id(named).to_string(),
@@ -171,13 +170,13 @@ pub fn record(
         let learning = Learning {
             id: format!("L{}", recorded.len() + 1),
             at,
-            role: labels.remove(ROLE_LABEL).map(Role::from),
+            role,
             run: labels.remove(RUN_LABEL),
             review: labels.remove(REVIEW_LABEL),
             round: labels
                 .remove(ROUND_LABEL)
                 .and_then(|round| round.parse().ok()),
-            reviewer: labels.remove(REVIEWER_LABEL),
+            reviewer,
             address: address.map(str::to_string),
             session,
             folder: folder.to_path_buf(),

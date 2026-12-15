@@ -1,4 +1,4 @@
-//! The security reviewer and the adversary, each with a role and a brief of its own.
+//! The security reviewer and the adversary, each with a label and a brief of its own.
 
 use super::*;
 
@@ -35,7 +35,7 @@ fn delivered_with_a_brief(space: &Space, repo: &TempDir) -> PathBuf {
 }
 
 #[test]
-fn read_starts_the_adversary_with_a_role_and_a_brief_of_its_own() {
+fn read_starts_the_adversary_with_a_label_that_names_it_and_a_brief_of_its_own() {
     let (_state, repo, space) = reviewed();
     let hc = shell();
 
@@ -48,8 +48,11 @@ fn read_starts_the_adversary_with_a_role_and_a_brief_of_its_own() {
     let launched = hc.launched.borrow();
     assert_eq!(launched[0].template, "heelr-reviewer");
     assert_eq!(
-        launched[0].labels[1],
-        ("heelr.role".to_string(), "adversary".to_string())
+        launched[0].labels[1..3],
+        [
+            ("heelr.role".to_string(), "reviewer".to_string()),
+            ("heelr.reviewer".to_string(), "adversary".to_string()),
+        ]
     );
     assert_eq!(
         launched[0].task,
@@ -142,7 +145,7 @@ fn read_names_the_runs_brief_to_no_other_reviewer() {
 }
 
 #[test]
-fn read_starts_the_security_reviewer_with_a_role_and_a_brief_of_its_own() {
+fn read_starts_the_security_reviewer_with_a_label_that_names_it_and_a_brief_of_its_own() {
     let (_state, repo, space) = reviewed();
     let hc = shell();
 
@@ -156,8 +159,11 @@ fn read_starts_the_security_reviewer_with_a_role_and_a_brief_of_its_own() {
     let launched = hc.launched.borrow();
     assert_eq!(launched[0].template, "heelr-reviewer");
     assert_eq!(
-        launched[0].labels[1],
-        ("heelr.role".to_string(), "security".to_string())
+        launched[0].labels[1..3],
+        [
+            ("heelr.role".to_string(), "reviewer".to_string()),
+            ("heelr.reviewer".to_string(), "security".to_string()),
+        ]
     );
     assert_eq!(
         launched[0].task,
@@ -229,17 +235,18 @@ fn read_starts_the_security_reviewer_while_the_reviewer_reads() {
     let (_state, repo, space) = reviewed();
     let mut hc = shell();
     let name = name_of(&repo);
-    let reviewer = |address: &str, role: &str| {
+    let reviewer = |address: &str, reviewer: &str| {
         terminal(
             address,
             &[
                 (SPACE_LABEL, "sp1"),
-                (ROLE_LABEL, role),
+                (ROLE_LABEL, "reviewer"),
+                (REVIEWER_LABEL, reviewer),
                 (REVIEW_LABEL, &name),
             ],
         )
     };
-    hc.terminals.push(reviewer("t5", "reviewer"));
+    hc.terminals.push(reviewer("t5", "standards"));
 
     let alone = read_as_security(&hc, &space, &repo).map(|reading| reading.round);
     hc.terminals.push(reviewer("t7", "security"));

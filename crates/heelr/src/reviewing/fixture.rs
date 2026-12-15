@@ -12,7 +12,7 @@ use crate::fixes;
 use crate::git::fixture::{repository, run};
 use crate::hc::fake::{FakeHc, reported, terminal};
 use crate::hc::{
-    Detail, REVIEW_LABEL, REVIEWER_TEMPLATE, ROLE_LABEL, ROUND_LABEL, SPACE_LABEL,
+    Detail, REVIEW_LABEL, REVIEWER_LABEL, REVIEWER_TEMPLATE, ROLE_LABEL, ROUND_LABEL, SPACE_LABEL,
     VERIFIER_TEMPLATE,
 };
 use crate::review::{self, Round};
@@ -56,13 +56,15 @@ pub(super) fn rounds_of(space: &Space, repo: &TempDir) -> Vec<Round> {
     space.review(&name_of(repo)).read().unwrap().records
 }
 
-/// The `heelr.role` of each terminal that was started.
-pub(super) fn roles_of(launched: &[crate::hc::Launch]) -> Vec<String> {
+/// What each terminal that was started is: a reviewer by its `heelr.reviewer` label, and any
+/// other agent by its `heelr.role`.
+pub(super) fn agents_of(launched: &[crate::hc::Launch]) -> Vec<String> {
     launched
         .iter()
         .filter_map(|launch| {
-            let role = launch.labels.iter().find(|(key, _)| key == ROLE_LABEL)?;
-            Some(role.1.clone())
+            let label = |name| launch.labels.iter().find(|(key, _)| key == name);
+            let (_, agent) = label(REVIEWER_LABEL).or_else(|| label(ROLE_LABEL))?;
+            Some(agent.clone())
         })
         .collect()
 }
@@ -78,7 +80,7 @@ pub(super) fn commit_settings(repo: &TempDir, text: &str) {
 /// The watcher's `hc`, with the security reviewer of `repo`'s review in terminal `t7`.
 pub(super) fn securing(repo: &TempDir) -> FakeHc {
     let mut hc = watcher();
-    let mut security = agent("t7", "security", Some("working"), 0);
+    let mut security = reviewer("t7", "security", Some("working"), 0);
     security
         .labels
         .insert(REVIEW_LABEL.to_string(), name_of(repo));
@@ -248,6 +250,15 @@ pub(super) fn agent(address: &str, role: &str, state: Option<&str>, turn: u64) -
             ],
         )
     }
+}
+
+/// A terminal in `address` that reads the review of `work` as the reviewer `name`.
+pub(super) fn reviewer(address: &str, name: &str, state: Option<&str>, turn: u64) -> Detail {
+    let mut reviewer = agent(address, "reviewer", state, turn);
+    reviewer
+        .labels
+        .insert(REVIEWER_LABEL.to_string(), name.to_string());
+    reviewer
 }
 
 pub(super) fn told(role: ReviewRole, address: &str) -> Ended {

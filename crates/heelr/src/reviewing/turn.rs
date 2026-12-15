@@ -204,7 +204,7 @@ mod tests {
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 7).unwrap();
         findings::done(&space, repo.path(), None, Reviewer::Security, None, 7).unwrap();
         let mut hc = watcher();
-        let mut adversary = agent("t8", "adversary", Some("working"), 0);
+        let mut adversary = reviewer("t8", "adversary", Some("working"), 0);
         adversary
             .labels
             .insert(REVIEW_LABEL.to_string(), name_of(&repo));
@@ -227,7 +227,7 @@ mod tests {
         let said = turn_ended(&hc, &space, "sp1", &security_of(&repo), None, 9);
 
         let launched = hc.launched.borrow();
-        assert_eq!(roles_of(&launched), ["verifier"]);
+        assert_eq!(agents_of(&launched), ["verifier"]);
         assert_eq!(*hc.killed.borrow(), ["t7"]);
         assert_eq!(
             said.line,
@@ -317,8 +317,8 @@ mod tests {
 
         let launched = hc.launched.borrow();
         assert_eq!(
-            roles_of(&launched),
-            ["verifier", "security", "adversary", "reviewer"]
+            agents_of(&launched),
+            ["verifier", "security", "adversary", "standards"]
         );
         assert_eq!(rounds_of(&space, &repo).len(), 2);
         let round_of = |launch: &crate::hc::Launch| {
@@ -574,8 +574,8 @@ mod tests {
 
         // Round 2 was opened without its reviewers, so the ones it's owed start.
         assert_eq!(
-            roles_of(&hc.launched.borrow()),
-            ["security", "adversary", "reviewer"]
+            agents_of(&hc.launched.borrow()),
+            ["security", "adversary", "standards"]
         );
         assert_eq!(*hc.killed.borrow(), ["t6"]);
         assert_eq!(
@@ -658,7 +658,7 @@ mod tests {
         let said = turn_ended(&hc, &space, "sp1", &security_of(&repo), None, 9);
 
         assert_eq!(
-            roles_of(&hc.launched.borrow()),
+            agents_of(&hc.launched.borrow()),
             ["verifier", "verifier", "verifier"]
         );
         assert_eq!(
@@ -835,8 +835,8 @@ mod tests {
             []
         );
         assert_eq!(
-            roles_of(&hc.launched.borrow()),
-            ["security", "adversary", "reviewer"]
+            agents_of(&hc.launched.borrow()),
+            ["security", "adversary", "standards"]
         );
         assert!(
             said.line.contains(&format!(
@@ -858,7 +858,7 @@ mod tests {
         let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 6);
 
         assert_eq!(rounds_of(&space, &repo).len(), 2);
-        assert_eq!(roles_of(&hc.launched.borrow()), Vec::<String>::new());
+        assert_eq!(agents_of(&hc.launched.borrow()), Vec::<String>::new());
         assert_eq!(
             said.closed,
             closed(

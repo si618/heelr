@@ -137,7 +137,7 @@ fn readers_of(
 }
 
 /// Starts `reviewer` for the last of `rounds`, the rounds of the review of `worktree`, which
-/// the caller has already read. Each kind of reviewer has a terminal role and a brief of its
+/// the caller has already read. Each reviewer has a terminal and a brief of its
 /// own, so a round's reviewers read at the same time. `before` are the round's other
 /// reviewers the caller started before this one in the same step, which the brief of
 /// `standards` names with the others that read the round. A caller starts `standards` last,
@@ -258,15 +258,12 @@ pub(crate) fn read(
         ),
         labels: vec![
             (SPACE_LABEL.to_string(), space_id.to_string()),
-            (ROLE_LABEL.to_string(), reviewer.role().into()),
+            (ROLE_LABEL.to_string(), Role::Reviewer.into()),
+            (REVIEWER_LABEL.to_string(), reviewer.name().to_string()),
             (REVIEW_LABEL.to_string(), worktree),
             (ROUND_LABEL.to_string(), round.n.to_string()),
         ]
         .into_iter()
-        .chain(match reviewer {
-            Reviewer::Named(name) => Some((REVIEWER_LABEL.to_string(), name.to_string())),
-            Reviewer::Standards | Reviewer::Security | Reviewer::Adversary => None,
-        })
         .chain(demo_label(space))
         .collect(),
         parent: parent_in(&live),

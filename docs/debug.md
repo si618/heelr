@@ -32,7 +32,7 @@
 | `others`   | The live terminals that are neither the drover, the watcher, nor a run's worker, such as a round's reviewers                                                                                                           |
 | `cleaning` | `auto`, which `clean.auto` sets, and `briefs`, the runs whose briefs the space still holds                                                                                                                             |
 
-- **A seat** has `address`, `live`, `role`, `agent`, `status`, `session`, and `folder`. A seat that isn't live has no `status`.
+- **A seat** has `address`, `live`, `role`, `reviewer`, `reviewer_title`, `agent`, `status`, `session`, and `folder`. A seat that isn't live has no `status`.
 - **A run's review is the one of its folder:** the review whose name `heelr review` gives the run's work folder. A run whose worker works in a folder another run shares shows that folder's review.
 - **A run's `done`** is when `heelr run done` recorded that the run is over, as the watcher reads it.
 - **`heelr state` isn't drawn in the architecture diagram,** as `heelr settings` isn't: only its dialog calls it.
@@ -67,7 +67,7 @@
 - **A click on `State` opens the state folder's tree in the list, under it,** and a second click closes it. The tree is folders first, then files, each by name, as `heelr state --files` gives them. A folder opens and closes on a click. A link is listed and never followed. The tree is asked for again every 5 seconds while it's open.
 - **A click on a file shows it on the right,** by its kind:
   - **`.md`:** its front matter in a block above it, then the rest rendered as Markdown, with the app's `TextView.markdown`, as the review pane renders a document.
-  - **`.jsonl`:** a row for each record, the newest first, led by its time in UTC and its kind. The kind is the record's `kind`, `why`, or `role`, else `round <n>`, else its `run`, else `record`. A click on a row shows each field under it. A line that isn't a JSON object shows as text, marked `Not a JSON record`.
+  - **`.jsonl`:** a row for each record, the newest first, led by its time in UTC and its kind. The kind is the record's `kind`, `why`, or `role`, with a reviewer's name in place of the role `reviewer`, else `round <n>`, else its `run`, else `record`. A click on a row shows each field under it. A line that isn't a JSON object shows as text, marked `Not a JSON record`.
   - **`.html` and `.htm`:** the page rendered, with the app's `TextView.html`, so the progress report, `report.html`, reads as a page. `Show source`, left of `Wrap lines`, shows its HTML as text, and is ticked while it does. Each file opens rendered, and a search match on a line opens it on its source, scrolled to the line. Built on 2026-12-13. Until then a page showed as its HTML.
     - **The app draws a page without its styles,** so the report shows its headings, lists, and words in the dialog's colours, without its bars and chips. The app has no web view a mod can use, as herdr-app [`3b155aa`](https://github.com/herdrdev/herdr-app/commit/3b155aa) stands.
     - **A page runs nothing and loads nothing.** The app drops its `<style>` and `<script>`, and loads no image without a network grant, which this mod doesn't have, so a page in the state folder that Heelr didn't write can't reach the network when it's shown. A link opens in the system browser on a click, and only an `http` or `https` one, as the app opens any link.

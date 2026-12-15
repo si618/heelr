@@ -95,6 +95,45 @@ fn reflect_writes_the_unread_learnings_grouped_by_run_and_role() {
 }
 
 #[test]
+fn reflect_groups_a_reviewers_learnings_by_which_reviewer_it_is() {
+    let state = state();
+    let space = sp1(state.path());
+    let reviewers = [
+        ("L1", "reviewer", Some("security")),
+        ("L2", "reviewer", Some("standards")),
+        ("L3", "reviewer", Some("lean")),
+        // Two lines from before every reviewer had a label.
+        ("L4", "reviewer", None),
+        ("L5", "adversary", None),
+    ];
+    for (id, role, reviewer) in reviewers {
+        let line = json!({
+            "id": id, "at": AT, "folder": "/work", "role": role, "reviewer": reviewer,
+            "happened": "a", "helped": "b",
+        });
+        space.learnings().append(&line).unwrap();
+    }
+
+    let reflected = reflected(state.path());
+
+    let text = fs::read_to_string(reflected.path).unwrap();
+    let headings: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("### No run, "))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "`lean` reviewer",
+            "adversary",
+            "reviewer",
+            "security reviewer",
+            "standards reviewer"
+        ]
+    );
+}
+
+#[test]
 fn reflect_writes_the_first_reflection_as_1_and_records_what_it_covered() {
     let state = state();
     let space = sp1(state.path());
@@ -262,7 +301,7 @@ fn reflect_runs_in_the_engineers_terminal() {
 
 #[test]
 fn reflect_refuses_a_worker_a_reviewer_and_a_verifier_and_writes_nothing() {
-    for role in ["worker", "reviewer", "security", "adversary", "verifier"] {
+    for role in ["worker", "reviewer", "verifier"] {
         let state = state();
         let hc = in_terminal(Some(role));
 

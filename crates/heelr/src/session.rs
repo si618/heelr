@@ -8,10 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::findings::Reviewer;
-use crate::hc::{
-    Hc, REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, ROUND_LABEL, RUN_LABEL, Role, SESSION_LABEL,
-    SPACE_LABEL,
-};
+use crate::hc::{Hc, REVIEW_LABEL, ROUND_LABEL, RUN_LABEL, Role, SESSION_LABEL, SPACE_LABEL};
 use crate::state::Space;
 
 /// The agent whose arguments [`start`] prints, by the name `hc` and `heelr status` give it.
@@ -27,6 +24,9 @@ pub struct Session {
     /// The terminal's `heelr.role`.
     #[serde(default = "worker")]
     pub role: Role,
+    /// Which reviewer a reviewer is. A line written before 2026-12-15 has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<Reviewer>,
     /// The run a worker is doing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
@@ -87,15 +87,16 @@ fn is_title_word(word: &str) -> bool {
     word.starts_with(|c: char| c.is_ascii_alphanumeric()) && word.chars().all(allowed)
 }
 
-/// The title of the terminal with `role` and the rest of its `labels`: what its tab reads
-/// in the Herdr app. A worker's is its run, a reviewer's and a verifier's are
-/// [`round_title`], and the drover's is [`DROVER_TITLE`]. A round's title names
-/// `delivered`, the run whose work the round reads. A review goes by its worktree's
-/// folder, which isn't the run's name when the run has no worktree of its own, so the
-/// review's name stands in only when no run is known. `None` for any other role, and for a
-/// run or a review whose name [`is_title_word`] refuses.
+/// The title of the terminal with `role` and the rest of its `labels`, which is `reviewer`
+/// when it's one: what its tab reads in the Herdr app. A worker's is its run, a reviewer's
+/// and a verifier's are [`round_title`], and the drover's is [`DROVER_TITLE`]. A round's
+/// title names `delivered`, the run whose work the round reads. A review goes by its
+/// worktree's folder, which isn't the run's name when the run has no worktree of its own, so
+/// the review's name stands in only when no run is known. `None` for any other role, and for
+/// a run or a review whose name [`is_title_word`] refuses.
 fn title(
     role: &Role,
+    reviewer: Option<Reviewer>,
     labels: &BTreeMap<String, String>,
     delivered: Option<&String>,
 ) -> Option<String> {
@@ -108,17 +109,7 @@ fn title(
     match role {
         Role::Drover => Some(DROVER_TITLE.to_string()),
         Role::Worker => word(RUN_LABEL).cloned(),
-        Role::Reviewer | Role::Security | Role::Adversary => {
-            let reviewer = match role {
-                Role::Security => Reviewer::Security,
-                Role::Adversary => Reviewer::Adversary,
-                _ => labels
-                    .get(REVIEWER_LABEL)
-                    .and_then(|name| Reviewer::named(name).ok())
-                    .unwrap_or(Reviewer::Standards),
-            };
-            reviewed().map(|run| round_title(run, reviewer.name()))
-        }
+        Role::Reviewer => Some(round_title(reviewed()?, reviewer?.name())),
         Role::Verifier => reviewed().map(|run| round_title(run, VERIFIER_TITLE)),
         Role::Watch | Role::Other(_) => None,
     }
@@ -143,19 +134,18 @@ pub fn start(
 ) -> Result<String, Error> {
     let address = hc.own_address().ok_or(Error::NoRole)?;
     let mut labels = hc.terminal(address)?.labels;
-    let role = Role::from(labels.remove(ROLE_LABEL).ok_or(Error::NoRole)?);
+    let role = Role::of(&labels).ok_or(Error::NoRole)?;
+    let reviewer = Reviewer::of(&labels);
     let space = labels.remove(SPACE_LABEL).ok_or(Error::NoSpace)?;
     let resumes = labels
         .remove(SESSION_LABEL)
         .filter(|session| is_session_id(session));
     let space = Space::new(root, &space)?;
     let delivered = match role {
-        Role::Reviewer | Role::Security | Role::Adversary | Role::Verifier => {
-            delivered(&space, folder)
-        }
+        Role::Reviewer | Role::Verifier => delivered(&space, folder),
         Role::Drover | Role::Worker | Role::Watch | Role::Other(_) => None,
     };
-    let title = title(&role, &labels, delivered.as_ref());
+    let title = title(&role, reviewer, &labels, delivered.as_ref());
     let (session, mut arguments) = match resumes {
         Some(session) => {
             let arguments = format!("--resume {session}");
@@ -173,6 +163,7 @@ pub fn start(
     }
     space.sessions().append(&Session {
         role,
+        reviewer,
         run: labels.remove(RUN_LABEL),
         review: labels.remove(REVIEW_LABEL),
         round: labels
