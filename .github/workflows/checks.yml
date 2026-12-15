@@ -69,11 +69,11 @@ jobs:
           node-version-file: .node-version
           cache: npm
 
-      # uv at the version website/pyproject.toml requires, which Renovate bumps with a custom
-      # manager in renovate.json.
+      # uv at one exact version, which Renovate bumps with a custom manager in renovate.json.
+      # website/pyproject.toml requires it as a floor, so a local uv may be newer.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version-file: website/pyproject.toml
+          version: "0.13.14"
 
       # The justfile is every entry point, so the steps below call its recipes, never npm
       # or uv.

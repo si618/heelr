@@ -60,7 +60,7 @@ To run `just links` locally, install lychee first with `just install-lychee`. Th
 ## Conventions
 
 - **Run `just format` and `just check` before you open a pull request.** Never run a tool through `npx` or `uvx`.
-- **Pin every tool and action.** `.node-version` pins Node, `package.json` the Node tools, `website/pyproject.toml` uv and the Python tools, `website/.python-version` Python, and each workflow its actions by commit digest. A new release then arrives as a reviewed Renovate pull request.
+- **Pin every tool and action.** `.node-version` pins Node, `package.json` the Node tools, `website/pyproject.toml` the Python tools, `website/.python-version` Python, and each workflow its actions by commit digest and uv by exact version. A new release then arrives as a reviewed Renovate pull request. `required-version` in `website/pyproject.toml` is a floor at CI's version, which Renovate bumps with it, so a local uv may be newer.
 - **Pin Rust too.** `rust-toolchain.toml` pins the toolchain, and `Cargo.lock` the crates.
 - **Turn on a placeholder check when its first file arrives.** The `justfile` and `website/pyproject.toml` hold commented-out entries for stylelint, Ruff, and pyright. Each comment says what to add.
 - **Keep `website/pages/llms.txt` current.** It follows [llmstxt.org](https://llmstxt.org), and links what an agent should read. Add a page there when you add one to the site.
