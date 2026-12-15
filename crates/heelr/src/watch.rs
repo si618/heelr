@@ -35,7 +35,7 @@ mod tracker;
 
 use journal::Journal;
 pub use journal::{LINES_KEPT, Logged, STARTED, Seen, latest, seen};
-pub(crate) use journal::{old_lines, trim};
+pub(crate) use journal::{OldLines, old_lines, space_called, trim};
 pub use news::{Kind, News};
 use shown::Shown;
 pub use tracker::{Latest, Tracker};

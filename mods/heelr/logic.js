@@ -6,14 +6,10 @@
 /** @typedef {import("../types/heelr").StatusReport} StatusReport */
 /** @typedef {import("../types/heelr").Terminal} Terminal */
 /** @typedef {import("../types/heelr").InboxItem} InboxItem */
-/** @typedef {import("../types/heelr").Cleaned} Cleaned */
 /** @typedef {{ name: string, icon: string | null, tint: boolean }} AppProgram */
 
 /** The version of `heelr status --json` this mod reads. */
 export const SCHEMA = 1;
-
-/** The version of `heelr clean --json` this mod reads. */
-export const CLEAN_SCHEMA = 1;
 
 // The most urgent status first: what needs the engineer, then what just finished.
 const ORDER = ["blocked", "error", "done", "working", "idle"];
@@ -450,79 +446,10 @@ export function canClean(report) {
 }
 
 /**
- * The arguments that have heelr list what a space still holds about runs that are over,
- * or remove it.
- * @param {string} space The space's id as the app gives it.
- * @param {boolean} remove
+ * The key of the value every mod can read that the `heelr-clean` dialog changes after it
+ * removed something. It names the same key.
  */
-export function cleanArgs(space, remove) {
-  return ["clean", "--json", "--space", space, ...(remove ? ["--yes"] : [])];
-}
-
-/**
- * Reads the output of `heelr clean --json`.
- * @param {string} stdout
- * @returns {{ ok: true, cleaned: Cleaned } | { ok: false, error: string }}
- */
-export function parseCleaned(stdout) {
-  let cleaned;
-  try {
-    cleaned = JSON.parse(stdout);
-  } catch {
-    return { ok: false, error: "heelr printed something that isn't JSON" };
-  }
-  if (cleaned?.schema !== CLEAN_SCHEMA) {
-    return {
-      ok: false,
-      error: `this mod reads clean schema ${CLEAN_SCHEMA}, and heelr printed schema ${cleaned?.schema}`,
-    };
-  }
-  return { ok: true, cleaned };
-}
-
-/**
- * What the panel says about a clean-up: what heelr found to remove, or what it removed.
- * `ask` says whether there's something to remove that the engineer hasn't confirmed, so
- * the panel offers `remove`.
- * @param {Cleaned} cleaned
- */
-export function cleanLine(cleaned) {
-  const count = (
-    /** @type {number} */ n,
-    /** @type {string} */ one,
-    /** @type {string} */ many,
-  ) => `${n} ${n === 1 ? one : many}`;
-  const runs = cleaned.runs?.length ?? 0;
-  const reviews = cleaned.reviews?.length ?? 0;
-  const closed = cleaned.closed?.length ?? 0;
-  // A CLI too old to keep the watcher's log counts none.
-  const log = cleaned.log ?? 0;
-  const parts = [
-    runs > 0 ? count(runs, "run that is over", "runs that are over") : "",
-    reviews > 0
-      ? count(
-          reviews,
-          "review of a worktree that's gone",
-          "reviews of worktrees that are gone",
-        )
-      : "",
-    closed > 0
-      ? count(closed, "space that has closed", "spaces that have closed")
-      : "",
-    log > 0
-      ? count(
-          log,
-          "old line of the watcher's log",
-          "old lines of the watcher's log",
-        )
-      : "",
-  ].filter(Boolean);
-  if (parts.length === 0) return { text: "Nothing to clean up", ask: false };
-  const what = parts.join(" and ");
-  return cleaned.removed
-    ? { text: `Removed what ${what} left`, ask: false }
-    : { text: `${what} to clean up`, ask: true };
-}
+export const CLEANED_KEY = "heelr-cleaned";
 
 // The key the app's storage keeps the `done` news under that the panel has acted on.
 export const DONE_KEY = "done-news";
@@ -707,12 +634,13 @@ export const FOOT = [
 /**
  * `Heelr Clean up`, straight before `Heelr Debug` at the foot, drawn as the two after it
  * are: a broom, with its `label` as its tooltip. It shows only while `canClean` says there's
- * something to clean up.
+ * something to clean up. A click opens the `heelr-clean` mod as a dialog.
  */
 export const CLEAN = {
   id: "heelr-clean",
   icon: "mods/heelr/brush-cleaning.svg",
   label: "Heelr Clean up",
+  command: { name: "mod.open", args: { name: "heelr-clean" } },
 };
 
 /**
@@ -730,8 +658,10 @@ export const CLEAN = {
  * and `t2`, with no machine, for this one.
  * @param {Record<string, any>[]} terminals What the app's `terminals()` gives.
  * @param {{ id: string, machine: string | null }} shownSpace The shown space, from `spaces()`.
+ * @param {unknown} [cleaned] The shared value the `heelr-clean` dialog changes after it
+ *   removed something, so the broom goes without waiting for the timer.
  */
-export function terminalsKey(terminals, shownSpace) {
+export function terminalsKey(terminals, shownSpace, cleaned = null) {
   const { id, machine } = shownSpace;
   const space =
     machine && id.startsWith(`${machine}/`) ? id.slice(machine.length + 1) : id;
@@ -748,7 +678,9 @@ export function terminalsKey(terminals, shownSpace) {
     return [[terminal.address, terminal.status ?? null, heelr]];
   });
   mine.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return JSON.stringify([space, mine]);
+  return JSON.stringify(
+    cleaned === null ? [space, mine] : [space, mine, cleaned],
+  );
 }
 
 /**

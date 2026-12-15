@@ -530,6 +530,37 @@ fn settings_set_turns_a_switch_on_and_refuses_a_count_for_it() {
 }
 
 #[test]
+fn clean_removes_only_the_list_it_is_given_and_gives_the_new_list_when_that_changed() {
+    let herd = Herd::start();
+    // A space with no terminal has closed, and goes whole.
+    herd.terminal(&[("herdr.space", SPACE)]);
+    let briefs = herd.state().join("spaces/sp1/briefs");
+    fs::create_dir_all(&briefs).unwrap();
+    fs::write(briefs.join("old.md"), "# Old").unwrap();
+    let token = |list: &Value| list["items"]["listed"].as_str().unwrap().to_string();
+
+    let first = herd.json(&["clean"]);
+    fs::write(briefs.join("later.md"), "# Later").unwrap();
+    let refused = herd.json(&["clean", "--yes", "--listed", &token(&first)]);
+    let kept = briefs.join("old.md").exists();
+    let removed = herd.json(&["clean", "--yes", "--listed", &token(&refused)]);
+    let alone = herd.output(HEELR, &["clean", "--space", "sp1", "--listed", "1-0-0"]);
+
+    assert_eq!(first["items"]["runs"][0]["brief"]["path"], "briefs/old.md");
+    assert_eq!(
+        (&refused["removed"], &refused["changed"], &refused["runs"]),
+        (&json!(false), &json!(true), &json!(["later", "old"]))
+    );
+    assert!(kept);
+    assert_eq!(
+        (&removed["removed"], &removed["changed"], &removed["items"]),
+        (&json!(true), &json!(false), &Value::Null)
+    );
+    assert_eq!(fs::read_dir(&briefs).unwrap().count(), 0);
+    assert!(!alone.status.success(), "{alone:?}");
+}
+
+#[test]
 fn run_started_with_a_worktree_works_in_it_and_the_inbox_opens_its_review_there() {
     let herd = Herd::start();
     let work = herd.repository();

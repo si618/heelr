@@ -167,7 +167,7 @@ fn stat(place: &Path) -> Result<Option<fs::Metadata>, Error> {
 /// The entries in `folder`, whose path from the state folder is `prefix`: folders first,
 /// then files and links, each by name. A link isn't followed, so nothing outside the
 /// state folder is listed.
-pub(super) fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, Error> {
+pub(crate) fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, Error> {
     let listing = match fs::read_dir(folder) {
         Ok(listing) => listing,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

@@ -118,9 +118,19 @@ fn main() -> ExitCode {
                 Ok(render(&shown, json, space_state::Shown::to_text))
             })
             .map(|text| (text, ExitCode::SUCCESS)),
-        Command::Clean { space, yes, json } => state::root_from_env()
+        Command::Clean {
+            space,
+            yes,
+            listed,
+            json,
+        } => state::root_from_env()
             .and_then(|root| {
-                let cleaned = clean::clean(&hc, &root, space.as_deref(), yes, run::now())?;
+                let named = space.as_deref();
+                // `--listed` takes `--yes` with it.
+                let cleaned = match listed {
+                    Some(listed) => clean::clean_listed(&hc, &root, named, &listed, run::now()),
+                    None => clean::clean(&hc, &root, named, yes, run::now()),
+                }?;
                 let text = render(&cleaned, json, clean::Cleaned::to_text);
                 Ok(with_notice(&hc, &root, space.as_deref(), json, text))
             })

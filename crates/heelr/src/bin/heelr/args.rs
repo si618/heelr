@@ -77,6 +77,10 @@ pub(crate) enum Command {
         /// Remove what it lists. Without this, nothing is removed
         #[arg(long)]
         yes: bool,
+        /// Remove only what an earlier list named, by the `listed` its `--json` gave. When
+        /// something changed since, nothing is removed, and the new list is printed
+        #[arg(long, value_name = "LISTED", requires = "yes")]
+        listed: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
