@@ -1,9 +1,12 @@
 //! Every call Heelr makes to herdr-core goes through this module, so a change in `hc`
 //! is a change in one place.
 
+use std::time::Duration;
+
 use crate::error::Error;
 
 mod cli;
+mod draft;
 mod event;
 #[cfg(test)]
 pub(crate) mod fake;
@@ -13,6 +16,9 @@ mod names;
 mod terminal;
 
 pub use cli::{CLI_LIMIT, HcCli, START_LIMIT};
+pub use draft::{
+    DRAFT_WAIT_ADVISED, DRAFT_WAIT_DEFAULT, core_config_from_env, core_folder, draft_wait,
+};
 pub use event::{Event, Events, Line, SILENCE, parse_event};
 pub use install::{
     APP_HOME, Core, Found, Install, Location, Machine, TESTED_VERSIONS, mod_logic_path, parse_core,
@@ -59,6 +65,10 @@ pub trait Hc {
     /// Types `text` into a terminal and submits it, and says whether the agent started a
     /// turn on it. `hc` refuses a blocked program.
     fn send(&self, address: &str, text: &str) -> Result<Typed, Error>;
+    /// Starts to send `text` as [`Hc::send`] does, and comes back without waiting for it to
+    /// be typed. `hc` holds a send while a person has an unfinished draft in the terminal,
+    /// for as long as herdr-core's `draft_wait`.
+    fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error>;
     /// Sets one label on a terminal, or removes it when `value` is empty. Everything that
     /// follows `hc events` hears of it.
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error>;
@@ -67,6 +77,14 @@ pub trait Hc {
     /// The space's terminals as they are now, then each change as it happens. The stream
     /// ends when `hc events` does.
     fn events(&self, space: &str) -> Result<Events, Error>;
+}
+
+/// A line that `hc` was asked to type, and might still hold. Dropping it cancels the send
+/// when `hc` hasn't typed the line yet.
+pub trait Sending {
+    /// What came of the send, waiting up to `wait` for it. `None` while `hc` holds the line.
+    /// Once this has given an answer, it isn't asked again.
+    fn ended(&mut self, wait: Duration) -> Option<Result<Typed, Error>>;
 }
 
 /// Whether `error` is `hc` saying that no terminal has the address asked for, as after

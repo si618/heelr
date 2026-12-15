@@ -2,6 +2,7 @@
 //! its own when it ends while the drover lives, and catches up on what it missed.
 
 use std::fs;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use heelr::state::Space;
+use heelr::watch::HC_LIMIT;
 
 use crate::common::{HEELR, Herd, PATIENCE, SPACE, news_of, with_reviewer, with_role};
 use crate::review::start_run_in;
@@ -545,4 +547,127 @@ fn status_starts_the_watcher_again_for_a_herd_whose_drover_is_lost() {
     let started = status["watcher"]["address"].as_str().unwrap();
     assert_ne!(started, first);
     assert!(with_role(&status, "drover").is_empty(), "{status:#}");
+}
+
+/// Starts a terminal that runs `hc attach` on `address`, and gives its own address. Keys sent
+/// to it reach `address` as a person's typing, which `hc keys` on `address` itself isn't.
+fn attach(herd: &Herd, address: &str) -> String {
+    let started = herd.hc(&[
+        "run",
+        "--bg",
+        "--json",
+        "--no-parent",
+        "--",
+        "hc",
+        "attach",
+        address,
+    ]);
+    let started: Value = serde_json::from_str(&started).unwrap();
+    started["address"].as_str().unwrap().to_string()
+}
+
+/// The lines the space's watchers wrote.
+fn watch_log(herd: &Herd) -> String {
+    let space = Space::new(&herd.state(), SPACE).unwrap();
+    fs::read_to_string(space.watch_log().path()).unwrap_or_default()
+}
+
+/// Waits until the space's watcher has written `text`.
+fn wait_written(herd: &Herd, text: &str) {
+    let start = Instant::now();
+    loop {
+        let log = watch_log(herd);
+        if log.contains(text) {
+            return;
+        }
+        assert!(start.elapsed() < PATIENCE, "no {text:?} in {log}");
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A space whose drover has an unfinished draft, with news that a run failed which `hc`
+/// holds for it.
+struct HeldNews {
+    herd: Herd,
+    drover: String,
+    /// The terminal whose keys are the engineer's.
+    engineer: String,
+    /// Where the drover writes a line each time it hears the news.
+    got: PathBuf,
+}
+
+fn hold_news() -> HeldNews {
+    let herd = Herd::start_with(&[("HC_HEARTBEAT_MS", "1000")]);
+    let config = herd.home.path().join("config/herdr-core/config.toml");
+    fs::write(&config, "draft_wait = 1800\n").unwrap();
+    let up = herd.json(&["up"]);
+    let drover = up["address"].as_str().unwrap().to_string();
+    let got = herd.home.path().join("drover-got.txt");
+    let heard = json!({ "append": { "path": got, "text": "heard\n" } });
+    let steps = json!([
+        { "wait_for_all": ["`broken` failed"] },
+        heard,
+        { "wait_for_all": ["`broken` failed"] },
+        heard,
+    ]);
+    herd.hc(&["send", &drover, &herd.scenario("drover", &steps)]);
+    let engineer = attach(&herd, &drover);
+    // `hc attach` draws the drover's screen before it passes keys on.
+    thread::sleep(Duration::from_secs(2));
+    herd.hc(&["keys", &engineer, "h", "a", "l", "f"]);
+    herd.start_run("broken", &json!([{ "run": ["git", "not-a-git-command"] }]));
+    wait_written(&herd, &format!("`hc` holds the news for {drover}"));
+    HeldNews {
+        herd,
+        drover,
+        engineer,
+        got,
+    }
+}
+
+#[test]
+fn news_waits_for_the_engineers_draft_and_goes_once_when_they_clear_it() {
+    let held = hold_news();
+    let herd = &held.herd;
+
+    // The watcher still follows the space while `hc` holds the line.
+    herd.start_run("later", &json!([{ "run": ["git", "not-a-git-command"] }]));
+    herd.wait_for("the news that the second run failed", |status| {
+        news_of(status, "later") == ["failed"]
+    });
+    // Longer than the limit on the watcher's other calls to `hc`, which a held line outlasts.
+    thread::sleep(HC_LIMIT + Duration::from_secs(3));
+    let heard_early = held.got.exists();
+    herd.hc(&["keys", &held.engineer, "ctrl+u"]);
+    wait_written(herd, &format!("{} took the news `hc` held", held.drover));
+    // Long enough for a second send, which a watcher makes at its next event.
+    thread::sleep(Duration::from_secs(3));
+
+    assert!(!heard_early, "the news went into the draft");
+    assert_eq!(fs::read_to_string(&held.got).unwrap(), "heard\n");
+    let log = watch_log(herd);
+    assert!(!log.contains("not sent to"), "{log}");
+}
+
+#[test]
+fn news_held_for_a_watcher_that_was_killed_goes_once_from_the_next() {
+    let held = hold_news();
+    let herd = &held.herd;
+    let first = the_watcher(herd);
+    herd.hc(&["kill", &first]);
+    wait_ended(herd, &first);
+
+    let status = herd.status();
+    let held_again = Instant::now();
+    while watch_log(herd).matches("`hc` holds the news").count() < 2 {
+        assert!(held_again.elapsed() < PATIENCE, "{}", watch_log(herd));
+        thread::sleep(Duration::from_millis(100));
+    }
+    herd.hc(&["keys", &held.engineer, "ctrl+u"]);
+    wait_written(herd, &format!("{} took the news `hc` held", held.drover));
+    // Long enough for the killed watcher's line, if `hc` still held it.
+    thread::sleep(Duration::from_secs(3));
+
+    assert!(!status["watcher"].is_null(), "{status:#}");
+    assert_eq!(fs::read_to_string(&held.got).unwrap(), "heard\n");
 }

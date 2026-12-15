@@ -222,7 +222,7 @@ Each gap is something OpenRig does that the plan doesn't cover. The ones marked 
 
 - **Agents messaging each other.** OpenRig has `rig send`, `rig broadcast`, and chatrooms between any seats. Heelr's workers talk only to the drover, through the CLI, because Principle 1 makes the drover the one point of contact.
 - **Reading another agent's screen.** `rig capture` breaks Principle 5.
-- **Holding a message while the engineer types.** OpenRig added a typing guard in 0.7.x. `hc send` already waits for a person's unfinished draft, for up to `draft_wait` seconds, so the watcher's news can't corrupt what the engineer is typing to the drover. Read from the herdr-core source at `300a455`.
+- **Holding a message while the engineer types.** OpenRig added a typing guard in 0.7.x. `hc send` already waits for a person's unfinished draft, for up to `draft_wait` seconds. After that it submits the draft with the watcher's news, as happened on 2026-12-13, so `heelr doctor` warns when `draft_wait` is short: [The drover](drover.md#the-drover). Read from the herdr-core source at `300a455`, and again at `74d904e`.
 - **Pools, watchdogs, and wake-ups.** OpenRig can scale a member from a pool and nudge idle seats on a timer. That's the autopilot loop that Principle 3 rules out.
 - **A declarative team.** A RigSpec fixes the team before work starts. A drover picks its herd as the route needs it, so Heelr has no team file. The `review` settings in `heelr.json` are the only fixed part, and they cover only who reviews.
 

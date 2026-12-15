@@ -129,6 +129,19 @@ pub fn setting(space: &Space) -> Result<Setting, Error> {
     Ok(changes.pop().unwrap_or_default())
 }
 
+/// The publisher's setting while the drover is to be asked to publish: the publisher and
+/// the report are both on. `None` when either is off.
+fn setting_when_on(space: &Space) -> Result<Option<Setting>, Error> {
+    let setting = setting(space)?;
+    Ok((setting.on && report::is_on(space)?).then_some(setting))
+}
+
+/// Whether the publisher and the report are both on, so the drover is to be asked to
+/// publish the page.
+pub fn is_on(space: &Space) -> Result<bool, Error> {
+    Ok(setting_when_on(space)?.is_some())
+}
+
 /// Makes one change to the publisher's setting for `space`, or for the space this runs in.
 pub fn change(
     hc: &impl Hc,
@@ -276,9 +289,11 @@ impl Asker {
             return Ok(None);
         }
         self.checked = Some(at);
-        let setting = setting(space)?;
+        let Some(setting) = setting_when_on(space)? else {
+            return Ok(None);
+        };
         let page = space.report();
-        if !setting.on || !report::is_on(space)? || !page.is_file() {
+        if !page.is_file() {
             return Ok(None);
         }
         let new_artifact = setting.url.is_none();

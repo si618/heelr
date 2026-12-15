@@ -235,6 +235,13 @@ impl Hc for ReadsNewsAtKill<'_> {
     fn send(&self, address: &str, text: &str) -> Result<crate::hc::Typed, Error> {
         self.hc.send(address, text)
     }
+    fn start_send(
+        &self,
+        address: &str,
+        text: &str,
+    ) -> Result<Box<dyn crate::hc::Sending + '_>, Error> {
+        self.hc.start_send(address, text)
+    }
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
         self.hc.label(address, key, value)
     }
@@ -535,6 +542,13 @@ impl Hc for Troubled {
     }
     fn send(&self, address: &str, text: &str) -> Result<crate::hc::Typed, Error> {
         self.hc.send(address, text)
+    }
+    fn start_send(
+        &self,
+        address: &str,
+        text: &str,
+    ) -> Result<Box<dyn crate::hc::Sending + '_>, Error> {
+        self.hc.start_send(address, text)
     }
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
         if self.refused == Some(address) {

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use crate::hc::TEMPLATES;
+use crate::hc::{TEMPLATES, core_folder};
 use crate::state::Platform;
 
 /// The build-time variable that carries the stamp: a commit's full id, followed by
@@ -120,24 +120,13 @@ pub fn of_template(text: &str) -> Option<Stamp> {
     })
 }
 
-/// The folder herdr-core reads templates from: `herdr-core/templates` under
-/// `XDG_CONFIG_HOME` on every platform, else under `.config` in the home folder, or
-/// `APPDATA` on Windows. `var` reads an environment variable. A variable set to nothing
-/// counts as unset.
+/// The folder herdr-core reads templates from: `templates` in its [`core_folder`]. `var`
+/// reads an environment variable.
 pub fn templates_folder(
     platform: Platform,
     var: impl Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
-    let folder = |name: &str| {
-        var(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    let config = folder("XDG_CONFIG_HOME").or_else(|| match platform {
-        Platform::Windows => folder("APPDATA"),
-        Platform::Linux | Platform::MacOs => folder("HOME").map(|home| home.join(".config")),
-    })?;
-    Some(config.join("herdr-core").join("templates"))
+    core_folder(platform, var).map(|folder| folder.join("templates"))
 }
 
 /// The templates this `heelr` starts, as one folder holds them.

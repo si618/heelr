@@ -14,7 +14,7 @@ use crate::hc::{
     DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
     space_of, space_shown,
 };
-use crate::publish_artifact::Asker;
+use crate::publish_artifact::{self, Asker};
 use crate::publish_file;
 use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
@@ -29,6 +29,7 @@ mod alive;
 pub(crate) mod fixture;
 mod journal;
 mod news;
+mod outbox;
 mod shown;
 mod taken;
 mod tracker;
@@ -37,6 +38,7 @@ use journal::Journal;
 pub use journal::{LINES_KEPT, Logged, STARTED, Seen, latest, seen};
 pub(crate) use journal::{OldLines, old_lines, space_called, trim};
 pub use news::{Kind, News};
+use outbox::{Carried, Outbox};
 use shown::Shown;
 pub use tracker::{Latest, Tracker};
 
@@ -88,10 +90,15 @@ const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 /// task, so it waits until the drover settles, and the event that settles it sends it.
 /// The first hold for each drover goes in the log through `held`, so a drover that never
 /// gets its task shows without `--debug`.
-fn deliver_to_settled(
-    hc: &impl Hc,
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what `deliver` takes, and the hold"
+)]
+fn deliver_to_settled<'h>(
+    hc: &'h impl Hc,
     space: &Space,
     tracker: &Tracker,
+    outbox: &mut Outbox<'h>,
     pending: &mut VecDeque<News>,
     at: u64,
     held: &mut Complaint,
@@ -109,17 +116,20 @@ fn deliver_to_settled(
             ));
         }
         (None, Some(_)) => {}
-        (settled, _) => deliver(hc, space, settled, pending, at, journal),
+        (settled, _) => deliver(hc, space, settled, outbox, pending, at, journal),
     }
 }
 
 /// Sends the drover the news that waits for it, oldest first, and records each piece it
 /// takes, at `at`, so a watcher that starts later sends only what it didn't. `hc` refuses a
-/// blocked drover, so what it refuses stays in `pending` for the next try.
-fn deliver(
-    hc: &impl Hc,
+/// blocked drover, so what it refuses stays in `pending` for the next try. What `hc` holds
+/// while the engineer has an unfinished draft stays there too, until [`settle_held`] hears
+/// that it went.
+fn deliver<'h>(
+    hc: &'h impl Hc,
     space: &Space,
     drover: Option<&str>,
+    outbox: &mut Outbox<'h>,
     pending: &mut VecDeque<News>,
     at: u64,
     journal: &mut Journal<'_, impl Write>,
@@ -133,19 +143,78 @@ fn deliver(
         }
         return;
     };
-    while let Some(news) = pending.front() {
+    while !outbox.is_holding()
+        && let Some(news) = pending.front()
+    {
         let message = news.to_message();
-        if let Err(error) = hc.send(drover, &message) {
-            journal.line(&format!("not sent to {drover} yet: {error}"));
-            return;
+        match outbox.send(hc, drover, &message, Carried::News) {
+            Ok(true) => {
+                journal.detail(&format!("  sent to {drover}: {message}"));
+                took(space, drover, pending, at, journal);
+            }
+            Ok(false) => journal.line(&holds("the news", drover)),
+            Err(error) => {
+                journal.line(&format!("not sent to {drover} yet: {error}"));
+                return;
+            }
         }
-        journal.detail(&format!("  sent to {drover}: {message}"));
-        // A record that can't be written costs a second send after a restart, and no more.
-        if let Err(error) = taken::record(space, news, at) {
-            journal.line(&format!("couldn't record what {drover} took: {error}"));
-        }
-        pending.pop_front();
     }
+}
+
+/// The line that says `hc` holds `what` for `drover`.
+fn holds(what: &str, drover: &str) -> String {
+    format!(
+        "`hc` holds {what} for {drover}, as it does while you have an unfinished draft there, and sends it once you send or clear the draft"
+    )
+}
+
+/// Records that `drover` took the first of the news that waits, at `at`, and takes it off
+/// what waits.
+fn took(
+    space: &Space,
+    drover: &str,
+    pending: &mut VecDeque<News>,
+    at: u64,
+    journal: &mut Journal<'_, impl Write>,
+) {
+    let Some(news) = pending.pop_front() else {
+        return;
+    };
+    // A record that can't be written costs a second send after a restart, and no more.
+    if let Err(error) = taken::record(space, &news, at) {
+        journal.line(&format!("couldn't record what {drover} took: {error}"));
+    }
+}
+
+/// Acts on what came of the line `hc` held for the drover, and returns whether it ended. The
+/// drover can then be sent the next line, or the same one again when it didn't go.
+fn settle_held(
+    space: &Space,
+    outbox: &mut Outbox<'_>,
+    pending: &mut VecDeque<News>,
+    asker: &mut Asker,
+    at: u64,
+    journal: &mut Journal<'_, impl Write>,
+) -> bool {
+    let Some((drover, carried, ended)) = outbox.ended() else {
+        return false;
+    };
+    match (ended, carried) {
+        (Err(error), _) => journal.line(&format!("not sent to {drover} yet: {error}")),
+        (Ok(()), Carried::News) => {
+            journal.line(&format!("{drover} took the news `hc` held"));
+            took(space, &drover, pending, at, journal);
+        }
+        (Ok(()), Carried::Publish { request, changed }) => {
+            journal.line(&format!("{drover} took the request to publish `hc` held"));
+            asker.sent(&request, at);
+            // The drover might have read the page before its last change, so it's asked again.
+            if changed {
+                asker.owe();
+            }
+        }
+    }
+    true
 }
 
 /// Says each trouble once. The watcher tries again at every event, heartbeats included,
@@ -633,10 +702,14 @@ fn demo_only(event: Event, demo: &Demo) -> Event {
 
 /// How long each of the watcher's calls to `hc` can take before it's ended and reported as
 /// failed, except a template's start, which gets [`START_LIMIT`](crate::hc::START_LIMIT)
-/// because `hc` waits for the agent to be ready. `hc send` waits up to 5 seconds for an
-/// agent to start a turn, and the other calls answer at once, so a call that takes this long
-/// has hung. The watcher records that it works after each call, so a hung call costs that
-/// call, however many an event makes.
+/// because `hc` waits for the agent to be ready, and except the drover's lines, which go
+/// through `Outbox` and don't hold the watcher. A send to a worker can meet the limit with
+/// nothing wrong: `hc send` waits up to 5 seconds for an agent to start a turn, and before
+/// that it holds the line while the terminal has an unfinished draft, for up to herdr-core's
+/// `draft_wait`. `hc` cancels a held send that's ended. One ended after `hc` typed the line,
+/// while it watches for the turn, is reported as failed though the line went. The other
+/// calls answer at once, so one that takes this long has hung. The watcher records that it
+/// works after each call, so a hung call costs that call, however many an event makes.
 pub const HC_LIMIT: Duration = Duration::from_secs(30);
 
 /// Records in `watcher-heartbeat` that the watcher works, at each event, heartbeats
@@ -696,20 +769,59 @@ fn earlier_watcher(hc: &impl Hc, terminals: &[Detail]) -> Option<String> {
         .map(|detail| detail.address.clone())
 }
 
+/// Cancels the request to publish that `hc` holds once the publisher or the report is off,
+/// and returns whether it did. The request stays owed, so the drover is asked again when
+/// both are on. Settings that can't be read leave it with `hc`.
+fn cancel_unwanted_request(
+    space: &Space,
+    outbox: &mut Outbox<'_>,
+    journal: &mut Journal<'_, impl Write>,
+    complaint: &mut Complaint,
+) -> bool {
+    if !outbox.is_holding_request() {
+        return false;
+    }
+    match publish_artifact::is_on(space) {
+        Ok(true) => {
+            complaint.clear();
+            false
+        }
+        Ok(false) => {
+            complaint.clear();
+            let Some(drover) = outbox.cancel_request() else {
+                return false;
+            };
+            journal.line(&format!(
+                "cancelled the request to publish `hc` held for {drover}: publishing is off"
+            ));
+            true
+        }
+        Err(error) => {
+            complaint.say(
+                journal,
+                format!("couldn't check whether to cancel the request to publish: {error}"),
+            );
+            false
+        }
+    }
+}
+
 /// Sends the drover the request to publish the progress report, when one is due and the
 /// drover can take it, and returns whether `hc` refused it. The news goes first, so
-/// nothing is asked while news waits. A drover that hasn't got its task yet isn't asked:
-/// the request would arrive ahead of the task.
-fn ask_to_publish(
-    hc: &impl Hc,
+/// nothing is asked while news waits, or while `hc` holds an earlier line. A drover that
+/// hasn't got its task yet isn't asked: the request would arrive ahead of the task.
+#[expect(clippy::too_many_arguments, reason = "what a request is made from")]
+fn ask_to_publish<'h>(
+    hc: &'h impl Hc,
     drover: Option<&str>,
+    outbox: &mut Outbox<'h>,
     asker: &mut Asker,
     space: &Space,
     at: u64,
     journal: &mut Journal<'_, impl Write>,
     complaint: &mut Complaint,
 ) -> bool {
-    let Some(drover) = drover else {
+    let (Some(drover), false) = (drover, outbox.is_holding()) else {
         return false;
     };
     let request = match asker.due(space, at) {
@@ -727,12 +839,21 @@ fn ask_to_publish(
         }
     };
     complaint.clear();
-    if let Err(error) = hc.send(drover, &request.message) {
-        journal.line(&format!("not sent to {drover} yet: {error}"));
-        return true;
+    let carried = Carried::Publish {
+        request: request.clone(),
+        changed: false,
+    };
+    match outbox.send(hc, drover, &request.message, carried) {
+        Ok(true) => {
+            journal.detail(&format!("  sent to {drover}: {}", request.message));
+            asker.sent(&request, at);
+        }
+        Ok(false) => journal.line(&holds("the request to publish", drover)),
+        Err(error) => {
+            journal.line(&format!("not sent to {drover} yet: {error}"));
+            return true;
+        }
     }
-    journal.detail(&format!("  sent to {drover}: {}", request.message));
-    asker.sent(&request, at);
     false
 }
 
@@ -898,6 +1019,7 @@ pub fn watch(
         folder: &folder,
     };
     let hc = &alive;
+    let mut outbox = Outbox::default();
     let mut attempt = 0;
     loop {
         let stream = match hc.events(&space_id) {
@@ -951,6 +1073,19 @@ pub fn watch(
             if quiet.is_some() {
                 journal.detail(&format!("event: {raw}"));
             }
+            // A line that `hc` held is asked about at each event, heartbeats included. One
+            // that didn't go is tried again now, because nothing else might say when to.
+            let mut held_ended = settle_held(
+                &folder,
+                &mut outbox,
+                &mut pending,
+                &mut asker,
+                at,
+                &mut journal,
+            );
+            // The news behind a cancelled request goes now, as it does behind a line that went.
+            held_ended |=
+                cancel_unwanted_request(&folder, &mut outbox, &mut journal, &mut ask_trouble);
             // A drover that was blocked takes a send again once its own status changes.
             // New labels on its terminal say nothing about that, and the Herdr app sets
             // them often.
@@ -1018,6 +1153,7 @@ pub fn watch(
             if tracker.take_new_drover() {
                 asker.new_drover();
             }
+            outbox.keep_for(tracker.drover());
             // `heelr review submit` labels the drover when it records a verdict, so the
             // drover hears of it now and not at the next heartbeat.
             let verdict_given = tracker.take_new_verdict();
@@ -1041,11 +1177,12 @@ pub fn watch(
                 }
             }
             // The drover hears its news first, because starting a reviewer can take a while.
-            if !news.is_empty() || about_drover {
+            if !news.is_empty() || about_drover || held_ended {
                 deliver_to_settled(
                     hc,
                     &folder,
                     &tracker,
+                    &mut outbox,
                     &mut pending,
                     at,
                     &mut held,
@@ -1139,6 +1276,7 @@ pub fn watch(
                     hc,
                     &folder,
                     &tracker,
+                    &mut outbox,
                     &mut pending,
                     at,
                     &mut held,
@@ -1174,6 +1312,7 @@ pub fn watch(
                 if render == Render::Done {
                     copy_due = true;
                     asker.owe();
+                    outbox.page_changed();
                 }
             }
             if copy_due {
@@ -1185,6 +1324,7 @@ pub fn watch(
                 ask_refused = ask_to_publish(
                     hc,
                     tracker.settled_drover(),
+                    &mut outbox,
                     &mut asker,
                     &folder,
                     at,

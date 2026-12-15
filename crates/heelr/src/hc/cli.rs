@@ -10,10 +10,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{
-    APP_HOME, Core, Detail, Event, Events, Found, Hc, Install, Launch, Line, Listed, Location,
-    Machine, Program, ROLE_LABEL, RUN_LABEL, Role, SILENCE, SPACE_LABEL, Started, Typed,
-    WATCHED_LABEL, is_name_taken, mod_logic_path, parse_core, parse_detail, parse_event,
-    parse_listing, parse_machines, parse_started, parse_templates, parse_typed, parse_version,
+    APP_HOME, Core, DRAFT_WAIT_DEFAULT, Detail, Event, Events, Found, Hc, Install, Launch, Line,
+    Listed, Location, Machine, Program, ROLE_LABEL, RUN_LABEL, Role, SILENCE, SPACE_LABEL, Sending,
+    Started, Typed, WATCHED_LABEL, core_config_from_env, draft_wait, is_name_taken, mod_logic_path,
+    parse_core, parse_detail, parse_event, parse_listing, parse_machines, parse_started,
+    parse_templates, parse_typed, parse_version,
 };
 use crate::error::Error;
 
@@ -139,6 +140,8 @@ pub struct HcCli {
     heelr_in_local_bin: bool,
     heelr_folder: Option<String>,
     own_address: Option<String>,
+    /// herdr-core's settings file, which sets how long it holds a send for a draft.
+    core_config: Option<PathBuf>,
     /// How long each call can take before it's ended and reported as failed. `None` waits
     /// as long as `hc` takes, except where a call has a limit of its own.
     limit: Option<Duration>,
@@ -168,6 +171,7 @@ impl HcCli {
             heelr_in_local_bin,
             heelr_folder,
             own_address: env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty()),
+            core_config: core_config_from_env(),
             limit: None,
         }
     }
@@ -211,39 +215,109 @@ impl HcCli {
     /// `run` for a call to another machine, which a half-open link can leave without an
     /// answer. The call is ended after `limit`, and that's reported as a failure.
     fn run_within(&self, args: &[&str], limit: Duration) -> Result<String, Error> {
-        let owned = || args.iter().map(ToString::to_string).collect();
-        let mut child = Command::new(&self.program)
+        let mut call = Call::start(&self.program, args, limit)?;
+        match wait_within(&mut call.child, limit) {
+            Some(status) => call.answer(status),
+            None => Err(call.no_answer()),
+        }
+    }
+}
+
+/// A running `hc` with a limit. Dropping it ends the program, when it hasn't ended.
+struct Call {
+    child: Child,
+    args: Vec<String>,
+    started: Instant,
+    limit: Duration,
+    stdout: Option<thread::JoinHandle<String>>,
+    stderr: Option<thread::JoinHandle<String>>,
+}
+
+impl Call {
+    fn start(program: &OsStr, args: &[&str], limit: Duration) -> Result<Self, Error> {
+        let mut child = Command::new(program)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|source| Error::HcNotStarted {
-                program: self.program.to_string_lossy().into_owned(),
+                program: program.to_string_lossy().into_owned(),
                 source,
             })?;
         // Each pipe is read on its own thread, so a long answer can't fill one and stall.
         let stdout = child.stdout.take().map(read_on_a_thread);
         let stderr = child.stderr.take().map(read_on_a_thread);
-        let Some(status) = wait_within(&mut child, limit) else {
-            return Err(Error::HcFailed {
-                args: owned(),
-                stderr: format!("no answer in {} seconds", limit.as_secs()),
-            });
-        };
+        Ok(Self {
+            child,
+            args: args.iter().map(ToString::to_string).collect(),
+            started: Instant::now(),
+            limit,
+            stdout,
+            stderr,
+        })
+    }
+
+    /// What the program printed, once it has ended with `status`.
+    fn answer(&mut self, status: ExitStatus) -> Result<String, Error> {
         let text = |reader: Option<thread::JoinHandle<String>>| {
             reader
                 .and_then(|reader| reader.join().ok())
                 .unwrap_or_default()
         };
-        if !status.success() {
-            return Err(Error::HcFailed {
-                args: owned(),
-                stderr: text(stderr),
-            });
+        if status.success() {
+            return Ok(text(self.stdout.take()));
         }
-        Ok(text(stdout))
+        Err(Error::HcFailed {
+            args: self.args.clone(),
+            stderr: text(self.stderr.take()),
+        })
     }
+
+    fn no_answer(&self) -> Error {
+        Error::HcFailed {
+            args: self.args.clone(),
+            stderr: format!("no answer in {} seconds", self.limit.as_secs()),
+        }
+    }
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        // Both fail only when the program has already ended.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Sending for Call {
+    fn ended(&mut self, wait: Duration) -> Option<Result<Typed, Error>> {
+        let Some(status) = exit_within(&mut self.child, wait) else {
+            return (self.started.elapsed() >= self.limit).then(|| Err(self.no_answer()));
+        };
+        Some(self.answer(status).and_then(|json| {
+            parse_typed(&json).map_err(|source| Error::HcOutput {
+                args: self.args.clone(),
+                source,
+            })
+        }))
+    }
+}
+
+/// How much longer than herdr-core's `draft_wait` a send in the background can take: the
+/// quiet `hc` waits for, the paste, and the 5 seconds it watches for a turn to start, with
+/// room for a slow machine. A send ended after `hc` typed the line would be sent again, so
+/// the limit is for a core that answers nothing.
+const SEND_MARGIN: Duration = Duration::from_secs(60);
+
+/// The limit on a send in the background, where herdr-core's settings are in `config`. It
+/// reads the file at each send, as the core does. The core uses its default for a file it
+/// can't read.
+fn send_limit(config: Option<&Path>) -> Duration {
+    config
+        .and_then(|config| draft_wait(config).ok())
+        .unwrap_or(DRAFT_WAIT_DEFAULT)
+        .saturating_add(SEND_MARGIN)
 }
 
 /// How long each `hc` call of `heelr status`, and of a command that starts a missing or
@@ -279,21 +353,27 @@ fn read_on_a_thread(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<
     })
 }
 
-/// Waits for `child` to end, and kills it when it hasn't after `limit`. `None` says it
-/// was killed.
-fn wait_within(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
-    let deadline = Instant::now() + limit;
+/// Waits up to `wait` for `child` to end. `None` says it hasn't.
+fn exit_within(child: &mut Child, wait: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Some(status),
             Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
-            Ok(None) | Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
+            Ok(None) | Err(_) => return None,
         }
     }
+}
+
+/// Waits for `child` to end, and kills it when it hasn't after `limit`. `None` says it
+/// was killed.
+fn wait_within(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
+    let status = exit_within(child, limit);
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    status
 }
 
 impl Install for HcCli {
@@ -482,6 +562,12 @@ impl Hc for HcCli {
         })
     }
 
+    fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error> {
+        let args = ["send", "--json", address, text];
+        let limit = send_limit(self.core_config.as_deref());
+        Ok(Box::new(Call::start(&self.program, &args, limit)?))
+    }
+
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
         self.run(&["label", address, &format!("{key}={value}")])
             .map(|_| ())
@@ -655,6 +741,63 @@ mod tests {
             "waited {:?}",
             started.elapsed()
         );
+    }
+
+    /// An `hc` that is this test program, so a test says what it does.
+    fn hc_that_runs_this() -> HcCli {
+        HcCli {
+            program: env::current_exe().unwrap().into_os_string(),
+            ..HcCli::from_env()
+        }
+    }
+
+    #[test]
+    fn a_held_call_gives_nothing_until_its_limit_and_then_fails() {
+        let module = module_path!();
+        let (_, module) = module.split_once("::").unwrap();
+        let sleeper = format!("{module}::sleeps_as_the_child_of_another_test");
+        let program = hc_that_runs_this().program;
+        let args = ["--ignored", "--exact", &sleeper];
+        let mut call = Call::start(&program, &args, Duration::from_millis(600)).unwrap();
+
+        let early = call.ended(Duration::ZERO);
+        let late = call.ended(Duration::from_millis(700));
+
+        assert!(early.is_none(), "{early:?}");
+        assert!(
+            matches!(&late, Some(Err(Error::HcFailed { stderr, .. })) if stderr.starts_with("no answer")),
+            "{late:?}"
+        );
+    }
+
+    #[test]
+    fn a_held_call_gives_what_the_program_said_once_it_ends() {
+        let program = hc_that_runs_this().program;
+        let mut call = Call::start(&program, &["--list"], Duration::from_secs(20)).unwrap();
+
+        let ended = call.ended(Duration::from_secs(20));
+
+        // The test program's list of tests isn't the JSON a send prints.
+        assert!(
+            matches!(&ended, Some(Err(Error::HcOutput { .. }))),
+            "{ended:?}"
+        );
+    }
+
+    #[test]
+    fn send_limit_outlasts_the_draft_wait_the_core_uses() {
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("config.toml");
+        let unset = send_limit(Some(&config));
+        std::fs::write(&config, "draft_wait = 1800").unwrap();
+        let set = send_limit(Some(&config));
+        std::fs::write(&config, "draft_wait = [").unwrap();
+        let unreadable = send_limit(Some(&config));
+
+        assert_eq!(unset, Duration::from_secs(60 + 60));
+        assert_eq!(set, Duration::from_secs(1800 + 60));
+        assert_eq!(unreadable, Duration::from_secs(60 + 60));
+        assert_eq!(send_limit(None), Duration::from_secs(60 + 60));
     }
 
     #[test]
