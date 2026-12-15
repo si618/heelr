@@ -863,7 +863,7 @@ test("the program reads each path as itself, never as a pathspec", (t) => {
   const old = git("rev-parse", "HEAD").trim();
   writeFileSync(join(repo, "..", "clean.txt"), "nothing\n");
   const blob = git("hash-object", "-w", join(repo, "..", "clean.txt")).trim();
-  git("update-index", "--add", "--cacheinfo", `100644,${blob},*.txt`);
+  git("update-index", "--add", "--cacheinfo", `100644,${blob},[ab].txt`);
   writeFileSync(join(repo, "a.txt"), "users/fabrikam/fix\n");
   git("add", "a.txt");
 
@@ -872,9 +872,9 @@ test("the program reads each path as itself, never as a pathspec", (t) => {
   const pushed = run("--range", `${old}..HEAD`);
 
   assert.match(staged.stdout, /^a\.txt:1: matches a branch/m);
-  assert.doesNotMatch(staged.stdout, /^\*\.txt:/m);
+  assert.doesNotMatch(staged.stdout, /^\[ab\]\.txt:/m);
   assert.match(pushed.stdout, /^a\.txt in commit [0-9a-f]{7}:1: matches/m);
-  assert.doesNotMatch(pushed.stdout, /^\*\.txt in commit/m);
+  assert.doesNotMatch(pushed.stdout, /^\[ab\]\.txt in commit/m);
 });
 
 test("the program reads the added lines of a file that git attributes mark -diff or give a textconv", (t) => {
