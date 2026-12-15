@@ -3,7 +3,7 @@
 //! watcher as stuck, so a watcher making call after slow call isn't taken as stuck.
 
 use crate::error::Error;
-use crate::hc::{Detail, Events, Hc, Launch, Listed, Program, Role, Started, Typed};
+use crate::hc::{Detail, Events, Hc, Launch, Listed, Program, Role, Sending, Started, Typed};
 use crate::run;
 use crate::state::{Space, write_whole};
 
@@ -66,6 +66,10 @@ impl<H: Hc> Hc for Alive<'_, H> {
 
     fn send(&self, address: &str, text: &str) -> Result<Typed, Error> {
         self.after(self.hc.send(address, text))
+    }
+
+    fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error> {
+        self.after(self.hc.start_send(address, text))
     }
 
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {

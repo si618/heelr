@@ -11,6 +11,7 @@ mod blocked_worker;
 mod cleaning;
 mod demo;
 mod done;
+mod held;
 mod kept_lines;
 mod news_records;
 mod page;
@@ -75,6 +76,7 @@ fn deliver_sends_the_oldest_message_first() {
         &hc,
         &space,
         Some("t1"),
+        &mut Outbox::default(),
         &mut pending,
         5,
         &mut journal(&mut Vec::new()),
@@ -101,6 +103,7 @@ fn deliver_records_the_last_news_the_drover_took() {
         &hc,
         &space,
         Some("t1"),
+        &mut Outbox::default(),
         &mut pending,
         5,
         &mut journal(&mut Vec::new()),
@@ -124,6 +127,7 @@ fn deliver_keeps_what_hc_refuses_and_says_so() {
         &hc,
         &space,
         Some("t1"),
+        &mut Outbox::default(),
         &mut pending,
         5,
         &mut journal(&mut out),
@@ -135,6 +139,7 @@ fn deliver_keeps_what_hc_refuses_and_says_so() {
         &hc,
         &space,
         Some("t1"),
+        &mut Outbox::default(),
         &mut pending,
         6,
         &mut journal(&mut out),
@@ -160,6 +165,7 @@ fn deliver_waits_while_the_space_has_no_drover() {
         &hc,
         &space,
         None,
+        &mut Outbox::default(),
         &mut pending,
         5,
         &mut journal(&mut Vec::new()),

@@ -17,6 +17,11 @@ serde = { version = "1", features = ["derive"] }
 # `preserve_order` keeps a layout's keys in the order the Herdr app wrote them, so
 # `heelr dock` changes only the lines it adds.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
+toml = { version = "1", default-features = false, features = [
+  "parse",
+  "serde",
+  "std",
+] }
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [dev-dependencies]

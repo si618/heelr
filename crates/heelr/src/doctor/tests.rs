@@ -4,6 +4,7 @@
 use super::*;
 
 mod commit;
+mod draft;
 mod hc_core;
 mod herds;
 mod layout;
