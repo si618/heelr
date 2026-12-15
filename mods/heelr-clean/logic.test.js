@@ -23,7 +23,7 @@ import {
   summary,
   timeText,
   toggled,
-  unshownLine,
+  unreadableLine,
 } from "./logic.js";
 
 const MINUTE = 60000;
@@ -290,12 +290,12 @@ test("changedLine says nothing was removed when the list changed", () => {
   assert.match(gone, /already gone\.$/);
 });
 
-test("unshownLine counts the lines that go and that heelr couldn't read", () => {
+test("unreadableLine counts the lines that go and that heelr couldn't read", () => {
   const list = everything();
 
-  const all = unshownLine(list);
-  const news = unshownLine({ ...list, news: list.news + 1 });
-  const more = unshownLine({
+  const all = unreadableLine(list);
+  const news = unreadableLine({ ...list, news: list.news + 1 });
+  const more = unreadableLine({
     ...list,
     progress: list.progress + 1,
     sessions: list.sessions + 1,

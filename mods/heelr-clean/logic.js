@@ -192,7 +192,7 @@ export function changedLine(list) {
  * newer heelr wrote, so nothing goes unsaid. Null when every line is shown.
  * @param {Listed} list
  */
-export function unshownLine(list) {
+export function unreadableLine(list) {
   const { runs, reviews } = list.items;
   const shown = [
     ...runs.flatMap((run) => [run.news, run.progress, run.sessions]),
