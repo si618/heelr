@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -7,6 +8,7 @@ import {
   LIST_WIDTH,
   TEXT_LINES,
   dragWidth,
+  isCompact,
   fileTarget,
   listWidth,
   marked,
@@ -24,7 +26,6 @@ import {
   askArgs,
   candidates,
   current,
-  dialogHeight,
   fileView,
   frontMatter,
   jsonRuns,
@@ -588,13 +589,64 @@ test("stateGroups takes the inbox and what to clean up from the status", () => {
   );
 });
 
-test("dialogHeight is 620, or less in a short window", () => {
-  assert.equal(dialogHeight(undefined, 1), 620);
-  assert.equal(dialogHeight(1000, 1), 620);
-  assert.equal(dialogHeight(400, 1), 338);
-  assert.equal(dialogHeight(400, 2), 168);
-  assert.equal(dialogHeight(400, undefined), 338);
-  assert.equal(dialogHeight(1, 1), 1);
+/**
+ * The dialog's size in window pixels, as the app works it out from `mod.json`: up to 1 is a
+ * share of the window, and more is pixels that grow with the zoom.
+ * @param {[number, number]} window
+ * @param {number} zoom
+ */
+function dialogIn([width, height], zoom) {
+  const { overlay } = JSON.parse(
+    readFileSync(new URL("./mod.json", import.meta.url), "utf8"),
+  );
+  const span = (/** @type {number} */ size, /** @type {number} */ full) =>
+    size <= 1 ? full * size : size * zoom;
+  return {
+    width: span(overlay.width, width),
+    height: span(overlay.height, height),
+  };
+}
+
+test("mod.json sizes the dialog as the same share of any window at any zoom", () => {
+  const first = dialogIn([1000, 1000], 1);
+
+  for (const [width, height] of /** @type {[number, number][]} */ ([
+    [600, 800],
+    [1280, 400],
+    [1280, 800],
+    [2400, 2025],
+  ]))
+    for (const zoom of [0.5, 1, 2]) {
+      const dialog = dialogIn([width, height], zoom);
+
+      const at = `${width}x${height} at zoom ${zoom}`;
+      assert.ok(dialog.width < width && dialog.height < height, at);
+      assert.ok(
+        Math.abs(dialog.width / width - first.width / 1000) < 1e-9,
+        `the width's share in ${at}`,
+      );
+      assert.ok(
+        Math.abs(dialog.height / height - first.height / 1000) < 1e-9,
+        `the height's share in ${at}`,
+      );
+    }
+});
+
+test("mod.json's dialog is larger than the old 880 by 620 in a window of 1920 by 1080", () => {
+  const dialog = dialogIn([1920, 1080], 1);
+
+  assert.ok(dialog.width > 880, `${dialog.width} wide`);
+  assert.ok(dialog.height > 620, `${dialog.height} high`);
+});
+
+test("isCompact goes by the dialog's width in the app's own pixels", () => {
+  assert.equal(isCompact(699, 1), true);
+  assert.equal(isCompact(700, 1), false);
+  assert.equal(isCompact(1399, 2), true);
+  assert.equal(isCompact(1400, 2), false);
+  assert.equal(isCompact(350, 0.5), false);
+  assert.equal(isCompact(699, undefined), true);
+  assert.equal(isCompact(undefined, 1), false);
 });
 
 test("rawArgs lists the state folder, or prints one file of it", () => {

@@ -629,15 +629,19 @@ export function stateGroups(state, report, now) {
   return groups;
 }
 
+/** The dialog's width under which it's drawn compact, in the app's own pixels. */
+export const COMPACT_UNDER = 700;
+
 /**
- * The dialog's height, in the app's own pixels: 620, or less in a window too short for it,
- * as the app's Settings has.
- * @param {number | undefined} viewport The window's height, before the zoom.
+ * Whether the dialog is too narrow for its usual list and padding, so it's drawn with a
+ * narrower list and less padding, which leaves the room to the output. It goes by the
+ * dialog's own width, which `mod.json` sets as a share of the window.
+ * @param {number | undefined} width The dialog's width in window pixels, or the window's
+ *   until the dialog is measured, or nothing when neither is known.
  * @param {number | undefined} zoom
  */
-export function dialogHeight(viewport, zoom) {
-  if (!viewport) return 620;
-  return Math.max(1, Math.min(620, (viewport * 0.85) / (zoom || 1) - 2));
+export function isCompact(width, zoom) {
+  return width !== undefined && width / (zoom || 1) < COMPACT_UNDER;
 }
 
 /**

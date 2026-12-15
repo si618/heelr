@@ -33,10 +33,10 @@ import {
   askArgs,
   candidates,
   current,
-  dialogHeight,
   dragWidth,
   fileTarget,
   fileView,
+  isCompact,
   listWidth,
   marked,
   logSection,
@@ -176,6 +176,9 @@ export default class HeelrDebug extends View {
     this.width = listWidth(stored(WIDTH_KEY));
     /** @type {{ start: number, from: number } | null} */
     this.drag = null;
+    // The dialog's own width in window pixels, once the app has laid it out.
+    /** @type {number | undefined} */
+    this.across = undefined;
     // The search: its box, the text heelr was last asked to find, what it found or why it
     // couldn't, and whether a search runs. Each change counts, so only the last change of
     // a pause searches.
@@ -995,6 +998,8 @@ export default class HeelrDebug extends View {
     // state is asked for, so a match's place in the section stays the same.
     const head = h_flex()
       .id("log-watcher")
+      // A narrow dialog, as at a high zoom, puts the label under the address.
+      .flex_wrap()
       .px(10)
       .py(6)
       .mb(4)
@@ -1014,7 +1019,7 @@ export default class HeelrDebug extends View {
       )
       .child(
         div()
-          .flex_none()
+          .max_w_full()
           .font_semibold()
           .text_color(watcher?.live ? t.foreground : t.blocked)
           .child(watcher?.label ?? "Watcher"),
@@ -1168,12 +1173,14 @@ export default class HeelrDebug extends View {
       marked(text, query).map((run) =>
         run.hit
           ? div()
+              .min_w(0)
+              .max_w_full()
               .rounded(3)
               .bg(t.raised)
               .text_color(t.accent)
               .font_semibold()
               .child(run.text)
-          : div().child(run.text),
+          : div().min_w(0).max_w_full().child(run.text),
       );
     return groups.map((group) =>
       v_flex()
@@ -1229,7 +1236,7 @@ export default class HeelrDebug extends View {
                   ? [
                       div()
                         .flex_none()
-                        .max_w(220)
+                        .max_w("40%")
                         .truncate()
                         .font_family(mono())
                         .text_color(t.dim)
@@ -1273,8 +1280,10 @@ export default class HeelrDebug extends View {
     const t = colours();
     const zoom = /** @type {number | undefined} */ (settings().zoom) || 1;
     // `herdr-app check` draws a mod with no window to measure.
-    const viewport = globalThis.window?.viewport_size?.();
-    const compact = viewport ? viewport.width / zoom < 700 : false;
+    const compact = isCompact(
+      this.across ?? globalThis.window?.viewport_size?.().width,
+      zoom,
+    );
     const section = current(this.section);
     const now = Date.now();
     const query = this.search.value().trim();
@@ -1438,10 +1447,15 @@ export default class HeelrDebug extends View {
       h_flex()
         .id("heelr-debug")
         .track_focus(this.handle)
-        .w_full()
-        .h(dialogHeight(viewport?.height, zoom))
+        // `mod.json` sizes the dialog as a share of the window, and the app sizes it again
+        // as the window changes. The mod fills it.
+        .size_full()
         .min_h(0)
         .items_start()
+        .on_size_change((size, cx) => {
+          this.across = size.width;
+          cx.notify();
+        })
         .on_key_down((event, cx) => {
           // Ctrl+F, or Cmd+F on macOS, puts the keyboard in the search box.
           if (
