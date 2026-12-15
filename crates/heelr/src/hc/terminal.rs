@@ -17,12 +17,8 @@ pub enum Role {
     Drover,
     /// The agent on a run, which `heelr run start` starts.
     Worker,
-    /// The reviewer of a review round.
+    /// A reviewer of a review round. The terminal's `heelr.reviewer` label says which.
     Reviewer,
-    /// The reviewer of a review round that reads for security alone.
-    Security,
-    /// The reviewer of a review round that's told the change is wrong.
-    Adversary,
     /// The agent that judges a round's findings.
     Verifier,
     /// The space's watcher.
@@ -37,8 +33,6 @@ impl Role {
             Self::Drover => "drover",
             Self::Worker => "worker",
             Self::Reviewer => "reviewer",
-            Self::Security => "security",
-            Self::Adversary => "adversary",
             Self::Verifier => "verifier",
             Self::Watch => "watch",
             Self::Other(value) => value,
@@ -66,8 +60,6 @@ impl From<&str> for Role {
             "drover" => Self::Drover,
             "worker" => Self::Worker,
             "reviewer" => Self::Reviewer,
-            "security" => Self::Security,
-            "adversary" => Self::Adversary,
             "verifier" => Self::Verifier,
             "watch" => Self::Watch,
             other => Self::Other(other.to_string()),
@@ -379,14 +371,7 @@ mod tests {
     #[test]
     fn role_reads_each_value_heelr_sets_and_keeps_one_it_does_not() {
         let values = [
-            "drover",
-            "worker",
-            "reviewer",
-            "security",
-            "adversary",
-            "verifier",
-            "watch",
-            "scribe",
+            "drover", "worker", "reviewer", "verifier", "watch", "scribe",
         ];
 
         let roles: Vec<Role> = values.into_iter().map(Role::from).collect();
@@ -395,8 +380,6 @@ mod tests {
             Role::Drover,
             Role::Worker,
             Role::Reviewer,
-            Role::Security,
-            Role::Adversary,
             Role::Verifier,
             Role::Watch,
             Role::Other("scribe".to_string()),
@@ -407,14 +390,7 @@ mod tests {
     #[test]
     fn role_is_written_as_the_label_value_it_was_read_from() {
         let values = [
-            "drover",
-            "worker",
-            "reviewer",
-            "security",
-            "adversary",
-            "verifier",
-            "watch",
-            "scribe",
+            "drover", "worker", "reviewer", "verifier", "watch", "scribe",
         ];
 
         let written: Vec<String> = values

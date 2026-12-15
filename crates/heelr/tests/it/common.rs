@@ -274,6 +274,14 @@ pub fn with_role<'a>(status: &'a Value, role: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+/// The status entries of the reviewer named `reviewer`.
+pub fn with_reviewer<'a>(status: &'a Value, reviewer: &str) -> Vec<&'a Value> {
+    with_role(status, "reviewer")
+        .into_iter()
+        .filter(|entry| entry["reviewer"] == reviewer)
+        .collect()
+}
+
 /// The kinds of the news about `run`, the oldest first.
 pub fn news_of(status: &Value, run: &str) -> Vec<String> {
     let mut kinds: Vec<String> = status["news"]

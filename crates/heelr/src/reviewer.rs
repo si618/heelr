@@ -1,9 +1,10 @@
 //! Starting a round's reviewers: fresh agents that read what the round froze, and record
-//! each defect they find with `heelr review finding`. The standards reviewer judges the change by the
-//! repository's rules, the security reviewer reads it for security alone, and the adversary
-//! is told it's wrong and looks for the case that shows it. A playbook can name others,
-//! each with a file that says what it reads for. Each has the brief Heelr writes for it and
-//! the code, and none of the conversation that made the change.
+//! each defect they find with `heelr review finding`. The standards reviewer judges the
+//! change by the repository's rules, the security reviewer reads it for security alone, and
+//! the adversarial reviewer is told it's wrong and looks for the case that shows it. A
+//! playbook can name others, each with a file that says what it reads for. Each has the
+//! brief Heelr writes for it and the code, and none of the conversation that made the
+//! change.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -137,7 +138,7 @@ fn readers_of(
 }
 
 /// Starts `reviewer` for the last of `rounds`, the rounds of the review of `worktree`, which
-/// the caller has already read. Each kind of reviewer has a terminal role and a brief of its
+/// the caller has already read. Each reviewer has a terminal and a brief of its
 /// own, so a round's reviewers read at the same time. `before` are the round's other
 /// reviewers the caller started before this one in the same step, which the brief of
 /// `standards` names with the others that read the round. A caller starts `standards` last,
@@ -207,7 +208,7 @@ pub(crate) fn read(
     };
     let file = reviewers::of_reviewer(space, reviewer)?;
     // Only a reviewer whose file asks for it judges the change against what its run was
-    // asked for. Of the ones Heelr builds in, that's the adversary.
+    // asked for. Of the ones Heelr builds in, that's the adversarial reviewer.
     let asked = if file.brief {
         fixes::last_delivered(space, root)?
             .map(|run| (space.brief(&run), run))
@@ -258,15 +259,12 @@ pub(crate) fn read(
         ),
         labels: vec![
             (SPACE_LABEL.to_string(), space_id.to_string()),
-            (ROLE_LABEL.to_string(), reviewer.role().into()),
+            (ROLE_LABEL.to_string(), Role::Reviewer.into()),
+            (REVIEWER_LABEL.to_string(), reviewer.name().to_string()),
             (REVIEW_LABEL.to_string(), worktree),
             (ROUND_LABEL.to_string(), round.n.to_string()),
         ]
         .into_iter()
-        .chain(match reviewer {
-            Reviewer::Named(name) => Some((REVIEWER_LABEL.to_string(), name.to_string())),
-            Reviewer::Standards | Reviewer::Security | Reviewer::Adversary => None,
-        })
         .chain(demo_label(space))
         .collect(),
         parent: parent_in(&live),

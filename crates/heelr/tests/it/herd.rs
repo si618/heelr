@@ -144,7 +144,7 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     ids.sort_unstable();
     assert_eq!(ids, ["L1", "L2"], "{learnings}");
     // The watcher ends each reviewer and verifier once it's done.
-    for role in ["reviewer", "security", "adversary", "verifier"] {
+    for role in ["reviewer", "verifier"] {
         assert_eq!(with_role(&status, role).len(), 0, "{status:#}");
     }
     assert!(page.contains("Demo"), "{page}");

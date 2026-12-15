@@ -22,6 +22,7 @@ const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
 fn record_session(space: &Space, folder: &Path) {
     let session = Session {
         role: Role::Worker,
+        reviewer: None,
         run: Some("fix-anchors".to_string()),
         review: None,
         round: None,

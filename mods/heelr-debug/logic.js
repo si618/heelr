@@ -592,7 +592,7 @@ export function stateGroups(state, report, now) {
       id: "others",
       title: "Other terminals",
       lines: state.others.map((seat) => ({
-        label: shown(seat.role),
+        label: shown(seat.reviewer_title ?? seat.role),
         value: seatLine(seat),
       })),
     });
@@ -744,11 +744,13 @@ export function timeText(at) {
 
 /**
  * What kind of record a line of a log is, for its row's lead: the first of its `kind`,
- * `why`, `role`, round number, and `run` that it has, else `record`.
+ * `why`, `role`, round number, and `run` that it has, else `record`. A reviewer's record is
+ * led by its name, `security`, because `reviewer` says it of every reviewer.
  * @param {Record<string, unknown>} record
  */
 function recordKind(record) {
-  for (const key of ["kind", "why", "role"]) {
+  const role = record.role === "reviewer" ? ["reviewer", "role"] : ["role"];
+  for (const key of ["kind", "why", ...role]) {
     if (typeof record[key] === "string" && record[key] !== "")
       return String(record[key]);
   }

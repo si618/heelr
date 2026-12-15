@@ -90,7 +90,7 @@ fn watch_starts_the_review_of_a_run_that_is_delivered() {
             "watching space sp1\n\
              run `fix-anchors` was delivered in terminal t2, and its review starts\n\
              run `fix-anchors`: review of {name}, round 1: started the security reviewer in terminal t99\n\
-             review of {name}, round 1: started the adversary in terminal t99\n\
+             review of {name}, round 1: started the adversarial reviewer in terminal t99\n\
              review of {name}, round 1: started the standards reviewer in terminal t99\n"
         )
     );

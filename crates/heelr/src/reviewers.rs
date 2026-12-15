@@ -31,7 +31,7 @@ const SKILL: &str = "skill:";
 /// What the security reviewer reads for, when the config folder holds no file for it.
 const SECURITY: &str = include_str!("../../../reviewers/security.md");
 
-/// What the adversary reads for, when the config folder holds no file for it.
+/// What the adversarial reviewer reads for, when the config folder holds no file for it.
 const ADVERSARY: &str = include_str!("../../../reviewers/adversary.md");
 
 /// What the standards reviewer reads for, when the config folder holds no file for it.
@@ -266,10 +266,10 @@ pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, 
 }
 
 /// The reviewers of a round that kept none: the ones the space's reviews have now, and the
-/// security reviewer, the adversary, and `standards`, which every round had before a round
-/// kept its own. A round counts a reviewer only once it's started, so the three cost a round
-/// that never started them nothing, and a round from before can't close without one that it
-/// did.
+/// security reviewer, the adversarial reviewer, and `standards`, which every round had
+/// before a round kept its own. A round counts a reviewer only once it's started, so the
+/// three cost a round that never started them nothing, and a round from before can't close
+/// without one that it did.
 fn unkept(space: &Space) -> Result<Vec<Reviewer>, Error> {
     let mut reviewers = of_space(space)?;
     for reviewer in [Reviewer::Adversary, Reviewer::Security] {

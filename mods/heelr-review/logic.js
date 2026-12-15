@@ -3519,12 +3519,13 @@ export function detail(diff, id) {
 const REVIEWERS = {
   standards: "standards reviewer",
   security: "security reviewer",
-  adversary: "adversary",
+  adversary: "adversarial reviewer",
 };
 
 /**
- * The reviewers of a round that haven't finished it, as a clause: "the adversary and the
- * reviewer haven't finished". Empty when every reviewer that was started has finished.
+ * The reviewers of a round that haven't finished it, as a clause: "the adversarial reviewer
+ * and the reviewer haven't finished". Empty when every reviewer that was started has
+ * finished.
  * @param {ReviewDiff} diff
  */
 function stillReading(diff) {
