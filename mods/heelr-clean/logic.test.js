@@ -20,7 +20,7 @@ import {
   fileKey,
   groups,
   headerLine,
-  listLine,
+  messageLine,
   openFiles,
   page,
   parseCleaned,
@@ -31,6 +31,7 @@ import {
   timeText,
   toggled,
   triesNext,
+  unlistedLine,
   unreadableLine,
 } from "./logic.js";
 import { dialogSize as debugSize } from "../heelr-debug/logic.js";
@@ -632,7 +633,7 @@ test("parseCleaned tells a removal that runs from a list", () => {
   assert.deepEqual(result, { ok: true, removed: null, removing: true });
 });
 
-test("listLine says how the last clean-up failed, beside what can't be shown", () => {
+test("messageLine says how the last clean-up failed, beside what can't be shown", () => {
   const list = everything();
   const failed = { ...list, failed: "git refused." };
 
@@ -641,7 +642,7 @@ test("listLine says how the last clean-up failed, beside what can't be shown", (
     failed,
     { ...failed, news: list.news + 1 },
     { ...failed, changed: true },
-  ].map(listLine);
+  ].map((list) => messageLine({ error: null, list }));
 
   const said = "The last clean-up failed: git refused. This is what's left.";
   assert.equal(lines[0], null);
@@ -651,6 +652,30 @@ test("listLine says how the last clean-up failed, beside what can't be shown", (
     `${said} 1 line that this heelr can't read goes too, and can't be shown.`,
   );
   assert.match(lines[3], /^Nothing was removed/);
+});
+
+test("messageLine says what can't be shown after any reason", () => {
+  const list = everything();
+  const cut = {
+    ...list,
+    news: list.news + 1,
+    items: { ...list.items, more_closed: 2 },
+  };
+  const changed = { ...cut, changed: true };
+  const hidden = `${unlistedLine(cut)} ${unreadableLine(cut)}`;
+
+  const refused = messageLine({ error: null, list: changed });
+  const broke = messageLine({ error: "git refused", list: cut });
+  const alone = messageLine({ error: "git refused", list });
+  const listless = messageLine({ error: "git refused", list: null });
+  const quiet = messageLine({ error: null, list: null });
+
+  assert.match(hidden, /^2 more closed spaces go too.*1 line that this heelr/);
+  assert.equal(refused, `${changedLine(changed)} ${hidden}`);
+  assert.equal(broke, `git refused. ${hidden}`);
+  assert.equal(alone, "git refused");
+  assert.equal(listless, "git refused");
+  assert.equal(quiet, null);
 });
 
 test("headerLine has a spinner while heelr lists or removes, whoever started it, and at no other time", () => {
@@ -766,7 +791,7 @@ test("groups counts a closed space's files with the ones left out", () => {
   assert.match(item.about, /^42 files/);
 });
 
-test("listLine says what whole items the list left out, and calls none of it unreadable", () => {
+test("messageLine says what whole items the list left out, and calls none of it unreadable", () => {
   const list = everything();
   const cut = {
     ...list,
@@ -789,8 +814,14 @@ test("listLine says what whole items the list left out, and calls none of it unr
   };
 
   const tail = "too, with everything in them. There are too many to show.";
-  assert.equal(listLine(cut), `2 more runs, 1 more closed space go ${tail}`);
-  assert.equal(listLine(one), `1 more review goes ${tail}`);
+  assert.equal(
+    messageLine({ error: null, list: cut }),
+    `2 more runs, 1 more closed space go ${tail}`,
+  );
+  assert.equal(
+    messageLine({ error: null, list: one }),
+    `1 more review goes ${tail}`,
+  );
 });
 
 test("page and groups count the old lines of a log too long to show", () => {

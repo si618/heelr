@@ -32,7 +32,7 @@ import {
   fileKey,
   groups,
   headerLine,
-  listLine,
+  messageLine,
   openFiles,
   page,
   parseCleaned,
@@ -651,7 +651,7 @@ export default class HeelrClean extends View {
       );
     // Why nothing was removed, or what isn't shown, is straight under the header, beside
     // the button.
-    const trouble = this.error ?? (list ? listLine(list) : null);
+    const trouble = messageLine(this);
     const message = trouble
       ? [
           div()

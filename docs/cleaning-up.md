@@ -37,7 +37,7 @@ A space keeps what every run left, and nothing else removes it. `heelr clean` li
 - **It removes only what it showed.** It passes `items.listed` to `heelr clean --yes --listed`. When something changed since, such as another run that ended or a brief that was written again, heelr removes nothing. The dialog then says so under its header and shows the new list.
 - **After a removal it says what went,** and has `Close` alone. It also changes a value the app shares between mods, so the panel asks `heelr status` again at once and drops the broom.
 - **An error from `heelr` shows under the header.** After a removal that failed, the dialog lists again what's left, because some of it might have gone. It never runs a removal a second time, such as one stopped at its limit of 120 seconds.
-- **A line this `heelr` can't read,** such as one a newer `heelr` wrote, goes with its run and can't be shown. The dialog counts those lines under its header.
+- **A line this `heelr` can't read,** such as one a newer `heelr` wrote, goes with its run and can't be shown. The dialog counts those lines under its header, and the whole items a long list left out. It says both after any other message there, such as that the list changed or a removal failed, because `Clean up` takes them too.
 
 ### What the JSON holds
 

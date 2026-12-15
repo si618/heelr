@@ -310,21 +310,23 @@ function partNote(shown, more, one, many) {
 }
 
 /**
- * What the dialog says under its header about a list, or null for nothing: why nothing was
- * removed, or how the last removal failed and what can't be shown.
- * @param {Listed} list
+ * What the dialog says under its header, or null for nothing. First comes why nothing was
+ * removed or a call failed, as one reason: the dialog's own error, a list that changed, or
+ * how the last removal failed. What goes and can't be shown always follows it, because
+ * `Clean up` removes that too.
+ * @param {{ error: string | null, list: Listed | null }} state
  */
-export function listLine(list) {
+export function messageLine({ error, list }) {
+  if (!list) return error;
   const failed = list.failed
     ? `The last clean-up failed: ${list.failed.replace(/\.$/, "")}. This is what's left.`
     : null;
-  return (
-    changedLine(list) ??
-    ([failed, unlistedLine(list), unreadableLine(list)]
-      .filter(Boolean)
-      .join(" ") ||
-      null)
-  );
+  const reason = error ?? changedLine(list) ?? failed;
+  const hidden = [unlistedLine(list), unreadableLine(list)]
+    .filter(Boolean)
+    .join(" ");
+  if (!reason || !hidden) return reason || hidden || null;
+  return `${reason.replace(/\.$/, "")}. ${hidden}`;
 }
 
 /**
