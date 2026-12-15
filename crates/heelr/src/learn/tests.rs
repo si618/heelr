@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
+use crate::hc::{REVIEWER_LABEL, ROLE_LABEL};
 use crate::session::AGENT;
 
 const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
@@ -48,6 +49,7 @@ fn started(space: &Space, address: &str, session: &str) {
         .sessions()
         .append(&Session {
             role: Role::Worker,
+            reviewer: None,
             run: None,
             review: None,
             round: None,
@@ -139,10 +141,49 @@ fn record_gives_a_reviewer_its_review_round_and_reviewer() {
             role: Some(Role::Reviewer),
             review: Some("fix-anchors".to_string()),
             round: Some(2),
-            reviewer: Some("lauren-tan".to_string()),
+            reviewer: Some(Reviewer::Named("lauren-tan")),
             address: Some("t2".to_string()),
             ..bare()
         }
+    );
+}
+
+#[test]
+fn record_names_each_reviewer_heelr_builds_in() {
+    for name in ["standards", "security", "adversary"] {
+        let state = state();
+        let hc = in_terminal(&[(ROLE_LABEL, "reviewer"), (REVIEWER_LABEL, name)]);
+
+        learned(&hc, state.path());
+
+        let line = fs::read_to_string(sp1(state.path()).learnings().path()).unwrap();
+        let line: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(line["role"], "reviewer", "{line}");
+        assert_eq!(line["reviewer"], name, "{line}");
+    }
+}
+
+#[test]
+fn record_after_a_line_whose_role_is_no_longer_set_reads_that_line_and_numbers_the_next() {
+    let state = state();
+    let old = serde_json::json!({
+        "id": "L1", "at": 1, "role": "security", "review": "fix-anchors", "round": 1,
+        "folder": "/work", "happened": "a", "helped": "b",
+    });
+    sp1(state.path()).learnings().append(&old).unwrap();
+    let hc = in_terminal(&[(ROLE_LABEL, "worker")]);
+
+    let learning = learned(&hc, state.path());
+
+    assert_eq!(learning.id, "L2");
+    let read = sp1(state.path()).learnings().read::<Learning>().unwrap();
+    let roles: Vec<_> = read.records.into_iter().map(|line| line.role).collect();
+    assert_eq!(
+        roles,
+        [
+            Some(Role::Other("security".to_string())),
+            Some(Role::Worker)
+        ]
     );
 }
 

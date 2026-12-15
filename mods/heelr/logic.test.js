@@ -164,6 +164,36 @@ test("rows carries the role and the agent's message", () => {
   assert.equal(row.message, "Moving the anchors");
 });
 
+// The default playbook's three reviewers and one a playbook named, as heelr says them.
+const reviewers = [
+  ["security", "security reviewer"],
+  ["adversary", "adversarial reviewer"],
+  ["standards", "standards reviewer"],
+  ["spec", "`spec` reviewer"],
+].map(([reviewer, reviewer_title]) => ({
+  role: "reviewer",
+  reviewer,
+  reviewer_title,
+}));
+
+test("rows tells a round's reviewers apart", () => {
+  const terminals = reviewers.map((reviewer, at) =>
+    terminal(`t${at}`, "working", reviewer),
+  );
+
+  const result = rows(report(...terminals));
+
+  assert.deepEqual(
+    result.map((row) => row.line),
+    [
+      "security reviewer",
+      "adversarial reviewer",
+      "standards reviewer",
+      "`spec` reviewer",
+    ],
+  );
+});
+
 test("banner is the line a space in a demo reports", () => {
   const line = "space sp1 is running a demo: `heelr demo end` removes it";
 

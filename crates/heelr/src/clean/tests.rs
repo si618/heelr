@@ -84,6 +84,7 @@ fn left(space: &Space, run: &str, kind: Kind, at: u64) {
         .sessions()
         .append(&Session {
             role: Role::Worker,
+            reviewer: None,
             run: Some(run.to_string()),
             review: None,
             round: None,
@@ -170,6 +171,7 @@ fn session_of(space: &Space, role: Role, review: Option<&str>, at: u64) {
         .sessions()
         .append(&Session {
             role,
+            reviewer: None,
             run: None,
             review: review.map(str::to_string),
             round: review.map(|_| 1),
