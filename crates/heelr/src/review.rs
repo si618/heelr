@@ -96,6 +96,9 @@ pub struct Review {
     /// The findings of earlier rounds that the worker declined to fix, which stay open for the
     /// engineer.
     pub declined: Vec<Thread>,
+    /// The notes of earlier rounds that no verifier judged. A later round doesn't record
+    /// a note again, so they're listed here for the engineer.
+    pub notes_before: Vec<Thread>,
     /// What the engineer said about the round: each comment made on it.
     pub comments: Vec<Comment>,
     /// What the worker answered to those comments, the earliest first.
@@ -171,6 +174,27 @@ impl Review {
         }
         for thread in &self.declined {
             let _ = write!(text, "\n  {}", thread.to_line());
+            if let Some(reply) = thread.reply_line() {
+                let _ = write!(text, "\n    {reply}");
+            }
+        }
+        if !self.notes_before.is_empty() {
+            let _ = write!(
+                text,
+                "\n{} from an earlier round, which no verifier judges",
+                match self.notes_before.len() {
+                    1 => "1 note".to_string(),
+                    notes => format!("{notes} notes"),
+                }
+            );
+        }
+        for thread in &self.notes_before {
+            let _ = write!(
+                text,
+                "\n  {}, as round {} froze it",
+                thread.to_line(),
+                thread.finding.round
+            );
             if let Some(reply) = thread.reply_line() {
                 let _ = write!(text, "\n    {reply}");
             }
@@ -348,12 +372,22 @@ impl Review {
 }
 
 /// The ids of a round's threads, for the marks and the follow-ups on them: its comments'
-/// first, then the finding each of `threads` shows.
-pub(crate) fn thread_ids<'a>(comments: &'a [Comment], threads: &'a [Thread]) -> Vec<&'a str> {
+/// first, then the finding each of `threads` shows, then each of the earlier rounds'
+/// `notes` the round lists.
+pub(crate) fn thread_ids<'a>(
+    comments: &'a [Comment],
+    threads: &'a [Thread],
+    notes: &'a [Thread],
+) -> Vec<&'a str> {
     comments
         .iter()
         .map(|comment| comment.id.as_str())
-        .chain(threads.iter().map(|thread| thread.finding.id.as_str()))
+        .chain(
+            threads
+                .iter()
+                .chain(notes)
+                .map(|thread| thread.finding.id.as_str()),
+        )
         .collect()
 }
 
@@ -518,6 +552,7 @@ pub fn start(
         read_by: Vec::new(),
         agreed: Vec::new(),
         declined: Vec::new(),
+        notes_before: Vec::new(),
         comments: Vec::new(),
         replies: Vec::new(),
         marks: Vec::new(),
@@ -543,9 +578,14 @@ pub fn start(
                 &reviewers::of_round(space, &worktree, last.n)?,
             );
             unchanged.declined = declined_before(space, &worktree, last.n)?;
+            unchanged.notes_before = marks::notes_before(space, &worktree, last.n)?;
             unchanged.comments = comments::of_round(space, &worktree, last.n)?;
             unchanged.replies = comments::replies(space, &worktree, &unchanged.comments)?;
-            let ids = thread_ids(&unchanged.comments, &unchanged.findings);
+            let ids = thread_ids(
+                &unchanged.comments,
+                &unchanged.findings,
+                &unchanged.notes_before,
+            );
             let handed = reviewing::handed_back(space, &worktree, &rounds)?;
             let (marks, follow_ups) = (
                 marks::of(space, &worktree, &ids, &handed)?,
@@ -703,7 +743,8 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
     let before = rounds.iter().rev().nth(1);
     let (findings, reviewers) = findings::threads(space, &worktree, last.n)?;
     let comments = comments::of_round(space, &worktree, last.n)?;
-    let ids = thread_ids(&comments, &findings);
+    let notes_before = marks::notes_before(space, &worktree, last.n)?;
+    let ids = thread_ids(&comments, &findings, &notes_before);
     let handed = reviewing::handed_back(space, &worktree, &rounds)?;
     let (marks, follow_ups) = (
         marks::of(space, &worktree, &ids, &handed)?,
@@ -715,6 +756,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
         agreed: findings::agreed(&space.threads(&worktree).read()?.records),
         reviewers,
         declined: declined_before(space, &worktree, last.n)?,
+        notes_before,
         replies: comments::replies(space, &worktree, &comments)?,
         marks,
         follow_ups,

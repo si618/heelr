@@ -255,6 +255,12 @@ impl Space {
         self.dir.join("watcher.lock")
     }
 
+    /// The file `heelr reflect --read` locks from before it looks for a live reflector until
+    /// its own has started, so two at once start one.
+    pub fn reflector_lock(&self) -> PathBuf {
+        self.dir.join("reflector.lock")
+    }
+
     /// The last piece of news the space's drover took from the watcher, which a watcher
     /// that starts reads to send the drover what it hadn't taken.
     pub fn drover_taken(&self) -> PathBuf {
@@ -295,6 +301,12 @@ impl Space {
     /// The file of reflection `n`, which `heelr reflect` writes.
     pub fn reflection(&self, n: u32) -> PathBuf {
         self.reflections_folder().join(format!("{n}.md"))
+    }
+
+    /// What the reflectors recorded: each suggestion, and each reflector's word that it's
+    /// done. It also holds which suggestions the engineer has been shown.
+    pub fn suggestions(&self) -> Log {
+        Log::new(self.dir.join("suggestions.jsonl"))
     }
 
     /// Each worktree `heelr run start --worktree` made, with its repository and its run.
@@ -944,6 +956,26 @@ pub(crate) fn names(folder: &Path) -> Result<Vec<String>, Error> {
     }
     names.sort();
     Ok(names)
+}
+
+/// Locks the file at `path` until the returned file is dropped, and waits while another
+/// command holds it. It creates the file, and the folder it's in, when they aren't there.
+pub(crate) fn lock_file(path: &Path) -> Result<File, Error> {
+    let failed = |source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    };
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(failed)?;
+    }
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(failed)?;
+    file.lock().map_err(failed)?;
+    Ok(file)
 }
 
 /// Writes `text` to a file beside `path`, then moves it there, and creates the folder

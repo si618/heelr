@@ -1,7 +1,8 @@
 //! The stamp: the commit `heelr` was built from, and the files that carry it. `just
 //! install-cli` builds with the variable [`VARIABLE`] set, and writes [`CHECKOUT_FILE`]
 //! beside the binary. `just install-templates` writes [`TEMPLATE_KEY`] into each template.
-//! Nothing else writes either, and `heelr doctor` reads both.
+//! Nothing else writes either. `heelr doctor` and `heelr reflect`
+//! read both.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -136,6 +137,23 @@ pub struct Templates {
     pub found: Vec<(String, Option<Stamp>)>,
     /// The name of each template the folder doesn't hold, sorted.
     pub missing: Vec<String>,
+}
+
+impl Templates {
+    /// The templates the folder holds that aren't from the commit `own`, each with the stamp
+    /// it holds.
+    pub fn unlike(&self, own: &Stamp) -> impl Iterator<Item = (&str, Option<&Stamp>)> {
+        self.found
+            .iter()
+            .map(|(name, stamp)| (name.as_str(), stamp.as_ref()))
+            .filter(move |(_, stamp)| *stamp != Some(own))
+    }
+
+    /// Whether the folder holds every template this `heelr` starts, each from the commit
+    /// `own`.
+    pub fn are_from(&self, own: &Stamp) -> bool {
+        self.missing.is_empty() && self.unlike(own).next().is_none()
+    }
 }
 
 /// The templates this `heelr` starts, read from `folder`: the ones it holds and the ones

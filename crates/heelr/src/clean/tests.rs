@@ -9,6 +9,7 @@ use crate::hc::Role;
 use crate::hc::fake::{FakeHc, reporting};
 use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
 use crate::learn::Learning;
+use crate::reflect::fixture::suggested;
 use crate::review::{BaseFrom, reference};
 use crate::run::Progress;
 use crate::session::{AGENT, Session};
@@ -230,6 +231,7 @@ fn reflected(space: &Space) {
             n: 1,
             at: 2,
             learnings: vec!["L1".to_string()],
+            citable: None,
         })
         .unwrap();
     fs::create_dir_all(space.reflections_folder()).unwrap();

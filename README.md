@@ -42,8 +42,9 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 ### The drover and its workers
 
 - **`heelr up`** in a terminal of a space starts the space's drover, which asks what the space is for, and its watcher, which runs with no tab. `--playbook <name>` gives the drover a [playbook](#playbooks).
-- **`heelr down`** ends the watcher, and `heelr down --drover` ends both. When news goes missing, `heelr up --debug` starts a watcher that prints each event it reads.
+- **`heelr down`** ends the watcher, and `heelr down --drover` ends both. It then starts an agent that reads what the space's agents learned and suggests changes, when there's something to read: [docs/learnings.md](docs/learnings.md#the-reflector). When news goes missing, `heelr up --debug` starts a watcher that prints each event it reads.
 - **`heelr run start <name> --brief <file>`** starts a worker by hand. The drover does the same for each piece of its plan. `--worktree` first makes the run a worktree and a branch of its own, so writers can work alongside each other.
+- **`heelr reflect show`** prints those suggestions. Nothing acts on one until you do.
 - **`heelr status`** lists the space's terminals and what each last reported.
 - **`heelr --skill`** prints the manual an agent reads to use `heelr`, as `hc --skill` does for `hc`. Point an agent that Heelr didn't start at it.
 
@@ -136,12 +137,13 @@ A repository's `heelr.json` can turn parts of a review off, and set its numbers:
 
 The watcher reads the file from the commit the work started from, so a change can't turn its own review off.
 
-Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `heelr.json` overrides, and two more:
+Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `heelr.json` overrides, and three more:
 
-| Setting      | What it sets                                                                                   | Default |
-| ------------ | ---------------------------------------------------------------------------------------------- | ------- |
-| `news.days`  | How many days of news `heelr status` and the panel show                                        | 7       |
-| `clean.auto` | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days` | `false` |
+| Setting           | What it sets                                                                                    | Default |
+| ----------------- | ----------------------------------------------------------------------------------------------- | ------- |
+| `news.days`       | How many days of news `heelr status` and the panel show                                         | 7       |
+| `clean.auto`      | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days`  | `false` |
+| `reflect.on_down` | Whether `heelr down` starts an agent that suggests changes from what the space's agents learned | `true`  |
 
 To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. `heelr settings show` lists each with its value.
 
@@ -181,7 +183,7 @@ A space keeps what every run and review left. `heelr clean` lists what's left of
 | `PLAN.md`                  | The design, its phases, and the decisions.                                                                         |
 | `playbooks/`               | The playbooks Heelr ships, which `just install-playbooks` copies to your config folder.                            |
 | `reviewers/`               | The reviewers a playbook can name, which `just install-playbooks` copies too.                                      |
-| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, and the verifier.                               |
+| `templates/`               | The `hc` agent templates for the drover, the worker, the reviewer, the verifier, and the reflector.                |
 | `website/`                 | The heelr.dev site: Zensical pages and configuration, and the Cloudflare deployment.                               |
 
 ## Working here

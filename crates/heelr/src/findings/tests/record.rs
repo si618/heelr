@@ -183,6 +183,42 @@ fn record_raises_a_finding_again_when_no_verifier_judged_it() {
 }
 
 #[test]
+fn record_leaves_out_a_note_that_an_earlier_round_noted() {
+    let (_state, repo, space) = reviewed();
+    let note = || Report {
+        severity: Severity::Note,
+        ..report(2)
+    };
+    record(&space, repo.path(), None, note(), 5).unwrap();
+    next_round(&repo, &space);
+
+    let again = record(&space, repo.path(), None, Report { line: 3, ..note() }, 10).unwrap();
+
+    assert_eq!(again.finding, None);
+    assert_eq!(again.known, Some(("F1".to_string(), Verdict::Unverified)));
+    assert_eq!(
+        again.to_text(),
+        "not recorded: F1 is the same note from an earlier round, and it's kept for the engineer"
+    );
+}
+
+#[test]
+fn record_keeps_a_finding_on_the_code_of_an_earlier_note() {
+    let (_state, repo, space) = reviewed();
+    let note = Report {
+        severity: Severity::Note,
+        ..report(2)
+    };
+    record(&space, repo.path(), None, note, 5).unwrap();
+    next_round(&repo, &space);
+
+    let raised = record(&space, repo.path(), None, report(3), 10).unwrap();
+
+    assert_eq!(raised.finding.unwrap().id, "F2");
+    assert_eq!(raised.known, None);
+}
+
+#[test]
 fn record_gives_findings_recorded_at_once_an_id_each() {
     let (_state, repo, space) = reviewed();
     let worktree = review_of(&space, repo.path()).unwrap().0;

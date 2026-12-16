@@ -21,6 +21,8 @@ pub enum Role {
     Reviewer,
     /// The agent that judges a round's findings.
     Verifier,
+    /// The agent that reads a reflection and suggests changes.
+    Reflector,
     /// The space's watcher.
     Watch,
     Other(String),
@@ -34,16 +36,18 @@ impl Role {
             Self::Worker => "worker",
             Self::Reviewer => "reviewer",
             Self::Verifier => "verifier",
+            Self::Reflector => "reflector",
             Self::Watch => "watch",
             Self::Other(value) => value,
         }
     }
 
     /// Whether it's one of the herd: an agent the drover's work started, such as a worker
-    /// or a reviewer, which goes on without the drover. A role Heelr doesn't know counts,
-    /// because only Heelr sets `heelr.role`.
+    /// or a reviewer, which goes on without the drover. A reflector isn't: it makes no news,
+    /// and its suggestions reach the engineer with no drover. A role Heelr doesn't know
+    /// counts, because only Heelr sets `heelr.role`.
     pub const fn is_herd(&self) -> bool {
-        !matches!(self, Self::Drover | Self::Watch)
+        !matches!(self, Self::Drover | Self::Watch | Self::Reflector)
     }
 
     /// The role that `labels` name, when they name one.
@@ -61,6 +65,7 @@ impl From<&str> for Role {
             "worker" => Self::Worker,
             "reviewer" => Self::Reviewer,
             "verifier" => Self::Verifier,
+            "reflector" => Self::Reflector,
             "watch" => Self::Watch,
             other => Self::Other(other.to_string()),
         }
@@ -371,7 +376,13 @@ mod tests {
     #[test]
     fn role_reads_each_value_heelr_sets_and_keeps_one_it_does_not() {
         let values = [
-            "drover", "worker", "reviewer", "verifier", "watch", "scribe",
+            "drover",
+            "worker",
+            "reviewer",
+            "verifier",
+            "reflector",
+            "watch",
+            "scribe",
         ];
 
         let roles: Vec<Role> = values.into_iter().map(Role::from).collect();
@@ -381,6 +392,7 @@ mod tests {
             Role::Worker,
             Role::Reviewer,
             Role::Verifier,
+            Role::Reflector,
             Role::Watch,
             Role::Other("scribe".to_string()),
         ];
@@ -390,7 +402,13 @@ mod tests {
     #[test]
     fn role_is_written_as_the_label_value_it_was_read_from() {
         let values = [
-            "drover", "worker", "reviewer", "verifier", "watch", "scribe",
+            "drover",
+            "worker",
+            "reviewer",
+            "verifier",
+            "reflector",
+            "watch",
+            "scribe",
         ];
 
         let written: Vec<String> = values
@@ -400,6 +418,22 @@ mod tests {
 
         let quoted: Vec<String> = values.iter().map(|value| format!("\"{value}\"")).collect();
         assert_eq!(written, quoted);
+    }
+
+    #[test]
+    fn is_herd_leaves_out_the_drover_the_watcher_and_the_reflector() {
+        let values = [
+            "worker",
+            "verifier",
+            "scribe",
+            "drover",
+            "watch",
+            "reflector",
+        ];
+
+        let herd = values.map(|value| Role::from(value).is_herd());
+
+        assert_eq!(herd, [true, true, true, false, false, false]);
     }
 
     #[test]

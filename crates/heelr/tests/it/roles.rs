@@ -13,7 +13,7 @@ use crate::common::{HEELR, Herd, SPACE};
 
 /// Each command, the arguments it needs, and the `heelr.role` it needs, as its error
 /// names it.
-const COMMANDS: [(&str, &[&str], &str); 7] = [
+const COMMANDS: [(&str, &[&str], &str); 9] = [
     (
         "heelr run status",
         &["run", "status", "wrote a step", "--done", "20"],
@@ -70,6 +70,25 @@ const COMMANDS: [(&str, &[&str], &str); 7] = [
         ],
         "`worker`",
     ),
+    (
+        "heelr reflect suggest",
+        &[
+            "reflect",
+            "suggest",
+            "--target",
+            "heelr",
+            "--where",
+            "a.txt",
+            "--summary",
+            "one",
+            "--change",
+            "two",
+            "--learning",
+            "L1",
+        ],
+        "`reflector`",
+    ),
+    ("heelr reflect done", &["reflect", "done"], "`reflector`"),
     ("heelr watch", &["watch", "--space", SPACE], "`watch`"),
 ];
 

@@ -12,7 +12,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::findings::{self, Entry};
+use crate::findings::{self, Entry, Severity, Thread, Verdict};
 use crate::review;
 use crate::reviewing;
 use crate::state::Space;
@@ -122,6 +122,9 @@ pub struct Marked {
     pub answered: bool,
     /// Whether Heelr handed the finding to the worker to fix. False for a comment.
     pub handed: bool,
+    /// Whether it's on a note, which a thumb up settles: the mark goes to nobody, and
+    /// later rounds don't list the note.
+    pub note: bool,
 }
 
 impl Marked {
@@ -133,6 +136,9 @@ impl Marked {
         match (self.marking.mark, self.answered) {
             (Some(mark), true) => format!("marked the worker's answer to {on} {}", mark.emoji()),
             (None, true) => format!("took your mark off the worker's answer to {on}"),
+            (Some(Mark::Up), false) if self.note => {
+                format!("marked {on} 👍: the note is settled, so later rounds don't list it")
+            }
             (Some(Mark::Up), false) if self.handed => format!(
                 "marked {on} 👍: you agree with the finding, which the worker already has to fix"
             ),
@@ -204,12 +210,41 @@ pub(crate) fn latest(entries: &[Entry], id: &str) -> Option<LatestMark> {
 pub(crate) fn given(entries: &[Entry], id: &str, handed: &BTreeSet<String>) -> Option<LatestMark> {
     let mut latest = latest(entries, id)?;
     let names = subjects::names(entries, id);
-    let on_a_finding = findings::thread_of(entries, id).is_some();
+    let thread = findings::thread_of(entries, id);
+    // A thumb up settles a note, so it asks for no fix.
+    let on_a_finding = thread
+        .as_ref()
+        .is_some_and(|thread| thread.finding.severity != Severity::Note);
     let unhanded = on_a_finding
         && !subjects::answered(entries, id)
         && !names.iter().any(|name| handed.contains(name));
     latest.goes = latest.mark.goes() || unhanded;
     Some(latest)
+}
+
+/// The notes of the review of `worktree` from the rounds before round `n` that are still
+/// open: no verifier judged them, the worker didn't decline them, and the engineer's latest
+/// mark on them isn't a thumb up, which settles a note. A later round doesn't record a note
+/// again, so a round's view lists these beside its own findings, and the ready news counts
+/// them. A declined one is listed with the declined.
+pub fn notes_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Thread>, Error> {
+    let entries = findings::entries(space, worktree)?;
+    Ok(findings::every_thread(&entries)
+        .filter(|thread| {
+            thread.finding.round < n
+                && thread.finding.severity == Severity::Note
+                && thread.verdict == Verdict::Unverified
+                && !thread.declined()
+                && !settled(&entries, thread)
+        })
+        .collect())
+}
+
+/// Whether the engineer settled the note `thread` shows: its latest mark is a thumb up. A
+/// thumb up on any other finding asks for its fix, and settles nothing.
+pub(crate) fn settled(entries: &[Entry], thread: &Thread) -> bool {
+    thread.finding.severity == Severity::Note
+        && latest(entries, &thread.finding.id).is_some_and(|latest| latest.mark == Mark::Up)
 }
 
 /// The marks in `entries` that the next submission sends, in the order the log holds
@@ -260,6 +295,8 @@ pub fn give(
                 marking: marking.clone(),
                 answered,
                 handed: names.iter().any(|name| handed.contains(name)),
+                note: findings::thread_of(&entries, id)
+                    .is_some_and(|thread| thread.finding.severity == Severity::Note),
             };
             Ok((Some(Entry::Mark(marking)), marked))
         })
@@ -748,5 +785,113 @@ mod tests {
                 "the engineer can't tell what your answer means",
             ]
         );
+    }
+
+    /// A space, and a repository whose review has one round that holds `work.txt` with
+    /// three lines.
+    fn noted() -> (TempDir, TempDir, Space) {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();
+        review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+        (state, repo, space)
+    }
+
+    fn a_note(file: &str, line: u32) -> findings::Report {
+        findings::Report {
+            reviewer: findings::Reviewer::Security,
+            file: file.to_string(),
+            line,
+            end_line: None,
+            severity: Severity::Note,
+            summary: "nobody checked its version".to_string(),
+            failure_scenario: "a version with a known fault ships".to_string(),
+            evidence: None,
+            instances: Vec::new(),
+        }
+    }
+
+    fn next_round(space: &Space, repo: &TempDir, file: &str, at: u64) {
+        fs::write(repo.path().join(file), format!("round at {at}\n")).unwrap();
+        review::start(space, "sp1", repo.path(), None, at).unwrap();
+    }
+
+    fn ids_before(space: &Space, repo: &TempDir, n: u32) -> Vec<String> {
+        let worktree = review::worktree_name(&git::root(repo.path()).unwrap());
+        notes_before(space, &worktree, n)
+            .unwrap()
+            .into_iter()
+            .map(|thread| thread.finding.id)
+            .collect()
+    }
+
+    #[test]
+    fn notes_before_lists_an_earlier_rounds_note_that_no_verifier_judged_and_no_worker_declined() {
+        let (_state, repo, space) = noted();
+        let should = findings::Report {
+            severity: Severity::Should,
+            ..a_note("work.txt", 2)
+        };
+        findings::record(&space, repo.path(), None, a_note("work.txt", 1), 2).unwrap();
+        findings::record(&space, repo.path(), None, should, 3).unwrap();
+        findings::record(&space, repo.path(), None, a_note("work.txt", 3), 4).unwrap();
+        findings::reply(&space, repo.path(), "F3", Proposal::Wontfix, "kept", 5).unwrap();
+        next_round(&space, &repo, "more.txt", 6);
+        findings::record(&space, repo.path(), None, a_note("more.txt", 1), 7).unwrap();
+        findings::vote(&space, repo.path(), "F4", false, "it's checked", false, 8).unwrap();
+        next_round(&space, &repo, "last.txt", 9);
+        findings::record(&space, repo.path(), None, a_note("last.txt", 1), 10).unwrap();
+
+        let (third, first) = (ids_before(&space, &repo, 3), ids_before(&space, &repo, 1));
+
+        assert_eq!(third, ["F1"]);
+        assert_eq!(first, [] as [&str; 0]);
+    }
+
+    #[test]
+    fn notes_before_leaves_out_a_note_whose_latest_mark_is_a_thumb_up() {
+        let (_state, repo, space) = noted();
+        for line in 1..=3 {
+            findings::record(&space, repo.path(), None, a_note("work.txt", line), 2).unwrap();
+        }
+        give(&space, repo.path(), "F1", Some(Mark::Up), 3).unwrap();
+        give(&space, repo.path(), "F2", Some(Mark::Down), 3).unwrap();
+        give(&space, repo.path(), "F3", Some(Mark::Up), 3).unwrap();
+        give(&space, repo.path(), "F3", None, 4).unwrap();
+        next_round(&space, &repo, "more.txt", 5);
+
+        let listed = ids_before(&space, &repo, 2);
+
+        assert_eq!(listed, ["F2", "F3"]);
+    }
+
+    #[test]
+    fn give_settles_a_note_with_a_thumb_up_that_goes_to_nobody() {
+        let (_state, repo, space) = noted();
+        findings::record(&space, repo.path(), None, a_note("work.txt", 1), 2).unwrap();
+        let must = findings::Report {
+            severity: findings::Severity::Must,
+            ..a_note("work.txt", 2)
+        };
+        findings::record(&space, repo.path(), None, must, 3).unwrap();
+
+        let marked = give(&space, repo.path(), "F1", Some(Mark::Up), 4).unwrap();
+        give(&space, repo.path(), "F2", Some(Mark::Up), 4).unwrap();
+
+        let entries = findings::entries(
+            &space,
+            &review::worktree_name(&git::root(repo.path()).unwrap()),
+        )
+        .unwrap();
+        let sent: Vec<String> = to_send(&entries, &BTreeSet::new())
+            .into_iter()
+            .map(|latest| latest.on)
+            .collect();
+        assert!(marked.note);
+        assert_eq!(
+            marked.to_text(),
+            "marked F1 👍: the note is settled, so later rounds don't list it"
+        );
+        assert_eq!(sent, ["F2"]);
     }
 }

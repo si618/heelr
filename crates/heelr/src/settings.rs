@@ -49,6 +49,9 @@ pub const REVIEW_VERIFIERS: u32 = 1;
 /// Whether a space's watcher cleans up on its own when nothing sets `clean.auto`.
 pub const CLEAN_AUTO: bool = false;
 
+/// Whether `heelr down` starts a reflection when nothing sets `reflect.on_down`.
+pub const REFLECT_ON_DOWN: bool = true;
+
 /// What a setting holds: a count, or a switch that's on or off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
@@ -128,6 +131,8 @@ pub struct Set {
     pub review_verifiers: Option<u32>,
     /// `clean.auto`.
     pub clean_auto: Option<bool>,
+    /// `reflect.on_down`.
+    pub reflect_on_down: Option<bool>,
 }
 
 /// A setting Heelr reads.
@@ -138,24 +143,27 @@ pub enum Key {
     ReviewCleanRounds,
     ReviewVerifiers,
     CleanAuto,
+    ReflectOnDown,
 }
 
 impl Key {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::NewsDays,
         Self::ReviewRounds,
         Self::ReviewCleanRounds,
         Self::ReviewVerifiers,
         Self::CleanAuto,
+        Self::ReflectOnDown,
     ];
 
     /// Each setting's name, in the order of [`Self::ALL`].
-    pub const NAMES: [&'static str; 5] = [
+    pub const NAMES: [&'static str; 6] = [
         "news.days",
         "review.rounds",
         "review.clean_rounds",
         "review.verifiers",
         "clean.auto",
+        "reflect.on_down",
     ];
 
     /// The setting's name, such as `news.days`.
@@ -166,6 +174,7 @@ impl Key {
             Self::ReviewCleanRounds => "review.clean_rounds",
             Self::ReviewVerifiers => "review.verifiers",
             Self::CleanAuto => "clean.auto",
+            Self::ReflectOnDown => "reflect.on_down",
         }
     }
 
@@ -182,6 +191,7 @@ impl Key {
             Self::ReviewCleanRounds => ("review", "clean_rounds"),
             Self::ReviewVerifiers => ("review", "verifiers"),
             Self::CleanAuto => ("clean", "auto"),
+            Self::ReflectOnDown => ("reflect", "on_down"),
         }
     }
 
@@ -193,6 +203,7 @@ impl Key {
             Self::ReviewCleanRounds => Value::Count(REVIEW_CLEAN_ROUNDS),
             Self::ReviewVerifiers => Value::Count(REVIEW_VERIFIERS),
             Self::CleanAuto => Value::Switch(CLEAN_AUTO),
+            Self::ReflectOnDown => Value::Switch(REFLECT_ON_DOWN),
         }
     }
 
@@ -235,6 +246,7 @@ impl Key {
             Self::ReviewCleanRounds => "Clean review rounds",
             Self::ReviewVerifiers => "Verifiers",
             Self::CleanAuto => "Clean up on its own",
+            Self::ReflectOnDown => "Reflect at the end",
         }
     }
 
@@ -254,6 +266,9 @@ impl Key {
             Self::CleanAuto => {
                 "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows"
             }
+            Self::ReflectOnDown => {
+                "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
+            }
         }
     }
 
@@ -265,6 +280,7 @@ impl Key {
             Self::ReviewCleanRounds => set.review_clean_rounds.map(Value::Count),
             Self::ReviewVerifiers => set.review_verifiers.map(Value::Count),
             Self::CleanAuto => set.clean_auto.map(Value::Switch),
+            Self::ReflectOnDown => set.reflect_on_down.map(Value::Switch),
         }
     }
 }
@@ -468,6 +484,7 @@ pub fn parse(text: &str, path: &Path) -> Result<Set, Error> {
         review_clean_rounds: held(Key::ReviewCleanRounds)?.and_then(Value::count),
         review_verifiers: held(Key::ReviewVerifiers)?.and_then(Value::count),
         clean_auto: held(Key::CleanAuto)?.and_then(Value::switch),
+        reflect_on_down: held(Key::ReflectOnDown)?.and_then(Value::switch),
     })
 }
 
@@ -515,6 +532,14 @@ pub fn review_verifiers(project: &Set, engineer: &Set) -> u32 {
 /// a repository can't have it removed. No flag does, because the watcher takes none.
 pub fn clean_auto(engineer: &Set) -> bool {
     engineer.clean_auto.unwrap_or(CLEAN_AUTO)
+}
+
+/// Whether `heelr down` starts a reflection when there's something to read: the engineer's
+/// `reflect.on_down`, else [`REFLECT_ON_DOWN`]. No `heelr.json` sets it, because a
+/// reflection is an agent session the engineer pays for, on a space that can hold several
+/// repositories. `heelr down --reflect` asks for one whatever it says.
+pub fn reflect_on_down(engineer: &Set) -> bool {
+    engineer.reflect_on_down.unwrap_or(REFLECT_ON_DOWN)
 }
 
 #[cfg(test)]
@@ -611,7 +636,7 @@ mod tests {
 
     #[test]
     fn parse_reads_each_setting_and_ignores_a_key_it_does_not_know() {
-        let text = r#"{"news": {"days": 14, "later": true}, "review": {"rounds": 5, "clean_rounds": 2, "verifiers": 3}, "clean": {"auto": true}, "other": 1}"#;
+        let text = r#"{"news": {"days": 14, "later": true}, "review": {"rounds": 5, "clean_rounds": 2, "verifiers": 3}, "clean": {"auto": true}, "reflect": {"on_down": false}, "other": 1}"#;
 
         let set = parse(text, Path::new("settings.json")).unwrap();
 
@@ -623,6 +648,7 @@ mod tests {
                 review_clean_rounds: Some(2),
                 review_verifiers: Some(3),
                 clean_auto: Some(true),
+                reflect_on_down: Some(false),
             }
         );
     }
@@ -788,6 +814,14 @@ mod tests {
                     default: Value::Switch(false),
                     set: auto.1,
                 },
+                Setting {
+                    key: "reflect.on_down",
+                    label: "Reflect at the end",
+                    about: "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read",
+                    value: Value::Switch(true),
+                    default: Value::Switch(true),
+                    set: false,
+                },
             ],
         }
     }
@@ -803,7 +837,8 @@ mod tests {
                 Some(Key::ReviewRounds),
                 Some(Key::ReviewCleanRounds),
                 Some(Key::ReviewVerifiers),
-                Some(Key::CleanAuto)
+                Some(Key::CleanAuto),
+                Some(Key::ReflectOnDown)
             ]
         );
         assert_eq!(Key::from_name("news"), None);
@@ -850,7 +885,8 @@ mod tests {
              review.rounds       3    the default: How many rounds in a row hand findings back to a worker before a review stops. A repository's `heelr.json` wins over it\n\
              review.clean_rounds 1    the default: How many rounds in a row with nothing to fix end a review as ready. A repository's `heelr.json` wins over it\n\
              review.verifiers    1    the default: How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `heelr.json` wins over it\n\
-             clean.auto          off  the default: Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows"
+             clean.auto          off  the default: Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows\n\
+             reflect.on_down     on   the default: Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
         );
     }
 
@@ -1018,6 +1054,17 @@ mod tests {
 
         assert!(clean_auto(&engineer));
         assert!(!clean_auto(&Set::default()));
+    }
+
+    #[test]
+    fn reflect_on_down_is_the_engineers_and_on_without_it() {
+        let engineer = Set {
+            reflect_on_down: Some(false),
+            ..Set::default()
+        };
+
+        assert!(!reflect_on_down(&engineer));
+        assert!(reflect_on_down(&Set::default()));
     }
 
     #[test]

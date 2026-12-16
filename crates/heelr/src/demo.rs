@@ -19,8 +19,8 @@ use crate::checks;
 use crate::error::Error;
 use crate::hc::{
     AgentState, DEMO_LABEL, DEMO_SPACES, Hc, RUN_LABEL, Role, demo_space, drover_template,
-    find_labelled, live_terminals, require_template, reviewer_template, space_of,
-    verifier_template, worker_template,
+    find_labelled, live_terminals, reflector_template, require_template, reviewer_template,
+    space_of, verifier_template, worker_template,
 };
 use crate::publish_artifact::{self, Change};
 use crate::publish_file;
@@ -35,7 +35,7 @@ mod sample;
 mod script;
 
 pub use end::{Ended, end};
-pub(crate) use script::{fake_reading, fake_verifying};
+pub(crate) use script::{fake_reading, fake_reflecting, fake_verifying};
 use script::{fake_route, route};
 
 /// The version of the JSON `heelr demo --json` and `heelr demo end --json` print.
@@ -267,6 +267,10 @@ pub fn start(
     // The watcher reviews each run, and a reviewer that can't start would hold the demo.
     require_template(hc, reviewer_template(options.fake))?;
     require_template(hc, verifier_template(options.fake))?;
+    // Only the fake drover's route starts a reflector, because a real one costs a session.
+    if options.fake {
+        require_template(hc, reflector_template(true))?;
+    }
 
     let demo = Demo {
         space: space_id,

@@ -58,7 +58,7 @@ Each signal says what Heelr uses it for, where the code reads it, and what Heelr
   - **Without it:** Nothing reaches an agent after it starts. Without the hold, a line is submitted with whatever the engineer has half typed.
 - **Starting a template with a task, labels, a name, and a folder, under a parent it outlives (`--parent`, `--outlive-parent`, `--no-notify`), saying whether the task reached the agent, and the list of templates**
   - **Used for:** Workers, reviewers, verifiers, and the drover.
-  - **Read in:** `hc/launch.rs` `Launch::args`, `run.rs` `start`, `reviewer.rs` `read`, `verifier.rs` `judge`, `up.rs` `up_with`, `hc.rs` `require_template`.
+  - **Read in:** `hc/launch.rs` `Launch::args`, `run.rs` `start`, `reviewer.rs` `read`, `verifier.rs` `judge`, `reflect/reflector.rs` `start`, `up.rs` `up_with`, `hc.rs` `require_template`.
   - **Without it:** Without a parent to outlive, a drover that ends takes its workers with it, and the app lists a reviewer under nobody.
 - **Starting a program with no parent**
   - **Used for:** The watcher.
@@ -92,3 +92,7 @@ Each entry is something herdr-core doesn't do yet that would let Heelr drop a pa
   - **What Heelr could then drop:** the `draft_wait` setting it asks for, the `draft-wait` check in `heelr doctor`, and `hc/draft.rs`, which reads the setting. With a reported draft, or a refusal, the watcher could keep the news itself, and `watch/outbox.rs` could go too.
   - **What to check first:** whether a line that ends with a backslash and Enter, and a prompt recalled with the up arrow, count as a draft by then. Neither does at `74d904e`.
   - **Why it's here:** [heelr#107](https://github.com/si618/heelr/issues/107). Nothing is open in herdr-core for it.
+- **An event when `hc` types a held line.** Last read in herdr-core at `74d904e`, on 2026-12-16, which has none.
+  - **What to look for:** an event in `hc events` that names the terminal a held send was typed into, at the moment it's typed.
+  - **What Heelr could then drop:** the gap in which a watcher that ends sends held news again. Today the watcher learns that a held line went at the drover's next status change, or at the next event, up to 15 seconds later: [The drover](drover.md#the-drover), under "What `hc` typed is recorded at the drover's next status change, or at the next event".
+  - **Why it's here:** [heelr#128](https://github.com/si618/heelr/issues/128). Nothing is open in herdr-core for it.

@@ -254,6 +254,16 @@ fn start_titles_a_worker_and_the_drover_without_asking_what_was_delivered() {
 }
 
 #[test]
+fn start_titles_a_reflector_after_the_space() {
+    let (arguments, _) = started(&in_terminal(&[(ROLE_LABEL, "reflector")]));
+
+    assert_eq!(
+        arguments,
+        format!("--session-id {SESSION} -n space\u{a0}reflector")
+    );
+}
+
+#[test]
 fn start_gives_a_title_that_a_shell_keeps_as_one_word() {
     let (arguments, _) = started(&reviewing("security"));
 

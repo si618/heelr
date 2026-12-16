@@ -11,8 +11,8 @@ use ts_rs::{Config, TS};
 
 use crate::doctor::mod_schema;
 use crate::{
-    ask, clean, comments, demo, diff, findings, fixes, follow_ups, hc, inbox, marks, review, run,
-    settings, space_state, status, submit, up, waiting, watch,
+    ask, clean, comments, demo, diff, findings, fixes, follow_ups, hc, inbox, learn, marks, review,
+    run, settings, space_state, status, submit, up, waiting, watch,
 };
 
 const HEADER: &str = "\
@@ -22,7 +22,7 @@ const HEADER: &str = "\
 
 /// Where the declarations are kept, beside the mods that read them.
 fn path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mods/types/heelr.d.ts")
+    crate::playbook::fixture::checkout().join("mods/types/heelr.d.ts")
 }
 
 /// One exported declaration for each type, in the order given.
@@ -65,6 +65,8 @@ fn rendered() -> String {
         clean::items::SpaceLeft,
         clean::items::SessionLeft,
         clean::items::LearningLeft,
+        clean::items::SuggestionLeft,
+        learn::About,
         clean::items::FileLeft,
         // `heelr settings show --json`, and `set` and `unset`
         settings::Shown,

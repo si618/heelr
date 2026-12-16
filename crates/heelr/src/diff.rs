@@ -165,6 +165,10 @@ pub struct Diff {
     /// sends with its own. The diff has no row for them: their lines are counted in the
     /// round each was made on.
     pub pending_before: Vec<Comment>,
+    /// The notes of earlier rounds that no verifier judged. A later round doesn't record
+    /// a note again, so they're listed here for the engineer. The diff has no row for
+    /// them: their lines are those of the round each was recorded in.
+    pub notes_before: Vec<Thread>,
     /// The comments and the findings the next submission sends a mark on, by id, on this
     /// round or any other.
     pub marks_to_send: Vec<String>,
@@ -308,7 +312,8 @@ fn read(
         hold_largest(&mut files, keep, hold_over);
     }
     let replies = comments::replies(space, &worktree, &comments)?;
-    let ids = review::thread_ids(&comments, &threads);
+    let notes_before = marks::notes_before(space, &worktree, found.n)?;
+    let ids = review::thread_ids(&comments, &threads, &notes_before);
     let handed = reviewing::handed_back(space, &worktree, &rounds)?;
     let marks = marks::of(space, &worktree, &ids, &handed)?;
     // A thread is handed back when any finding that names it was.
@@ -357,6 +362,7 @@ fn read(
         handed_back,
         submissions,
         pending_before,
+        notes_before,
         marks_to_send,
         follow_ups_to_send,
         waiting,
@@ -776,6 +782,20 @@ impl Diff {
         }
         for comment in self.unplaced_comments.iter().filter_map(comment) {
             let _ = write!(text, "\n  {}", comment.to_line());
+        }
+        if !self.notes_before.is_empty() {
+            text.push_str("\nnoted in an earlier round, and judged by no verifier");
+        }
+        for thread in &self.notes_before {
+            let _ = write!(
+                text,
+                "\n  {}, as round {} froze it",
+                thread.to_line(),
+                thread.finding.round
+            );
+            if let Some(reply) = thread.reply_line() {
+                let _ = write!(text, "\n    {reply}");
+            }
         }
         text
     }

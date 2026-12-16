@@ -76,10 +76,12 @@ impl Herd {
             "heelr-worker",
             "heelr-reviewer",
             "heelr-verifier",
+            "heelr-reflector",
             "heelr-fake-drover",
             "heelr-fake-worker",
             "heelr-fake-reviewer",
             "heelr-fake-verifier",
+            "heelr-fake-reflector",
         ] {
             fs::write(templates.join(format!("{name}.md")), FAKE_TEMPLATE).unwrap();
         }
@@ -180,15 +182,27 @@ impl Herd {
 
     /// Waits until `reached` says the status of `space` is the one `what` describes.
     pub fn wait_for_in(&self, space: &str, what: &str, reached: impl Fn(&Value) -> bool) -> Value {
+        self.wait_for_json(space, &["status"], what, reached)
+    }
+
+    /// Waits until `reached` says what `heelr <args>` prints for `space` is what `what`
+    /// describes.
+    pub fn wait_for_json(
+        &self,
+        space: &str,
+        args: &[&str],
+        what: &str,
+        reached: impl Fn(&Value) -> bool,
+    ) -> Value {
         let start = Instant::now();
         loop {
-            let status = self.json_in(space, &["status"]);
-            if reached(&status) {
-                return status;
+            let printed = self.json_in(space, args);
+            if reached(&printed) {
+                return printed;
             }
             assert!(
                 start.elapsed() < PATIENCE,
-                "{what} didn't happen within {PATIENCE:?}: {status:#}"
+                "{what} didn't happen within {PATIENCE:?}: {printed:#}"
             );
             thread::sleep(Duration::from_millis(200));
         }

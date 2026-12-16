@@ -29,3 +29,6 @@ mods/types/herdr/
 .idea/
 .vscode/
 .DS_Store
+
+# Scratch copies, such as a file saved aside while a test is seen to fail
+*.bak

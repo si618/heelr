@@ -190,6 +190,29 @@ fn clean_gives_a_closed_spaces_name_folder_learnings_and_files() {
 }
 
 #[test]
+fn clean_gives_a_closed_spaces_suggestions_the_engineer_has_not_been_shown() {
+    let (state, _space) = space();
+    let gone = closed(&state, "sp2");
+    reflected(&gone);
+    for id in ["1.1", "1.2"] {
+        suggested(&gone, id, 1);
+    }
+    gone.suggestions()
+        .append(&serde_json::json!({ "record": "shown", "suggestions": ["1.1"], "at": 1 }))
+        .unwrap();
+
+    let items = items_of(&state);
+
+    assert_eq!(
+        serde_json::to_value(&items.closed[0].suggestions).unwrap(),
+        serde_json::json!([{
+            "id": "1.2", "at": crate::reflect::fixture::AT, "target": "repository",
+            "where": "AGENTS.md", "summary": "1.2 is wrong", "change": "change 1.2",
+        }])
+    );
+}
+
+#[test]
 fn clean_gives_no_name_for_a_closed_space_whose_log_names_none() {
     let (state, _space) = space();
     closed(&state, "sp2");

@@ -182,14 +182,10 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
     // The templates that differ, grouped by the stamp they hold, so one install from
     // another commit reads as one group and not one line for each template.
     let mut groups: Vec<(Option<&Stamp>, Vec<&str>)> = Vec::new();
-    for (name, stamp) in templates
-        .found
-        .iter()
-        .filter(|(_, stamp)| stamp.as_ref() != Some(own))
-    {
-        match groups.iter_mut().find(|(held, _)| *held == stamp.as_ref()) {
+    for (name, stamp) in templates.unlike(own) {
+        match groups.iter_mut().find(|(held, _)| *held == stamp) {
             Some((_, names)) => names.push(name),
-            None => groups.push((stamp.as_ref(), vec![name])),
+            None => groups.push((stamp, vec![name])),
         }
     }
     let stale = !groups.is_empty();

@@ -44,6 +44,8 @@ pub const REVIEWER_LABEL: &str = "heelr.reviewer";
 /// The label Heelr puts on a round's reviewer, to name the round it was started for. A later
 /// round can open while a verifier still judges an earlier one.
 pub const ROUND_LABEL: &str = "heelr.round";
+/// The label Heelr puts on a reflector, to name the reflection it reads by its number.
+pub const REFLECTION_LABEL: &str = "heelr.reflection";
 /// The label `heelr run done` sets on a worker before it ends the worker's terminal, to the
 /// time of the run's `done` news. `hc` keeps a finished terminal's labels for a day, so a
 /// watcher that starts after `heelr clean` removed that news still knows the run is over.
@@ -67,6 +69,8 @@ pub const DROVER_TEMPLATE: &str = "heelr-drover";
 pub const REVIEWER_TEMPLATE: &str = "heelr-reviewer";
 /// The `hc` template a round's verifier starts from, installed by `just install-templates`.
 pub const VERIFIER_TEMPLATE: &str = "heelr-verifier";
+/// The `hc` template a reflector starts from, installed by `just install-templates`.
+pub const REFLECTOR_TEMPLATE: &str = "heelr-reflector";
 /// The template a worker starts from when its agent is `heelr-fake-agent`.
 pub const FAKE_WORKER_TEMPLATE: &str = "heelr-fake-worker";
 /// The template the drover starts from when its agent is `heelr-fake-agent`.
@@ -76,17 +80,21 @@ pub const FAKE_DROVER_TEMPLATE: &str = "heelr-fake-drover";
 pub const FAKE_REVIEWER_TEMPLATE: &str = "heelr-fake-reviewer";
 /// The template a round's verifier starts from when its agent is `heelr-fake-agent`.
 pub const FAKE_VERIFIER_TEMPLATE: &str = "heelr-fake-verifier";
+/// The template a reflector starts from when its agent is `heelr-fake-agent`.
+pub const FAKE_REFLECTOR_TEMPLATE: &str = "heelr-fake-reflector";
 
 /// Every template this `heelr` starts, which are the ones `templates/` ships.
-pub const TEMPLATES: [&str; 8] = [
+pub const TEMPLATES: [&str; 10] = [
     WORKER_TEMPLATE,
     DROVER_TEMPLATE,
     REVIEWER_TEMPLATE,
     VERIFIER_TEMPLATE,
+    REFLECTOR_TEMPLATE,
     FAKE_WORKER_TEMPLATE,
     FAKE_DROVER_TEMPLATE,
     FAKE_REVIEWER_TEMPLATE,
     FAKE_VERIFIER_TEMPLATE,
+    FAKE_REFLECTOR_TEMPLATE,
 ];
 
 /// The template a round's reviewer starts from. `fake` chooses the one that needs no model.
@@ -104,6 +112,15 @@ pub const fn verifier_template(fake: bool) -> &'static str {
         FAKE_VERIFIER_TEMPLATE
     } else {
         VERIFIER_TEMPLATE
+    }
+}
+
+/// The template a reflector starts from. `fake` chooses the one that needs no model.
+pub const fn reflector_template(fake: bool) -> &'static str {
+    if fake {
+        FAKE_REFLECTOR_TEMPLATE
+    } else {
+        REFLECTOR_TEMPLATE
     }
 }
 
@@ -131,7 +148,7 @@ mod tests {
 
     #[test]
     fn templates_names_each_template_the_repository_ships() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let folder = crate::playbook::fixture::checkout().join("templates");
         let mut shipped: Vec<String> = std::fs::read_dir(folder)
             .unwrap()
             .filter_map(|entry| {

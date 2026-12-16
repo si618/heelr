@@ -235,6 +235,25 @@ fn start_briefs_the_first_round_on_the_change_since_the_base() {
 }
 
 #[test]
+fn start_points_a_later_round_at_the_commit_messages_since_the_base() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+    let second = round_of(&space, &repo, 2);
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let log = format!(
+        "- **The author's evidence:** `git log {}..{}`. The commit messages carry what the \
+         author found outside the repository, for what the diff can't show.",
+        second.base, second.snapshot
+    );
+    assert!(brief.contains(&log), "{brief}");
+}
+
+#[test]
 fn start_briefs_a_later_round_on_the_change_since_the_round_before() {
     let (_state, repo, space) = reviewed();
     findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
@@ -324,6 +343,32 @@ fn start_asks_a_later_round_to_raise_again_what_no_verifier_judged() {
     assert_eq!(settled, None, "{brief}");
     assert!(
         brief.contains("\n- F1 must (not verified) work.txt:2 beta is never read\n"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn start_tells_a_later_round_not_to_record_a_note_again() {
+    let (_state, repo, space) = reviewed();
+    let note = findings::Report {
+        severity: findings::Severity::Note,
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, note, 2).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let (open, settled) = (
+        brief.find("## Findings no verifier judged"),
+        brief.find("## Findings from earlier rounds"),
+    );
+    assert_eq!(open, None, "{brief}");
+    assert!(settled.is_some(), "{brief}");
+    assert!(
+        brief.contains("\n- F1 note (not verified) work.txt:2 beta is never read\n"),
         "{brief}"
     );
 }

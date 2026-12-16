@@ -1,0 +1,7 @@
+{
+  // `reflection.md` is the text a reflection puts under its `What to read for` heading, so
+  // it opens with a paragraph and has no heading of its own, as a reviewer's file does.
+  "config": {
+    "MD041": false
+  }
+}

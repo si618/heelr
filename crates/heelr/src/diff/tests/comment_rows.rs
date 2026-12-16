@@ -156,6 +156,73 @@ fn of_round_lists_a_comment_still_pending_on_an_earlier_round_apart_from_its_own
     assert_eq!(ids(&first.pending_before), [] as [&str; 0]);
 }
 
+#[test]
+fn of_round_lists_an_earlier_rounds_note_apart_from_its_own_findings() {
+    let (_state, repo, space) = reviewed();
+    let note = Report {
+        severity: findings::Severity::Note,
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, note, 2).unwrap();
+    let fixed = findings::Proposal::Fixed;
+    findings::reply(&space, repo.path(), "F1", fixed, "reads beta now", 2).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 3).unwrap();
+
+    let latest = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+    let first = of_round(&space, "sp1", repo.path(), Some(1), &[]).unwrap();
+
+    let ids = |threads: &[Thread]| -> Vec<String> {
+        threads
+            .iter()
+            .map(|thread| thread.finding.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&latest.threads), [] as [&str; 0]);
+    assert_eq!(ids(&latest.notes_before), ["F1"]);
+    assert_eq!(ids(&first.threads), ["F1"]);
+    assert_eq!(ids(&first.notes_before), [] as [&str; 0]);
+    assert!(
+        latest.to_text().ends_with(
+            "\nnoted in an earlier round, and judged by no verifier\n  F1 note (not verified) work.txt:2 beta is never read, as round 1 froze it\n    the worker proposes fixed: reads beta now"
+        ),
+        "{}",
+        latest.to_text()
+    );
+}
+
+#[test]
+fn of_round_gives_the_mark_on_an_earlier_rounds_note_and_drops_one_a_thumb_up_settled() {
+    let (_state, repo, space) = reviewed();
+    for line in [1, 2] {
+        let note = Report {
+            line,
+            severity: findings::Severity::Note,
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+    }
+    marks::give(&space, repo.path(), "F1", Some(marks::Mark::Down), 3).unwrap();
+    marks::give(&space, repo.path(), "F2", Some(marks::Mark::Up), 3).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+
+    let latest = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+
+    let notes: Vec<&str> = latest
+        .notes_before
+        .iter()
+        .map(|thread| thread.finding.id.as_str())
+        .collect();
+    let marked: Vec<(&str, marks::Mark)> = latest
+        .marks
+        .iter()
+        .map(|latest| (latest.on.as_str(), latest.mark))
+        .collect();
+    assert_eq!(notes, ["F1"]);
+    assert_eq!(marked, [("F1", marks::Mark::Down)]);
+}
+
 fn say(space: &Space, repo: &TempDir, file: Option<&str>, line: Option<u32>, body: &str) {
     let said = comments::Said {
         file: file.map(String::from),

@@ -626,7 +626,26 @@ const VERDICTS = {
   "pre-existing": "pre-existing",
   rejected: "rejected",
   unverified: "not verified",
+  // Not a verdict heelr gives: a note with none, which no verifier judges.
+  note: "no verifier",
 };
+
+/**
+ * Whether a thread is a note with no verdict. heelr sends a note to no verifier, so it
+ * waits for nobody, and stays for you to read.
+ * @param {Thread} thread
+ */
+const noteWithoutVerdict = (thread) =>
+  thread.verdict === "unverified" && thread.finding.severity === "note";
+
+/**
+ * The words for a thread's verdict.
+ * @param {Thread} thread
+ */
+const verdictOf = (thread) =>
+  noteWithoutVerdict(thread)
+    ? VERDICTS.note
+    : (VERDICTS[thread.verdict] ?? String(thread.verdict));
 
 // The severities a worker is sent to fix.
 const TO_FIX = ["must", "should"];
@@ -634,12 +653,13 @@ const TO_FIX = ["must", "should"];
 /**
  * The theme colour for a finding. One a verifier rejected is dimmed, one that waits for
  * its verifier shows as working, and a confirmed one the worker has to fix shows as
- * blocked.
+ * blocked. A note with no verdict waits for no verifier, so it shows as unknown.
  * @param {Thread} thread
  */
 function colourOf(thread) {
   if (thread.verdict === "rejected") return "dim";
   if (thread.verdict === "pre-existing") return "muted";
+  if (noteWithoutVerdict(thread)) return "unknown";
   if (thread.verdict === "unverified") return "working";
   return TO_FIX.includes(thread.finding.severity) ? "blocked" : "idle";
 }
@@ -662,7 +682,7 @@ function findingRow(diff, thread) {
     label: `${finding.id} ${finding.severity}${
       answer ? ` · worker ${answer.proposes}` : ""
     }${said.marked}${said.follows}${said.waits ? " · waiting for the worker" : ""}`,
-    verdict: VERDICTS[thread.verdict] ?? String(thread.verdict),
+    verdict: verdictOf(thread),
     colour: colourOf(thread),
     summary: finding.summary,
     waits: said.waits,
@@ -778,13 +798,40 @@ function threadOf(diff, id) {
 }
 
 /**
+ * The thread of an earlier round's note that's still open, or null. A later round
+ * doesn't record a note again, so heelr lists it in `notes_before`. You can mark it, and
+ * a thumb up settles it, but you don't follow it up from here.
+ * @param {ReviewDiff} diff
+ * @param {string | null} id
+ */
+function noteBefore(diff, id) {
+  return (diff.notes_before ?? []).find((t) => t.finding.id === id) ?? null;
+}
+
+/**
+ * The thread that shows the finding `id`: one of the round's own, or an earlier round's
+ * note the round lists. Null for a comment's id, or a finding the diff doesn't hold.
+ * @param {ReviewDiff} diff
+ * @param {string | null} id
+ */
+const shownFinding = (diff, id) => threadOf(diff, id) ?? noteBefore(diff, id);
+
+/**
+ * Whether `id` is a note's thread, which a thumb up settles in place of asking for a fix.
+ * @param {ReviewDiff} diff
+ * @param {string} id
+ */
+const isNote = (diff, id) =>
+  shownFinding(diff, id)?.finding.severity === "note";
+
+/**
  * What the worker answered to a comment or in a finding's thread, the earliest first. A
  * thread of findings is one thread, so an answer to a finding it stands for is in it.
  * @param {ReviewDiff} diff
  * @param {string} id
  */
 function answers(diff, id) {
-  const thread = threadOf(diff, id);
+  const thread = shownFinding(diff, id);
   if (thread) return thread.replies ?? [];
   return (diff.replies ?? []).filter((reply) => reply.on === id);
 }
@@ -849,13 +896,14 @@ const MARKS_TO_GIVE = [
 ];
 
 /**
- * Whether a mark is on a finding itself: the round holds the finding, and the worker
- * hasn't answered in its thread. Any other mark is on the worker's latest answer.
+ * Whether a mark is on a finding itself: the round holds the finding, or lists it as an
+ * earlier round's note, and the worker hasn't answered in its thread. Any other mark is
+ * on the worker's latest answer.
  * @param {ReviewDiff} diff
  * @param {string} id
  */
 const onFinding = (diff, id) =>
-  threadOf(diff, id) !== null && answers(diff, id).length === 0;
+  shownFinding(diff, id) !== null && answers(diff, id).length === 0;
 
 /**
  * Whether heelr handed a finding to the run's worker to fix.
@@ -866,13 +914,17 @@ const handedBack = (diff, id) => (diff.handed_back ?? []).includes(id);
 
 /**
  * What the worker does about a mark on a finding it hasn't answered. A thumb up tells it
- * to fix a finding it wasn't handed. A thumb down stops a fix, and when the worker
- * already has the finding, only a follow-up sent now reaches it before it fixes it.
+ * to fix a finding it wasn't handed, and settles a note, which goes to nobody. A thumb
+ * down stops a fix, and when the worker already has the finding, only a follow-up sent
+ * now reaches it before it fixes it.
  * @param {string} name The mark, as the CLI names it.
  * @param {string} id
  * @param {boolean} handed Whether heelr handed the finding to the worker to fix.
+ * @param {boolean} note Whether the finding is a note.
  */
-function toldOf(name, id, handed) {
+function toldOf(name, id, handed, note) {
+  if (name === "up" && note)
+    return `settles ${id}, so later rounds don't list it`;
   if (name === "up")
     return handed
       ? `the worker already has ${id} to fix`
@@ -893,7 +945,7 @@ function toldOf(name, id, handed) {
  */
 const meaning = (diff, mark, id) =>
   onFinding(diff, id)
-    ? `${mark.finding} · ${toldOf(mark.name, id, handedBack(diff, id))}`
+    ? `${mark.finding} · ${toldOf(mark.name, id, handedBack(diff, id), isNote(diff, id))}`
     : mark.says;
 
 /**
@@ -932,7 +984,7 @@ function markOn(diff, id) {
     asked: made?.asked === true,
     means: meaning(diff, mark, id),
     told: onFinding(diff, id)
-      ? toldOf(mark.name, id, handedBack(diff, id))
+      ? toldOf(mark.name, id, handedBack(diff, id), isNote(diff, id))
       : null,
   };
 }
@@ -966,7 +1018,7 @@ function followUpsToSend(diff) {
  */
 function exchange(diff, id) {
   const count = answers(diff, id).length;
-  const mark = count > 0 || threadOf(diff, id) ? markOn(diff, id) : null;
+  const mark = count > 0 || shownFinding(diff, id) ? markOn(diff, id) : null;
   const blocked = (/** @type {string | null | undefined} */ sent) =>
     !!sent && (diff.waiting ?? []).includes(sent);
   const back = mark?.sent ?? null;
@@ -2021,8 +2073,9 @@ export const raised = (cap) => (cap ?? FILE_CAP) + 1000;
  * the diff shows: a comment on the file as a whole, and a comment or a finding on a line
  * of it too far from a change. Each says where it is. With no `path`, they're the ones
  * on the round's page: a comment on the round, a comment or a finding on a file the
- * round didn't change, and last each comment still pending on an earlier round, with its
- * round. Comments come before findings.
+ * round didn't change, and each comment still pending on an earlier round, with its
+ * round. Comments come before findings, and last come the notes of earlier rounds that no
+ * verifier judged, each with its round.
  * @param {ReviewDiff} diff
  * @param {string | null} path
  * @returns {(FindingItem | CommentItem)[]}
@@ -2063,7 +2116,15 @@ export function outside(diff, path) {
       ...findingRow(diff, thread),
       place: placeOf(thread.finding),
     }));
-  return [...comments, ...before, ...findings];
+  const notes = (path === null ? (diff.notes_before ?? []) : []).map(
+    (thread) => ({
+      key: findingKey(thread.finding.id),
+      kind: /** @type {const} */ ("finding"),
+      ...findingRow(diff, thread),
+      place: `${placeOf(thread.finding)} · round ${thread.finding.round}`,
+    }),
+  );
+  return [...comments, ...before, ...findings, ...notes];
 }
 
 /**
@@ -2213,6 +2274,12 @@ export function threadRows(diff) {
       key: `thread|${comment.id}`,
       ...commentRow(diff, comment),
       finding: false,
+      path: null,
+    })),
+    ...(diff.notes_before ?? []).map((thread) => ({
+      key: `thread|${thread.finding.id}`,
+      ...findingRow(diff, thread),
+      finding: true,
       path: null,
     })),
   ];
@@ -3471,10 +3538,10 @@ function placeOf(finding) {
  * @returns {{ label: string, text: string, colour?: string }[]}
  */
 export function detail(diff, id) {
-  const thread = threadOf(diff, id);
+  const thread = threadOf(diff, id) ?? noteBefore(diff, id);
   if (!thread) return [];
   const { finding } = thread;
-  const verdict = VERDICTS[thread.verdict] ?? String(thread.verdict);
+  const verdict = verdictOf(thread);
   /** @type {{ label: string, text: string | null, colour?: string }[]} */
   const parts = [
     {

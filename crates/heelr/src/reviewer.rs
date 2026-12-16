@@ -467,8 +467,12 @@ fn brief(slice: &Slice) -> String {
          you read.\n\n\
          ## What to read\n\n\
          - **The change:** `git diff {from} {to}`\n\
-         - **A file as the round froze it:** `git show {to}:<path>`\n",
-        slice.worktree, round.n
+         - **A file as the round froze it:** `git show {to}:<path>`\n\
+         - **The author's evidence:** `git log {base}..{to}`. The commit messages carry what \
+         the author found outside the repository, for what the diff can't show.\n",
+        slice.worktree,
+        round.n,
+        base = round.base
     );
     match slice.since {
         Some(since) => {
@@ -554,12 +558,12 @@ fn brief(slice: &Slice) -> String {
     let (settled, open): (Vec<&Thread>, Vec<&Thread>) = slice
         .known
         .iter()
-        .partition(|thread| thread.verdict.settles());
+        .partition(|thread| !thread.awaits_verdict());
     if !settled.is_empty() {
         text.push_str(
             "\n## Findings from earlier rounds\n\n\
              Don't record these again. Heelr refuses one that's already confirmed, \
-             pre-existing, or rejected.\n\n",
+             pre-existing, or rejected, and a note over an earlier note.\n\n",
         );
         for thread in settled {
             let _ = writeln!(text, "- {}", thread.to_line());

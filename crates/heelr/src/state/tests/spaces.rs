@@ -86,6 +86,8 @@ fn space_names_its_folder_and_files_after_the_plan() {
     );
     assert_eq!(space.reflections_folder(), dir.join("reflections"));
     assert_eq!(space.reflection(2), dir.join("reflections").join("2.md"));
+    assert_eq!(space.suggestions().path(), dir.join("suggestions.jsonl"));
+    assert_eq!(space.reflector_lock(), dir.join("reflector.lock"));
 }
 
 #[test]

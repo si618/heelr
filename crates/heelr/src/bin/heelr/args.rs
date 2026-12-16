@@ -138,7 +138,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// End the space's watcher, so `heelr up` can start it again
+    /// End the space's watcher, so `heelr up` can start it again, and start an agent that reads what the space's agents learned
     Down {
         /// The space to end it in. Defaults to the space of the terminal this runs in
         #[arg(long)]
@@ -146,6 +146,9 @@ pub(crate) enum Command {
         /// End the space's drover as well, which loses its conversation
         #[arg(long)]
         drover: bool,
+        /// Start a reflection even when your `reflect.on_down` is off. With nothing to read, or while a reflector still reads, it starts none
+        #[arg(long)]
+        reflect: bool,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
@@ -186,7 +189,13 @@ pub(crate) enum Command {
         json: bool,
     },
     /// Gather the learnings no reflection has read, a digest of each run, and the prompts the space used, into one file
+    #[command(args_conflicts_with_subcommands = true)]
     Reflect {
+        #[command(subcommand)]
+        command: Option<ReflectCommand>,
+        /// Also start an agent that reads the file and suggests changes, which `heelr reflect show` prints
+        #[arg(long)]
+        read: bool,
         /// The space to reflect on. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
@@ -242,6 +251,51 @@ pub(crate) enum Command {
 pub(crate) enum DemoCommand {
     /// Stop the demo's terminals, and remove everything the demo wrote
     End {
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ReflectCommand {
+    /// Print what the space's reflectors suggested. In your own terminal, `heelr up` then stops saying that it waits
+    Show {
+        /// The number of the reflection. Defaults to each one a reflector read
+        n: Option<u32>,
+        /// The space to show. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text. It doesn't count as you reading them
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a change you suggest. Only a reflector runs this. Cite at least one learning or line of the digest
+    Suggest {
+        /// Where the fix would go: Heelr itself, a prompt, the repository, or the work
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(learn::About::NAMES))]
+        target: String,
+        /// The file or the command to change
+        #[arg(long = "where", value_name = "FILE OR COMMAND", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        place: String,
+        /// What's wrong, in one sentence
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        summary: String,
+        /// What to add or change
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        change: String,
+        /// A learning it rests on, such as L2. Repeat it for each
+        #[arg(long = "learning", value_name = "ID")]
+        learnings: Vec<String>,
+        /// A line of the digest it rests on, such as D3. Repeat it for each
+        #[arg(long, value_name = "ID")]
+        digest: Vec<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Say that you've read the whole reflection, so its learnings count as read. Only a reflector runs this
+    Done {
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
@@ -518,7 +572,8 @@ pub(crate) enum ReviewCommand {
         #[arg(value_name = "ID")]
         comment: String,
         /// The answer settles it. On a finding the worker hasn't answered: you agree with
-        /// it, and the worker is told to fix it unless it already has it to fix
+        /// it, and the worker is told to fix it unless it already has it to fix. On a note:
+        /// it settles the note, which goes to nobody, and later rounds don't list it
         #[arg(long, group = "mark")]
         up: bool,
         /// The answer doesn't settle it. On a finding the worker hasn't answered: you

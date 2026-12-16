@@ -6,30 +6,96 @@
 //! starts after them. Its lock also numbers the reflections, so two at once neither share a
 //! number nor cover a learning twice. The file is written before its record, so a
 //! `heelr reflect` that stops between the two leaves its learnings unread.
+//!
+//! `heelr reflect --read` starts an agent on the file, in [`reflector`]. A reflection it
+//! reads leaves its learnings unread until the agent runs `heelr reflect done`, so an agent
+//! that never started, or that ended early, loses none: the next reflection covers them
+//! again. What it suggests is in [`suggestions`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::demo;
 use crate::error::Error;
 use crate::findings::role_title;
 use crate::hc::{Hc, space_of};
 use crate::learn::Learning;
+use crate::playbook;
 use crate::report::utc;
+use crate::reviewer::is_fake;
 use crate::roles::{self, Command};
-use crate::state::{Space, write_whole};
+use crate::settings;
+use crate::stamp::{self, Stamp};
+use crate::state::{Platform, Space, write_whole};
 
 pub mod digest;
+pub mod folders;
 pub mod prompts;
+pub mod reflector;
+pub mod show;
+pub mod suggestions;
 
 use digest::{Digest, KINDS, VERDICTS};
-use prompts::Prompts;
+use folders::{Folders, Of};
+use prompts::{Prompts, Templates};
 
 /// The version of the JSON `heelr reflect --json` prints.
 pub const SCHEMA: u32 = 1;
+
+/// What a reflector reads for, unless the engineer's config folder holds a file of their own.
+pub const READS_FOR: &str = include_str!("reflect/reflection.md");
+
+/// The name of the engineer's own [`READS_FOR`], in Heelr's config folder.
+pub const READS_FOR_FILE: &str = "reflection.md";
+
+/// What a reflection needs to know of the machine's Heelr.
+#[derive(Debug, Clone, Default)]
+pub struct Installed {
+    /// This build's commit.
+    pub own: Option<Stamp>,
+    /// The checkout this build came from, which holds the templates' text.
+    pub checkout: Option<PathBuf>,
+    /// The folder herdr-core reads the installed templates from.
+    pub templates: Option<PathBuf>,
+    /// Where the engineer's own [`READS_FOR`] would be.
+    pub reads_for: Option<PathBuf>,
+}
+
+impl Installed {
+    /// What this process's program and environment say.
+    pub fn from_env() -> Self {
+        let program = std::env::current_exe().ok();
+        Self {
+            own: stamp::own(),
+            checkout: program.as_deref().and_then(stamp::checkout_of),
+            templates: stamp::templates_folder(Platform::current(), |name| std::env::var_os(name)),
+            reads_for: settings::file_from_env().map(|file| file.with_file_name(READS_FOR_FILE)),
+        }
+    }
+
+    /// What a reflector reads for: the engineer's file when there is one, else Heelr's. It's
+    /// without its front matter, as a reviewer's file is in a brief.
+    fn reads_for(&self) -> Result<String, Error> {
+        let Some(path) = &self.reads_for else {
+            return Ok(playbook::body(READS_FOR).to_string());
+        };
+        match fs::read_to_string(path) {
+            Ok(text) => Ok(playbook::body(&text).to_string()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Ok(playbook::body(READS_FOR).to_string())
+            }
+            Err(source) => Err(Error::State {
+                path: path.clone(),
+                source,
+            }),
+        }
+    }
+}
 
 /// One line of `reflections.jsonl`: a reflection `heelr reflect` wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +106,17 @@ pub struct Reflection {
     pub at: u64,
     /// The ids of the learnings it covered, which no earlier reflection had.
     pub learnings: Vec<String>,
+    /// How many lines of its digest have an id a suggestion can cite, from `D1`. Only a
+    /// reflection written for a reflector has it, and one without it has no reflector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citable: Option<usize>,
+}
+
+impl Reflection {
+    /// Whether it was written for a reflector.
+    pub const fn is_for_reflector(&self) -> bool {
+        self.citable.is_some()
+    }
 }
 
 /// What `heelr reflect` wrote.
@@ -69,15 +146,37 @@ pub fn reflect(
     hc: &impl Hc,
     root: &Path,
     named: Option<&str>,
+    installed: &Installed,
     at: u64,
 ) -> Result<Reflected, Error> {
-    roles::check(hc, Command::Reflect, None)?;
+    let (space, id) = checked_space(hc, root, named, Command::Reflect)?;
+    write(&space, &id, installed, Audience::Person, at)
+}
+
+/// The space `named`, else the one this runs in, and its id, once `command` can run here. A
+/// space with no state folder is refused, so a mistyped `--space` makes none.
+fn checked_space(
+    hc: &impl Hc,
+    root: &Path,
+    named: Option<&str>,
+    command: Command,
+) -> Result<(Space, String), Error> {
+    roles::check(hc, command, None)?;
     let id = space_of(hc, named)?;
     let space = Space::new(root, &id)?;
     if !space.dir().is_dir() {
         return Err(Error::NoSpaceState { space: id });
     }
-    write(&space, &id, at)
+    Ok((space, id))
+}
+
+/// Who a reflection is written for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Audience {
+    /// The drover or the engineer, who has it as soon as it's written.
+    Person,
+    /// A reflector, whose brief it is.
+    Reflector,
 }
 
 /// Writes the next reflection of `space`, whose id is `id`, at `at`. Under the lock of
@@ -85,21 +184,49 @@ pub fn reflect(
 /// and then the cursor is recorded. When the cursor can't be recorded, the file is removed
 /// before the lock ends. When the process stops between the two, the file has no record:
 /// its learnings stay unread, and the next reflection takes its number and writes over it.
-pub(crate) fn write(space: &Space, id: &str, at: u64) -> Result<Reflected, Error> {
-    let prompts = prompts::prompts(space)?;
+fn write(
+    space: &Space,
+    id: &str,
+    installed: &Installed,
+    audience: Audience,
+    at: u64,
+) -> Result<Reflected, Error> {
+    let prompts = prompts::prompts(space, installed)?;
+    let folders = folders::folders(space)?;
+    let reads_for = match audience {
+        Audience::Person => None,
+        Audience::Reflector => Some(installed.reads_for()?),
+    };
+    let finished = suggestions::finished(space)?;
     space.reflections().append_after_or_undo(
         |reflections: Vec<Reflection>| {
             let learnings = space.learnings().read::<Learning>()?.records;
             let digests = digest::digest(space, &learnings)?;
             let n = reflections.iter().map(|done| done.n).max().unwrap_or(0) + 1;
-            let unread = unread_of(learnings, &reflections);
+            let unread = unread_of(learnings, &reflections, &finished);
             let ids: Vec<String> = unread.iter().map(|learning| learning.id.clone()).collect();
             let path = space.reflection(n);
-            write_whole(&path, &page(id, n, at, &unread, &digests, &prompts))?;
+            let mut record = String::new();
+            let citable = digest_section(&mut record, &digests);
+            folders_section(&mut record, &folders);
+            let brief = reads_for
+                .as_deref()
+                .map(|reads_for| brief_section(space, reads_for, &ids, citable));
+            let page = page(
+                id,
+                n,
+                at,
+                brief.as_deref().unwrap_or_default(),
+                &unread,
+                &record,
+                &prompts,
+            );
+            write_whole(&path, &page)?;
             let record = Reflection {
                 n,
                 at,
                 learnings: ids.clone(),
+                citable: brief.is_some().then_some(citable),
             };
             let reflected = Reflected {
                 schema: SCHEMA,
@@ -117,11 +244,16 @@ pub(crate) fn write(space: &Space, id: &str, at: u64) -> Result<Reflected, Error
     )
 }
 
-/// The learnings in `space` that no reflection has covered, the oldest first.
+/// The learnings in `space` that no reflection has read, the oldest first. One that a
+/// reflector still reads, or ended without finishing, has read none.
 pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
     let learnings = space.learnings().read::<Learning>()?.records;
     let reflections = space.reflections().read::<Reflection>()?.records;
-    Ok(unread_of(learnings, &reflections))
+    Ok(unread_of(
+        learnings,
+        &reflections,
+        &suggestions::finished(space)?,
+    ))
 }
 
 /// The files of the reflections `space` holds, the first first.
@@ -139,10 +271,16 @@ pub fn written(space: &Space) -> Result<Vec<PathBuf>, Error> {
 }
 
 /// The `learnings` that none of `reflections` covered. A reflection the engineer deleted
-/// still covers its learnings.
-fn unread_of(learnings: Vec<Learning>, reflections: &[Reflection]) -> Vec<Learning> {
+/// still covers its learnings. One written for a reflector covers them once it's among the
+/// `finished`.
+fn unread_of(
+    learnings: Vec<Learning>,
+    reflections: &[Reflection],
+    finished: &BTreeSet<u32>,
+) -> Vec<Learning> {
     let covered: BTreeSet<&str> = reflections
         .iter()
+        .filter(|done| is_read(done, finished))
         .flat_map(|done| done.learnings.iter().map(String::as_str))
         .collect();
     learnings
@@ -151,13 +289,39 @@ fn unread_of(learnings: Vec<Learning>, reflections: &[Reflection]) -> Vec<Learni
         .collect()
 }
 
-/// The reflection's text.
+/// Whether `reflection` has been read, where `finished` are the ones a reflector finished.
+/// The person who asked for one has it as soon as it's written.
+fn is_read(reflection: &Reflection, finished: &BTreeSet<u32>) -> bool {
+    !reflection.is_for_reflector() || finished.contains(&reflection.n)
+}
+
+/// The part of a reflection that makes it a reflector's brief: what to read for, or in a
+/// demo with fake agents the scenario the reflector plays. The scenario cites the first of
+/// `learnings`, else the first of the `citable` lines of the digest.
+fn brief_section(space: &Space, reads_for: &str, learnings: &[String], citable: usize) -> String {
+    if !is_fake(space) {
+        return format!("\n## What to read for\n\n{}\n", reads_for.trim());
+    }
+    let cited = match (learnings.first(), citable) {
+        (Some(id), _) => Some(("--learning", id.as_str())),
+        (None, 0) => None,
+        (None, _) => Some(("--digest", "D1")),
+    };
+    format!(
+        "\n## Scenario\n\nA fake reflector plays this scenario in place of a model.\n\n```json\n{}\n```\n",
+        demo::fake_reflecting(cited)
+    )
+}
+
+/// The reflection's text. `brief` and `record` are parts of it, already written. `record` is
+/// what the space's state says: the digest, and the folders its agents worked in.
 fn page(
     id: &str,
     n: u32,
     at: u64,
+    brief: &str,
     unread: &[Learning],
-    digests: &[Digest],
+    record: &str,
     prompts: &Prompts,
 ) -> String {
     let mut text = format!("# Reflection {n} of space {id}\n\nWritten {}.", utc(at));
@@ -171,8 +335,9 @@ fn page(
             ids.join(", ")
         );
     }
+    text.push_str(brief);
     learnings_section(&mut text, unread);
-    digest_section(&mut text, digests);
+    text.push_str(record);
     prompts_section(&mut text, prompts);
     text
 }
@@ -214,11 +379,30 @@ fn learnings_section(text: &mut String, unread: &[Learning]) {
     }
 }
 
-fn digest_section(text: &mut String, digests: &[Digest]) {
+/// Gives each line of a digest that states a fact an id, from `D1`, so a suggestion can cite
+/// it as it cites a learning.
+#[derive(Default)]
+struct Lines(usize);
+
+impl Lines {
+    fn next(&mut self) -> String {
+        self.0 += 1;
+        digest_id(self.0)
+    }
+}
+
+/// The id of line `n` of a reflection's digest.
+fn digest_id(n: usize) -> String {
+    format!("D{n}")
+}
+
+/// Writes the digest, and returns how many of its lines have an id.
+fn digest_section(text: &mut String, digests: &[Digest]) -> usize {
+    let mut lines = Lines::default();
     text.push_str("\n## Digest\n");
     if digests.is_empty() {
         text.push_str("\nNo run or review is in the space's state.\n");
-        return;
+        return lines.0;
     }
     for digest in digests {
         let _ = match (&digest.run, &digest.review) {
@@ -229,17 +413,24 @@ fn digest_section(text: &mut String, digests: &[Digest]) {
         let _ = match &digest.review {
             Some(review) => writeln!(
                 text,
-                "- **Review:** `{review}`, {}{}",
+                "- **Review:** **{}**, `{review}`, {}{}",
+                lines.next(),
                 count(digest.rounds, "round", "rounds"),
                 shared(&digest.shared_with)
             ),
             None => writeln!(text, "- **Review:** none"),
         };
-        findings_table(text, digest);
+        findings_table(text, digest, &mut lines);
         if !digest.wontfix.is_empty() {
             text.push_str("- **Replies marked `wontfix`:**\n");
             for reply in &digest.wontfix {
-                let _ = writeln!(text, "  - On `{}`: {}", reply.on, one_line(&reply.note));
+                let _ = writeln!(
+                    text,
+                    "  - **{}**, on `{}`: {}",
+                    lines.next(),
+                    reply.on,
+                    one_line(&reply.note)
+                );
             }
         }
         if !digest.not_reviewed.is_empty() {
@@ -247,15 +438,17 @@ fn digest_section(text: &mut String, digests: &[Digest]) {
             for skipped in &digest.not_reviewed {
                 let _ = writeln!(
                     text,
-                    "  - Round {}, `{}`: {}",
+                    "  - **{}**, round {}, `{}`: {}",
+                    lines.next(),
                     skipped.round,
                     skipped.reviewer,
                     one_line(&skipped.reason)
                 );
             }
         }
-        news_lines(text, digest);
+        news_lines(text, digest, &mut lines);
     }
+    lines.0
 }
 
 /// What a reader of a review's line needs to know when other runs share the review.
@@ -271,7 +464,7 @@ fn shared(others: &[String]) -> String {
     )
 }
 
-fn findings_table(text: &mut String, digest: &Digest) {
+fn findings_table(text: &mut String, digest: &Digest, lines: &mut Lines) {
     if digest.findings.is_empty() {
         if digest.review.is_some() {
             text.push_str("- **Findings:** none\n");
@@ -281,18 +474,23 @@ fn findings_table(text: &mut String, digest: &Digest) {
     let heads: Vec<&str> = VERDICTS.iter().map(|verdict| verdict.words()).collect();
     let _ = writeln!(
         text,
-        "- **Findings:**\n\n  | Reviewer | {} |\n  | --- |{}",
+        "- **Findings:**\n\n  | Line | Reviewer | {} |\n  | --- | --- |{}",
         heads.join(" | "),
         " ---: |".repeat(heads.len())
     );
     for (reviewer, counts) in &digest.findings {
         let cells: Vec<String> = counts.iter().map(ToString::to_string).collect();
-        let _ = writeln!(text, "  | `{reviewer}` | {} |", cells.join(" | "));
+        let _ = writeln!(
+            text,
+            "  | **{}** | `{reviewer}` | {} |",
+            lines.next(),
+            cells.join(" | ")
+        );
     }
     text.push('\n');
 }
 
-fn news_lines(text: &mut String, digest: &Digest) {
+fn news_lines(text: &mut String, digest: &Digest, lines: &mut Lines) {
     if digest.news.is_empty() {
         text.push_str(
             "- **News:** none of `failed`, `turn-ended`, `needs-you`, or `review-stopped`\n",
@@ -308,11 +506,50 @@ fn news_lines(text: &mut String, digest: &Digest) {
         .collect();
     let _ = writeln!(text, "- **News:** {}", counts.join(", "));
     for told in &digest.news {
-        let _ = write!(text, "  - {}, `{}`", utc(told.at), kind_name(told.kind));
+        let _ = write!(
+            text,
+            "  - **{}**, {}, `{}`",
+            lines.next(),
+            utc(told.at),
+            kind_name(told.kind)
+        );
         if let Some(detail) = &told.detail {
             let _ = write!(text, ": {}", one_line(detail));
         }
         text.push('\n');
+    }
+}
+
+/// Where the space's agents worked. A reflector starts in one folder, and the space can hold
+/// work from several repositories.
+fn folders_section(text: &mut String, folders: &Folders) {
+    text.push_str("\n## Folders\n\n");
+    if folders.drover.is_none() && folders.work.is_empty() {
+        text.push_str("The space records no folder its agents worked in.\n");
+        return;
+    }
+    text.push_str(
+        "Read a repository's files, such as `AGENTS.md`, `REVIEW.md`, and `heelr.json`, by their full path in the checkout that holds the folder of the run or review they're about. The folder you started in can be another repository.\n\n",
+    );
+    let mut line = |label: &str, folder: &Path, repository: Option<&PathBuf>| {
+        let _ = write!(text, "- **{label}:** `{}`", folder.display());
+        if let Some(repository) = repository {
+            let _ = write!(text, ", in a worktree of `{}`", repository.display());
+        }
+        if !folder.is_dir() {
+            text.push_str(". The folder is gone");
+        }
+        text.push('\n');
+    };
+    if let Some(drover) = &folders.drover {
+        line("The drover", drover, None);
+    }
+    for work in &folders.work {
+        let label = match &work.of {
+            Of::Run(run) => format!("Run `{run}`"),
+            Of::Review(review) => format!("Review `{review}`, of no run"),
+        };
+        line(&label, &work.folder, work.repository.as_ref());
     }
 }
 
@@ -339,16 +576,34 @@ fn prompts_section(text: &mut String, prompts: &Prompts) {
     one(text, "Route", prompts.route.as_ref());
     many(text, "Run briefs", &prompts.briefs);
     many(text, "Round briefs", &prompts.rounds);
-    let templates: Vec<String> = prompts
-        .templates
-        .iter()
-        .map(|name| format!("`{name}`"))
-        .collect();
-    let _ = writeln!(
-        text,
-        "- **Templates:** {}. `hc templates` lists them, and Heelr's `templates/` folder holds their sources.",
-        templates.join(", ")
-    );
+    templates_lines(text, &prompts.templates);
+}
+
+/// The templates the space's agents started from: the files of their text, and whether the
+/// installed templates are stamped with the same commit.
+fn templates_lines(text: &mut String, templates: &Templates) {
+    match &templates.text {
+        Some(source) => {
+            let about = if source.same_commit {
+                "Each installed template is stamped with the commit these files are from. A prompt that was edited after it was installed keeps its stamp, so it can still differ."
+            } else {
+                "What's installed might differ from these files, because the two aren't known to be from one commit."
+            };
+            let _ = writeln!(text, "- **Templates:** {about}");
+            for name in templates.names {
+                let path = source.folder.join(format!("{name}.md"));
+                let _ = writeln!(text, "  - `{}`", path.display());
+            }
+        }
+        None => {
+            let names = templates.names.map(|name| format!("`{name}`"));
+            let _ = writeln!(
+                text,
+                "- **Templates:** {}. Their text can't be read here, because the Heelr checkout this `heelr` was built from isn't on this machine.",
+                names.join(", ")
+            );
+        }
+    }
 }
 
 /// `kind` as `news.jsonl` writes it.
@@ -364,13 +619,16 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn count(n: usize, one: &str, many: &str) -> String {
+pub(crate) fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 {
         format!("1 {one}")
     } else {
         format!("{n} {many}")
     }
 }
+
+#[cfg(test)]
+pub(crate) mod fixture;
 
 #[cfg(test)]
 mod tests;

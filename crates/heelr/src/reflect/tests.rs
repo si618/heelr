@@ -4,55 +4,21 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
-use tempfile::TempDir;
 
+use super::fixture::{AT, in_terminal, learned, sp1, state};
 use super::*;
-use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{ROLE_LABEL, SPACE_LABEL};
-
-/// 2026-12-12 06:00 UTC, in milliseconds since the Unix epoch.
-const AT: u64 = 1_797_055_200_000;
-
-/// A state folder that holds space `sp1`.
-fn state() -> TempDir {
-    let state = tempfile::tempdir().unwrap();
-    fs::create_dir_all(state.path().join("spaces").join("sp1")).unwrap();
-    state
-}
-
-fn sp1(root: &Path) -> Space {
-    Space::new(root, "sp1").unwrap()
-}
-
-/// This process runs in terminal `t2` of space `sp1`, whose `heelr.role` is `role`.
-fn in_terminal(role: Option<&str>) -> FakeHc {
-    let mut labels = vec![(SPACE_LABEL, "sp1")];
-    labels.extend(role.map(|role| (ROLE_LABEL, role)));
-    FakeHc {
-        own_address: Some("t2".to_string()),
-        terminals: vec![terminal("t2", &labels)],
-        ..FakeHc::default()
-    }
-}
-
-/// Records learning `id` in `space`, from a terminal of `role` on `run`.
-fn learned(space: &Space, id: &str, role: Option<&str>, run: Option<&str>) {
-    let mut learning = json!({
-        "id": id, "at": AT, "folder": "/work", "about": "prompt",
-        "happened": format!("{id} happened"), "helped": format!("{id} would have helped"),
-    });
-    if let Some(role) = role {
-        learning["role"] = json!(role);
-    }
-    if let Some(run) = run {
-        learning["run"] = json!(run);
-    }
-    space.learnings().append(&learning).unwrap();
-}
+use crate::hc::fake::FakeHc;
 
 /// Runs `heelr reflect` as the drover of `sp1`.
 fn reflected(root: &Path) -> Reflected {
-    reflect(&in_terminal(Some("drover")), root, None, AT).unwrap()
+    reflect(
+        &in_terminal(Some("drover")),
+        root,
+        None,
+        &Installed::default(),
+        AT,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -209,7 +175,7 @@ fn reflect_shows_a_runs_review_findings_and_news_in_the_digest() {
     let digest = text
         .split("\n## Digest\n")
         .nth(1)
-        .and_then(|rest| rest.split("\n## Prompts\n").next())
+        .and_then(|rest| rest.split("\n## Folders\n").next())
         .unwrap();
     assert_eq!(
         digest,
@@ -217,7 +183,7 @@ fn reflect_shows_a_runs_review_findings_and_news_in_the_digest() {
             "\n### Run `fix-anchors`\n\n",
             "- **Review:** none\n",
             "- **News:** 1 `failed`\n",
-            "  - 2026-12-12 06:00 UTC, `failed`: exited 1\n",
+            "  - **D1**, 2026-12-12 06:00 UTC, `failed`: exited 1\n",
         )
     );
 }
@@ -256,7 +222,7 @@ fn reflect_names_the_prompts_the_space_holds() {
                 "- **Run briefs:**\n  - `{}`\n",
                 "- **Round briefs:**\n  - `{}`\n  - `{}`\n",
                 "- **Templates:** `heelr-drover`, `heelr-worker`, `heelr-reviewer`, `heelr-verifier`. ",
-                "`hc templates` lists them, and Heelr's `templates/` folder holds their sources.\n",
+                "Their text can't be read here, because the Heelr checkout this `heelr` was built from isn't on this machine.\n",
             ),
             dir.join("playbook.md").display(),
             dir.join("reviewers").join("security.md").display(),
@@ -293,7 +259,14 @@ fn reflect_names_the_fake_templates_in_a_demo_with_fake_agents() {
 fn reflect_runs_in_the_engineers_terminal() {
     let state = state();
 
-    let reflected = reflect(&in_terminal(None), state.path(), None, AT).unwrap();
+    let reflected = reflect(
+        &in_terminal(None),
+        state.path(),
+        None,
+        &Installed::default(),
+        AT,
+    )
+    .unwrap();
 
     assert_eq!(reflected.space, "sp1");
     assert!(reflected.path.is_file());
@@ -305,7 +278,7 @@ fn reflect_refuses_a_worker_a_reviewer_and_a_verifier_and_writes_nothing() {
         let state = state();
         let hc = in_terminal(Some(role));
 
-        let result = reflect(&hc, state.path(), None, AT);
+        let result = reflect(&hc, state.path(), None, &Installed::default(), AT);
 
         assert!(
             matches!(&result, Err(Error::EngineerOrRole { found, .. }) if found.as_str() == role),
@@ -320,7 +293,7 @@ fn reflect_refuses_when_it_cannot_tell_the_space_and_says_what_to_do() {
     let state = state();
     let hc = FakeHc::default();
 
-    let result = reflect(&hc, state.path(), None, AT);
+    let result = reflect(&hc, state.path(), None, &Installed::default(), AT);
 
     let error = result.expect_err("no space");
     assert_eq!(
@@ -334,7 +307,14 @@ fn reflect_takes_the_space_it_is_given() {
     let state = state();
     let hc = FakeHc::default();
 
-    let reflected = reflect(&hc, state.path(), Some("machine/sp1"), AT).unwrap();
+    let reflected = reflect(
+        &hc,
+        state.path(),
+        Some("machine/sp1"),
+        &Installed::default(),
+        AT,
+    )
+    .unwrap();
 
     assert_eq!(reflected.space, "sp1");
     assert_eq!(reflected.path, sp1(state.path()).reflection(1));
@@ -345,7 +325,7 @@ fn reflect_refuses_a_space_with_no_state_and_makes_no_folder() {
     let state = state();
     let hc = FakeHc::default();
 
-    let result = reflect(&hc, state.path(), Some("sp9"), AT);
+    let result = reflect(&hc, state.path(), Some("sp9"), &Installed::default(), AT);
 
     assert!(
         matches!(&result, Err(Error::NoSpaceState { space }) if space == "sp9"),
@@ -362,7 +342,13 @@ fn reflect_records_nothing_when_it_cannot_write_the_file() {
     // A file where the folder goes, so the reflection can't be written.
     fs::write(space.reflections_folder(), "").unwrap();
 
-    let result = reflect(&in_terminal(Some("drover")), state.path(), None, AT);
+    let result = reflect(
+        &in_terminal(Some("drover")),
+        state.path(),
+        None,
+        &Installed::default(),
+        AT,
+    );
 
     assert!(result.is_err(), "{result:?}");
     assert_eq!(fs::read_to_string(space.reflections().path()).unwrap(), "");
@@ -437,6 +423,7 @@ fn unread_leaves_out_the_learnings_a_reflection_covered() {
             n: 1,
             at: AT,
             learnings: vec!["L1".to_string()],
+            citable: None,
         })
         .unwrap();
     fs::create_dir_all(space.reflections_folder()).unwrap();
@@ -541,7 +528,256 @@ fn digest_section_says_which_runs_share_a_review_and_that_it_counts_them_all() {
     assert_eq!(
         review,
         Some(
-            "- **Review:** `main`, 3 rounds, shared with run `fix-anchors`, which worked in the same folder. The review records no run, so its rounds, findings, and replies are of every run that shares it."
+            "- **Review:** **D1**, `main`, 3 rounds, shared with run `fix-anchors`, which worked in the same folder. The review records no run, so its rounds, findings, and replies are of every run that shares it."
         )
+    );
+}
+
+#[test]
+fn digest_section_gives_each_line_that_states_a_fact_an_id_and_counts_them() {
+    let digest = Digest {
+        run: Some("fix-anchors".to_string()),
+        review: Some("fix-anchors".to_string()),
+        rounds: 1,
+        findings: [
+            ("security".to_string(), [1, 0, 2, 0]),
+            ("standards".to_string(), [0, 1, 0, 0]),
+        ]
+        .into(),
+        wontfix: vec![digest::Wontfix {
+            on: "F1".to_string(),
+            note: "by design".to_string(),
+        }],
+        not_reviewed: vec![digest::NotReviewed {
+            round: 1,
+            reviewer: "adversary".to_string(),
+            reason: "no brief".to_string(),
+        }],
+        ..Digest::default()
+    };
+    let mut text = String::new();
+
+    let citable = digest_section(&mut text, &[digest]);
+
+    assert_eq!(citable, 5);
+    let ids: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.split("**D").nth(1)?.split("**").next())
+        .collect();
+    assert_eq!(ids, ["1", "2", "3", "4", "5"]);
+    for line in [
+        "- **Review:** **D1**, `fix-anchors`, 1 round",
+        "  | **D2** | `security` | 1 | 0 | 2 | 0 |",
+        "  | **D3** | `standards` | 0 | 1 | 0 | 0 |",
+        "  - **D4**, on `F1`: by design",
+        "  - **D5**, round 1, `adversary`: no brief",
+    ] {
+        assert!(text.lines().any(|held| held == line), "{line}\n{text}");
+    }
+}
+
+/// A checkout with a `templates/` folder that git tracks, the stamp of its commit, and a
+/// folder of installed templates that each carry that commit.
+fn checkout() -> (tempfile::TempDir, Installed) {
+    let repository = crate::git::fixture::repository();
+    let sources = repository.path().join("templates");
+    fs::create_dir(&sources).unwrap();
+    fs::write(sources.join("heelr-drover.md"), "as committed").unwrap();
+    crate::git::fixture::run(repository.path(), &["add", "templates"]);
+    crate::git::fixture::run(
+        repository.path(),
+        &["commit", "--quiet", "--message", "templates"],
+    );
+    let commit = crate::git::fixture::run(repository.path(), &["rev-parse", "HEAD"]);
+    let own = Stamp::parse(&commit).unwrap();
+    let installed = repository.path().join("installed");
+    fs::create_dir(&installed).unwrap();
+    for name in crate::hc::TEMPLATES {
+        fs::write(
+            installed.join(format!("{name}.md")),
+            format!("---\n{}: {}\n---\n", stamp::TEMPLATE_KEY, own.commit),
+        )
+        .unwrap();
+    }
+    let about = Installed {
+        own: Some(own),
+        checkout: Some(repository.path().to_path_buf()),
+        templates: Some(installed),
+        reads_for: None,
+    };
+    (repository, about)
+}
+
+/// What a reflection says of the templates when `installed` is the machine's Heelr.
+fn templates_said(installed: &Installed) -> String {
+    let state = state();
+    let drover = in_terminal(Some("drover"));
+    let reflected = reflect(&drover, state.path(), None, installed, AT).unwrap();
+    let text = fs::read_to_string(&reflected.path).unwrap();
+    text.split("- **Templates:** ").nth(1).unwrap().to_string()
+}
+
+const SAME_COMMIT: &str = "Each installed template is stamped with the commit these files are from. A prompt that was edited after it was installed keeps its stamp, so it can still differ.\n";
+const MIGHT_DIFFER: &str = "What's installed might differ from these files, because the two aren't known to be from one commit.\n";
+
+#[test]
+fn reflect_points_at_the_templates_text_when_the_installed_ones_are_from_its_commit() {
+    let (repository, installed) = checkout();
+
+    let said = templates_said(&installed);
+
+    let folder = repository.path().join("templates");
+    assert_eq!(
+        said,
+        format!(
+            "{SAME_COMMIT}  - `{}`\n  - `{}`\n  - `{}`\n  - `{}`\n",
+            folder.join("heelr-drover.md").display(),
+            folder.join("heelr-worker.md").display(),
+            folder.join("heelr-reviewer.md").display(),
+            folder.join("heelr-verifier.md").display(),
+        )
+    );
+}
+
+#[test]
+fn reflect_says_the_installed_templates_might_differ_when_one_is_from_another_commit() {
+    let (_repository, installed) = checkout();
+    let folder = installed.templates.as_deref().unwrap();
+    fs::write(
+        folder.join("heelr-worker.md"),
+        format!("---\n{}: d5ce8154\n---\n", stamp::TEMPLATE_KEY),
+    )
+    .unwrap();
+
+    let said = templates_said(&installed);
+
+    assert!(said.starts_with(MIGHT_DIFFER), "{said}");
+}
+
+#[test]
+fn reflect_says_the_installed_templates_might_differ_when_the_checkout_has_moved_on() {
+    let (repository, installed) = checkout();
+    let source = repository.path().join("templates").join("heelr-drover.md");
+    fs::write(source, "edited since").unwrap();
+
+    let said = templates_said(&installed);
+
+    assert!(said.starts_with(MIGHT_DIFFER), "{said}");
+}
+
+#[test]
+fn reflect_says_the_installed_templates_might_differ_for_a_build_it_cannot_tell() {
+    let (_repository, installed) = checkout();
+    let unstamped = Installed {
+        own: None,
+        ..installed.clone()
+    };
+    let dirty = Stamp {
+        dirty: true,
+        ..installed.own.clone().unwrap()
+    };
+    let folder = installed.templates.as_deref().unwrap();
+    for name in crate::hc::TEMPLATES {
+        fs::write(
+            folder.join(format!("{name}.md")),
+            format!(
+                "---\n{}: {}-dirty\n---\n",
+                stamp::TEMPLATE_KEY,
+                dirty.commit
+            ),
+        )
+        .unwrap();
+    }
+    let changed = Installed {
+        own: Some(dirty),
+        ..installed
+    };
+
+    let without_a_stamp = templates_said(&unstamped);
+    let with_changes = templates_said(&changed);
+
+    assert!(
+        without_a_stamp.starts_with(MIGHT_DIFFER),
+        "{without_a_stamp}"
+    );
+    assert!(with_changes.starts_with(MIGHT_DIFFER), "{with_changes}");
+}
+
+#[test]
+fn reflect_names_the_templates_alone_when_the_checkout_is_gone() {
+    let (_repository, installed) = checkout();
+    let gone = Installed {
+        checkout: Some(PathBuf::from("/no/such/checkout")),
+        ..installed
+    };
+
+    let said = templates_said(&gone);
+
+    assert_eq!(
+        said,
+        "`heelr-drover`, `heelr-worker`, `heelr-reviewer`, `heelr-verifier`. Their text can't be read here, because the Heelr checkout this `heelr` was built from isn't on this machine.\n"
+    );
+}
+
+#[test]
+fn reflect_for_a_person_holds_nothing_a_reflector_reads_for() {
+    let state = state();
+
+    let reflected = reflected(state.path());
+
+    let text = fs::read_to_string(&reflected.path).unwrap();
+    assert!(!text.contains("## What to read for"), "{text}");
+}
+
+#[test]
+fn reflect_names_the_folder_of_each_run_and_says_when_it_is_gone() {
+    let state = state();
+    let space = sp1(state.path());
+    let there = tempfile::tempdir().unwrap();
+    let gone = there.path().join("gone");
+    let checkout = there.path().join("c");
+    fs::create_dir(&checkout).unwrap();
+    space
+        .sessions()
+        .append(&json!({ "role": "drover", "session": "s", "folder": there.path(), "at": 1 }))
+        .unwrap();
+    space
+        .review("c")
+        .append(&json!({
+            "n": 1, "at": 2, "root": checkout, "base": "b", "base_from": "branch-point",
+            "snapshot": "s", "reference": "r", "head": null,
+        }))
+        .unwrap();
+    space
+        .worktrees()
+        .append(&json!({
+            "run": "a", "at": 1, "repository": "/repo", "folder": gone, "branch": "a", "commit": "abc",
+        }))
+        .unwrap();
+
+    let text = fs::read_to_string(reflected(state.path()).path).unwrap();
+
+    let there = there.path().display();
+    assert!(
+        text.contains(&format!(
+            "can be another repository.\n\n- **The drover:** `{there}`\n- **Run `a`:** `{}`, in a worktree of `/repo`. The folder is gone\n- **Review `c`, of no run:** `{}`\n\n## Prompts\n",
+            gone.display(),
+            checkout.display()
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn reflect_says_when_the_space_records_no_folder() {
+    let state = state();
+
+    let text = fs::read_to_string(reflected(state.path()).path).unwrap();
+
+    assert!(
+        text.contains(
+            "\n## Folders\n\nThe space records no folder its agents worked in.\n\n## Prompts\n"
+        ),
+        "{text}"
     );
 }
