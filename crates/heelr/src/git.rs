@@ -379,7 +379,10 @@ pub fn parse_changes(printed: &str) -> Vec<Change> {
 
 #[cfg(test)]
 pub(crate) mod fixture;
+pub mod merges;
 pub mod worktree;
+
+pub use merges::{base_branch, last_merged};
 
 pub use worktree::{
     Repository, add_worktree, has_branch, listed_at, move_to, remove_worktree, repository_of,
