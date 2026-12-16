@@ -233,4 +233,4 @@ An agent reads a template or a skill in every session, so each sentence costs to
 
 ### Scope
 
-Spelling is the only rule a check enforces. The others are review guidance: no count can tell whether a contrast or an aside is justified. The agent reviewer reads the prose a pull request adds against them, as [REVIEW.md](REVIEW.md) directs. They apply to prose written here, never to a third party's title, quotation, or identifier.
+Spelling is the only rule a check enforces. The others are review guidance: no count can tell whether a contrast or an aside is justified. A reviewer reads the prose a change adds against them, as [REVIEW.md](REVIEW.md) directs. They apply to prose written here, never to a third party's title, quotation, or identifier.

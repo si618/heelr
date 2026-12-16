@@ -78,7 +78,7 @@ The reviewer records each finding with `heelr review finding`, and ends with `he
 
 - **The key carries a finding between rounds.** A finding whose key was confirmed, rejected, or declined in an earlier round isn't raised again.
 - **Two findings on one line are merged,** and the merged finding keeps the higher severity.
-- **Severity follows the repository's words when it has them.** `REVIEW.md` in some repositories says Important and Nit. The rules file can map its words to the four levels.
+- **Severity follows the repository's words when it has them.** `REVIEW.md` in some repositories says Important and Nit. The rules file can map its words to the four levels. Heelr's own `REVIEW.md` does, since 2026-12-16: Important is `must`, a Nit is `consider`, and it says when to use `should` and `note`.
 
 ### Verifying
 
