@@ -188,10 +188,10 @@ fn reported(entry: &Entry) -> Option<Why> {
     }
 }
 
-/// Why a worker whose turn ended waits: its run is ready when `heelr run deliver` made its
-/// last progress record.
+/// Why a worker whose turn ended waits: its run is ready while its last delivery stands,
+/// as the watcher says.
 fn ended(entry: &Entry) -> Why {
-    if entry.progress.as_ref().is_some_and(|last| last.ready) {
+    if entry.delivery.is_some() {
         Why::Ready
     } else {
         Why::TurnEnded
@@ -504,6 +504,7 @@ mod tests {
             reviewer_title: None,
             run: run.map(str::to_string),
             progress: None,
+            delivery: None,
             own: false,
             turns: 0,
             space_name: None,
@@ -676,9 +677,9 @@ mod tests {
     }
 
     #[test]
-    fn items_calls_a_run_ready_without_news_when_run_ready_made_its_last_progress() {
+    fn items_calls_a_run_ready_without_news_while_its_last_delivery_stands() {
         let mut ready = worker("t2", "done", "fix-anchors");
-        ready.progress = Some(Progress {
+        ready.delivery = Some(Progress {
             run: "fix-anchors".to_string(),
             at: 5,
             text: "ready".to_string(),
@@ -946,6 +947,55 @@ mod tests {
     }
 
     #[test]
+    fn inbox_calls_ready_a_run_whose_worker_reported_a_status_after_delivering_unchanged_work() {
+        let folder = tempfile::tempdir().unwrap();
+        let work = crate::git::fixture::repository();
+        let labels = [
+            (SPACE_LABEL.to_string(), "sp1".to_string()),
+            (RUN_LABEL.to_string(), "fix-anchors".to_string()),
+        ];
+        let hc = FakeHc {
+            terminals: vec![Detail {
+                address: "t2".to_string(),
+                labels: labels.into(),
+                status: Some(Reported {
+                    state: AgentState::Done,
+                    app: None,
+                    msg: None,
+                    kind: None,
+                }),
+                turn: 1,
+                ..Detail::default()
+            }],
+            ..FakeHc::default()
+        };
+        let space = Space::new(folder.path(), "sp1").unwrap();
+        let delivery = Progress {
+            run: "fix-anchors".to_string(),
+            at: 5,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: Some(work.path().to_path_buf()),
+            tree: crate::run::work_tree(&space, work.path()),
+        };
+        let status = Progress {
+            at: 6,
+            text: "Delivered: checks pass".to_string(),
+            ready: false,
+            folder: None,
+            tree: None,
+            ..delivery.clone()
+        };
+        space.progress().append(&delivery).unwrap();
+        space.progress().append(&status).unwrap();
+
+        let inbox = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(whys(&inbox.items), [(Why::Ready, "t2")]);
+    }
+
+    #[test]
     fn inbox_opens_an_undelivered_worktree_run_in_its_worktree_and_not_its_terminals_folder() {
         let state = tempfile::tempdir().unwrap();
         let worktree = tempfile::tempdir().unwrap();
@@ -1160,6 +1210,7 @@ mod tests {
             folder: None,
             tree: None,
         });
+        entry.delivery.clone_from(&entry.progress);
         entry
     }
 

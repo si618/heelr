@@ -13,7 +13,7 @@ use crate::findings::{Reviewer, role_title};
 use crate::hc::{AgentState, Hc, RUN_LABEL, Role, space_of, space_shown};
 use crate::inbox::{self, Item};
 use crate::report::kind_label;
-use crate::run::{Progress, latest_progress, work_folders};
+use crate::run::{Progress, last_delivery, latest_progress, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
 use crate::up::Revived;
@@ -101,6 +101,10 @@ pub struct Entry {
     pub run: Option<String>,
     /// What the worker last reported about its run with `heelr run status`.
     pub progress: Option<Progress>,
+    /// The run's last delivery, while it stands, as [`crate::run::last_delivery`] says. A
+    /// worker that ended its turn is ready by it, as the watcher says.
+    #[serde(skip)]
+    pub delivery: Option<Progress>,
     /// Whether the command that made this report ran in this terminal. An agent that reads
     /// the report then knows which line is its own. Only [`report`] sets it.
     pub own: bool,
@@ -176,6 +180,7 @@ pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
                 reviewer_title: reviewer.map(Reviewer::title),
                 run: detail.labels.remove(RUN_LABEL),
                 progress: None,
+                delivery: None,
                 own: false,
                 turns: detail.turn,
                 space_name: detail.space_name(),
@@ -226,7 +231,10 @@ pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<G
 
     let mut terminals = live(hc, &space)?;
     for entry in &mut terminals {
-        entry.progress = entry.run.as_ref().and_then(|run| progress.remove(run));
+        if let Some(run) = &entry.run {
+            entry.delivery = last_delivery(&folder, run)?;
+            entry.progress = progress.remove(run);
+        }
     }
 
     Ok(Gathered {
