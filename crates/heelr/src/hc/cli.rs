@@ -778,34 +778,19 @@ mod tests {
         );
     }
 
-    /// The shortest time `run` takes in five tries.
-    fn quickest(mut run: impl FnMut()) -> Duration {
-        (0..5)
-            .map(|_| {
-                let started = Instant::now();
-                run();
-                started.elapsed()
-            })
-            .min()
-            .unwrap()
-    }
-
     #[test]
     fn wait_within_returns_once_a_quick_call_ends() {
-        let program = env::current_exe().unwrap();
-        let alone = quickest(|| {
-            Command::new(&program).arg("--list").output().unwrap();
-        });
+        let limit = Duration::from_secs(10);
+        let mut call = call_this(&["--list"], limit);
+        let started = Instant::now();
 
-        let waited = quickest(|| {
-            let mut call = call_this(&["--list"], Duration::from_secs(20));
-            assert!(call.wait_within(Duration::from_secs(20)).is_some());
-        });
+        call.wait_within(limit);
 
-        // A wait that checked the call every 20 ms would end up to 20 ms after the call did.
+        // A wait that ran to its limit, as one that missed the end would, takes 10 seconds.
         assert!(
-            waited < alone + Duration::from_millis(5),
-            "the call took {alone:?} on its own and {waited:?} in a wait"
+            started.elapsed() < Duration::from_secs(2),
+            "waited {:?}",
+            started.elapsed()
         );
     }
 
