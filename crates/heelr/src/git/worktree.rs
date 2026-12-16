@@ -120,7 +120,9 @@ pub fn local_commits(folder: &Path, branch: &str) -> Result<u32, Error> {
 /// left that branch. It makes a commit of that change on the point where the two parted,
 /// and asks `git cherry` whether the remote-tracking branch has a commit with the same
 /// patch, which is how git tells a commit that was applied again, such as by a squash
-/// merge. A change that adds nothing is held by any branch it left.
+/// merge. `git cherry` ignores whitespace, so a match counts only once a commit of the
+/// remote-tracking branch makes the same change exactly, as [`exactly_in`] checks. A change
+/// that adds nothing is held by any branch it left.
 fn held_whole(folder: &Path, reference: &str) -> Result<bool, Error> {
     let remotes = git(
         folder,
@@ -160,11 +162,55 @@ fn held_whole(folder: &Path, reference: &str) -> Result<bool, Error> {
             None,
         )?;
         let cherry = git(folder, &["cherry", remote, whole.trim()], None)?;
-        if cherry.lines().any(|line| line.starts_with("- ")) {
+        if cherry.lines().any(|line| line.starts_with("- "))
+            && exactly_in(folder, base, reference, remote)?
+        {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether a commit of `remote` since `base` changes exactly what `base..tip` changes,
+/// whitespace included. A merge is left out, as `git cherry` leaves it out.
+fn exactly_in(folder: &Path, base: &str, tip: &str, remote: &str) -> Result<bool, Error> {
+    let wanted = change(folder, base, tip)?;
+    let listed = git(
+        folder,
+        &["rev-list", "--no-merges", &format!("{base}..{remote}")],
+        None,
+    )?;
+    for commit in listed.lines() {
+        if change(folder, &format!("{commit}^"), commit)? == wanted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// What `from..to` changes, with no context and with the lines that say where a change is
+/// left out, so the same change made on another base reads the same. Whitespace is kept.
+fn change(folder: &Path, from: &str, to: &str) -> Result<String, Error> {
+    let diff = git(
+        folder,
+        &[
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            "--no-textconv",
+            "--binary",
+            "-U0",
+            from,
+            to,
+        ],
+        None,
+    )?;
+    Ok(diff
+        .lines()
+        .filter(|line| !line.starts_with("@@") && !line.starts_with("index "))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -381,6 +427,19 @@ mod tests {
         fs::write(clone.join("more.txt"), "more\n").unwrap();
         run(&clone, &["add", "more.txt"]);
         run(&clone, &["commit", "--quiet", "--message", "more"]);
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 2);
+    }
+
+    #[test]
+    fn local_commits_counts_a_commit_after_the_squash_merge_that_changes_only_whitespace() {
+        let (_top, clone) = with_origin();
+        squash_merged(&clone);
+        fs::write(clone.join("fix.txt"), "fixed \n").unwrap();
+        run(
+            &clone,
+            &["commit", "--quiet", "--all", "--message", "space"],
+        );
 
         assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 2);
     }
