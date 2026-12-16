@@ -193,3 +193,50 @@ fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
     assert_eq!(named.trim(), first.snapshot);
     assert_eq!(rounds(&space, &worktree, &root).unwrap(), [first]);
 }
+
+#[test]
+fn start_after_a_merge_of_the_base_branch_marks_the_files_only_the_base_branch_changed() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "own.txt", "own\n");
+    let first = start(&space, "sp1", &fix, None, 7).unwrap().round.unwrap();
+    commit_file(repo.path(), "a.txt", "a\n");
+    let merged_in = commit_file(repo.path(), "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    fs::write(fix.join("b.txt"), "b\nand the run's line\n").unwrap();
+
+    let review = start(&space, "sp1", &fix, None, 8).unwrap();
+
+    let round = review.round.unwrap();
+    assert_eq!(first.merged, None);
+    assert_eq!(paths(&review.files), ["a.txt", "b.txt", "own.txt"]);
+    assert_eq!(
+        round.merged,
+        Some(Merged {
+            branch: "main".to_string(),
+            commit: merged_in,
+            files: vec!["a.txt".to_string()],
+        })
+    );
+    assert!(round.from_base("a.txt").is_some());
+    assert_eq!(round.from_base("b.txt"), None);
+}
+
+#[test]
+fn start_keeps_what_the_round_merged_in_the_reviews_log() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "own.txt", "own\n");
+    start(&space, "sp1", &fix, None, 7).unwrap();
+    commit_file(repo.path(), "a.txt", "a\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+
+    let opened = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+
+    let root = git::root(&fix).unwrap();
+    let logged = rounds(&space, &worktree_name(&root), &root).unwrap();
+    assert_ne!(opened.merged, None);
+    assert_eq!(logged.last(), Some(&opened));
+}

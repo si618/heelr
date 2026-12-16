@@ -66,40 +66,22 @@ pub fn last_merged(root: &Path, base: &str, head: &str) -> Result<Option<(String
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
-    use super::super::fixture::{bare_clone, repository, run};
+    use super::super::fixture::{bare_clone, commit_file, repository, run, run_worktree};
     use super::super::head;
     use super::*;
 
-    fn commit_file(folder: &Path, name: &str, text: &str) -> String {
-        fs::write(folder.join(name), text).unwrap();
-        run(folder, &["add", name]);
-        run(folder, &["commit", "--quiet", "--message", name]);
-        head(folder).unwrap().unwrap()
-    }
-
-    /// A repository on `main` with a worktree on `fix` beside it, which started where
-    /// `main` is, and where `fix` started.
+    /// A repository on `main` with a run's worktree beside it, and where its branch started.
     fn with_run() -> (tempfile::TempDir, std::path::PathBuf, String) {
         let repo = repository();
         let start = head(repo.path()).unwrap().unwrap();
-        let fix = repo.path().join("fix");
-        run(
-            repo.path(),
-            &["worktree", "add", "--quiet", "-b", "fix", "fix", "main"],
-        );
+        let fix = run_worktree(repo.path());
         (repo, fix, start)
     }
 
     #[test]
     fn base_branch_is_the_branch_head_names_in_a_bare_repository() {
         let clone = bare_clone();
-        let fix = clone.path().join("fix");
-        run(
-            clone.path(),
-            &["worktree", "add", "--quiet", "-b", "fix", "fix", "main"],
-        );
+        let fix = run_worktree(clone.path());
 
         let branch = base_branch(&fix).unwrap();
 
@@ -162,11 +144,7 @@ mod tests {
         let source_path = source.path().to_str().unwrap();
         run(clone.path(), &["clone", "--quiet", source_path, "."]);
         let start = head(clone.path()).unwrap().unwrap();
-        run(
-            clone.path(),
-            &["worktree", "add", "--quiet", "-b", "fix", "fix", "main"],
-        );
-        let fix = clone.path().join("fix");
+        let fix = run_worktree(clone.path());
         commit_file(&fix, "own.txt", "own\n");
         let upstream = commit_file(source.path(), "a.txt", "a\n");
         run(clone.path(), &["fetch", "--quiet"]);

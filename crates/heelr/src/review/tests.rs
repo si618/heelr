@@ -6,7 +6,7 @@ use std::fs;
 use tempfile::TempDir;
 
 use super::*;
-use crate::git::fixture::{repository, run};
+use crate::git::fixture::{commit_file, repository, run, run_worktree};
 
 mod showing;
 mod starting;

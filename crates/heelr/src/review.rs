@@ -19,6 +19,8 @@ use crate::state::{Space, names};
 use crate::submit::{self, Submission};
 use crate::waiting::{self, Waiting};
 
+pub use merged::Merged;
+
 /// The version of the JSON that `heelr review` prints.
 pub const SCHEMA: u32 = 1;
 
@@ -41,6 +43,18 @@ pub struct Round {
     pub reference: String,
     /// The commit `HEAD` was at. A repository with no commit has none.
     pub head: Option<String>,
+    /// What the round holds from the base branch, once the branch has merged it since the
+    /// base. A round written before Heelr recorded it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<Merged>,
+}
+
+impl Round {
+    /// What the round holds from the base branch, when it holds the file at `path` as the
+    /// base branch had it.
+    pub fn from_base(&self, path: &str) -> Option<&Merged> {
+        self.merged.as_ref().filter(|merged| merged.holds(path))
+    }
 }
 
 /// How a review's base was chosen.
@@ -683,6 +697,7 @@ fn open(
     (base, base_from): (String, BaseFrom),
     (snapshot, head): (String, Option<String>),
 ) -> Result<Round, Error> {
+    let merged = merged::of(root, &base, head.as_deref(), &snapshot)?;
     let round = Round {
         n,
         at,
@@ -692,6 +707,7 @@ fn open(
         snapshot,
         reference: reference(space_id, worktree, n),
         head,
+        merged,
     };
     space.review(worktree).append_after(|rounds: Vec<Round>| {
         if rounds.iter().any(|held| held.n >= n) {
@@ -776,5 +792,6 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
     })
 }
 
+pub mod merged;
 #[cfg(test)]
 mod tests;
