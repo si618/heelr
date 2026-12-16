@@ -295,14 +295,14 @@ fn start_marks_the_files_of_each_base_branch_the_run_merged() {
         round.merges,
         [
             Merged {
-                branch: "space".to_string(),
-                commit: from_space,
-                files: vec!["b.txt".to_string()],
-            },
-            Merged {
                 branch: "main".to_string(),
                 commit: from_main,
                 files: vec!["a.txt".to_string()],
+            },
+            Merged {
+                branch: "space".to_string(),
+                commit: from_space,
+                files: vec!["b.txt".to_string()],
             },
         ]
     );
@@ -341,4 +341,67 @@ fn start_marks_the_spaces_files_after_the_space_and_the_run_both_merged_the_defa
     assert_eq!(branch_of("a.txt"), Some("main"));
     assert_eq!(branch_of("b.txt"), Some("space"));
     assert_eq!(branch_of("own.txt"), None);
+}
+
+#[test]
+fn start_marks_the_spaces_files_after_the_space_landed_on_the_default_branch_and_caught_up() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let drover = clone.path().join("space");
+    let main = clone.path().join("main");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+    );
+    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
+        .unwrap()
+        .folder;
+    commit_file(&fix, "own.txt", "own\n");
+    start(&space, "sp1", &fix, None, 7).unwrap();
+    commit_file(&drover, "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+    commit_file(&main, "a.txt", "a\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    run(
+        &main,
+        &["merge", "--quiet", "--no-ff", "--no-edit", "space"],
+    );
+    run(&drover, &["merge", "--quiet", "--ff-only", "main"]);
+
+    let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+
+    assert_ne!(round.from_base("a.txt"), None);
+    assert_ne!(round.from_base("b.txt"), None);
+    assert_eq!(round.from_base("own.txt"), None);
+}
+
+#[test]
+fn start_lists_a_file_under_the_newest_merged_commit_that_has_it_and_no_other() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "own.txt", "own\n");
+    start(&space, "sp1", &fix, None, 7).unwrap();
+    let first = commit_file(repo.path(), "a.txt", "a\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    let second = commit_file(repo.path(), "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+
+    let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+
+    assert_eq!(
+        round.merges,
+        [
+            Merged {
+                branch: "main".to_string(),
+                commit: second,
+                files: vec!["a.txt".to_string(), "b.txt".to_string()],
+            },
+            Merged {
+                branch: "main".to_string(),
+                commit: first,
+                files: Vec::new(),
+            },
+        ]
+    );
 }

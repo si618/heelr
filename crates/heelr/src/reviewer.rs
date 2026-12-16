@@ -474,12 +474,18 @@ fn brief(slice: &Slice) -> String {
         round.n,
         base = round.base
     );
-    // One merge leaves the run's own change on top of one commit. Two have no such commit.
-    if let [merged] = round.merges.as_slice() {
+    // Merges of one branch leave the run's own change on top of the newest commit they
+    // brought in, which holds the others. Merges of both have no such commit.
+    if let Some(merged) = round.merges.first()
+        && round
+            .merges
+            .iter()
+            .all(|other| other.branch == merged.branch)
+    {
         let _ = writeln!(
             text,
             "- **The run's own change:** `git diff {} {to}`. The branch last merged `{}` at \
-             that commit, and this leaves out what the merge brought in.",
+             that commit, and this leaves out what its merges brought in.",
             merged.commit, merged.branch
         );
     }
@@ -521,8 +527,8 @@ fn brief(slice: &Slice) -> String {
             .collect();
         let _ = writeln!(
             text,
-            "\nA file marked from a branch is as that branch had it when the run's branch last \
-             merged it: {}. So the run didn't make its change. Record a fault in one only if \
+            "\nA file marked from a branch is as that branch had it at a commit the run's branch \
+             merged in: {}. So the run didn't make its change. Record a fault in one only if \
              it's real. A fault the base branch has alone is pre-existing, for the engineer and \
              not the worker, and one the run's own change causes there is the run's. Don't \
              record a note on one, such as a package version nobody checked: Heelr refuses it.",

@@ -702,7 +702,7 @@ fn start_after_a_merge_of_the_base_branch_marks_a_file_only_the_base_branch_chan
     let brief = fs::read_to_string(reading.brief).unwrap();
     let own = format!("`git diff {} {}`", merged.commit, round.snapshot);
     let marked = format!(
-        "is as that branch had it when the run's branch last merged it: `main` at `{}`.",
+        "is as that branch had it at a commit the run's branch merged in: `main` at `{}`.",
         merged.commit
     );
     assert_eq!(reading.round, 2);
@@ -755,4 +755,24 @@ fn start_after_merges_of_two_base_branches_names_each_and_gives_no_single_own_ch
     assert!(brief.contains("\n- b.txt +1 -0, from `space`\n"), "{brief}");
     assert!(brief.contains(&marked), "{brief}");
     assert!(!brief.contains("The run's own change"), "{brief}");
+}
+
+#[test]
+fn start_after_two_merges_of_one_base_branch_gives_the_runs_own_change_from_the_newest() {
+    let (_state, repo, fix, space) = reviewed_after_a_merge();
+    let newest = commit_file(repo.path(), "later.txt", "later\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    review::start(&space, "sp1", &fix, None, 3).unwrap();
+    let root = git::root(&fix).unwrap();
+    let round = review::rounds(&space, &review::worktree_name(&root), &root).unwrap()[2].clone();
+
+    let reading = start(&shell(), &space, "sp1", &fix).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let own = format!(
+        "- **The run's own change:** `git diff {newest} {}`",
+        round.snapshot
+    );
+    assert_eq!(round.merges.len(), 2);
+    assert!(brief.contains(&own), "{brief}");
 }
