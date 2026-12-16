@@ -1,8 +1,8 @@
-//! What tests share of the playbooks: where to find the folders Heelr ships.
+//! Where tests find the folders Heelr ships, such as `playbooks/` and `templates/`.
 
 use std::path::PathBuf;
 
-/// The root of this checkout, which holds `playbooks/` and `reviewers/`.
+/// The root of this checkout, which holds `playbooks/`, `reviewers/`, and `templates/`.
 ///
 /// Cargo sets `CARGO_MANIFEST_DIR` when it runs a test program, and `just verify-windows`
 /// sets it to the crate's folder as Windows sees it. The folder fixed at build time is
