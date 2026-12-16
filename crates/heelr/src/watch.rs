@@ -1214,8 +1214,15 @@ pub fn watch(
             for ended in &turns_ended {
                 let before = owed.remove(&ended.worktree);
                 let delivered = before.as_ref().and_then(|(owes, _)| owes.delivered.clone());
-                let said =
-                    reviewing::turn_ended(hc, &folder, &space_id, ended, delivered.as_deref(), at);
+                let said = reviewing::turn_ended_among(
+                    hc,
+                    &folder,
+                    &space_id,
+                    ended,
+                    &agents.stopped(),
+                    delivered.as_deref(),
+                    at,
+                );
                 closed.extend(keep(
                     &mut owed,
                     said,

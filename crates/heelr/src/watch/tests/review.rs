@@ -430,3 +430,67 @@ fn watch_tries_again_at_its_first_heartbeat_what_an_open_review_owed_an_earlier_
         "{wrote}"
     );
 }
+
+#[test]
+fn watch_makes_one_news_line_for_two_reviewers_of_a_round_that_end_their_turns_without_done() {
+    let (state, repo, space) = crate::reviewer::fixture::reviewed();
+    say_delivered(state.path(), repo.path());
+    space
+        .news()
+        .append(&News {
+            at: 4,
+            kind: Kind::Reviewing,
+            run: "fix-anchors".to_string(),
+            address: "t2".to_string(),
+            detail: None,
+        })
+        .unwrap();
+    let name = crate::reviewer::fixture::name_of(&repo);
+    let reviewer = |address: &str, which: &str| {
+        let labels = [
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "reviewer"),
+            (crate::hc::REVIEW_LABEL, name.as_str()),
+            (crate::hc::REVIEWER_LABEL, which),
+        ];
+        terminal(address, &labels, None, 0)
+    };
+    let (security, adversary) = (reviewer("t7", "security"), reviewer("t8", "adversary"));
+    let hc = FakeHc {
+        // What `hc` lists while the watcher acts on the events.
+        terminals: vec![security.clone(), adversary.clone()],
+        ..reviewing(vec![
+            Event::Created(security),
+            Event::Created(adversary),
+            status("t7", "working"),
+            status("t8", "working"),
+            status("t7", "done"),
+            status("t8", "done"),
+        ])
+    };
+
+    let _ = watch(
+        &hc,
+        state.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    let records = space.news().read::<News>().unwrap().records;
+    let stopped: Vec<Option<String>> = records
+        .into_iter()
+        .filter(|news| news.kind == Kind::ReviewStopped)
+        .map(|news| news.detail)
+        .collect();
+    assert_eq!(
+        stopped,
+        [Some(
+            "the security reviewer in terminal t7 and the adversarial reviewer in terminal t8 of round 1 of its review ended their turns without `heelr review done`"
+                .to_string()
+        )]
+    );
+}
