@@ -92,3 +92,7 @@ Each entry is something herdr-core doesn't do yet that would let Heelr drop a pa
   - **What Heelr could then drop:** the `draft_wait` setting it asks for, the `draft-wait` check in `heelr doctor`, and `hc/draft.rs`, which reads the setting. With a reported draft, or a refusal, the watcher could keep the news itself, and `watch/outbox.rs` could go too.
   - **What to check first:** whether a line that ends with a backslash and Enter, and a prompt recalled with the up arrow, count as a draft by then. Neither does at `74d904e`.
   - **Why it's here:** [heelr#107](https://github.com/si618/heelr/issues/107). Nothing is open in herdr-core for it.
+- **An event when `hc` types a held line.** Last read in herdr-core at `74d904e`, on 2026-12-16, which has none.
+  - **What to look for:** an event in `hc events` that names the terminal a held send was typed into, at the moment it's typed.
+  - **What Heelr could then drop:** the gap in which a watcher that ends sends held news again. Today the watcher learns that a held line went at the drover's next status change, or at the next event, up to 15 seconds later: [The drover](drover.md#the-drover), under "A held line is sent once".
+  - **Why it's here:** [heelr#128](https://github.com/si618/heelr/issues/128). Nothing is open in herdr-core for it.

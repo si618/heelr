@@ -186,17 +186,19 @@ fn took(
     }
 }
 
-/// Acts on what came of the line `hc` held for the drover, and returns whether it ended. The
-/// drover can then be sent the next line, or the same one again when it didn't go.
+/// Acts on what came of the line `hc` held for the drover, waiting up to `wait` for it, and
+/// returns whether it ended. The drover can then be sent the next line, or the same one
+/// again when it didn't go.
 fn settle_held(
     space: &Space,
     outbox: &mut Outbox<'_>,
     pending: &mut VecDeque<News>,
     asker: &mut Asker,
+    wait: Duration,
     at: u64,
     journal: &mut Journal<'_, impl Write>,
 ) -> bool {
-    let Some((drover, carried, ended)) = outbox.ended() else {
+    let Some((drover, carried, ended)) = outbox.ended(wait) else {
         return false;
     };
     match (ended, carried) {
@@ -1077,11 +1079,21 @@ pub fn watch(
             }
             // A line that `hc` held is asked about at each event, heartbeats included. One
             // that didn't go is tried again now, because nothing else might say when to.
+            // `hc` ends a send once the drover starts a turn, or finds it working already,
+            // so a change in the drover's status gets a brief wait: the sooner what went is
+            // recorded, the less a watcher that ends sends again.
+            let drovers_status = matches!(&event, Event::Status { address, .. }
+                if Some(address.as_str()) == tracker.drover());
             let mut held_ended = settle_held(
                 &folder,
                 &mut outbox,
                 &mut pending,
                 &mut asker,
+                if drovers_status {
+                    outbox::BRIEF
+                } else {
+                    Duration::ZERO
+                },
                 at,
                 &mut journal,
             );
