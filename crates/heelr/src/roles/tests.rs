@@ -368,7 +368,7 @@ fn older_role_names_the_role_it_needs_the_role_it_found_and_how_to_restart_the_w
 
     assert_eq!(
         error.to_string(),
-        "`heelr review done` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal's is `security`, which an older heelr gave its reviewers: the space's watcher that started this terminal runs an older heelr. Ask the engineer to restart it with `heelr down`, then `heelr up`"
+        "`heelr review done` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal's is `security`, which an older heelr gave its reviewers: the space's watcher that started this terminal runs an older heelr. Ask the engineer to restart it with `heelr down`, then `heelr up`. The new watcher gives this terminal the labels this heelr reads, and asks you to record your findings again"
     );
 }
 

@@ -87,6 +87,9 @@ pub(crate) enum Command {
     },
     /// Check that the install is whole, and say how to fix what isn't
     Doctor {
+        /// Check only that each space's live watcher runs this heelr, as `just install-cli` does after it installs one
+        #[arg(long)]
+        watchers: bool,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
@@ -825,7 +828,13 @@ mod tests {
         let cli = Cli::try_parse_from(args).unwrap();
 
         assert!(!cli.skill);
-        assert!(matches!(cli.command, Some(Command::Doctor { json: false })));
+        assert!(matches!(
+            cli.command,
+            Some(Command::Doctor {
+                watchers: false,
+                json: false
+            })
+        ));
     }
 
     #[test]

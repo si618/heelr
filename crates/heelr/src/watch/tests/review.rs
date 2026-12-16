@@ -432,6 +432,56 @@ fn watch_tries_again_at_its_first_heartbeat_what_an_open_review_owed_an_earlier_
 }
 
 #[test]
+fn watch_takes_over_a_reviewer_that_a_watcher_of_an_older_heelr_started_and_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let older = crate::hc::fake::terminal(
+        "t7",
+        &[
+            (SPACE_LABEL, "sp1"),
+            (ROLE_LABEL, "security"),
+            (crate::hc::REVIEW_LABEL, "work"),
+        ],
+    );
+    let hc = FakeHc {
+        own_address: Some("t9".to_string()),
+        terminals: vec![older],
+        ..reviewing(Vec::new())
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let labelled = hc.labelled.borrow();
+    let keys: Vec<(&str, &str)> = labelled
+        .iter()
+        .map(|(address, key, _)| (address.as_str(), key.as_str()))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("t9", crate::hc::BUILD_LABEL),
+            ("t7", crate::hc::REVIEWER_LABEL),
+            ("t7", ROLE_LABEL),
+        ]
+    );
+    assert_eq!(hc.sent.borrow()[0].0, "t7");
+    assert!(
+        String::from_utf8(out).unwrap().contains(
+            "gave the security reviewer in terminal t7, which a watcher of an older heelr started as `security`, the role `reviewer`"
+        )
+    );
+}
+
+#[test]
 fn watch_makes_one_news_line_for_two_reviewers_of_a_round_that_end_their_turns_without_done() {
     let (state, repo, space) = crate::reviewer::fixture::reviewed();
     say_delivered(state.path(), repo.path());

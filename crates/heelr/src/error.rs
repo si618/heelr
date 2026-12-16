@@ -728,7 +728,7 @@ impl fmt::Display for Error {
                 found,
             } => write!(
                 f,
-                "`{command}` runs only in a terminal whose `heelr.role` is {}, and this terminal's is `{}`, which an older heelr gave its reviewers: the space's watcher that started this terminal runs an older heelr. Ask the engineer to restart it with `heelr down`, then `heelr up`",
+                "`{command}` runs only in a terminal whose `heelr.role` is {}, and this terminal's is `{}`, which an older heelr gave its reviewers: the space's watcher that started this terminal runs an older heelr. Ask the engineer to restart it with `heelr down`, then `heelr up`. The new watcher gives this terminal the labels this heelr reads, and asks you to record your findings again",
                 roles_named(needs),
                 found.as_str()
             ),

@@ -62,7 +62,7 @@
 <text x="447" y="234" class="mono small muted" text-anchor="start">heelr.role · heelr.verdict</text>
 <rect x="435" y="254" width="310" height="54" rx="10" class="inner"/>
 <text x="447" y="276" class="h3" text-anchor="start">Watcher</text>
-<text x="447" y="296" class="mono small muted" text-anchor="start">heelr watch · heelr.space · no tab</text>
+<text x="447" y="296" class="mono small muted" text-anchor="start">heelr watch · heelr.space .build · no tab</text>
 <rect x="435" y="316" width="310" height="54" rx="10" class="inner"/>
 <text x="447" y="338" class="h3" text-anchor="start">Workers</text>
 <text x="447" y="358" class="mono small muted" text-anchor="start">agents · heelr.run .session .done</text>
