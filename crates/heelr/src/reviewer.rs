@@ -474,6 +474,14 @@ fn brief(slice: &Slice) -> String {
         round.n,
         base = round.base
     );
+    if let Some(merged) = &round.merged {
+        let _ = writeln!(
+            text,
+            "- **The run's own change:** `git diff {} {to}`. The branch last merged `{}` at \
+             that commit, and this leaves out what the merge brought in.",
+            merged.commit, merged.branch
+        );
+    }
     match slice.since {
         Some(since) => {
             let _ = writeln!(
@@ -491,8 +499,33 @@ fn brief(slice: &Slice) -> String {
     }
 
     text.push_str("\n## Files\n\n");
+    let mut from_base = None;
     for change in slice.files {
-        let _ = writeln!(text, "- {}", review::line(change));
+        match round.from_base(&change.path) {
+            Some(merged) => {
+                let _ = writeln!(
+                    text,
+                    "- {}, from `{}`",
+                    review::line(change),
+                    merged.branch
+                );
+                from_base = Some(merged);
+            }
+            None => {
+                let _ = writeln!(text, "- {}", review::line(change));
+            }
+        }
+    }
+    if let Some(merged) = from_base {
+        let _ = writeln!(
+            text,
+            "\nA file marked from `{branch}` is as `{branch}` had it at `{commit}`, so the run \
+             didn't make its change. Record a fault in one only if it's real: a verifier \
+             records it as pre-existing, for the engineer and not the worker. Don't record a \
+             note on one, such as a package version nobody checked: Heelr refuses it.",
+            branch = merged.branch,
+            commit = merged.commit
+        );
     }
 
     let reads_for = slice.reads_for;

@@ -7,7 +7,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::findings::{Report, Severity};
-use crate::git::fixture::repository;
+use crate::git::fixture::{commit_file, repository, run, run_worktree};
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{FirstMessage, REVIEWER_TEMPLATE};
 use crate::state::Demo;
@@ -86,4 +86,20 @@ pub(crate) fn a_finding() -> Report {
         evidence: None,
         instances: Vec::new(),
     }
+}
+
+/// A space, and a repository with a run's worktree beside it whose review has two rounds.
+/// Round 1 holds `own.txt`, which the run committed. Round 2 comes after the run's branch
+/// merged `main`, which added `merged.txt`. The folders are the space's state, the
+/// repository, and the run's worktree in it.
+pub(crate) fn reviewed_after_a_merge() -> (TempDir, TempDir, PathBuf, Space) {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "own.txt", "own\n");
+    review::start(&space, "sp1", &fix, None, 1).unwrap();
+    commit_file(repo.path(), "merged.txt", "from main\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    review::start(&space, "sp1", &fix, None, 2).unwrap();
+    (state, repo, fix, space)
 }

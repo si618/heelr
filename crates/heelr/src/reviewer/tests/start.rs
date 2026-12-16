@@ -689,3 +689,34 @@ fn start_adds_standards_to_a_round_whose_kept_reviewers_leave_it_out() {
         [Reviewer::Named("spec"), Reviewer::Standards]
     );
 }
+
+#[test]
+fn start_after_a_merge_of_the_base_branch_marks_a_file_only_the_base_branch_changed() {
+    let (_state, _repo, fix, space) = reviewed_after_a_merge();
+    let root = git::root(&fix).unwrap();
+    let round = review::rounds(&space, &review::worktree_name(&root), &root).unwrap()[1].clone();
+    let merged = round.merged.clone().unwrap();
+
+    let reading = start(&shell(), &space, "sp1", &fix).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let own = format!("`git diff {} {}`", merged.commit, round.snapshot);
+    let marked = format!("is as `main` had it at `{}`", merged.commit);
+    assert_eq!(reading.round, 2);
+    assert!(brief.contains("\n- merged.txt +1 -0, from `main`\n"), "{brief}");
+    assert!(brief.contains("\n- own.txt +1 -0\n"), "{brief}");
+    assert!(brief.contains(&own), "{brief}");
+    assert!(brief.contains(&marked), "{brief}");
+    assert!(brief.contains("Don't record a note on one"), "{brief}");
+}
+
+#[test]
+fn start_marks_no_file_from_the_base_branch_before_a_merge() {
+    let (_state, repo, space) = reviewed();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    assert!(!brief.contains("The run's own change"), "{brief}");
+    assert!(!brief.contains("A file marked from"), "{brief}");
+}
