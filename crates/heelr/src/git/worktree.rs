@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{commit, git, head, root, try_git};
+use super::{EMPTY_TREE, commit, git, head, root, try_git};
 use crate::error::Error;
 
 /// The repository a folder is in, as `git worktree list` names it.
@@ -172,16 +172,27 @@ fn held_whole(folder: &Path, reference: &str) -> Result<bool, Error> {
 }
 
 /// Whether a commit of `remote` since `base` changes exactly what `base..tip` changes,
-/// whitespace included. A merge is left out, as `git cherry` leaves it out.
+/// whitespace included. A merge is left out, as `git cherry` leaves it out. A root commit,
+/// as `remote` has when it took in an unrelated history, is read against the empty tree.
 fn exactly_in(folder: &Path, base: &str, tip: &str, remote: &str) -> Result<bool, Error> {
     let wanted = change(folder, base, tip)?;
     let listed = git(
         folder,
-        &["rev-list", "--no-merges", &format!("{base}..{remote}")],
+        &[
+            "rev-list",
+            "--no-merges",
+            "--parents",
+            &format!("{base}..{remote}"),
+        ],
         None,
     )?;
-    for commit in listed.lines() {
-        if change(folder, &format!("{commit}^"), commit)? == wanted {
+    for line in listed.lines() {
+        let mut ids = line.split_whitespace();
+        let Some(commit) = ids.next() else {
+            continue;
+        };
+        let parent = ids.next().unwrap_or(EMPTY_TREE);
+        if change(folder, parent, commit)? == wanted {
             return Ok(true);
         }
     }
@@ -435,6 +446,37 @@ mod tests {
     fn local_commits_counts_a_commit_after_the_squash_merge_that_changes_only_whitespace() {
         let (_top, clone) = with_origin();
         squash_merged(&clone);
+        fs::write(clone.join("fix.txt"), "fixed \n").unwrap();
+        run(
+            &clone,
+            &["commit", "--quiet", "--all", "--message", "space"],
+        );
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 2);
+    }
+
+    #[test]
+    fn local_commits_reads_a_root_commit_that_main_took_in_from_an_unrelated_history() {
+        let (_top, clone) = with_origin();
+        squash_merged(&clone);
+        run(&clone, &["switch", "--quiet", "--orphan", "other"]);
+        fs::write(clone.join("other.txt"), "other\n").unwrap();
+        run(&clone, &["add", "other.txt"]);
+        run(&clone, &["commit", "--quiet", "--message", "other root"]);
+        run(&clone, &["switch", "--quiet", "main"]);
+        run(&clone, &["pull", "--quiet", "--ff-only", "origin", "main"]);
+        let merge = [
+            "merge",
+            "--quiet",
+            "--allow-unrelated-histories",
+            "--no-edit",
+            "other",
+        ];
+        run(&clone, &merge);
+        run(&clone, &["push", "--quiet", "origin", "main"]);
+        run(&clone, &["fetch", "--quiet"]);
+        run(&clone, &["switch", "--quiet", "fix-anchors"]);
+        // Whitespace alone, so `git cherry` matches and every commit of `main` is read.
         fs::write(clone.join("fix.txt"), "fixed \n").unwrap();
         run(
             &clone,
