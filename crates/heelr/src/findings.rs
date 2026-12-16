@@ -844,8 +844,7 @@ pub fn record(
 }
 
 /// Records a verifier's vote on the finding with the id `id`, and gives the verdict the
-/// votes now come to. A real fault in a file the finding's round holds as the base branch
-/// had it is pre-existing, whatever the vote says.
+/// votes now come to.
 pub fn vote(
     space: &Space,
     folder: &Path,
@@ -855,12 +854,12 @@ pub fn vote(
     pre_existing: bool,
     at: u64,
 ) -> Result<Voted, Error> {
-    let (worktree, rounds) = review_of(space, folder)?;
+    let (worktree, _) = review_of(space, folder)?;
     let entries = entries(space, &worktree)?;
-    let Some((round, file)) = findings_of(&entries)
+    let Some(round) = findings_of(&entries)
         .iter()
         .find(|finding| finding.id == id)
-        .map(|finding| (finding.round, finding.file.clone()))
+        .map(|finding| finding.round)
     else {
         return Err(Error::NoFinding {
             id: id.to_string(),
@@ -870,18 +869,12 @@ pub fn vote(
     if reason.trim().is_empty() {
         return Err(Error::FindingIncomplete { what: "reason" });
     }
-    // A file the round holds as the base branch had it has a fault the base branch has too.
-    let from_base = rounds
-        .iter()
-        .find(|held| held.n == round)
-        .and_then(|held| held.from_base(&file))
-        .is_some();
     let vote = Vote {
         finding: id.to_string(),
         at,
         real,
         reason: reason.to_string(),
-        pre_existing: real && (pre_existing || from_base),
+        pre_existing: real && pre_existing,
     };
     space
         .threads(&worktree)

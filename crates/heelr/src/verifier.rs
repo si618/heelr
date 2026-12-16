@@ -285,7 +285,8 @@ fn section(finding: &Finding, round: &Round) -> String {
         let _ = writeln!(
             text,
             "- **From `{branch}`:** the round holds this file as `{branch}` had it at `{}`, \
-             which the branch merged. Heelr records a `--real` vote on it as pre-existing.",
+             which the branch merged. A real failure here is pre-existing unless the run's own \
+             change causes it, so vote `--pre-existing` unless you trace it to the run's change.",
             merged.commit,
             branch = merged.branch
         );
@@ -583,7 +584,8 @@ mod tests {
     }
 
     #[test]
-    fn start_tells_the_verifier_a_finding_in_a_file_from_the_base_branch_is_pre_existing() {
+    fn start_tells_the_verifier_a_finding_in_a_file_from_the_base_branch_is_pre_existing_unless_the_run_causes_it()
+     {
         let (_state, _repo, fix, space) = reviewed_after_a_merge();
         for file in ["merged.txt", "own.txt"] {
             let report = Report {
@@ -601,7 +603,9 @@ mod tests {
 
         let brief = brief_of(&verifying);
         let marked = format!(
-            "- **From `main`:** the round holds this file as `main` had it at `{}`",
+            "- **From `main`:** the round holds this file as `main` had it at `{}`, which the \
+             branch merged. A real failure here is pre-existing unless the run's own change \
+             causes it",
             merged.commit
         );
         let (first, second) = brief.split_once("\n### F2\n").unwrap();

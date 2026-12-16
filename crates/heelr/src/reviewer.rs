@@ -515,8 +515,9 @@ fn brief(slice: &Slice) -> String {
         let _ = writeln!(
             text,
             "\nA file marked from `{branch}` is as `{branch}` had it at `{commit}`, so the run \
-             didn't make its change. Record a fault in one only if it's real: a verifier \
-             records it as pre-existing, for the engineer and not the worker. Don't record a \
+             didn't make its change. Record a fault in one only if it's real. A fault the base \
+             branch has alone is pre-existing, for the engineer and not the worker, and one \
+             the run's own change causes there is the run's. Don't record a \
              note on one, such as a package version nobody checked: Heelr refuses it.",
             branch = merged.branch,
             commit = merged.commit
