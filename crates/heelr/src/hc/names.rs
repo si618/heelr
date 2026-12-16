@@ -27,6 +27,11 @@ pub const WHERE_LABEL: &str = "where";
 /// carries no `herdr.space`, because the Herdr app gives a tab to every live terminal that
 /// has one and no pane.
 pub const WATCHED_LABEL: &str = "heelr.space";
+/// The label a space's watcher puts on its own terminal when it starts, to the commit its
+/// `heelr` was built from, as [`crate::stamp::Stamp::label`] writes it, or `none` for a build
+/// without a stamp. `heelr doctor` compares it with the installed `heelr`. A watcher that
+/// started before 2026-12-16 carries none.
+pub const BUILD_LABEL: &str = "heelr.build";
 /// The label Heelr puts on a terminal it started, to say what the terminal is for.
 pub const ROLE_LABEL: &str = "heelr.role";
 /// The label Heelr puts on a worker, to name the run it's doing.

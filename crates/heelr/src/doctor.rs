@@ -14,10 +14,12 @@ use crate::status::{self, Entry};
 mod commit;
 mod draft;
 mod herds;
+mod watchers;
 
 pub use commit::{with_commit, with_templates};
 pub use draft::with_draft_wait;
 pub use herds::{Lost, lost, with_herds};
+pub use watchers::{Watching, watchers, with_watchers};
 
 /// The version of the JSON this command prints. A mod checks it before it reads the rest.
 pub const SCHEMA: u32 = 1;
@@ -34,7 +36,7 @@ pub struct Report {
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
     /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `cli-commit`,
-    /// `templates`, `draft-wait`, `space`, `herds`, or `demo`.
+    /// `templates`, `draft-wait`, `space`, `herds`, `watchers`, or `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
     /// One line on what the check found.
@@ -76,6 +78,15 @@ impl Report {
             }
         }
         lines.join("\n")
+    }
+
+    /// A report that holds no check yet, which passes.
+    pub fn empty() -> Self {
+        Self {
+            schema: SCHEMA,
+            ok: true,
+            checks: Vec::new(),
+        }
     }
 
     /// Adds a check. A failed one fails the report.

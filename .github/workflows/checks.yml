@@ -1,9 +1,9 @@
 name: Checks
 
 on:
+  # The default types. An edited title or description runs pr-text.yml alone, so an edit
+  # never cancels or repeats the jobs here.
   pull_request:
-    # The default types, and edited, so a changed title or description is checked for work data.
-    types: [opened, synchronize, reopened, edited]
   # A pull request can only restore caches saved on its own ref or on main, so
   # without a run on main after each merge, every pull request restores the cache
   # from the last weekly run and discards it as older than --max-cache-age.
@@ -113,14 +113,10 @@ jobs:
       - name: Check spelling
         run: just spell
 
-      # The patterns alone, since CI reads no deny list. The script reads the pull request's
-      # title and description from GitHub's event file. GitHub prints a step's env and its
-      # script in the public log, so neither may hold them. A run by hand has no pull
-      # request, and the second check passes.
+      # The patterns alone, since CI reads no deny list. pr-text.yml checks the pull
+      # request's title and description.
       - name: Check for work data
-        run: |
-          just leaks
-          just leaks-event "$GITHUB_EVENT_PATH"
+        run: just leaks
 
   test:
     # The Rust lint and the tests, on Linux and Windows, because the CLI runs on both.

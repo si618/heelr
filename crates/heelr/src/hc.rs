@@ -29,7 +29,7 @@ pub use launch::{
     parse_templates, parse_typed, terminal_name,
 };
 pub use names::{
-    DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, DONE_LABEL, DROVER_TEMPLATE, FAKE_DEMO_SPACE,
+    BUILD_LABEL, DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, DONE_LABEL, DROVER_TEMPLATE, FAKE_DEMO_SPACE,
     FAKE_DROVER_TEMPLATE, FAKE_REFLECTOR_TEMPLATE, FAKE_REVIEWER_TEMPLATE, FAKE_VERIFIER_TEMPLATE,
     FAKE_WORKER_TEMPLATE, PROGRESS_LABEL, REFLECTION_LABEL, REFLECTOR_TEMPLATE, REVIEW_LABEL,
     REVIEWER_LABEL, REVIEWER_TEMPLATE, ROLE_LABEL, ROUND_LABEL, RUN_LABEL, SESSION_LABEL,
@@ -37,7 +37,9 @@ pub use names::{
     WORKER_TEMPLATE, demo_space, drover_template, reflector_template, reviewer_template,
     verifier_template, worker_template,
 };
-pub use terminal::{AgentState, Detail, Listed, Reported, Role, parse_detail, parse_listing};
+pub use terminal::{
+    AgentState, Detail, Listed, OLDER_REVIEWER_ROLES, Reported, Role, parse_detail, parse_listing,
+};
 
 /// What Heelr needs from herdr-core. Tests replace it with a fake.
 pub trait Hc {

@@ -270,6 +270,13 @@ install-cli dir="":
         *":$folder:"* | *":$folder/:"*) ;;
         *) echo "install-cli: $folder isn't on your PATH, so add it to run heelr from your shell" ;;
     esac
+    # A live watcher keeps the heelr it started with, and this restarts none, because a
+    # review can be under way. The new heelr names each one on another build, and how to
+    # restart it. With no hc core running, it says nothing.
+    if report="$("$1/heelr{{ exe }}" doctor --watchers 2>/dev/null)" && grep -q '^warn  the watcher of space' <<<"$report"; then
+        echo "install-cli: a live watcher runs another heelr. Run \`heelr down\`, then \`heelr up\`, in each space it names:"
+        echo "$report"
+    fi
 
 # Teach your shells to complete `heelr` subcommands and options, by asking the installed CLI
 install-completions:

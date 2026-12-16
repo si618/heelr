@@ -52,7 +52,7 @@ Skip this section when the change has no pull request, as in a round of a Heelr 
 
 - The title follows Conventional Commits, and the description follows [AGENTS.md: Pull request descriptions](AGENTS.md#pull-request-descriptions).
 - A change that contradicts the plan says why under `## Why`.
-- A change that touches a mod says in its description whether `just check-mods` passed, and one that touches `crates/` names the commit `just verify-windows` passed at.
+- A change that touches a mod says in its description whether `just check-mods` passed.
 
 ## Evidence
 

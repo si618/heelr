@@ -49,7 +49,7 @@ fn watcher_makes_no_failed_news_for_a_terminal_that_run_done_ended() {
     let snapshot = Event::Snapshot(hc.terminals.clone());
     let started = tracker.apply(snapshot, 2, &mut runs);
 
-    run_done::done(&hc, state.path(), None, "fix-anchors", 3).unwrap();
+    run_done::done(&hc, state.path(), None, "fix-anchors", false, 3).unwrap();
     let ended = tracker.apply(finished("t2", None), 4, &mut runs);
 
     assert_eq!(started, []);
@@ -105,7 +105,7 @@ fn watcher_that_starts_after_a_done_run_was_cleaned_up_makes_no_news_of_its_term
     let folder = space(state.path());
     progress_at(state.path(), 1);
     let hc = a_working_run();
-    run_done::done(&hc, state.path(), None, "fix-anchors", 2).unwrap();
+    run_done::done(&hc, state.path(), None, "fix-anchors", false, 2).unwrap();
     let cleaned = clean_after(state.path(), 2);
     // `hc` keeps the labels `heelr run done` set on the terminal it ended.
     let labels: Vec<(String, String)> = hc
@@ -136,7 +136,7 @@ fn watcher_makes_no_news_of_a_worker_that_ended_before_run_done_once_the_run_is_
         })
         .unwrap();
     let hc = ended_worker(&[]);
-    run_done::done(&hc, state.path(), None, "fix-anchors", 3).unwrap();
+    run_done::done(&hc, state.path(), None, "fix-anchors", false, 3).unwrap();
     let cleaned = clean_after(state.path(), 3);
     let labels: Vec<(String, String)> = hc
         .labelled
@@ -175,7 +175,7 @@ fn watcher_that_starts_after_a_clean_reports_a_worker_that_ends_while_it_runs() 
     let folder = space(state.path());
     progress_at(state.path(), 1);
     let hc = a_working_run();
-    run_done::done(&hc, state.path(), None, "fix-anchors", 2).unwrap();
+    run_done::done(&hc, state.path(), None, "fix-anchors", false, 2).unwrap();
     clean_after(state.path(), 2);
     let at = 3 + clean::DONE_KEPT_MS;
     let mut watched = FakeHc {

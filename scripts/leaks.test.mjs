@@ -584,6 +584,7 @@ test("parseArgs reads each mode and refuses anything else", () => {
   assert.throws(() => parseArgs(["--range", "main.."]), /usage/);
   assert.throws(() => parseArgs(["--staged", "x"]), /usage/);
   assert.throws(() => parseArgs(["--text"]), /usage/);
+  assert.throws(() => parseArgs(["--event", "e.json", "x"]), /usage/);
 });
 
 test("identityAllowed passes a listed identity, a listed address under any name, and any address under a listed domain", () => {
@@ -1798,6 +1799,38 @@ test("the program reads a text from a file or stdin, and names it by its label",
   assert.match(file.stdout, /^title\.txt:1: matches a branch/m);
   assert.equal(stdin.status, 1);
   assert.match(stdin.stdout, /^the title:1: matches a branch/m);
+});
+
+test("the program exits with 2 on an event it can't parse", (t) => {
+  const { repo, run } = repository(t);
+  writeFileSync(join(repo, "broken.json"), "{");
+
+  const broken = run("--event", "broken.json");
+
+  assert.equal(broken.status, 2);
+});
+
+test("the program reads a relative event file from the caller's folder", (t) => {
+  const { repo, env } = repository(t);
+  const below = join(repo, "below");
+  mkdirSync(below);
+  const event = {
+    pull_request: { title: "see users/fabrikam/login", body: null },
+  };
+  writeFileSync(join(below, "event.json"), JSON.stringify(event));
+
+  const result = spawnSync(
+    process.execPath,
+    [SCRIPT, "--event", "event.json"],
+    {
+      cwd: below,
+      env,
+      encoding: "utf8",
+    },
+  );
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /^the pull request's title:1: matches a branch/m);
 });
 
 test("the program refuses a usage it doesn't know", (t) => {

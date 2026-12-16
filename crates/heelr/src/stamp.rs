@@ -55,6 +55,16 @@ impl Stamp {
         })
     }
 
+    /// The stamp as [`VARIABLE`] and a watcher's `heelr.build` label carry it, which
+    /// [`Stamp::parse`] reads back: the full id, then `-dirty` when the tree had changes.
+    pub fn label(&self) -> String {
+        if self.dirty {
+            format!("{}-dirty", self.commit)
+        } else {
+            self.commit.clone()
+        }
+    }
+
     /// The commit's id cut to the length a person reads.
     pub fn short(&self) -> &str {
         self.commit.get(..SHORT).unwrap_or(&self.commit)

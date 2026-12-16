@@ -4,8 +4,10 @@
 //! live. The order matters: the watcher reads the news when the terminal ends, and makes no
 //! `failed` news of it.
 //!
-//! It never touches the run's worktree, its branch, or anything on a remote. Removing those
-//! stays the engineer's.
+//! Without `--worktree` it never touches the run's worktree or its branch. With it, for a
+//! run that `heelr run start --worktree` made a worktree for, it removes the worktree and
+//! deletes the branch once the worker has ended, and refuses first while either holds work
+//! that would be lost. It never touches anything on a remote.
 
 use std::path::PathBuf;
 
@@ -14,6 +16,7 @@ use serde::Serialize;
 use crate::error::Error;
 use crate::git;
 use crate::hc::{DONE_LABEL, Hc, RUN_LABEL, SPACE_LABEL, find_labelled, space_of};
+use crate::run::worktree::{self, Worktree};
 use crate::run::{check_name, latest_progress, work_folders};
 use crate::state::Space;
 use crate::watch::{Kind, News};
@@ -38,6 +41,14 @@ pub struct Done {
     /// after `heelr clean` removes the run reads an unlabelled one as a failed worker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlabelled: Option<String>,
+    /// The worktree it removed, with its branch, for `--worktree`. `None` without it, and
+    /// when the removal failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed: Option<Worktree>,
+    /// Why git didn't remove the worktree or delete its branch, for `--worktree`. The run
+    /// is done all the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_removed: Option<String>,
 }
 
 impl Done {
@@ -56,6 +67,19 @@ impl Done {
         if let Some(why) = &self.still_waiting {
             text.push_str(&format!(
                 "\ncouldn't end the submissions that waited for its worker: {why}\nrun `heelr run done {run}` again once the space's inbox.jsonl can be written, or a new run named {run} would get them",
+                run = self.run
+            ));
+        }
+        if let Some(removed) = &self.removed {
+            text.push_str(&format!(
+                "\nits worktree {} and its branch {} were removed",
+                removed.folder.display(),
+                removed.branch
+            ));
+        }
+        if let Some(why) = &self.not_removed {
+            text.push_str(&format!(
+                "\ncouldn't remove its worktree and branch: {why}\nrun `heelr run done {run} --worktree` again once that's fixed",
                 run = self.run
             ));
         }
@@ -80,11 +104,17 @@ impl Done {
 /// It records `done` news that names the run's live terminal, or the terminal its last
 /// news named, and then ends that live terminal. A run already marked `failed` is marked
 /// `done` the same way, which clears it from the inbox.
+///
+/// With `remove_worktree`, it then removes the worktree Heelr made for the run and deletes
+/// its branch. Before it records anything, it refuses a run Heelr made no worktree for, a
+/// worktree with changes no commit holds, and a branch with commits no remote holds, as
+/// [`git::local_commits`] counts them.
 pub fn done(
     hc: &impl Hc,
     root: &std::path::Path,
     space: Option<&str>,
     run: &str,
+    remove_worktree: bool,
     at: u64,
 ) -> Result<Done, Error> {
     check_name(run)?;
@@ -129,6 +159,12 @@ pub fn done(
             folder: folder.clone(),
         });
     }
+
+    let made = if remove_worktree {
+        Some(removable(&space, run)?)
+    } else {
+        None
+    };
 
     let address = live
         .clone()
@@ -184,6 +220,14 @@ pub fn done(
         ));
     }
     let unlabelled = (!unlabelled.is_empty()).then(|| unlabelled.join("\n"));
+    // The worker has ended, so nothing works in the worktree as it goes.
+    let (removed, not_removed) = match made {
+        Some(made) => match git::remove_worktree(&made.repository, &made.folder, &made.branch) {
+            Ok(()) => (Some(made), None),
+            Err(error) => (None, Some(error.to_string())),
+        },
+        None => (None, None),
+    };
 
     Ok(Done {
         run: run.to_string(),
@@ -192,7 +236,30 @@ pub fn done(
         folder,
         still_waiting,
         unlabelled,
+        removed,
+        not_removed,
     })
+}
+
+/// The last worktree Heelr made for `run` in `space`, once deleting its branch loses no
+/// commit: each is on a remote. [`done`] has already refused a worktree with changes that
+/// no commit holds, because the run's work folder is its worktree.
+fn removable(space: &Space, run: &str) -> Result<Worktree, Error> {
+    let made = worktree::recorded(space)?
+        .into_iter()
+        .rfind(|made| made.run == run)
+        .ok_or_else(|| Error::RunNoWorktree {
+            run: run.to_string(),
+        })?;
+    let commits = git::local_commits(&made.repository, &made.branch)?;
+    if commits > 0 {
+        return Err(Error::RunNotPushed {
+            run: run.to_string(),
+            branch: made.branch,
+            commits,
+        });
+    }
+    Ok(made)
 }
 
 /// Labels `heelr.done` on each finished terminal in `space` that carries
