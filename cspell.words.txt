@@ -62,6 +62,7 @@ MSYS
 nameof
 natively
 Neue
+nocapture
 NOSYSTEM
 Noto
 numstat
