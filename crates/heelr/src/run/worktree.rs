@@ -35,6 +35,12 @@ pub struct Worktree {
     pub branch: String,
     /// The commit the branch started at.
     pub commit: String,
+    /// The branch `HEAD` named in the drover's folder when the branch started, which a
+    /// review takes as a base branch of the run, beside the repository's default branch.
+    /// `None` when `HEAD` was detached there, and in a record written before 2026-12-16.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub from_branch: Option<String>,
 }
 
 /// The worktree a run named `run` would get from the drover's `folder`, made at `at`.
@@ -87,6 +93,7 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
         folder: place,
         branch: run.to_string(),
         commit,
+        from_branch: git::branch(folder)?,
     })
 }
 
@@ -107,6 +114,7 @@ pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree
         let again = Worktree {
             at,
             commit: head,
+            from_branch: git::branch(folder)?,
             ..unused
         };
         space.worktrees().append(&again)?;
@@ -581,13 +589,28 @@ mod tests {
             folder: PathBuf::from("/r/fix-anchors"),
             branch: "fix-anchors".to_string(),
             commit: "abc".to_string(),
+            from_branch: Some("space".to_string()),
         };
 
         let line = serde_json::to_string(&worktree).unwrap();
 
         assert_eq!(
             line,
-            r#"{"run":"fix-anchors","at":3,"repository":"/r/.bare","folder":"/r/fix-anchors","branch":"fix-anchors","commit":"abc"}"#
+            r#"{"run":"fix-anchors","at":3,"repository":"/r/.bare","folder":"/r/fix-anchors","branch":"fix-anchors","commit":"abc","from_branch":"space"}"#
         );
+    }
+
+    #[test]
+    fn plan_records_the_branch_the_drovers_folder_is_on() {
+        let clone = bare_clone();
+        let space = clone.path().join("space");
+        git_run(
+            clone.path(),
+            &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+        );
+
+        let planned = plan(&space, "fix-anchors", 1).unwrap();
+
+        assert_eq!(planned.from_branch.as_deref(), Some("space"));
     }
 }

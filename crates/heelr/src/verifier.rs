@@ -239,7 +239,7 @@ fn brief(worktree: &str, round: &Round, waiting: &[&Thread]) -> String {
     );
     for thread in waiting {
         text.push('\n');
-        text.push_str(&section(&thread.finding));
+        text.push_str(&section(&thread.finding, round));
     }
     text.push_str(
         "\n## Recording\n\n\
@@ -254,8 +254,8 @@ fn brief(worktree: &str, round: &Round, waiting: &[&Thread]) -> String {
     text
 }
 
-/// One finding as the verifier reads it.
-fn section(finding: &Finding) -> String {
+/// One finding of `round` as the verifier reads it.
+fn section(finding: &Finding, round: &Round) -> String {
     let place = if finding.end_line > finding.line {
         format!("{}:{}-{}", finding.file, finding.line, finding.end_line)
     } else {
@@ -279,6 +279,16 @@ fn section(finding: &Finding) -> String {
             text,
             "- **Said to be the same elsewhere:** {}",
             one_line(&finding.instances.join(", "))
+        );
+    }
+    if let Some(merged) = round.from_base(&finding.file) {
+        let _ = writeln!(
+            text,
+            "- **From `{branch}`:** the round holds this file as `{branch}` had it at `{}`, \
+             which the branch merged. A real failure here is pre-existing unless the run's own \
+             change causes it, so vote `--pre-existing` unless you trace it to the run's change.",
+            merged.commit,
+            branch = merged.branch
         );
     }
     let _ = write!(text, "\n{fence}\n{}\n{fence}\n", finding.code);
@@ -313,7 +323,7 @@ mod tests {
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{Detail, FAKE_VERIFIER_TEMPLATE, FirstMessage, Parent, VERIFIER_TEMPLATE};
     use crate::reviewer::fixture::{
-        a_finding, fake_shell, name_of, reviewed, reviewed_in_a_fake_demo,
+        a_finding, fake_shell, name_of, reviewed, reviewed_after_a_merge, reviewed_in_a_fake_demo,
     };
 
     /// The engineer's shell in space `sp1`, with the verifier's template installed.
@@ -571,6 +581,37 @@ mod tests {
             ),
             "{brief}"
         );
+    }
+
+    #[test]
+    fn start_tells_the_verifier_a_finding_in_a_file_from_the_base_branch_is_pre_existing_unless_the_run_causes_it()
+     {
+        let (_state, _repo, fix, space) = reviewed_after_a_merge();
+        for file in ["merged.txt", "own.txt"] {
+            let report = Report {
+                file: file.to_string(),
+                line: 1,
+                ..a_finding()
+            };
+            findings::record(&space, &fix, None, report, 3).unwrap();
+        }
+        let root = git::root(&fix).unwrap();
+        let rounds = review::rounds(&space, &review::worktree_name(&root), &root).unwrap();
+        let merged = rounds[1].merges[0].clone();
+
+        let verifying = start(&shell(), &space, "sp1", &fix, 1).unwrap();
+
+        let brief = brief_of(&verifying);
+        let marked = format!(
+            "- **From `main`:** the round holds this file as `main` had it at `{}`, which the \
+             branch merged. A real failure here is pre-existing unless the run's own change \
+             causes it",
+            merged.commit
+        );
+        let (first, second) = brief.split_once("\n### F2\n").unwrap();
+        assert!(first.contains("\n### F1\n"), "{brief}");
+        assert!(first.contains(&marked), "{brief}");
+        assert!(!second.contains("**From `main`:**"), "{brief}");
     }
 
     #[test]

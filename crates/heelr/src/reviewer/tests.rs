@@ -7,7 +7,7 @@ use tempfile::TempDir;
 
 use super::fixture::*;
 use super::*;
-use crate::git::fixture::repository;
+use crate::git::fixture::{commit_file, repository, run};
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{Detail, FAKE_REVIEWER_TEMPLATE, FirstMessage};
 

@@ -1063,6 +1063,7 @@ mod tests {
                 folder: worktree.path().to_path_buf(),
                 branch: "fix-anchors".to_string(),
                 commit: "abc".to_string(),
+                from_branch: None,
             })
             .unwrap();
         space

@@ -760,6 +760,16 @@ pub fn record(
             return Err(Error::FindingIncomplete { what });
         }
     }
+    // A note says what nobody on the run can settle, and the run didn't make a file's
+    // change when the round holds it as the base branch had it.
+    if report.severity == Severity::Note
+        && let Some(merged) = round.from_base(&report.file)
+    {
+        return Err(Error::NoteFromBase {
+            file: report.file.clone(),
+            branch: merged.branch.clone(),
+        });
+    }
     let end_line = report.end_line.unwrap_or(report.line);
     let place = |reason: String| Error::FindingPlace {
         file: report.file.clone(),

@@ -702,6 +702,7 @@ fn worktree_run(root: &Path) -> (tempfile::TempDir, Worktree) {
         folder: folder.clone(),
         branch: "fix-anchors".to_string(),
         commit: crate::git::head(&folder).unwrap().unwrap(),
+        from_branch: None,
     };
     space(root).worktrees().append(&made).unwrap();
     delivered_in(root, &folder);

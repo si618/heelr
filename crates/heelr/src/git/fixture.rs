@@ -58,3 +58,21 @@ pub(crate) fn bare_clone() -> TempDir {
     );
     folder
 }
+
+/// Writes `text` to the file `name` in `folder`, commits it, and gives the commit.
+pub(crate) fn commit_file(folder: &Path, name: &str, text: &str) -> String {
+    fs::write(folder.join(name), text).unwrap();
+    run(folder, &["add", name]);
+    run(folder, &["commit", "--quiet", "--message", name]);
+    head(folder).unwrap().unwrap()
+}
+
+/// Adds a worktree in `fix/` under `repo` on a new branch `fix`, which starts where `main`
+/// is, as a run's worktree does, and gives its folder.
+pub(crate) fn run_worktree(repo: &Path) -> PathBuf {
+    run(
+        repo,
+        &["worktree", "add", "--quiet", "-b", "fix", "fix", "main"],
+    );
+    repo.join("fix")
+}
