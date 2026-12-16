@@ -1,0 +1,48 @@
+name: Pull request text
+
+# Checks a pull request's title and description for work data, on each event that can
+# change them. It's a workflow of its own so that editing the title or description runs
+# this job alone. In checks.yml, an edit cancelled the run in progress and repeated the
+# Rust lint and the tests, and a run cancelled before its matrix expanded reported a
+# failed `test`. A skipped job satisfies a required check, so an edit can't run checks.yml
+# with the other jobs skipped either: its skipped `check` would replace a failed one.
+#
+# It runs on every push to a pull request too, so the main ruleset can require `pr-text`
+# for each head commit.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# One group for each pull request, apart from checks.yml's. A newer edit or push cancels
+# the check of the text before it, and the newest run reports `pr-text` again.
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-text:
+    runs-on: ubuntu-latest
+    steps:
+      # The justfile, the script, and the allow lists. The text check reads no history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The script has no dependencies, so it needs Node and no npm install.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+
+      # The patterns alone, since CI reads no deny list. The recipe reads the title and
+      # description from the event file GitHub writes, so neither is in the step's
+      # environment, which GitHub prints in its public log (#126). It prints what matched
+      # and never the text, and fails on an event file it can't parse.
+      - name: Check the title and description for work data
+        run: just leaks-event "$GITHUB_EVENT_PATH"

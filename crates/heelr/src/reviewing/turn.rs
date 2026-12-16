@@ -3,8 +3,12 @@
 
 use std::path::Path;
 
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
 use super::advance::{advance, said};
 use super::agents::named;
+use super::stuck::{self, Stopped, Stuck};
 use super::{Close, Closed, Ended, Owed, ReviewRole, Said, heading};
 use crate::error::Error;
 use crate::findings::{self, Thread, Verdict};
@@ -13,15 +17,32 @@ use crate::hc::{Hc, live_terminals};
 use crate::review::Round;
 use crate::state::Space;
 
-/// Acts on a review's agent whose turn ended, and says what came of it. A reviewer that
-/// said it's done has its terminal ended, and so does a verifier. Then whatever the review
-/// owes starts: the verifier for the reviewer's findings, and a round for `delivered`, a
-/// delivery that came while the reviewer read.
+/// [`turn_ended_among`] for a watcher that has seen no other agent's turn end.
+#[cfg(test)]
 pub fn turn_ended(
     hc: &impl Hc,
     space: &Space,
     space_id: &str,
     ended: &Ended,
+    delivered: Option<&Path>,
+    at: u64,
+) -> Said {
+    turn_ended_among(hc, space, space_id, ended, &BTreeSet::new(), delivered, at)
+}
+
+/// Acts on a review's agent whose turn ended, and says what came of it. A reviewer that
+/// said it's done has its terminal ended, and so does a verifier. Then whatever the review
+/// owes starts: the verifier for the reviewer's findings, and a round for `delivered`, a
+/// delivery that came while the reviewer read. `stopped` holds the terminals of the other
+/// agents whose turn the watcher has seen end, which [`Agents::stopped`] gives.
+///
+/// [`Agents::stopped`]: super::Agents::stopped
+pub fn turn_ended_among(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    ended: &Ended,
+    stopped: &BTreeSet<String>,
     delivered: Option<&Path>,
     at: u64,
 ) -> Said {
@@ -84,23 +105,34 @@ pub fn turn_ended(
             let Some(last) = said.last() else {
                 // A reviewer that hasn't said it's done hasn't finished, so it keeps its
                 // terminal, and what the review owes waits for it. Nobody carries the
-                // review on meanwhile, so its run waits on the engineer.
-                let closed = fixes::last_delivered(space, &round.root)
-                    .ok()
-                    .flatten()
-                    .map(|run| Closed {
-                        run,
-                        close: Close::Stopped,
-                        detail: format!(
-                            "the {title} of round {} of its review ended its turn in terminal {} without `heelr review done`",
-                            round.n, ended.address
-                        ),
-                    });
+                // review on meanwhile, so its run waits on the engineer, once none of the
+                // round's reviewers still reads.
+                let mut line = format!(
+                    "{heading}: the {title} ended its turn in terminal {} without `heelr review done`",
+                    ended.address
+                );
+                let terminals = live_terminals(hc, space_id).unwrap_or_default();
+                let closed = match stuck::of_round(
+                    &terminals,
+                    worktree,
+                    round.n,
+                    &reviewers,
+                    stopped,
+                    Some((reviewer, &ended.address)),
+                ) {
+                    Stuck::Reading(reading) => {
+                        let _ = write!(
+                            line,
+                            ", and the news waits while {} still {}",
+                            stuck::reading(&reading),
+                            if reading.len() == 1 { "reads" } else { "read" }
+                        );
+                        None
+                    }
+                    Stuck::Stopped(stopped) => stopped_news(space, round, &stopped),
+                };
                 return Said {
-                    line: format!(
-                        "{heading}: the {title} ended its turn in terminal {} without `heelr review done`",
-                        ended.address
-                    ),
+                    line,
                     owed: delivered.map(|_| owed_still()),
                     closed,
                 };
@@ -126,7 +158,32 @@ pub fn turn_ended(
     let advanced = advance(
         hc, space, space_id, worktree, delivered, at, &mut lines, &mut news,
     );
+    // The last of a round's reviewers to read has finished, and others of the round
+    // stopped while it read, so the news of them that waited goes now.
+    if news.is_none() && ended.role.reviewer().is_some() {
+        let terminals = live_terminals(hc, space_id).unwrap_or_default();
+        if let Stuck::Stopped(stopped) =
+            stuck::of_round(&terminals, worktree, round.n, &reviewers, stopped, None)
+        {
+            news = stopped_news(space, round, &stopped);
+        }
+    }
     said(lines, news, advanced, worktree.clone())
+}
+
+/// The news that `stopped`, reviewers of `round`, ended their turns without `heelr review
+/// done`, for the run last delivered in the round's worktree. `None` when there are none,
+/// or no run was delivered there.
+fn stopped_news(space: &Space, round: &Round, stopped: &[Stopped]) -> Option<Closed> {
+    let detail = stuck::detail(round.n, stopped)?;
+    fixes::last_delivered(space, &round.root)
+        .ok()
+        .flatten()
+        .map(|run| Closed {
+            run,
+            close: Close::Stopped,
+            detail,
+        })
 }
 
 /// How many verifiers of the review of `worktree` are live, apart from the one at
@@ -185,6 +242,7 @@ mod tests {
     use crate::review;
     use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
     use crate::state::write_whole;
+    use std::collections::BTreeSet;
 
     #[test]
     fn turn_ended_starts_no_verifier_while_the_security_reviewer_still_reads() {
@@ -280,6 +338,127 @@ mod tests {
                 "the security reviewer of round 1 of its review ended its turn in terminal t7 without `heelr review done`"
             )
         );
+    }
+
+    /// The watcher's `hc`, with each of `reviewers` reading `repo`'s review: its terminal,
+    /// its name, what its agent last reported, and how many turns it has ended.
+    fn reviewing_in(repo: &TempDir, reviewers: &[(&str, &str, &str, u64)]) -> FakeHc {
+        let mut hc = watcher();
+        for (address, name, state, turn) in reviewers {
+            let mut terminal = reviewer(address, name, Some(state), *turn);
+            terminal
+                .labels
+                .insert(crate::hc::REVIEW_LABEL.to_string(), name_of(repo));
+            hc.terminals.push(terminal);
+        }
+        hc
+    }
+
+    fn adversary_of(repo: &TempDir) -> Ended {
+        Ended {
+            role: ReviewRole::Adversary,
+            address: "t8".to_string(),
+            worktree: name_of(repo),
+            round: None,
+        }
+    }
+
+    #[test]
+    fn turn_ended_holds_a_stuck_reviewers_news_while_another_reviewer_of_the_round_reads() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
+        let hc = reviewing_in(
+            &repo,
+            &[
+                ("t7", "security", "idle", 1),
+                ("t8", "adversary", "working", 0),
+            ],
+        );
+
+        let said = turn_ended(&hc, &space, "sp1", &security_of(&repo), None, 8);
+
+        assert_eq!(said.closed, None);
+        assert_eq!(
+            said.line,
+            format!(
+                "review of {}, round 1: the security reviewer ended its turn in terminal t7 without `heelr review done`, and the news waits while the adversarial reviewer still reads",
+                name_of(&repo)
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_names_every_stuck_reviewer_of_the_round_in_one_line_when_the_last_stops() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
+        let hc = reviewing_in(
+            &repo,
+            &[
+                ("t7", "security", "idle", 1),
+                ("t8", "adversary", "idle", 1),
+            ],
+        );
+
+        let stopped = BTreeSet::from(["t7".to_string()]);
+
+        let said = turn_ended_among(&hc, &space, "sp1", &adversary_of(&repo), &stopped, None, 9);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the security reviewer in terminal t7 and the adversarial reviewer in terminal t8 of round 1 of its review ended their turns without `heelr review done`"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_sends_the_news_of_a_stuck_reviewer_once_the_last_reader_says_it_is_done() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 7).unwrap();
+        let hc = reviewing_in(
+            &repo,
+            &[
+                ("t7", "security", "idle", 1),
+                ("t8", "adversary", "idle", 1),
+            ],
+        );
+
+        let stopped = BTreeSet::from(["t7".to_string()]);
+
+        let said = turn_ended_among(&hc, &space, "sp1", &adversary_of(&repo), &stopped, None, 9);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Stopped,
+                "the security reviewer of round 1 of its review ended its turn in terminal t7 without `heelr review done`"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_sends_no_stuck_news_of_a_reviewer_whose_turn_the_watcher_did_not_see_end() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Adversary, None, 7).unwrap();
+        // `hc` counts a turn the security reviewer ended before its task arrived.
+        let hc = reviewing_in(
+            &repo,
+            &[
+                ("t7", "security", "idle", 1),
+                ("t8", "adversary", "idle", 1),
+            ],
+        );
+
+        let said = turn_ended(&hc, &space, "sp1", &adversary_of(&repo), None, 9);
+
+        assert_eq!(said.closed, None);
     }
 
     #[test]

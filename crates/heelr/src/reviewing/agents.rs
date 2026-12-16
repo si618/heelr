@@ -1,7 +1,7 @@
 //! Following a review's agents: which reviewer or verifier each terminal is, and when its
 //! turn ends.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::findings::Reviewer;
 use crate::hc::{AgentState, Detail, Event, Hc, REVIEW_LABEL, ROUND_LABEL, Role};
@@ -85,6 +85,15 @@ pub struct Agents {
 }
 
 impl Agents {
+    /// The terminals of the agents whose turn has ended and that haven't started another.
+    pub fn stopped(&self) -> BTreeSet<String> {
+        self.followed
+            .iter()
+            .filter(|(_, followed)| followed.turn == Turn::Ended)
+            .map(|(address, _)| address.clone())
+            .collect()
+    }
+
     /// Takes one event, and returns the agents whose turn it ended. `hc` says how many
     /// turns an agent has ended when a status event doesn't.
     pub fn apply(&mut self, event: &Event, hc: &impl Hc) -> Vec<Ended> {
@@ -221,6 +230,29 @@ mod tests {
         agents.apply(&status("t5", "idle"), &FakeHc::default());
         agents.apply(&status("t5", "working"), &FakeHc::default());
         agents
+    }
+
+    #[test]
+    fn stopped_holds_an_agent_whose_turn_ended_until_it_works_again() {
+        let mut agents = reading();
+        agents.apply(&status("t5", "done"), &FakeHc::default());
+        let ended = agents.stopped();
+
+        agents.apply(&status("t5", "working"), &FakeHc::default());
+
+        assert_eq!(ended, BTreeSet::from(["t5".to_string()]));
+        assert_eq!(agents.stopped(), BTreeSet::new());
+    }
+
+    #[test]
+    fn stopped_leaves_out_an_agent_idle_before_its_task() {
+        let mut agents = Agents::default();
+        agents.apply(
+            &Event::Created(agent("t5", "reviewer", Some("idle"), 0)),
+            &FakeHc::default(),
+        );
+
+        assert_eq!(agents.stopped(), BTreeSet::new());
     }
 
     #[test]

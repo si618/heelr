@@ -19,6 +19,7 @@ mod more;
 mod resume;
 mod retry;
 mod settings;
+mod stuck;
 mod turn;
 mod unstarted;
 
@@ -29,7 +30,9 @@ pub use more::{More, more};
 pub use resume::owed_at_start;
 pub use retry::retry;
 pub use settings::verifiers_in;
+#[cfg(test)]
 pub use turn::turn_ended;
+pub use turn::turn_ended_among;
 
 /// What the watcher still has to do for a review. It tries again when a reviewer's turn
 /// ends, and at each heartbeat.

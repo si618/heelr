@@ -41,7 +41,7 @@ Work data is anything from a provider, or from a repository the engineer reviews
 
 - **Take every name from `leaks.allow.txt`:** `contoso`, `fabrikam`, `example.com`, and `Ada Example <ada@example.com>`. Write a test's text for the test.
 - **Run Reavr here only with the `fake` provider,** and with `REAVR_STATE` set to a temporary folder.
-- **Run `just install-hooks` in a new worktree.** The hooks check each commit and push for work data, and `just check` runs the same check as `just leaks`. [docs/leaks.md](docs/leaks.md) says what it matches.
+- **The git hooks check each commit and push for work data,** and `just check` runs the same check as `just leaks`. One installed copy serves every worktree of a clone, so a new worktree needs nothing. When a hook says the copy isn't `origin/main`'s, leave `just install-hooks` to the engineer, who runs it on `main`. [docs/leaks.md](docs/leaks.md) says what the check matches.
 - **Never paste output from a space whose work isn't this repository's** into a file, an issue, a pull request, or a comment. No check sees a comment.
 - **When the leak check fails,** remove what matched. If it isn't work data, end your turn and say so: dismissing a match is the engineer's.
 
@@ -64,7 +64,7 @@ To run `just links` locally, install lychee first with `just install-lychee`. Th
 - When a change alters what the CLI prints as JSON for a mod, run `just types` to write `mods/types/heelr.d.ts` again, and commit it. A test fails while the file is out of date. To let a mod read a type it doesn't yet, derive `ts_rs::TS` on it and add it to `crates/heelr/src/mod_types.rs`.
 - `just test` fails when a test runs under 95% of the branches of a mod's `logic.js`, or leaves a line or a function of it out. Put a mod's decisions in `logic.js`, where a test reaches them. The mods' tests don't depend on the platform, so they run on Linux alone.
 - When a change touches a mod, run `just check-mods` before you open the pull request. It loads each mod in the Herdr app with `herdr-app check`, which is the only check that runs `main.js`. It needs the app on your machine, so `just verify` leaves it out. Say in the description whether it passed.
-- When a change touches `crates/`, run `just verify-windows`. From WSL, it lints the CLI for Windows, and runs its tests as Windows processes on the `hc` machine `windows`. Name the commit in the pull request description, for example "Windows: `just verify-windows` passes at `3c794b9`". It needs `mingw-w64` from `apt`, and Windows needs only `hc`.
+- CI's `test (windows-latest)` job runs `just clippy` and `just test` on Windows for each pull request that touches `crates/`, so a pull request needs no Windows run of its own. When a failure shows only on Windows, run `just verify-windows` to chase it on your own machine. From WSL, it lints the CLI for Windows, and runs its tests as Windows processes on the `hc` machine `windows`. It needs `mingw-w64` from `apt`, and Windows needs only `hc`.
 - Add a check as a `just` recipe, and add it to `just verify`. Don't put a check inline in a workflow.
 
 ## Conventions
@@ -152,7 +152,9 @@ A pull request squash-merges with its description as the commit body. GitHub ren
 
 ### Agent reviews
 
-The agent reviewer (currently Greptile, on trial until 2026-12-20) reviews every pull request here except Renovate's and Dependabot's, guided by [REVIEW.md](REVIEW.md), which sets what each finding's severity means. Greptile reads [greptile.json](greptile.json) at the root of this repository. Claude is the second reviewer, and reviews only when you ask: comment `@claude review this pull request`, and `.github/workflows/claude.yml` posts each finding as an inline comment on its line, with its own comment as the summary. The automatic Claude review in `.github/workflows/claude-code-review.yml` stays turned off in GitHub.
+Any agent or person who reviews a change here, whatever tool runs the review, judges it by [REVIEW.md](REVIEW.md): what counts as Important, what each severity means, and its cap of five Nits. Read it before you review. This file stays the source of every other rule.
+
+The agent reviewer (currently Greptile, on trial until 2026-12-20) reviews every pull request here except Renovate's and Dependabot's. Greptile reads [greptile.json](greptile.json) at the root of this repository. Claude is the second reviewer, and reviews only when you ask: comment `@claude review this pull request`, and `.github/workflows/claude.yml` posts each finding as an inline comment on its line, with its own comment as the summary. The automatic Claude review in `.github/workflows/claude-code-review.yml` stays turned off in GitHub.
 
 - **Check that the review started.** The agent reviewer reviews a new pull request when it opens, and not each push after that, because each review costs a credit. For a review of later commits, comment `@greptileai review`. For a second review, from Claude, comment `@claude review this pull request`.
 - **Its findings are advisory.** The agent reviewer never blocks a merge: the engineer decides what merges. Still, answer every finding: fix it, or reply with the reason you didn't. End the reply with the agent attribution line, and don't resolve a thread without doing one or the other.

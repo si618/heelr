@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{commit, git, head, root, try_git};
+use super::{EMPTY_TREE, commit, git, head, root, try_git};
 use crate::error::Error;
 
 /// The repository a folder is in, as `git worktree list` names it.
@@ -81,11 +81,147 @@ pub fn move_to(folder: &Path, commit: &str) -> Result<(), Error> {
 }
 
 /// Removes the worktree at `path` and its branch `branch` from the repository `folder` is
-/// in. Git refuses a worktree with changes in it, so it's for a worktree just made.
+/// in. Git refuses a worktree with changes in it, and removes one whose folder is gone as
+/// it removes its listing. A branch that's gone is left as it is. The branch goes even when
+/// no other branch holds its commits, so the caller checks first, as [`local_commits`] does.
 pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
     let path = path.to_string_lossy();
     git(folder, &["worktree", "remove", &path], None)?;
+    if !has_branch(folder, branch)? {
+        return Ok(());
+    }
     git(folder, &["branch", "--quiet", "-D", branch], None).map(drop)
+}
+
+/// How many commits of `branch`, in the repository `folder` is in, no remote-tracking
+/// branch holds, so deleting the branch would lose them. None when a remote-tracking
+/// branch holds the branch's whole change in a commit of its own, as the commit a squash
+/// merge makes does, though no remote holds the branch's commits. A branch that isn't
+/// there has none either. A commit made after the merge changes the branch's whole change,
+/// so it counts, and so does every commit of a branch whose pull request closed unmerged.
+pub fn local_commits(folder: &Path, branch: &str) -> Result<u32, Error> {
+    if !has_branch(folder, branch)? {
+        return Ok(0);
+    }
+    let reference = format!("refs/heads/{branch}");
+    let counted = git(
+        folder,
+        &["rev-list", "--count", &reference, "--not", "--remotes"],
+        None,
+    )?;
+    let counted = counted.trim().parse().unwrap_or(u32::MAX);
+    if counted == 0 || held_whole(folder, &reference)? {
+        return Ok(0);
+    }
+    Ok(counted)
+}
+
+/// Whether a remote-tracking branch holds the whole change that `reference` made since it
+/// left that branch. It makes a commit of that change on the point where the two parted,
+/// and asks `git cherry` whether the remote-tracking branch has a commit with the same
+/// patch, which is how git tells a commit that was applied again, such as by a squash
+/// merge. `git cherry` ignores whitespace, so a match counts only once a commit of the
+/// remote-tracking branch makes the same change exactly, as [`exactly_in`] checks. A change
+/// that adds nothing is held by any branch it left.
+fn held_whole(folder: &Path, reference: &str) -> Result<bool, Error> {
+    let remotes = git(
+        folder,
+        &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+        None,
+    )?;
+    let tree = git(
+        folder,
+        &["rev-parse", &format!("{reference}^{{tree}}")],
+        None,
+    )?;
+    let tree = tree.trim();
+    for remote in remotes.lines().filter(|remote| !remote.ends_with("/HEAD")) {
+        let Some(base) = try_git(folder, &["merge-base", reference, remote])? else {
+            continue;
+        };
+        let base = base.trim();
+        let base_tree = git(folder, &["rev-parse", &format!("{base}^{{tree}}")], None)?;
+        if base_tree.trim() == tree {
+            return Ok(true);
+        }
+        // A commit object nothing names, which git's garbage collection removes.
+        let whole = git(
+            folder,
+            &[
+                "-c",
+                "user.name=heelr",
+                "-c",
+                "user.email=heelr@localhost",
+                "commit-tree",
+                tree,
+                "-p",
+                base,
+                "-m",
+                "the branch's whole change",
+            ],
+            None,
+        )?;
+        let cherry = git(folder, &["cherry", remote, whole.trim()], None)?;
+        if cherry.lines().any(|line| line.starts_with("- "))
+            && exactly_in(folder, base, reference, remote)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a commit of `remote` since `base` changes exactly what `base..tip` changes,
+/// whitespace included. A merge is left out, as `git cherry` leaves it out. A root commit,
+/// as `remote` has when it took in an unrelated history, is read against the empty tree.
+fn exactly_in(folder: &Path, base: &str, tip: &str, remote: &str) -> Result<bool, Error> {
+    let wanted = change(folder, base, tip)?;
+    let listed = git(
+        folder,
+        &[
+            "rev-list",
+            "--no-merges",
+            "--parents",
+            &format!("{base}..{remote}"),
+        ],
+        None,
+    )?;
+    for line in listed.lines() {
+        let mut ids = line.split_whitespace();
+        let Some(commit) = ids.next() else {
+            continue;
+        };
+        let parent = ids.next().unwrap_or(EMPTY_TREE);
+        if change(folder, parent, commit)? == wanted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// What `from..to` changes, with no context and with the lines that say where a change is
+/// left out, so the same change made on another base reads the same. Whitespace is kept.
+fn change(folder: &Path, from: &str, to: &str) -> Result<String, Error> {
+    let diff = git(
+        folder,
+        &[
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            "--no-textconv",
+            "--binary",
+            "-U0",
+            from,
+            to,
+        ],
+        None,
+    )?;
+    Ok(diff
+        .lines()
+        .filter(|line| !line.starts_with("@@") && !line.starts_with("index "))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -203,6 +339,202 @@ mod tests {
 
         assert!(has_branch(repo.path(), "main").unwrap());
         assert!(!has_branch(repo.path(), "fix-anchors").unwrap());
+    }
+
+    /// A repository whose `main` is pushed to a bare `origin` beside it, with a branch
+    /// `fix-anchors` that has one commit of its own, which adds `fix.txt`. Returns the
+    /// parent of both, and the repository's folder.
+    fn with_origin() -> (tempfile::TempDir, PathBuf) {
+        let top = tempfile::tempdir().unwrap();
+        let origin = top.path().join("origin.git");
+        run(
+            top.path(),
+            &["init", "--quiet", "--bare", origin.to_str().unwrap()],
+        );
+        let source = repository();
+        let clone = top.path().join("clone");
+        let source_path = source.path().to_str().unwrap();
+        run(
+            top.path(),
+            &["clone", "--quiet", source_path, clone.to_str().unwrap()],
+        );
+        run(
+            &clone,
+            &["remote", "set-url", "origin", origin.to_str().unwrap()],
+        );
+        run(
+            &clone,
+            &["push", "--quiet", "--set-upstream", "origin", "main"],
+        );
+        run(&clone, &["switch", "--quiet", "--create", "fix-anchors"]);
+        fs::write(clone.join("fix.txt"), "fixed\n").unwrap();
+        run(&clone, &["add", "fix.txt"]);
+        run(&clone, &["commit", "--quiet", "--message", "fix"]);
+        (top, clone)
+    }
+
+    /// Pushes `fix-anchors`, squash-merges it into `main` on `origin`, then deletes it on
+    /// `origin` and prunes it here, as a host does once its pull request squash-merges.
+    fn squash_merged(clone: &Path) {
+        let push = ["push", "--quiet", "--set-upstream", "origin", "fix-anchors"];
+        run(clone, &push);
+        run(clone, &["switch", "--quiet", "main"]);
+        run(clone, &["merge", "--quiet", "--squash", "fix-anchors"]);
+        run(clone, &["commit", "--quiet", "--message", "fix (#1)"]);
+        run(clone, &["push", "--quiet", "origin", "main"]);
+        run(clone, &["reset", "--quiet", "--hard", "HEAD~1"]);
+        run(
+            clone,
+            &["push", "--quiet", "origin", "--delete", "fix-anchors"],
+        );
+        run(clone, &["fetch", "--quiet", "--prune"]);
+        run(clone, &["switch", "--quiet", "fix-anchors"]);
+    }
+
+    #[test]
+    fn local_commits_counts_a_commit_that_no_remote_holds() {
+        let (_top, clone) = with_origin();
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 1);
+    }
+
+    #[test]
+    fn local_commits_counts_none_once_the_branch_is_pushed() {
+        let (_top, clone) = with_origin();
+        run(
+            &clone,
+            &["push", "--quiet", "--set-upstream", "origin", "fix-anchors"],
+        );
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 0);
+    }
+
+    #[test]
+    fn local_commits_counts_a_commit_made_after_the_push() {
+        let (_top, clone) = with_origin();
+        run(
+            &clone,
+            &["push", "--quiet", "--set-upstream", "origin", "fix-anchors"],
+        );
+        fs::write(clone.join("more.txt"), "more\n").unwrap();
+        run(&clone, &["add", "more.txt"]);
+        run(&clone, &["commit", "--quiet", "--message", "more"]);
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 1);
+    }
+
+    #[test]
+    fn local_commits_counts_none_once_the_branch_squash_merged_and_the_remote_deleted_it() {
+        let (_top, clone) = with_origin();
+        squash_merged(&clone);
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 0);
+    }
+
+    #[test]
+    fn local_commits_counts_each_commit_once_one_is_made_after_the_squash_merge() {
+        let (_top, clone) = with_origin();
+        squash_merged(&clone);
+        fs::write(clone.join("more.txt"), "more\n").unwrap();
+        run(&clone, &["add", "more.txt"]);
+        run(&clone, &["commit", "--quiet", "--message", "more"]);
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 2);
+    }
+
+    #[test]
+    fn local_commits_counts_a_commit_after_the_squash_merge_that_changes_only_whitespace() {
+        let (_top, clone) = with_origin();
+        squash_merged(&clone);
+        fs::write(clone.join("fix.txt"), "fixed \n").unwrap();
+        run(
+            &clone,
+            &["commit", "--quiet", "--all", "--message", "space"],
+        );
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 2);
+    }
+
+    #[test]
+    fn local_commits_reads_a_root_commit_that_main_took_in_from_an_unrelated_history() {
+        let (_top, clone) = with_origin();
+        squash_merged(&clone);
+        run(&clone, &["switch", "--quiet", "--orphan", "other"]);
+        fs::write(clone.join("other.txt"), "other\n").unwrap();
+        run(&clone, &["add", "other.txt"]);
+        run(&clone, &["commit", "--quiet", "--message", "other root"]);
+        run(&clone, &["switch", "--quiet", "main"]);
+        run(&clone, &["pull", "--quiet", "--ff-only", "origin", "main"]);
+        let merge = [
+            "merge",
+            "--quiet",
+            "--allow-unrelated-histories",
+            "--no-edit",
+            "other",
+        ];
+        run(&clone, &merge);
+        run(&clone, &["push", "--quiet", "origin", "main"]);
+        run(&clone, &["fetch", "--quiet"]);
+        run(&clone, &["switch", "--quiet", "fix-anchors"]);
+        // Whitespace alone, so `git cherry` matches and every commit of `main` is read.
+        fs::write(clone.join("fix.txt"), "fixed \n").unwrap();
+        run(
+            &clone,
+            &["commit", "--quiet", "--all", "--message", "space"],
+        );
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 2);
+    }
+
+    #[test]
+    fn local_commits_counts_a_branch_whose_remote_was_deleted_without_a_merge() {
+        let (_top, clone) = with_origin();
+        let push = ["push", "--quiet", "--set-upstream", "origin", "fix-anchors"];
+        run(&clone, &push);
+        run(
+            &clone,
+            &["push", "--quiet", "origin", "--delete", "fix-anchors"],
+        );
+        run(&clone, &["fetch", "--quiet", "--prune"]);
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 1);
+    }
+
+    #[test]
+    fn local_commits_counts_none_for_a_branch_with_no_commit_of_its_own() {
+        let (_top, clone) = with_origin();
+        run(&clone, &["branch", "fresh", "main"]);
+
+        assert_eq!(local_commits(&clone, "fresh").unwrap(), 0);
+    }
+
+    #[test]
+    fn local_commits_counts_none_for_a_branch_that_is_not_there() {
+        let (_top, clone) = with_origin();
+
+        assert_eq!(local_commits(&clone, "gone").unwrap(), 0);
+    }
+
+    #[test]
+    fn remove_worktree_removes_one_whose_branch_is_gone() {
+        let (clone, path, _start) = fresh_worktree();
+        run(&path, &["switch", "--quiet", "--detach"]);
+        run(clone.path(), &["branch", "--quiet", "-D", "fix-anchors"]);
+
+        remove_worktree(clone.path(), &path, "fix-anchors").unwrap();
+
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn remove_worktree_removes_the_listing_and_branch_of_a_worktree_whose_folder_is_gone() {
+        let (clone, path, _start) = fresh_worktree();
+        fs::remove_dir_all(&path).unwrap();
+
+        remove_worktree(clone.path(), &path, "fix-anchors").unwrap();
+
+        assert!(!listed_at(clone.path(), &path).unwrap());
+        assert!(!has_branch(clone.path(), "fix-anchors").unwrap());
     }
 
     /// A bare clone with a fresh worktree on `fix-anchors` in `fix-anchors/`, and the

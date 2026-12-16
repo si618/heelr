@@ -206,3 +206,22 @@ fn templates_in_names_every_template_missing_from_a_folder_that_is_not_there() {
     assert_eq!(templates.found, []);
     assert_eq!(templates.missing.len(), TEMPLATES.len());
 }
+
+#[test]
+fn label_round_trips_a_dirty_stamp_through_parse() {
+    let dirty = stamp(true);
+
+    let label = dirty.label();
+    let read = Stamp::parse(&label);
+
+    // Fails if `label` and `parse` agree with each other but not with `HEELR_COMMIT`.
+    assert_eq!(label, format!("{}-dirty", dirty.commit));
+    assert_eq!(read, Some(dirty));
+}
+
+#[test]
+fn label_of_a_clean_stamp_is_its_full_commit() {
+    let clean = stamp(false);
+
+    assert_eq!(clean.label(), clean.commit);
+}

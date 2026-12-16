@@ -33,7 +33,9 @@ just install-completions                  # optional: Tab completes heelr's comm
 
 `heelr --version` prints the commit `just install-cli` built from, such as `heelr 0.0.0 (d5ce815)`. It adds `dirty` when the tree had uncommitted changes, and prints `(unknown)` for a build without the recipe.
 
-Run `heelr doctor` to check the install. It names the command that fixes each fault it finds. After you update Heelr, run the first three again. `heelr doctor` warns when `main` in the checkout has commits the CLI doesn't, or the templates come from another commit.
+Run `heelr doctor` to check the install. It names the command that fixes each fault it finds. After you update Heelr, run the first three again. `heelr doctor` warns when `main` in the checkout has commits the CLI doesn't, the templates come from another commit, or a space's watcher still runs an older `heelr`.
+
+A live watcher keeps the `heelr` it started with, so update in this order: `heelr down` in each space, then `just install-cli` and the rest, then `heelr up` in each space. `heelr down` also starts an agent that reads what the space's agents learned, when there's something to read. `just install-cli` ends by naming any watcher still on another build, and restarts none.
 
 To see all of it without a model, run `heelr demo --fake` in any terminal. It takes about 50 seconds, and `heelr demo end` removes it. [The demo](#the-demo) says more.
 

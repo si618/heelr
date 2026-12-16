@@ -18,13 +18,14 @@ use crate::publish_artifact::{self, Asker};
 use crate::publish_file;
 use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
-use crate::run::{self, Progress, latest_progress};
+use crate::run::{self, Progress};
 use crate::settings;
 use crate::state::{Demo, Space};
 use crate::verdicts::{self, Announced};
 use crate::waiting::{self, Tried};
 
 mod alive;
+pub mod build;
 #[cfg(test)]
 pub(crate) mod fixture;
 mod journal;
@@ -50,11 +51,11 @@ struct Runs<'a> {
 }
 
 impl tracker::Runs for Runs<'_> {
-    fn latest(&mut self, run: &str) -> Option<Progress> {
-        latest_progress(self.space)
+    fn delivery(&mut self, run: &str) -> Option<run::Delivery> {
+        run::last_delivery_compared(self.space, run)
             .map_err(|error| self.unread = Some(error))
-            .ok()?
-            .remove(run)
+            .ok()
+            .flatten()
     }
 
     fn unchanged(&mut self, delivered: &Progress) -> Option<bool> {
@@ -904,6 +905,13 @@ pub fn watch(
             address,
         });
     }
+    // The build goes on the watcher's own terminal, for `heelr doctor`, and the reviewers a
+    // watcher of an older build started get the labels this one reads, before the events
+    // that follow them.
+    let unrecorded_build = build::record(hc, crate::stamp::own().as_ref())
+        .err()
+        .map(|error| format!("couldn't label this watcher's terminal with its build: {error}"));
+    let adopted = build::adopt(hc, &terminals);
     let recorded = log.read::<News>()?.records;
     let mut tracker = Tracker::new(&recorded);
     // The news log doesn't say where work the engineer sent found its worker, which tells
@@ -1006,7 +1014,13 @@ pub fn watch(
             "couldn't read what news the drover took, so none is sent again: {error}"
         )),
     }
-    for line in unread_owed.into_iter().chain(unread_reaches) {
+    let adopted = adopted.iter().map(build::Adopted::to_text);
+    for line in unread_owed
+        .into_iter()
+        .chain(unread_reaches)
+        .chain(unrecorded_build)
+        .chain(adopted)
+    {
         journal.line(&line);
     }
     if !owed.is_empty() {
@@ -1214,8 +1228,15 @@ pub fn watch(
             for ended in &turns_ended {
                 let before = owed.remove(&ended.worktree);
                 let delivered = before.as_ref().and_then(|(owes, _)| owes.delivered.clone());
-                let said =
-                    reviewing::turn_ended(hc, &folder, &space_id, ended, delivered.as_deref(), at);
+                let said = reviewing::turn_ended_among(
+                    hc,
+                    &folder,
+                    &space_id,
+                    ended,
+                    &agents.stopped(),
+                    delivered.as_deref(),
+                    at,
+                );
                 closed.extend(keep(
                     &mut owed,
                     said,

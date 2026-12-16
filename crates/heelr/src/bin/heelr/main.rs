@@ -135,7 +135,23 @@ fn main() -> ExitCode {
                 Ok(with_notice(&hc, &root, space.as_deref(), json, text))
             })
             .map(|output| (output, ExitCode::SUCCESS)),
-        Command::Doctor { json } => {
+        Command::Doctor {
+            watchers: true,
+            json,
+        } => {
+            let own = heelr::stamp::own();
+            let found = doctor::watchers(&hc);
+            let report =
+                doctor::with_watchers(doctor::Report::empty(), own.as_ref(), found.as_deref());
+            Ok((
+                render(&report, json, doctor::Report::to_text),
+                ExitCode::SUCCESS,
+            ))
+        }
+        Command::Doctor {
+            watchers: false,
+            json,
+        } => {
             let notice = state::root_from_env()
                 .and_then(|root| demo::on_machine(&hc, &root))
                 .ok()
@@ -160,6 +176,9 @@ fn main() -> ExitCode {
             // A herd whose drover is lost is found from any terminal.
             let lost = doctor::lost(&hc);
             report = doctor::with_herds(report, here.as_deref(), lost.as_deref());
+            // A watcher left on an older build is found from any terminal, as a lost herd is.
+            let found = doctor::watchers(&hc);
+            report = doctor::with_watchers(report, own.as_ref(), found.as_deref());
             let report = doctor::with_demo(report, notice.as_ref());
             // A failed check is the command's answer, so it goes to stdout with the rest.
             let code = if report.ok {
@@ -566,8 +585,13 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
             // A program reads the JSON, so it stays as it is, and the watcher starts anyway.
             Ok((if json { text } else { revived }, ExitCode::SUCCESS))
         }
-        RunCommand::Done { name, space, json } => {
-            let done = run_done::done(hc, &root, space.as_deref(), &name, run::now())?;
+        RunCommand::Done {
+            name,
+            space,
+            worktree,
+            json,
+        } => {
+            let done = run_done::done(hc, &root, space.as_deref(), &name, worktree, run::now())?;
             Ok((
                 render(&done, json, run_done::Done::to_text),
                 ExitCode::SUCCESS,
