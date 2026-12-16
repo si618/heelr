@@ -703,7 +703,10 @@ fn start_after_a_merge_of_the_base_branch_marks_a_file_only_the_base_branch_chan
     let own = format!("`git diff {} {}`", merged.commit, round.snapshot);
     let marked = format!("is as `main` had it at `{}`", merged.commit);
     assert_eq!(reading.round, 2);
-    assert!(brief.contains("\n- merged.txt +1 -0, from `main`\n"), "{brief}");
+    assert!(
+        brief.contains("\n- merged.txt +1 -0, from `main`\n"),
+        "{brief}"
+    );
     assert!(brief.contains("\n- own.txt +1 -0\n"), "{brief}");
     assert!(brief.contains(&own), "{brief}");
     assert!(brief.contains(&marked), "{brief}");

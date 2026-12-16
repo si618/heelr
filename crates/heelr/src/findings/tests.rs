@@ -8,6 +8,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::git::fixture::repository;
 use crate::hc::ROLE_LABEL;
+use crate::reviewer::fixture::reviewed_after_a_merge;
 
 mod record;
 mod threads;

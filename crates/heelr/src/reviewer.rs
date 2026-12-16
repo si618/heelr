@@ -503,12 +503,7 @@ fn brief(slice: &Slice) -> String {
     for change in slice.files {
         match round.from_base(&change.path) {
             Some(merged) => {
-                let _ = writeln!(
-                    text,
-                    "- {}, from `{}`",
-                    review::line(change),
-                    merged.branch
-                );
+                let _ = writeln!(text, "- {}, from `{}`", review::line(change), merged.branch);
                 from_base = Some(merged);
             }
             None => {

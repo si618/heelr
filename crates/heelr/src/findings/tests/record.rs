@@ -335,3 +335,47 @@ fn record_takes_a_path_with_a_dot_or_a_backslash_as_the_same_file() {
     assert_eq!(backslashed.file, "src/lib.rs");
     assert_eq!(dotted.key, backslashed.key);
 }
+
+#[test]
+fn record_refuses_a_note_on_a_file_from_the_base_branch() {
+    let (_state, _repo, fix, space) = reviewed_after_a_merge();
+    let note = Report {
+        file: "merged.txt".to_string(),
+        severity: Severity::Note,
+        ..report(1)
+    };
+
+    let result = record(&space, &fix, None, note, 5);
+
+    assert!(
+        matches!(&result, Err(Error::NoteFromBase { file, branch })
+            if file == "merged.txt" && branch == "main"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn record_keeps_a_note_on_the_runs_own_file_and_a_fault_from_the_base_branch() {
+    let (_state, _repo, fix, space) = reviewed_after_a_merge();
+    let note = Report {
+        file: "own.txt".to_string(),
+        severity: Severity::Note,
+        ..report(1)
+    };
+    let fault = Report {
+        file: "merged.txt".to_string(),
+        ..report(1)
+    };
+
+    let noted = record(&space, &fix, None, note, 5).unwrap();
+    let found = record(&space, &fix, None, fault, 6).unwrap();
+
+    assert_eq!(
+        noted.finding.map(|finding| finding.file).as_deref(),
+        Some("own.txt")
+    );
+    assert_eq!(
+        found.finding.map(|finding| finding.file).as_deref(),
+        Some("merged.txt")
+    );
+}

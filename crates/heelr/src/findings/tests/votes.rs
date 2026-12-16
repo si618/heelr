@@ -124,3 +124,31 @@ fn ask_records_a_rounds_count_once_and_the_latest_decides() {
     assert_eq!(raised, Verdict::Unverified);
     assert_eq!(lowered, Verdict::Confirmed);
 }
+
+#[test]
+fn vote_counts_a_real_fault_in_a_file_from_the_base_branch_as_pre_existing() {
+    let (_state, _repo, fix, space) = reviewed_after_a_merge();
+    let fault = Report {
+        file: "merged.txt".to_string(),
+        ..report(1)
+    };
+    record(&space, &fix, None, fault, 5).unwrap();
+
+    let voted = vote(&space, &fix, "F1", true, "traced it", false, 6).unwrap();
+
+    assert_eq!(voted.verdict, Verdict::PreExisting);
+}
+
+#[test]
+fn vote_leaves_a_real_fault_in_the_runs_own_file_confirmed() {
+    let (_state, _repo, fix, space) = reviewed_after_a_merge();
+    let fault = Report {
+        file: "own.txt".to_string(),
+        ..report(1)
+    };
+    record(&space, &fix, None, fault, 5).unwrap();
+
+    let voted = vote(&space, &fix, "F1", true, "traced it", false, 6).unwrap();
+
+    assert_eq!(voted.verdict, Verdict::Confirmed);
+}

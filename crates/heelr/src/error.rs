@@ -223,6 +223,9 @@ pub enum Error {
         line: u32,
         reason: String,
     },
+    /// A note names a file the round holds as the base branch had it, which the run didn't
+    /// change and can't settle.
+    NoteFromBase { file: String, branch: String },
     /// A comment has no body.
     CommentEmpty,
     /// A change names a comment that already went to the worker.
@@ -634,6 +637,10 @@ impl fmt::Display for Error {
                 f,
                 "{file}:{line} isn't a place in the round: {reason}. Give the path from the top of the worktree, and a line of the file as the round froze it"
             ),
+            Self::NoteFromBase { file, branch } => write!(
+                f,
+                "{file} is as `{branch}` had it when the branch last merged it, so the run didn't change it and can't settle a note on it: record a note only on a file the run changed"
+            ),
             Self::CommentEmpty => write!(
                 f,
                 "the comment has no body: say what you want changed, or what you want to know"
@@ -960,6 +967,7 @@ impl std::error::Error for Error {
             | Self::NoSubmission { .. }
             | Self::FindingIncomplete { .. }
             | Self::FindingPlace { .. }
+            | Self::NoteFromBase { .. }
             | Self::CommentEmpty
             | Self::CommentSent { .. }
             | Self::CommentAnswered { .. }

@@ -35,7 +35,13 @@ fn branch_at(folder: &Path) -> Result<Option<String>, Error> {
 /// `base` brought in the base branch, or there's no base branch.
 pub fn last_merged(root: &Path, base: &str, head: &str) -> Result<Option<(String, String)>, Error> {
     let range = format!("{base}..{head}");
-    let args = ["rev-list", "--first-parent", "--merges", "--parents", &range];
+    let args = [
+        "rev-list",
+        "--first-parent",
+        "--merges",
+        "--parents",
+        &range,
+    ];
     // A base that names no commit, such as the empty tree, has no merge after it.
     let Some(merges) = try_git(root, &args)?.filter(|merges| !merges.trim().is_empty()) else {
         return Ok(None);
