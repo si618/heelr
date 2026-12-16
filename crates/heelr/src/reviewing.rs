@@ -35,6 +35,10 @@ pub use settings::verifiers_in;
 pub use turn::turn_ended;
 pub use turn::turn_ended_among;
 
+/// The detail of the news that a run is ready without a review, because no file of its work
+/// differs from the base.
+pub const NO_CHANGE: &str = "it got no review: no file differs from the base";
+
 /// What the watcher still has to do for a review. It tries again when a reviewer's turn
 /// ends, and at each heartbeat.
 #[derive(Debug, Clone, PartialEq, Eq)]

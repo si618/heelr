@@ -175,7 +175,12 @@ detail: string | null,
  * recorded, or the folder its live terminal is in when Heelr recorded none. `None`
  * when nothing says, and for a terminal with no run.
  */
-folder: string | null, };
+folder: string | null, 
+/**
+ * Whether the run's last delivery got no review, because no file differs from the base,
+ * so it has no review to open.
+ */
+no_review: boolean, };
 
 export type Why = "no-drover" | "untold" | "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
 

@@ -642,6 +642,17 @@ test("reviewTab takes the folder heelr names before the one its terminal is in",
   assert.equal(tab.args.props.folder, "/repos/fix");
 });
 
+test("reviewTab offers no review of a run heelr says got none, and one for a run it doesn't", () => {
+  const live = report(terminal("t2", "done", { cwd: "/repos/main" }));
+  const item = { address: "t2", run: "research", folder: "/repos/main" };
+
+  const none = reviewTab({ ...item, no_review: true }, live, "sp1");
+  const some = reviewTab({ ...item, no_review: false }, live, "sp1");
+
+  assert.equal(none, null);
+  assert.equal(some.args.props.folder, "/repos/main");
+});
+
 test("reviewTab opens no review of a folder for an item that names no run", () => {
   const item = { address: "t1", run: null, folder: "/repos/main" };
 

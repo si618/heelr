@@ -238,17 +238,18 @@ export function isReviewTab(tab, run) {
  * The app command that opens a run's review, as a tab of the `heelr-review` mod. The
  * review is of the folder heelr gives for the run's work, which it still knows once the
  * run's terminal is gone. A CLI too old to give one leaves the folder the run's live
- * terminal is in. `null` for an item that names no run, and for a run with neither. The
- * inbox doesn't say whether a run has a review, so the mod says when it has none. A run
+ * terminal is in. `null` for an item that names no run, for a run with neither, and for a
+ * run heelr says got no review because nothing differs from its base. The inbox doesn't
+ * say whether any other run has a review, so the mod says when it has none. A run
  * whose review already has a tab in the space gets the command that shows that tab, so a
  * second click opens no second review. The tab is found by `isReviewTab`.
- * @param {{ run?: string | null, address: string, folder?: string | null }} item
+ * @param {{ run?: string | null, address: string, folder?: string | null, no_review?: boolean }} item
  * @param {StatusReport} report
  * @param {string} space The space's id as the app gives it.
  * @param {{ id: string, name: string }[]} [tabs] The space's tabs, as the app lists them.
  */
 export function reviewTab(item, report, space, tabs = []) {
-  if (!item.run) return null;
+  if (!item.run || item.no_review) return null;
   const run = item.run;
   const open = tabs.find((tab) => isReviewTab(tab, run));
   if (open) return { name: "tab.select", args: { id: open.id } };

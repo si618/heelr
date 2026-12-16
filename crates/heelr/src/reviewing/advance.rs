@@ -190,7 +190,7 @@ pub(super) fn advance(
                         Ok(run.map(|run| Closed {
                             run,
                             close: Close::Ready,
-                            detail: "it got no review: no file differs from the base".to_string(),
+                            detail: super::NO_CHANGE.to_string(),
                         }))
                     });
                 }
