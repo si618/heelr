@@ -412,12 +412,12 @@ export function loadDeny(env, state, read) {
 /**
  * Parses the command line.
  * @param {string[]} args
- * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "range", range: string, remote?: string } | { mode: "text", file: string, label?: string }}
+ * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "range", range: string, remote?: string } | { mode: "text", file: string, label?: string } | { mode: "event", file: string }}
  */
 export function parseArgs(args) {
   const [first, second, third, fourth, ...rest] = args;
   const usage =
-    "usage: leaks.mjs [--staged | --range <old>..<new> [--remote <name or url>] | --text <file, or - for stdin> [--label <what it is>]]";
+    "usage: leaks.mjs [--staged | --range <old>..<new> [--remote <name or url>] | --text <file, or - for stdin> [--label <what it is>] | --event <a pull request event's JSON file>]";
   if (first === undefined) return { mode: "tracked" };
   if (first === "--staged" && second === undefined) return { mode: "staged" };
   if (first === "--range" && second && /^(?!.*\.\.\.).+?\.\..+$/.test(second)) {
@@ -427,6 +427,8 @@ export function parseArgs(args) {
   }
   if (first === "--text" && second && third === undefined)
     return { mode: "text", file: second };
+  if (first === "--event" && second && third === undefined)
+    return { mode: "event", file: second };
   if (
     first === "--text" &&
     second &&
@@ -643,11 +645,40 @@ function gather(options) {
         lines: split === -1 ? [] : numbered(raw.slice(split + 2)),
       });
     }
+  } else if (options.mode === "event") {
+    const event = JSON.parse(readFileSync(options.file, "utf8"));
+    for (const { where, text } of eventTexts(event))
+      units.push({ where, lines: numbered(text) });
   } else {
     const text = readFileSync(options.file === "-" ? 0 : options.file, "utf8");
     units.push({ where: options.label ?? options.file, lines: numbered(text) });
   }
   return units;
+}
+
+/**
+ * The texts a pull request's event carries that a person wrote: its title and its
+ * description. CI reads them from the event file GitHub writes, so neither passes
+ * through a step's environment, which GitHub prints in its public log. A description
+ * that's empty is `null` in the event. An event with no pull request, or a title that
+ * isn't text, is refused, so a payload that changes fails the check and doesn't pass it.
+ * @param {any} event
+ * @returns {{ where: string, text: string }[]}
+ */
+export function eventTexts(event) {
+  const pull = event?.pull_request;
+  if (typeof pull?.title !== "string")
+    throw new Error("the event has no pull request with a title");
+  if (
+    pull.body !== null &&
+    pull.body !== undefined &&
+    typeof pull.body !== "string"
+  )
+    throw new Error("the pull request's description in the event isn't text");
+  return [
+    { where: "the pull request's title", text: pull.title },
+    { where: "the pull request's description", text: pull.body ?? "" },
+  ];
 }
 
 /** Where a path is in what a git command lists, one path a line. */
@@ -773,6 +804,8 @@ function describe(options) {
       return "the staged lines";
     case "range":
       return `the files and messages of ${options.range}`;
+    case "event":
+      return "the pull request's title or description";
     default:
       return options.label ?? options.file;
   }

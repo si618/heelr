@@ -28,6 +28,7 @@ import {
   loadDeny,
   numbered,
   parseAllow,
+  eventTexts,
   parseArgs,
   parseIdentities,
   parseList,
@@ -517,6 +518,12 @@ test("parseArgs reads each mode and refuses anything else", () => {
   assert.throws(() => parseArgs(["--range", "main.."]), /usage/);
   assert.throws(() => parseArgs(["--staged", "x"]), /usage/);
   assert.throws(() => parseArgs(["--text"]), /usage/);
+  assert.deepEqual(parseArgs(["--event", "event.json"]), {
+    mode: "event",
+    file: "event.json",
+  });
+  assert.throws(() => parseArgs(["--event"]), /usage/);
+  assert.throws(() => parseArgs(["--event", "e.json", "x"]), /usage/);
 });
 
 test("identityAllowed passes a listed identity, a listed address under any name, and any address under a listed domain", () => {
@@ -1158,6 +1165,47 @@ test("the program reads a text from a file or stdin, and names it by its label",
   assert.match(file.stdout, /^title\.txt:1: matches a branch/m);
   assert.equal(stdin.status, 1);
   assert.match(stdin.stdout, /^the title:1: matches a branch/m);
+});
+
+test("eventTexts gives the title and the description, and an empty one for null", () => {
+  const texts = eventTexts({ pull_request: { title: "fix: t", body: null } });
+
+  assert.deepEqual(texts, [
+    { where: "the pull request's title", text: "fix: t" },
+    { where: "the pull request's description", text: "" },
+  ]);
+});
+
+test("eventTexts refuses an event with no pull request or a description that isn't text", () => {
+  assert.throws(() => eventTexts({}), /no pull request with a title/);
+  assert.throws(
+    () => eventTexts({ pull_request: { body: "b" } }),
+    /no pull request/,
+  );
+  assert.throws(
+    () => eventTexts({ pull_request: { title: "t", body: 3 } }),
+    /isn't text/,
+  );
+});
+
+test("the program checks an event's title and description and names which matched", (t) => {
+  const { repo, run } = repository(t);
+  const event = {
+    pull_request: { title: "fix: anchors", body: "see users/fabrikam/login" },
+  };
+  writeFileSync(join(repo, "event.json"), JSON.stringify(event));
+  writeFileSync(join(repo, "broken.json"), "{");
+
+  const found = run("--event", "event.json");
+  const broken = run("--event", "broken.json");
+
+  assert.equal(found.status, 1);
+  assert.match(
+    found.stdout,
+    /^the pull request's description:1: matches a branch/m,
+  );
+  assert.doesNotMatch(found.stdout, /the pull request's title:/);
+  assert.equal(broken.status, 2);
 });
 
 test("the program refuses a usage it doesn't know", (t) => {

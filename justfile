@@ -141,6 +141,10 @@ leaks *args:
 leaks-text file label="":
     node scripts/leaks.mjs --text "$1" ${2:+--label "$2"}
 
+# Check a pull request's title and description for work data, from the event file GitHub writes at GITHUB_EVENT_PATH
+leaks-event file:
+    node scripts/leaks.mjs --event "$1"
+
 # Check links with lychee, which `just install-lychee` installs
 links:
     lychee --config lychee.toml --no-progress --cache --max-cache-age 1d .
