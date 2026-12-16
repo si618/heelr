@@ -233,6 +233,15 @@ mod tests {
     use crate::hc::fake::FakeHc;
     use crate::reviewer::fixture::name_of;
 
+    /// The terminals `hc` typed a line into, in order.
+    fn typed_into(hc: &FakeHc) -> Vec<String> {
+        hc.sent
+            .borrow()
+            .iter()
+            .map(|(address, _)| address.clone())
+            .collect()
+    }
+
     /// The watcher's `hc`, with the standards reviewer of `repo`'s review idle in `t99`, as
     /// one whose task never came.
     fn waiting_in_t99(repo: &tempfile::TempDir) -> FakeHc {
@@ -382,6 +391,27 @@ mod tests {
         assert!(
             said.line
                 .contains("the standards reviewer in terminal t99 has its task"),
+            "{}",
+            said.line
+        );
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_types_the_task_into_an_agent_still_idle_at_the_turn_it_was_recorded_at() {
+        let (_state, repo, space, owed) = started_unsent();
+        let mut waiting = read(&space, &name_of(&repo), 1).unwrap();
+        waiting[0].turn = Some(2);
+        write(&space, &name_of(&repo), 1, &waiting).unwrap();
+        let mut hc = waiting_in_t99(&repo);
+        hc.terminals.last_mut().unwrap().turn = 2;
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 20);
+
+        assert_eq!(typed_into(&hc), ["t99"]);
+        assert!(
+            said.line
+                .contains("sent the standards reviewer in terminal t99 its task"),
             "{}",
             said.line
         );
