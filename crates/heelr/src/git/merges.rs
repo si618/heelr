@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn last_merged_counts_a_merge_of_the_base_branchs_upstream() {
+    fn last_merged_counts_a_merge_of_the_upstream_of_the_base_branch() {
         let source = repository();
         let clone = tempfile::TempDir::new().unwrap();
         let source_path = source.path().to_str().unwrap();
