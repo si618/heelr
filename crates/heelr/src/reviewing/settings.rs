@@ -110,7 +110,7 @@ fn of_round(space: &Space, round: &Round) -> Result<Option<(String, PathBuf)>, E
     let prefix = folder
         .and_then(|folder| git::locate(&folder).ok())
         .map_or_else(String::new, |(_, prefix)| prefix);
-    nearest(&round.root, &prefix, round.rules_from())
+    nearest(&round.root, &prefix, &round.rules_from()?)
 }
 
 #[cfg(test)]

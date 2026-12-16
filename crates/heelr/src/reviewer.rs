@@ -217,6 +217,7 @@ pub(crate) fn read(
         None
     };
     let files = git::changes(root, from, &round.snapshot)?;
+    let rules = round.rules_from()?;
     let text = if is_fake(space) {
         demo::fake_reading(
             &titled_run(space, root, &worktree),
@@ -237,7 +238,8 @@ pub(crate) fn read(
             since: since.map(|since| since.n),
             from,
             files: &files,
-            has_rules: git::lines(root, round.rules_from(), RULES_FILE)?.is_some(),
+            has_rules: git::lines(root, &rules, RULES_FILE)?.is_some(),
+            rules: &rules,
             own_from: own_from(root, round)?,
             others: &others,
             known: &known,
@@ -437,8 +439,10 @@ struct Slice<'a> {
     /// base.
     from: &'a str,
     files: &'a [Change],
-    /// Whether the commit the round's rules come from holds the repository's own standards,
-    /// which the standards reviewer judges by.
+    /// The commit the round's rules come from, [`Round::rules_from`].
+    rules: &'a str,
+    /// Whether `rules` holds the repository's own standards, which the standards reviewer
+    /// judges by.
     has_rules: bool,
     /// The newest commit the run's branch merged in from a base branch, when it holds every
     /// other one, so the run's own change is the diff from it.
@@ -560,7 +564,7 @@ fn brief(slice: &Slice) -> String {
     // so a file of the engineer's own can't point the reviewer at another copy. It's never
     // the round's, so a change can't loosen the rules it's judged by.
     if slice.reviewer == Reviewer::Standards {
-        let rules = round.rules_from();
+        let rules = slice.rules;
         if slice.has_rules {
             let _ = writeln!(
                 text,

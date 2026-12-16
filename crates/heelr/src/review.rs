@@ -56,14 +56,36 @@ impl Round {
     }
 
     /// The commit the round's rules come from: `REVIEW.md`, the `review` section of
-    /// `heelr.json`, and the instruction files the standards reviewer falls back to. It's
-    /// the newest commit the run's branch merged in from a base branch, so rules that landed
-    /// there apply, else the review's base. Neither is the run's own work, so a run is never
-    /// judged by rules it changed.
-    pub fn rules_from(&self) -> &str {
-        self.merges
-            .first()
-            .map_or(self.base.as_str(), |merged| merged.commit.as_str())
+    /// `heelr.json`, and the instruction files the standards reviewer falls back to. Before
+    /// the run's branch merges a base branch, it's the review's base. After, it's the newest
+    /// commit a merge brought in that holds every other one, so no rule the run merged is
+    /// dropped. When none holds them all, no one commit has every rule, and it's the newest
+    /// that the repository's default branch gave, where a repository's rules land, else the
+    /// newest. None of these is the run's own work, so a run is never judged by rules it
+    /// changed.
+    pub fn rules_from(&self) -> Result<String, Error> {
+        let Some(newest) = self.merges.first() else {
+            return Ok(self.base.clone());
+        };
+        for candidate in &self.merges {
+            let others: Vec<&str> = self
+                .merges
+                .iter()
+                .filter(|merged| merged.commit != candidate.commit)
+                .map(|merged| merged.commit.as_str())
+                .collect();
+            if git::holds_each(&self.root, &candidate.commit, &others)? {
+                return Ok(candidate.commit.clone());
+            }
+        }
+        let default = git::base_branches(&self.root, None)?;
+        Ok(self
+            .merges
+            .iter()
+            .find(|merged| default.contains(&merged.branch))
+            .unwrap_or(newest)
+            .commit
+            .clone())
     }
 }
 
