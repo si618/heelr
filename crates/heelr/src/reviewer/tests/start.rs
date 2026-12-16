@@ -235,6 +235,25 @@ fn start_briefs_the_first_round_on_the_change_since_the_base() {
 }
 
 #[test]
+fn start_points_a_later_round_at_the_commit_messages_since_the_base() {
+    let (_state, repo, space) = reviewed();
+    findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 2).unwrap();
+    let second = round_of(&space, &repo, 2);
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let log = format!(
+        "- **The author's evidence:** `git log {}..{}`. The commit messages carry what the \
+         author found outside the repository, for what the diff can't show.",
+        second.base, second.snapshot
+    );
+    assert!(brief.contains(&log), "{brief}");
+}
+
+#[test]
 fn start_briefs_a_later_round_on_the_change_since_the_round_before() {
     let (_state, repo, space) = reviewed();
     findings::done(&space, repo.path(), None, Reviewer::Standards, None, 1).unwrap();
