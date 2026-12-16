@@ -136,12 +136,6 @@ fn setting_when_on(space: &Space) -> Result<Option<Setting>, Error> {
     Ok((setting.on && report::is_on(space)?).then_some(setting))
 }
 
-/// Whether the publisher and the report are both on, so the drover is to be asked to
-/// publish the page.
-pub fn is_on(space: &Space) -> Result<bool, Error> {
-    Ok(setting_when_on(space)?.is_some())
-}
-
 /// Why `request` no longer asks for what's recorded, or `None` while it still does. It's
 /// unwanted once the publisher or the report is off, and once it names an artifact other
 /// than the one recorded now, as a request for a new artifact does after a URL is recorded.
