@@ -139,6 +139,8 @@ pub(crate) struct FakeHc {
     pub removed_after_listing: Vec<String>,
     /// Whether `terminal` fails for a reason other than a removed terminal.
     pub refuse_get: Cell<bool>,
+    /// Every address or name `terminal` was asked for, in order.
+    pub got: RefCell<Vec<String>>,
     /// A file whose lock `watched` checks at each call it records.
     pub lock_file: Option<PathBuf>,
     /// With `lock_file`, each listing, start, run, and kill, in order, with whether another
@@ -253,6 +255,7 @@ impl Hc for FakeHc {
     }
 
     fn terminal(&self, address: &str) -> Result<Detail, Error> {
+        self.got.borrow_mut().push(address.to_string());
         if address == "t99" && !self.started_status.borrow().is_empty() {
             let mut statuses = self.started_status.borrow_mut();
             let status = if statuses.len() > 1 {

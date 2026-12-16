@@ -10,13 +10,15 @@ use crate::clean;
 use crate::demo::{self, Notice};
 use crate::error::Error;
 use crate::findings::{Reviewer, role_title};
-use crate::hc::{AgentState, Hc, RUN_LABEL, Role, space_of, space_shown};
+use crate::hc::{
+    AgentState, Hc, RUN_LABEL, Role, Seen, live_of, seen_in_space, space_of, space_shown,
+};
 use crate::inbox::{self, Item};
 use crate::report::kind_label;
 use crate::run::{Progress, last_deliveries, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
-use crate::up::Revived;
+use crate::up::{self, Revived};
 use crate::waiting::{self, Waiting};
 use crate::watch::{self, Logged, News};
 
@@ -168,13 +170,15 @@ impl Report {
 
 /// The live terminals in the space with the id `space`, with no progress attached.
 pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
-    hc.terminals_in_space(space)?
-        .into_iter()
-        .map(|listed| {
-            // `hc ls` leaves the labels out, so each terminal takes one more call.
-            let mut detail = hc.terminal(&listed.address)?;
+    Ok(entries(seen_in_space(hc, space)?))
+}
+
+/// An entry for each terminal of `seen`, with no progress attached.
+fn entries(seen: Vec<Seen>) -> Vec<Entry> {
+    seen.into_iter()
+        .map(|Seen { listed, mut detail }| {
             let reviewer = Reviewer::of(&detail.labels);
-            Ok(Entry {
+            Entry {
                 role: Role::of(&detail.labels),
                 reviewer,
                 reviewer_title: reviewer.map(Reviewer::title),
@@ -193,7 +197,7 @@ pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
                 agent: listed.agent,
                 status: listed.status,
                 cwd: listed.cwd,
-            })
+            }
         })
         .collect()
 }
@@ -221,6 +225,13 @@ pub(crate) struct Gathered {
 /// worker's progress and the space's news come from its folder under `root`.
 pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Gathered, Error> {
     let space = space_of(hc, space)?;
+    let seen = seen_in_space(hc, &space)?;
+    gather_from(hc, root, &space, seen)
+}
+
+/// [`gather`] for the space with the id `space`, whose terminals are `seen`.
+fn gather_from(hc: &impl Hc, root: &Path, space: &str, seen: Vec<Seen>) -> Result<Gathered, Error> {
+    let space = space.to_string();
     let folder = Space::new(root, &space)?;
     // Each log is read once, for every run.
     let records = folder.progress().read::<Progress>()?.records;
@@ -230,7 +241,7 @@ pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<G
     let mut places = work_folders(&folder)?;
     places.retain(|_, place| place.is_dir());
 
-    let mut terminals = live(hc, &space)?;
+    let mut terminals = entries(seen);
     let told: Vec<(&str, u64)> = news
         .iter()
         .map(|item| (item.run.as_str(), item.at))
@@ -271,6 +282,43 @@ pub fn report(
     news_days: u32,
     at: u64,
 ) -> Result<Report, Error> {
+    let gathered = gather(hc, root, space)?;
+    report_of(hc, root, gathered, news_days, at)
+}
+
+/// [`report`], after it starts the space's watcher when the space needs one, as
+/// [`up::revive`] says, and with what that did. `heelr` is the program the watcher runs.
+/// The check and the report share one listing of the space, which is read again only when
+/// the check changed the space.
+pub fn report_reviving(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    heelr: &Path,
+    news_days: u32,
+    at: u64,
+) -> Result<Report, Error> {
+    let space = space_of(hc, space)?;
+    let mut seen = seen_in_space(hc, &space)?;
+    let revival = up::revive_from(hc, root, &space, &live_of(&seen), heelr, at);
+    // The watcher starts before the report, so the report lists it.
+    if revival.changed {
+        seen = seen_in_space(hc, &space)?;
+    }
+    let gathered = gather_from(hc, root, &space, seen)?;
+    let mut report = report_of(hc, root, gathered, news_days, at)?;
+    report.watcher = revival.revived;
+    Ok(report)
+}
+
+/// The report on what `gathered` holds.
+fn report_of(
+    hc: &impl Hc,
+    root: &Path,
+    gathered: Gathered,
+    news_days: u32,
+    at: u64,
+) -> Result<Report, Error> {
     let Gathered {
         space,
         space_name,
@@ -280,7 +328,7 @@ pub fn report(
         places,
         unsent,
         demo,
-    } = gather(hc, root, space)?;
+    } = gathered;
     for entry in &mut terminals {
         entry.own = hc.own_address() == Some(entry.address.as_str());
     }
@@ -321,8 +369,8 @@ pub fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hc::fake::{FakeHc, reporting};
-    use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WHERE_LABEL};
+    use crate::hc::fake::{FakeHc, reporting, terminal};
+    use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
 
     /// A state folder with nothing in it. No test writes to it.
     fn root() -> std::path::PathBuf {
@@ -413,6 +461,74 @@ mod tests {
             .collect();
         assert_eq!(addresses, ["t1", "t2"]);
         assert_eq!(report.space, "sp1");
+    }
+
+    #[test]
+    fn report_reviving_lists_the_space_once_and_gets_each_terminal_once() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = FakeHc {
+            terminals: vec![
+                terminal("t1", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")]),
+                terminal("t2", &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")]),
+                terminal("t3", &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "fix-anchors")]),
+            ],
+            ..FakeHc::default()
+        };
+
+        let report = report_reviving(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            7,
+            9,
+        )
+        .unwrap();
+
+        assert_eq!(hc.listings.get(), 1);
+        assert_eq!(*hc.got.borrow(), ["t1", "t2", "t3"]);
+        assert_eq!(report.terminals.len(), 3);
+        assert_eq!(report.watcher, None);
+    }
+
+    #[test]
+    fn report_reviving_lists_the_watcher_it_starts() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = FakeHc {
+            terminals: vec![terminal(
+                "t1",
+                &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+            )],
+            launched_terminals: vec![terminal(
+                "t98",
+                &[(WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")],
+            )],
+            ..FakeHc::default()
+        };
+
+        let report = report_reviving(
+            &hc,
+            state.path(),
+            Some("sp1"),
+            Path::new("/bin/heelr"),
+            7,
+            9,
+        )
+        .unwrap();
+
+        let addresses: Vec<_> = report
+            .terminals
+            .iter()
+            .map(|entry| entry.address.as_str())
+            .collect();
+        assert_eq!(addresses, ["t1", "t98"]);
+        assert_eq!(
+            report
+                .watcher
+                .and_then(|revived| revived.address)
+                .as_deref(),
+            Some("t98")
+        );
     }
 
     fn news(at: u64, kind: crate::watch::Kind, run: &str, address: &str) -> News {
