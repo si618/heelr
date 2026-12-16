@@ -457,3 +457,45 @@ fn a_new_worker_on_a_run_whose_last_record_is_no_delivery_starts_as_any_other() 
         [Kind::TurnEnded]
     );
 }
+
+/// A delivery of `fix-anchors` at 4, which finding it compared with the work when `compared`.
+fn a_delivery(compared: bool) -> Delivery {
+    Delivery {
+        progress: Progress {
+            run: "fix-anchors".to_string(),
+            at: 4,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: None,
+            tree: None,
+        },
+        unchanged: compared,
+    }
+}
+
+#[test]
+fn unchanged_since_takes_the_comparison_that_finding_the_delivery_made() {
+    let mut space = Space {
+        ready_at: None,
+        unchanged: Some(false),
+        done_at: None,
+    };
+
+    let unchanged = unchanged_since(&mut space, &a_delivery(true));
+
+    assert_eq!(unchanged, Some(true), "the work was compared again");
+}
+
+#[test]
+fn unchanged_since_compares_the_work_when_finding_the_delivery_did_not() {
+    let mut space = Space {
+        ready_at: None,
+        unchanged: Some(false),
+        done_at: None,
+    };
+
+    let unchanged = unchanged_since(&mut space, &a_delivery(false));
+
+    assert_eq!(unchanged, Some(false));
+}

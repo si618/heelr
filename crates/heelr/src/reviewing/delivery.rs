@@ -11,7 +11,7 @@ use crate::error::Error;
 use crate::git;
 use crate::hc::Hc;
 use crate::review;
-use crate::run::latest_progress;
+use crate::run::last_delivery;
 use crate::state::Space;
 
 /// Starts the review of the run `run`, which has just been delivered, and says what came
@@ -60,7 +60,7 @@ pub(super) fn reviewed_in(
     space: &Space,
     run: &str,
 ) -> Result<Result<(PathBuf, String), String>, Error> {
-    let delivered = latest_progress(space)?.remove(run);
+    let delivered = last_delivery(space, run)?;
     let Some(folder) = delivered.and_then(|progress| progress.folder) else {
         return Ok(Err("its delivery doesn't say where the work is".to_string()));
     };

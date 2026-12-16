@@ -1,16 +1,25 @@
 // The leak check: fails when work data, a name from an employer's provider, reaches a file,
 // a commit message, or a pull request's text here. PLAN.md: Work data designs it, and
-// docs/leaks.md says what's built. `just leaks` and `just leaks-text` run it, and so do the
-// hooks in .githooks/. It has no dependencies, so CI can run it from any checkout.
+// docs/leaks.md says what's built. `just leaks`, `just leaks-text`, and `just leaks-event`
+// run it. The git hooks run the copy `just install-hooks` made, so it imports nothing but
+// Node's own modules.
 //
 // A match prints the file, the line, and which pattern or which list entry matched, and
 // never the text, so a CI log doesn't repeat it.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readlinkSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 
 /** The file at the repository's root that holds the invented names and public domains. */
 export const ALLOW_FILE = "leaks.allow.txt";
@@ -164,6 +173,21 @@ export const PATTERNS = [
       if (label === "vs-ssh")
         return !match[2] || allow.names.has(match[2].toLowerCase());
       return MICROSOFT_LABELS.has(label) || allow.names.has(label);
+    },
+  },
+  {
+    name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
+    // An SSH URL on `vs-ssh` names the organisation after `v3`, as in
+    // `ssh://vs-ssh.visualstudio.com/v3/<name>/<repository>`, or as the user, as in
+    // `ssh://<name>@vs-ssh.visualstudio.com:22/<repository>`, with or without the port. `git`
+    // is no organisation there, and a user such as `<name>` or `$USER` is a placeholder.
+    regex:
+      /ssh:\/\/(?:([^\s@/:]*)(?::[^\s@/]*)?@)?vs-ssh\.visualstudio\.com(?::\d+)?\/(?:v3\/([A-Za-z0-9][\w.-]*))?/gi,
+    allowed: ([, user, name], allow) => {
+      const named = name ? [name] : [];
+      if (/^[a-z0-9]/i.test(user ?? "") && user.toLowerCase() !== "git")
+        named.push(user);
+      return named.every((one) => allow.names.has(one.toLowerCase()));
     },
   },
   {
@@ -412,23 +436,33 @@ export function loadDeny(env, state, read) {
 /**
  * Parses the command line.
  * @param {string[]} args
- * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "range", range: string, remote?: string } | { mode: "text", file: string, label?: string } | { mode: "event", file: string }}
+ * @returns {{ mode: "tracked" } | { mode: "staged" } | { mode: "installed" } | { mode: "event", file: string } | { mode: "range", range: string, remote?: string, ref?: string } | { mode: "text", file: string, label?: string }}
  */
 export function parseArgs(args) {
   const [first, second, third, fourth, ...rest] = args;
   const usage =
-    "usage: leaks.mjs [--staged | --range <old>..<new> [--remote <name or url>] | --text <file, or - for stdin> [--label <what it is>] | --event <a pull request event's JSON file>]";
+    "usage: leaks.mjs [--staged | --range <old>..<new> [--remote <name or url> [--ref <the name it's pushed to>]] | --text <file, or - for stdin> [--label <what it is>] | --event <GitHub's event file> | --installed]";
   if (first === undefined) return { mode: "tracked" };
   if (first === "--staged" && second === undefined) return { mode: "staged" };
+  if (first === "--installed" && second === undefined)
+    return { mode: "installed" };
+  if (first === "--event" && second && third === undefined)
+    return { mode: "event", file: second };
   if (first === "--range" && second && /^(?!.*\.\.\.).+?\.\..+$/.test(second)) {
     if (third === undefined) return { mode: "range", range: second };
     if (third === "--remote" && fourth && rest.length === 0)
       return { mode: "range", range: second, remote: fourth };
+    if (
+      third === "--remote" &&
+      fourth &&
+      rest[0] === "--ref" &&
+      rest[1] &&
+      rest.length === 2
+    )
+      return { mode: "range", range: second, remote: fourth, ref: rest[1] };
   }
   if (first === "--text" && second && third === undefined)
     return { mode: "text", file: second };
-  if (first === "--event" && second && third === undefined)
-    return { mode: "event", file: second };
   if (
     first === "--text" &&
     second &&
@@ -442,16 +476,63 @@ export function parseArgs(args) {
 }
 
 /**
+ * Git's path, from the first absolute folder on PATH that holds it. An empty or a relative
+ * entry is a place in the worktree, where a branch can put a git of its own, and Windows
+ * looks in the current folder before PATH when a program is started by its name alone.
+ * @param {string} path PATH's value
+ * @param {string} platform as `process.platform` gives it
+ * @param {(file: string) => boolean} isProgram
+ */
+export function findGit(path, platform, isProgram) {
+  const { delimiter, isAbsolute, join } = platform === "win32" ? win32 : posix;
+  const found = path
+    .split(delimiter)
+    // Windows lets an entry stand in quotes.
+    .map((entry) => (platform === "win32" ? entry.replaceAll('"', "") : entry))
+    .filter((entry) => isAbsolute(entry))
+    .map((entry) => join(entry, platform === "win32" ? "git.exe" : "git"))
+    .find(isProgram);
+  if (!found) throw new Error("git isn't on PATH");
+  return found;
+}
+
+/** Whether a path is a file this user can run. */
+function isProgram(file) {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** @type {string | undefined} git's path, once it's found */
+let gitPath;
+
+/** Starts git by its path, and returns what it prints. */
+function runGit(args, options) {
+  gitPath ??= findGit(process.env.PATH ?? "", process.platform, isProgram);
+  return execFileSync(gitPath, args, options);
+}
+
+/**
  * Runs git, and returns what it prints. Each path is read as itself, since a file's name
  * can hold a pathspec's wildcard or magic, such as `*` or `:(exclude)`.
  */
 function git(args, options = {}) {
-  return execFileSync("git", args, {
+  return runGit(args, {
     encoding: "utf8",
     maxBuffer: 1 << 30,
     env: { ...process.env, GIT_LITERAL_PATHSPECS: "1" },
     ...options,
   });
+}
+
+/** The root of the worktree the check runs in, or null in a bare repository. */
+function worktree() {
+  if (git(["rev-parse", "--is-inside-work-tree"]).trim() !== "true")
+    return null;
+  return git(["rev-parse", "--show-toplevel"]).trim();
 }
 
 /** Whether a revision names a commit here. */
@@ -480,7 +561,7 @@ const PATCH = ["-U0", "--text", "--no-textconv", "--no-ext-diff", "--no-color"];
 /** The bytes of a blob, such as `<commit>:<path>`, or null when there's none. */
 function blob(spec) {
   try {
-    return execFileSync("git", ["cat-file", "blob", spec], {
+    return runGit(["cat-file", "blob", spec], {
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 1 << 30,
     });
@@ -585,6 +666,12 @@ function gather(options) {
       options.range.slice(at + 2),
     ];
     if (NO_COMMIT.test(tip)) return units;
+    // The name the ref is pushed to is public too. A finding names it by its commit.
+    if (options.ref !== undefined)
+      units.push({
+        where: `the name of the ref pushed at ${tip.slice(0, 7)}`,
+        lines: numbered(options.ref.replace(/^refs\/(?:heads|tags)\//, "")),
+      });
     // A branch that's new to the remote has no old commit: its commits are those the remote
     // it goes to doesn't have, by its branches here. Another remote's history is no guide,
     // since a commit on a private remote can go to a public one. A remote with no name has no
@@ -646,9 +733,16 @@ function gather(options) {
       });
     }
   } else if (options.mode === "event") {
-    const event = JSON.parse(readFileSync(options.file, "utf8"));
-    for (const { where, text } of eventTexts(event))
-      units.push({ where, lines: numbered(text) });
+    const pull = JSON.parse(readFileSync(options.file, "utf8")).pull_request;
+    // An event with no pull request, such as a run by hand, has nothing to check. GitHub
+    // gives null for an empty description.
+    if (pull) {
+      for (const [where, text] of [
+        ["the pull request's title", pull.title],
+        ["the pull request's description", pull.body],
+      ])
+        units.push({ where, lines: numbered(text ?? "") });
+    }
   } else {
     const text = readFileSync(options.file === "-" ? 0 : options.file, "utf8");
     units.push({ where: options.label ?? options.file, lines: numbered(text) });
@@ -657,28 +751,25 @@ function gather(options) {
 }
 
 /**
- * The texts a pull request's event carries that a person wrote: its title and its
- * description. CI reads them from the event file GitHub writes, so neither passes
- * through a step's environment, which GitHub prints in its public log. A description
- * that's empty is `null` in the event. An event with no pull request, or a title that
- * isn't text, is refused, so a payload that changes fails the check and doesn't pass it.
- * @param {any} event
- * @returns {{ where: string, text: string }[]}
+ * Whether the folder this copy of the script is in holds the hooks and the script that
+ * `origin/main` does, by git's object ids. True with no `origin/main` to compare with.
  */
-export function eventTexts(event) {
-  const pull = event?.pull_request;
-  if (typeof pull?.title !== "string")
-    throw new Error("the event has no pull request with a title");
-  if (
-    pull.body !== null &&
-    pull.body !== undefined &&
-    typeof pull.body !== "string"
-  )
-    throw new Error("the pull request's description in the event isn't text");
-  return [
-    { where: "the pull request's title", text: pull.title },
-    { where: "the pull request's description", text: pull.body ?? "" },
-  ];
+function installedIsMain() {
+  if (!hasCommit("origin/main")) return true;
+  const tree = ["ls-tree", "--full-tree", "-z", "origin/main", "--"];
+  const onMain = names(git([...tree, ".githooks/", "scripts/leaks.mjs"])).map(
+    (entry) => {
+      // `<mode> <type> <id>`, a tab, then the path.
+      const [about, path] = entry.split("\t");
+      const id = about.split(" ")[2];
+      return `${path.slice(path.lastIndexOf("/") + 1)} ${id}`;
+    },
+  );
+  const files = readdirSync(import.meta.dirname);
+  const paths = files.map((name) => join(import.meta.dirname, name));
+  const ids = git(["hash-object", "--no-filters", "--", ...paths]).split("\n");
+  const here = files.map((name, index) => `${name} ${ids[index]}`);
+  return onMain.sort().join("\n") === here.sort().join("\n");
 }
 
 /** Where a path is in what a git command lists, one path a line. */
@@ -716,12 +807,40 @@ export function main(args) {
     console.error(error.message);
     return 2;
   }
-  // The allow list comes from the repository the check runs in, wherever the file it reads is.
-  const root = git(["rev-parse", "--show-toplevel"]).trim();
-  const allow = parseAllow(readOrNull(join(root, ALLOW_FILE)) ?? "");
-  const identities = parseIdentities(
-    readOrNull(join(root, IDENTITIES_FILE)) ?? "",
-  );
+  if (options.mode === "installed") {
+    // It only tells the engineer, so nothing here fails a commit or a push.
+    let same = false;
+    try {
+      same = installedIsMain();
+    } catch {
+      // What can't be compared is reported as different.
+    }
+    if (!same)
+      console.log(
+        "leaks: the installed hooks aren't origin/main's. The engineer updates them: pull main, then run `just install-hooks` in its worktree.",
+      );
+    return 0;
+  }
+  // A push can start in a bare repository, which has no worktree. Every other check needs one.
+  let root;
+  try {
+    root = worktree();
+    if (root === null && options.mode !== "range")
+      throw new Error("no worktree here, so run it in one");
+  } catch (error) {
+    console.error(`leaks: ${error.message}`);
+    return 2;
+  }
+  // The lists are those of the repository the check runs in, wherever the file it reads is. A
+  // range's come from its new commit, because a push can send a branch that isn't checked
+  // out, and one branch's lists mustn't let another's names through.
+  const list = (name) => {
+    if (options.mode !== "range") return readOrNull(join(root, name)) ?? "";
+    const tip = options.range.slice(options.range.indexOf("..") + 2);
+    return blob(`${tip}:${name}`)?.toString("utf8") ?? "";
+  };
+  const allow = parseAllow(list(ALLOW_FILE));
+  const identities = parseIdentities(list(IDENTITIES_FILE));
   let deny;
   try {
     deny = loadDeny(
@@ -747,14 +866,13 @@ export function main(args) {
   // Reavr setting as news.
   let units;
   try {
-    // A file given to --text or --event is read from where the caller is, before the check
-    // moves to the root.
+    // A file given to --text is read from where the caller is, before the check moves to the root.
     if (options.mode === "text") {
       options.label ??= options.file === "-" ? "stdin" : options.file;
       if (options.file !== "-") options.file = resolve(options.file);
     }
     if (options.mode === "event") options.file = resolve(options.file);
-    process.chdir(root);
+    if (root !== null) process.chdir(root);
     units = gather(options);
   } catch (error) {
     console.error(`leaks: ${error.message}`);

@@ -43,6 +43,6 @@ jobs:
       # The patterns alone, since CI reads no deny list. The recipe reads the title and
       # description from the event file GitHub writes, so neither is in the step's
       # environment, which GitHub prints in its public log (#126). It prints what matched
-      # and never the text, and fails on an event it can't read.
+      # and never the text, and fails on an event file it can't parse.
       - name: Check the title and description for work data
         run: just leaks-event "$GITHUB_EVENT_PATH"

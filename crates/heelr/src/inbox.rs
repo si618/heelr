@@ -188,10 +188,10 @@ fn reported(entry: &Entry) -> Option<Why> {
     }
 }
 
-/// Why a worker whose turn ended waits: its run is ready when `heelr run deliver` made its
-/// last progress record.
+/// Why a worker whose turn ended waits: its run is ready while its last delivery stands,
+/// as the watcher says.
 fn ended(entry: &Entry) -> Why {
-    if entry.progress.as_ref().is_some_and(|last| last.ready) {
+    if entry.delivery.is_some() {
         Why::Ready
     } else {
         Why::TurnEnded
@@ -269,8 +269,8 @@ pub fn items(
         if entry.run.is_none() || status == Some(&AgentState::Working) {
             continue;
         }
-        // The engineer approved what the run last delivered, and its worker has reported
-        // nothing since. The approval names the terminal the worker had then, and a
+        // The engineer approved what the run last delivered, and that delivery still stands,
+        // so its worker has reported nothing since that changed it. The approval names the terminal the worker had then, and a
         // worker that Heelr started again to answer a question has another, so the
         // delivery says it's the same run: a run that reuses a name starts with a record
         // that it started. A turn the worker ends after that is no new work to look at.
@@ -278,8 +278,8 @@ pub fn items(
             .run
             .as_deref()
             .and_then(|run| approved.get(run))
-            .zip(entry.progress.as_ref())
-            .is_some_and(|(at, reported)| reported.ready && reported.at <= *at);
+            .zip(entry.delivery.as_ref())
+            .is_some_and(|(at, delivered)| delivered.at <= *at);
         // A run under review waits on its reviewers, and is ready when they finish. One
         // the engineer approved waits on nobody, and so does one that's done. One they
         // asked for changes on, or sent work, waits on its worker.
@@ -504,6 +504,7 @@ mod tests {
             reviewer_title: None,
             run: run.map(str::to_string),
             progress: None,
+            delivery: None,
             own: false,
             turns: 0,
             space_name: None,
@@ -676,9 +677,9 @@ mod tests {
     }
 
     #[test]
-    fn items_calls_a_run_ready_without_news_when_run_ready_made_its_last_progress() {
+    fn items_calls_a_run_ready_without_news_while_its_last_delivery_stands() {
         let mut ready = worker("t2", "done", "fix-anchors");
-        ready.progress = Some(Progress {
+        ready.delivery = Some(Progress {
             run: "fix-anchors".to_string(),
             at: 5,
             text: "ready".to_string(),
@@ -945,6 +946,90 @@ mod tests {
         assert_eq!(whys(&inbox.items), [(Why::Ready, "t2")]);
     }
 
+    /// A space `sp1` under `folder` whose worker in `t2` on `fix-anchors` ended its turn
+    /// after it delivered the work in `work` at 5 and reported a status at 6, with the work
+    /// unchanged since.
+    fn status_after_an_unchanged_delivery(folder: &Path, work: &Path) -> FakeHc {
+        let labels = [
+            (SPACE_LABEL.to_string(), "sp1".to_string()),
+            (RUN_LABEL.to_string(), "fix-anchors".to_string()),
+        ];
+        let space = Space::new(folder, "sp1").unwrap();
+        let delivery = Progress {
+            run: "fix-anchors".to_string(),
+            at: 5,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: Some(work.to_path_buf()),
+            tree: crate::run::work_tree(&space, work),
+        };
+        let status = Progress {
+            at: 6,
+            text: "Delivered: checks pass".to_string(),
+            ready: false,
+            folder: None,
+            tree: None,
+            ..delivery.clone()
+        };
+        space.progress().append(&delivery).unwrap();
+        space.progress().append(&status).unwrap();
+        FakeHc {
+            terminals: vec![Detail {
+                address: "t2".to_string(),
+                labels: labels.into(),
+                status: Some(Reported {
+                    state: AgentState::Done,
+                    app: None,
+                    msg: None,
+                    kind: None,
+                }),
+                turn: 1,
+                ..Detail::default()
+            }],
+            ..FakeHc::default()
+        }
+    }
+
+    #[test]
+    fn inbox_calls_ready_a_run_whose_worker_reported_a_status_after_delivering_unchanged_work() {
+        let folder = tempfile::tempdir().unwrap();
+        let work = crate::git::fixture::repository();
+        let hc = status_after_an_unchanged_delivery(folder.path(), work.path());
+
+        let inbox = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(whys(&inbox.items), [(Why::Ready, "t2")]);
+    }
+
+    #[test]
+    fn inbox_leaves_out_an_approved_run_whose_worker_reported_a_status_after_delivering() {
+        let folder = tempfile::tempdir().unwrap();
+        let work = crate::git::fixture::repository();
+        let hc = status_after_an_unchanged_delivery(folder.path(), work.path());
+        let log = Space::new(folder.path(), "sp1").unwrap().news();
+        let approved = news(
+            7,
+            Kind::Approved,
+            "fix-anchors",
+            "t2",
+            Some("in submission S1"),
+        );
+        let ready = news(
+            8,
+            Kind::Ready,
+            "fix-anchors",
+            "t2",
+            Some("its worker's turn left the work as it was delivered"),
+        );
+        log.append(&approved).unwrap();
+        log.append(&ready).unwrap();
+
+        let inbox = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(inbox.items, []);
+    }
+
     #[test]
     fn inbox_opens_an_undelivered_worktree_run_in_its_worktree_and_not_its_terminals_folder() {
         let state = tempfile::tempdir().unwrap();
@@ -1160,6 +1245,7 @@ mod tests {
             folder: None,
             tree: None,
         });
+        entry.delivery.clone_from(&entry.progress);
         entry
     }
 
@@ -1208,6 +1294,7 @@ mod tests {
     fn delivered_at(address: &str, run: &str, at: u64) -> Entry {
         let mut entry = delivered(address, run);
         entry.progress.as_mut().unwrap().at = at;
+        entry.delivery.as_mut().unwrap().at = at;
         entry
     }
 
@@ -1281,6 +1368,7 @@ mod tests {
         ];
         let mut entry = delivered_at("t9", "fix-anchors", 5);
         entry.progress.as_mut().unwrap().ready = false;
+        entry.delivery = None;
 
         let items = items(&[entry], &log, &nowhere(), 9);
 
