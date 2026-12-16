@@ -152,6 +152,8 @@ A pull request squash-merges with its description as the commit body. GitHub ren
 
 ### Agent reviews
 
+Any agent or person who reviews a change here, whatever tool runs the review, judges it by [REVIEW.md](REVIEW.md): what counts as Important, what each severity means, and its cap of five Nits. Read it before you review. This file stays the source of every other rule.
+
 The agent reviewer (currently Greptile, on trial until 2026-12-20) reviews every pull request here except Renovate's and Dependabot's, guided by [REVIEW.md](REVIEW.md), which sets what each finding's severity means. Greptile reads [greptile.json](greptile.json) at the root of this repository. Claude is the second reviewer, and reviews only when you ask: comment `@claude review this pull request`, and `.github/workflows/claude.yml` posts each finding as an inline comment on its line, with its own comment as the summary. The automatic Claude review in `.github/workflows/claude-code-review.yml` stays turned off in GitHub.
 
 - **Check that the review started.** The agent reviewer reviews a new pull request when it opens, and not each push after that, because each review costs a credit. For a review of later commits, comment `@greptileai review`. For a second review, from Claude, comment `@claude review this pull request`.
