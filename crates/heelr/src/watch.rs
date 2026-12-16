@@ -18,7 +18,7 @@ use crate::publish_artifact::{self, Asker};
 use crate::publish_file;
 use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
-use crate::run::{self, Progress, latest_progress};
+use crate::run::{self, Progress};
 use crate::settings;
 use crate::state::{Demo, Space};
 use crate::verdicts::{self, Announced};
@@ -50,11 +50,11 @@ struct Runs<'a> {
 }
 
 impl tracker::Runs for Runs<'_> {
-    fn latest(&mut self, run: &str) -> Option<Progress> {
-        latest_progress(self.space)
+    fn delivery(&mut self, run: &str) -> Option<run::Delivery> {
+        run::last_delivery_compared(self.space, run)
             .map_err(|error| self.unread = Some(error))
-            .ok()?
-            .remove(run)
+            .ok()
+            .flatten()
     }
 
     fn unchanged(&mut self, delivered: &Progress) -> Option<bool> {

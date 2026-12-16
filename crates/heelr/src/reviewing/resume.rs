@@ -8,7 +8,7 @@ use super::Owed;
 use super::delivery::reviewed_in;
 use crate::error::Error;
 use crate::review::Round;
-use crate::run::latest_progress;
+use crate::run::last_delivery;
 use crate::state::Space;
 
 /// What the review of `run` owes, for a run whose last news says its review started.
@@ -17,9 +17,7 @@ pub fn owed_at_start(space: &Space, run: &str) -> Result<Option<Owed>, Error> {
     let Ok((folder, worktree)) = reviewed_in(space, run)? else {
         return Ok(None);
     };
-    let delivered_at = latest_progress(space)?
-        .remove(run)
-        .map_or(0, |progress| progress.at);
+    let delivered_at = last_delivery(space, run)?.map_or(0, |progress| progress.at);
     let rounds: Vec<Round> = space.review(&worktree).read()?.records;
     let held = rounds.last().is_some_and(|round| round.at >= delivered_at);
     Ok(Some(Owed {
@@ -30,10 +28,14 @@ pub fn owed_at_start(space: &Space, run: &str) -> Result<Option<Owed>, Error> {
 
 #[cfg(test)]
 mod tests {
+    use tempfile::TempDir;
+
     use super::super::fixture::*;
     use super::super::{of_run, retry};
     use super::*;
+    use crate::git::fixture::repository;
     use crate::reviewer::fixture::name_of;
+    use crate::run::Progress;
 
     #[test]
     fn owed_at_start_owes_a_delivery_that_no_round_holds() {
@@ -47,6 +49,40 @@ mod tests {
                 worktree: name_of(&repo),
                 delivered: Some(repo.path().to_path_buf()),
             })
+        );
+    }
+
+    #[test]
+    fn owed_at_start_reads_the_delivery_that_a_status_follows_when_the_work_is_unchanged() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        next_round(&space, &repo, 3);
+        let delivery = Progress {
+            run: "fix-anchors".to_string(),
+            at: 2,
+            text: "ready".to_string(),
+            done: Some(100),
+            ready: true,
+            folder: Some(repo.path().to_path_buf()),
+            tree: crate::run::work_tree(&space, repo.path()),
+        };
+        let status = Progress {
+            at: 4,
+            text: "Delivered: checks pass".to_string(),
+            ready: false,
+            folder: None,
+            tree: None,
+            ..delivery.clone()
+        };
+        space.progress().append(&delivery).unwrap();
+        space.progress().append(&status).unwrap();
+
+        let owed = owed_at_start(&space, "fix-anchors").unwrap();
+
+        assert_eq!(
+            owed,
+            Some(owed_of(&repo)),
+            "the round at 3 holds the delivery at 2, and a status at 4 isn't one"
         );
     }
 

@@ -15,6 +15,7 @@ fn entry(address: &str, role: Option<&str>) -> Entry {
         reviewer_title: None,
         run: None,
         progress: None,
+        delivery: None,
         own: false,
         turns: 0,
         space_name: None,
