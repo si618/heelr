@@ -36,8 +36,8 @@ pub struct Worktree {
     /// The commit the branch started at.
     pub commit: String,
     /// The branch `HEAD` named in the drover's folder when the branch started, which a
-    /// review takes as a base branch of the run, beside the repository's default branch. `None` when `HEAD` was detached there, and in
-    /// a record written before 2026-12-16.
+    /// review takes as a base branch of the run, beside the repository's default branch.
+    /// `None` when `HEAD` was detached there, and in a record written before 2026-12-16.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub from_branch: Option<String>,
