@@ -144,6 +144,9 @@ pub enum Error {
     },
     /// A review was asked for in a folder that no git repository holds.
     NotARepository { folder: PathBuf },
+    /// A review was asked for in a folder that's in a git repository but outside any of its
+    /// working trees, such as the top folder of a bare clone.
+    NoWorkTree { folder: PathBuf },
     /// A review's base names no commit in the repository.
     NoCommit { revision: String, folder: PathBuf },
     /// The space already reviews another worktree whose folder has this name.
@@ -518,6 +521,11 @@ impl fmt::Display for Error {
             Self::NotARepository { folder } => write!(
                 f,
                 "{} isn't in a git repository, so there's nothing to review",
+                folder.display()
+            ),
+            Self::NoWorkTree { folder } => write!(
+                f,
+                "{} is in a git repository but outside any of its working trees, so there's nothing to review",
                 folder.display()
             ),
             Self::NoCommit { revision, folder } => {
@@ -928,6 +936,7 @@ impl std::error::Error for Error {
             | Self::EngineerOrRole { .. }
             | Self::Git { .. }
             | Self::NotARepository { .. }
+            | Self::NoWorkTree { .. }
             | Self::NoCommit { .. }
             | Self::ReviewElsewhere { .. }
             | Self::ReviewHasBase { .. }
