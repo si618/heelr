@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::Error;
-use crate::findings::{self, Finding, Thread, Verdict};
+use crate::findings::{self, Finding, Thread};
 use crate::git;
 use crate::hc::{
     Hc, Launch, REVIEW_LABEL, ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL, require_template,
@@ -132,7 +132,7 @@ pub(crate) fn judge(
     let (threads, _) = findings::threads(space, &worktree, round.n)?;
     let waiting: Vec<&Thread> = threads
         .iter()
-        .filter(|thread| thread.verdict == Verdict::Unverified)
+        .filter(|thread| thread.awaits_verdict())
         .collect();
     if waiting.is_empty() {
         return Err(Error::NothingToVerify {
@@ -307,7 +307,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::findings::Report;
+    use crate::findings::{Report, Verdict};
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{Detail, FAKE_VERIFIER_TEMPLATE, FirstMessage, Parent, VERIFIER_TEMPLATE};
     use crate::reviewer::fixture::{
@@ -634,6 +634,41 @@ mod tests {
         assert_eq!(verifying.findings, ["F2"]);
         assert!(brief.contains("### F2\n"), "{brief}");
         assert!(!brief.contains("### F1\n"), "{brief}");
+    }
+
+    #[test]
+    fn start_leaves_out_a_note() {
+        let (_state, repo, space) = found();
+        let note = Report {
+            severity: findings::Severity::Note,
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, note, 3).unwrap();
+
+        let verifying = start(&shell(), &space, "sp1", repo.path(), 1).unwrap();
+
+        let brief = brief_of(&verifying);
+        assert_eq!(verifying.findings, ["F1"]);
+        assert!(!brief.contains("### F2\n"), "{brief}");
+    }
+
+    #[test]
+    fn start_refuses_a_round_with_notes_alone() {
+        let (_state, repo, space) = reviewed();
+        let note = Report {
+            severity: findings::Severity::Note,
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+        let hc = shell();
+
+        let result = start(&hc, &space, "sp1", repo.path(), 1);
+
+        assert!(
+            matches!(&result, Err(Error::NothingToVerify { round: 1, .. })),
+            "{result:?}"
+        );
+        assert_eq!(hc.launched.borrow().len(), 0);
     }
 
     #[test]

@@ -220,6 +220,30 @@ mod tests {
     }
 
     #[test]
+    fn retry_hands_back_a_round_whose_only_finding_without_a_verdict_is_a_note() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        findings::record(&space, repo.path(), None, a_finding(), 2).unwrap();
+        let note = Report {
+            line: 1,
+            severity: findings::Severity::Note,
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, note, 3).unwrap();
+        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        let hc = with_worker();
+        let owed = Owed {
+            worktree: name_of(&repo),
+            delivered: None,
+        };
+
+        retry(&hc, &space, "sp1", &owed, 10);
+
+        assert_eq!(hc.sent.borrow().len(), 1);
+        assert!(space.fixes(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
     fn retry_hands_back_a_finding_confirmed_after_its_rounds_others_went_back() {
         let (_state, repo, space, hc) = handed_back_with_one_not_judged();
         findings::vote(&space, repo.path(), "F2", true, "traced it", false, 10).unwrap();

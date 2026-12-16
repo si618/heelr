@@ -329,6 +329,32 @@ fn start_asks_a_later_round_to_raise_again_what_no_verifier_judged() {
 }
 
 #[test]
+fn start_tells_a_later_round_not_to_record_a_note_again() {
+    let (_state, repo, space) = reviewed();
+    let note = findings::Report {
+        severity: findings::Severity::Note,
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, note, 2).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let (open, settled) = (
+        brief.find("## Findings no verifier judged"),
+        brief.find("## Findings from earlier rounds"),
+    );
+    assert_eq!(open, None, "{brief}");
+    assert!(settled.is_some(), "{brief}");
+    assert!(
+        brief.contains("\n- F1 note (not verified) work.txt:2 beta is never read\n"),
+        "{brief}"
+    );
+}
+
+#[test]
 fn check_can_read_refuses_a_template_that_is_not_installed() {
     let repo = repository();
     let hc = FakeHc {

@@ -3328,6 +3328,136 @@ test("outside lists a comment pending on an earlier round on the round's page, w
   );
 });
 
+// Round 2's diff while F2, a note round 1 recorded, waits for the engineer.
+const noteBefore = () => ({
+  ...diff(),
+  notes_before: [
+    thread(
+      "F2",
+      { verdict: "unverified" },
+      { severity: "note", line: 9, end_line: 9, summary: "nobody checked it" },
+    ),
+  ],
+});
+
+test("outside lists an earlier round's note on the round's page, last, with its round", () => {
+  const onRound = outside(noteBefore(), null);
+  const onFile = outside(noteBefore(), "src/a.rs");
+
+  assert.deepEqual(
+    onRound.map((item) => `${item.key} · ${item.label} · ${item.place}`),
+    ["finding-F2 · F2 note · src/a.rs:9 · round 1"],
+  );
+  assert.deepEqual(onFile, []);
+});
+
+test("threadRows lists an earlier round's note on the round's page", () => {
+  const rows = threadRows(noteBefore());
+
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.finding, r.path]),
+    [
+      ["thread|F1", true, "src/a.rs"],
+      ["thread|F2", true, null],
+    ],
+  );
+});
+
+test("detail gives an earlier round's note, and offers no follow-up on it", () => {
+  const parts = detail(noteBefore(), "F2");
+
+  assert.deepEqual(
+    parts.map((part) => [part.label, part.text]),
+    [
+      ["F2 note · no verifier · standards", "nobody checked it"],
+      ["Where", "src/a.rs:9"],
+      ["Fails when", "a caller that passes two gets nothing"],
+    ],
+  );
+  assert.deepEqual(followRows(noteBefore(), "F2"), []);
+});
+
+test("an earlier round's note shows the worker's answer", () => {
+  const answered = noteBefore();
+  answered.notes_before[0].replies = [
+    { on: "F2", at: 5, proposes: "answered", note: "2.3 is current" },
+  ];
+
+  const parts = detail(answered, "F2");
+  const [row] = outside(answered, null);
+
+  assert.deepEqual(parts.at(-1), {
+    label: "Worker proposes answered",
+    text: "2.3 is current",
+  });
+  assert.equal(row.label, "F2 note · worker answered");
+});
+
+test("an earlier round's note takes a mark where General comments lists it, and a thumb up settles it", () => {
+  const marked = {
+    ...noteBefore(),
+    marks: [
+      {
+        on: "F2",
+        at: 6,
+        mark: "down",
+        goes: true,
+        sent: null,
+        asked: false,
+      },
+    ],
+  };
+
+  const offered = markRows(noteBefore(), "F2");
+  const [row] = outside(marked, null);
+
+  assert.deepEqual(
+    offered.map((mark) => [mark.name, mark.label]),
+    [
+      [
+        "up",
+        "I agree with the finding · settles F2, so later rounds don't list it",
+      ],
+      ["down", "I dispute the finding · the worker won't fix F2"],
+      [
+        "question",
+        "I can't tell what the finding means · the worker explains F2",
+      ],
+    ],
+  );
+  assert.equal(row.key, "finding-F2");
+  assert.equal(row.emoji, "👎");
+  assert.deepEqual(
+    markRows(marked, "F2").map((mark) => [mark.name, mark.given]),
+    [
+      ["up", false],
+      ["down", true],
+      ["question", false],
+    ],
+  );
+});
+
+test("a note with no verdict looks apart from a finding that waits for its verifier", () => {
+  const waiting = thread("F1", { verdict: "unverified" });
+  const note = thread("F2", { verdict: "unverified" }, { severity: "note" });
+  const judged = thread("F3", { verdict: "rejected" }, { severity: "note" });
+  const said = { ...diff(), threads: [waiting, note, judged] };
+
+  const rows = threadRows(said);
+  const parts = detail(said, "F2");
+
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.colour, r.verdict]),
+    [
+      ["thread|F1", "working", "not verified"],
+      ["thread|F2", "unknown", "no verifier"],
+      ["thread|F3", "dim", "rejected"],
+    ],
+  );
+  assert.equal(parts[0].label, "F2 note · no verifier · standards");
+  assert.equal(parts[0].colour, "unknown");
+});
+
 test("outside names a renamed file's comment in the base by the file's page", () => {
   const moved = file("new.rs", [row("added", null, 1, "x")], {
     old_path: "old.rs",

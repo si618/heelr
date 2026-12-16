@@ -15,6 +15,7 @@ use crate::findings::{self, Reviewer, Thread, Verdict};
 use crate::fixes::{self, Reached};
 use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
+use crate::marks;
 use crate::review::{self, Outcome, Round};
 use crate::reviewer;
 use crate::reviewers;
@@ -405,9 +406,7 @@ fn hand_back(
             None => {}
         }
         let (threads, _) = findings::threads(space, worktree, round.n)?;
-        let waiting = threads
-            .iter()
-            .any(|thread| thread.verdict == Verdict::Unverified);
+        let waiting = threads.iter().any(Thread::awaits_verdict);
         if waiting && !space.verifier_brief(worktree, round.n).exists() {
             continue;
         }
@@ -561,10 +560,15 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
         Some(why) => (Close::Stopped, why),
         None if !any_said => return Ok(None),
         None if fixes.is_empty() => {
+            // A later round doesn't record a note again, so an earlier round's still stands,
+            // and a note the engineer settled with a thumb up stands in no round.
+            let entries = findings::entries(space, worktree)?;
             let stand = threads
                 .iter()
                 .filter(|thread| matches!(thread.verdict, Verdict::Confirmed | Verdict::Unverified))
-                .count();
+                .filter(|thread| !marks::settled(&entries, thread))
+                .count()
+                + marks::notes_before(space, worktree, n)?.len();
             // Which reviewers read it says what kind of review found nothing.
             let mut detail = format!(
                 "round {n} of its review, read by {}, found nothing to fix",
@@ -664,9 +668,7 @@ fn to_verify<'a>(
         if reading {
             return Ok(None);
         }
-        let waiting = threads
-            .iter()
-            .any(|thread| thread.verdict == Verdict::Unverified);
+        let waiting = threads.iter().any(Thread::awaits_verdict);
         if waiting && !space.verifier_brief(worktree, round.n).exists() {
             return Ok(Some(round));
         }

@@ -554,12 +554,12 @@ fn brief(slice: &Slice) -> String {
     let (settled, open): (Vec<&Thread>, Vec<&Thread>) = slice
         .known
         .iter()
-        .partition(|thread| thread.verdict.settles());
+        .partition(|thread| !thread.awaits_verdict());
     if !settled.is_empty() {
         text.push_str(
             "\n## Findings from earlier rounds\n\n\
              Don't record these again. Heelr refuses one that's already confirmed, \
-             pre-existing, or rejected.\n\n",
+             pre-existing, or rejected, and a note over an earlier note.\n\n",
         );
         for thread in settled {
             let _ = writeln!(text, "- {}", thread.to_line());

@@ -335,6 +335,44 @@ fn show_gives_each_reply_and_the_findings_declined_in_an_earlier_round() {
 }
 
 #[test]
+fn show_lists_an_earlier_rounds_note_that_a_later_round_did_not_record_again() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    fs::write(repo.path().join("new.txt"), "fresh\n").unwrap();
+    start(&space, "sp1", repo.path(), None, 7).unwrap();
+    let note = || findings::Report {
+        severity: findings::Severity::Note,
+        summary: "nobody checked fresh's version".to_string(),
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, note(), 8).unwrap();
+    let answered = findings::Proposal::Answered;
+    findings::reply(&space, repo.path(), "F1", answered, "2.3 is current", 8).unwrap();
+    fs::write(repo.path().join("more.txt"), "later\n").unwrap();
+    start(&space, "sp1", repo.path(), None, 9).unwrap();
+    let again = findings::record(&space, repo.path(), None, note(), 10).unwrap();
+
+    let shown = show(&space, "sp1", repo.path()).unwrap();
+    let unchanged = start(&space, "sp1", repo.path(), None, 11).unwrap();
+
+    assert_eq!(again.finding, None);
+    assert_eq!(shown.findings, []);
+    assert_eq!(shown.notes_before.len(), 1);
+    assert_eq!(shown.notes_before[0].finding.id, "F1");
+    assert_eq!(unchanged.notes_before, shown.notes_before);
+    let text = shown.to_text();
+    let tail: Vec<&str> = text.lines().skip(4).collect();
+    assert_eq!(
+        tail,
+        [
+            "1 note from an earlier round, which no verifier judges",
+            "  F1 note (not verified) new.txt:1 nobody checked fresh's version, as round 1 froze it",
+            "    the worker proposes answered: 2.3 is current",
+        ]
+    );
+}
+
+#[test]
 fn show_lists_a_finding_declined_in_the_latest_round_once() {
     let (state, repo) = (TempDir::new().unwrap(), repository());
     let space = space(&state);

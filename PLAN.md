@@ -290,7 +290,7 @@ The design:
 | What it judges by         | The repository's own rules. Heelr carries none                                                                                                                                                                        |
 | What a finding is         | A defect the author must act on, with a failure scenario and the evidence the reviewer read. No praise, no style, nothing on code the diff didn't change                                                              |
 | How a finding is recorded | With `heelr review finding`, one call for each. Nothing reads the reviewer's screen                                                                                                                                   |
-| Who checks it             | A verifier agent that tries to refute it. Only a finding that survives reaches anyone                                                                                                                                 |
+| Who checks it             | A verifier agent that tries to refute it. Only a finding that survives reaches anyone. A `note`, which nobody on the run can settle, goes to no verifier and waits for the engineer                                   |
 | Where it goes             | Into the worktree's review, as a thread the reviewer wrote. The worker gets the ones at or above the must-fix level at once                                                                                           |
 | How many rounds           | Until one round is clean, or three have run. Then the run waits in the inbox for the engineer. Both numbers are settings                                                                                              |
 
