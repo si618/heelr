@@ -1,6 +1,7 @@
 //! What the `heelr.json` in a round's base says of its review: whether there is one,
 //! which reviewers it has, and how many rounds it runs. The work under review can't change
-//! its own review, so the file in the folder is never read.
+//! its own review, so the file in the folder is never read, and nor is the round's copy. A
+//! round reads the commit its rules come from, [`Round::rules_from`].
 
 use std::path::{Path, PathBuf};
 
@@ -42,7 +43,7 @@ fn nearest(root: &Path, prefix: &str, base: &str) -> Result<Option<(String, Path
 }
 
 /// Whether `reviewer` reads `round`, by the
-/// `heelr.json` in the round's base that's nearest the folder the worktree's run was last
+/// `heelr.json` in the commit its rules come from that's nearest the folder the worktree's run was last
 /// delivered in. A round no run was delivered for reads the file at the worktree's top.
 /// The work under review can't turn one of its own reviewers off, so the file in the folder
 /// isn't read.
@@ -101,14 +102,15 @@ fn project(space: &Space, round: &Round) -> Result<Set, Error> {
     }
 }
 
-/// The text of the `heelr.json` in the base of `round` that's nearest the folder the
-/// worktree's run was last delivered in, with the name an error gives it.
+/// The text of the `heelr.json` that's nearest the folder the worktree's run was last
+/// delivered in, in the commit the rules of `round` come from, with the name an error gives
+/// it. That's the review's base, or a newer commit of a base branch the run merged in.
 fn of_round(space: &Space, round: &Round) -> Result<Option<(String, PathBuf)>, Error> {
     let folder = fixes::last_folder(space, &round.root)?;
     let prefix = folder
         .and_then(|folder| git::locate(&folder).ok())
         .map_or_else(String::new, |(_, prefix)| prefix);
-    nearest(&round.root, &prefix, &round.base)
+    nearest(&round.root, &prefix, round.rules_from())
 }
 
 #[cfg(test)]
@@ -230,6 +232,89 @@ mod tests {
         let rounds = rounds_in(&space, &repo).unwrap();
 
         assert_eq!(rounds, 2);
+    }
+
+    /// A space, a repository whose `main` holds `before` as its `heelr.json`, and a run's
+    /// worktree beside it that writes `own` as its own. The run's review has had a round,
+    /// and then the run merged `main` after `main` committed `after`, and the next round
+    /// opened. Any of the three can be left out.
+    fn merged_with(
+        before: Option<&str>,
+        own: Option<&str>,
+        after: Option<&str>,
+    ) -> (TempDir, TempDir, Space, Round) {
+        use crate::git::fixture::{commit_file, run, run_worktree};
+        let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        if let Some(before) = before {
+            commit_settings(&repo, before);
+        }
+        let fix = run_worktree(repo.path());
+        commit_file(&fix, "own.txt", "own\n");
+        review::start(&space, "sp1", &fix, None, 1).unwrap();
+        match after {
+            Some(after) => commit_settings(&repo, after),
+            None => {
+                commit_file(repo.path(), "main.txt", "main\n");
+            }
+        }
+        run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+        if let Some(own) = own {
+            commit_file(&fix, "heelr.json", own);
+        }
+        review::start(&space, "sp1", &fix, None, 2).unwrap();
+        let root = crate::git::root(&fix).unwrap();
+        let latest = review::rounds(&space, &review::worktree_name(&root), &root)
+            .unwrap()
+            .pop()
+            .unwrap();
+        (state, repo, space, latest)
+    }
+
+    #[test]
+    fn rounds_ignores_a_heelr_json_the_run_committed() {
+        let (_state, _repo, space, round) = merged_with(
+            Some(r#"{"review": {"rounds": 2}}"#),
+            Some(r#"{"review": {"rounds": 9}}"#),
+            None,
+        );
+
+        let rounds = rounds(&space, &round).unwrap();
+
+        assert_eq!(rounds, 2);
+    }
+
+    #[test]
+    fn rounds_reads_the_heelr_json_a_merge_of_the_base_branch_brought_in() {
+        let (_state, _repo, space, round) = merged_with(
+            Some(r#"{"review": {"rounds": 2}}"#),
+            None,
+            Some(r#"{"review": {"rounds": 4}}"#),
+        );
+
+        let rounds = rounds(&space, &round).unwrap();
+
+        assert_eq!(rounds, 4);
+    }
+
+    #[test]
+    fn reviewer_on_keeps_a_reviewer_the_runs_own_heelr_json_turns_off() {
+        let (_state, _repo, space, round) =
+            merged_with(None, Some(r#"{"review": {"security": false}}"#), None);
+
+        let on = reviewer_on(&space, &round, Reviewer::Security).unwrap();
+
+        assert!(on);
+    }
+
+    #[test]
+    fn reviewer_on_drops_a_reviewer_a_merge_of_the_base_branch_turns_off() {
+        let (_state, _repo, space, round) =
+            merged_with(None, None, Some(r#"{"review": {"security": false}}"#));
+
+        let on = reviewer_on(&space, &round, Reviewer::Security).unwrap();
+
+        assert!(!on);
     }
 
     #[test]
