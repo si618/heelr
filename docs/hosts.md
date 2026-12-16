@@ -94,5 +94,5 @@ Each entry is something herdr-core doesn't do yet that would let Heelr drop a pa
   - **Why it's here:** [heelr#107](https://github.com/si618/heelr/issues/107). Nothing is open in herdr-core for it.
 - **An event when `hc` types a held line.** Last read in herdr-core at `74d904e`, on 2026-12-16, which has none.
   - **What to look for:** an event in `hc events` that names the terminal a held send was typed into, at the moment it's typed.
-  - **What Heelr could then drop:** the gap in which a watcher that ends sends held news again. Today the watcher learns that a held line went at the drover's next status change, or at the next event, up to 15 seconds later: [The drover](drover.md#the-drover), under "A held line is sent once".
+  - **What Heelr could then drop:** the gap in which a watcher that ends sends held news again. Today the watcher learns that a held line went at the drover's next status change, or at the next event, up to 15 seconds later: [The drover](drover.md#the-drover), under "What `hc` typed is recorded at the drover's next status change, or at the next event".
   - **Why it's here:** [heelr#128](https://github.com/si618/heelr/issues/128). Nothing is open in herdr-core for it.
