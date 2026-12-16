@@ -359,9 +359,9 @@ fn send_limit(config: Option<&Path>) -> Duration {
 
 /// How long each `hc` call of `heelr status`, and of a command that starts a missing or
 /// stuck watcher, can take. It's for a core that answers nothing, which the `heelr` panel
-/// would otherwise wait on until it ends the `heelr status` at 10 seconds: the watcher's
-/// check fails at its first call, and the status at its first listing, so the two limits
-/// fit. A core that answers each call just inside the limit can still take longer over the
+/// would otherwise wait on until it ends the `heelr status` at 10 seconds: the status's
+/// first listing fails, and its watcher check shares that listing, so the two limits fit.
+/// A core that answers each call just inside the limit can still take longer over the
 /// several calls a status makes.
 pub const CLI_LIMIT: Duration = Duration::from_secs(4);
 
