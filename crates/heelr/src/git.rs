@@ -382,8 +382,8 @@ pub(crate) mod fixture;
 pub mod worktree;
 
 pub use worktree::{
-    Repository, add_worktree, has_branch, listed_at, move_to, remove_worktree, repository_of,
-    untouched,
+    Repository, add_worktree, has_branch, listed_at, local_commits, move_to, remove_worktree,
+    repository_of, untouched,
 };
 
 #[cfg(test)]

@@ -81,11 +81,42 @@ pub fn move_to(folder: &Path, commit: &str) -> Result<(), Error> {
 }
 
 /// Removes the worktree at `path` and its branch `branch` from the repository `folder` is
-/// in. Git refuses a worktree with changes in it, so it's for a worktree just made.
+/// in. Git refuses a worktree with changes in it, and removes one whose folder is gone as
+/// it removes its listing. A branch that's gone is left as it is. The branch goes even when
+/// no other branch holds its commits, so the caller checks first, as [`local_commits`] does.
 pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
     let path = path.to_string_lossy();
     git(folder, &["worktree", "remove", &path], None)?;
+    if !has_branch(folder, branch)? {
+        return Ok(());
+    }
     git(folder, &["branch", "--quiet", "-D", branch], None).map(drop)
+}
+
+/// How many commits of `branch`, in the repository `folder` is in, no remote-tracking
+/// branch holds, so deleting the branch would lose them. A branch whose upstream is gone
+/// has none: it was pushed, and the remote deleted it, as a host does once a pull request
+/// squash-merges, whose merge holds the work in commits of its own. A branch that isn't
+/// there has none either.
+pub fn local_commits(folder: &Path, branch: &str) -> Result<u32, Error> {
+    let reference = format!("refs/heads/{branch}");
+    let track = git(
+        folder,
+        &["for-each-ref", "--format=%(upstream:track)", &reference],
+        None,
+    )?;
+    if track.trim().is_empty() && !has_branch(folder, branch)? {
+        return Ok(0);
+    }
+    if track.trim() == "[gone]" {
+        return Ok(0);
+    }
+    let counted = git(
+        folder,
+        &["rev-list", "--count", &reference, "--not", "--remotes"],
+        None,
+    )?;
+    Ok(counted.trim().parse().unwrap_or(u32::MAX))
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -207,6 +238,125 @@ mod tests {
 
     /// A bare clone with a fresh worktree on `fix-anchors` in `fix-anchors/`, and the
     /// commit it starts at.
+    /// A repository whose `main` is pushed to a bare `origin` beside it, with a branch
+    /// `fix-anchors` that has one commit of its own. Returns the parent of both, and the
+    /// repository's folder.
+    fn with_origin() -> (tempfile::TempDir, PathBuf) {
+        let top = tempfile::tempdir().unwrap();
+        let origin = top.path().join("origin.git");
+        run(
+            top.path(),
+            &["init", "--quiet", "--bare", origin.to_str().unwrap()],
+        );
+        let source = repository();
+        let clone = top.path().join("clone");
+        let source_path = source.path().to_str().unwrap();
+        run(
+            top.path(),
+            &["clone", "--quiet", source_path, clone.to_str().unwrap()],
+        );
+        run(
+            &clone,
+            &["remote", "set-url", "origin", origin.to_str().unwrap()],
+        );
+        run(
+            &clone,
+            &["push", "--quiet", "--set-upstream", "origin", "main"],
+        );
+        run(&clone, &["switch", "--quiet", "--create", "fix-anchors"]);
+        run(
+            &clone,
+            &["commit", "--quiet", "--allow-empty", "--message", "fix"],
+        );
+        (top, clone)
+    }
+
+    #[test]
+    fn local_commits_counts_a_commit_that_no_remote_holds() {
+        let (_top, clone) = with_origin();
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 1);
+    }
+
+    #[test]
+    fn local_commits_counts_none_once_the_branch_is_pushed() {
+        let (_top, clone) = with_origin();
+        run(
+            &clone,
+            &["push", "--quiet", "--set-upstream", "origin", "fix-anchors"],
+        );
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 0);
+    }
+
+    #[test]
+    fn local_commits_counts_a_commit_made_after_the_push() {
+        let (_top, clone) = with_origin();
+        run(
+            &clone,
+            &["push", "--quiet", "--set-upstream", "origin", "fix-anchors"],
+        );
+        run(
+            &clone,
+            &["commit", "--quiet", "--allow-empty", "--message", "more"],
+        );
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 1);
+    }
+
+    #[test]
+    fn local_commits_counts_none_when_the_remote_deleted_the_branch_after_a_squash_merge() {
+        let (_top, clone) = with_origin();
+        run(
+            &clone,
+            &["push", "--quiet", "--set-upstream", "origin", "fix-anchors"],
+        );
+        run(
+            &clone,
+            &["push", "--quiet", "origin", "--delete", "fix-anchors"],
+        );
+        run(&clone, &["fetch", "--quiet", "--prune"]);
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 0);
+    }
+
+    #[test]
+    fn local_commits_counts_none_for_a_branch_with_no_commit_of_its_own() {
+        let (_top, clone) = with_origin();
+        run(&clone, &["branch", "fresh", "main"]);
+
+        assert_eq!(local_commits(&clone, "fresh").unwrap(), 0);
+    }
+
+    #[test]
+    fn local_commits_counts_none_for_a_branch_that_is_not_there() {
+        let (_top, clone) = with_origin();
+
+        assert_eq!(local_commits(&clone, "gone").unwrap(), 0);
+    }
+
+    #[test]
+    fn remove_worktree_removes_one_whose_branch_is_gone() {
+        let (clone, path, _start) = fresh_worktree();
+        run(&path, &["switch", "--quiet", "--detach"]);
+        run(clone.path(), &["branch", "--quiet", "-D", "fix-anchors"]);
+
+        remove_worktree(clone.path(), &path, "fix-anchors").unwrap();
+
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn remove_worktree_removes_the_listing_and_branch_of_a_worktree_whose_folder_is_gone() {
+        let (clone, path, _start) = fresh_worktree();
+        fs::remove_dir_all(&path).unwrap();
+
+        remove_worktree(clone.path(), &path, "fix-anchors").unwrap();
+
+        assert!(!listed_at(clone.path(), &path).unwrap());
+        assert!(!has_branch(clone.path(), "fix-anchors").unwrap());
+    }
+
     fn fresh_worktree() -> (tempfile::TempDir, PathBuf, String) {
         let clone = bare_clone();
         let start = super::super::head(clone.path()).unwrap().unwrap();

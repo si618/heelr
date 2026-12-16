@@ -64,6 +64,15 @@ pub enum Error {
     UnknownRun { run: String, space: String },
     /// `heelr run done` named a run whose folder has changes no commit holds.
     RunUncommitted { run: String, folder: PathBuf },
+    /// `heelr run done --worktree` named a run that Heelr made no worktree for.
+    RunNoWorktree { run: String },
+    /// `heelr run done --worktree` named a run whose branch has `commits` that no remote
+    /// holds.
+    RunNotPushed {
+        run: String,
+        branch: String,
+        commits: u32,
+    },
     /// A drover's command named a space other than the one its drover is in.
     OtherSpace {
         command: &'static str,
@@ -425,6 +434,19 @@ impl fmt::Display for Error {
                 f,
                 "the run `{run}` has changes in {} that no commit holds, so it isn't done: ask the engineer what becomes of them",
                 folder.display()
+            ),
+            Self::RunNoWorktree { run } => write!(
+                f,
+                "the run `{run}` wasn't started with `--worktree`, so Heelr has no worktree of its to remove: run `heelr run done {run}` without `--worktree`"
+            ),
+            Self::RunNotPushed {
+                run,
+                branch,
+                commits,
+            } => write!(
+                f,
+                "the run `{run}` has {commits} {} on its branch {branch} that no remote holds, so its worktree and branch weren't removed, and it isn't done: ask the engineer whether to push them, or to keep the branch with `heelr run done {run}`",
+                if *commits == 1 { "commit" } else { "commits" }
             ),
             Self::WorktreeNoRepository { folder } => write!(
                 f,
@@ -934,6 +956,8 @@ impl std::error::Error for Error {
             | Self::RunExists { .. }
             | Self::UnknownRun { .. }
             | Self::RunUncommitted { .. }
+            | Self::RunNoWorktree { .. }
+            | Self::RunNotPushed { .. }
             | Self::OtherSpace { .. }
             | Self::WorktreeNoRepository { .. }
             | Self::WorktreeFolderTaken { .. }

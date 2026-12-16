@@ -75,7 +75,7 @@ fn done_records_done_news_and_ends_the_live_workers_terminal() {
     delivered_in(state.path(), work.path());
     let hc = drover_beside(vec![live_worker()]);
 
-    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     assert_eq!(news_in(state.path()), [told(7, Kind::Done, "t2")]);
     assert_eq!(*hc.killed.borrow(), ["t2"]);
@@ -98,7 +98,7 @@ fn done_clears_a_run_already_in_the_inbox_as_failed() {
     let hc = drover_beside(Vec::new());
     let before = inbox::items(&[], &news_in(state.path()), &Default::default(), 4);
 
-    let done = done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 4).unwrap();
 
     let after = inbox::items(&[], &news_in(state.path()), &Default::default(), 5);
     assert_eq!(before.len(), 1, "{before:?}");
@@ -126,7 +126,7 @@ fn done_refuses_a_space_other_than_the_drovers_own() {
         .append(&told(3, Kind::Ready, "t2"))
         .unwrap();
 
-    let refused = done(&hc, state.path(), Some("sp2"), "fix-anchors", 4).unwrap_err();
+    let refused = done(&hc, state.path(), Some("sp2"), "fix-anchors", false, 4).unwrap_err();
 
     assert_eq!(
         refused.to_string(),
@@ -142,7 +142,7 @@ fn done_takes_its_own_space_named_with_space() {
     let state = tempfile::tempdir().unwrap();
     let hc = drover_beside(vec![live_worker()]);
 
-    let done = done(&hc, state.path(), Some("sp1"), "fix-anchors", 4).unwrap();
+    let done = done(&hc, state.path(), Some("sp1"), "fix-anchors", false, 4).unwrap();
 
     assert_eq!(done.ended.as_deref(), Some("t2"));
 }
@@ -152,7 +152,7 @@ fn done_refuses_a_run_it_does_not_know() {
     let state = tempfile::tempdir().unwrap();
     let hc = drover_beside(Vec::new());
 
-    let refused = done(&hc, state.path(), None, "fix-anchors", 4).unwrap_err();
+    let refused = done(&hc, state.path(), None, "fix-anchors", false, 4).unwrap_err();
 
     assert_eq!(
         refused.to_string(),
@@ -169,7 +169,7 @@ fn done_refuses_a_run_with_uncommitted_changes_and_names_its_folder() {
     delivered_in(state.path(), work.path());
     let hc = drover_beside(vec![live_worker()]);
 
-    let refused = done(&hc, state.path(), None, "fix-anchors", 4).unwrap_err();
+    let refused = done(&hc, state.path(), None, "fix-anchors", false, 4).unwrap_err();
 
     assert_eq!(
         refused.to_string(),
@@ -189,7 +189,7 @@ fn done_ends_a_run_started_in_the_top_folder_of_a_bare_clone() {
     delivered_in(state.path(), clone.path());
     let hc = drover_beside(vec![live_worker()]);
 
-    let done = done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 4).unwrap();
 
     assert_eq!(done.folder.as_deref(), Some(clone.path()));
     assert_eq!(news_in(state.path()), [told(4, Kind::Done, "t2")]);
@@ -204,7 +204,7 @@ fn done_takes_a_run_whose_folder_is_gone() {
     delivered_in(state.path(), &gone);
     let hc = drover_beside(vec![live_worker()]);
 
-    let done = done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 4).unwrap();
 
     assert_eq!(done.folder, None);
     assert_eq!(news_in(state.path()), [told(4, Kind::Done, "t2")]);
@@ -277,7 +277,7 @@ fn done_records_the_news_before_it_ends_the_terminal() {
         seen: Default::default(),
     };
 
-    done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     assert_eq!(*hc.seen.borrow(), [told(7, Kind::Done, "t2")]);
 }
@@ -287,7 +287,7 @@ fn done_labels_the_workers_terminal_with_the_time_of_its_done_news() {
     let state = tempfile::tempdir().unwrap();
     let hc = drover_beside(vec![live_worker()]);
 
-    done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     let labelled = hc.labelled.borrow().clone();
     assert_eq!(
@@ -316,7 +316,7 @@ fn done_labels_a_workers_terminal_that_had_already_ended() {
         .unwrap();
     let hc = drover_beside(vec![ended_worker_in("sp1")]);
 
-    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     let labelled = hc.labelled.borrow().clone();
     assert_eq!(
@@ -336,7 +336,7 @@ fn done_leaves_an_ended_terminal_of_a_run_with_the_name_in_another_space() {
         .unwrap();
     let hc = drover_beside(vec![ended_worker_in("sp2")]);
 
-    done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     assert_eq!(*hc.labelled.borrow(), [] as [(String, String, String); 0]);
 }
@@ -347,7 +347,7 @@ fn done_that_can_not_label_the_workers_terminal_still_ends_it_and_says_so() {
     let hc = drover_beside(vec![live_worker()]);
     hc.refuse_label.set(true);
 
-    let result = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    let result = done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     assert_eq!(*hc.killed.borrow(), ["t2"]);
     assert_eq!(result.ended.as_deref(), Some("t2"));
@@ -367,7 +367,7 @@ fn done_that_can_neither_label_nor_end_the_worker_says_both() {
     hc.refuse_label.set(true);
     hc.refuse_kill.set(true);
 
-    let error = done(&hc, state.path(), None, "fix-anchors", 7)
+    let error = done(&hc, state.path(), None, "fix-anchors", false, 7)
         .unwrap_err()
         .to_string();
 
@@ -386,7 +386,7 @@ fn done_refuses_a_run_whose_changes_it_can_not_check() {
     delivered_in(state.path(), work.path());
     let hc = drover_beside(vec![live_worker()]);
 
-    let refused = done(&hc, state.path(), None, "fix-anchors", 4);
+    let refused = done(&hc, state.path(), None, "fix-anchors", false, 4);
 
     assert!(matches!(refused, Err(Error::Git { .. })), "{refused:?}");
     assert_eq!(news_in(state.path()), []);
@@ -410,7 +410,7 @@ fn done_ends_the_submissions_that_wait_for_the_runs_worker() {
     crate::waiting::keep(&space(state.path()), &waiting).unwrap();
     let hc = drover_beside(vec![live_worker()]);
 
-    done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+    done(&hc, state.path(), None, "fix-anchors", false, 4).unwrap();
 
     assert_eq!(crate::waiting::waiting(&space(state.path())).unwrap(), []);
 }
@@ -440,7 +440,7 @@ fn done_that_can_not_write_its_news_leaves_the_runs_submissions_waiting() {
     fs::set_permissions(space.news().path(), fs::Permissions::from_mode(0o444)).unwrap();
     let hc = drover_beside(vec![live_worker()]);
 
-    let refused = done(&hc, state.path(), None, "fix-anchors", 4);
+    let refused = done(&hc, state.path(), None, "fix-anchors", false, 4);
 
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(crate::waiting::waiting(&space).unwrap(), [waiting]);
@@ -471,7 +471,7 @@ fn done_ends_the_worker_when_it_can_not_end_the_runs_submissions() {
     fs::set_permissions(space.inbox().path(), fs::Permissions::from_mode(0o444)).unwrap();
     let hc = drover_beside(vec![live_worker()]);
 
-    let ended = done(&hc, state.path(), None, "fix-anchors", 4);
+    let ended = done(&hc, state.path(), None, "fix-anchors", false, 4);
 
     let ended = ended.unwrap();
     assert_eq!(*hc.killed.borrow(), ["t2"]);
@@ -494,7 +494,15 @@ fn done_ends_the_worker_when_it_can_not_end_the_runs_submissions() {
 
     // Run again once the inbox can be written, it ends them.
     fs::set_permissions(space.inbox().path(), fs::Permissions::from_mode(0o644)).unwrap();
-    let again = done(&drover_beside(vec![]), state.path(), None, "fix-anchors", 5).unwrap();
+    let again = done(
+        &drover_beside(vec![]),
+        state.path(),
+        None,
+        "fix-anchors",
+        false,
+        5,
+    )
+    .unwrap();
     assert_eq!(again.still_waiting, None);
     assert_eq!(crate::waiting::waiting(&space).unwrap(), []);
 }
@@ -597,7 +605,7 @@ fn done_labels_the_live_worker_once_and_the_ended_one_beside_it() {
         ..Troubled::default()
     };
 
-    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     let labelled: Vec<String> = hc
         .hc
@@ -619,7 +627,7 @@ fn done_ends_the_live_worker_when_it_can_not_list_the_ended_ones_and_says_so() {
         ..Troubled::default()
     };
 
-    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     assert_eq!(*hc.hc.killed.borrow(), ["t2"]);
     assert_eq!(
@@ -640,7 +648,7 @@ fn done_ends_the_live_worker_when_hc_refuses_to_label_an_ended_one_and_says_so()
         ..Troubled::default()
     };
 
-    let done = done(&hc, state.path(), None, "fix-anchors", 7).unwrap();
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
 
     assert_eq!(*hc.hc.killed.borrow(), ["t2"]);
     assert!(
@@ -649,4 +657,170 @@ fn done_ends_the_live_worker_when_hc_refuses_to_label_an_ended_one_and_says_so()
         "{}",
         done.to_text()
     );
+}
+
+/// A clone whose `main` is pushed to a bare `origin` beside it, and the worktree that
+/// `heelr run start --worktree` made in it for `fix-anchors`, recorded in space `sp1` under
+/// `root`, on the branch `fix-anchors` with one commit of its own. The run delivered there.
+fn worktree_run(root: &Path) -> (tempfile::TempDir, Worktree) {
+    use crate::git::fixture::run as git_run;
+
+    let top = tempfile::tempdir().unwrap();
+    let origin = top.path().join("origin.git");
+    git_run(
+        top.path(),
+        &["init", "--quiet", "--bare", origin.to_str().unwrap()],
+    );
+    let source = repository();
+    let clone = top.path().join("clone");
+    let source_path = source.path().to_str().unwrap();
+    git_run(
+        top.path(),
+        &["clone", "--quiet", source_path, clone.to_str().unwrap()],
+    );
+    git_run(
+        &clone,
+        &["remote", "set-url", "origin", origin.to_str().unwrap()],
+    );
+    git_run(
+        &clone,
+        &["push", "--quiet", "--set-upstream", "origin", "main"],
+    );
+    let folder = top.path().join("fix-anchors");
+    let path = folder.to_str().unwrap();
+    git_run(
+        &clone,
+        &["worktree", "add", "--quiet", "-b", "fix-anchors", path],
+    );
+    git_run(
+        &folder,
+        &["commit", "--quiet", "--allow-empty", "--message", "fix"],
+    );
+    let made = Worktree {
+        run: "fix-anchors".to_string(),
+        at: 1,
+        repository: clone,
+        folder: folder.clone(),
+        branch: "fix-anchors".to_string(),
+        commit: crate::git::head(&folder).unwrap().unwrap(),
+    };
+    space(root).worktrees().append(&made).unwrap();
+    delivered_in(root, &folder);
+    (top, made)
+}
+
+/// Pushes the run's branch, then deletes it on the remote and prunes it here, as a host
+/// does once the pull request squash-merges.
+fn squash_merged(made: &Worktree) {
+    use crate::git::fixture::run as git_run;
+
+    let push = ["push", "--quiet", "--set-upstream", "origin", "fix-anchors"];
+    git_run(&made.folder, &push);
+    git_run(
+        &made.folder,
+        &["push", "--quiet", "origin", "--delete", "fix-anchors"],
+    );
+    git_run(&made.folder, &["fetch", "--quiet", "--prune"]);
+}
+
+#[test]
+fn done_with_worktree_removes_the_worktree_and_deletes_its_branch_after_a_squash_merge() {
+    let state = tempfile::tempdir().unwrap();
+    let (_top, made) = worktree_run(state.path());
+    squash_merged(&made);
+    let hc = drover_beside(vec![live_worker()]);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap();
+
+    assert_eq!(done.removed.as_ref(), Some(&made));
+    assert_eq!(done.not_removed, None);
+    assert!(!made.folder.exists(), "{}", made.folder.display());
+    assert!(!crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
+    assert_eq!(news_in(state.path()), [told(7, Kind::Done, "t2")]);
+    assert_eq!(*hc.killed.borrow(), ["t2"]);
+}
+
+#[test]
+fn done_with_worktree_says_it_removed_the_worktree_and_the_branch() {
+    let state = tempfile::tempdir().unwrap();
+    let (_top, made) = worktree_run(state.path());
+    squash_merged(&made);
+    let hc = drover_beside(vec![]);
+
+    let text = done(&hc, state.path(), None, "fix-anchors", true, 7)
+        .unwrap()
+        .to_text();
+
+    let expected = format!(
+        "its worktree {} and its branch fix-anchors were removed",
+        made.folder.display()
+    );
+    assert!(text.ends_with(&expected), "{text}");
+}
+
+#[test]
+fn done_with_worktree_refuses_a_branch_with_a_commit_no_remote_holds_and_changes_nothing() {
+    let state = tempfile::tempdir().unwrap();
+    let (_top, made) = worktree_run(state.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "the run `fix-anchors` has 1 commit on its branch fix-anchors that no remote holds, so its worktree and branch weren't removed, and it isn't done: ask the engineer whether to push them, or to keep the branch with `heelr run done fix-anchors`"
+    );
+    assert!(made.folder.is_dir());
+    assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
+    assert_eq!(news_in(state.path()), []);
+    assert_eq!(hc.killed.borrow().len(), 0);
+}
+
+#[test]
+fn done_with_worktree_refuses_an_untracked_file_and_changes_nothing() {
+    let state = tempfile::tempdir().unwrap();
+    let (_top, made) = worktree_run(state.path());
+    squash_merged(&made);
+    fs::write(made.folder.join("notes.txt"), "draft\n").unwrap();
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
+
+    assert!(
+        matches!(&refused, Error::RunUncommitted { folder, .. } if *folder == made.folder),
+        "{refused}"
+    );
+    assert!(made.folder.is_dir());
+    assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
+    assert_eq!(news_in(state.path()), []);
+}
+
+#[test]
+fn done_with_worktree_refuses_a_run_heelr_made_no_worktree_for() {
+    let state = tempfile::tempdir().unwrap();
+    let work = repository();
+    delivered_in(state.path(), work.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "the run `fix-anchors` wasn't started with `--worktree`, so Heelr has no worktree of its to remove: run `heelr run done fix-anchors` without `--worktree`"
+    );
+    assert_eq!(news_in(state.path()), []);
+}
+
+#[test]
+fn done_without_worktree_leaves_the_worktree_and_its_branch() {
+    let state = tempfile::tempdir().unwrap();
+    let (_top, made) = worktree_run(state.path());
+    squash_merged(&made);
+    let hc = drover_beside(vec![]);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap();
+
+    assert_eq!(done.removed, None);
+    assert!(made.folder.is_dir());
+    assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
 }
