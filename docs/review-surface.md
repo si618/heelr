@@ -125,7 +125,7 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, adds your p
   - **On 2026-12-03,** the engineer submitted round 2 with 17 comments. The agent that did the work answered each, and opened round 3 before the engineer had read an answer. The pane moved to round 3 and showed no comment at all, until `earlier` went back to round 2. The order was a mistake that time.
   - **Not built yet:** at the least, a round lists the comments of earlier rounds that have an answer the engineer hasn't marked, under `THREADS`, each with its round.
 - **It asks again every 5 seconds while the window is visible,** because findings, votes, and replies arrive while a round is open. Only the latest call's answer is drawn, so a comment you just added isn't dropped by an older answer. `earlier` shows the round before, and `latest` goes back.
-- **A finding's colour says what happens to it:** one the worker has to fix, a lesser one, one a verifier rejected, one that was there before the change, and one no verifier has judged.
+- **A finding's colour says what happens to it:** one the worker has to fix, a lesser one, one a verifier rejected, one that was there before the change, and one no verifier has judged yet. A note with no verdict has a look of its own: the theme's `unknown` colour, and `no verifier` where a finding's verdict goes, because heelr sends a note to no verifier. Until 2026-12-16 it showed as working, as if it waited for one.
 - **Not built yet:**
   - The split view, and a map of the file beside its rows.
   - A stronger colour behind the words that changed inside a changed line of code.

@@ -1013,6 +1013,31 @@ mod tests {
     }
 
     #[test]
+    fn turn_ended_counts_an_earlier_rounds_note_as_open_when_the_run_is_ready() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let note = Report {
+            severity: findings::Severity::Note,
+            ..on_line(2)
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+        next_round(&space, &repo, 5);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 7);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+            )
+        );
+    }
+
+    #[test]
     fn turn_ended_keeps_a_review_open_in_the_step_that_hands_findings_back() {
         let (_state, repo, space) = confirmed();
 

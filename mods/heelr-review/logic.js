@@ -626,7 +626,26 @@ const VERDICTS = {
   "pre-existing": "pre-existing",
   rejected: "rejected",
   unverified: "not verified",
+  // Not a verdict heelr gives: a note with none, which no verifier judges.
+  note: "no verifier",
 };
+
+/**
+ * Whether a thread is a note with no verdict. heelr sends a note to no verifier, so it
+ * waits for nobody, and stays for you to read.
+ * @param {Thread} thread
+ */
+const noteWithoutVerdict = (thread) =>
+  thread.verdict === "unverified" && thread.finding.severity === "note";
+
+/**
+ * The words for a thread's verdict.
+ * @param {Thread} thread
+ */
+const verdictOf = (thread) =>
+  noteWithoutVerdict(thread)
+    ? VERDICTS.note
+    : (VERDICTS[thread.verdict] ?? String(thread.verdict));
 
 // The severities a worker is sent to fix.
 const TO_FIX = ["must", "should"];
@@ -634,12 +653,13 @@ const TO_FIX = ["must", "should"];
 /**
  * The theme colour for a finding. One a verifier rejected is dimmed, one that waits for
  * its verifier shows as working, and a confirmed one the worker has to fix shows as
- * blocked.
+ * blocked. A note with no verdict waits for no verifier, so it shows as unknown.
  * @param {Thread} thread
  */
 function colourOf(thread) {
   if (thread.verdict === "rejected") return "dim";
   if (thread.verdict === "pre-existing") return "muted";
+  if (noteWithoutVerdict(thread)) return "unknown";
   if (thread.verdict === "unverified") return "working";
   return TO_FIX.includes(thread.finding.severity) ? "blocked" : "idle";
 }
@@ -662,7 +682,7 @@ function findingRow(diff, thread) {
     label: `${finding.id} ${finding.severity}${
       answer ? ` · worker ${answer.proposes}` : ""
     }${said.marked}${said.follows}${said.waits ? " · waiting for the worker" : ""}`,
-    verdict: VERDICTS[thread.verdict] ?? String(thread.verdict),
+    verdict: verdictOf(thread),
     colour: colourOf(thread),
     summary: finding.summary,
     waits: said.waits,
@@ -3501,7 +3521,7 @@ export function detail(diff, id) {
   const thread = threadOf(diff, id) ?? noteBefore(diff, id);
   if (!thread) return [];
   const { finding } = thread;
-  const verdict = VERDICTS[thread.verdict] ?? String(thread.verdict);
+  const verdict = verdictOf(thread);
   /** @type {{ label: string, text: string | null, colour?: string }[]} */
   const parts = [
     {

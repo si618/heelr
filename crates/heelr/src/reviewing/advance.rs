@@ -559,10 +559,12 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
         Some(why) => (Close::Stopped, why),
         None if !any_said => return Ok(None),
         None if fixes.is_empty() => {
+            // A later round doesn't record a note again, so an earlier round's still stands.
             let stand = threads
                 .iter()
                 .filter(|thread| matches!(thread.verdict, Verdict::Confirmed | Verdict::Unverified))
-                .count();
+                .count()
+                + findings::notes_before(space, worktree, n)?.len();
             // Which reviewers read it says what kind of review found nothing.
             let mut detail = format!(
                 "round {n} of its review, read by {}, found nothing to fix",

@@ -3369,7 +3369,7 @@ test("detail gives an earlier round's note, and offers no mark or follow-up on i
   assert.deepEqual(
     parts.map((part) => [part.label, part.text]),
     [
-      ["F2 note · not verified · standards", "nobody checked it"],
+      ["F2 note · no verifier · standards", "nobody checked it"],
       ["Where", "src/a.rs:9"],
       ["Fails when", "a caller that passes two gets nothing"],
     ],
@@ -3393,6 +3393,27 @@ test("an earlier round's note shows the worker's answer, and still offers no mar
   });
   assert.equal(row.label, "F2 note · worker answered");
   assert.deepEqual(markRows(answered, "F2"), []);
+});
+
+test("a note with no verdict looks apart from a finding that waits for its verifier", () => {
+  const waiting = thread("F1", { verdict: "unverified" });
+  const note = thread("F2", { verdict: "unverified" }, { severity: "note" });
+  const judged = thread("F3", { verdict: "rejected" }, { severity: "note" });
+  const said = { ...diff(), threads: [waiting, note, judged] };
+
+  const rows = threadRows(said);
+  const parts = detail(said, "F2");
+
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.colour, r.verdict]),
+    [
+      ["thread|F1", "working", "not verified"],
+      ["thread|F2", "unknown", "no verifier"],
+      ["thread|F3", "dim", "rejected"],
+    ],
+  );
+  assert.equal(parts[0].label, "F2 note · no verifier · standards");
+  assert.equal(parts[0].colour, "unknown");
 });
 
 test("outside names a renamed file's comment in the base by the file's page", () => {
