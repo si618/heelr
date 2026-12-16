@@ -1,31 +1,31 @@
-//! Which commit of its base branch a branch last merged. The base branch is the one a run's
-//! worktree started from: the branch `HEAD` named in the drover's folder, as the run's
-//! worktree record keeps it. A worktree with no such record falls back to the branch `HEAD`
-//! names in the repository's main worktree, or in its git folder when it's bare.
+//! Which commit of a base branch a branch last merged. A run's branch has two base
+//! branches: the one its worktree started from, the branch `HEAD` named in the drover's
+//! folder, as the run's worktree record keeps it, and the repository's default branch, the
+//! one `HEAD` names in its main worktree, or in its git folder when it's bare. A run started
+//! from a space's own branch can merge either.
 
 use std::path::Path;
 
 use super::{commit, repository_of, try_git};
 use crate::error::Error;
 
-/// The base branch of the worktree at `root`: `recorded`, the branch its run's worktree
-/// started from, when there's one. Without it, the branch `HEAD` names in the repository's
-/// main worktree, or in its git folder when it's bare. `None` when there's no branch, or
-/// it's the branch `root` is on, whose merges bring in other branches' work.
-pub fn base_branch(root: &Path, recorded: Option<&str>) -> Result<Option<String>, Error> {
-    let base = match recorded {
-        Some(recorded) => recorded.to_string(),
-        None => {
-            let Some(repository) = repository_of(root)? else {
-                return Ok(None);
-            };
-            let Some(base) = branch(&repository.main)? else {
-                return Ok(None);
-            };
-            base
-        }
+/// The base branches of the worktree at `root`: `recorded`, the branch its run's worktree
+/// started from, when there's one, then the branch `HEAD` names in the repository's main
+/// worktree, or in its git folder when it's bare, each once. The branch `root` is on isn't
+/// one, because its merges bring in other branches' work.
+pub fn base_branches(root: &Path, recorded: Option<&str>) -> Result<Vec<String>, Error> {
+    let default = match repository_of(root)? {
+        Some(repository) => branch(&repository.main)?,
+        None => None,
     };
-    Ok((branch(root)?.as_deref() != Some(base.as_str())).then_some(base))
+    let own = branch(root)?;
+    let mut bases: Vec<String> = Vec::new();
+    for base in recorded.map(str::to_string).into_iter().chain(default) {
+        if own.as_deref() != Some(base.as_str()) && !bases.contains(&base) {
+            bases.push(base);
+        }
+    }
+    Ok(bases)
 }
 
 /// The branch `HEAD` names in `folder`, or `None` when it's detached.
@@ -36,11 +36,11 @@ pub fn branch(folder: &Path) -> Result<Option<String>, Error> {
         .filter(|name| !name.is_empty()))
 }
 
-/// The base branch, as [`base_branch`] takes it from `recorded`, and the commit of it that
-/// the last merge between `base` and `head` on `head`'s first-parent line brought in. A
-/// merge counts when a parent other than its first is in the base branch or in the
-/// branch's upstream. `None` when no merge since `base` brought in the base branch, or
-/// there's no base branch.
+/// The base branch, of those [`base_branches`] gives for `recorded`, and the commit of it
+/// that the last merge between `base` and `head` on `head`'s first-parent line brought in.
+/// A merge counts when a parent other than its first is in a base branch or in that
+/// branch's upstream. When one commit is in both base branches, the recorded one names it.
+/// `None` when no merge since `base` brought in a base branch.
 pub fn last_merged(
     root: &Path,
     base: &str,
@@ -59,23 +59,24 @@ pub fn last_merged(
     let Some(merges) = try_git(root, &args)?.filter(|merges| !merges.trim().is_empty()) else {
         return Ok(None);
     };
-    let Some(branch) = base_branch(root, recorded)? else {
-        return Ok(None);
-    };
     let mut tips = Vec::new();
-    for name in [
-        format!("refs/heads/{branch}"),
-        format!("{branch}@{{upstream}}"),
-    ] {
-        tips.extend(commit(root, &name)?);
+    for branch in base_branches(root, recorded)? {
+        for name in [
+            format!("refs/heads/{branch}"),
+            format!("{branch}@{{upstream}}"),
+        ] {
+            if let Some(tip) = commit(root, &name)? {
+                tips.push((branch.clone(), tip));
+            }
+        }
     }
-    // Newest first, so the first merge from the base branch is the last one made.
+    // Newest first, so the first merge from a base branch is the last one made.
     for merge in merges.lines() {
         for parent in merge.split_whitespace().skip(2) {
-            for tip in &tips {
+            for (branch, tip) in &tips {
                 let within = ["merge-base", "--is-ancestor", parent, tip.as_str()];
                 if try_git(root, &within)?.is_some() {
-                    return Ok(Some((branch, parent.to_string())));
+                    return Ok(Some((branch.clone(), parent.to_string())));
                 }
             }
         }
@@ -98,33 +99,35 @@ mod tests {
     }
 
     #[test]
-    fn base_branch_is_the_branch_head_names_in_a_bare_repository() {
+    fn base_branches_are_the_branch_head_names_in_a_bare_repository() {
         let clone = bare_clone();
         let fix = run_worktree(clone.path());
 
-        let branch = base_branch(&fix, None).unwrap();
+        let branches = base_branches(&fix, None).unwrap();
 
-        assert_eq!(branch.as_deref(), Some("main"));
+        assert_eq!(branches, ["main"]);
     }
 
     #[test]
-    fn base_branch_is_the_main_checkouts_branch() {
+    fn base_branches_are_the_main_checkouts_branch() {
         let (repo, fix, _) = with_run();
         run(repo.path(), &["switch", "--quiet", "-c", "space"]);
 
-        let branch = base_branch(&fix, None).unwrap();
+        let branches = base_branches(&fix, None).unwrap();
 
-        assert_eq!(branch.as_deref(), Some("space"));
+        assert_eq!(branches, ["space"]);
     }
 
     #[test]
-    fn base_branch_is_the_branch_the_runs_worktree_recorded() {
+    fn base_branches_are_the_recorded_branch_then_the_default_branch() {
         let (repo, fix, _) = with_run();
         run(repo.path(), &["branch", "space", "main"]);
 
-        let branch = base_branch(&fix, Some("space")).unwrap();
+        let branches = base_branches(&fix, Some("space")).unwrap();
+        let once = base_branches(&fix, Some("main")).unwrap();
 
-        assert_eq!(branch.as_deref(), Some("space"));
+        assert_eq!(branches, ["space", "main"]);
+        assert_eq!(once, ["main"]);
     }
 
     #[test]
@@ -148,12 +151,46 @@ mod tests {
     }
 
     #[test]
-    fn base_branch_is_none_on_the_base_branch_itself() {
+    fn last_merged_finds_a_merge_of_the_default_branch_when_the_run_started_from_another() {
+        let (repo, fix, start) = with_run();
+        run(repo.path(), &["branch", "space", "main"]);
+        let merged_in = commit_file(repo.path(), "a.txt", "a\n");
+        run(&fix, &["merge", "--quiet", "--no-ff", "--no-edit", "main"]);
+        let tip = head(&fix).unwrap().unwrap();
+
+        let merged = last_merged(&fix, &start, &tip, Some("space")).unwrap();
+
+        assert_eq!(merged, Some(("main".to_string(), merged_in)));
+    }
+
+    #[test]
+    fn last_merged_takes_the_newest_merge_from_either_base_branch() {
+        let (repo, fix, start) = with_run();
+        run(repo.path(), &["branch", "space", "main"]);
+        let space = repo.path().join("space");
+        run(
+            repo.path(),
+            &["worktree", "add", "--quiet", "space", "space"],
+        );
+        commit_file(&space, "b.txt", "b\n");
+        run(&fix, &["merge", "--quiet", "--no-ff", "--no-edit", "space"]);
+        let merged_in = commit_file(repo.path(), "a.txt", "a\n");
+        run(&fix, &["merge", "--quiet", "--no-ff", "--no-edit", "main"]);
+        let tip = head(&fix).unwrap().unwrap();
+
+        let merged = last_merged(&fix, &start, &tip, Some("space")).unwrap();
+
+        // `space` comes first among the base branches, and its merge is the older one.
+        assert_eq!(merged, Some(("main".to_string(), merged_in)));
+    }
+
+    #[test]
+    fn base_branches_leave_out_the_branch_the_worktree_is_on() {
         let repo = repository();
 
-        let branch = base_branch(repo.path(), None).unwrap();
+        let branches = base_branches(repo.path(), None).unwrap();
 
-        assert_eq!(branch, None);
+        assert_eq!(branches, Vec::<String>::new());
     }
 
     #[test]

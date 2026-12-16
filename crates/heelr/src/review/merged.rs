@@ -34,9 +34,9 @@ impl Merged {
 }
 
 /// What the round that froze `snapshot` holds from its base branch, for a review whose base
-/// is `base` and a worktree whose `HEAD` was at `head`. The base branch is the one the
-/// run's worktree at `root` started from, as `space` recorded it. `None` when no merge
-/// since `base` brought in the base branch.
+/// is `base` and a worktree whose `HEAD` was at `head`. The base branches are the one the
+/// run's worktree at `root` started from, as `space` recorded it, and the repository's
+/// default branch. `None` when no merge since `base` brought in either.
 pub(crate) fn of(
     space: &Space,
     root: &Path,
