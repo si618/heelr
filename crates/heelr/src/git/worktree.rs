@@ -94,29 +94,77 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
 }
 
 /// How many commits of `branch`, in the repository `folder` is in, no remote-tracking
-/// branch holds, so deleting the branch would lose them. A branch whose upstream is gone
-/// has none: it was pushed, and the remote deleted it, as a host does once a pull request
-/// squash-merges, whose merge holds the work in commits of its own. A branch that isn't
-/// there has none either.
+/// branch holds, so deleting the branch would lose them. None when a remote-tracking
+/// branch holds the branch's whole change in a commit of its own, as the commit a squash
+/// merge makes does, though no remote holds the branch's commits. A branch that isn't
+/// there has none either. A commit made after the merge changes the branch's whole change,
+/// so it counts, and so does every commit of a branch whose pull request closed unmerged.
 pub fn local_commits(folder: &Path, branch: &str) -> Result<u32, Error> {
+    if !has_branch(folder, branch)? {
+        return Ok(0);
+    }
     let reference = format!("refs/heads/{branch}");
-    let track = git(
-        folder,
-        &["for-each-ref", "--format=%(upstream:track)", &reference],
-        None,
-    )?;
-    if track.trim().is_empty() && !has_branch(folder, branch)? {
-        return Ok(0);
-    }
-    if track.trim() == "[gone]" {
-        return Ok(0);
-    }
     let counted = git(
         folder,
         &["rev-list", "--count", &reference, "--not", "--remotes"],
         None,
     )?;
-    Ok(counted.trim().parse().unwrap_or(u32::MAX))
+    let counted = counted.trim().parse().unwrap_or(u32::MAX);
+    if counted == 0 || held_whole(folder, &reference)? {
+        return Ok(0);
+    }
+    Ok(counted)
+}
+
+/// Whether a remote-tracking branch holds the whole change that `reference` made since it
+/// left that branch. It makes a commit of that change on the point where the two parted,
+/// and asks `git cherry` whether the remote-tracking branch has a commit with the same
+/// patch, which is how git tells a commit that was applied again, such as by a squash
+/// merge. A change that adds nothing is held by any branch it left.
+fn held_whole(folder: &Path, reference: &str) -> Result<bool, Error> {
+    let remotes = git(
+        folder,
+        &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+        None,
+    )?;
+    let tree = git(
+        folder,
+        &["rev-parse", &format!("{reference}^{{tree}}")],
+        None,
+    )?;
+    let tree = tree.trim();
+    for remote in remotes.lines().filter(|remote| !remote.ends_with("/HEAD")) {
+        let Some(base) = try_git(folder, &["merge-base", reference, remote])? else {
+            continue;
+        };
+        let base = base.trim();
+        let base_tree = git(folder, &["rev-parse", &format!("{base}^{{tree}}")], None)?;
+        if base_tree.trim() == tree {
+            return Ok(true);
+        }
+        // A commit object nothing names, which git's garbage collection removes.
+        let whole = git(
+            folder,
+            &[
+                "-c",
+                "user.name=heelr",
+                "-c",
+                "user.email=heelr@localhost",
+                "commit-tree",
+                tree,
+                "-p",
+                base,
+                "-m",
+                "the branch's whole change",
+            ],
+            None,
+        )?;
+        let cherry = git(folder, &["cherry", remote, whole.trim()], None)?;
+        if cherry.lines().any(|line| line.starts_with("- ")) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
@@ -236,11 +284,9 @@ mod tests {
         assert!(!has_branch(repo.path(), "fix-anchors").unwrap());
     }
 
-    /// A bare clone with a fresh worktree on `fix-anchors` in `fix-anchors/`, and the
-    /// commit it starts at.
     /// A repository whose `main` is pushed to a bare `origin` beside it, with a branch
-    /// `fix-anchors` that has one commit of its own. Returns the parent of both, and the
-    /// repository's folder.
+    /// `fix-anchors` that has one commit of its own, which adds `fix.txt`. Returns the
+    /// parent of both, and the repository's folder.
     fn with_origin() -> (tempfile::TempDir, PathBuf) {
         let top = tempfile::tempdir().unwrap();
         let origin = top.path().join("origin.git");
@@ -264,11 +310,28 @@ mod tests {
             &["push", "--quiet", "--set-upstream", "origin", "main"],
         );
         run(&clone, &["switch", "--quiet", "--create", "fix-anchors"]);
-        run(
-            &clone,
-            &["commit", "--quiet", "--allow-empty", "--message", "fix"],
-        );
+        fs::write(clone.join("fix.txt"), "fixed\n").unwrap();
+        run(&clone, &["add", "fix.txt"]);
+        run(&clone, &["commit", "--quiet", "--message", "fix"]);
         (top, clone)
+    }
+
+    /// Pushes `fix-anchors`, squash-merges it into `main` on `origin`, then deletes it on
+    /// `origin` and prunes it here, as a host does once its pull request squash-merges.
+    fn squash_merged(clone: &Path) {
+        let push = ["push", "--quiet", "--set-upstream", "origin", "fix-anchors"];
+        run(clone, &push);
+        run(clone, &["switch", "--quiet", "main"]);
+        run(clone, &["merge", "--quiet", "--squash", "fix-anchors"]);
+        run(clone, &["commit", "--quiet", "--message", "fix (#1)"]);
+        run(clone, &["push", "--quiet", "origin", "main"]);
+        run(clone, &["reset", "--quiet", "--hard", "HEAD~1"]);
+        run(
+            clone,
+            &["push", "--quiet", "origin", "--delete", "fix-anchors"],
+        );
+        run(clone, &["fetch", "--quiet", "--prune"]);
+        run(clone, &["switch", "--quiet", "fix-anchors"]);
     }
 
     #[test]
@@ -296,28 +359,44 @@ mod tests {
             &clone,
             &["push", "--quiet", "--set-upstream", "origin", "fix-anchors"],
         );
-        run(
-            &clone,
-            &["commit", "--quiet", "--allow-empty", "--message", "more"],
-        );
+        fs::write(clone.join("more.txt"), "more\n").unwrap();
+        run(&clone, &["add", "more.txt"]);
+        run(&clone, &["commit", "--quiet", "--message", "more"]);
 
         assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 1);
     }
 
     #[test]
-    fn local_commits_counts_none_when_the_remote_deleted_the_branch_after_a_squash_merge() {
+    fn local_commits_counts_none_once_the_branch_squash_merged_and_the_remote_deleted_it() {
         let (_top, clone) = with_origin();
-        run(
-            &clone,
-            &["push", "--quiet", "--set-upstream", "origin", "fix-anchors"],
-        );
+        squash_merged(&clone);
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 0);
+    }
+
+    #[test]
+    fn local_commits_counts_each_commit_once_one_is_made_after_the_squash_merge() {
+        let (_top, clone) = with_origin();
+        squash_merged(&clone);
+        fs::write(clone.join("more.txt"), "more\n").unwrap();
+        run(&clone, &["add", "more.txt"]);
+        run(&clone, &["commit", "--quiet", "--message", "more"]);
+
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 2);
+    }
+
+    #[test]
+    fn local_commits_counts_a_branch_whose_remote_was_deleted_without_a_merge() {
+        let (_top, clone) = with_origin();
+        let push = ["push", "--quiet", "--set-upstream", "origin", "fix-anchors"];
+        run(&clone, &push);
         run(
             &clone,
             &["push", "--quiet", "origin", "--delete", "fix-anchors"],
         );
         run(&clone, &["fetch", "--quiet", "--prune"]);
 
-        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 0);
+        assert_eq!(local_commits(&clone, "fix-anchors").unwrap(), 1);
     }
 
     #[test]
@@ -357,6 +436,8 @@ mod tests {
         assert!(!has_branch(clone.path(), "fix-anchors").unwrap());
     }
 
+    /// A bare clone with a fresh worktree on `fix-anchors` in `fix-anchors/`, and the
+    /// commit it starts at.
     fn fresh_worktree() -> (tempfile::TempDir, PathBuf, String) {
         let clone = bare_clone();
         let start = super::super::head(clone.path()).unwrap().unwrap();

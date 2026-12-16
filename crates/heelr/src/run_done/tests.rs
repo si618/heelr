@@ -692,10 +692,9 @@ fn worktree_run(root: &Path) -> (tempfile::TempDir, Worktree) {
         &clone,
         &["worktree", "add", "--quiet", "-b", "fix-anchors", path],
     );
-    git_run(
-        &folder,
-        &["commit", "--quiet", "--allow-empty", "--message", "fix"],
-    );
+    fs::write(folder.join("fix.txt"), "fixed\n").unwrap();
+    git_run(&folder, &["add", "fix.txt"]);
+    git_run(&folder, &["commit", "--quiet", "--message", "fix"]);
     let made = Worktree {
         run: "fix-anchors".to_string(),
         at: 1,
@@ -709,18 +708,24 @@ fn worktree_run(root: &Path) -> (tempfile::TempDir, Worktree) {
     (top, made)
 }
 
-/// Pushes the run's branch, then deletes it on the remote and prunes it here, as a host
-/// does once the pull request squash-merges.
+/// Pushes the run's branch, squash-merges it into `main` on the remote, then deletes it on
+/// the remote and prunes it here, as a host does once the pull request squash-merges.
 fn squash_merged(made: &Worktree) {
     use crate::git::fixture::run as git_run;
 
     let push = ["push", "--quiet", "--set-upstream", "origin", "fix-anchors"];
     git_run(&made.folder, &push);
+    // The host's merge: one commit on `main` that holds the branch's whole change.
+    let clone = &made.repository;
+    git_run(clone, &["merge", "--quiet", "--squash", "fix-anchors"]);
+    git_run(clone, &["commit", "--quiet", "--message", "fix (#1)"]);
+    git_run(clone, &["push", "--quiet", "origin", "main"]);
+    git_run(clone, &["reset", "--quiet", "--hard", "HEAD~1"]);
     git_run(
-        &made.folder,
+        clone,
         &["push", "--quiet", "origin", "--delete", "fix-anchors"],
     );
-    git_run(&made.folder, &["fetch", "--quiet", "--prune"]);
+    git_run(clone, &["fetch", "--quiet", "--prune"]);
 }
 
 #[test]
@@ -823,4 +828,27 @@ fn done_without_worktree_leaves_the_worktree_and_its_branch() {
     assert_eq!(done.removed, None);
     assert!(made.folder.is_dir());
     assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
+}
+
+#[test]
+fn done_with_worktree_refuses_a_commit_made_after_the_squash_merge_and_changes_nothing() {
+    use crate::git::fixture::run as git_run;
+
+    let state = tempfile::tempdir().unwrap();
+    let (_top, made) = worktree_run(state.path());
+    squash_merged(&made);
+    fs::write(made.folder.join("more.txt"), "more\n").unwrap();
+    git_run(&made.folder, &["add", "more.txt"]);
+    git_run(&made.folder, &["commit", "--quiet", "--message", "more"]);
+    let hc = drover_beside(vec![live_worker()]);
+
+    let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
+
+    assert!(
+        matches!(&refused, Error::RunNotPushed { commits: 2, .. }),
+        "{refused}"
+    );
+    assert!(made.folder.is_dir());
+    assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
+    assert_eq!(news_in(state.path()), []);
 }

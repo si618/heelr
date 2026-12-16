@@ -766,7 +766,7 @@ pub(crate) enum RunCommand {
         /// The space it's in. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
-        /// Also remove the worktree `heelr run start --worktree` made for the run, and delete its branch. Refuses, and changes nothing, while the worktree has uncommitted or untracked changes, or the branch has commits no remote holds. A branch whose upstream is gone, as after a squash merge, counts as pushed
+        /// Also remove the worktree `heelr run start --worktree` made for the run, and delete its branch, when the engineer asks. Refuses, and changes nothing, while the worktree has uncommitted or untracked changes, or the branch has commits no remote holds. A branch whose whole change a remote branch holds, as after a squash merge, counts as pushed
         #[arg(long)]
         worktree: bool,
         /// Print JSON instead of text
