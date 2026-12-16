@@ -314,3 +314,31 @@ fn start_marks_the_files_of_each_base_branch_the_run_merged() {
     );
     assert_eq!(round.from_base("own.txt"), None);
 }
+
+#[test]
+fn start_marks_the_spaces_files_after_the_space_and_the_run_both_merged_the_default_branch() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let drover = clone.path().join("space");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+    );
+    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
+        .unwrap()
+        .folder;
+    commit_file(&fix, "own.txt", "own\n");
+    start(&space, "sp1", &fix, None, 7).unwrap();
+    commit_file(&drover, "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+    commit_file(&clone.path().join("main"), "a.txt", "a\n");
+    run(&drover, &["merge", "--quiet", "--no-edit", "main"]);
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+
+    let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+
+    let branch_of = |path| round.from_base(path).map(|merged| merged.branch.as_str());
+    assert_eq!(branch_of("a.txt"), Some("main"));
+    assert_eq!(branch_of("b.txt"), Some("space"));
+    assert_eq!(branch_of("own.txt"), None);
+}

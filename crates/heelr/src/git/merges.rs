@@ -38,10 +38,13 @@ pub fn branch(folder: &Path) -> Result<Option<String>, Error> {
 
 /// Each base branch that [`base_branches`] gives for `recorded`, in its order, with the
 /// commit of it that the last merge between `base` and `head` on `head`'s first-parent line
-/// brought in. A branch that no merge since `base` brought in is left out. A merge counts
-/// for a branch when a parent other than its first is in the branch or in its upstream.
-/// Each branch's last merge counts, so a merge of one doesn't hide an earlier merge of the
-/// other. A commit that's the last merge of both is named once, by the first.
+/// brought in. A branch that no merge since `base` brought in is left out.
+///
+/// A merge's parent other than its first belongs to the last of the base branches whose
+/// tip, or upstream, holds it. The default branch comes last, so it names a commit that
+/// both hold: a space's branch holds the default branch's work only by merging it. So a
+/// merge of the default branch never stands for a merge of the space's branch, and each
+/// branch's last merge counts, whichever came later.
 pub fn last_merges(
     root: &Path,
     base: &str,
@@ -60,7 +63,7 @@ pub fn last_merges(
     let Some(merges) = try_git(root, &args)?.filter(|merges| !merges.trim().is_empty()) else {
         return Ok(Vec::new());
     };
-    let mut found: Vec<(String, String)> = Vec::new();
+    let mut branches: Vec<(String, Vec<String>)> = Vec::new();
     for branch in base_branches(root, recorded)? {
         let mut tips = Vec::new();
         for name in [
@@ -69,29 +72,44 @@ pub fn last_merges(
         ] {
             tips.extend(commit(root, &name)?);
         }
-        if let Some(parent) = newest_from(root, &merges, &tips)?
-            && !found.iter().any(|(_, commit)| *commit == parent)
-        {
-            found.push((branch, parent));
-        }
+        branches.push((branch, tips));
     }
-    Ok(found)
-}
-
-/// The parent that the newest of `merges`, as `git rev-list --parents` prints them newest
-/// first, brought in from a branch whose tips are `tips`, other than its first.
-fn newest_from(root: &Path, merges: &str, tips: &[String]) -> Result<Option<String>, Error> {
+    let mut last: Vec<Option<String>> = vec![None; branches.len()];
+    // Newest first, so the first merge a branch gets is the last one made.
     for merge in merges.lines() {
         for parent in merge.split_whitespace().skip(2) {
-            for tip in tips {
-                let within = ["merge-base", "--is-ancestor", parent, tip.as_str()];
-                if try_git(root, &within)?.is_some() {
-                    return Ok(Some(parent.to_string()));
+            let mut owner = None;
+            for (at, (_, tips)) in branches.iter().enumerate() {
+                if holds(root, tips, parent)? {
+                    owner = Some(at);
                 }
             }
+            if let Some(at) = owner
+                && last[at].is_none()
+            {
+                last[at] = Some(parent.to_string());
+            }
+        }
+        if last.iter().all(Option::is_some) {
+            break;
         }
     }
-    Ok(None)
+    Ok(branches
+        .into_iter()
+        .zip(last)
+        .filter_map(|((branch, _), commit)| Some((branch, commit?)))
+        .collect())
+}
+
+/// Whether one of `tips` holds `commit`.
+fn holds(root: &Path, tips: &[String], commit: &str) -> Result<bool, Error> {
+    for tip in tips {
+        let within = ["merge-base", "--is-ancestor", commit, tip.as_str()];
+        if try_git(root, &within)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -201,7 +219,64 @@ mod tests {
     }
 
     #[test]
-    fn last_merges_names_a_commit_both_base_branches_hold_once() {
+    fn last_merges_keeps_a_merge_of_the_space_once_the_space_merged_the_default_branch() {
+        let (repo, fix, start) = with_run();
+        run(repo.path(), &["branch", "space", "main"]);
+        let space = repo.path().join("space");
+        run(
+            repo.path(),
+            &["worktree", "add", "--quiet", "space", "space"],
+        );
+        let from_space = commit_file(&space, "b.txt", "b\n");
+        run(&fix, &["merge", "--quiet", "--no-ff", "--no-edit", "space"]);
+        let from_main = commit_file(repo.path(), "a.txt", "a\n");
+        run(&space, &["merge", "--quiet", "--no-edit", "main"]);
+        run(&fix, &["merge", "--quiet", "--no-ff", "--no-edit", "main"]);
+        let tip = head(&fix).unwrap().unwrap();
+
+        let merged = last_merges(&fix, &start, &tip, Some("space")).unwrap();
+
+        // `space` holds `main`'s commit too, by merging it, so the run's merge of `main` is
+        // `main`'s, and the merge of `space` before it still counts.
+        assert_eq!(
+            merged,
+            [
+                ("space".to_string(), from_space),
+                ("main".to_string(), from_main)
+            ]
+        );
+    }
+
+    #[test]
+    fn last_merges_takes_the_newest_of_two_merges_of_one_branch_while_it_looks_for_the_other() {
+        let (repo, fix, start) = with_run();
+        run(repo.path(), &["branch", "space", "main"]);
+        let space = repo.path().join("space");
+        run(
+            repo.path(),
+            &["worktree", "add", "--quiet", "space", "space"],
+        );
+        let from_space = commit_file(&space, "b.txt", "b\n");
+        run(&fix, &["merge", "--quiet", "--no-ff", "--no-edit", "space"]);
+        commit_file(repo.path(), "a.txt", "a\n");
+        run(&fix, &["merge", "--quiet", "--no-ff", "--no-edit", "main"]);
+        let from_main = commit_file(repo.path(), "c.txt", "c\n");
+        run(&fix, &["merge", "--quiet", "--no-ff", "--no-edit", "main"]);
+        let tip = head(&fix).unwrap().unwrap();
+
+        let merged = last_merges(&fix, &start, &tip, Some("space")).unwrap();
+
+        assert_eq!(
+            merged,
+            [
+                ("space".to_string(), from_space),
+                ("main".to_string(), from_main)
+            ]
+        );
+    }
+
+    #[test]
+    fn last_merges_names_a_commit_both_base_branches_hold_to_the_default_branch() {
         let (repo, fix, start) = with_run();
         let merged_in = commit_file(repo.path(), "a.txt", "a\n");
         run(repo.path(), &["branch", "space", "main"]);
@@ -210,7 +285,7 @@ mod tests {
 
         let merged = last_merges(&fix, &start, &tip, Some("space")).unwrap();
 
-        assert_eq!(merged, [("space".to_string(), merged_in)]);
+        assert_eq!(merged, [("main".to_string(), merged_in)]);
     }
 
     #[test]
