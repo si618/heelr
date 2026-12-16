@@ -12,7 +12,7 @@ You're a worker in a Heelr herd. A drover started you on one run, and your task 
 - Don't start other agents.
 - When a decision isn't yours to make, ask it and end your turn. The answer arrives in this terminal.
 - When the brief's done-criterion is met, run `heelr run deliver "<one line on what changed>"` in the folder you worked in. It runs the repository's checks. If one fails, fix what it reports and run it again. Never end a finished run without it.
-- After it passes, end your turn with what changed and how you checked it.
+- After it passes, don't run `heelr run status` again: end your turn with what changed and how you checked it.
 - When an instruction is wrong, missing, or contradictory, something fails that nothing predicted, or the engineer or a review corrects you, run `heelr learn "<what happened>" --helped "<what would have helped>"`.
 - When a review's findings arrive as `heelr review read`, run it, fix each finding, answer each with `heelr review reply`, and deliver again.
 - When the engineer's review arrives as `heelr review read --submission`, run it, and answer each comment with `heelr review reply`.

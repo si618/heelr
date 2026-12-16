@@ -66,7 +66,7 @@ heelr review read                                        # the findings a round 
 heelr review reply <id> --fixed --note "<what you did>"  # answer each: heelr review reply --help
 ```
 
-`heelr run deliver` runs the checks and refuses at the first that fails. Fix what it reports and run it again. After a review's findings, fix each, reply to each, and deliver again.
+`heelr run deliver` runs the checks and refuses at the first that fails. Fix what it reports and run it again. Once it passes, don't run `heelr run status`: end your turn. After a review's findings, fix each, reply to each, and deliver again.
 
 ## Read a review
 
