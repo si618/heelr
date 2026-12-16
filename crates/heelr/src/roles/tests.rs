@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{FAKE_DEMO_SPACE, ROLE_LABEL};
+use crate::hc::{FAKE_DEMO_SPACE, OLDER_REVIEWER_ROLES, ROLE_LABEL};
 
 const ROLES: [Role; 6] = [
     Role::Drover,
@@ -329,6 +329,56 @@ fn wrong_role_names_the_role_a_reviewer_command_needs_and_says_when_it_found_non
         error,
         "`heelr review finding` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal has none: only an agent Heelr started runs it"
     );
+}
+
+#[test]
+fn check_refuses_a_reviewers_command_in_an_older_reviewers_terminal_naming_the_older_watcher() {
+    let commands = [
+        Command::ReviewFinding,
+        Command::ReviewDone,
+        Command::ReviewVote,
+    ];
+    for command in commands {
+        for older in OLDER_REVIEWER_ROLES {
+            let hc = with_role(Some(older));
+
+            let checked = check(&hc, command, None);
+
+            let error = checked.expect_err(command.name());
+            assert!(
+                matches!(error, Error::OlderRole { .. }),
+                "{command:?} as {older}: {error}"
+            );
+            let error = error.to_string();
+            assert!(
+                error.contains("runs an older heelr"),
+                "{command:?} as {older}: {error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn older_role_names_the_role_it_needs_the_role_it_found_and_how_to_restart_the_watcher() {
+    let error = Error::OlderRole {
+        command: Command::ReviewDone.name(),
+        needs: &[Role::Reviewer],
+        found: Role::from("security"),
+    };
+
+    assert_eq!(
+        error.to_string(),
+        "`heelr review done` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal's is `security`, which an older heelr gave its reviewers: the space's watcher that started this terminal runs an older heelr. Ask the engineer to restart it with `heelr down`, then `heelr up`"
+    );
+}
+
+#[test]
+fn check_refuses_an_unknown_role_without_naming_an_older_watcher() {
+    let hc = with_role(Some("tester"));
+
+    let checked = check(&hc, Command::ReviewDone, None);
+
+    assert!(matches!(checked, Err(Error::WrongRole { .. })));
 }
 
 #[test]

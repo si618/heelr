@@ -149,6 +149,11 @@ pub fn check(hc: &impl Hc, command: Command, demo: Option<&Demo>) -> Result<Opti
     let found = Role::of(&labels);
     match (command.runs(), found) {
         (Runs::In(needs), Some(role)) if needs.contains(&role) => Ok(Some(role)),
+        (Runs::In(needs), Some(role)) if role.is_older_reviewer() => Err(Error::OlderRole {
+            command: command.name(),
+            needs,
+            found: role,
+        }),
         (Runs::In(needs), found) => Err(Error::WrongRole {
             command: command.name(),
             needs,

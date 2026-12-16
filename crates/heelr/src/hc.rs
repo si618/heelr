@@ -37,7 +37,9 @@ pub use names::{
     WORKER_TEMPLATE, demo_space, drover_template, reflector_template, reviewer_template,
     verifier_template, worker_template,
 };
-pub use terminal::{AgentState, Detail, Listed, Reported, Role, parse_detail, parse_listing};
+pub use terminal::{
+    AgentState, Detail, Listed, OLDER_REVIEWER_ROLES, Reported, Role, parse_detail, parse_listing,
+};
 
 /// What Heelr needs from herdr-core. Tests replace it with a fake.
 pub trait Hc {

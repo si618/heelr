@@ -124,6 +124,13 @@ pub enum Error {
         needs: &'static [Role],
         found: Option<Role>,
     },
+    /// An agent's command ran in a terminal whose `heelr.role` is `found`, a role an older
+    /// `heelr` gave its reviewers, so a watcher of that build started it.
+    OlderRole {
+        command: &'static str,
+        needs: &'static [Role],
+        found: Role,
+    },
     /// The engineer's command ran in a terminal whose `heelr.role` is `found`, which is an
     /// agent's.
     EngineersCommand { command: &'static str, found: Role },
@@ -693,6 +700,16 @@ impl fmt::Display for Error {
                 roles_named(needs),
                 found.as_str()
             ),
+            Self::OlderRole {
+                command,
+                needs,
+                found,
+            } => write!(
+                f,
+                "`{command}` runs only in a terminal whose `heelr.role` is {}, and this terminal's is `{}`, which an older heelr gave its reviewers: the space's watcher that started this terminal runs an older heelr. Ask the engineer to restart it with `heelr down`, then `heelr up`",
+                roles_named(needs),
+                found.as_str()
+            ),
             Self::WrongRole {
                 command,
                 needs,
@@ -932,6 +949,7 @@ impl std::error::Error for Error {
             | Self::NoRun
             | Self::NoRole
             | Self::WrongRole { .. }
+            | Self::OlderRole { .. }
             | Self::EngineersCommand { .. }
             | Self::EngineerOrRole { .. }
             | Self::Git { .. }

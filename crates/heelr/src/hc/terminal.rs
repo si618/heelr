@@ -6,6 +6,12 @@ use serde::{Deserialize, Serialize};
 
 use super::{ROLE_LABEL, WHERE_LABEL};
 
+/// The `heelr.role` values that a `heelr` built before 2026-12-15 gave its reviewers, before
+/// every reviewer had the role `reviewer` and a `heelr.reviewer` label to say which it is.
+/// Each is also the reviewer's name. A watcher of an older build still starts reviewers with
+/// them.
+pub const OLDER_REVIEWER_ROLES: [&str; 2] = ["security", "adversary"];
+
 /// What Heelr started a terminal for, which its `heelr.role` label says. A terminal can
 /// carry any value there, and one Heelr doesn't set is kept as it came.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -48,6 +54,11 @@ impl Role {
     /// counts, because only Heelr sets `heelr.role`.
     pub const fn is_herd(&self) -> bool {
         !matches!(self, Self::Drover | Self::Watch | Self::Reflector)
+    }
+
+    /// Whether an older `heelr` gave its reviewers this role, which this one doesn't.
+    pub fn is_older_reviewer(&self) -> bool {
+        matches!(self, Self::Other(value) if OLDER_REVIEWER_ROLES.contains(&value.as_str()))
     }
 
     /// The role that `labels` name, when they name one.
