@@ -295,36 +295,3 @@ fn threads_waits_for_a_verdict_on_a_more_serious_finding_that_joins_a_judged_lin
         "the thread still holds F1's vote"
     );
 }
-
-#[test]
-fn notes_before_lists_an_earlier_rounds_note_that_no_verifier_judged_and_no_worker_declined() {
-    let (_state, repo, space) = reviewed();
-    let worktree = review_of(&space, repo.path()).unwrap().0;
-    let note = |file: &str, line| Report {
-        file: file.to_string(),
-        severity: Severity::Note,
-        ..report(line)
-    };
-    record(&space, repo.path(), None, note("work.txt", 1), 2).unwrap();
-    record(&space, repo.path(), None, report(2), 3).unwrap();
-    record(&space, repo.path(), None, note("work.txt", 3), 4).unwrap();
-    reply(&space, repo.path(), "F3", Proposal::Wontfix, "kept", 5).unwrap();
-    fs::write(repo.path().join("work.txt"), "first\nalpha\n").unwrap();
-    review::start(&space, "sp1", repo.path(), None, 6).unwrap();
-    record(&space, repo.path(), None, note("work.txt", 1), 7).unwrap();
-    vote(&space, repo.path(), "F4", false, "it's checked", false, 8).unwrap();
-    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
-    review::start(&space, "sp1", repo.path(), None, 9).unwrap();
-    record(&space, repo.path(), None, note("more.txt", 1), 10).unwrap();
-
-    let ids = |n| -> Vec<String> {
-        notes_before(&space, &worktree, n)
-            .unwrap()
-            .into_iter()
-            .map(|thread| thread.finding.id)
-            .collect()
-    };
-
-    assert_eq!(ids(3), ["F1"]);
-    assert_eq!(ids(1), [] as [&str; 0]);
-}

@@ -191,6 +191,38 @@ fn of_round_lists_an_earlier_rounds_note_apart_from_its_own_findings() {
     );
 }
 
+#[test]
+fn of_round_gives_the_mark_on_an_earlier_rounds_note_and_drops_one_a_thumb_up_settled() {
+    let (_state, repo, space) = reviewed();
+    for line in [1, 2] {
+        let note = Report {
+            line,
+            severity: findings::Severity::Note,
+            ..a_finding()
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+    }
+    marks::give(&space, repo.path(), "F1", Some(marks::Mark::Down), 3).unwrap();
+    marks::give(&space, repo.path(), "F2", Some(marks::Mark::Up), 3).unwrap();
+    fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
+    review::start(&space, "sp1", repo.path(), None, 4).unwrap();
+
+    let latest = of_round(&space, "sp1", repo.path(), None, &[]).unwrap();
+
+    let notes: Vec<&str> = latest
+        .notes_before
+        .iter()
+        .map(|thread| thread.finding.id.as_str())
+        .collect();
+    let marked: Vec<(&str, marks::Mark)> = latest
+        .marks
+        .iter()
+        .map(|latest| (latest.on.as_str(), latest.mark))
+        .collect();
+    assert_eq!(notes, ["F1"]);
+    assert_eq!(marked, [("F1", marks::Mark::Down)]);
+}
+
 fn say(space: &Space, repo: &TempDir, file: Option<&str>, line: Option<u32>, body: &str) {
     let said = comments::Said {
         file: file.map(String::from),

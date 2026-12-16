@@ -980,24 +980,8 @@ pub fn declined(space: &Space, worktree: &str) -> Result<Vec<Thread>, Error> {
     Ok(every_thread(&entries).filter(Thread::declined).collect())
 }
 
-/// The notes of the review of `worktree` from the rounds before round `n` that no
-/// verifier judged and the worker didn't decline. A later round doesn't record a note
-/// again, so a round's view lists these beside its own findings, and the engineer still
-/// sees them. A declined one is listed with the declined.
-pub fn notes_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Thread>, Error> {
-    let entries = entries(space, worktree)?;
-    Ok(every_thread(&entries)
-        .filter(|thread| {
-            thread.finding.round < n
-                && thread.finding.severity == Severity::Note
-                && thread.verdict == Verdict::Unverified
-                && !thread.declined()
-        })
-        .collect())
-}
-
 /// Every thread in `entries`, round by round, the earliest round first.
-fn every_thread(entries: &[Entry]) -> impl Iterator<Item = Thread> + '_ {
+pub(crate) fn every_thread(entries: &[Entry]) -> impl Iterator<Item = Thread> + '_ {
     let mut rounds: Vec<u32> = findings_of(entries)
         .iter()
         .map(|finding| finding.round)

@@ -798,9 +798,9 @@ function threadOf(diff, id) {
 }
 
 /**
- * The thread of an earlier round's note that no verifier judged, or null. A later round
- * doesn't record a note again, so heelr lists it in `notes_before`. You read it, and
- * don't mark it or follow it up from here.
+ * The thread of an earlier round's note that's still open, or null. A later round
+ * doesn't record a note again, so heelr lists it in `notes_before`. You can mark it, and
+ * a thumb up settles it, but you don't follow it up from here.
  * @param {ReviewDiff} diff
  * @param {string | null} id
  */
@@ -809,13 +809,29 @@ function noteBefore(diff, id) {
 }
 
 /**
+ * The thread that shows the finding `id`: one of the round's own, or an earlier round's
+ * note the round lists. Null for a comment's id, or a finding the diff doesn't hold.
+ * @param {ReviewDiff} diff
+ * @param {string | null} id
+ */
+const shownFinding = (diff, id) => threadOf(diff, id) ?? noteBefore(diff, id);
+
+/**
+ * Whether `id` is a note's thread, which a thumb up settles in place of asking for a fix.
+ * @param {ReviewDiff} diff
+ * @param {string} id
+ */
+const isNote = (diff, id) =>
+  shownFinding(diff, id)?.finding.severity === "note";
+
+/**
  * What the worker answered to a comment or in a finding's thread, the earliest first. A
  * thread of findings is one thread, so an answer to a finding it stands for is in it.
  * @param {ReviewDiff} diff
  * @param {string} id
  */
 function answers(diff, id) {
-  const thread = threadOf(diff, id) ?? noteBefore(diff, id);
+  const thread = shownFinding(diff, id);
   if (thread) return thread.replies ?? [];
   return (diff.replies ?? []).filter((reply) => reply.on === id);
 }
@@ -880,13 +896,14 @@ const MARKS_TO_GIVE = [
 ];
 
 /**
- * Whether a mark is on a finding itself: the round holds the finding, and the worker
- * hasn't answered in its thread. Any other mark is on the worker's latest answer.
+ * Whether a mark is on a finding itself: the round holds the finding, or lists it as an
+ * earlier round's note, and the worker hasn't answered in its thread. Any other mark is
+ * on the worker's latest answer.
  * @param {ReviewDiff} diff
  * @param {string} id
  */
 const onFinding = (diff, id) =>
-  threadOf(diff, id) !== null && answers(diff, id).length === 0;
+  shownFinding(diff, id) !== null && answers(diff, id).length === 0;
 
 /**
  * Whether heelr handed a finding to the run's worker to fix.
@@ -897,13 +914,17 @@ const handedBack = (diff, id) => (diff.handed_back ?? []).includes(id);
 
 /**
  * What the worker does about a mark on a finding it hasn't answered. A thumb up tells it
- * to fix a finding it wasn't handed. A thumb down stops a fix, and when the worker
- * already has the finding, only a follow-up sent now reaches it before it fixes it.
+ * to fix a finding it wasn't handed, and settles a note, which goes to nobody. A thumb
+ * down stops a fix, and when the worker already has the finding, only a follow-up sent
+ * now reaches it before it fixes it.
  * @param {string} name The mark, as the CLI names it.
  * @param {string} id
  * @param {boolean} handed Whether heelr handed the finding to the worker to fix.
+ * @param {boolean} note Whether the finding is a note.
  */
-function toldOf(name, id, handed) {
+function toldOf(name, id, handed, note) {
+  if (name === "up" && note)
+    return `settles ${id}, so later rounds don't list it`;
   if (name === "up")
     return handed
       ? `the worker already has ${id} to fix`
@@ -924,7 +945,7 @@ function toldOf(name, id, handed) {
  */
 const meaning = (diff, mark, id) =>
   onFinding(diff, id)
-    ? `${mark.finding} · ${toldOf(mark.name, id, handedBack(diff, id))}`
+    ? `${mark.finding} · ${toldOf(mark.name, id, handedBack(diff, id), isNote(diff, id))}`
     : mark.says;
 
 /**
@@ -963,7 +984,7 @@ function markOn(diff, id) {
     asked: made?.asked === true,
     means: meaning(diff, mark, id),
     told: onFinding(diff, id)
-      ? toldOf(mark.name, id, handedBack(diff, id))
+      ? toldOf(mark.name, id, handedBack(diff, id), isNote(diff, id))
       : null,
   };
 }
@@ -997,7 +1018,7 @@ function followUpsToSend(diff) {
  */
 function exchange(diff, id) {
   const count = answers(diff, id).length;
-  const mark = count > 0 || threadOf(diff, id) ? markOn(diff, id) : null;
+  const mark = count > 0 || shownFinding(diff, id) ? markOn(diff, id) : null;
   const blocked = (/** @type {string | null | undefined} */ sent) =>
     !!sent && (diff.waiting ?? []).includes(sent);
   const back = mark?.sent ?? null;
@@ -1671,7 +1692,6 @@ export const MARK_WIDTH = 48;
  * @param {string} id
  */
 export function markRows(diff, id) {
-  if (noteBefore(diff, id) && !threadOf(diff, id)) return [];
   if (!onFinding(diff, id) && answers(diff, id).length === 0) return [];
   const current = markOn(diff, id);
   return MARKS_TO_GIVE.map((mark) => {

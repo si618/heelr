@@ -312,7 +312,8 @@ fn read(
         hold_largest(&mut files, keep, hold_over);
     }
     let replies = comments::replies(space, &worktree, &comments)?;
-    let ids = review::thread_ids(&comments, &threads);
+    let notes_before = marks::notes_before(space, &worktree, found.n)?;
+    let ids = review::thread_ids(&comments, &threads, &notes_before);
     let handed = reviewing::handed_back(space, &worktree, &rounds)?;
     let marks = marks::of(space, &worktree, &ids, &handed)?;
     // A thread is handed back when any finding that names it was.
@@ -328,7 +329,6 @@ fn read(
     let follow_ups = follow_ups::of(space, &worktree, &ids)?;
     let submissions = submit::of_round(space, &worktree, found.n)?;
     let pending_before = submit::pending_before(space, &worktree, found.n)?;
-    let notes_before = findings::notes_before(space, &worktree, found.n)?;
     let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
     let marks_to_send = marks::to_send(&entries, &handed)
         .into_iter()

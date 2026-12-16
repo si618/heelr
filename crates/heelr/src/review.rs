@@ -372,12 +372,22 @@ impl Review {
 }
 
 /// The ids of a round's threads, for the marks and the follow-ups on them: its comments'
-/// first, then the finding each of `threads` shows.
-pub(crate) fn thread_ids<'a>(comments: &'a [Comment], threads: &'a [Thread]) -> Vec<&'a str> {
+/// first, then the finding each of `threads` shows, then each of the earlier rounds'
+/// `notes` the round lists.
+pub(crate) fn thread_ids<'a>(
+    comments: &'a [Comment],
+    threads: &'a [Thread],
+    notes: &'a [Thread],
+) -> Vec<&'a str> {
     comments
         .iter()
         .map(|comment| comment.id.as_str())
-        .chain(threads.iter().map(|thread| thread.finding.id.as_str()))
+        .chain(
+            threads
+                .iter()
+                .chain(notes)
+                .map(|thread| thread.finding.id.as_str()),
+        )
         .collect()
 }
 
@@ -568,10 +578,14 @@ pub fn start(
                 &reviewers::of_round(space, &worktree, last.n)?,
             );
             unchanged.declined = declined_before(space, &worktree, last.n)?;
-            unchanged.notes_before = findings::notes_before(space, &worktree, last.n)?;
+            unchanged.notes_before = marks::notes_before(space, &worktree, last.n)?;
             unchanged.comments = comments::of_round(space, &worktree, last.n)?;
             unchanged.replies = comments::replies(space, &worktree, &unchanged.comments)?;
-            let ids = thread_ids(&unchanged.comments, &unchanged.findings);
+            let ids = thread_ids(
+                &unchanged.comments,
+                &unchanged.findings,
+                &unchanged.notes_before,
+            );
             let handed = reviewing::handed_back(space, &worktree, &rounds)?;
             let (marks, follow_ups) = (
                 marks::of(space, &worktree, &ids, &handed)?,
@@ -729,7 +743,8 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
     let before = rounds.iter().rev().nth(1);
     let (findings, reviewers) = findings::threads(space, &worktree, last.n)?;
     let comments = comments::of_round(space, &worktree, last.n)?;
-    let ids = thread_ids(&comments, &findings);
+    let notes_before = marks::notes_before(space, &worktree, last.n)?;
+    let ids = thread_ids(&comments, &findings, &notes_before);
     let handed = reviewing::handed_back(space, &worktree, &rounds)?;
     let (marks, follow_ups) = (
         marks::of(space, &worktree, &ids, &handed)?,
@@ -741,7 +756,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Erro
         agreed: findings::agreed(&space.threads(&worktree).read()?.records),
         reviewers,
         declined: declined_before(space, &worktree, last.n)?,
-        notes_before: findings::notes_before(space, &worktree, last.n)?,
+        notes_before,
         replies: comments::replies(space, &worktree, &comments)?,
         marks,
         follow_ups,

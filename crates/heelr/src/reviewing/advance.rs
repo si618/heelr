@@ -15,6 +15,7 @@ use crate::findings::{self, Reviewer, Thread, Verdict};
 use crate::fixes::{self, Reached};
 use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
+use crate::marks;
 use crate::review::{self, Outcome, Round};
 use crate::reviewer;
 use crate::reviewers;
@@ -564,7 +565,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
                 .iter()
                 .filter(|thread| matches!(thread.verdict, Verdict::Confirmed | Verdict::Unverified))
                 .count()
-                + findings::notes_before(space, worktree, n)?.len();
+                + marks::notes_before(space, worktree, n)?.len();
             // Which reviewers read it says what kind of review found nothing.
             let mut detail = format!(
                 "round {n} of its review, read by {}, found nothing to fix",

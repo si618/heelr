@@ -3363,7 +3363,7 @@ test("threadRows lists an earlier round's note on the round's page", () => {
   );
 });
 
-test("detail gives an earlier round's note, and offers no mark or follow-up on it", () => {
+test("detail gives an earlier round's note, and offers no follow-up on it", () => {
   const parts = detail(noteBefore(), "F2");
 
   assert.deepEqual(
@@ -3374,11 +3374,10 @@ test("detail gives an earlier round's note, and offers no mark or follow-up on i
       ["Fails when", "a caller that passes two gets nothing"],
     ],
   );
-  assert.deepEqual(markRows(noteBefore(), "F2"), []);
   assert.deepEqual(followRows(noteBefore(), "F2"), []);
 });
 
-test("an earlier round's note shows the worker's answer, and still offers no mark", () => {
+test("an earlier round's note shows the worker's answer", () => {
   const answered = noteBefore();
   answered.notes_before[0].replies = [
     { on: "F2", at: 5, proposes: "answered", note: "2.3 is current" },
@@ -3392,7 +3391,50 @@ test("an earlier round's note shows the worker's answer, and still offers no mar
     text: "2.3 is current",
   });
   assert.equal(row.label, "F2 note · worker answered");
-  assert.deepEqual(markRows(answered, "F2"), []);
+});
+
+test("an earlier round's note takes a mark where General comments lists it, and a thumb up settles it", () => {
+  const marked = {
+    ...noteBefore(),
+    marks: [
+      {
+        on: "F2",
+        at: 6,
+        mark: "down",
+        goes: true,
+        sent: null,
+        asked: false,
+      },
+    ],
+  };
+
+  const offered = markRows(noteBefore(), "F2");
+  const [row] = outside(marked, null);
+
+  assert.deepEqual(
+    offered.map((mark) => [mark.name, mark.label]),
+    [
+      [
+        "up",
+        "I agree with the finding · settles F2, so later rounds don't list it",
+      ],
+      ["down", "I dispute the finding · the worker won't fix F2"],
+      [
+        "question",
+        "I can't tell what the finding means · the worker explains F2",
+      ],
+    ],
+  );
+  assert.equal(row.key, "finding-F2");
+  assert.equal(row.emoji, "👎");
+  assert.deepEqual(
+    markRows(marked, "F2").map((mark) => [mark.name, mark.given]),
+    [
+      ["up", false],
+      ["down", true],
+      ["question", false],
+    ],
+  );
 });
 
 test("a note with no verdict looks apart from a finding that waits for its verifier", () => {

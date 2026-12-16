@@ -1038,6 +1038,32 @@ mod tests {
     }
 
     #[test]
+    fn turn_ended_leaves_out_of_the_count_an_earlier_note_the_engineer_settled() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let note = Report {
+            severity: findings::Severity::Note,
+            ..on_line(2)
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+        next_round(&space, &repo, 5);
+        crate::marks::give(&space, repo.path(), "F1", Some(crate::marks::Mark::Up), 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 7).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 8);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 of its review, read by `standards`, found nothing to fix"
+            )
+        );
+    }
+
+    #[test]
     fn turn_ended_keeps_a_review_open_in_the_step_that_hands_findings_back() {
         let (_state, repo, space) = confirmed();
 
