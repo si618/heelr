@@ -193,6 +193,7 @@ fn done_ends_a_run_started_in_the_top_folder_of_a_bare_clone() {
 
     assert_eq!(done.folder.as_deref(), Some(clone.path()));
     assert_eq!(news_in(state.path()), [told(4, Kind::Done, "t2")]);
+    assert_eq!(*hc.killed.borrow(), ["t2"]);
 }
 
 #[test]
