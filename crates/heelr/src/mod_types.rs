@@ -22,7 +22,7 @@ const HEADER: &str = "\
 
 /// Where the declarations are kept, beside the mods that read them.
 fn path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mods/types/heelr.d.ts")
+    crate::playbook::fixture::checkout().join("mods/types/heelr.d.ts")
 }
 
 /// One exported declaration for each type, in the order given.
