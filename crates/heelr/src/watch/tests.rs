@@ -114,43 +114,43 @@ fn deliver_records_the_last_news_the_drover_took() {
 }
 
 #[test]
-fn deliver_keeps_what_hc_refuses_and_says_so() {
+fn deliver_keeps_what_hc_refuses_and_says_why() {
     let (_state, space) = a_space();
     let hc = FakeHc::default();
     hc.refuse_send.set(true);
     let log = [ready("before", 0), ready("first", 1), ready("second", 2)];
     taken::record(&space, &log[0], 0).unwrap();
     let mut pending = VecDeque::from([log[1].clone(), log[2].clone()]);
-    let mut out = Vec::new();
 
-    deliver(
+    let why = deliver(
         &hc,
         &space,
         Some("t1"),
         &mut Outbox::default(),
         &mut pending,
         5,
-        &mut journal(&mut out),
+        &mut journal(&mut Vec::new()),
     );
     let refused = pending.clone();
     let not_taken = taken::not_taken(&space, &log, 0).unwrap();
     hc.refuse_send.set(false);
-    deliver(
+    let why_not_after = deliver(
         &hc,
         &space,
         Some("t1"),
         &mut Outbox::default(),
         &mut pending,
         6,
-        &mut journal(&mut out),
+        &mut journal(&mut Vec::new()),
     );
 
     assert_eq!(runs_of(&refused), ["first", "second"]);
     assert_eq!(runs_of(&not_taken), ["first", "second"]);
     assert_eq!(
-        String::from_utf8(out).unwrap(),
-        "not sent to t1 yet: `hc send t1` failed: blocked\n"
+        why.as_deref(),
+        Some("not sent to t1 yet: `hc send t1` failed: blocked")
     );
+    assert_eq!(why_not_after, None);
     assert_eq!(hc.sent.borrow().len(), 2);
     assert!(pending.is_empty());
 }

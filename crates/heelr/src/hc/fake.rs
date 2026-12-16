@@ -111,6 +111,9 @@ pub(crate) struct FakeHc {
     pub sent: RefCell<Vec<(String, String)>>,
     /// Whether `send` fails, as it does for a blocked program.
     pub refuse_send: Cell<bool>,
+    /// How many of the next sends fail, as they do while a program is blocked, before
+    /// `send` works again.
+    pub refuse_sends: Cell<u32>,
     /// For each call to `start_send`, in order, how many times `ended` finds the line held
     /// before `hc` types it. After the last, a line is typed at once.
     pub hold_sends: RefCell<std::collections::VecDeque<u32>>,
@@ -344,7 +347,11 @@ impl Hc for FakeHc {
     }
 
     fn send(&self, address: &str, text: &str) -> Result<Typed, Error> {
-        if self.refuse_send.get() {
+        let refusing = self.refuse_sends.get();
+        if refusing > 0 {
+            self.refuse_sends.set(refusing - 1);
+        }
+        if self.refuse_send.get() || refusing > 0 {
             return Err(Error::HcFailed {
                 args: vec!["send".to_string(), address.to_string()],
                 stderr: "blocked".to_string(),

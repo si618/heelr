@@ -96,3 +96,7 @@ Each entry is something herdr-core doesn't do yet that would let Heelr drop a pa
   - **What to look for:** an event in `hc events` that names the terminal a held send was typed into, at the moment it's typed.
   - **What Heelr could then drop:** the gap in which a watcher that ends sends held news again. Today the watcher learns that a held line went at the drover's next status change, or at the next event, up to 15 seconds later: [The drover](drover.md#the-drover), under "What `hc` typed is recorded at the drover's next status change, or at the next event".
   - **Why it's here:** [heelr#128](https://github.com/si618/heelr/issues/128). Nothing is open in herdr-core for it.
+- **A draft that ends when a dialog takes the keys.** Last read in herdr-core at `0a7e36a`, on 2026-12-17, which counts every printable key as a draft until Enter, Ctrl+C, or Ctrl+U.
+  - **What to look for:** a draft that `Gate` in `crates/herdr-core/src/input.rs` sets to nothing when the program leaves `blocked`, or when it starts a turn, so keys that answered a dialog hold no send.
+  - **What Heelr could then drop:** the wait for `draft_wait` after the engineer answers the drover's question dialog with a digit, and the panel's line that the drover hasn't been told, in that case: [The drover](drover.md#the-drover), under "A key typed into a dialog counts as a draft".
+  - **Why it's here:** [heelr#82](https://github.com/si618/heelr/issues/82). Nothing is open in herdr-core for it.
