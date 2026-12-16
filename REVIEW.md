@@ -21,18 +21,18 @@ Reserve Important for these. Everything else is Nit at most.
 
 A Heelr reviewer records each finding as `must`, `should`, `consider`, or `note`. Heelr sends the confirmed findings of `should` or `must` back to the run's worker to fix, and a round with none of them is clean (`crates/heelr/src/fixes.rs`, `MUST_FIX`). The engineer reads the rest. Use these words as follows:
 
-| Severity   | Use it for                                                                                                                        | What it causes                                         |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `must`     | An Important finding                                                                                                              | The worker fixes it, and the round isn't clean         |
-| `should`   | A defect the change makes that isn't Important and costs the next reader, such as a doc, a comment, or a help text it makes wrong | The worker fixes it, and the round isn't clean         |
-| `consider` | A Nit, such as a writing-style finding                                                                                            | It stays open for the engineer, and the round is clean |
-| `note`     | Something the engineer needs to know that nobody changes in this work, such as a check you couldn't make                          | It stays open for the engineer, and the round is clean |
+| Severity   | Use it for                                                                                                                                | What it causes                                         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `must`     | An Important finding                                                                                                                      | The worker fixes it, and the round isn't clean         |
+| `should`   | A record the change makes wrong that "A stale record" doesn't cover, such as a code comment, a help text, or a doc that item doesn't name | The worker fixes it, and the round isn't clean         |
+| `consider` | A Nit, such as a writing-style finding                                                                                                    | It stays open for the engineer, and the round is clean |
+| `note`     | Something the engineer needs to know that nobody changes in this work, such as a check you couldn't make                                  | It stays open for the engineer, and the round is clean |
 
-The cap on nits counts `consider` and `note` alone. Report every `should`, and never leave one out to stay under the cap. On a pull request, report a `should` as a Nit ahead of the others, and a `note` as a comment with no severity.
+In a Heelr round, the cap on nits counts `consider` and `note` together, and a `should` is outside it: report every `should`, because one left out leaves the round clean and the worker never fixes it. On a pull request, report a `should` as a Nit and a `note` as a comment with no severity. There all three count toward the cap together, with each `should` ahead of the rest, so the cap stays at five.
 
 ## Cap the nits
 
-Report at most five Nits per review, the ones a reader would notice first. A `should` doesn't count toward the five. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. Quote the words and give the plain rewrite.
+Report at most five Nits per review, the ones a reader would notice first. In a Heelr round a `should` doesn't count toward the five, and on a pull request it does: [Severity in a Heelr review](#severity-in-a-heelr-review) says why. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. Quote the words and give the plain rewrite.
 
 ## Don't report
 
