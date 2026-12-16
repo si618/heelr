@@ -28,11 +28,11 @@ A Heelr reviewer records each finding as `must`, `should`, `consider`, or `note`
 | `consider` | A Nit, such as a writing-style finding                                                                                            | It stays open for the engineer, and the round is clean |
 | `note`     | Something the engineer needs to know that nobody changes in this work, such as a check you couldn't make                          | It stays open for the engineer, and the round is clean |
 
-On a pull request, report a `should` as a Nit, and a `note` as a comment with no severity. The cap on nits covers `should`, `consider`, and `note` together.
+The cap on nits counts `consider` and `note` alone. Report every `should`, and never leave one out to stay under the cap. On a pull request, report a `should` as a Nit ahead of the others, and a `note` as a comment with no severity.
 
 ## Cap the nits
 
-Report at most five Nits per review, the ones a reader would notice first. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. Quote the words and give the plain rewrite.
+Report at most five Nits per review, the ones a reader would notice first. A `should` doesn't count toward the five. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. Quote the words and give the plain rewrite.
 
 ## Don't report
 
