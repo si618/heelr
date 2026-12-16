@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn templates_names_each_template_the_repository_ships() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let folder = crate::playbook::fixture::checkout().join("templates");
         let mut shipped: Vec<String> = std::fs::read_dir(folder)
             .unwrap()
             .filter_map(|entry| {
