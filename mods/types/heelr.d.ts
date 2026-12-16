@@ -744,7 +744,7 @@ repository: string, folder: string, branch: string,
 commit: string, 
 /**
  * The branch `HEAD` named in the drover's folder when the branch started, which a
- * review takes as the run's base branch. `None` when `HEAD` was detached there, and in
+ * review takes as a base branch of the run, beside the repository's default branch. `None` when `HEAD` was detached there, and in
  * a record written before 2026-12-16.
  */
 from_branch?: string, };
