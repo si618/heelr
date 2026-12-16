@@ -13,7 +13,7 @@ use crate::findings::{Reviewer, role_title};
 use crate::hc::{AgentState, Hc, RUN_LABEL, Role, space_of, space_shown};
 use crate::inbox::{self, Item};
 use crate::report::kind_label;
-use crate::run::{Progress, last_delivery, latest_progress, work_folders};
+use crate::run::{Progress, last_deliveries, work_folders};
 use crate::state::Space;
 use crate::unsent::{self, Unsent};
 use crate::up::Revived;
@@ -222,7 +222,8 @@ pub(crate) struct Gathered {
 pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Gathered, Error> {
     let space = space_of(hc, space)?;
     let folder = Space::new(root, &space)?;
-    let mut progress = latest_progress(&folder)?;
+    // Each log is read once, for every run.
+    let records = folder.progress().read::<Progress>()?.records;
     let news = folder.news().read::<News>()?.records;
     let waiting = waiting::waiting(&folder)?;
     // A worktree that was removed has no review to open.
@@ -230,9 +231,19 @@ pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<G
     places.retain(|_, place| place.is_dir());
 
     let mut terminals = live(hc, &space)?;
+    let told: Vec<(&str, u64)> = news
+        .iter()
+        .map(|item| (item.run.as_str(), item.at))
+        .collect();
+    let runs = terminals.iter().filter_map(|entry| entry.run.as_deref());
+    let mut deliveries = last_deliveries(&folder, runs, &records, &told);
+    let mut progress: BTreeMap<String, Progress> = records
+        .into_iter()
+        .map(|progress| (progress.run.clone(), progress))
+        .collect();
     for entry in &mut terminals {
         if let Some(run) = &entry.run {
-            entry.delivery = last_delivery(&folder, run)?;
+            entry.delivery = deliveries.remove(run);
             entry.progress = progress.remove(run);
         }
     }

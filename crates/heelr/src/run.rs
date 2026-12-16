@@ -486,28 +486,71 @@ pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Erro
 /// news of the run came between the delivery and the last status, such as `changes-requested`.
 /// A delivery that recorded no tree can't say, so a status after it ends it.
 pub(crate) fn last_delivery(space: &Space, run: &str) -> Result<Option<Progress>, Error> {
-    let mut records: Vec<Progress> = space
-        .progress()
-        .read::<Progress>()?
-        .records
-        .into_iter()
+    let records = space.progress().read::<Progress>()?.records;
+    let reported: Vec<&Progress> = records
+        .iter()
         .filter(|progress| progress.run == run)
         .collect();
-    let Some(index) = records.iter().rposition(|progress| progress.ready) else {
+    standing(space, &reported, |after, before| {
+        Ok(space
+            .news()
+            .read::<Told>()?
+            .records
+            .iter()
+            .any(|told| told.run == run && told.at > after && told.at < before))
+    })
+}
+
+/// The last delivery of each of `runs`, while it stands, as [`last_delivery`] gives it for
+/// one, by run name. `records` is every record of the space's `progress.jsonl`, and `told`
+/// the run and time of each piece of its news, so a caller that asks for every run reads
+/// each log once. A run with no delivery that stands isn't in it.
+pub(crate) fn last_deliveries<'a>(
+    space: &Space,
+    runs: impl IntoIterator<Item = &'a str>,
+    records: &[Progress],
+    told: &[(&str, u64)],
+) -> BTreeMap<String, Progress> {
+    let mut reported: BTreeMap<&str, Vec<&Progress>> =
+        runs.into_iter().map(|run| (run, Vec::new())).collect();
+    for progress in records {
+        if let Some(of_run) = reported.get_mut(progress.run.as_str()) {
+            of_run.push(progress);
+        }
+    }
+    reported
+        .into_iter()
+        .filter_map(|(run, of_run)| {
+            let told_between = |after: u64, before: u64| {
+                Ok(told
+                    .iter()
+                    .any(|&(news_run, at)| news_run == run && at > after && at < before))
+            };
+            // The news is read already, so asking whether any came between can't fail.
+            standing(space, &of_run, told_between)
+                .ok()
+                .flatten()
+                .map(|delivered| (run.to_string(), delivered))
+        })
+        .collect()
+}
+
+/// The delivery that stands among `reported`, one run's records with the oldest first, as
+/// [`last_delivery`] says. `told_between` says whether news of the run came after the first
+/// time and before the second, and is asked only when a status follows the delivery.
+fn standing(
+    space: &Space,
+    reported: &[&Progress],
+    told_between: impl FnOnce(u64, u64) -> Result<bool, Error>,
+) -> Result<Option<Progress>, Error> {
+    let Some(index) = reported.iter().rposition(|progress| progress.ready) else {
         return Ok(None);
     };
-    let reported = records[index + 1..].last().map(|status| status.at);
-    let delivered = records.swap_remove(index);
-    let Some(reported) = reported else {
+    let delivered = reported[index].clone();
+    let Some(last) = reported[index + 1..].last() else {
         return Ok(Some(delivered));
     };
-    let told_between = space
-        .news()
-        .read::<Told>()?
-        .records
-        .iter()
-        .any(|told| told.run == run && told.at > delivered.at && told.at < reported);
-    if told_between || unchanged(space, &delivered) != Some(true) {
+    if told_between(delivered.at, last.at)? || unchanged(space, &delivered) != Some(true) {
         return Ok(None);
     }
     Ok(Some(delivered))

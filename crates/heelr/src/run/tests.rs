@@ -119,3 +119,67 @@ fn latest_progress_keeps_the_last_record_for_each_run() {
     assert_eq!(latest["a"], record("a", 3, Some(50)));
     assert_eq!(latest["b"], record("b", 2, None));
 }
+
+#[test]
+fn last_deliveries_gives_each_run_what_last_delivery_gives_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let (kept, changed) = (
+        crate::git::fixture::repository(),
+        crate::git::fixture::repository(),
+    );
+    let delivery = |run: &str, at, work: Option<&Path>| Progress {
+        run: run.to_string(),
+        at,
+        text: "ready".to_string(),
+        done: Some(100),
+        ready: true,
+        folder: work.map(Path::to_path_buf),
+        tree: work.and_then(|work| work_tree(&space, work)),
+    };
+    let status = |run: &str, at| Progress {
+        run: run.to_string(),
+        at,
+        text: "Delivered: checks pass".to_string(),
+        done: Some(100),
+        ready: false,
+        folder: None,
+        tree: None,
+    };
+    for progress in [
+        delivery("standing", 1, None),
+        delivery("unchanged", 1, Some(kept.path())),
+        status("unchanged", 3),
+        delivery("told", 1, Some(kept.path())),
+        status("told", 3),
+        delivery("changed", 1, Some(changed.path())),
+        status("changed", 3),
+        status("reported", 3),
+    ] {
+        space.progress().append(&progress).unwrap();
+    }
+    let asked = crate::watch::News {
+        at: 2,
+        kind: crate::watch::Kind::ChangesRequested,
+        run: "told".to_string(),
+        address: "t2".to_string(),
+        detail: None,
+    };
+    space.news().append(&asked).unwrap();
+    fs::write(changed.path().join("kept.txt"), "changed\n").unwrap();
+    let runs = ["standing", "unchanged", "told", "changed", "reported"];
+    let records = space.progress().read::<Progress>().unwrap().records;
+
+    let batch = last_deliveries(&space, runs, &records, &[("told", 2)]);
+    let one_by_one: BTreeMap<String, Progress> = runs
+        .into_iter()
+        .filter_map(|run| {
+            let delivered = last_delivery(&space, run).unwrap()?;
+            Some((run.to_string(), delivered))
+        })
+        .collect();
+
+    let standing: Vec<&str> = batch.keys().map(String::as_str).collect();
+    assert_eq!(standing, ["standing", "unchanged"]);
+    assert_eq!(batch, one_by_one);
+}
