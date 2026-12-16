@@ -77,10 +77,25 @@ pub fn root(folder: &Path) -> Result<PathBuf, Error> {
     let printed = try_git(folder, &["rev-parse", "--show-toplevel"])?;
     match printed.as_deref().map(str::trim) {
         Some(top) if !top.is_empty() => Ok(PathBuf::from(top)),
-        _ => Err(Error::NotARepository {
-            folder: folder.to_path_buf(),
-        }),
+        _ => Err(no_work_tree(folder)?),
     }
+}
+
+/// Whether `folder` is in a repository but outside any of its working trees, as the top
+/// folder of a bare clone with its worktrees beside it is. Git says so itself, and exits 0.
+fn outside_work_tree(folder: &Path) -> Result<bool, Error> {
+    let printed = try_git(folder, &["rev-parse", "--is-inside-work-tree"])?;
+    Ok(printed.as_deref().map(str::trim) == Some("false"))
+}
+
+/// Why `folder` has no top folder of a working tree.
+fn no_work_tree(folder: &Path) -> Result<Error, Error> {
+    let folder = folder.to_path_buf();
+    Ok(if outside_work_tree(&folder)? {
+        Error::NoWorkTree { folder }
+    } else {
+        Error::NotARepository { folder }
+    })
 }
 
 /// The top folder of the working tree that `folder` is in, and where `folder` sits in it:
@@ -93,9 +108,7 @@ pub fn locate(folder: &Path) -> Result<(PathBuf, String), Error> {
             PathBuf::from(top),
             prefix.unwrap_or_default().trim().to_string(),
         )),
-        _ => Err(Error::NotARepository {
-            folder: folder.to_path_buf(),
-        }),
+        _ => Err(no_work_tree(folder)?),
     }
 }
 
@@ -118,10 +131,15 @@ pub fn head(root: &Path) -> Result<Option<String>, Error> {
 /// `folder` isn't in a repository: neither it nor a folder above it holds a `.git`. Git
 /// can't say that itself, because it fails the same way in a repository it won't read,
 /// such as one whose index is damaged or that another user owns. So in a repository, a
-/// `git status` that fails is an error, and no answer.
+/// `git status` that fails is an error, and no answer. A folder that's in a repository but
+/// outside any working tree, such as the top folder of a bare clone with its worktrees
+/// beside it, has no change: git says so itself, and `git status` always fails there.
 pub fn uncommitted(folder: &Path) -> Result<Option<bool>, Error> {
     if !folder.ancestors().any(|above| above.join(".git").exists()) {
         return Ok(None);
+    }
+    if outside_work_tree(folder)? {
+        return Ok(Some(false));
     }
     let listed = git(
         folder,
@@ -439,6 +457,16 @@ mod tests {
     }
 
     #[test]
+    fn uncommitted_is_false_outside_any_working_tree_in_a_bare_clone() {
+        let clone = bare_clone();
+        fs::write(clone.path().join("loose.txt"), "loose\n").unwrap();
+
+        let found = uncommitted(clone.path()).unwrap();
+
+        assert_eq!(found, Some(false));
+    }
+
+    #[test]
     fn uncommitted_leaves_out_a_file_gitignore_leaves_out() {
         let repo = repository();
         fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
@@ -478,6 +506,23 @@ mod tests {
         assert!(
             matches!(&result, Err(Error::NotARepository { .. })),
             "{result:?}"
+        );
+    }
+
+    #[test]
+    fn locate_and_root_say_the_top_folder_of_a_bare_clone_has_no_working_tree() {
+        let clone = bare_clone();
+
+        let located = locate(clone.path());
+        let rooted = root(clone.path());
+
+        assert!(
+            matches!(&located, Err(Error::NoWorkTree { .. })),
+            "{located:?}"
+        );
+        assert!(
+            matches!(&rooted, Err(Error::NoWorkTree { .. })),
+            "{rooted:?}"
         );
     }
 

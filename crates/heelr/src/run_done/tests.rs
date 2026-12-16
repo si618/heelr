@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use super::*;
-use crate::git::fixture::repository;
+use crate::git::fixture::{bare_clone, repository};
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{ROLE_LABEL, Role, SPACE_LABEL};
 use crate::inbox;
@@ -180,6 +180,20 @@ fn done_refuses_a_run_with_uncommitted_changes_and_names_its_folder() {
     );
     assert_eq!(news_in(state.path()), []);
     assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
+}
+
+#[test]
+fn done_ends_a_run_started_in_the_top_folder_of_a_bare_clone() {
+    let state = tempfile::tempdir().unwrap();
+    let clone = bare_clone();
+    delivered_in(state.path(), clone.path());
+    let hc = drover_beside(vec![live_worker()]);
+
+    let done = done(&hc, state.path(), None, "fix-anchors", 4).unwrap();
+
+    assert_eq!(done.folder.as_deref(), Some(clone.path()));
+    assert_eq!(news_in(state.path()), [told(4, Kind::Done, "t2")]);
+    assert_eq!(*hc.killed.borrow(), ["t2"]);
 }
 
 #[test]

@@ -756,6 +756,19 @@ test("messageLine says what can't be shown after any reason", () => {
   assert.equal(quiet, null);
 });
 
+test("messageLine puts the dialog's own error before a list that changed or failed", () => {
+  const list = everything();
+  const changed = { ...list, changed: true };
+  const failed = { ...list, failed: "the disk is full." };
+
+  const lines = [changed, failed].map((list) =>
+    messageLine({ error: "git refused", list }),
+  );
+
+  assert.match(changedLine(changed) ?? "", /^Nothing was removed/);
+  assert.deepEqual(lines, ["git refused", "git refused"]);
+});
+
 test("headerLine has a spinner while heelr lists or removes, whoever started it, and at no other time", () => {
   const list = everything();
   const removed = { ...list, removed: true };
