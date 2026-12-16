@@ -110,6 +110,36 @@ fn clean_says_that_the_last_removal_was_stopped_until_what_it_was_to_take_is_gon
     assert_eq!(after.failed, None);
 }
 
+/// Whether a list says the removal of `old` was stopped, when `old` has lines in `kept`
+/// alone of its news, progress, and sessions, and no brief.
+fn said_of_only(kept: fn(&Space) -> crate::state::Log) -> bool {
+    let (state, space) = space();
+    for log in [space.news(), space.progress(), space.sessions()] {
+        if log.path() != kept(&space).path() {
+            log.retain(|line: &OfRun| line.run != "old").unwrap();
+        }
+    }
+    fs::remove_file(space.brief("old")).unwrap();
+    stopped(&space, taking(&["old"]));
+
+    failed_of(&state).is_some()
+}
+
+#[test]
+fn clean_knows_a_stopped_removal_left_a_runs_news_alone() {
+    assert!(said_of_only(Space::news));
+}
+
+#[test]
+fn clean_knows_a_stopped_removal_left_a_runs_progress_alone() {
+    assert!(said_of_only(Space::progress));
+}
+
+#[test]
+fn clean_knows_a_stopped_removal_left_a_runs_sessions_alone() {
+    assert!(said_of_only(Space::sessions));
+}
+
 #[test]
 fn clean_knows_what_a_stopped_removal_left_by_a_brief_a_space_or_a_log_line() {
     let (state, space) = space();
