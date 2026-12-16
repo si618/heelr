@@ -110,6 +110,36 @@ fn clean_says_that_the_last_removal_was_stopped_until_what_it_was_to_take_is_gon
     assert_eq!(after.failed, None);
 }
 
+/// Whether a list still shows that a removal of the run `old` was stopped, when only the
+/// log `kept` (news, progress, or sessions) holds lines of `old`, and `old` has no brief.
+fn stop_is_shown_when_only(kept: fn(&Space) -> crate::state::Log) -> bool {
+    let (state, space) = space();
+    for log in [space.news(), space.progress(), space.sessions()] {
+        if log.path() != kept(&space).path() {
+            log.retain(|line: &OfRun| line.run != "old").unwrap();
+        }
+    }
+    fs::remove_file(space.brief("old")).unwrap();
+    stopped(&space, taking(&["old"]));
+
+    failed_of(&state).is_some()
+}
+
+#[test]
+fn clean_knows_a_stopped_removal_left_a_runs_news_alone() {
+    assert!(stop_is_shown_when_only(Space::news));
+}
+
+#[test]
+fn clean_knows_a_stopped_removal_left_a_runs_progress_alone() {
+    assert!(stop_is_shown_when_only(Space::progress));
+}
+
+#[test]
+fn clean_knows_a_stopped_removal_left_a_runs_sessions_alone() {
+    assert!(stop_is_shown_when_only(Space::sessions));
+}
+
 #[test]
 fn clean_knows_what_a_stopped_removal_left_by_a_brief_a_space_or_a_log_line() {
     let (state, space) = space();
@@ -244,4 +274,29 @@ fn clean_ties_no_failure_to_a_line_as_old_as_one_the_failed_removal_was_to_take(
     assert!(both_left.is_some());
     assert!(one_left.is_some());
     assert_eq!(none_left, None);
+}
+
+#[test]
+fn clean_says_a_removal_failed_partway_through_a_reviews_files_until_a_later_one_takes_them() {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let repository = repository();
+    let head = head_of(repository.path());
+    let gone = repository.path().join("gone");
+    reviewed(&space, repository.path(), &gone, "gone", &head);
+    // A folder where a submission was can't be removed as a file, and its name sorts after
+    // the rounds log's.
+    let submission = space.submission("gone", "S1");
+    fs::remove_file(&submission).unwrap();
+    fs::create_dir(&submission).unwrap();
+
+    let error = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap_err();
+    let after = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+    fs::remove_dir(&submission).unwrap();
+    let removed = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+    assert_eq!(after.reviews, ["gone"]);
+    assert_eq!(after.failed, Some(error.to_string()));
+    assert_eq!(removed.reviews, ["gone"]);
+    assert_eq!(names(&space.reviews()).unwrap(), Vec::<String>::new());
 }
