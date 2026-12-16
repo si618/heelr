@@ -164,6 +164,8 @@ fn of_round_lists_an_earlier_rounds_note_apart_from_its_own_findings() {
         ..a_finding()
     };
     findings::record(&space, repo.path(), None, note, 2).unwrap();
+    let fixed = findings::Proposal::Fixed;
+    findings::reply(&space, repo.path(), "F1", fixed, "reads beta now", 2).unwrap();
     fs::write(repo.path().join("more.txt"), "gamma\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 3).unwrap();
 
@@ -182,7 +184,7 @@ fn of_round_lists_an_earlier_rounds_note_apart_from_its_own_findings() {
     assert_eq!(ids(&first.notes_before), [] as [&str; 0]);
     assert!(
         latest.to_text().ends_with(
-            "\nnoted in an earlier round, and judged by no verifier\n  F1 note (not verified) work.txt:2 beta is never read, as round 1 froze it"
+            "\nnoted in an earlier round, and judged by no verifier\n  F1 note (not verified) work.txt:2 beta is never read, as round 1 froze it\n    the worker proposes fixed: reads beta now"
         ),
         "{}",
         latest.to_text()

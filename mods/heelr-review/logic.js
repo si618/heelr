@@ -795,7 +795,7 @@ function noteBefore(diff, id) {
  * @param {string} id
  */
 function answers(diff, id) {
-  const thread = threadOf(diff, id);
+  const thread = threadOf(diff, id) ?? noteBefore(diff, id);
   if (thread) return thread.replies ?? [];
   return (diff.replies ?? []).filter((reply) => reply.on === id);
 }
@@ -1651,6 +1651,7 @@ export const MARK_WIDTH = 48;
  * @param {string} id
  */
 export function markRows(diff, id) {
+  if (noteBefore(diff, id) && !threadOf(diff, id)) return [];
   if (!onFinding(diff, id) && answers(diff, id).length === 0) return [];
   const current = markOn(diff, id);
   return MARKS_TO_GIVE.map((mark) => {

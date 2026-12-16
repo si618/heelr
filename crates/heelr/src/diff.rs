@@ -793,6 +793,9 @@ impl Diff {
                 thread.to_line(),
                 thread.finding.round
             );
+            if let Some(reply) = thread.reply_line() {
+                let _ = write!(text, "\n    {reply}");
+            }
         }
         text
     }

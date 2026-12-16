@@ -3378,6 +3378,23 @@ test("detail gives an earlier round's note, and offers no mark or follow-up on i
   assert.deepEqual(followRows(noteBefore(), "F2"), []);
 });
 
+test("an earlier round's note shows the worker's answer, and still offers no mark", () => {
+  const answered = noteBefore();
+  answered.notes_before[0].replies = [
+    { on: "F2", at: 5, proposes: "answered", note: "2.3 is current" },
+  ];
+
+  const parts = detail(answered, "F2");
+  const [row] = outside(answered, null);
+
+  assert.deepEqual(parts.at(-1), {
+    label: "Worker proposes answered",
+    text: "2.3 is current",
+  });
+  assert.equal(row.label, "F2 note · worker answered");
+  assert.deepEqual(markRows(answered, "F2"), []);
+});
+
 test("outside names a renamed file's comment in the base by the file's page", () => {
   const moved = file("new.rs", [row("added", null, 1, "x")], {
     old_path: "old.rs",
