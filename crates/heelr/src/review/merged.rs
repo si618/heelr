@@ -1,8 +1,8 @@
-//! What a round holds from its base branch. A review keeps round 1's base, so once the
-//! run's branch merges its base branch, the change from the review's base holds the base
-//! branch's work too. A round names the commit of the base branch that the branch last
-//! merged, and the files that are as that commit has them, so a reviewer can tell the
-//! run's own work from the base branch's.
+//! What a round holds from its base branches. A review keeps round 1's base, so once the
+//! run's branch merges a base branch, the change from the review's base holds that
+//! branch's work too. A round names, for each base branch, the commit of it that the branch
+//! last merged, and the files that are as that commit has them, so a reviewer can tell the
+//! run's own work from the base branches'.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -14,10 +14,10 @@ use crate::git;
 use crate::run::worktree;
 use crate::state::Space;
 
-/// The base branch's part of a round.
+/// One base branch's part of a round.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Merged {
-    /// The branch a run's worktree starts from, such as `main`.
+    /// A base branch, such as `main`.
     pub branch: String,
     /// The commit of it that the run's branch last merged.
     pub commit: String,
@@ -33,39 +33,45 @@ impl Merged {
     }
 }
 
-/// What the round that froze `snapshot` holds from its base branch, for a review whose base
+/// What the round that froze `snapshot` holds from each base branch, for a review whose base
 /// is `base` and a worktree whose `HEAD` was at `head`. The base branches are the one the
 /// run's worktree at `root` started from, as `space` recorded it, and the repository's
-/// default branch. `None` when no merge since `base` brought in either.
+/// default branch. A branch no merge since `base` brought in is left out.
 pub(crate) fn of(
     space: &Space,
     root: &Path,
     base: &str,
     head: Option<&str>,
     snapshot: &str,
-) -> Result<Option<Merged>, Error> {
+) -> Result<Vec<Merged>, Error> {
     let Some(head) = head else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let recorded = recorded_branch(space, root)?;
-    let Some((branch, commit)) = git::last_merged(root, base, head, recorded.as_deref())? else {
-        return Ok(None);
-    };
-    let own: BTreeSet<String> = git::changes(root, &commit, snapshot)?
-        .into_iter()
-        .flat_map(|change| [Some(change.path), change.old_path])
-        .flatten()
-        .collect();
-    let files = git::changes(root, base, snapshot)?
-        .into_iter()
-        .map(|change| change.path)
-        .filter(|path| !own.contains(path))
-        .collect();
-    Ok(Some(Merged {
-        branch,
-        commit,
-        files,
-    }))
+    let merges = git::last_merges(root, base, head, recorded.as_deref())?;
+    if merges.is_empty() {
+        return Ok(Vec::new());
+    }
+    let changed = git::changes(root, base, snapshot)?;
+    let mut parts = Vec::new();
+    for (branch, commit) in merges {
+        let own: BTreeSet<String> = git::changes(root, &commit, snapshot)?
+            .into_iter()
+            .flat_map(|change| [Some(change.path), change.old_path])
+            .flatten()
+            .collect();
+        let files = changed
+            .iter()
+            .map(|change| change.path.clone())
+            .filter(|path| !own.contains(path))
+            .collect();
+        parts.push(Merged {
+            branch,
+            commit,
+            files,
+        });
+    }
+    Ok(parts)
 }
 
 /// The branch the newest worktree Heelr made at `root` started from, when it recorded one.

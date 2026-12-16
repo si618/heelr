@@ -695,13 +695,16 @@ fn start_after_a_merge_of_the_base_branch_marks_a_file_only_the_base_branch_chan
     let (_state, _repo, fix, space) = reviewed_after_a_merge();
     let root = git::root(&fix).unwrap();
     let round = review::rounds(&space, &review::worktree_name(&root), &root).unwrap()[1].clone();
-    let merged = round.merged.clone().unwrap();
+    let merged = round.merges[0].clone();
 
     let reading = start(&shell(), &space, "sp1", &fix).unwrap();
 
     let brief = fs::read_to_string(reading.brief).unwrap();
     let own = format!("`git diff {} {}`", merged.commit, round.snapshot);
-    let marked = format!("is as `main` had it at `{}`", merged.commit);
+    let marked = format!(
+        "is as that branch had it when the run's branch last merged it: `main` at `{}`.",
+        merged.commit
+    );
     assert_eq!(reading.round, 2);
     assert!(
         brief.contains("\n- merged.txt +1 -0, from `main`\n"),
@@ -722,4 +725,34 @@ fn start_marks_no_file_from_the_base_branch_before_a_merge() {
     let brief = fs::read_to_string(reading.brief).unwrap();
     assert!(!brief.contains("The run's own change"), "{brief}");
     assert!(!brief.contains("A file marked from"), "{brief}");
+}
+
+#[test]
+fn start_after_merges_of_two_base_branches_names_each_and_gives_no_single_own_change() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    let drover = clone.path().join("space");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+    );
+    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
+        .unwrap()
+        .folder;
+    commit_file(&fix, "own.txt", "own\n");
+    review::start(&space, "sp1", &fix, None, 1).unwrap();
+    let from_space = commit_file(&drover, "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+    let from_main = commit_file(&clone.path().join("main"), "a.txt", "a\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    review::start(&space, "sp1", &fix, None, 2).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", &fix).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let marked = format!("`main` at `{from_main}`, `space` at `{from_space}`.");
+    assert!(brief.contains("\n- a.txt +1 -0, from `main`\n"), "{brief}");
+    assert!(brief.contains("\n- b.txt +1 -0, from `space`\n"), "{brief}");
+    assert!(brief.contains(&marked), "{brief}");
+    assert!(!brief.contains("The run's own change"), "{brief}");
 }

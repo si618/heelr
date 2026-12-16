@@ -597,7 +597,7 @@ mod tests {
         }
         let root = git::root(&fix).unwrap();
         let rounds = review::rounds(&space, &review::worktree_name(&root), &root).unwrap();
-        let merged = rounds[1].merged.clone().unwrap();
+        let merged = rounds[1].merges[0].clone();
 
         let verifying = start(&shell(), &space, "sp1", &fix, 1).unwrap();
 

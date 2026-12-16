@@ -474,7 +474,8 @@ fn brief(slice: &Slice) -> String {
         round.n,
         base = round.base
     );
-    if let Some(merged) = &round.merged {
+    // One merge leaves the run's own change on top of one commit. Two have no such commit.
+    if let [merged] = round.merges.as_slice() {
         let _ = writeln!(
             text,
             "- **The run's own change:** `git diff {} {to}`. The branch last merged `{}` at \
@@ -499,28 +500,33 @@ fn brief(slice: &Slice) -> String {
     }
 
     text.push_str("\n## Files\n\n");
-    let mut from_base = None;
+    let mut marked: Vec<&review::Merged> = Vec::new();
     for change in slice.files {
         match round.from_base(&change.path) {
             Some(merged) => {
                 let _ = writeln!(text, "- {}, from `{}`", review::line(change), merged.branch);
-                from_base = Some(merged);
+                if !marked.contains(&merged) {
+                    marked.push(merged);
+                }
             }
             None => {
                 let _ = writeln!(text, "- {}", review::line(change));
             }
         }
     }
-    if let Some(merged) = from_base {
+    if !marked.is_empty() {
+        let at: Vec<String> = marked
+            .iter()
+            .map(|merged| format!("`{}` at `{}`", merged.branch, merged.commit))
+            .collect();
         let _ = writeln!(
             text,
-            "\nA file marked from `{branch}` is as `{branch}` had it at `{commit}`, so the run \
-             didn't make its change. Record a fault in one only if it's real. A fault the base \
-             branch has alone is pre-existing, for the engineer and not the worker, and one \
-             the run's own change causes there is the run's. Don't record a \
-             note on one, such as a package version nobody checked: Heelr refuses it.",
-            branch = merged.branch,
-            commit = merged.commit
+            "\nA file marked from a branch is as that branch had it when the run's branch last \
+             merged it: {}. So the run didn't make its change. Record a fault in one only if \
+             it's real. A fault the base branch has alone is pre-existing, for the engineer and \
+             not the worker, and one the run's own change causes there is the run's. Don't \
+             record a note on one, such as a package version nobody checked: Heelr refuses it.",
+            at.join(", ")
         );
     }
 
