@@ -202,6 +202,25 @@ struct Template {
     name: String,
 }
 
+/// The message `hc run` types into a template's agent first, from the template's file and
+/// the task: the instructions after the frontmatter, a blank line, then the task, as
+/// `parse` and `first_message` in herdr-core's `crates/herdr-core/src/templates.rs` make it,
+/// read at `0a7e36a`. `None` for a file with no frontmatter.
+pub fn first_message(template: &str, task: &str) -> Option<String> {
+    let text = template.replace("\r\n", "\n");
+    let rest = text.strip_prefix("---\n")?;
+    let end = rest.find("\n---")?;
+    let body = &rest[end + 4..];
+    let body = body.strip_prefix('\n').unwrap_or(body).trim();
+    Some(
+        [body, task.trim()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    )
+}
+
 /// Reads the output of `hc templates --json`.
 pub fn parse_templates(json: &str) -> Result<Vec<String>, serde_json::Error> {
     serde_json::from_str::<Templates>(json)
@@ -212,6 +231,30 @@ pub fn parse_templates(json: &str) -> Result<Vec<String>, serde_json::Error> {
 mod tests {
     use super::*;
     use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL};
+
+    #[test]
+    fn first_message_is_the_instructions_then_the_task() {
+        let template = "---\r\ndescription: A reviewer\r\ncommand: claude\r\n---\r\n\r\nRead the brief.\r\nRecord findings.\r\n";
+
+        let message = first_message(template, " Review round 2. ");
+
+        assert_eq!(
+            message.as_deref(),
+            Some("Read the brief.\nRecord findings.\n\nReview round 2.")
+        );
+    }
+
+    #[test]
+    fn first_message_of_a_template_with_no_instructions_is_the_task() {
+        let message = first_message("---\ncommand: claude\n---\n", "Review round 2.");
+
+        assert_eq!(message.as_deref(), Some("Review round 2."));
+    }
+
+    #[test]
+    fn first_message_of_a_file_with_no_frontmatter_is_none() {
+        assert_eq!(first_message("Read the brief.", "Review round 2."), None);
+    }
 
     #[test]
     fn launch_args_name_the_terminal_when_the_launch_has_a_name() {

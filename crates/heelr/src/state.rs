@@ -429,6 +429,13 @@ impl Space {
         self.reviews().join(format!("{worktree}.round-{n}.left"))
     }
 
+    /// The reviewers and verifiers of round `n` of the review of `worktree` whose task `hc`
+    /// didn't send. The watcher types each again until it goes.
+    pub fn untasked(&self, worktree: &str, n: u32) -> PathBuf {
+        self.reviews()
+            .join(format!("{worktree}.round-{n}.untasked"))
+    }
+
     /// The line that handed round `n` of the review of `worktree` back to a live worker,
     /// when its agent hadn't started a turn on it. The watcher looks at the worker again
     /// until it does, or the grace passes.

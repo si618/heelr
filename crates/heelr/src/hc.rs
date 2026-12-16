@@ -25,8 +25,8 @@ pub use install::{
     parse_machines, parse_version,
 };
 pub use launch::{
-    FirstMessage, Launch, Parent, Program, Started, Typed, is_name_taken, parse_started,
-    parse_templates, parse_typed, terminal_name,
+    FirstMessage, Launch, Parent, Program, Started, Typed, first_message, is_name_taken,
+    parse_started, parse_templates, parse_typed, terminal_name,
 };
 pub use names::{
     BUILD_LABEL, DEMO_LABEL, DEMO_SPACE, DEMO_SPACES, DONE_LABEL, DROVER_TEMPLATE, FAKE_DEMO_SPACE,
@@ -63,6 +63,10 @@ pub trait Hc {
     /// Starts a template in a new terminal, a child of this one that outlives it, and
     /// comes back once the task is sent or `hc` gives up waiting to send it.
     fn start(&self, launch: &Launch) -> Result<Started, Error>;
+    /// The message [`Hc::start`] types first for the template `template` and the task
+    /// `task`, the template's instructions with the task, to type again when `hc` didn't.
+    /// `None` when the template's file can't be read.
+    fn first_message(&self, template: &str, task: &str) -> Option<String>;
     /// Starts a program in a new terminal with no parent, and comes back at once.
     fn run_program(&self, program: &Program) -> Result<Started, Error>;
     /// Types `text` into a terminal and submits it, and says whether the agent started a

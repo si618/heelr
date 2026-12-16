@@ -42,6 +42,11 @@ pub struct Verifier {
     /// running, and its screen says what it's waiting for.
     pub task_sent: bool,
     pub reason: Option<String>,
+    /// What to type into the verifier when `hc` didn't send its task: the template's
+    /// instructions and the task. `None` when the task was sent, and when the template
+    /// can't be read.
+    #[serde(skip)]
+    pub first_message: Option<String>,
 }
 
 impl Verifying {
@@ -181,10 +186,15 @@ pub(crate) fn judge(
         match hc.start(&launch) {
             Ok(launched) => {
                 let (address, task_sent, reason) = launched.into_parts();
+                // `hc` types nothing when it doesn't send the first message.
+                let first_message = (!task_sent)
+                    .then(|| hc.first_message(&launch.template, &launch.task))
+                    .flatten();
                 started.push(Verifier {
                     address,
                     task_sent,
                     reason,
+                    first_message,
                 });
             }
             // A brief says the round's verifiers were started, so when one doesn't start
@@ -1021,6 +1031,7 @@ mod tests {
                 address: "t99".to_string(),
                 task_sent,
                 reason: (!task_sent).then(|| "a trust dialogue is open".to_string()),
+                first_message: None,
             }],
             brief: PathBuf::from("brief.md"),
             findings: vec!["F2".to_string(), "F4".to_string()],
@@ -1044,6 +1055,7 @@ mod tests {
             address: "t100".to_string(),
             task_sent: false,
             reason: Some("a trust dialogue is open".to_string()),
+            first_message: None,
         });
 
         let text = several.to_text();

@@ -1,0 +1,463 @@
+//! A reviewer or a verifier that `hc` started without sending its task, such as one whose
+//! terminal was blocked on a dialog at its start. `hc` types nothing then, and refuses to
+//! type into a dialog. The watcher types the task again at each heartbeat, and never with
+//! `--force`. Once [`GRACE_MS`] has passed without it, the round needs the engineer, and
+//! the news names the terminal, as it does for a reviewer that ends its turn without
+//! `heelr review done`. The watcher still tries after that, so the round goes on once the
+//! engineer clears what was in the way.
+
+use std::fs;
+use std::io;
+
+use serde::{Deserialize, Serialize};
+
+use super::{Close, Closed, heading};
+use crate::error::Error;
+use crate::fixes;
+use crate::hc::{Hc, is_not_found};
+use crate::review::Round;
+use crate::state::{Space, write_whole};
+
+/// How long after the start the watcher tries to type the task before the round needs the
+/// engineer. Heartbeats come every 15 seconds, so the news comes 60 to 75 seconds after the
+/// start, after `hc` itself waited up to 60 seconds for the agent to be ready.
+pub(super) const GRACE_MS: u64 = 60_000;
+
+/// An agent of a round whose task `hc` didn't send, as `reviews/<worktree>.round-<n>.untasked`
+/// holds it, one to a line of a JSON array.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Untasked {
+    /// What the agent is, as a line names it: `security reviewer` or `verifier`.
+    pub agent: String,
+    pub address: String,
+    /// What to type: the template's instructions and the task. `None` when the template
+    /// couldn't be read, so nothing can be typed.
+    pub message: Option<String>,
+    /// Why `hc` didn't send it, as it said.
+    pub reason: Option<String>,
+    /// When `hc` started the agent, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// Whether the news that the round needs the engineer has been made.
+    #[serde(default)]
+    pub told: bool,
+}
+
+/// Records that `hc` started `agent` in the terminal `address` for round `n` of the review
+/// of `worktree`, at `at`, without sending its task.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a record's fields, and where it goes"
+)]
+pub(super) fn note(
+    space: &Space,
+    worktree: &str,
+    n: u32,
+    agent: &str,
+    address: &str,
+    message: Option<String>,
+    reason: Option<&str>,
+    at: u64,
+) -> Result<(), Error> {
+    let mut waiting = read(space, worktree, n)?;
+    waiting.retain(|untasked| untasked.address != address);
+    waiting.push(Untasked {
+        agent: agent.to_string(),
+        address: address.to_string(),
+        message,
+        reason: reason.map(str::to_string),
+        at,
+        told: false,
+    });
+    write(space, worktree, n, &waiting)
+}
+
+/// What came of trying again the tasks of `round`.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Tried {
+    /// A line for each task that went, each agent that's gone, and each the round now needs
+    /// the engineer for.
+    pub lines: Vec<String>,
+    /// Whether a task still waits to be typed.
+    pub waiting: bool,
+    /// The news that the round needs the engineer, when the grace passed for a task at this
+    /// try.
+    pub news: Option<Closed>,
+}
+
+/// Types again each task of round `round` of the review of `worktree` that `hc` didn't
+/// send, at `at`. A task that goes, and an agent whose terminal is gone, leave the record.
+pub(super) fn retry(
+    hc: &impl Hc,
+    space: &Space,
+    worktree: &str,
+    round: &Round,
+    at: u64,
+) -> Result<Tried, Error> {
+    let mut tried = Tried::default();
+    let waiting = read(space, worktree, round.n)?;
+    if waiting.is_empty() {
+        return Ok(tried);
+    }
+    let heading = heading(worktree, round.n);
+    let mut kept = Vec::new();
+    let mut needs_you = Vec::new();
+    for mut untasked in waiting {
+        let sent = match untasked.message.as_deref() {
+            None => Err("Heelr couldn't read its template, so it has nothing to type".to_string()),
+            Some(message) => match hc.send(&untasked.address, message) {
+                Ok(_) => Ok(true),
+                Err(error) if is_not_found(&error) => Ok(false),
+                Err(error) => Err(error.to_string()),
+            },
+        };
+        match sent {
+            Ok(true) => tried.lines.push(format!(
+                "{heading}: sent the {} in terminal {} its task",
+                untasked.agent, untasked.address
+            )),
+            Ok(false) => tried.lines.push(format!(
+                "{heading}: the {} in terminal {} is gone, and never got its task",
+                untasked.agent, untasked.address
+            )),
+            Err(why) => {
+                if !untasked.told && at >= untasked.at.saturating_add(GRACE_MS) {
+                    untasked.told = true;
+                    tried.lines.push(format!(
+                        "{heading}: the {} in terminal {} still hasn't got its task, so the round needs you: {why}",
+                        untasked.agent, untasked.address
+                    ));
+                    needs_you.push(untasked.clone());
+                }
+                kept.push(untasked);
+            }
+        }
+    }
+    tried.waiting = !kept.is_empty();
+    write(space, worktree, round.n, &kept)?;
+    tried.news = detail(round.n, &needs_you).and_then(|detail| {
+        fixes::last_delivered(space, &round.root)
+            .ok()
+            .flatten()
+            .map(|run| Closed {
+                run,
+                close: Close::Stopped,
+                detail,
+            })
+    });
+    Ok(tried)
+}
+
+/// The news's detail for `untasked`, the agents of round `n` that never got their task.
+/// `None` when there are none.
+fn detail(n: u32, untasked: &[Untasked]) -> Option<String> {
+    let named: Vec<String> = untasked
+        .iter()
+        .map(|untasked| format!("the {} in terminal {}", untasked.agent, untasked.address))
+        .collect();
+    let (first, rest) = named.split_first()?;
+    let who = match rest {
+        [] => first.clone(),
+        [.., last] => format!("{} and {last}", named[..named.len() - 1].join(", ")),
+    };
+    let reason = untasked
+        .iter()
+        .find_map(|untasked| untasked.reason.as_deref())
+        .map_or(String::new(), |reason| format!(": {reason}"));
+    Some(format!(
+        "{who} of round {n} of its review never got {} task{reason}",
+        if untasked.len() == 1 { "its" } else { "their" },
+    ))
+}
+
+/// What waits for round `n` of the review of `worktree`. A record this can't read says
+/// nothing the watcher can act on, so it counts as none.
+fn read(space: &Space, worktree: &str, n: u32) -> Result<Vec<Untasked>, Error> {
+    let path = space.untasked(worktree, n);
+    match fs::read_to_string(&path) {
+        Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(source) => Err(Error::State { path, source }),
+    }
+}
+
+/// Writes what waits for round `n` of the review of `worktree`, and removes the record when
+/// nothing does.
+fn write(space: &Space, worktree: &str, n: u32, waiting: &[Untasked]) -> Result<(), Error> {
+    let path = space.untasked(worktree, n);
+    if waiting.is_empty() {
+        return match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::State {
+                path,
+                source: error,
+            }),
+            _ => Ok(()),
+        };
+    }
+    let text = serde_json::to_string(waiting).expect("a record always serialises");
+    write_whole(&path, &text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::fixture::*;
+    use super::super::{Owed, retry as retry_review, turn_ended};
+    use super::*;
+    use crate::findings::{self, Reviewer};
+    use crate::hc::FirstMessage;
+    use crate::hc::REVIEW_LABEL;
+    use crate::hc::fake::FakeHc;
+    use crate::reviewer::fixture::name_of;
+
+    /// The watcher's `hc`, with the standards reviewer of `repo`'s review idle in `t99`, as
+    /// one whose task never came.
+    fn waiting_in_t99(repo: &tempfile::TempDir) -> FakeHc {
+        let mut hc = watcher();
+        let mut standards = reviewer("t99", "standards", Some("idle"), 0);
+        standards
+            .labels
+            .insert(REVIEW_LABEL.to_string(), name_of(repo));
+        hc.terminals.push(standards);
+        hc
+    }
+
+    /// The watcher's `hc`, which starts each agent without sending its task.
+    fn unsent() -> FakeHc {
+        FakeHc {
+            first_message: Some(FirstMessage {
+                sent: false,
+                reason: Some("t99 is blocked (permission)".to_string()),
+            }),
+            ..watcher()
+        }
+    }
+
+    /// A delivered run whose playbook names the standards reviewer alone, which round 1
+    /// started at 5 without its task, and what the review owes.
+    fn started_unsent() -> (tempfile::TempDir, tempfile::TempDir, Space, Owed) {
+        let (state, repo, space) = delivered();
+        write_whole(
+            &space.playbook(),
+            "---\nreviewers: standards\n---\n\n# Mine\n",
+        )
+        .unwrap();
+        let said = super::super::of_run(&unsent(), &space, "sp1", "fix-anchors", 5);
+        let owed = said.owed.expect("the review stays owed");
+        (state, repo, space, owed)
+    }
+
+    #[test]
+    fn of_run_records_the_reviewer_whose_task_was_not_sent_with_its_whole_first_message() {
+        let (_state, repo, space, owed) = started_unsent();
+
+        let waiting = read(&space, &name_of(&repo), 1).unwrap();
+
+        assert_eq!(owed.delivered, None);
+        assert_eq!(waiting.len(), 1, "{waiting:?}");
+        assert_eq!(waiting[0].address, "t99");
+        assert_eq!(waiting[0].agent, "standards reviewer");
+        assert_eq!(waiting[0].at, 5);
+        assert!(
+            waiting[0]
+                .message
+                .as_deref()
+                .is_some_and(|message| message.starts_with("heelr-reviewer instructions\n\nYou"))
+        );
+    }
+
+    #[test]
+    fn retry_types_the_task_again_once_hc_takes_it() {
+        let (_state, repo, space, owed) = started_unsent();
+        let hc = waiting_in_t99(&repo);
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 20);
+
+        let sent = hc.sent.borrow();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].0, "t99");
+        assert!(sent[0].1.starts_with("heelr-reviewer instructions\n\n"));
+        assert!(
+            said.line.contains(&format!(
+                "review of {}, round 1: sent the standards reviewer in terminal t99 its task",
+                name_of(&repo)
+            )),
+            "{}",
+            said.line
+        );
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+        assert_eq!(said.closed, None);
+    }
+
+    #[test]
+    fn retry_keeps_the_review_owed_while_hc_refuses_the_task() {
+        let (_state, repo, space, owed) = started_unsent();
+        let hc = waiting_in_t99(&repo);
+        hc.refuse_send.set(true);
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 4 + GRACE_MS);
+
+        assert_eq!(said.owed, Some(owed));
+        assert_eq!(said.closed, None);
+        assert!(space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_says_the_round_needs_you_once_the_grace_passes_and_once_only() {
+        let (_state, repo, space, owed) = started_unsent();
+        let hc = waiting_in_t99(&repo);
+        hc.refuse_send.set(true);
+
+        let first = retry_review(&hc, &space, "sp1", &owed, 5 + GRACE_MS);
+        let second = retry_review(&hc, &space, "sp1", &owed, 20 + GRACE_MS);
+
+        let expected = Closed {
+            run: "fix-anchors".to_string(),
+            close: Close::Stopped,
+            detail: "the standards reviewer in terminal t99 of round 1 of its review never got its task: t99 is blocked (permission)".to_string(),
+        };
+        assert_eq!(first.closed, Some(expected));
+        assert!(
+            first.line.contains(&format!(
+                "review of {}, round 1: the standards reviewer in terminal t99 still hasn't got its task, so the round needs you: `hc send t99` failed: blocked",
+                name_of(&repo)
+            )),
+            "{}",
+            first.line
+        );
+        assert_eq!(second.closed, None);
+        assert_eq!(second.owed, Some(owed));
+        assert_eq!(hc.sent.borrow().len(), 0);
+    }
+
+    #[test]
+    fn retry_types_a_task_that_waited_past_the_news_once_hc_takes_it() {
+        let (_state, repo, space, owed) = started_unsent();
+        let refusing = waiting_in_t99(&repo);
+        refusing.refuse_send.set(true);
+        retry_review(&refusing, &space, "sp1", &owed, 5 + GRACE_MS);
+        let hc = waiting_in_t99(&repo);
+
+        retry_review(&hc, &space, "sp1", &owed, 30 + GRACE_MS);
+
+        assert_eq!(hc.sent.borrow().len(), 1);
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_drops_an_agent_whose_terminal_is_gone() {
+        let (_state, repo, space, owed) = started_unsent();
+        let hc = watcher();
+        hc.send_gone.set(true);
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 20);
+
+        assert!(
+            said.line
+                .contains("the standards reviewer in terminal t99 is gone, and never got its task"),
+            "{}",
+            said.line
+        );
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_types_nothing_for_a_template_it_could_not_read_and_says_so_after_the_grace() {
+        let (_state, repo, space) = delivered();
+        let starting = unsent();
+        starting.no_template.set(true);
+        let owed = super::super::of_run(&starting, &space, "sp1", "fix-anchors", 5)
+            .owed
+            .unwrap();
+        let hc = waiting_in_t99(&repo);
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 5 + GRACE_MS);
+
+        assert_eq!(hc.sent.borrow().len(), 0);
+        assert!(
+            said.line
+                .contains("so the round needs you: Heelr couldn't read its template"),
+            "{}",
+            said.line
+        );
+        assert!(space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn turn_ended_records_a_verifier_whose_task_was_not_sent() {
+        let (_state, repo, space) = reviewer_done_first();
+        findings::done(&space, repo.path(), None, Reviewer::Security, None, 8).unwrap();
+
+        let said = turn_ended(&unsent(), &space, "sp1", &reviewer_of(&repo), None, 9);
+
+        let waiting = read(&space, &name_of(&repo), 1).unwrap();
+        assert_eq!(waiting.len(), 1, "{waiting:?}");
+        assert_eq!(waiting[0].agent, "verifier");
+        assert!(
+            waiting[0]
+                .message
+                .as_deref()
+                .is_some_and(|message| message.starts_with("heelr-verifier instructions\n\n"))
+        );
+        assert_eq!(said.owed.map(|owed| owed.worktree), Some(name_of(&repo)));
+    }
+
+    #[test]
+    fn note_replaces_what_waits_for_the_same_terminal_and_keeps_the_rest() {
+        let (_state, repo, space, _owed) = started_unsent();
+
+        note(&space, &name_of(&repo), 1, "verifier", "t99", None, None, 9).unwrap();
+        note(
+            &space,
+            &name_of(&repo),
+            1,
+            "verifier",
+            "t100",
+            None,
+            None,
+            9,
+        )
+        .unwrap();
+
+        let waiting = read(&space, &name_of(&repo), 1).unwrap();
+        let agents: Vec<(&str, &str)> = waiting
+            .iter()
+            .map(|untasked| (untasked.agent.as_str(), untasked.address.as_str()))
+            .collect();
+        assert_eq!(agents, [("verifier", "t99"), ("verifier", "t100")]);
+    }
+
+    #[test]
+    fn detail_names_each_agent_that_never_got_its_task() {
+        let agent = |agent: &str, address: &str| Untasked {
+            agent: agent.to_string(),
+            address: address.to_string(),
+            message: None,
+            reason: Some("a dialogue is open".to_string()),
+            at: 0,
+            told: false,
+        };
+
+        let one = detail(2, &[agent("security reviewer", "t7")]);
+        let three = detail(
+            2,
+            &[
+                agent("security reviewer", "t7"),
+                agent("verifier", "t8"),
+                agent("verifier", "t9"),
+            ],
+        );
+
+        assert_eq!(
+            one.as_deref(),
+            Some(
+                "the security reviewer in terminal t7 of round 2 of its review never got its task: a dialogue is open"
+            )
+        );
+        assert_eq!(
+            three.as_deref(),
+            Some(
+                "the security reviewer in terminal t7, the verifier in terminal t8 and the verifier in terminal t9 of round 2 of its review never got their task: a dialogue is open"
+            )
+        );
+        assert_eq!(detail(2, &[]), None);
+    }
+}

@@ -114,6 +114,10 @@ pub(crate) struct FakeHc {
     /// How many of the next sends fail, as they do while a program is blocked, before
     /// `send` works again.
     pub refuse_sends: Cell<u32>,
+    /// Whether `send` fails because `hc` no longer knows the terminal.
+    pub send_gone: Cell<bool>,
+    /// Whether `first_message` finds no template, as when its file can't be read.
+    pub no_template: Cell<bool>,
     /// For each call to `start_send`, in order, how many times `ended` finds the line held
     /// before `hc` types it. After the last, a line is typed at once.
     pub hold_sends: RefCell<std::collections::VecDeque<u32>>,
@@ -346,10 +350,20 @@ impl Hc for FakeHc {
         })
     }
 
+    fn first_message(&self, template: &str, task: &str) -> Option<String> {
+        (!self.no_template.get()).then(|| format!("{template} instructions\n\n{task}"))
+    }
+
     fn send(&self, address: &str, text: &str) -> Result<Typed, Error> {
         let refusing = self.refuse_sends.get();
         if refusing > 0 {
             self.refuse_sends.set(refusing - 1);
+        }
+        if self.send_gone.get() {
+            return Err(Error::HcFailed {
+                args: vec!["send".to_string(), address.to_string()],
+                stderr: r#"{"error":{"kind":"not_found"}}"#.to_string(),
+            });
         }
         if self.refuse_send.get() || refusing > 0 {
             return Err(Error::HcFailed {

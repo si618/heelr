@@ -60,6 +60,10 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.start(launch))
     }
 
+    fn first_message(&self, template: &str, task: &str) -> Option<String> {
+        self.hc.first_message(template, task)
+    }
+
     fn run_program(&self, program: &Program) -> Result<Started, Error> {
         self.after(self.hc.run_program(program))
     }

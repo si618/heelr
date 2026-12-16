@@ -370,6 +370,10 @@ mod tests {
             self.hc.start(launch)
         }
 
+        fn first_message(&self, template: &str, task: &str) -> Option<String> {
+            self.hc.first_message(template, task)
+        }
+
         fn run_program(&self, program: &crate::hc::Program) -> Result<crate::hc::Started, Error> {
             self.hc.run_program(program)
         }
