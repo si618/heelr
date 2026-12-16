@@ -1188,16 +1188,14 @@ test("eventTexts refuses an event with no pull request or a description that isn
   );
 });
 
-test("the program checks an event's title and description and names which matched", (t) => {
+test("the program names the description of an event when it matches", (t) => {
   const { repo, run } = repository(t);
   const event = {
     pull_request: { title: "fix: anchors", body: "see users/fabrikam/login" },
   };
   writeFileSync(join(repo, "event.json"), JSON.stringify(event));
-  writeFileSync(join(repo, "broken.json"), "{");
 
   const found = run("--event", "event.json");
-  const broken = run("--event", "broken.json");
 
   assert.equal(found.status, 1);
   assert.match(
@@ -1205,7 +1203,38 @@ test("the program checks an event's title and description and names which matche
     /^the pull request's description:1: matches a branch/m,
   );
   assert.doesNotMatch(found.stdout, /the pull request's title:/);
+});
+
+test("the program exits with 2 on an event it can't parse", (t) => {
+  const { repo, run } = repository(t);
+  writeFileSync(join(repo, "broken.json"), "{");
+
+  const broken = run("--event", "broken.json");
+
   assert.equal(broken.status, 2);
+});
+
+test("the program reads a relative event file from the caller's folder", (t) => {
+  const { repo, env } = repository(t);
+  const below = join(repo, "below");
+  mkdirSync(below);
+  const event = {
+    pull_request: { title: "see users/fabrikam/login", body: null },
+  };
+  writeFileSync(join(below, "event.json"), JSON.stringify(event));
+
+  const result = spawnSync(
+    process.execPath,
+    [SCRIPT, "--event", "event.json"],
+    {
+      cwd: below,
+      env,
+      encoding: "utf8",
+    },
+  );
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /^the pull request's title:1: matches a branch/m);
 });
 
 test("the program refuses a usage it doesn't know", (t) => {

@@ -747,11 +747,13 @@ export function main(args) {
   // Reavr setting as news.
   let units;
   try {
-    // A file given to --text is read from where the caller is, before the check moves to the root.
+    // A file given to --text or --event is read from where the caller is, before the check
+    // moves to the root.
     if (options.mode === "text") {
       options.label ??= options.file === "-" ? "stdin" : options.file;
       if (options.file !== "-") options.file = resolve(options.file);
     }
+    if (options.mode === "event") options.file = resolve(options.file);
     process.chdir(root);
     units = gather(options);
   } catch (error) {
