@@ -8,7 +8,7 @@ use crate::handed::Reach;
 use crate::hc::{
     AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
 };
-use crate::run::Progress;
+use crate::run::{Delivery, Progress};
 
 /// How far a run has got, as the watcher last saw it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,11 +132,13 @@ impl Recorded {
 }
 
 /// What the tracker asks about a space's runs. It asks only when a turn ends, or when a
-/// worker on a ready run starts a turn, so the progress log and the work are read then
-/// and at no other time.
+/// worker on a ready run starts a turn, so the progress log, the news log, and the work are
+/// read then and at no other time.
 pub trait Runs {
     /// The last delivery of `run`, while it stands, as [`crate::run::last_delivery`] says.
-    fn delivery(&mut self, run: &str) -> Option<Progress>;
+    /// Finding it reads the progress log, and when a status follows the delivery, the news
+    /// log and the work too.
+    fn delivery(&mut self, run: &str) -> Option<Delivery>;
 
     /// Whether the work that `delivered` records is still as `heelr run deliver` left it.
     /// `None` when nothing can say.
@@ -245,6 +247,16 @@ fn has_a_task(status: Option<&Reported>, turns: u64) -> bool {
             .is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Done))
 }
 
+/// Whether the work that `delivered` records is still as `heelr run deliver` left it. It's
+/// compared only when finding the delivery didn't compare it already.
+fn unchanged_since(latest: Latest<'_>, delivered: &Delivery) -> Option<bool> {
+    if delivered.unchanged {
+        Some(true)
+    } else {
+        latest.unchanged(&delivered.progress)
+    }
+}
+
 /// Whether the worker on `run` said the run is ready and hasn't worked since: its last
 /// delivery stands, and it came after the run's last news.
 /// News that the worker went back to work makes an earlier record out of date.
@@ -260,7 +272,7 @@ fn declared_ready(
         Progressed::Yes => latest.delivery(run).is_some(),
         Progressed::Unknown => latest
             .delivery(run)
-            .is_some_and(|delivered| last_news.is_none_or(|last| last <= delivered.at)),
+            .is_some_and(|delivered| last_news.is_none_or(|last| last <= delivered.progress.at)),
     }
 }
 
@@ -1042,7 +1054,7 @@ fn turn_ended_unseen(
 ) -> News {
     let unchanged = latest
         .delivery(&tracked.run)
-        .and_then(|delivered| latest.unchanged(&delivered));
+        .and_then(|delivered| unchanged_since(latest, &delivered));
     if unchanged == Some(true) {
         tracked.phase = Some(Phase::Ready);
         return restored(&tracked.run, address, before, at);
@@ -1128,7 +1140,7 @@ fn report(
                 tracked.progressed = Progressed::No;
                 changed = latest
                     .delivery(&tracked.run)
-                    .and_then(|delivered| latest.unchanged(&delivered))
+                    .and_then(|delivered| unchanged_since(latest, &delivered))
                     == Some(false);
             }
             // The turn ended once, however often the agent says so. A turn on work the
@@ -1150,7 +1162,7 @@ fn report(
                 && tracked.progressed != Progressed::Yes
                 && let Some(delivered) = latest.delivery(&tracked.run)
             {
-                match latest.unchanged(&delivered) {
+                match unchanged_since(latest, &delivered) {
                     Some(true) if sent => {
                         tracked.phase = Some(Phase::Ready);
                         let since = tracked.held.take().and_then(|held| held.working_again);

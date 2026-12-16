@@ -50,8 +50,8 @@ struct Runs<'a> {
 }
 
 impl tracker::Runs for Runs<'_> {
-    fn delivery(&mut self, run: &str) -> Option<Progress> {
-        run::last_delivery(self.space, run)
+    fn delivery(&mut self, run: &str) -> Option<run::Delivery> {
+        run::last_delivery_compared(self.space, run)
             .map_err(|error| self.unread = Some(error))
             .ok()
             .flatten()

@@ -486,6 +486,22 @@ pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Erro
 /// news of the run came between the delivery and the last status, such as `changes-requested`.
 /// A delivery that recorded no tree can't say, so a status after it ends it.
 pub(crate) fn last_delivery(space: &Space, run: &str) -> Result<Option<Progress>, Error> {
+    Ok(last_delivery_compared(space, run)?.map(|delivery| delivery.progress))
+}
+
+/// A delivery that stands, and whether finding it compared the work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Delivery {
+    pub progress: Progress,
+    /// Whether the work was compared with the delivery's tree and found unchanged, which
+    /// happens when a status follows the delivery. A caller that needs the comparison
+    /// then doesn't make it again.
+    pub unchanged: bool,
+}
+
+/// The last delivery of `run`, as [`last_delivery`] gives it, with whether finding it
+/// compared the work.
+pub(crate) fn last_delivery_compared(space: &Space, run: &str) -> Result<Option<Delivery>, Error> {
     let records = space.progress().read::<Progress>()?.records;
     let reported: Vec<&Progress> = records
         .iter()
@@ -530,7 +546,7 @@ pub(crate) fn last_deliveries<'a>(
             standing(space, &of_run, told_between)
                 .ok()
                 .flatten()
-                .map(|delivered| (run.to_string(), delivered))
+                .map(|delivered| (run.to_string(), delivered.progress))
         })
         .collect()
 }
@@ -542,18 +558,24 @@ fn standing(
     space: &Space,
     reported: &[&Progress],
     told_between: impl FnOnce(u64, u64) -> Result<bool, Error>,
-) -> Result<Option<Progress>, Error> {
+) -> Result<Option<Delivery>, Error> {
     let Some(index) = reported.iter().rposition(|progress| progress.ready) else {
         return Ok(None);
     };
     let delivered = reported[index].clone();
     let Some(last) = reported[index + 1..].last() else {
-        return Ok(Some(delivered));
+        return Ok(Some(Delivery {
+            progress: delivered,
+            unchanged: false,
+        }));
     };
     if told_between(delivered.at, last.at)? || unchanged(space, &delivered) != Some(true) {
         return Ok(None);
     }
-    Ok(Some(delivered))
+    Ok(Some(Delivery {
+        progress: delivered,
+        unchanged: true,
+    }))
 }
 
 /// Where the work of each run in the space is, by run name: the folder of the run's last

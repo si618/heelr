@@ -28,15 +28,18 @@ struct Space {
 }
 
 impl Runs for Space {
-    fn delivery(&mut self, run: &str) -> Option<Progress> {
-        self.ready_at.map(|at| Progress {
-            run: run.to_string(),
-            at,
-            text: "ready".to_string(),
-            done: Some(100),
-            ready: true,
-            folder: None,
-            tree: None,
+    fn delivery(&mut self, run: &str) -> Option<Delivery> {
+        self.ready_at.map(|at| Delivery {
+            progress: Progress {
+                run: run.to_string(),
+                at,
+                text: "ready".to_string(),
+                done: Some(100),
+                ready: true,
+                folder: None,
+                tree: None,
+            },
+            unchanged: false,
         })
     }
 

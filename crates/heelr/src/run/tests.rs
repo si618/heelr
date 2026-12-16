@@ -183,3 +183,39 @@ fn last_deliveries_gives_each_run_what_last_delivery_gives_it() {
     assert_eq!(standing, ["standing", "unchanged"]);
     assert_eq!(batch, one_by_one);
 }
+
+#[test]
+fn last_delivery_compared_says_whether_it_compared_the_work() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let work = crate::git::fixture::repository();
+    let delivery = |run: &str| Progress {
+        run: run.to_string(),
+        at: 1,
+        text: "ready".to_string(),
+        done: Some(100),
+        ready: true,
+        folder: Some(work.path().to_path_buf()),
+        tree: work_tree(&space, work.path()),
+    };
+    let status = Progress {
+        at: 2,
+        text: "Delivered: checks pass".to_string(),
+        ready: false,
+        folder: None,
+        tree: None,
+        ..delivery("followed")
+    };
+    for progress in [delivery("last"), delivery("followed"), status] {
+        space.progress().append(&progress).unwrap();
+    }
+
+    let last = last_delivery_compared(&space, "last").unwrap().unwrap();
+    let followed = last_delivery_compared(&space, "followed").unwrap().unwrap();
+
+    assert!(
+        !last.unchanged,
+        "a delivery that's last needs no comparison"
+    );
+    assert!(followed.unchanged, "a status after it needs one");
+}
