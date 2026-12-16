@@ -9,9 +9,17 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 
 /** The file at the repository's root that holds the invented names and public domains. */
 export const ALLOW_FILE = "leaks.allow.txt";
@@ -170,14 +178,14 @@ export const PATTERNS = [
   {
     name: "an Azure DevOps organisation that isn't in leaks.allow.txt",
     // An SSH URL on `vs-ssh` names the organisation after `v3`, as in
-    // `ssh://vs-ssh.visualstudio.com/v3/<name>/<repository>`, or as the user when it has a
-    // port, as in `ssh://<name>@vs-ssh.visualstudio.com:22/<repository>`. `git` is no
-    // organisation there, and a user such as `<name>` or `$USER` is a placeholder.
+    // `ssh://vs-ssh.visualstudio.com/v3/<name>/<repository>`, or as the user, as in
+    // `ssh://<name>@vs-ssh.visualstudio.com:22/<repository>`, with or without the port. `git`
+    // is no organisation there, and a user such as `<name>` or `$USER` is a placeholder.
     regex:
-      /ssh:\/\/(?:([^\s@/:]*)(?::[^\s@/]*)?@)?vs-ssh\.visualstudio\.com(:\d+)?\/(?:v3\/([A-Za-z0-9][\w.-]*))?/gi,
-    allowed: ([, user, port, name], allow) => {
+      /ssh:\/\/(?:([^\s@/:]*)(?::[^\s@/]*)?@)?vs-ssh\.visualstudio\.com(?::\d+)?\/(?:v3\/([A-Za-z0-9][\w.-]*))?/gi,
+    allowed: ([, user, name], allow) => {
       const named = name ? [name] : [];
-      if (port && /^[a-z0-9]/i.test(user ?? "") && user.toLowerCase() !== "git")
+      if (/^[a-z0-9]/i.test(user ?? "") && user.toLowerCase() !== "git")
         named.push(user);
       return named.every((one) => allow.names.has(one.toLowerCase()));
     },
@@ -468,11 +476,51 @@ export function parseArgs(args) {
 }
 
 /**
+ * Git's path, from the first absolute folder on PATH that holds it. An empty or a relative
+ * entry is a place in the worktree, where a branch can put a git of its own, and Windows
+ * looks in the current folder before PATH when a program is started by its name alone.
+ * @param {string} path PATH's value
+ * @param {string} platform as `process.platform` gives it
+ * @param {(file: string) => boolean} isProgram
+ */
+export function findGit(path, platform, isProgram) {
+  const { delimiter, isAbsolute, join } = platform === "win32" ? win32 : posix;
+  const found = path
+    .split(delimiter)
+    // Windows lets an entry stand in quotes.
+    .map((entry) => (platform === "win32" ? entry.replaceAll('"', "") : entry))
+    .filter((entry) => isAbsolute(entry))
+    .map((entry) => join(entry, platform === "win32" ? "git.exe" : "git"))
+    .find(isProgram);
+  if (!found) throw new Error("git isn't on PATH");
+  return found;
+}
+
+/** Whether a path is a file this user can run. */
+function isProgram(file) {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** @type {string | undefined} git's path, once it's found */
+let gitPath;
+
+/** Starts git by its path, and returns what it prints. */
+function runGit(args, options) {
+  gitPath ??= findGit(process.env.PATH ?? "", process.platform, isProgram);
+  return execFileSync(gitPath, args, options);
+}
+
+/**
  * Runs git, and returns what it prints. Each path is read as itself, since a file's name
  * can hold a pathspec's wildcard or magic, such as `*` or `:(exclude)`.
  */
 function git(args, options = {}) {
-  return execFileSync("git", args, {
+  return runGit(args, {
     encoding: "utf8",
     maxBuffer: 1 << 30,
     env: { ...process.env, GIT_LITERAL_PATHSPECS: "1" },
@@ -513,7 +561,7 @@ const PATCH = ["-U0", "--text", "--no-textconv", "--no-ext-diff", "--no-color"];
 /** The bytes of a blob, such as `<commit>:<path>`, or null when there's none. */
 function blob(spec) {
   try {
-    return execFileSync("git", ["cat-file", "blob", spec], {
+    return runGit(["cat-file", "blob", spec], {
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 1 << 30,
     });
@@ -759,9 +807,6 @@ export function main(args) {
     console.error(error.message);
     return 2;
   }
-  // On Windows, starting `git` looks in the current folder first, which would run a
-  // branch's own git.exe. This has Windows look on PATH alone.
-  process.env.NoDefaultCurrentDirectoryInExePath = "1";
   if (options.mode === "installed") {
     // It only tells the engineer, so nothing here fails a commit or a push.
     let same = false;
@@ -776,16 +821,21 @@ export function main(args) {
       );
     return 0;
   }
-  // The allow list comes from the repository the check runs in, wherever the file it reads is.
-  // A push can start in a bare repository, which has no worktree. The lists then come from
-  // the commit it pushes, so they're the branch's own there too.
-  const root = worktree();
-  if (root === null && options.mode !== "range") {
-    console.error("leaks: no worktree here, so run it in one");
+  // A push can start in a bare repository, which has no worktree. Every other check needs one.
+  let root;
+  try {
+    root = worktree();
+    if (root === null && options.mode !== "range")
+      throw new Error("no worktree here, so run it in one");
+  } catch (error) {
+    console.error(`leaks: ${error.message}`);
     return 2;
   }
+  // The lists are those of the repository the check runs in, wherever the file it reads is. A
+  // range's come from its new commit, because a push can send a branch that isn't checked
+  // out, and one branch's lists mustn't let another's names through.
   const list = (name) => {
-    if (root !== null) return readOrNull(join(root, name)) ?? "";
+    if (options.mode !== "range") return readOrNull(join(root, name)) ?? "";
     const tip = options.range.slice(options.range.indexOf("..") + 2);
     return blob(`${tip}:${name}`)?.toString("utf8") ?? "";
   };

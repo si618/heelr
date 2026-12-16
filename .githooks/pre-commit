@@ -1,14 +1,14 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Checks the lines a commit adds for work data, before anything is committed.
-# PLAN.md: Work data says what each hook checks. `just install-hooks` copies them and
-# leaks.mjs to one folder outside every worktree, where git runs them. A hook runs nothing
+# PLAN.md: Work data says what each hook checks. `just install-hooks` copies them,
+# common.sh, and leaks.mjs to one folder outside every worktree, where git runs them. A hook runs nothing
 # from the worktree, not even a `just` recipe, because a branch can change any file there.
-set -euo pipefail
+# /bin/sh is an absolute path, where `env bash` would look for bash on PATH.
+set -eu
 # Step 2 of Phase 3 runs `reavr seen` here first, which reports a changed deny/allow.txt or
 # Reavr setting as news.
-hooks="$(dirname "$0")"
-[ -f "$hooks/leaks.mjs" ] || { echo "pre-commit: run \`just install-hooks\`, because git runs this hook from a worktree and not from the installed copy" >&2; exit 1; }
-command -v node >/dev/null || { echo "pre-commit: node isn't on PATH, so the leak check can't run" >&2; exit 1; }
+hooks="${0%/*}"
+. "$hooks/common.sh"
 # One line when the installed copy isn't origin/main's.
 node "$hooks/leaks.mjs" --installed
 exec node "$hooks/leaks.mjs" --staged

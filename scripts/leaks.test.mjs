@@ -23,6 +23,7 @@ import {
   addedLines,
   checkLines,
   denyList,
+  findGit,
   formatFindings,
   hashLine,
   hostAllowed,
@@ -148,13 +149,24 @@ test("an organisation after v3 in an SSH URL on vs-ssh fails unless the allow li
   assert.deepEqual(patterns(port, CONTOSO), []);
 });
 
-test("an organisation that's the user of an SSH URL on vs-ssh with a port fails unless the allow list names it", () => {
+test("an organisation that's the user of an SSH URL on vs-ssh fails unless the allow list names it", () => {
   const url = "ssh://Contoso@vs-ssh.visualstudio.com:22/project/_ssh/repo";
+  const noPort = "ssh://contoso@vs-ssh.visualstudio.com/project/_ssh/repo";
   const both = "ssh://fabrikam@vs-ssh.visualstudio.com:22/v3/contoso/repo";
 
   assert.equal(patterns(url).length, 1);
   assert.deepEqual(patterns(url, CONTOSO), []);
+  assert.equal(patterns(noPort).length, 1);
+  assert.deepEqual(patterns(noPort, CONTOSO), []);
   assert.equal(patterns(both, CONTOSO).length, 1);
+  assert.deepEqual(
+    patterns("ssh://git@vs-ssh.visualstudio.com/project/_ssh/repo"),
+    [],
+  );
+  assert.deepEqual(
+    patterns("ssh://<name>@vs-ssh.visualstudio.com/<repository>"),
+    [],
+  );
   assert.deepEqual(
     patterns("ssh://git@vs-ssh.visualstudio.com:22/project/_ssh/repo"),
     [],
@@ -513,6 +525,18 @@ test("loadDeny refuses a HEELR_DENY_LIST it can't read", () => {
     () => loadDeny({ HEELR_DENY_LIST: "/gone" }, null, () => null),
     /HEELR_DENY_LIST names \/gone/,
   );
+});
+
+test("findGit takes the first git in an absolute folder on PATH, and skips empty and relative ones", () => {
+  const posix = (path) => findGit(path, "linux", (file) => file !== "/a/git");
+  const windows = (path) => findGit(path, "win32", () => true);
+
+  assert.equal(posix(":.:bin:/a:/b:/c"), "/b/git");
+  assert.equal(
+    windows(';.;bin;C:bin;"C:\\Git\\cmd";D:\\x'),
+    "C:\\Git\\cmd\\git.exe",
+  );
+  assert.throws(() => posix(":.:bin:/a"), /git isn't on PATH/);
 });
 
 test("parseArgs reads each mode and refuses anything else", () => {
@@ -995,6 +1019,7 @@ function hooked(t) {
     "scripts/install-hooks.mjs",
     "scripts/leaks.mjs",
     ".githooks/commit-msg",
+    ".githooks/common.sh",
     ".githooks/pre-commit",
     ".githooks/pre-push",
   ]) {
@@ -1030,6 +1055,7 @@ function trapped({ repo, git }) {
   git("checkout", "--quiet", "-b", "trap");
   for (const hook of [
     "commit-msg",
+    "common.sh",
     "post-checkout",
     "post-commit",
     "pre-commit",
@@ -1111,6 +1137,112 @@ test("the installed hooks read the allow list of the branch they check", (t) => 
   const added = commit("-m", "see users/fabrikam/fix");
 
   assert.equal(added.status, 0, added.stdout + added.stderr);
+});
+
+test("pre-push checks each ref by the lists at its own tip, whichever branch is checked out", (t) => {
+  const { repo, env, git, attempt } = hooked(t);
+  const none = `core.hooksPath=${join(repo, "..", "none")}`;
+  const commit = (message) =>
+    git(
+      "-c",
+      none,
+      "commit",
+      "--quiet",
+      "--all",
+      "--allow-empty",
+      "-m",
+      message,
+    );
+  git("push", "--quiet", "origin", "main");
+  git("checkout", "--quiet", "-b", "named");
+  commit("see users/fabrikam/fix");
+  git("checkout", "--quiet", "-b", "by-bo", "main");
+  env.GIT_AUTHOR_EMAIL = "bo@example.com";
+  commit("by Bo");
+  git("checkout", "--quiet", "-b", "loose", "main");
+  writeFileSync(join(repo, "leaks.allow.txt"), "example.com\nfabrikam\n");
+  writeFileSync(join(repo, "leaks.identities.txt"), "example.com\n");
+  commit("see users/fabrikam/fix");
+
+  const named = attempt("push", "origin", "named");
+  const byBo = attempt("push", "origin", "by-bo");
+  const both = attempt("push", "origin", "loose", "named");
+  git("checkout", "--quiet", "main");
+  const loose = attempt("push", "origin", "loose");
+
+  for (const { status, stdout, stderr } of [named, both]) {
+    assert.equal(status, 1);
+    assert.match(
+      stdout + stderr,
+      /^the message of commit [0-9a-f]{7}:1: matches a branch/m,
+    );
+  }
+  assert.equal(byBo.status, 1);
+  assert.match(
+    byBo.stdout + byBo.stderr,
+    /^the author of commit [0-9a-f]{7}: isn't in leaks\.identities\.txt$/m,
+  );
+  assert.equal(loose.status, 0, loose.stdout + loose.stderr);
+});
+
+/**
+ * Puts programs at the repository's root, and gives git's own path and what ran. Off
+ * Windows, PATH starts with the folder you're in, since nothing else looks there.
+ */
+function planted({ repo, env }) {
+  const ran = join(repo, "..", "ran.txt");
+  const git = findGit(process.env.PATH, process.platform, existsSync);
+  if (process.platform === "win32") {
+    // Any program that isn't git prints what the check can't use, so the check fails.
+    const other = join(process.env.SystemRoot, "System32", "whoami.exe");
+    for (const name of ["git.exe", "node.exe"])
+      copyFileSync(other, join(repo, name));
+  } else {
+    for (const name of ["awk", "bash", "dirname", "git", "grep", "node"])
+      writeFileSync(
+        join(repo, name),
+        `#!/bin/sh\necho ${name} >> '${ran}'\nexit 1\n`,
+        { mode: 0o755 },
+      );
+    env.PATH = `:.:${process.env.PATH}`;
+  }
+  const whatRan = () => (existsSync(ran) ? readFileSync(ran, "utf8") : "");
+  return { git, whatRan };
+}
+
+test("the program doesn't run a git at the worktree's root", (t) => {
+  const setup = repository(t);
+  writeFileSync(join(setup.repo, "a.txt"), "clean\n");
+  setup.git("add", ".");
+  const { whatRan } = planted(setup);
+
+  const result = setup.run("--staged");
+
+  assert.equal(whatRan(), "");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test("the hooks run no program at the worktree's root", (t) => {
+  const setup = hooked(t);
+  const { git, whatRan } = planted(setup);
+  const attempt = (...args) =>
+    spawnSync(git, args, {
+      cwd: setup.repo,
+      env: setup.env,
+      encoding: "utf8",
+    });
+  const commit = (message) =>
+    attempt("commit", "--quiet", "--allow-empty", "-m", message);
+
+  const clean = commit("clean");
+  const named = commit("see users/fabrikam/fix");
+  const pushed = attempt("push", "origin", "main");
+
+  assert.equal(whatRan(), "");
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  assert.equal(named.status, 1);
+  assert.match(named.stderr, /^the commit message:1: matches a branch/m);
+  assert.equal(pushed.status, 0, pushed.stdout + pushed.stderr);
 });
 
 test("install-hooks in a worktree of a bare clone installs one copy for every worktree", (t) => {
@@ -1221,6 +1353,7 @@ test("install-hooks has git run only what it copied, and leaves the clone's own 
   const hooks = configuredHooks(git);
   assert.deepEqual(Object.keys(hooks), [
     "commit-msg",
+    "common.sh",
     "leaks.mjs",
     "pre-commit",
     "pre-push",
