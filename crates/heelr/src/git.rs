@@ -118,10 +118,16 @@ pub fn head(root: &Path) -> Result<Option<String>, Error> {
 /// `folder` isn't in a repository: neither it nor a folder above it holds a `.git`. Git
 /// can't say that itself, because it fails the same way in a repository it won't read,
 /// such as one whose index is damaged or that another user owns. So in a repository, a
-/// `git status` that fails is an error, and no answer.
+/// `git status` that fails is an error, and no answer. A folder that's in a repository but
+/// outside any working tree, such as the top folder of a bare clone with its worktrees
+/// beside it, has no change: git says so itself, and `git status` always fails there.
 pub fn uncommitted(folder: &Path) -> Result<Option<bool>, Error> {
     if !folder.ancestors().any(|above| above.join(".git").exists()) {
         return Ok(None);
+    }
+    let in_tree = try_git(folder, &["rev-parse", "--is-inside-work-tree"])?;
+    if in_tree.as_deref().map(str::trim) == Some("false") {
+        return Ok(Some(false));
     }
     let listed = git(
         folder,
@@ -436,6 +442,16 @@ mod tests {
             matches!(&found, Err(Error::Git { args, .. }) if args[0] == "status"),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn uncommitted_is_false_outside_any_working_tree_in_a_bare_clone() {
+        let clone = bare_clone();
+        fs::write(clone.path().join("loose.txt"), "loose\n").unwrap();
+
+        let found = uncommitted(clone.path()).unwrap();
+
+        assert_eq!(found, Some(false));
     }
 
     #[test]
