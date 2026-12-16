@@ -1,6 +1,6 @@
 # Review instructions
 
-These instructions guide automated pull request reviews in this repository. The agent reviewer (currently Greptile, on trial until 2026-12-20) reads them, and so can any other agent asked to review a pull request here. They add review-specific guidance, such as what each severity means, to [AGENTS.md](AGENTS.md), which stays the source of every other rule.
+These instructions guide any review of a change in this repository. Heelr's `standards` reviewer reads them as its rules in each round of a run's review, where the change is a run's branch and has no pull request yet. The agent reviewer reads them on a pull request, and a person reviewing here can follow them too. They add review-specific guidance, such as what each severity means, to [AGENTS.md](AGENTS.md), which stays the source of every other rule.
 
 ## What Important means here
 
@@ -15,25 +15,44 @@ Reserve Important for these. Everything else is Nit at most.
 - **A test that can't fail.** An assertion that holds whatever the code does, or a round trip that never checks the intermediate value. [AGENTS.md: Seeing tests fail](AGENTS.md#seeing-tests-fail) gives the example.
 - **A stale record.** A change to a command, a mod, a label, or a state file that leaves its `docs/` file, [PLAN.md](PLAN.md), or the diagram AGENTS.md names out of date.
 - **Work data.** A name, a URL, or text from a provider that isn't this repository's own, in a file, a fixture, a commit message, or a pull request's description: [AGENTS.md: Work data](AGENTS.md#work-data). So is a change to `leaks.allow.txt` or `scripts/leaks.mjs` that lets more through, because a real name in the allow list is itself a leak.
-- **Weaker review rules.** A change to `REVIEW.md`, `greptile.json`, or `AGENTS.md` that drops an Important item, raises the nit cap, or skips a path or a class of finding, without saying why. The agent reviewer reads these files from the pull request's own branch, so such a change can soften its own review.
+- **Weaker review rules.** A change to `REVIEW.md`, `greptile.json`, or `AGENTS.md` that drops an Important item, raises the nit cap, or skips a path or a class of finding, without saying why. A reviewer reads these files from the change's own branch: Heelr's rounds read `REVIEW.md` from the run's branch, and the agent reviewer reads all three from the pull request's. So such a change can soften its own review.
+
+## Severity in a Heelr review
+
+A Heelr reviewer records each finding as `must`, `should`, `consider`, or `note`. Heelr sends the confirmed findings of `should` or `must` back to the run's worker to fix, and a round with none of them is clean (`crates/heelr/src/fixes.rs`, `MUST_FIX`). The engineer reads the rest. Use these words as follows:
+
+| Severity   | Use it for                                                                                                                                | What it causes                                         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `must`     | An Important finding                                                                                                                      | The worker fixes it, and the round isn't clean         |
+| `should`   | A record the change makes wrong that "A stale record" doesn't cover, such as a code comment, a help text, or a doc that item doesn't name | The worker fixes it, and the round isn't clean         |
+| `consider` | A Nit, such as a writing-style finding                                                                                                    | It stays open for the engineer, and the round is clean |
+| `note`     | Something the engineer needs to know that nobody changes in this work, such as a check you couldn't make                                  | It stays open for the engineer, and the round is clean |
+
+In a Heelr round, the cap on nits counts `consider` and `note` together, and a `should` is outside it: report every `should`, because one left out leaves the round clean and the worker never fixes it. On a pull request, report a `should` as a Nit and a `note` as a comment with no severity. There all three count toward the cap together, with each `should` ahead of the rest, so the cap stays at five.
 
 ## Cap the nits
 
-Report at most five Nits per review, the ones a reader would notice first. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. Quote the words and give the plain rewrite.
+Report at most five Nits per review, the ones a reader would notice first. In a Heelr round a `should` doesn't count toward the five, and on a pull request it does: [Severity in a Heelr review](#severity-in-a-heelr-review) says why. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. Quote the words and give the plain rewrite.
 
 ## Don't report
 
 - Anything CI already enforces: formatting, ESLint, `tsc`, cspell, Clippy, the tests and their coverage gate, links, and the site's strict build.
 - Generated files, and the copy of Prism: `Cargo.lock`, `package-lock.json`, `website/uv.lock`, `mods/types/heelr.d.ts`, and `mods/heelr-review/prism.js`.
 - Wording, spelling, or titles inside a third party's quotation, title, or identifier.
-- An issue the pull request didn't introduce or make worse. Report one as pre-existing only when the changed lines depend on it.
+- An issue the change didn't introduce or make worse. Report one as pre-existing only when the changed lines depend on it.
 
 ## Always check
 
-- A pull request title follows Conventional Commits, and its description follows [AGENTS.md: Pull request descriptions](AGENTS.md#pull-request-descriptions).
 - A page added to the site has an entry in `website/pages/llms.txt`.
+- A change that contradicts the plan changes the plan in the same change.
+
+## On a pull request
+
+Skip this section when the change has no pull request, as in a round of a Heelr run's review.
+
+- The title follows Conventional Commits, and the description follows [AGENTS.md: Pull request descriptions](AGENTS.md#pull-request-descriptions).
+- A change that contradicts the plan says why under `## Why`.
 - A change that touches a mod says in its description whether `just check-mods` passed, and one that touches `crates/` names the commit `just verify-windows` passed at.
-- A change that contradicts the plan changes the plan in the same pull request, and says why under `## Why`.
 
 ## Evidence
 
