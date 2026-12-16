@@ -428,6 +428,13 @@ pub struct Thread {
 }
 
 impl Thread {
+    /// Whether the thread waits for verifiers: no verdict yet, and more than a note. A note
+    /// says what nobody on the run can settle, such as a package version no one checked, so
+    /// it goes to no verifier and stays in the review for the engineer.
+    pub fn awaits_verdict(&self) -> bool {
+        self.verdict == Verdict::Unverified && self.finding.severity != Severity::Note
+    }
+
     /// Whether the worker left the code as it is: its latest reply proposes `wontfix`.
     pub fn declined(&self) -> bool {
         self.replies
@@ -479,9 +486,11 @@ pub struct Report {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Recorded {
     pub schema: u32,
-    /// The finding it recorded. `None` when an earlier round already settled it.
+    /// The finding it recorded. `None` when an earlier round already settled it, or
+    /// noted it and this is a note too.
     pub finding: Option<Finding>,
-    /// The earlier finding with the same key, and its verdict, when one settled it.
+    /// The earlier finding with the same key, and its verdict, when one settled it or
+    /// noted it. A note's verdict is `Unverified`, because no verifier judges one.
     pub known: Option<(String, Verdict)>,
 }
 
@@ -492,6 +501,9 @@ impl Recorded {
             (Some(finding), _) => format!(
                 "recorded {} against round {}: {}:{}",
                 finding.id, finding.round, finding.file, finding.line
+            ),
+            (None, Some((id, Verdict::Unverified))) => format!(
+                "not recorded: {id} is the same note from an earlier round, and it's kept for the engineer"
             ),
             (None, Some((id, verdict))) => format!(
                 "not recorded: {id} is the same finding from an earlier round, and it was {}",
@@ -776,15 +788,18 @@ pub fn record(
                 .into_iter()
                 .filter(|finding| finding.round < round.n && finding.key == key)
                 .map(|finding| {
-                    (
-                        finding.id.clone(),
-                        verdict(
-                            &votes_on(&entries, &finding.id),
-                            asked_in(&entries, finding.round),
-                        ),
-                    )
+                    let verdict = verdict(
+                        &votes_on(&entries, &finding.id),
+                        asked_in(&entries, finding.round),
+                    );
+                    // No verifier judges a note, so a note recorded again over one adds
+                    // nothing for the engineer.
+                    let noted =
+                        finding.severity == Severity::Note && report.severity == Severity::Note;
+                    (finding.id.clone(), verdict, noted)
                 })
-                .find(|(_, verdict)| verdict.settles());
+                .find(|(_, verdict, noted)| verdict.settles() || *noted)
+                .map(|(id, verdict, _)| (id, verdict));
             if let Some(known) = earlier {
                 let recorded = Recorded {
                     schema: review::SCHEMA,

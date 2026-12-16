@@ -405,9 +405,7 @@ fn hand_back(
             None => {}
         }
         let (threads, _) = findings::threads(space, worktree, round.n)?;
-        let waiting = threads
-            .iter()
-            .any(|thread| thread.verdict == Verdict::Unverified);
+        let waiting = threads.iter().any(Thread::awaits_verdict);
         if waiting && !space.verifier_brief(worktree, round.n).exists() {
             continue;
         }
@@ -664,9 +662,7 @@ fn to_verify<'a>(
         if reading {
             return Ok(None);
         }
-        let waiting = threads
-            .iter()
-            .any(|thread| thread.verdict == Verdict::Unverified);
+        let waiting = threads.iter().any(Thread::awaits_verdict);
         if waiting && !space.verifier_brief(worktree, round.n).exists() {
             return Ok(Some(round));
         }

@@ -108,10 +108,7 @@ pub fn turn_ended(
             if said.iter().any(|done| done.not_reviewed.is_none()) {
                 if threads.is_empty() {
                     lines.push(format!("{heading}: the {title} found nothing"));
-                } else if threads
-                    .iter()
-                    .all(|thread| thread.verdict != Verdict::Unverified)
-                {
+                } else if threads.iter().all(|thread| !thread.awaits_verdict()) {
                     lines.push(format!("{heading}: {}", verdicts(&threads)));
                 }
             } else {
@@ -146,11 +143,17 @@ fn still_judging(hc: &impl Hc, space_id: &str, worktree: &str, ended: &str) -> u
         .count()
 }
 
-/// How many of a round's threads have each verdict, such as `2 confirmed, 1 rejected`.
+/// How many of a round's threads have each verdict, such as `2 confirmed, 1 rejected`. A note
+/// no verifier judges counts as `note`.
 fn verdicts(threads: &[Thread]) -> String {
     let mut counts: Vec<(&str, usize)> = Vec::new();
     for thread in threads {
-        let words = thread.verdict.words();
+        // No verifier judges a note, so it's counted as one, and not as waiting.
+        let words = if thread.verdict == Verdict::Unverified && !thread.awaits_verdict() {
+            "note"
+        } else {
+            thread.verdict.words()
+        };
         match counts.iter_mut().find(|(known, _)| *known == words) {
             Some((_, count)) => *count += 1,
             None => counts.push((words, 1)),
@@ -954,6 +957,36 @@ mod tests {
             closed(
                 Close::Ready,
                 "round 1 of its review, read by `standards`, found nothing to fix, and 2 findings are still open: `heelr review show` lists them"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_starts_no_verifier_for_a_round_with_notes_alone_and_keeps_them_for_the_engineer()
+    {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let note = Report {
+            severity: findings::Severity::Note,
+            ..on_line(2)
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        let hc = watcher();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 4);
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
+        assert_eq!(
+            said.line,
+            format!("review of {}, round 1: 1 note", name_of(&repo))
+        );
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
             )
         );
     }
