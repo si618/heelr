@@ -237,7 +237,7 @@ pub(crate) fn read(
             since: since.map(|since| since.n),
             from,
             files: &files,
-            has_rules: git::lines(root, &round.snapshot, RULES_FILE)?.is_some(),
+            has_rules: git::lines(root, round.rules_from(), RULES_FILE)?.is_some(),
             own_from: own_from(root, round)?,
             others: &others,
             known: &known,
@@ -437,8 +437,8 @@ struct Slice<'a> {
     /// base.
     from: &'a str,
     files: &'a [Change],
-    /// Whether the snapshot holds the repository's own standards, which the standards
-    /// reviewer judges by.
+    /// Whether the commit the round's rules come from holds the repository's own standards,
+    /// which the standards reviewer judges by.
     has_rules: bool,
     /// The newest commit the run's branch merged in from a base branch, when it holds every
     /// other one, so the run's own change is the diff from it.
@@ -556,18 +556,21 @@ fn brief(slice: &Slice) -> String {
     if !in_list && (slice.gets_brief || slice.reviewer == Reviewer::Standards) {
         text.push('\n');
     }
-    // The file says what the standards are for. Only Heelr knows where this round froze
-    // them, so a file of the engineer's own can't point the reviewer at another copy.
+    // The file says what the standards are for. Only Heelr knows which commit holds them,
+    // so a file of the engineer's own can't point the reviewer at another copy. It's never
+    // the round's, so a change can't loosen the rules it's judged by.
     if slice.reviewer == Reviewer::Standards {
+        let rules = round.rules_from();
         if slice.has_rules {
             let _ = writeln!(
                 text,
-                "- **This round's standards:** read them with `git show {to}:{RULES_FILE}`."
+                "- **This round's standards:** read them with `git show {rules}:{RULES_FILE}`."
             );
         } else {
             let _ = writeln!(
                 text,
-                "- **This round's standards:** the repository has no `{RULES_FILE}`."
+                "- **This round's standards:** `{rules}` has no `{RULES_FILE}`, so read the \
+                 instruction files with `git show {rules}:<path>`."
             );
         }
         let others: Vec<String> = slice

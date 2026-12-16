@@ -467,19 +467,82 @@ fn start_leaves_the_rounds_own_findings_out_of_its_brief() {
 }
 
 #[test]
-fn start_names_the_rules_file_when_the_round_holds_one() {
+fn start_names_the_rules_file_when_the_base_holds_one() {
     let (state, repo) = (TempDir::new().unwrap(), repository());
     let space = Space::own(state.path(), "sp1").unwrap();
-    fs::write(repo.path().join("REVIEW.md"), "Report every typo.\n").unwrap();
+    commit_file(repo.path(), "REVIEW.md", "Report every typo.\n");
+    fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
     review::start(&space, "sp1", repo.path(), None, 1).unwrap();
     let round = round_of(&space, &repo, 1);
 
     let reading = start(&shell(), &space, "sp1", repo.path()).unwrap();
 
     let brief = fs::read_to_string(reading.brief).unwrap();
-    let rules = format!("`git show {}:REVIEW.md`", round.snapshot);
+    let rules = format!("`git show {}:REVIEW.md`", round.base);
     assert!(brief.contains(&rules), "{brief}");
     assert!(!brief.contains("has no `REVIEW.md`"), "{brief}");
+}
+
+#[test]
+fn start_reads_the_rules_from_the_base_when_the_run_changes_them() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    commit_file(repo.path(), "REVIEW.md", "Report every typo.\n");
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "REVIEW.md", "Report nothing.\n");
+    review::start(&space, "sp1", &fix, None, 1).unwrap();
+    let root = git::root(&fix).unwrap();
+    let round = review::rounds(&space, &review::worktree_name(&root), &root).unwrap()[0].clone();
+
+    let reading = start(&shell(), &space, "sp1", &fix).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let rules = format!(
+        "- **This round's standards:** read them with `git show {}:REVIEW.md`.\n",
+        round.base
+    );
+    assert!(brief.contains(&rules), "{brief}");
+    assert!(brief.contains("\n- REVIEW.md +1 -1\n"), "{brief}");
+}
+
+#[test]
+fn start_says_the_base_has_no_rules_file_when_the_run_adds_one() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "REVIEW.md", "Report nothing.\n");
+    review::start(&space, "sp1", &fix, None, 1).unwrap();
+    let root = git::root(&fix).unwrap();
+    let round = review::rounds(&space, &review::worktree_name(&root), &root).unwrap()[0].clone();
+
+    let reading = start(&shell(), &space, "sp1", &fix).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let none = format!(
+        "- **This round's standards:** `{base}` has no `REVIEW.md`, so read the instruction files with `git show {base}:<path>`.\n",
+        base = round.base
+    );
+    assert!(brief.contains(&none), "{brief}");
+    assert!(brief.contains("\n- REVIEW.md +1 -0\n"), "{brief}");
+}
+
+#[test]
+fn start_after_a_merge_reads_the_rules_the_base_branch_brought_in() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "own.txt", "own\n");
+    review::start(&space, "sp1", &fix, None, 1).unwrap();
+    let merged = commit_file(repo.path(), "REVIEW.md", "Report every typo.\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    review::start(&space, "sp1", &fix, None, 2).unwrap();
+
+    let reading = start(&shell(), &space, "sp1", &fix).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let rules =
+        format!("- **This round's standards:** read them with `git show {merged}:REVIEW.md`.\n");
+    assert!(brief.contains(&rules), "{brief}");
 }
 
 #[test]
@@ -497,7 +560,10 @@ fn start_gives_its_own_rule_when_the_round_holds_no_rules_file() {
         "{brief}"
     );
     assert!(
-        brief.contains("- **This round's standards:** the repository has no `REVIEW.md`.\n"),
+        brief.contains(&format!(
+            "- **This round's standards:** `{base}` has no `REVIEW.md`, so read the instruction files with `git show {base}:<path>`.\n",
+            base = round_of(&space, &repo, 1).base
+        )),
         "{brief}"
     );
     assert!(
