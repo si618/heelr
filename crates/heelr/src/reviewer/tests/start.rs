@@ -812,3 +812,48 @@ fn start_gives_no_own_change_when_the_newest_commit_merged_in_does_not_hold_the_
     assert!(round.merges.iter().all(|merged| merged.branch == "space"));
     assert!(!brief.contains("The run's own change"), "{brief}");
 }
+
+#[test]
+fn start_after_merges_of_both_base_branches_gives_the_own_change_when_the_newest_holds_the_others()
+{
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    let drover = clone.path().join("space");
+    let main = clone.path().join("main");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+    );
+    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
+        .unwrap()
+        .folder;
+    commit_file(&fix, "own.txt", "own\n");
+    review::start(&space, "sp1", &fix, None, 1).unwrap();
+    commit_file(&drover, "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+    run(
+        &main,
+        &["merge", "--quiet", "--no-ff", "--no-edit", "space"],
+    );
+    let newest = commit_file(&main, "a.txt", "a\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    review::start(&space, "sp1", &fix, None, 2).unwrap();
+    let root = git::root(&fix).unwrap();
+    let round = review::rounds(&space, &review::worktree_name(&root), &root).unwrap()[1].clone();
+
+    let reading = start(&shell(), &space, "sp1", &fix).unwrap();
+
+    let brief = fs::read_to_string(reading.brief).unwrap();
+    let branches: Vec<&str> = round
+        .merges
+        .iter()
+        .map(|merged| merged.branch.as_str())
+        .collect();
+    let own = format!(
+        "- **The run's own change:** `git diff {newest} {}`",
+        round.snapshot
+    );
+    // `main` merged `space` before the run merged `main`, so its commit holds the other.
+    assert_eq!(branches, ["main", "space"]);
+    assert!(brief.contains(&own), "{brief}");
+}
