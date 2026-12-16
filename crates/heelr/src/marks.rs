@@ -235,9 +235,16 @@ pub fn notes_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Thread>
                 && thread.finding.severity == Severity::Note
                 && thread.verdict == Verdict::Unverified
                 && !thread.declined()
-                && latest(&entries, &thread.finding.id).is_none_or(|latest| latest.mark != Mark::Up)
+                && !settled(&entries, thread)
         })
         .collect())
+}
+
+/// Whether the engineer settled the note `thread` shows: its latest mark is a thumb up. A
+/// thumb up on any other finding asks for its fix, and settles nothing.
+pub(crate) fn settled(entries: &[Entry], thread: &Thread) -> bool {
+    thread.finding.severity == Severity::Note
+        && latest(entries, &thread.finding.id).is_some_and(|latest| latest.mark == Mark::Up)
 }
 
 /// The marks in `entries` that the next submission sends, in the order the log holds

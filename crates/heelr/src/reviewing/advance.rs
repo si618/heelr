@@ -560,10 +560,13 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Close
         Some(why) => (Close::Stopped, why),
         None if !any_said => return Ok(None),
         None if fixes.is_empty() => {
-            // A later round doesn't record a note again, so an earlier round's still stands.
+            // A later round doesn't record a note again, so an earlier round's still stands,
+            // and a note the engineer settled with a thumb up stands in no round.
+            let entries = findings::entries(space, worktree)?;
             let stand = threads
                 .iter()
                 .filter(|thread| matches!(thread.verdict, Verdict::Confirmed | Verdict::Unverified))
+                .filter(|thread| !marks::settled(&entries, thread))
                 .count()
                 + marks::notes_before(space, worktree, n)?.len();
             // Which reviewers read it says what kind of review found nothing.
