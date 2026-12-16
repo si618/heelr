@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::{Close, Closed, heading};
 use crate::error::Error;
 use crate::fixes;
-use crate::hc::{Hc, is_not_found};
+use crate::hc::{AgentState, Hc, is_not_found};
 use crate::review::Round;
 use crate::state::{Space, write_whole};
 
@@ -37,18 +37,25 @@ pub(super) struct Untasked {
     pub reason: Option<String>,
     /// When `hc` started the agent, in milliseconds since the Unix epoch.
     pub at: u64,
+    /// The agent's turn when it was recorded, as `hc` counts it. A later turn, or an agent
+    /// that works, says the task went, so it isn't typed again. `None` when `hc` couldn't
+    /// say.
+    #[serde(default)]
+    pub turn: Option<u64>,
     /// Whether the news that the round needs the engineer has been made.
     #[serde(default)]
     pub told: bool,
 }
 
 /// Records that `hc` started `agent` in the terminal `address` for round `n` of the review
-/// of `worktree`, at `at`, without sending its task.
+/// of `worktree`, at `at`, without sending its task, with the agent's turn as `hc` says it
+/// is now.
 #[expect(
     clippy::too_many_arguments,
     reason = "a record's fields, and where it goes"
 )]
 pub(super) fn note(
+    hc: &impl Hc,
     space: &Space,
     worktree: &str,
     n: u32,
@@ -66,6 +73,7 @@ pub(super) fn note(
         message,
         reason: reason.map(str::to_string),
         at,
+        turn: hc.terminal(address).ok().map(|detail| detail.turn),
         told: false,
     });
     write(space, worktree, n, &waiting)
@@ -102,6 +110,23 @@ pub(super) fn retry(
     let mut kept = Vec::new();
     let mut needs_you = Vec::new();
     for mut untasked in waiting {
+        // A send the watcher's limit ended after `hc` typed the message is reported as failed,
+        // so an agent that has started a turn since the record, or works, got its task.
+        if let Some(turn) = untasked.turn
+            && hc.terminal(&untasked.address).is_ok_and(|detail| {
+                detail.turn > turn
+                    || detail
+                        .status
+                        .as_ref()
+                        .is_some_and(|status| status.state == AgentState::Working)
+            })
+        {
+            tried.lines.push(format!(
+                "{heading}: the {} in terminal {} has its task",
+                untasked.agent, untasked.address
+            ));
+            continue;
+        }
         let sent = match untasked.message.as_deref() {
             None => Err("Heelr couldn't read its template, so it has nothing to type".to_string()),
             Some(message) => match hc.send(&untasked.address, message) {
@@ -343,6 +368,69 @@ mod tests {
     }
 
     #[test]
+    fn retry_types_nothing_into_an_agent_that_started_a_turn_since_the_record() {
+        let (_state, repo, space, owed) = started_unsent();
+        let mut waiting = read(&space, &name_of(&repo), 1).unwrap();
+        waiting[0].turn = Some(0);
+        write(&space, &name_of(&repo), 1, &waiting).unwrap();
+        let mut hc = waiting_in_t99(&repo);
+        hc.terminals.last_mut().unwrap().turn = 1;
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 20);
+
+        assert_eq!(hc.sent.borrow().len(), 0);
+        assert!(
+            said.line
+                .contains("the standards reviewer in terminal t99 has its task"),
+            "{}",
+            said.line
+        );
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_types_nothing_into_an_agent_that_works() {
+        let (_state, repo, space, owed) = started_unsent();
+        let mut waiting = read(&space, &name_of(&repo), 1).unwrap();
+        waiting[0].turn = Some(0);
+        write(&space, &name_of(&repo), 1, &waiting).unwrap();
+        let mut hc = watcher();
+        let mut standards = reviewer("t99", "standards", Some("working"), 0);
+        standards
+            .labels
+            .insert(REVIEW_LABEL.to_string(), name_of(&repo));
+        hc.terminals.push(standards);
+
+        retry_review(&hc, &space, "sp1", &owed, 20);
+
+        assert_eq!(hc.sent.borrow().len(), 0);
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn note_records_the_turn_hc_gives_the_agent() {
+        let (_state, repo, space, _owed) = started_unsent();
+        let mut hc = waiting_in_t99(&repo);
+        hc.terminals.last_mut().unwrap().turn = 3;
+
+        note(
+            &hc,
+            &space,
+            &name_of(&repo),
+            1,
+            "verifier",
+            "t99",
+            None,
+            None,
+            9,
+        )
+        .unwrap();
+
+        let waiting = read(&space, &name_of(&repo), 1).unwrap();
+        assert_eq!(waiting[0].turn, Some(3));
+    }
+
+    #[test]
     fn retry_drops_an_agent_whose_terminal_is_gone() {
         let (_state, repo, space, owed) = started_unsent();
         let hc = watcher();
@@ -403,9 +491,22 @@ mod tests {
     #[test]
     fn note_replaces_what_waits_for_the_same_terminal_and_keeps_the_rest() {
         let (_state, repo, space, _owed) = started_unsent();
+        let hc = watcher();
 
-        note(&space, &name_of(&repo), 1, "verifier", "t99", None, None, 9).unwrap();
         note(
+            &hc,
+            &space,
+            &name_of(&repo),
+            1,
+            "verifier",
+            "t99",
+            None,
+            None,
+            9,
+        )
+        .unwrap();
+        note(
+            &hc,
             &space,
             &name_of(&repo),
             1,
@@ -433,6 +534,7 @@ mod tests {
             message: None,
             reason: Some("a dialogue is open".to_string()),
             at: 0,
+            turn: None,
             told: false,
         };
 

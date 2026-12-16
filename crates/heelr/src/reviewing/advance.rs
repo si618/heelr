@@ -123,6 +123,7 @@ pub(super) fn advance(
                     lines.push(format!("{heading}: started {}", verifying.started()));
                     for verifier in verifying.verifiers.iter().filter(|v| !v.task_sent) {
                         untasked::note(
+                            hc,
                             space,
                             worktree,
                             round.n,
@@ -290,6 +291,7 @@ pub(super) fn advance(
                 // never typed twice.
                 if !reading.task_sent && !reading.adopted {
                     untasked::note(
+                        hc,
                         space,
                         worktree,
                         latest.n,
