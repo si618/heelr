@@ -9,10 +9,10 @@ use crate::error::Error;
 use crate::hc::{Hc, Sending};
 use crate::publish_artifact::Request;
 
-/// How long the watcher waits for a line to go before it leaves it with `hc`. An agent at an
-/// empty prompt takes a line in about half a second, so several pieces of news follow each
-/// other in one go.
-const BRIEF: Duration = Duration::from_secs(1);
+/// How long the watcher waits for a line to go before it leaves it with `hc`, and for a held
+/// line to go once the drover's status changes. An agent at an empty prompt takes a line in
+/// about half a second, so several pieces of news follow each other in one go.
+pub(super) const BRIEF: Duration = Duration::from_secs(1);
 
 /// What a line to the drover is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,9 +65,10 @@ impl<'h> Outbox<'h> {
         Ok(false)
     }
 
-    /// What came of the line `hc` held, with the drover it was for, once it's known.
-    pub(super) fn ended(&mut self) -> Option<(String, Carried, Result<(), Error>)> {
-        let ended = self.held.as_mut()?.sending.ended(Duration::ZERO)?;
+    /// What came of the line `hc` held, with the drover it was for, once it's known, waiting
+    /// up to `wait` for it.
+    pub(super) fn ended(&mut self, wait: Duration) -> Option<(String, Carried, Result<(), Error>)> {
+        let ended = self.held.as_mut()?.sending.ended(wait)?;
         let held = self.held.take()?;
         Some((held.drover, held.carried, ended.map(|_| ())))
     }
@@ -84,23 +85,21 @@ impl<'h> Outbox<'h> {
         }
     }
 
-    /// Whether the line `hc` holds is a request to publish.
-    pub(super) const fn is_holding_request(&self) -> bool {
-        matches!(
-            self.held,
+    /// The request to publish that `hc` holds, if the line it holds is one.
+    pub(super) const fn held_request(&self) -> Option<&Request> {
+        match &self.held {
             Some(Held {
-                carried: Carried::Publish { .. },
+                carried: Carried::Publish { request, .. },
                 ..
-            })
-        )
+            }) => Some(request),
+            _ => None,
+        }
     }
 
     /// Cancels the request to publish that `hc` holds, and returns the drover it was for.
     /// Held news stays.
     pub(super) fn cancel_request(&mut self) -> Option<String> {
-        if !self.is_holding_request() {
-            return None;
-        }
+        self.held_request()?;
         self.held.take().map(|held| held.drover)
     }
 

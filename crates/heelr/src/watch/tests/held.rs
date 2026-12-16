@@ -86,6 +86,36 @@ fn watch_sends_held_news_once_and_the_next_after_it() {
 }
 
 #[test]
+fn watch_records_held_news_at_the_drovers_status_change_that_follows_it() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let hc = delivered_then(vec![status("t2", "working"), status("t1", "working")]);
+    hc.hold_sends.borrow_mut().push_back(u32::MAX);
+    hc.type_held_while_waited.set(true);
+
+    let out = written(folder.path(), &hc);
+
+    assert_eq!(typed_into(&hc), ["t1"], "{out}");
+    assert!(out.contains("t1 took the news `hc` held"), "{out}");
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let log = space.news().read::<News>().unwrap().records;
+    assert!(taken::not_taken(&space, &log, 9).unwrap().is_empty());
+}
+
+#[test]
+fn watch_waits_for_held_news_only_at_the_drovers_status_change() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let hc = delivered_then(vec![status("t2", "working"), Event::Heartbeat]);
+    hc.hold_sends.borrow_mut().push_back(u32::MAX);
+    hc.type_held_while_waited.set(true);
+
+    let out = written(folder.path(), &hc);
+
+    assert_eq!(typed_into(&hc), [""; 0], "{out}");
+}
+
+#[test]
 fn watch_sends_held_news_again_when_hc_then_refuses_it() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 4);
@@ -143,6 +173,7 @@ fn settle_held_asks_again_for_a_page_that_changed_while_hc_held_the_request() {
             &mut outbox,
             &mut VecDeque::new(),
             &mut asker,
+            Duration::ZERO,
             5,
             &mut journal(&mut Vec::new()),
         );
@@ -259,6 +290,36 @@ fn watch_cancels_a_held_request_once_the_report_is_off() {
 
     assert_eq!(typed_into(&hc), [""; 0], "{out}");
     assert_eq!(hc.cancelled.borrow().len(), 1, "{out}");
+}
+
+#[test]
+fn watch_cancels_a_held_request_for_a_new_artifact_once_a_url_is_recorded_and_names_it_next() {
+    let folder = tempfile::tempdir().unwrap();
+    publishing(folder.path());
+    let hc = held_until_the_third_event(3);
+    let url = "https://claude.ai/artifact/0b1c2d3e";
+
+    let out = written_while(folder.path(), &hc, |event| {
+        if event == 2 {
+            let change = publish_artifact::Change::Url(url.to_string());
+            publish_artifact::change(&FakeHc::default(), folder.path(), Some("sp1"), change, 9)
+                .unwrap();
+        }
+    });
+
+    let cancelled = hc.cancelled.borrow();
+    assert_eq!(cancelled.len(), 1, "{out}");
+    assert!(
+        cancelled[0].ends_with("and record its URL"),
+        "{cancelled:?}"
+    );
+    let sent = hc.sent.borrow();
+    assert_eq!(sent.len(), 1, "{out}");
+    assert!(sent[0].1.ends_with(&format!(" to {url}")), "{sent:?}");
+    assert!(
+        out.contains("cancelled the request to publish `hc` held for t1: the recorded URL changed"),
+        "{out}"
+    );
 }
 
 #[test]
