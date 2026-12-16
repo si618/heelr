@@ -165,6 +165,10 @@ pub struct Diff {
     /// sends with its own. The diff has no row for them: their lines are counted in the
     /// round each was made on.
     pub pending_before: Vec<Comment>,
+    /// The notes of earlier rounds that no verifier judged. A later round doesn't record
+    /// a note again, so they're listed here for the engineer. The diff has no row for
+    /// them: their lines are those of the round each was recorded in.
+    pub notes_before: Vec<Thread>,
     /// The comments and the findings the next submission sends a mark on, by id, on this
     /// round or any other.
     pub marks_to_send: Vec<String>,
@@ -324,6 +328,7 @@ fn read(
     let follow_ups = follow_ups::of(space, &worktree, &ids)?;
     let submissions = submit::of_round(space, &worktree, found.n)?;
     let pending_before = submit::pending_before(space, &worktree, found.n)?;
+    let notes_before = findings::notes_before(space, &worktree, found.n)?;
     let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
     let marks_to_send = marks::to_send(&entries, &handed)
         .into_iter()
@@ -357,6 +362,7 @@ fn read(
         handed_back,
         submissions,
         pending_before,
+        notes_before,
         marks_to_send,
         follow_ups_to_send,
         waiting,
@@ -776,6 +782,17 @@ impl Diff {
         }
         for comment in self.unplaced_comments.iter().filter_map(comment) {
             let _ = write!(text, "\n  {}", comment.to_line());
+        }
+        if !self.notes_before.is_empty() {
+            text.push_str("\nnoted in an earlier round, and judged by no verifier");
+        }
+        for thread in &self.notes_before {
+            let _ = write!(
+                text,
+                "\n  {}, as round {} froze it",
+                thread.to_line(),
+                thread.finding.round
+            );
         }
         text
     }

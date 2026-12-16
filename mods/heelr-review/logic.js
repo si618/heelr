@@ -778,6 +778,17 @@ function threadOf(diff, id) {
 }
 
 /**
+ * The thread of an earlier round's note that no verifier judged, or null. A later round
+ * doesn't record a note again, so heelr lists it in `notes_before`. You read it, and
+ * don't mark it or follow it up from here.
+ * @param {ReviewDiff} diff
+ * @param {string | null} id
+ */
+function noteBefore(diff, id) {
+  return (diff.notes_before ?? []).find((t) => t.finding.id === id) ?? null;
+}
+
+/**
  * What the worker answered to a comment or in a finding's thread, the earliest first. A
  * thread of findings is one thread, so an answer to a finding it stands for is in it.
  * @param {ReviewDiff} diff
@@ -2021,8 +2032,9 @@ export const raised = (cap) => (cap ?? FILE_CAP) + 1000;
  * the diff shows: a comment on the file as a whole, and a comment or a finding on a line
  * of it too far from a change. Each says where it is. With no `path`, they're the ones
  * on the round's page: a comment on the round, a comment or a finding on a file the
- * round didn't change, and last each comment still pending on an earlier round, with its
- * round. Comments come before findings.
+ * round didn't change, and each comment still pending on an earlier round, with its
+ * round. Comments come before findings, and last come the notes of earlier rounds that no
+ * verifier judged, each with its round.
  * @param {ReviewDiff} diff
  * @param {string | null} path
  * @returns {(FindingItem | CommentItem)[]}
@@ -2063,7 +2075,15 @@ export function outside(diff, path) {
       ...findingRow(diff, thread),
       place: placeOf(thread.finding),
     }));
-  return [...comments, ...before, ...findings];
+  const notes = (path === null ? (diff.notes_before ?? []) : []).map(
+    (thread) => ({
+      key: findingKey(thread.finding.id),
+      kind: /** @type {const} */ ("finding"),
+      ...findingRow(diff, thread),
+      place: `${placeOf(thread.finding)} · round ${thread.finding.round}`,
+    }),
+  );
+  return [...comments, ...before, ...findings, ...notes];
 }
 
 /**
@@ -2213,6 +2233,12 @@ export function threadRows(diff) {
       key: `thread|${comment.id}`,
       ...commentRow(diff, comment),
       finding: false,
+      path: null,
+    })),
+    ...(diff.notes_before ?? []).map((thread) => ({
+      key: `thread|${thread.finding.id}`,
+      ...findingRow(diff, thread),
+      finding: true,
       path: null,
     })),
   ];
@@ -3471,7 +3497,7 @@ function placeOf(finding) {
  * @returns {{ label: string, text: string, colour?: string }[]}
  */
 export function detail(diff, id) {
-  const thread = threadOf(diff, id);
+  const thread = threadOf(diff, id) ?? noteBefore(diff, id);
   if (!thread) return [];
   const { finding } = thread;
   const verdict = VERDICTS[thread.verdict] ?? String(thread.verdict);

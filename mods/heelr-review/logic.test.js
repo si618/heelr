@@ -3328,6 +3328,56 @@ test("outside lists a comment pending on an earlier round on the round's page, w
   );
 });
 
+// Round 2's diff while F2, a note round 1 recorded, waits for the engineer.
+const noteBefore = () => ({
+  ...diff(),
+  notes_before: [
+    thread(
+      "F2",
+      { verdict: "unverified" },
+      { severity: "note", line: 9, end_line: 9, summary: "nobody checked it" },
+    ),
+  ],
+});
+
+test("outside lists an earlier round's note on the round's page, last, with its round", () => {
+  const onRound = outside(noteBefore(), null);
+  const onFile = outside(noteBefore(), "src/a.rs");
+
+  assert.deepEqual(
+    onRound.map((item) => `${item.key} · ${item.label} · ${item.place}`),
+    ["finding-F2 · F2 note · src/a.rs:9 · round 1"],
+  );
+  assert.deepEqual(onFile, []);
+});
+
+test("threadRows lists an earlier round's note on the round's page", () => {
+  const rows = threadRows(noteBefore());
+
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.finding, r.path]),
+    [
+      ["thread|F1", true, "src/a.rs"],
+      ["thread|F2", true, null],
+    ],
+  );
+});
+
+test("detail gives an earlier round's note, and offers no mark or follow-up on it", () => {
+  const parts = detail(noteBefore(), "F2");
+
+  assert.deepEqual(
+    parts.map((part) => [part.label, part.text]),
+    [
+      ["F2 note · not verified · standards", "nobody checked it"],
+      ["Where", "src/a.rs:9"],
+      ["Fails when", "a caller that passes two gets nothing"],
+    ],
+  );
+  assert.deepEqual(markRows(noteBefore(), "F2"), []);
+  assert.deepEqual(followRows(noteBefore(), "F2"), []);
+});
+
 test("outside names a renamed file's comment in the base by the file's page", () => {
   const moved = file("new.rs", [row("added", null, 1, "x")], {
     old_path: "old.rs",
