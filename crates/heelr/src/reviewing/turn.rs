@@ -108,10 +108,7 @@ pub fn turn_ended(
             if said.iter().any(|done| done.not_reviewed.is_none()) {
                 if threads.is_empty() {
                     lines.push(format!("{heading}: the {title} found nothing"));
-                } else if threads
-                    .iter()
-                    .all(|thread| thread.verdict != Verdict::Unverified)
-                {
+                } else if threads.iter().all(|thread| !thread.awaits_verdict()) {
                     lines.push(format!("{heading}: {}", verdicts(&threads)));
                 }
             } else {
@@ -146,11 +143,17 @@ fn still_judging(hc: &impl Hc, space_id: &str, worktree: &str, ended: &str) -> u
         .count()
 }
 
-/// How many of a round's threads have each verdict, such as `2 confirmed, 1 rejected`.
+/// How many of a round's threads have each verdict, such as `2 confirmed, 1 rejected`. A note
+/// no verifier judges counts as `note`.
 fn verdicts(threads: &[Thread]) -> String {
     let mut counts: Vec<(&str, usize)> = Vec::new();
     for thread in threads {
-        let words = thread.verdict.words();
+        // No verifier judges a note, so it's counted as one, and not as waiting.
+        let words = if thread.verdict == Verdict::Unverified && !thread.awaits_verdict() {
+            "note"
+        } else {
+            thread.verdict.words()
+        };
         match counts.iter_mut().find(|(known, _)| *known == words) {
             Some((_, count)) => *count += 1,
             None => counts.push((words, 1)),
@@ -959,6 +962,36 @@ mod tests {
     }
 
     #[test]
+    fn turn_ended_starts_no_verifier_for_a_round_with_notes_alone_and_keeps_them_for_the_engineer()
+    {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let note = Report {
+            severity: findings::Severity::Note,
+            ..on_line(2)
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        let hc = watcher();
+
+        let said = turn_ended(&hc, &space, "sp1", &reviewer_of(&repo), None, 4);
+
+        assert_eq!(hc.launched.borrow().len(), 0);
+        assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
+        assert_eq!(
+            said.line,
+            format!("review of {}, round 1: 1 note", name_of(&repo))
+        );
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+            )
+        );
+    }
+
+    #[test]
     fn turn_ended_leaves_out_of_the_count_a_finding_the_verifier_rejected() {
         let (_state, repo, space) = reviewed();
         deliver(&space, Some(repo.path()));
@@ -969,6 +1002,107 @@ mod tests {
         findings::vote(&space, repo.path(), "F1", false, "it's read", false, 4).unwrap();
 
         let said = turn_ended(&watcher(), &space, "sp1", &verifier_of(&repo), None, 5);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_counts_an_earlier_rounds_note_as_open_when_the_run_is_ready() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let note = Report {
+            severity: findings::Severity::Note,
+            ..on_line(2)
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+        next_round(&space, &repo, 5);
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 6).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 7);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_leaves_out_of_the_count_an_earlier_note_the_engineer_settled() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let note = Report {
+            severity: findings::Severity::Note,
+            ..on_line(2)
+        };
+        findings::record(&space, repo.path(), None, note, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);
+        next_round(&space, &repo, 5);
+        crate::marks::give(&space, repo.path(), "F1", Some(crate::marks::Mark::Up), 6).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 7).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 8);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 2 of its review, read by `standards`, found nothing to fix"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_leaves_out_of_the_count_a_note_of_its_own_round_the_engineer_settled() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        for line in [1, 2] {
+            let note = Report {
+                severity: findings::Severity::Note,
+                ..on_line(line)
+            };
+            findings::record(&space, repo.path(), None, note, 2).unwrap();
+        }
+        crate::marks::give(&space, repo.path(), "F1", Some(crate::marks::Mark::Up), 3).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 4).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 5);
+
+        assert_eq!(
+            said.closed,
+            closed(
+                Close::Ready,
+                "round 1 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it"
+            )
+        );
+    }
+
+    #[test]
+    fn turn_ended_still_counts_a_finding_other_than_a_note_that_has_a_thumb_up() {
+        let (_state, repo, space) = reviewed();
+        deliver(&space, Some(repo.path()));
+        let minor = Report {
+            severity: findings::Severity::Consider,
+            ..on_line(1)
+        };
+        findings::record(&space, repo.path(), None, minor, 2).unwrap();
+        findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
+        write_whole(&space.verifier_brief(&name_of(&repo), 1), "brief").unwrap();
+        findings::vote(&space, repo.path(), "F1", true, "traced it", false, 4).unwrap();
+        crate::marks::give(&space, repo.path(), "F1", Some(crate::marks::Mark::Up), 5).unwrap();
+
+        let said = turn_ended(&watcher(), &space, "sp1", &verifier_of(&repo), None, 6);
 
         assert_eq!(
             said.closed,

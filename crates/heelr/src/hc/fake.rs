@@ -114,6 +114,9 @@ pub(crate) struct FakeHc {
     /// For each call to `start_send`, in order, how many times `ended` finds the line held
     /// before `hc` types it. After the last, a line is typed at once.
     pub hold_sends: RefCell<std::collections::VecDeque<u32>>,
+    /// Whether `hc` types a held line as soon as `ended` waits for it after its first look,
+    /// as when the drover's terminal changes while the watcher waits.
+    pub type_held_while_waited: Cell<bool>,
     /// The text of every line `start_send` was asked for, in order.
     pub send_starts: RefCell<Vec<String>>,
     /// The text of every held line whose send was dropped before `hc` typed it.
@@ -188,12 +191,17 @@ struct HeldSend<'a> {
     address: String,
     text: String,
     looks: u32,
+    /// Whether `ended` types the line at a look that waits, after the first.
+    typed_while_waited: bool,
+    looked: bool,
     over: bool,
 }
 
 impl Sending for HeldSend<'_> {
-    fn ended(&mut self, _wait: Duration) -> Option<Result<Typed, Error>> {
-        if self.looks > 0 {
+    fn ended(&mut self, wait: Duration) -> Option<Result<Typed, Error>> {
+        let waited = self.looked && !wait.is_zero();
+        self.looked = true;
+        if self.looks > 0 && !(self.typed_while_waited && waited) {
             self.looks -= 1;
             return None;
         }
@@ -357,6 +365,8 @@ impl Hc for FakeHc {
             address: address.to_string(),
             text: text.to_string(),
             looks: self.hold_sends.borrow_mut().pop_front().unwrap_or_default(),
+            typed_while_waited: self.type_held_while_waited.get(),
+            looked: false,
             over: false,
         }))
     }

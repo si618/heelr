@@ -825,6 +825,12 @@ submissions: Array<Submission>,
  */
 pending_before: Array<Comment>, 
 /**
+ * The notes of earlier rounds that no verifier judged. A later round doesn't record
+ * a note again, so they're listed here for the engineer. The diff has no row for
+ * them: their lines are those of the round each was recorded in.
+ */
+notes_before: Array<Thread>, 
+/**
  * The comments and the findings the next submission sends a mark on, by id, on this
  * round or any other.
  */

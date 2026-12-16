@@ -572,7 +572,8 @@ pub(crate) enum ReviewCommand {
         #[arg(value_name = "ID")]
         comment: String,
         /// The answer settles it. On a finding the worker hasn't answered: you agree with
-        /// it, and the worker is told to fix it unless it already has it to fix
+        /// it, and the worker is told to fix it unless it already has it to fix. On a note:
+        /// it settles the note, which goes to nobody, and later rounds don't list it
         #[arg(long, group = "mark")]
         up: bool,
         /// The answer doesn't settle it. On a finding the worker hasn't answered: you
