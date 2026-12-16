@@ -411,7 +411,7 @@ pub(crate) fn unchanged(space: &Space, delivered: &Progress) -> Option<bool> {
     work_tree(space, folder).map(|now| now == *tree)
 }
 
-/// A line of `news.jsonl`, with only what [`done_times`] reads of it. The watcher's own type
+/// A line of `news.jsonl`, with only what [`done_times`] and [`last_delivery`] read of it. The watcher's own type
 /// for it is in a module that depends on this one.
 #[derive(Deserialize)]
 struct Told {
@@ -478,6 +478,39 @@ pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Erro
         .into_iter()
         .map(|progress| (progress.run.clone(), progress))
         .collect())
+}
+
+/// The last time `heelr run deliver` ran for `run` in `space`, while that delivery stands.
+/// It stands when it's the run's last progress record. A status the worker reports after it
+/// leaves it standing when the work's tree is still the one the delivery recorded, and no
+/// news of the run came between the delivery and the last status, such as `changes-requested`.
+/// A delivery that recorded no tree can't say, so a status after it ends it.
+pub(crate) fn last_delivery(space: &Space, run: &str) -> Result<Option<Progress>, Error> {
+    let mut records: Vec<Progress> = space
+        .progress()
+        .read::<Progress>()?
+        .records
+        .into_iter()
+        .filter(|progress| progress.run == run)
+        .collect();
+    let Some(index) = records.iter().rposition(|progress| progress.ready) else {
+        return Ok(None);
+    };
+    let reported = records[index + 1..].last().map(|status| status.at);
+    let delivered = records.swap_remove(index);
+    let Some(reported) = reported else {
+        return Ok(Some(delivered));
+    };
+    let told_between = space
+        .news()
+        .read::<Told>()?
+        .records
+        .iter()
+        .any(|told| told.run == run && told.at > delivered.at && told.at < reported);
+    if told_between || unchanged(space, &delivered) != Some(true) {
+        return Ok(None);
+    }
+    Ok(Some(delivered))
 }
 
 /// Where the work of each run in the space is, by run name: the folder of the run's last

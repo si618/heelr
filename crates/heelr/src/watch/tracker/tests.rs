@@ -28,7 +28,7 @@ struct Space {
 }
 
 impl Runs for Space {
-    fn latest(&mut self, run: &str) -> Option<Progress> {
+    fn delivery(&mut self, run: &str) -> Option<Progress> {
         self.ready_at.map(|at| Progress {
             run: run.to_string(),
             at,
