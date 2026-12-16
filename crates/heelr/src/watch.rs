@@ -41,6 +41,7 @@ pub(crate) use journal::{OldLines, old_lines, space_called, trim};
 pub use news::{Kind, News};
 use outbox::{Carried, Outbox};
 use shown::Shown;
+pub use taken::untold;
 pub use tracker::{Latest, Tracker};
 
 /// The runs of the space a watcher follows, as its tracker asks about them.

@@ -879,6 +879,30 @@ test("inboxRows show a space with no drover as a blocked row with what to run", 
   assert.equal(row.address, "");
 });
 
+test("inboxRows show a drover that hasn't been told its news as a blocked row", () => {
+  const inbox = [
+    {
+      why: "untold",
+      label: "not told",
+      address: "t1",
+      role: "drover",
+      run: null,
+      since: 0,
+      detail: "`hc` hasn't sent it 1 piece of news",
+    },
+  ];
+
+  const [row] = inboxRows({ ...report(), inbox }, 120000);
+  const line = waitingLine({ ...report(), inbox }, null);
+
+  assert.equal(row.colour, "blocked");
+  assert.equal(row.label, "not told");
+  assert.equal(row.who, "drover");
+  assert.equal(row.age, "2 min");
+  assert.equal(row.review, null);
+  assert.equal(line.hint, "drover not told");
+});
+
 test("waitingLine takes the colour of a ready run when that's the most urgent", () => {
   const inbox = [{ why: "ready", label: "ready", address: "t2", run: "fix" }];
 

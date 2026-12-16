@@ -109,6 +109,8 @@ export function age(since, now) {
 const COLOURS = {
   // The herd's news waits for a drover, so nothing it does reaches you.
   "no-drover": "blocked",
+  // News waits for the drover, which waits for the news and doesn't look for it.
+  untold: "blocked",
   "needs-you": "blocked",
   failed: "blocked",
   "turn-ended": "idle",

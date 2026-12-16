@@ -177,7 +177,7 @@ detail: string | null,
  */
 folder: string | null, };
 
-export type Why = "no-drover" | "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
+export type Why = "no-drover" | "untold" | "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
 
 export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "changes-requested" | "work-sent" | "done" | "drover-ended";
 

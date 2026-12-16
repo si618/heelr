@@ -24,6 +24,11 @@ pub const SCHEMA: u32 = 1;
 /// What the `no drover` item says to do.
 pub const NO_DROVER_DETAIL: &str = "run `heelr up`";
 
+/// How long news waits for the drover before the inbox says it hasn't been told. An idle
+/// drover takes a line in under a second, and the watcher tries again at each heartbeat,
+/// every 15 seconds.
+pub const UNTOLD_AFTER_MS: u64 = 60 * 1000;
+
 /// How long a failed run stays in the inbox once its terminal is gone: a day, which is how
 /// long `hc` lists a finished terminal.
 pub const FAILED_KEPT_MS: u64 = 24 * 60 * 60 * 1000;
@@ -36,6 +41,8 @@ pub enum Why {
     /// The herd lives and the space has no drover, so nothing brings its work in until
     /// `heelr up` starts one.
     NoDrover,
+    /// News has waited for the drover for a minute or more, because `hc` hasn't sent it.
+    Untold,
     /// An agent is blocked on a permission, a question, or a sign-in, or a run's review
     /// stopped with findings nobody is fixing.
     NeedsYou,
@@ -54,6 +61,7 @@ impl Why {
     pub const fn label(self) -> &'static str {
         match self {
             Self::NoDrover => "no drover",
+            Self::Untold => "not told",
             Self::NeedsYou => "needs you",
             Self::Failed => "failed",
             Self::TurnEnded => "ended its turn",
@@ -391,6 +399,54 @@ pub fn note_no_drover(items: &mut Vec<Item>, live: &[Entry]) {
     );
 }
 
+/// Says that the live drover in `live` hasn't been told the news in `untold`, once the
+/// oldest has waited [`UNTOLD_AFTER_MS`] at `at`. The drover's instructions tell it to wait
+/// for the news and not to look, so nothing else would show it. A drover that's blocked
+/// already has an item, which gets the note.
+pub fn note_untold(items: &mut Vec<Item>, untold: &[News], live: &[Entry], at: u64) {
+    let Some(oldest) = untold.first() else {
+        return;
+    };
+    if at.saturating_sub(oldest.at) < UNTOLD_AFTER_MS {
+        return;
+    }
+    let Some(drover) = live
+        .iter()
+        .find(|entry| entry.role.as_ref() == Some(&Role::Drover))
+    else {
+        return;
+    };
+    let pieces = match untold.len() {
+        1 => "1 piece of news".to_string(),
+        more => format!("{more} pieces of news"),
+    };
+    let note = format!(
+        "`hc` hasn't sent it {pieces}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+    );
+    if let Some(item) = items
+        .iter_mut()
+        .find(|item| item.address == drover.address && item.why == Why::NeedsYou)
+    {
+        item.detail = Some(match item.detail.take() {
+            Some(detail) => format!("{detail}; {note}"),
+            None => note,
+        });
+        return;
+    }
+    let why = Why::Untold;
+    items.push(Item {
+        why,
+        label: why.label(),
+        address: drover.address.clone(),
+        role: drover.role.clone(),
+        run: None,
+        since: Some(oldest.at),
+        detail: Some(note),
+        folder: None,
+    });
+    items.sort_by_key(|item| (item.why, item.since.unwrap_or(0)));
+}
+
 /// Says on each blocked worker's item which submissions of the engineer's wait for it, from
 /// `waiting`. The watcher sends them once the worker isn't blocked.
 pub fn note_waiting(items: &mut [Item], waiting: &[Waiting]) {
@@ -466,11 +522,13 @@ pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<
         waiting,
         places,
         unsent,
+        untold,
         demo,
     } = status::gather(hc, root, space)?;
     let mut items = items(&terminals, &news, &places, at);
     note_waiting(&mut items, &waiting);
     note_unsent(&mut items, &unsent, &terminals, &news);
+    note_untold(&mut items, &untold, &terminals, at);
     note_no_drover(&mut items, &terminals);
     Ok(Inbox {
         schema: SCHEMA,
@@ -1133,6 +1191,72 @@ mod tests {
             "space sp1\n\
              t1     needs you      drover: question\n\
              t2     ready          run fix-anchors, since 2026-11-18 11:12 UTC"
+        );
+    }
+
+    #[test]
+    fn note_untold_says_the_drover_was_not_told_news_that_waited_a_minute() {
+        let live = [
+            worker("t2", "blocked", "fix-anchors"),
+            entry("t1", Some("idle"), Some("drover"), None),
+        ];
+        let untold = [
+            news(5, Kind::Ready, "a", "t3", None),
+            news(6, Kind::Failed, "b", "t4", None),
+        ];
+        let mut items = items(&live, &[], &nowhere(), 9);
+
+        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+
+        assert_eq!(whys(&items), [(Why::Untold, "t1"), (Why::NeedsYou, "t2")]);
+        assert_eq!(items[0].label, "not told");
+        assert_eq!(items[0].role, Some(Role::Drover));
+        assert_eq!(items[0].since, Some(5));
+        assert_eq!(
+            items[0].detail.as_deref(),
+            Some(
+                "`hc` hasn't sent it 2 pieces of news: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+            )
+        );
+    }
+
+    #[test]
+    fn note_untold_says_nothing_of_news_younger_than_a_minute() {
+        let live = [entry("t1", Some("idle"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let mut items = Vec::new();
+
+        note_untold(&mut items, &untold, &live, 4 + UNTOLD_AFTER_MS);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn note_untold_says_nothing_without_a_live_drover() {
+        let live = [worker("t2", "working", "a")];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let mut items = Vec::new();
+
+        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn note_untold_adds_its_note_to_a_blocked_drover() {
+        let live = [entry("t1", Some("blocked"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let mut items = items(&live, &[], &nowhere(), 9);
+
+        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+
+        assert_eq!(whys(&items), [(Why::NeedsYou, "t1")]);
+        assert!(
+            items[0]
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("hasn't sent it 1 piece of news")),
+            "{items:?}"
         );
     }
 
