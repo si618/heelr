@@ -847,7 +847,14 @@ fn sweep(
             for (repository, reference) in refs {
                 git::forget(repository, reference)?;
             }
-            for name in files.iter().filter(|name| of_review(name, worktree)) {
+            // The rounds log is how a list finds the review, so it goes last: a removal
+            // that fails before then leaves the review listed, and a later one takes it.
+            let rounds = format!("{worktree}.jsonl");
+            let (last, first): (Vec<&String>, Vec<&String>) = files
+                .iter()
+                .filter(|name| of_review(name, worktree))
+                .partition(|name| **name == rounds);
+            for name in first.into_iter().chain(last) {
                 remove_file(&reviews.join(name))?;
             }
         }

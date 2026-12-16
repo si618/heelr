@@ -245,3 +245,28 @@ fn clean_ties_no_failure_to_a_line_as_old_as_one_the_failed_removal_was_to_take(
     assert!(one_left.is_some());
     assert_eq!(none_left, None);
 }
+
+#[test]
+fn clean_says_a_removal_failed_partway_through_a_reviews_files_until_a_later_one_takes_them() {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let repository = repository();
+    let head = head_of(repository.path());
+    let gone = repository.path().join("gone");
+    reviewed(&space, repository.path(), &gone, "gone", &head);
+    // A folder where a submission was can't be removed as a file, and its name sorts after
+    // the rounds log's.
+    let submission = space.submission("gone", "S1");
+    fs::remove_file(&submission).unwrap();
+    fs::create_dir(&submission).unwrap();
+
+    let error = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap_err();
+    let after = clean(&hc(), state.path(), Some("sp1"), false, NOW).unwrap();
+    fs::remove_dir(&submission).unwrap();
+    let removed = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
+
+    assert_eq!(after.reviews, ["gone"]);
+    assert_eq!(after.failed, Some(error.to_string()));
+    assert_eq!(removed.reviews, ["gone"]);
+    assert_eq!(names(&space.reviews()).unwrap(), Vec::<String>::new());
+}
