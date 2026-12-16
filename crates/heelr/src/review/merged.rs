@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::git;
+use crate::run::worktree;
+use crate::state::Space;
 
 /// The base branch's part of a round.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,9 +34,11 @@ impl Merged {
 }
 
 /// What the round that froze `snapshot` holds from its base branch, for a review whose base
-/// is `base` and a worktree whose `HEAD` was at `head`. `None` when no merge since `base`
-/// brought in the base branch.
+/// is `base` and a worktree whose `HEAD` was at `head`. The base branch is the one the
+/// run's worktree at `root` started from, as `space` recorded it. `None` when no merge
+/// since `base` brought in the base branch.
 pub(crate) fn of(
+    space: &Space,
     root: &Path,
     base: &str,
     head: Option<&str>,
@@ -43,7 +47,8 @@ pub(crate) fn of(
     let Some(head) = head else {
         return Ok(None);
     };
-    let Some((branch, commit)) = git::last_merged(root, base, head)? else {
+    let recorded = recorded_branch(space, root)?;
+    let Some((branch, commit)) = git::last_merged(root, base, head, recorded.as_deref())? else {
         return Ok(None);
     };
     let own: BTreeSet<String> = git::changes(root, &commit, snapshot)?
@@ -61,4 +66,14 @@ pub(crate) fn of(
         commit,
         files,
     }))
+}
+
+/// The branch the newest worktree Heelr made at `root` started from, when it recorded one.
+fn recorded_branch(space: &Space, root: &Path) -> Result<Option<String>, Error> {
+    let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
+    Ok(worktree::recorded(space)?
+        .into_iter()
+        .rev()
+        .find(|made| same(&made.folder, root))
+        .and_then(|made| made.from_branch))
 }

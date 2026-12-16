@@ -153,6 +153,7 @@ fn made_worktree(space: &Space, run: &str, folder: &str, at: u64) {
         folder: PathBuf::from(folder),
         branch: run.to_string(),
         commit: "abc".to_string(),
+        from_branch: None,
     };
     space.worktrees().append(&worktree).unwrap();
 }

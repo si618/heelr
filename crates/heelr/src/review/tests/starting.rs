@@ -240,3 +240,32 @@ fn start_keeps_what_the_round_merged_in_the_reviews_log() {
     assert_ne!(opened.merged, None);
     assert_eq!(logged.last(), Some(&opened));
 }
+
+#[test]
+fn start_takes_the_base_branch_from_the_branch_the_runs_worktree_started_from() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let drover = clone.path().join("space");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+    );
+    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
+        .unwrap()
+        .folder;
+    commit_file(&fix, "own.txt", "own\n");
+    start(&space, "sp1", &fix, None, 7).unwrap();
+    let merged_in = commit_file(&drover, "a.txt", "a\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+
+    let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+
+    assert_eq!(
+        round.merged,
+        Some(Merged {
+            branch: "space".to_string(),
+            commit: merged_in,
+            files: vec!["a.txt".to_string()],
+        })
+    );
+}

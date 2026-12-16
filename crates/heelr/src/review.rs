@@ -697,7 +697,7 @@ fn open(
     (base, base_from): (String, BaseFrom),
     (snapshot, head): (String, Option<String>),
 ) -> Result<Round, Error> {
-    let merged = merged::of(root, &base, head.as_deref(), &snapshot)?;
+    let merged = merged::of(space, root, &base, head.as_deref(), &snapshot)?;
     let round = Round {
         n,
         at,
