@@ -110,9 +110,9 @@ fn clean_says_that_the_last_removal_was_stopped_until_what_it_was_to_take_is_gon
     assert_eq!(after.failed, None);
 }
 
-/// Whether a list says the removal of `old` was stopped, when `old` has lines in `kept`
-/// alone of its news, progress, and sessions, and no brief.
-fn said_of_only(kept: fn(&Space) -> crate::state::Log) -> bool {
+/// Whether a list still shows that a removal of the run `old` was stopped, when only the
+/// log `kept` (news, progress, or sessions) holds lines of `old`, and `old` has no brief.
+fn stop_is_shown_when_only(kept: fn(&Space) -> crate::state::Log) -> bool {
     let (state, space) = space();
     for log in [space.news(), space.progress(), space.sessions()] {
         if log.path() != kept(&space).path() {
@@ -127,17 +127,17 @@ fn said_of_only(kept: fn(&Space) -> crate::state::Log) -> bool {
 
 #[test]
 fn clean_knows_a_stopped_removal_left_a_runs_news_alone() {
-    assert!(said_of_only(Space::news));
+    assert!(stop_is_shown_when_only(Space::news));
 }
 
 #[test]
 fn clean_knows_a_stopped_removal_left_a_runs_progress_alone() {
-    assert!(said_of_only(Space::progress));
+    assert!(stop_is_shown_when_only(Space::progress));
 }
 
 #[test]
 fn clean_knows_a_stopped_removal_left_a_runs_sessions_alone() {
-    assert!(said_of_only(Space::sessions));
+    assert!(stop_is_shown_when_only(Space::sessions));
 }
 
 #[test]
