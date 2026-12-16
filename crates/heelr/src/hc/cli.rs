@@ -238,7 +238,7 @@ struct Call {
 
 impl Call {
     fn start(program: &OsStr, args: &[&str], limit: Duration) -> Result<Self, Error> {
-        let mut child = Command::new(program)
+        let child = Command::new(program)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -248,6 +248,11 @@ impl Call {
                 program: program.to_string_lossy().into_owned(),
                 source,
             })?;
+        Ok(Self::of(child, args, limit))
+    }
+
+    /// The call that `child`, started with `args`, makes, with a limit of `limit`.
+    fn of(mut child: Child, args: &[&str], limit: Duration) -> Self {
         // Each pipe is read on its own thread, so a long answer can't fill one and stall.
         let (open, closed) = mpsc::channel();
         let stdout = child
@@ -255,7 +260,7 @@ impl Call {
             .take()
             .map(|pipe| read_on_a_thread(pipe, open.clone()));
         let stderr = child.stderr.take().map(|pipe| read_on_a_thread(pipe, open));
-        Ok(Self {
+        Self {
             child,
             args: args.iter().map(ToString::to_string).collect(),
             started: Instant::now(),
@@ -263,7 +268,7 @@ impl Call {
             stdout,
             stderr,
             closed,
-        })
+        }
     }
 
     /// Waits up to `wait` for the program to end. `None` says it hasn't.
@@ -791,6 +796,64 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "waited {:?}",
             started.elapsed()
+        );
+    }
+
+    /// What the helper below prints once it reads its input.
+    const READING: &str = "reading its input";
+
+    /// Not a test of its own: a test of `wait_within` starts this as a child that ends when
+    /// its input does.
+    #[test]
+    #[ignore = "a helper that reads its input to the end"]
+    fn reads_its_input_to_the_end_as_the_child_of_another_test() {
+        println!("{READING}");
+        let _ = std::io::stdin().read_to_end(&mut Vec::new());
+    }
+
+    /// How long a call's wait takes from the moment the call's program is told to end,
+    /// leaving out how long the program takes to start.
+    fn wait_from_the_end() -> Duration {
+        let module = module_path!();
+        let (_, module) = module.split_once("::").unwrap();
+        let helper = format!("{module}::reads_its_input_to_the_end_as_the_child_of_another_test");
+        let mut child = Command::new(env::current_exe().unwrap())
+            .args(["--ignored", "--exact", &helper, "--nocapture"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        while !line.contains(READING) {
+            line.clear();
+            assert_ne!(stdout.read_line(&mut line).unwrap(), 0, "the helper ended");
+        }
+        child.stdout = Some(stdout.into_inner());
+        let input = child.stdin.take().unwrap();
+        let limit = Duration::from_secs(10);
+        let mut call = Call::of(child, &[], limit);
+
+        let started = Instant::now();
+        drop(input);
+        let status = call.wait_within(limit);
+        let waited = started.elapsed();
+
+        assert_eq!(status.map(|status| status.success()), Some(true));
+        waited
+    }
+
+    #[test]
+    fn wait_within_returns_without_waiting_for_a_later_check() {
+        let waits: Vec<Duration> = (0..25).map(|_| wait_from_the_end()).collect();
+
+        // A wait that checked every 20 ms would find each program still running at its first
+        // check, and take at least 500 ms over the 25.
+        let total: Duration = waits.iter().sum();
+        assert!(
+            total < Duration::from_millis(250),
+            "waited {total:?}: {waits:?}"
         );
     }
 
