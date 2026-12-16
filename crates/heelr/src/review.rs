@@ -54,6 +54,17 @@ impl Round {
     pub fn from_base(&self, path: &str) -> Option<&Merged> {
         self.merges.iter().find(|merged| merged.holds(path))
     }
+
+    /// The commit the round's rules come from: `REVIEW.md`, the `review` section of
+    /// `heelr.json`, and the instruction files the standards reviewer falls back to. It's
+    /// the newest commit the run's branch merged in from a base branch, so rules that landed
+    /// there apply, else the review's base. Neither is the run's own work, so a run is never
+    /// judged by rules it changed.
+    pub fn rules_from(&self) -> &str {
+        self.merges
+            .first()
+            .map_or(self.base.as_str(), |merged| merged.commit.as_str())
+    }
 }
 
 /// How a review's base was chosen.

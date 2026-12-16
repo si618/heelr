@@ -405,3 +405,42 @@ fn start_lists_a_file_under_the_newest_merged_commit_that_has_it_and_no_other() 
         ]
     );
 }
+
+#[test]
+fn rules_from_is_the_base_before_a_merge() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "REVIEW.md", "Anything goes.\n");
+
+    let round = start(&space, "sp1", &fix, None, 7).unwrap().round.unwrap();
+
+    assert_eq!(round.rules_from(), round.base);
+}
+
+#[test]
+fn rules_from_is_the_newest_commit_the_run_merged_in_from_either_base_branch() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let drover = clone.path().join("space");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+    );
+    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
+        .unwrap()
+        .folder;
+    commit_file(&fix, "own.txt", "own\n");
+    start(&space, "sp1", &fix, None, 7).unwrap();
+    let from_main = commit_file(&clone.path().join("main"), "REVIEW.md", "Main's.\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    let after_main = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+    let from_space = commit_file(&drover, "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+    commit_file(&fix, "REVIEW.md", "The run's.\n");
+
+    let after_space = start(&space, "sp1", &fix, None, 9).unwrap().round.unwrap();
+
+    assert_eq!(after_main.rules_from(), from_main);
+    assert_eq!(after_space.rules_from(), from_space);
+}
