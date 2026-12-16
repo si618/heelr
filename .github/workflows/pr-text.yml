@@ -40,12 +40,12 @@ jobs:
         with:
           tool: just@1.59.0
 
-      # The patterns alone, since CI reads no deny list. The title and description reach
-      # the script through the environment, never pasted into it.
+      # The patterns alone, since CI reads no deny list. The title and description are read
+      # from the event file GitHub writes, at GITHUB_EVENT_PATH, so neither is in the
+      # step's environment, which GitHub prints in its public log (#126). The script prints
+      # what matched and never the text.
       - name: Check the title and description for work data
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          printf '%s\n' "$PR_TITLE" | just leaks-text - "the pull request's title"
-          printf '%s\n' "$PR_BODY" | just leaks-text - "the pull request's description"
+          read_field='const e = require(process.env.GITHUB_EVENT_PATH); process.stdout.write((e.pull_request[process.argv[1]] ?? "") + "\n")'
+          node -e "$read_field" title | just leaks-text - "the pull request's title"
+          node -e "$read_field" body | just leaks-text - "the pull request's description"
