@@ -769,30 +769,32 @@ fn earlier_watcher(hc: &impl Hc, terminals: &[Detail]) -> Option<String> {
         .map(|detail| detail.address.clone())
 }
 
-/// Cancels the request to publish that `hc` holds once the publisher or the report is off,
-/// and returns whether it did. The request stays owed, so the drover is asked again when
-/// both are on. Settings that can't be read leave it with `hc`.
+/// Cancels the request to publish that `hc` holds once it no longer asks for what's
+/// recorded, and returns whether it did: the publisher or the report is off, or an
+/// artifact's URL was recorded since it was made. The request stays owed, so the drover is
+/// asked again, with the URL recorded then, when both are on. Settings that can't be read
+/// leave it with `hc`.
 fn cancel_unwanted_request(
     space: &Space,
     outbox: &mut Outbox<'_>,
     journal: &mut Journal<'_, impl Write>,
     complaint: &mut Complaint,
 ) -> bool {
-    if !outbox.is_holding_request() {
+    let Some(request) = outbox.held_request() else {
         return false;
-    }
-    match publish_artifact::is_on(space) {
-        Ok(true) => {
+    };
+    match publish_artifact::unwanted(space, request) {
+        Ok(None) => {
             complaint.clear();
             false
         }
-        Ok(false) => {
+        Ok(Some(why)) => {
             complaint.clear();
             let Some(drover) = outbox.cancel_request() else {
                 return false;
             };
             journal.line(&format!(
-                "cancelled the request to publish `hc` held for {drover}: publishing is off"
+                "cancelled the request to publish `hc` held for {drover}: {why}"
             ));
             true
         }

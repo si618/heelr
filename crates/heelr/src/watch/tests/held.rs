@@ -262,6 +262,33 @@ fn watch_cancels_a_held_request_once_the_report_is_off() {
 }
 
 #[test]
+fn watch_cancels_a_held_request_for_a_new_artifact_once_a_url_is_recorded_and_names_it_next() {
+    let folder = tempfile::tempdir().unwrap();
+    publishing(folder.path());
+    let hc = held_until_the_third_event(3);
+    let url = "https://claude.ai/artifact/0b1c2d3e";
+
+    let out = written_while(folder.path(), &hc, |event| {
+        if event == 2 {
+            let change = publish_artifact::Change::Url(url.to_string());
+            publish_artifact::change(&FakeHc::default(), folder.path(), Some("sp1"), change, 9)
+                .unwrap();
+        }
+    });
+
+    let cancelled = hc.cancelled.borrow();
+    assert_eq!(cancelled.len(), 1, "{out}");
+    assert!(cancelled[0].ends_with("and record its URL"), "{cancelled:?}");
+    let sent = hc.sent.borrow();
+    assert_eq!(sent.len(), 1, "{out}");
+    assert!(sent[0].1.ends_with(&format!(" to {url}")), "{sent:?}");
+    assert!(
+        out.contains("cancelled the request to publish `hc` held for t1: the recorded URL changed"),
+        "{out}"
+    );
+}
+
+#[test]
 fn watch_asks_again_when_publishing_is_back_on_after_a_cancelled_request() {
     let folder = tempfile::tempdir().unwrap();
     publishing(folder.path());

@@ -142,6 +142,17 @@ pub fn is_on(space: &Space) -> Result<bool, Error> {
     Ok(setting_when_on(space)?.is_some())
 }
 
+/// Why `request` no longer asks for what's recorded, or `None` while it still does. It's
+/// unwanted once the publisher or the report is off, and once it names an artifact other
+/// than the one recorded now, as a request for a new artifact does after a URL is recorded.
+pub fn unwanted(space: &Space, request: &Request) -> Result<Option<&'static str>, Error> {
+    let Some(setting) = setting_when_on(space)? else {
+        return Ok(Some("publishing is off"));
+    };
+    let wanted = ask_message(&space.report(), setting.url.as_deref())?;
+    Ok((wanted != request.message).then_some("the recorded URL changed"))
+}
+
 /// Makes one change to the publisher's setting for `space`, or for the space this runs in.
 pub fn change(
     hc: &impl Hc,
