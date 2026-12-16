@@ -119,6 +119,17 @@ fn on_first_parent_line(root: &Path, tips: &[String], commit: &str) -> Result<bo
     Ok(false)
 }
 
+/// Whether `tip` holds each of `commits`.
+pub fn holds_each(root: &Path, tip: &str, commits: &[&str]) -> Result<bool, Error> {
+    let tips = [tip.to_string()];
+    for commit in commits {
+        if !holds(root, &tips, commit)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Whether one of `tips` holds `commit`.
 fn holds(root: &Path, tips: &[String], commit: &str) -> Result<bool, Error> {
     for tip in tips {

@@ -382,7 +382,7 @@ pub(crate) mod fixture;
 pub mod merges;
 pub mod worktree;
 
-pub use merges::{base_branches, branch, merged_in};
+pub use merges::{base_branches, branch, holds_each, merged_in};
 
 pub use worktree::{
     Repository, add_worktree, has_branch, listed_at, move_to, remove_worktree, repository_of,

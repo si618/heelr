@@ -238,6 +238,7 @@ pub(crate) fn read(
             from,
             files: &files,
             has_rules: git::lines(root, &round.snapshot, RULES_FILE)?.is_some(),
+            own_from: own_from(root, round)?,
             others: &others,
             known: &known,
         })
@@ -439,10 +440,24 @@ struct Slice<'a> {
     /// Whether the snapshot holds the repository's own standards, which the standards
     /// reviewer judges by.
     has_rules: bool,
+    /// The newest commit the run's branch merged in from a base branch, when it holds every
+    /// other one, so the run's own change is the diff from it.
+    own_from: Option<&'a review::Merged>,
     /// The round's other reviewers that read it.
     others: &'a [Reviewer],
     /// The findings of earlier rounds.
     known: &'a [Thread],
+}
+
+/// The newest commit `round` holds from a base branch, when it holds every other one the
+/// run's branch merged in. A branch's name on a commit doesn't say that: once the base
+/// branches merge each other, two commits named alike can come from different lines.
+fn own_from<'a>(root: &Path, round: &'a Round) -> Result<Option<&'a review::Merged>, Error> {
+    let Some((newest, older)) = round.merges.split_first() else {
+        return Ok(None);
+    };
+    let older: Vec<&str> = older.iter().map(|merged| merged.commit.as_str()).collect();
+    Ok(git::holds_each(root, &newest.commit, &older)?.then_some(newest))
 }
 
 /// The brief a reviewer reads before it starts. The template holds what every reviewer is
@@ -474,18 +489,11 @@ fn brief(slice: &Slice) -> String {
         round.n,
         base = round.base
     );
-    // Merges of one branch leave the run's own change on top of the newest commit they
-    // brought in, which holds the others. Merges of both have no such commit.
-    if let Some(merged) = round.merges.first()
-        && round
-            .merges
-            .iter()
-            .all(|other| other.branch == merged.branch)
-    {
+    if let Some(merged) = slice.own_from {
         let _ = writeln!(
             text,
-            "- **The run's own change:** `git diff {} {to}`. The branch last merged `{}` at \
-             that commit, and this leaves out what its merges brought in.",
+            "- **The run's own change:** `git diff {} {to}`. That commit, from `{}`, holds \
+             every commit the branch merged in, so this leaves out what its merges brought in.",
             merged.commit, merged.branch
         );
     }
