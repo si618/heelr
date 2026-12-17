@@ -57,7 +57,27 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> Result<Vec<News>
             });
         }
     };
-    let now = parse(&text, &place.file)?;
+    let now = match parse(&text, &place.file) {
+        Ok(now) => now,
+        // A space's own file that isn't settings sets nothing. It's news once, when it
+        // changes, and the copy takes it, so the space knows when it changes again.
+        Err(error @ Error::Settings { .. }) if place.level == Level::Session => {
+            let news = if was == text {
+                Vec::new()
+            } else {
+                rewrite_copy(&mut copy, &text).map_err(failed)?;
+                vec![News::setting(
+                    at,
+                    format!("{error}, so Heelr ignores the whole file at the session level"),
+                )]
+            };
+            for item in &news {
+                space.news().append(item)?;
+            }
+            return Ok(news);
+        }
+        Err(error) => return Err(error),
+    };
     let changes = place.log().read::<Change>()?.records;
     let id = space_id(space);
     // A copy that isn't settings, as one cut short, counts as none.

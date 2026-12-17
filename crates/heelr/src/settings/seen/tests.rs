@@ -206,3 +206,44 @@ fn compare_takes_a_copy_that_is_not_settings_as_none() {
         fs::read_to_string(user(&space).file).unwrap()
     );
 }
+
+#[test]
+fn compare_posts_once_that_a_spaces_own_file_is_not_settings_and_reading_carries_on() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    let session = Place::session(&space);
+    set(&session, Key::ReviewRounds, Some(Value::Count(5)));
+    read_news(&space);
+    fs::write(&session.file, r#"{"review": {"rounds": 0}}"#).unwrap();
+
+    let first = levels(&space, 9).unwrap();
+    let again = read_news(&space);
+
+    let said: Vec<_> = first
+        .news
+        .iter()
+        .map(|news| news.detail.clone().unwrap())
+        .collect();
+    assert_eq!(
+        said,
+        [format!(
+            "couldn't read the settings in {}: `review.rounds` is 0, and it takes a whole number from 1 up, so Heelr ignores the whole file at the session level",
+            session.file.display()
+        )]
+    );
+    assert_eq!(first.session, crate::settings::Set::default());
+    assert_eq!(again, Vec::<String>::new());
+}
+
+#[test]
+fn compare_refuses_an_engineers_file_that_is_not_settings() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    let file = user(&space).file;
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "{ half").unwrap();
+
+    let result = levels(&space, 9);
+
+    assert!(matches!(result, Err(Error::Settings { .. })), "{result:?}");
+}

@@ -85,9 +85,16 @@ impl Place {
     }
 
     /// The level's own values: those its file sets whose latest record in its change log
-    /// names them. The others are ignored, each named in the second value.
+    /// names them. The others are ignored, each named in the second value. A space's own
+    /// file that isn't settings is ignored whole, because it's in the state folder, where an
+    /// agent's tools can write: it sets nothing, and its news says why. The engineer's file
+    /// is refused, naming the key, as before the levels.
     pub fn read(&self) -> Result<(Set, Vec<Ignored>), Error> {
-        let set = read(Some(&self.file))?;
+        let set = match read(Some(&self.file)) {
+            Ok(set) => set,
+            Err(Error::Settings { .. }) if self.level == Level::Session => Set::default(),
+            Err(error) => return Err(error),
+        };
         let changes = self.log().read::<Change>()?.records;
         let mut kept = set;
         let mut ignored = Vec::new();
