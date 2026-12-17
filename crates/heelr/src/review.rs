@@ -54,6 +54,39 @@ impl Round {
     pub fn from_base(&self, path: &str) -> Option<&Merged> {
         self.merges.iter().find(|merged| merged.holds(path))
     }
+
+    /// The commit the round's rules come from: `REVIEW.md`, the `review` section of
+    /// `heelr.json`, and the instruction files the standards reviewer falls back to. It's the
+    /// review's base, or a commit a merge of a base branch brought in that holds the base, so
+    /// no rule the run started under is dropped, and a merge of an older commit can't bring
+    /// back looser ones. Of those, it's the newest that holds every other, so no rule the run
+    /// merged is dropped. When none holds them all, no one commit has every rule, and it's
+    /// the newest that the repository's default branch gave, where a repository's rules land.
+    /// Else it's the base. None of these is the run's own work, so a run is never judged by
+    /// rules it changed.
+    pub fn rules_from(&self) -> Result<String, Error> {
+        let mut newer = Vec::new();
+        for merged in &self.merges {
+            if git::holds_each(&self.root, &merged.commit, &[self.base.as_str()])? {
+                newer.push(merged);
+            }
+        }
+        for candidate in &newer {
+            let others: Vec<&str> = newer
+                .iter()
+                .filter(|merged| merged.commit != candidate.commit)
+                .map(|merged| merged.commit.as_str())
+                .collect();
+            if git::holds_each(&self.root, &candidate.commit, &others)? {
+                return Ok(candidate.commit.clone());
+            }
+        }
+        let default = git::base_branches(&self.root, None)?;
+        Ok(newer
+            .iter()
+            .find(|merged| default.contains(&merged.branch))
+            .map_or_else(|| self.base.clone(), |merged| merged.commit.clone()))
+    }
 }
 
 /// How a review's base was chosen.

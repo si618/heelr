@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -216,7 +216,7 @@ impl HcCli {
     /// answer. The call is ended after `limit`, and that's reported as a failure.
     fn run_within(&self, args: &[&str], limit: Duration) -> Result<String, Error> {
         let mut call = Call::start(&self.program, args, limit)?;
-        match wait_within(&mut call.child, limit) {
+        match call.wait_within(limit) {
             Some(status) => call.answer(status),
             None => Err(call.no_answer()),
         }
@@ -231,11 +231,14 @@ struct Call {
     limit: Duration,
     stdout: Option<thread::JoinHandle<String>>,
     stderr: Option<thread::JoinHandle<String>>,
+    /// Disconnects once both pipes have closed, which they do when the program ends, so a
+    /// wait wakes then and not at the next of a series of checks.
+    closed: Receiver<()>,
 }
 
 impl Call {
     fn start(program: &OsStr, args: &[&str], limit: Duration) -> Result<Self, Error> {
-        let mut child = Command::new(program)
+        let child = Command::new(program)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -245,17 +248,56 @@ impl Call {
                 program: program.to_string_lossy().into_owned(),
                 source,
             })?;
+        Ok(Self::of(child, args, limit))
+    }
+
+    /// The call that `child`, started with `args`, makes, with a limit of `limit`.
+    fn of(mut child: Child, args: &[&str], limit: Duration) -> Self {
         // Each pipe is read on its own thread, so a long answer can't fill one and stall.
-        let stdout = child.stdout.take().map(read_on_a_thread);
-        let stderr = child.stderr.take().map(read_on_a_thread);
-        Ok(Self {
+        let (open, closed) = mpsc::channel();
+        let stdout = child
+            .stdout
+            .take()
+            .map(|pipe| read_on_a_thread(pipe, open.clone()));
+        let stderr = child.stderr.take().map(|pipe| read_on_a_thread(pipe, open));
+        Self {
             child,
             args: args.iter().map(ToString::to_string).collect(),
             started: Instant::now(),
             limit,
             stdout,
             stderr,
-        })
+            closed,
+        }
+    }
+
+    /// Waits up to `wait` for the program to end. `None` says it hasn't.
+    fn exit_within(&mut self, wait: Duration) -> Option<ExitStatus> {
+        let deadline = Instant::now() + wait;
+        // Nothing is sent: the wait ends when both readers drop their end, or at the deadline.
+        if let Err(RecvTimeoutError::Timeout) = self.closed.recv_timeout(wait) {
+            return None;
+        }
+        // The pipes close as the program ends, a moment before the system reports its end.
+        // A program that closes them and runs on is still held to the deadline.
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => return Some(status),
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(1)),
+                Ok(None) | Err(_) => return None,
+            }
+        }
+    }
+
+    /// Waits for the program to end, and kills it when it hasn't after `limit`. `None` says
+    /// it was killed.
+    fn wait_within(&mut self, limit: Duration) -> Option<ExitStatus> {
+        let status = self.exit_within(limit);
+        if status.is_none() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        status
     }
 
     /// What the program printed, once it has ended with `status`.
@@ -292,7 +334,7 @@ impl Drop for Call {
 
 impl Sending for Call {
     fn ended(&mut self, wait: Duration) -> Option<Result<Typed, Error>> {
-        let Some(status) = exit_within(&mut self.child, wait) else {
+        let Some(status) = self.exit_within(wait) else {
             return (self.started.elapsed() >= self.limit).then(|| Err(self.no_answer()));
         };
         Some(self.answer(status).and_then(|json| {
@@ -322,9 +364,9 @@ fn send_limit(config: Option<&Path>) -> Duration {
 
 /// How long each `hc` call of `heelr status`, and of a command that starts a missing or
 /// stuck watcher, can take. It's for a core that answers nothing, which the `heelr` panel
-/// would otherwise wait on until it ends the `heelr status` at 10 seconds: the watcher's
-/// check fails at its first call, and the status at its first listing, so the two limits
-/// fit. A core that answers each call just inside the limit can still take longer over the
+/// would otherwise wait on until it ends the `heelr status` at 10 seconds: the status's
+/// first listing fails, and its watcher check shares that listing, so the two limits fit.
+/// A core that answers each call just inside the limit can still take longer over the
 /// several calls a status makes.
 pub const CLI_LIMIT: Duration = Duration::from_secs(4);
 
@@ -345,35 +387,17 @@ const REMOTE_LIMIT: Duration = Duration::from_secs(15);
 /// shorter than `REMOTE_LIMIT` so `hc` reports the timeout itself when the link is up.
 const EXEC_TIMEOUT_SECS: &str = "10";
 
-fn read_on_a_thread(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<String> {
+/// Reads `pipe` to its end on a thread of its own, and drops `open` once it's there.
+fn read_on_a_thread(
+    mut pipe: impl Read + Send + 'static,
+    open: Sender<()>,
+) -> thread::JoinHandle<String> {
     thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = pipe.read_to_end(&mut bytes);
+        drop(open);
         String::from_utf8_lossy(&bytes).into_owned()
     })
-}
-
-/// Waits up to `wait` for `child` to end. `None` says it hasn't.
-fn exit_within(child: &mut Child, wait: Duration) -> Option<ExitStatus> {
-    let deadline = Instant::now() + wait;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
-            Ok(None) | Err(_) => return None,
-        }
-    }
-}
-
-/// Waits for `child` to end, and kills it when it hasn't after `limit`. `None` says it
-/// was killed.
-fn wait_within(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
-    let status = exit_within(child, limit);
-    if status.is_none() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    status
 }
 
 impl Install for HcCli {
@@ -708,15 +732,11 @@ mod tests {
         assert_eq!(found, None);
     }
 
-    /// Not a test of its own: `wait_within`'s test starts this as a child that outlasts it.
+    /// Not a test of its own: a test of `wait_within` starts this as a child that outlasts it.
     #[test]
     #[ignore = "a helper that only sleeps"]
     fn sleeps_as_the_child_of_another_test() {
         thread::sleep(Duration::from_secs(30));
-    }
-
-    fn this_test_program(args: &[&str]) -> Child {
-        this_test_program_to(args, Stdio::null())
     }
 
     fn this_test_program_to(args: &[&str], stdout: Stdio) -> Child {
@@ -728,12 +748,27 @@ mod tests {
             .unwrap()
     }
 
+    /// A call to this test program, with `args` and a limit of `limit`.
+    fn call_this(args: &[&str], limit: Duration) -> Call {
+        Call::start(env::current_exe().unwrap().as_os_str(), args, limit).unwrap()
+    }
+
+    /// The arguments that make this test program sleep for 30 seconds.
+    fn sleeper_args() -> [String; 3] {
+        let module = module_path!();
+        let (_, module) = module.split_once("::").unwrap();
+        let sleeper = format!("{module}::sleeps_as_the_child_of_another_test");
+        ["--ignored".to_string(), "--exact".to_string(), sleeper]
+    }
+
     #[test]
-    fn wait_within_kills_a_child_that_outlasts_the_limit() {
-        let mut child = sleeper(Stdio::null());
+    fn wait_within_kills_a_call_that_outlasts_the_limit() {
+        let args = sleeper_args();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mut call = call_this(&args, Duration::from_millis(200));
         let started = Instant::now();
 
-        let status = wait_within(&mut child, Duration::from_millis(200));
+        let status = call.wait_within(Duration::from_millis(200));
 
         assert_eq!(status, None);
         assert!(
@@ -741,24 +776,93 @@ mod tests {
             "waited {:?}",
             started.elapsed()
         );
+        // Killed, so it has ended, long before the 30 seconds it sleeps.
+        assert!(
+            call.child.try_wait().unwrap().is_some(),
+            "the call is still running"
+        );
     }
 
-    /// An `hc` that is this test program, so a test says what it does.
-    fn hc_that_runs_this() -> HcCli {
-        HcCli {
-            program: env::current_exe().unwrap().into_os_string(),
-            ..HcCli::from_env()
+    #[test]
+    fn wait_within_returns_once_a_quick_call_ends() {
+        let limit = Duration::from_secs(10);
+        let mut call = call_this(&["--list"], limit);
+        let started = Instant::now();
+
+        call.wait_within(limit);
+
+        // A wait that ran to its limit, as one that missed the end would, takes 10 seconds.
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "waited {:?}",
+            started.elapsed()
+        );
+    }
+
+    /// What the helper below prints once it reads its input.
+    const READING: &str = "reading its input";
+
+    /// Not a test of its own: a test of `wait_within` starts this as a child that ends when
+    /// its input does.
+    #[test]
+    #[ignore = "a helper that reads its input to the end"]
+    fn reads_its_input_to_the_end_as_the_child_of_another_test() {
+        println!("{READING}");
+        let _ = std::io::stdin().read_to_end(&mut Vec::new());
+    }
+
+    /// How long a call's wait takes from the moment the call's program is told to end,
+    /// leaving out how long the program takes to start.
+    fn wait_from_the_end() -> Duration {
+        let module = module_path!();
+        let (_, module) = module.split_once("::").unwrap();
+        let helper = format!("{module}::reads_its_input_to_the_end_as_the_child_of_another_test");
+        let mut child = Command::new(env::current_exe().unwrap())
+            .args(["--ignored", "--exact", &helper, "--nocapture"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        while !line.contains(READING) {
+            line.clear();
+            assert_ne!(stdout.read_line(&mut line).unwrap(), 0, "the helper ended");
         }
+        child.stdout = Some(stdout.into_inner());
+        let input = child.stdin.take().unwrap();
+        let limit = Duration::from_secs(10);
+        let mut call = Call::of(child, &[], limit);
+
+        let started = Instant::now();
+        drop(input);
+        let status = call.wait_within(limit);
+        let waited = started.elapsed();
+
+        assert_eq!(status.map(|status| status.success()), Some(true));
+        waited
+    }
+
+    #[test]
+    fn wait_within_returns_without_waiting_for_a_later_check() {
+        let mut waits: Vec<Duration> = (0..25).map(|_| wait_from_the_end()).collect();
+
+        // A wait that checked every 20 ms would find each program still running at its first
+        // check, so every wait would take at least 20 ms. The median leaves out a slow exit.
+        waits.sort();
+        let median = waits[waits.len() / 2];
+        assert!(
+            median < Duration::from_millis(20),
+            "median {median:?}: {waits:?}"
+        );
     }
 
     #[test]
     fn a_held_call_gives_nothing_until_its_limit_and_then_fails() {
-        let module = module_path!();
-        let (_, module) = module.split_once("::").unwrap();
-        let sleeper = format!("{module}::sleeps_as_the_child_of_another_test");
-        let program = hc_that_runs_this().program;
-        let args = ["--ignored", "--exact", &sleeper];
-        let mut call = Call::start(&program, &args, Duration::from_millis(600)).unwrap();
+        let args = sleeper_args();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mut call = call_this(&args, Duration::from_millis(600));
 
         let early = call.ended(Duration::ZERO);
         let late = call.ended(Duration::from_millis(700));
@@ -772,8 +876,7 @@ mod tests {
 
     #[test]
     fn a_held_call_gives_what_the_program_said_once_it_ends() {
-        let program = hc_that_runs_this().program;
-        let mut call = Call::start(&program, &["--list"], Duration::from_secs(20)).unwrap();
+        let mut call = call_this(&["--list"], Duration::from_secs(20));
 
         let ended = call.ended(Duration::from_secs(20));
 
@@ -801,20 +904,19 @@ mod tests {
     }
 
     #[test]
-    fn wait_within_gives_the_status_of_a_child_that_ends_in_time() {
-        let mut child = this_test_program(&["--list"]);
+    fn wait_within_gives_the_status_of_a_call_that_ends_in_time() {
+        let mut call = call_this(&["--list"], Duration::from_secs(20));
 
-        let status = wait_within(&mut child, Duration::from_secs(20));
+        let status = call.wait_within(Duration::from_secs(20));
 
         assert_eq!(status.map(|status| status.success()), Some(true));
     }
 
     /// A child that prints the test harness's first lines, then sleeps.
     fn sleeper(stdout: Stdio) -> Child {
-        let module = module_path!();
-        let (_, module) = module.split_once("::").unwrap();
-        let sleeper = format!("{module}::sleeps_as_the_child_of_another_test");
-        this_test_program_to(&["--ignored", "--exact", &sleeper], stdout)
+        let args = sleeper_args();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        this_test_program_to(&args, stdout)
     }
 
     #[test]

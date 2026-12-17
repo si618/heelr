@@ -67,12 +67,14 @@ fn main() -> ExitCode {
                 // The panel ends a `heelr status` that takes 10 seconds, so each call to a
                 // core that answers nothing ends sooner, and says so.
                 let hc = HcCli::from_env().within(CLI_LIMIT);
-                // The watcher starts first, so the report lists it.
-                let watcher =
-                    up::revive(&hc, &root, space.as_deref(), &heelr_program(), run::now());
-                let mut report = status::report(&hc, &root, space.as_deref(), days, run::now())?;
-                report.watcher = watcher;
-                Ok(report)
+                status::report_reviving(
+                    &hc,
+                    &root,
+                    space.as_deref(),
+                    &heelr_program(),
+                    days,
+                    run::now(),
+                )
             })
             .map(|report| {
                 (

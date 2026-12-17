@@ -113,17 +113,38 @@ pub fn require_template(hc: &impl Hc, name: &str) -> Result<(), Error> {
     })
 }
 
+/// A terminal of a space, as `hc ls` lists it and `hc get` describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub listed: Listed,
+    pub detail: Detail,
+}
+
+/// Each terminal in the space with the id `space`, from one listing and one `hc get` for
+/// each terminal. A command that asks several questions of the space passes this to each.
+pub fn seen_in_space(hc: &impl Hc, space: &str) -> Result<Vec<Seen>, Error> {
+    hc.terminals_in_space(space)?
+        .into_iter()
+        .map(|listed| {
+            // `hc ls` leaves the labels out, so each terminal takes one more call.
+            let detail = hc.terminal(&listed.address)?;
+            Ok(Seen { listed, detail })
+        })
+        .collect()
+}
+
+/// The terminals of `seen` whose program hasn't ended, each with its labels.
+pub fn live_of(seen: &[Seen]) -> Vec<Detail> {
+    seen.iter()
+        .filter(|seen| !seen.detail.is_finished())
+        .map(|seen| seen.detail.clone())
+        .collect()
+}
+
 /// The terminals in the space with the id `space` whose program hasn't ended, each with
 /// its labels. One listing answers every question a command asks of the space.
 pub fn live_terminals(hc: &impl Hc, space: &str) -> Result<Vec<Detail>, Error> {
-    let mut live = Vec::new();
-    for listed in hc.terminals_in_space(space)? {
-        let detail = hc.terminal(&listed.address)?;
-        if !detail.is_finished() {
-            live.push(detail);
-        }
-    }
-    Ok(live)
+    Ok(live_of(&seen_in_space(hc, space)?))
 }
 
 /// The address of the first live terminal in the space that carries `key=value`.
