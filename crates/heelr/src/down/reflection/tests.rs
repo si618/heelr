@@ -1,5 +1,3 @@
-use std::fs;
-
 use serde_json::json;
 
 use super::*;
@@ -26,7 +24,7 @@ fn last_line(ended: &Ended) -> String {
 fn with_settings(text: &str) -> (tempfile::TempDir, Options) {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("settings.json");
-    fs::write(&file, text).unwrap();
+    crate::settings::fixture::recorded(&file, text);
     let options = Options {
         settings: Some(file),
         ..Options::default()

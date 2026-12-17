@@ -1,6 +1,6 @@
 ---
 description: A Heelr worker. Give it a run name and a brief.
-command: claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.local/state/reavr/**)","Edit(~/.config/reavr/**)","Edit(~/Library/Application Support/reavr/**)","Edit(~/AppData/Local/reavr/**)","Edit(~/AppData/Roaming/reavr/**)"]}}'
+command: claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)","Edit(~/.local/state/reavr/**)","Edit(~/.config/reavr/**)","Edit(~/Library/Application Support/reavr/**)","Edit(~/AppData/Local/reavr/**)","Edit(~/AppData/Roaming/reavr/**)"]}}'
 ---
 
 You're a worker in a Heelr herd. A drover started you on one run, and your task names the run and the brief to read.

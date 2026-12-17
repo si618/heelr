@@ -156,6 +156,15 @@ fn left(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Err
     Ok(unused.then_some(last))
 }
 
+/// The newest worktree Heelr made in `space` whose folder is `root`.
+pub fn made_at(space: &Space, root: &Path) -> Result<Option<Worktree>, Error> {
+    let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
+    Ok(recorded(space)?
+        .into_iter()
+        .rev()
+        .find(|made| same(&made.folder, root)))
+}
+
 /// Each worktree Heelr made in `space`, oldest first.
 pub fn recorded(space: &Space) -> Result<Vec<Worktree>, Error> {
     Ok(space.worktrees().read::<Worktree>()?.records)

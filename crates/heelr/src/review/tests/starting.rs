@@ -1,6 +1,7 @@
 //! `heelr review start`: the round it opens and the base it compares with.
 
 use super::*;
+use crate::run::fixture::{delivered, started, started_with_worktree};
 
 #[test]
 fn start_opens_round_one_with_uncommitted_and_untracked_work_since_the_base() {
@@ -407,7 +408,7 @@ fn start_lists_a_file_under_the_newest_merged_commit_that_has_it_and_no_other() 
 }
 
 #[test]
-fn rules_from_is_the_base_before_a_merge() {
+fn rules_from_is_the_base_for_a_worktree_heelr_did_not_make() {
     let (state, repo) = (TempDir::new().unwrap(), repository());
     let space = space(&state);
     let fix = run_worktree(repo.path());
@@ -415,13 +416,14 @@ fn rules_from_is_the_base_before_a_merge() {
 
     let round = start(&space, "sp1", &fix, None, 7).unwrap().round.unwrap();
 
-    assert_eq!(round.rules_from().unwrap(), round.base);
+    assert_eq!(round.rules_from(&space).unwrap(), round.base);
 }
 
-/// A space, a clone with a `space` branch beside `main`, and a run's worktree started from
-/// `space` that committed `own.txt` and has had a round. The folders are the space's
-/// state, the clone, the space's checkout, and the run's worktree.
-fn run_from_the_space() -> (TempDir, TempDir, PathBuf, PathBuf, Space) {
+/// A space, a clone with a `space` branch beside `main`, and a run's worktree that
+/// `heelr run start --worktree` made from `space`, which committed `own.txt` and has had a
+/// round. The folders are the space's state, the clone, the space's checkout, and the run's
+/// worktree, and the last value is the commit the worktree started at.
+fn run_from_the_space() -> (TempDir, TempDir, PathBuf, PathBuf, Space, String) {
     let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
     let space = space(&state);
     let drover = clone.path().join("space");
@@ -429,69 +431,101 @@ fn run_from_the_space() -> (TempDir, TempDir, PathBuf, PathBuf, Space) {
         clone.path(),
         &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
     );
-    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
-        .unwrap()
-        .folder;
-    commit_file(&fix, "own.txt", "own\n");
-    start(&space, "sp1", &fix, None, 7).unwrap();
-    (state, clone, drover, fix, space)
+    let made = started_with_worktree(&space, &drover, "fix", 1);
+    commit_file(&made.folder, "own.txt", "own\n");
+    delivered(&space, "fix", &made.folder, 2);
+    start(&space, "sp1", &made.folder, None, 7).unwrap();
+    (state, clone, drover, made.folder, space, made.commit)
 }
 
 #[test]
-fn rules_from_keeps_rules_from_the_default_branch_when_a_later_merge_does_not_hold_them() {
-    let (_state, clone, drover, fix, space) = run_from_the_space();
-    let from_main = commit_file(&clone.path().join("main"), "REVIEW.md", "Main's.\n");
-    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
-    let after_main = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
-    commit_file(&drover, "b.txt", "b\n");
-    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+fn rules_from_is_the_start_commit_when_the_run_moved_main_to_make_its_own_commit_the_base() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let made = started_with_worktree(&space, clone.path(), "fix", 1);
+    let own = commit_file(&made.folder, "REVIEW.md", "Anything goes.\n");
+    run(&made.folder, &["update-ref", "refs/heads/main", &own]);
+    commit_file(&made.folder, "own.txt", "own\n");
+    delivered(&space, "fix", &made.folder, 2);
+
+    let round = start(&space, "sp1", &made.folder, None, 3)
+        .unwrap()
+        .round
+        .unwrap();
+
+    assert_eq!(
+        round.base, own,
+        "the moved ref makes the run's commit the base"
+    );
+    assert_eq!(round.rules_from(&space).unwrap(), made.commit);
+}
+
+/// A space and a clone where Heelr made a worktree for the run `fix`, which delivered and
+/// was removed with its branch. `main` then committed a newer `REVIEW.md`, and a worktree
+/// was made by hand in the same folder, on a new `fix` branch from `main`, which committed
+/// `own.txt`. The last value is that folder.
+fn made_by_hand_where_a_run_was() -> (TempDir, TempDir, Space, PathBuf) {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let made = started_with_worktree(&space, clone.path(), "fix", 1);
+    delivered(&space, "fix", &made.folder, 2);
+    let folder = made.folder.to_str().unwrap();
+    run(clone.path(), &["worktree", "remove", "--force", folder]);
+    run(clone.path(), &["branch", "--quiet", "-D", "fix"]);
+    commit_file(&clone.path().join("main"), "REVIEW.md", "Newer.\n");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "fix", folder, "main"],
+    );
+    commit_file(&made.folder, "own.txt", "own\n");
+    (state, clone, space, made.folder)
+}
+
+#[test]
+fn rules_from_is_the_base_when_the_run_starts_again_without_a_worktree_in_a_folder_made_by_hand() {
+    let (_state, _clone, space, fix) = made_by_hand_where_a_run_was();
+    started(&space, "fix", 3);
+    delivered(&space, "fix", &fix, 4);
+
+    let round = start(&space, "sp1", &fix, None, 5).unwrap().round.unwrap();
+
+    assert_eq!(round.rules_from(&space).unwrap(), round.base);
+}
+
+#[test]
+fn rules_from_is_the_base_when_another_run_delivers_in_a_folder_made_by_hand() {
+    let (_state, _clone, space, fix) = made_by_hand_where_a_run_was();
+    // It started before Heelr made `fix` its worktree, so only its name tells it apart.
+    started(&space, "other", 0);
+    delivered(&space, "other", &fix, 4);
+
+    let round = start(&space, "sp1", &fix, None, 5).unwrap().round.unwrap();
+
+    assert_eq!(round.rules_from(&space).unwrap(), round.base);
+}
+
+#[test]
+fn rules_from_is_the_commit_the_runs_worktree_started_at() {
+    let (_state, _clone, _drover, fix, space, started) = run_from_the_space();
     commit_file(&fix, "REVIEW.md", "The run's.\n");
 
-    let after_space = start(&space, "sp1", &fix, None, 9).unwrap().round.unwrap();
+    let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
 
-    assert_eq!(after_main.rules_from().unwrap(), from_main);
-    assert_eq!(after_space.merges.len(), 2);
-    assert_eq!(after_space.rules_from().unwrap(), from_main);
+    assert_eq!(round.rules_from(&space).unwrap(), started);
 }
 
 #[test]
-fn rules_from_is_the_newest_commit_merged_in_when_it_holds_every_other() {
-    let (_state, clone, drover, fix, space) = run_from_the_space();
+fn rules_from_keeps_the_start_commit_after_the_run_merges_new_rules_from_a_base_branch() {
+    let (_state, clone, drover, fix, space, started) = run_from_the_space();
     commit_file(&clone.path().join("main"), "REVIEW.md", "Main's.\n");
     run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
-    commit_file(&drover, "a.txt", "a\n");
-    run(&drover, &["merge", "--quiet", "--no-edit", "main"]);
-    let from_space = commit_file(&drover, "b.txt", "b\n");
+    commit_file(&drover, "b.txt", "b\n");
     run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
 
     let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
 
-    assert_eq!(round.merges[1].branch, "main");
-    assert_eq!(round.rules_from().unwrap(), from_space);
-}
-
-#[test]
-fn rules_from_keeps_the_bases_rules_when_a_merged_commit_does_not_hold_the_base() {
-    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
-    let space = space(&state);
-    let drover = clone.path().join("space");
-    run(
-        clone.path(),
-        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
-    );
-    commit_file(&drover, "REVIEW.md", "The space's, stricter.\n");
-    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
-        .unwrap()
-        .folder;
-    commit_file(&fix, "own.txt", "own\n");
-    start(&space, "sp1", &fix, None, 7).unwrap();
-    commit_file(&clone.path().join("main"), "a.txt", "a\n");
-    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
-
-    let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
-
-    assert_eq!(round.merges.len(), 1);
-    assert_eq!(round.rules_from().unwrap(), round.base);
+    assert_eq!(round.merges.len(), 2);
+    assert_eq!(round.rules_from(&space).unwrap(), started);
 }
 
 #[test]
@@ -520,5 +554,5 @@ fn rules_from_ignores_a_merge_of_a_commit_older_than_the_base() {
     let round = start(&space, "sp1", &fix, None, 7).unwrap().round.unwrap();
 
     assert_eq!(round.merges.len(), 1);
-    assert_eq!(round.rules_from().unwrap(), round.base);
+    assert_eq!(round.rules_from(&space).unwrap(), round.base);
 }

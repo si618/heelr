@@ -48,12 +48,20 @@ pub enum Kind {
     /// no run's news, so its `run` is empty and its `address` is the drover's terminal. The
     /// next drover is sent it.
     DroverEnded,
+    /// A setting at the user or the session level changed since the space's last-seen copy,
+    /// a space's own file isn't settings, or writing that file afresh dropped a value. A
+    /// change its log doesn't record says so. It's no run's news, so its `run` and `address` are empty,
+    /// and its `detail` names the key, the level, and the values. Only the log takes it.
+    Setting,
 }
 
 impl Kind {
     /// Whether the drover is sent this news. The rest only updates the log.
     pub const fn needs_judgement(self) -> bool {
-        !matches!(self, Self::WorkingAgain | Self::Reviewing | Self::Done)
+        !matches!(
+            self,
+            Self::WorkingAgain | Self::Reviewing | Self::Done | Self::Setting
+        )
     }
 }
 
@@ -83,6 +91,17 @@ impl News {
         }
     }
 
+    /// The news of a setting, as `detail` says it.
+    pub fn setting(at: u64, detail: String) -> Self {
+        Self {
+            at,
+            kind: Kind::Setting,
+            run: String::new(),
+            address: String::new(),
+            detail: Some(detail),
+        }
+    }
+
     /// Whether it's the news that the run's worker ended its turn after `heelr run deliver`.
     /// Ready news with a detail is of a review that ended, or of a turn that left the work
     /// as it was delivered, and neither is a delivery to review.
@@ -92,11 +111,14 @@ impl News {
 
     /// Whether it's a run's news. The drover's end is the one piece that isn't.
     pub fn is_of_run(&self) -> bool {
-        self.kind != Kind::DroverEnded
+        !matches!(self.kind, Kind::DroverEnded | Kind::Setting)
     }
 
     /// The line that tells a person or the drover what happened.
     pub fn to_text(&self) -> String {
+        if self.kind == Kind::Setting {
+            return format!("setting: {}", self.detail.as_deref().unwrap_or_default());
+        }
         if self.kind == Kind::DroverEnded {
             let mut text = format!("the drover in terminal {} ended", self.address);
             if let Some(detail) = &self.detail {
@@ -116,8 +138,8 @@ impl News {
             Kind::ChangesRequested => ("has changes to make", ""),
             Kind::WorkSent => ("has work again", ""),
             Kind::Done => ("is done", ""),
-            // Said above, because it names no run.
-            Kind::DroverEnded => ("", ""),
+            // Said above, because each names no run.
+            Kind::DroverEnded | Kind::Setting => ("", ""),
         };
         let mut text = format!(
             "run `{}` {what} in terminal {}{how}",
@@ -292,6 +314,21 @@ mod tests {
         );
         assert!(!ended.is_of_run());
         assert!(news(Kind::Failed, None).is_of_run());
+    }
+
+    #[test]
+    fn setting_names_no_run_and_stays_in_the_log() {
+        let setting = News::setting(5, "`news.days` changed".to_string());
+
+        let json = serde_json::to_string(&setting).unwrap();
+
+        assert_eq!(
+            json,
+            r#"{"at":5,"kind":"setting","run":"","address":"","detail":"`news.days` changed"}"#
+        );
+        assert_eq!(setting.to_text(), "setting: `news.days` changed");
+        assert!(!setting.is_of_run());
+        assert!(!Kind::Setting.needs_judgement());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 ---
 description: A Heelr reflector. Give it a reflection to read.
-command: claude $(heelr session) --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr reflect suggest:*)" "Bash(heelr reflect done:*)"
+command: claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)"]}}' --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr reflect suggest:*)" "Bash(heelr reflect done:*)"
 ---
 
 You read one reflection of a Heelr space: what its agents learned, a digest of each run, and the paths of the prompts they were given. You suggest what to change so the next herd does better. The engineer reads each suggestion and decides.

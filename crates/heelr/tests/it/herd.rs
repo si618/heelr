@@ -441,15 +441,14 @@ fn status_shows_the_days_of_news_that_the_flag_or_the_engineers_settings_say() {
     fs::create_dir_all(&space).unwrap();
     let news = json!({ "at": three_days_ago, "kind": "approved", "run": "old", "address": "t9", "detail": null });
     fs::write(space.join("news.jsonl"), format!("{news}\n")).unwrap();
-    let shown = |status: &Value| status["news"].as_array().unwrap().len();
+    // The change to `news.days` is news too, and only the run's news is counted.
+    let shown = |status: &Value| {
+        let news = status["news"].as_array().unwrap();
+        news.iter().filter(|news| news["kind"] != "setting").count()
+    };
 
     let by_default = herd.status();
-    fs::create_dir_all(herd.config()).unwrap();
-    fs::write(
-        herd.config().join("settings.json"),
-        r#"{"news": {"days": 2}}"#,
-    )
-    .unwrap();
+    herd.heelr(&["settings", "set", "news.days", "2"]);
     let by_settings = herd.status();
     let by_flag = herd.json(&["status", "--news-days", "4"]);
     fs::write(
@@ -461,6 +460,10 @@ fn status_shows_the_days_of_news_that_the_flag_or_the_engineers_settings_say() {
 
     assert_eq!(shown(&by_default), 1, "{by_default:#}");
     assert_eq!(shown(&by_settings), 0, "{by_settings:#}");
+    assert_eq!(
+        by_settings["news"][0]["detail"],
+        "`news.days` changed at the user level from not set to 2"
+    );
     assert_eq!(shown(&by_flag), 1, "{by_flag:#}");
     assert!(!refused.status.success(), "{refused:?}");
     let said = String::from_utf8(refused.stderr).unwrap();
@@ -499,6 +502,92 @@ fn settings_set_writes_the_engineers_file_and_unset_gives_the_default_back() {
     );
     assert!(!unknown.status.success(), "{unknown:?}");
     assert!(!zero.status.success(), "{zero:?}");
+}
+
+#[test]
+fn settings_set_with_space_writes_and_records_the_spaces_own_level() {
+    let herd = Herd::start();
+    let space = herd.state().join("spaces").join(SPACE);
+
+    let set: Value = serde_json::from_str(&herd.heelr(&[
+        "settings",
+        "set",
+        "--space",
+        SPACE,
+        "review.rounds",
+        "5",
+        "--json",
+    ]))
+    .unwrap();
+    let written = fs::read_to_string(space.join("settings.json")).unwrap();
+    let unset = herd.heelr(&["settings", "unset", "--space", SPACE, "review.rounds"]);
+    let log = fs::read_to_string(space.join("settings-changes.jsonl")).unwrap();
+
+    assert_eq!(
+        (&set["key"], &set["old"], &set["new"], &set["level"]),
+        (
+            &json!("review.rounds"),
+            &json!(null),
+            &json!(5),
+            &json!("session")
+        )
+    );
+    assert_eq!(written, "{\n  \"review\": {\n    \"rounds\": 5\n  }\n}\n");
+    assert!(
+        unset.starts_with(&format!(
+            "`review.rounds` isn't set in space {SPACE} any more"
+        )),
+        "{unset}"
+    );
+    assert_eq!(log.lines().count(), 2, "{log}");
+    assert!(!herd.config().join("settings.json").exists());
+}
+
+#[test]
+fn settings_set_and_unset_with_space_take_a_space_named_with_its_machine() {
+    let herd = Herd::start();
+    let space = herd.state().join("spaces").join(SPACE);
+    let named = format!("laptop/{SPACE}");
+
+    let set = herd.heelr(&["settings", "set", "--space", &named, "review.rounds", "5"]);
+    let written = fs::read_to_string(space.join("settings.json")).unwrap();
+    let unset = herd.heelr(&["settings", "unset", "--space", &named, "review.rounds"]);
+
+    assert!(
+        set.starts_with(&format!("`review.rounds` is 5 in space {SPACE}, in ")),
+        "{set}"
+    );
+    assert_eq!(written, "{\n  \"review\": {\n    \"rounds\": 5\n  }\n}\n");
+    assert!(
+        unset.starts_with(&format!(
+            "`review.rounds` isn't set in space {SPACE} any more"
+        )),
+        "{unset}"
+    );
+}
+
+#[test]
+fn settings_set_with_space_prints_its_own_change_when_it_writes_a_broken_file_afresh() {
+    let herd = Herd::start();
+    let space = herd.state().join("spaces").join(SPACE);
+    herd.heelr(&["settings", "set", "--space", SPACE, "news.days", "14"]);
+    fs::write(space.join("settings.json"), r#"{"review": {"rounds": 0}}"#).unwrap();
+
+    let set: Value = serde_json::from_str(&herd.heelr(&[
+        "settings",
+        "set",
+        "--space",
+        SPACE,
+        "review.rounds",
+        "6",
+        "--json",
+    ]))
+    .unwrap();
+
+    assert_eq!(
+        (&set["key"], &set["old"], &set["new"]),
+        (&json!("review.rounds"), &json!(null), &json!(6))
+    );
 }
 
 #[test]

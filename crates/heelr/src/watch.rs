@@ -19,7 +19,7 @@ use crate::publish_file;
 use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
 use crate::run::{self, Progress};
-use crate::settings;
+use crate::settings::{self, Key, Set};
 use crate::state::{Demo, Space};
 use crate::verdicts::{self, Announced};
 use crate::waiting::{self, Tried};
@@ -584,11 +584,12 @@ fn clean_up(
     trouble: &mut Complaint,
     journal: &mut Journal<'_, impl Write>,
 ) -> bool {
-    let cleaned = folder.settings().and_then(|engineer| {
-        if !settings::clean_auto(&engineer) {
+    let cleaned = settings::levels(folder, at).and_then(|levels| {
+        let none = Set::default();
+        if !settings::switch(Key::CleanAuto, &none, &levels) {
             return Ok(None);
         }
-        let days = settings::news_days(None, &engineer);
+        let days = settings::count(Key::NewsDays, None, &none, &levels);
         clean::clean_hidden(hc, root, space_id, days, at).map(Some)
     });
     match cleaned {
@@ -1027,9 +1028,17 @@ pub fn watch(
             "couldn't read what news the drover took, so none is sent again: {error}"
         )),
     }
+    // A setting changed while no watcher ran is news now, in the log alone.
+    let settings_news = match settings::levels(&folder, started) {
+        Ok(levels) => levels.news.iter().map(News::to_text).collect(),
+        Err(error) => vec![format!(
+            "couldn't compare the settings with this space's copies: {error}"
+        )],
+    };
     let adopted = adopted.iter().map(build::Adopted::to_text);
-    for line in unread_owed
+    for line in settings_news
         .into_iter()
+        .chain(unread_owed)
         .chain(unread_reaches)
         .chain(unrecorded_build)
         .chain(adopted)

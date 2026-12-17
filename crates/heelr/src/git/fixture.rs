@@ -19,13 +19,18 @@ pub(crate) fn run(folder: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// A repository on `main` with one commit that holds `kept.txt`.
+/// A repository on `main` with one commit that holds `kept.txt`, which checks files out
+/// as they're committed whatever the machine's `core.autocrlf` is. [`run`] passes
+/// `core.autocrlf=false` to git, and the code under test doesn't. With a machine's
+/// `core.autocrlf=true`, as on CI's Windows runner, a worktree the code makes would hold
+/// CRLF files that `run` then sees as changed.
 pub(crate) fn repository() -> TempDir {
     let folder = TempDir::new().unwrap();
     run(
         folder.path(),
         &["init", "--quiet", "--initial-branch", "main"],
     );
+    run(folder.path(), &["config", "core.autocrlf", "false"]);
     fs::write(folder.path().join("kept.txt"), "one\ntwo\n").unwrap();
     run(folder.path(), &["add", "kept.txt"]);
     run(folder.path(), &["commit", "--quiet", "--message", "first"]);
@@ -34,7 +39,7 @@ pub(crate) fn repository() -> TempDir {
 
 /// A bare clone of [`repository`] laid out with its worktrees beside it: the repository in
 /// `.bare/`, a `.git` file that points at it, and a worktree of `main` in `main/`. The top
-/// folder has no work tree.
+/// folder has no work tree. Like [`repository`], it checks files out as they're committed.
 pub(crate) fn bare_clone() -> TempDir {
     let source = repository();
     let folder = TempDir::new().unwrap();
@@ -51,6 +56,7 @@ pub(crate) fn bare_clone() -> TempDir {
         ],
     );
     fs::write(folder.path().join(".git"), "gitdir: ./.bare\n").unwrap();
+    run(folder.path(), &["config", "core.autocrlf", "false"]);
     let main = folder.path().join("main");
     run(
         folder.path(),

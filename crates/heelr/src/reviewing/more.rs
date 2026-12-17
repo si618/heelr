@@ -243,7 +243,7 @@ mod tests {
     fn more_grants_a_round_to_a_review_that_the_engineers_settings_stopped_after_one() {
         let (state, repo, space) = confirmed();
         let file = state.path().join("settings.json");
-        fs::write(&file, r#"{"review": {"rounds": 1}}"#).unwrap();
+        crate::settings::fixture::recorded(&file, r#"{"review": {"rounds": 1}}"#);
         let space = space.with_settings(Some(file));
         let hc = with_worker();
         turn_ended(&hc, &space, "sp1", &verifier_of(&repo), None, 9);

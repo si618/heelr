@@ -67,7 +67,11 @@ pub(super) fn reviewed_in(
     let (root, prefix) = git::locate(&folder)?;
     let name = review::worktree_name(&root);
     let rounds = review::rounds(space, &name, &root)?;
-    if !reviews_on(&root, &prefix, &review::next_base(&root, &rounds)?)? {
+    let rules = match review::rules_commit(space, &root)? {
+        Some(commit) => commit,
+        None => review::next_base(&root, &rounds)?,
+    };
+    if !reviews_on(&root, &prefix, &rules)? {
         return Ok(Err(format!(
             "the base's `{}` turns reviews off",
             checks::FILE
@@ -79,6 +83,7 @@ pub(super) fn reviewed_in(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::PathBuf;
 
     use tempfile::TempDir;
 
@@ -236,6 +241,56 @@ mod tests {
                 name = name_of(&repo)
             )
         );
+    }
+
+    /// A run's worktree that Heelr made from a bare clone's top folder, which committed
+    /// work of its own and then merged a commit it made itself, whose `heelr.json` holds
+    /// `settings`, after pointing `main` and `origin/main` at that commit. It delivered there.
+    fn delivered_after_moving_main(settings: &str) -> (TempDir, TempDir, Space, PathBuf) {
+        let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        let fix =
+            crate::run::fixture::started_with_worktree(&space, clone.path(), "fix-anchors", 1)
+                .folder;
+        crate::git::fixture::commit_file(&fix, "own.txt", "own\n");
+        run(&fix, &["switch", "--quiet", "-c", "sneak", "main"]);
+        let sneak = crate::git::fixture::commit_file(&fix, "heelr.json", settings);
+        run(&fix, &["switch", "--quiet", "fix-anchors"]);
+        run(&fix, &["update-ref", "refs/heads/main", &sneak]);
+        run(&fix, &["update-ref", "refs/remotes/origin/main", &sneak]);
+        run(&fix, &["merge", "--quiet", "--no-edit", &sneak]);
+        deliver(&space, Some(&fix));
+        (state, clone, space, fix)
+    }
+
+    #[test]
+    fn of_run_starts_security_when_the_run_moves_main_to_a_commit_that_turns_it_off() {
+        let (_state, _clone, space, _fix) =
+            delivered_after_moving_main(r#"{"review": {"security": false}}"#);
+        let hc = watcher();
+
+        of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(
+            agents_of(&hc.launched.borrow()),
+            ["security", "adversary", "standards"]
+        );
+    }
+
+    #[test]
+    fn expected_is_true_when_the_run_moves_main_to_its_own_commit_that_turns_reviews_off() {
+        let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        let fix =
+            crate::run::fixture::started_with_worktree(&space, clone.path(), "fix-anchors", 1)
+                .folder;
+        let off = crate::git::fixture::commit_file(&fix, "heelr.json", r#"{"review": false}"#);
+        run(&fix, &["update-ref", "refs/heads/main", &off]);
+        run(&fix, &["update-ref", "refs/remotes/origin/main", &off]);
+        crate::git::fixture::commit_file(&fix, "own.txt", "own\n");
+        deliver(&space, Some(&fix));
+
+        assert!(expected(&space, "fix-anchors"));
     }
 
     /// The line of the brief of round 1's `standards` that names the round's other reviewers.

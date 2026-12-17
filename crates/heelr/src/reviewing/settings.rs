@@ -11,7 +11,8 @@ use crate::findings::{self, Reviewer};
 use crate::fixes;
 use crate::git;
 use crate::review::Round;
-use crate::settings::{self, Set};
+use crate::run;
+use crate::settings::{self, Key, Set};
 use crate::state::Space;
 
 /// Whether reviews are on, by the `heelr.json` nearest the folder at `prefix` in the
@@ -54,33 +55,31 @@ pub(super) fn reviewer_on(space: &Space, round: &Round, reviewer: Reviewer) -> R
     }
 }
 
+/// The value of the count `key` for the review that `round` is in, as
+/// [`settings::resolve`] gives it: the space's own level, then the `heelr.json` that
+/// [`reviewer_on`] reads, then the engineer's level, then the default. No flag sets it,
+/// because the watcher and `heelr review more` or `verify` would disagree.
+fn count(space: &Space, round: &Round, key: Key) -> Result<u32, Error> {
+    let levels = settings::levels(space, run::now())?;
+    Ok(settings::count(key, None, &project(space, round)?, &levels))
+}
+
 /// How many rounds in a row hand findings back to a worker before the review that `round`
-/// is in stops: the `review.rounds` of the `heelr.json` that [`reviewer_on`] reads, else the
-/// engineer's, else 3.
+/// is in stops: `review.rounds`, 3 when nothing sets it.
 pub(super) fn rounds(space: &Space, round: &Round) -> Result<u32, Error> {
-    Ok(settings::review_rounds(
-        &project(space, round)?,
-        &space.settings()?,
-    ))
+    count(space, round, Key::ReviewRounds)
 }
 
 /// How many rounds in a row with nothing to fix end the review that `round` is in as
-/// ready: the `review.clean_rounds` of the `heelr.json` that [`reviewer_on`] reads, else the
-/// engineer's, else 1.
+/// ready: `review.clean_rounds`, 1 when nothing sets it.
 pub(super) fn clean_rounds(space: &Space, round: &Round) -> Result<u32, Error> {
-    Ok(settings::review_clean_rounds(
-        &project(space, round)?,
-        &space.settings()?,
-    ))
+    count(space, round, Key::ReviewCleanRounds)
 }
 
-/// How many verifiers vote on each finding of `round`: the `review.verifiers` of the
-/// `heelr.json` that [`reviewer_on`] reads, else the engineer's, else 1.
+/// How many verifiers vote on each finding of `round`: `review.verifiers`, 1 when nothing
+/// sets it.
 pub(super) fn verifiers(space: &Space, round: &Round) -> Result<u32, Error> {
-    Ok(settings::review_verifiers(
-        &project(space, round)?,
-        &space.settings()?,
-    ))
+    count(space, round, Key::ReviewVerifiers)
 }
 
 /// How many verifiers `heelr review verify` starts for the latest round of the review of
@@ -110,7 +109,7 @@ fn of_round(space: &Space, round: &Round) -> Result<Option<(String, PathBuf)>, E
     let prefix = folder
         .and_then(|folder| git::locate(&folder).ok())
         .map_or_else(String::new, |(_, prefix)| prefix);
-    nearest(&round.root, &prefix, &round.rules_from()?)
+    nearest(&round.root, &prefix, &round.rules_from(space)?)
 }
 
 #[cfg(test)]
@@ -134,7 +133,7 @@ mod tests {
         review::start(&space, "sp1", repo.path(), None, 5).unwrap();
         let file = state.path().join("settings.json");
         if let Some(engineer) = engineer {
-            fs::write(&file, engineer).unwrap();
+            crate::settings::fixture::recorded(&file, engineer);
         }
         (state, repo, space.with_settings(Some(file)))
     }
@@ -221,6 +220,43 @@ mod tests {
     }
 
     #[test]
+    fn rounds_takes_the_spaces_own_level_over_the_heelr_json_in_the_base() {
+        let (_state, repo, space) = round_with(
+            Some(r#"{"review": {"rounds": 2}}"#),
+            Some(r#"{"review": {"rounds": 4}}"#),
+        );
+        let session = settings::Place::session(&space);
+        let five = [(Key::ReviewRounds, Some(settings::Value::Count(5)))];
+        let engineer = crate::hc::fake::FakeHc::default();
+        settings::write(
+            &engineer,
+            crate::roles::Command::SettingsSet,
+            &session,
+            &five,
+            1,
+        )
+        .unwrap();
+
+        let rounds = rounds_in(&space, &repo).unwrap();
+
+        assert_eq!(rounds, 5);
+    }
+
+    #[test]
+    fn rounds_counts_a_session_value_written_by_hand() {
+        let (_state, repo, space) = round_with(Some(r#"{"review": {"rounds": 2}}"#), None);
+        fs::write(
+            space.dir().join("settings.json"),
+            r#"{"review": {"rounds": 1}}"#,
+        )
+        .unwrap();
+
+        let rounds = rounds_in(&space, &repo).unwrap();
+
+        assert_eq!(rounds, 1);
+    }
+
+    #[test]
     fn rounds_ignores_a_heelr_json_the_work_under_review_wrote() {
         let (_state, repo, space) = round_with(Some(r#"{"review": {"rounds": 2}}"#), None);
         fs::write(
@@ -235,7 +271,8 @@ mod tests {
     }
 
     /// A space, a repository whose `main` holds `before` as its `heelr.json`, and a run's
-    /// worktree beside it that writes `own` as its own. The run's review has had a round,
+    /// worktree beside it, which `heelr run start --worktree` made, that writes `own` as its
+    /// own. The run's review has had a round,
     /// and then the run merged `main` after `main` committed `after`, and the next round
     /// opened. Any of the three can be left out.
     fn merged_with(
@@ -243,14 +280,15 @@ mod tests {
         own: Option<&str>,
         after: Option<&str>,
     ) -> (TempDir, TempDir, Space, Round) {
-        use crate::git::fixture::{commit_file, run, run_worktree};
+        use crate::git::fixture::{commit_file, run};
         let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
         let space = Space::own(state.path(), "sp1").unwrap();
         if let Some(before) = before {
             commit_settings(&repo, before);
         }
-        let fix = run_worktree(repo.path());
+        let fix = crate::run::fixture::started_with_worktree(&space, repo.path(), "fix", 1).folder;
         commit_file(&fix, "own.txt", "own\n");
+        crate::run::fixture::delivered(&space, "fix", &fix, 1);
         review::start(&space, "sp1", &fix, None, 1).unwrap();
         match after {
             Some(after) => commit_settings(&repo, after),
@@ -285,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn rounds_reads_the_heelr_json_a_merge_of_the_base_branch_brought_in() {
+    fn rounds_keeps_the_heelr_json_the_run_started_at_when_a_merge_brings_in_another() {
         let (_state, _repo, space, round) = merged_with(
             Some(r#"{"review": {"rounds": 2}}"#),
             None,
@@ -294,7 +332,7 @@ mod tests {
 
         let rounds = rounds(&space, &round).unwrap();
 
-        assert_eq!(rounds, 4);
+        assert_eq!(rounds, 2);
     }
 
     #[test]
@@ -308,13 +346,13 @@ mod tests {
     }
 
     #[test]
-    fn reviewer_on_drops_a_reviewer_a_merge_of_the_base_branch_turns_off() {
+    fn reviewer_on_keeps_a_reviewer_a_merge_of_the_base_branch_turns_off() {
         let (_state, _repo, space, round) =
             merged_with(None, None, Some(r#"{"review": {"security": false}}"#));
 
         let on = reviewer_on(&space, &round, Reviewer::Security).unwrap();
 
-        assert!(!on);
+        assert!(on);
     }
 
     #[test]

@@ -79,10 +79,5 @@ pub(crate) fn of(
 
 /// The branch the newest worktree Heelr made at `root` started from, when it recorded one.
 fn recorded_branch(space: &Space, root: &Path) -> Result<Option<String>, Error> {
-    let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
-    Ok(worktree::recorded(space)?
-        .into_iter()
-        .rev()
-        .find(|made| same(&made.folder, root))
-        .and_then(|made| made.from_branch))
+    Ok(worktree::made_at(space, root)?.and_then(|made| made.from_branch))
 }
