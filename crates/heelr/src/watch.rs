@@ -41,7 +41,8 @@ pub(crate) use journal::{OldLines, old_lines, space_called, trim};
 pub use news::{Kind, News};
 use outbox::{Carried, Outbox};
 use shown::Shown;
-pub use taken::untold;
+use taken::Claim;
+pub use taken::{Look, WANTED_FOR_MS, look, untold};
 pub use tracker::{Latest, Tracker};
 
 /// The runs of the space a watcher follows, as its tracker asks about them.
@@ -161,6 +162,24 @@ fn deliver<'h>(
     while !outbox.is_holding()
         && let Some(news) = pending.front()
     {
+        match claim(space, news, at, journal) {
+            Claim::Send => {}
+            Claim::Taken => {
+                journal.line(&format!(
+                    "{drover} took this news from `heelr news wait`: {}",
+                    news.to_text()
+                ));
+                pending.pop_front();
+                continue;
+            }
+            Claim::Wanted => {
+                journal.detail(&format!(
+                    "  leaving {} for `heelr news wait`, which asked for it",
+                    pending.len()
+                ));
+                return None;
+            }
+        }
         let message = news.to_message();
         match outbox.send(hc, drover, &message, Carried::News) {
             Ok(true) => {
@@ -168,10 +187,56 @@ fn deliver<'h>(
                 took(space, drover, pending, at, journal);
             }
             Ok(false) => journal.line(&holds("the news", drover)),
-            Err(error) => return Some(format!("not sent to {drover} yet: {error}")),
+            Err(error) => {
+                release(space, journal);
+                return Some(format!("not sent to {drover} yet: {error}"));
+            }
         }
     }
     None
+}
+
+/// Claims `news` for the watcher to send, as [`taken::claim`] does. A record that can't be
+/// read or written doesn't stop the news, which `hc send` still carries: a wait might then
+/// take it too, and the drover drops the second by its id.
+fn claim(space: &Space, news: &News, at: u64, journal: &mut Journal<'_, impl Write>) -> Claim {
+    let claimed = space
+        .news()
+        .read::<News>()
+        .and_then(|log| taken::claim(space, &log.records, news, at));
+    claimed.unwrap_or_else(|error| {
+        journal.line(&format!(
+            "couldn't claim the news for the watcher, so it's sent anyway: {error}"
+        ));
+        Claim::Send
+    })
+}
+
+/// Records that the watcher sends the drover nothing now, as [`taken::release`] does.
+fn release(space: &Space, journal: &mut Journal<'_, impl Write>) {
+    if let Err(error) = taken::release(space) {
+        journal.line(&format!(
+            "couldn't record that the watcher sends nothing now: {error}"
+        ));
+    }
+}
+
+/// Gives the news the watcher claimed to `heelr news wait` when it asks for it, cancelling
+/// the send `hc` holds, as [`taken::give_up`] does.
+fn give_up(space: &Space, outbox: &mut Outbox<'_>, at: u64, journal: &mut Journal<'_, impl Write>) {
+    let mut drover = None;
+    match taken::give_up(space, at, || drover = outbox.cancel_news()) {
+        Ok(true) => journal.line(&match drover {
+            Some(drover) => format!(
+                "cancelled the news `hc` held for {drover}, because `heelr news wait` asked for it"
+            ),
+            None => "left the news for `heelr news wait`, which asked for it".to_string(),
+        }),
+        Ok(false) => {}
+        Err(error) => journal.line(&format!(
+            "couldn't read whether `heelr news wait` asked for the news: {error}"
+        )),
+    }
 }
 
 /// The line that says `hc` holds `what` for `drover`.
@@ -194,7 +259,11 @@ fn took(
         return;
     };
     // A record that can't be written costs a second send after a restart, and no more.
-    if let Err(error) = taken::record(space, &news, at) {
+    let recorded = space
+        .news()
+        .read::<News>()
+        .and_then(|log| taken::sent(space, &log.records, &news, at));
+    if let Err(error) = recorded {
         journal.line(&format!("couldn't record what {drover} took: {error}"));
     }
 }
@@ -215,7 +284,12 @@ fn settle_held(
         return false;
     };
     match (ended, carried) {
-        (Err(error), _) => journal.line(&format!("not sent to {drover} yet: {error}")),
+        (Err(error), carried) => {
+            if carried == Carried::News {
+                release(space, journal);
+            }
+            journal.line(&format!("not sent to {drover} yet: {error}"));
+        }
         (Ok(()), Carried::News) => {
             journal.line(&format!("{drover} took the news `hc` held"));
             took(space, &drover, pending, at, journal);
@@ -1124,6 +1198,11 @@ pub fn watch(
                 at,
                 &mut journal,
             );
+            // `heelr news wait` asks for news the watcher couldn't send, and takes it once the
+            // watcher gives it up.
+            if !pending.is_empty() {
+                give_up(&folder, &mut outbox, at, &mut journal);
+            }
             // The news behind a cancelled request goes now, as it does behind a line that went.
             held_ended |=
                 cancel_unwanted_request(&folder, &mut outbox, &mut journal, &mut ask_trouble);
@@ -1194,7 +1273,9 @@ pub fn watch(
             if tracker.take_new_drover() {
                 asker.new_drover();
             }
-            outbox.keep_for(tracker.drover());
+            if outbox.keep_for(tracker.drover()) == Some(Carried::News) {
+                release(&folder, &mut journal);
+            }
             // `heelr review submit` labels the drover when it records a verdict, so the
             // drover hears of it now and not at the next heartbeat.
             let verdict_given = tracker.take_new_verdict();
