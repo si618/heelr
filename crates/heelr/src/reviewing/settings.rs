@@ -109,7 +109,7 @@ fn of_round(space: &Space, round: &Round) -> Result<Option<(String, PathBuf)>, E
     let prefix = folder
         .and_then(|folder| git::locate(&folder).ok())
         .map_or_else(String::new, |(_, prefix)| prefix);
-    nearest(&round.root, &prefix, &round.rules_from()?)
+    nearest(&round.root, &prefix, &round.rules_from(space)?)
 }
 
 #[cfg(test)]
@@ -271,7 +271,8 @@ mod tests {
     }
 
     /// A space, a repository whose `main` holds `before` as its `heelr.json`, and a run's
-    /// worktree beside it that writes `own` as its own. The run's review has had a round,
+    /// worktree beside it, which `heelr run start --worktree` made, that writes `own` as its
+    /// own. The run's review has had a round,
     /// and then the run merged `main` after `main` committed `after`, and the next round
     /// opened. Any of the three can be left out.
     fn merged_with(
@@ -279,13 +280,15 @@ mod tests {
         own: Option<&str>,
         after: Option<&str>,
     ) -> (TempDir, TempDir, Space, Round) {
-        use crate::git::fixture::{commit_file, run, run_worktree};
+        use crate::git::fixture::{commit_file, run};
         let (state, repo) = (TempDir::new().unwrap(), crate::git::fixture::repository());
         let space = Space::own(state.path(), "sp1").unwrap();
         if let Some(before) = before {
             commit_settings(&repo, before);
         }
-        let fix = run_worktree(repo.path());
+        let fix = crate::run::worktree::make(&space, repo.path(), "fix", 1)
+            .unwrap()
+            .folder;
         commit_file(&fix, "own.txt", "own\n");
         review::start(&space, "sp1", &fix, None, 1).unwrap();
         match after {
@@ -321,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn rounds_reads_the_heelr_json_a_merge_of_the_base_branch_brought_in() {
+    fn rounds_keeps_the_heelr_json_the_run_started_at_when_a_merge_brings_in_another() {
         let (_state, _repo, space, round) = merged_with(
             Some(r#"{"review": {"rounds": 2}}"#),
             None,
@@ -330,7 +333,7 @@ mod tests {
 
         let rounds = rounds(&space, &round).unwrap();
 
-        assert_eq!(rounds, 4);
+        assert_eq!(rounds, 2);
     }
 
     #[test]
@@ -344,13 +347,13 @@ mod tests {
     }
 
     #[test]
-    fn reviewer_on_drops_a_reviewer_a_merge_of_the_base_branch_turns_off() {
+    fn reviewer_on_keeps_a_reviewer_a_merge_of_the_base_branch_turns_off() {
         let (_state, _repo, space, round) =
             merged_with(None, None, Some(r#"{"review": {"security": false}}"#));
 
         let on = reviewer_on(&space, &round, Reviewer::Security).unwrap();
 
-        assert!(!on);
+        assert!(on);
     }
 
     #[test]

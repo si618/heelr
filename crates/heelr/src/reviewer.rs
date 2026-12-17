@@ -217,7 +217,7 @@ pub(crate) fn read(
         None
     };
     let files = git::changes(root, from, &round.snapshot)?;
-    let rules = round.rules_from()?;
+    let rules = round.rules_from(space)?;
     let text = if is_fake(space) {
         demo::fake_reading(
             &titled_run(space, root, &worktree),
