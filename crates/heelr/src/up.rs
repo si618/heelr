@@ -66,9 +66,8 @@ pub struct Up {
     pub suggestions: Vec<String>,
     /// The last reflection, when its reflector didn't finish.
     pub unfinished: Option<Unfinished>,
-    /// What the engineer reads of the settings levels: each change since the space's
-    /// last-seen copies, each value Heelr ignores because its change log doesn't record
-    /// it, or why they couldn't be read.
+    /// What the engineer reads of the settings levels: the news reading them posted, of
+    /// each change since the space's last-seen copies, or why they couldn't be read.
     pub settings: Vec<String>,
 }
 

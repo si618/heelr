@@ -48,8 +48,9 @@ pub enum Kind {
     /// no run's news, so its `run` is empty and its `address` is the drover's terminal. The
     /// next drover is sent it.
     DroverEnded,
-    /// A setting at the user or the session level changed, or a reader found a value its
-    /// change log doesn't record. It's no run's news, so its `run` and `address` are empty,
+    /// A setting at the user or the session level changed since the space's last-seen copy,
+    /// a space's own file isn't settings, or writing that file afresh dropped a value. A
+    /// change its log doesn't record says so. It's no run's news, so its `run` and `address` are empty,
     /// and its `detail` names the key, the level, and the values. Only the log takes it.
     Setting,
 }
