@@ -90,6 +90,9 @@ pub enum Why {
     TurnedOff { file: PathBuf, value: String },
     /// Only the plugin `plugin` provides it, and `enabledPlugins` in `file` turns that off.
     PluginOff { plugin: String, file: PathBuf },
+    /// The plugin `plugin` provides it from an install whose record doesn't say it's for
+    /// this repository, so a plugin might provide it.
+    PluginScope { plugin: String },
 }
 
 impl Skills {
@@ -121,6 +124,11 @@ impl Skills {
                             " `{}` isn't in a skills folder, and {} couldn't be read, so a plugin might provide it;",
                             skill.skill,
                             record.display()
+                        ),
+                        Why::PluginScope { plugin } => write!(
+                            text,
+                            " `{}` comes from the plugin `{plugin}`, and its install record doesn't say it's for this repository, so it might not load;",
+                            skill.skill
                         ),
                         Why::PluginOff { plugin, file } => write!(
                             text,
@@ -175,6 +183,9 @@ impl Skills {
                     "remove `{}` from `skillOverrides` in {}, or set it to `on`",
                     skill.skill,
                     file.display()
+                )),
+                Why::PluginScope { plugin } => fixes.push(format!(
+                    "see in Claude Code's `/plugin` whether `{plugin}` is installed for this repository"
                 )),
                 Why::PluginOff { plugin, file } => fixes.push(format!(
                     "set `{plugin}` to true in `enabledPlugins` in {}",
@@ -333,22 +344,28 @@ fn why(
     if !plain(skill) {
         return Some(Why::NotInstalled);
     }
-    let providers: Vec<&plugins::Plugin> = installed
-        .unwrap_or_default()
-        .iter()
-        .filter(|plugin| plugin.provides(skill))
-        .collect();
     let mut off = None;
-    for plugin in &providers {
-        // A plugin that's on provides the skill.
-        let file = plugin_off(&plugin.key, settings)?;
-        off = off.or(Some((plugin.key.clone(), file)));
+    let mut might = None;
+    for plugin in installed.unwrap_or_default() {
+        let provides = plugin.provides(skill, &places.start);
+        if provides == plugins::Provides::No {
+            continue;
+        }
+        match plugin_off(&plugin.key, settings) {
+            // A plugin that's on and is for this folder provides the skill.
+            None if provides == plugins::Provides::Yes => return None,
+            None => might = might.or(Some(plugin.key.clone())),
+            Some(file) => off = off.or(Some((plugin.key.clone(), file))),
+        }
     }
     if folders
         .iter()
         .any(|folder| folder.join(skill).join("SKILL.md").is_file())
     {
         return hidden(skill, settings);
+    }
+    if let Some(plugin) = might {
+        return Some(Why::PluginScope { plugin });
     }
     if let Some((plugin, file)) = off {
         return Some(Why::PluginOff { plugin, file });

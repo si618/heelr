@@ -33,8 +33,14 @@ impl Home {
         self.config().join("plugins")
     }
 
-    /// Installs the plugin `key` with `skills` in its `skills/` folder, and records it.
+    /// Installs the plugin `key` with `skills` in its `skills/` folder, and records it as a
+    /// `user` install.
     fn install_plugin(&self, key: &str, skills: &[&str]) -> PathBuf {
+        self.install_plugin_as(key, skills, serde_json::json!({"scope": "user"}))
+    }
+
+    /// Installs the plugin `key` with `skills`, and records it with the fields `scope`.
+    fn install_plugin_as(&self, key: &str, skills: &[&str], scope: serde_json::Value) -> PathBuf {
         let install = self.plugins().join("cache").join(key.replace('@', "-"));
         for skill in skills {
             self.install(&install.join("skills"), skill);
@@ -42,11 +48,14 @@ impl Home {
         let record = self.plugins().join("installed_plugins.json");
         let mut json: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&record).unwrap()).unwrap();
-        json["plugins"][key] = serde_json::json!([{
-            "scope": "user",
-            "installPath": install,
-            "version": "1.0.0"
-        }]);
+        let mut entry = serde_json::json!({"installPath": install, "version": "1.0.0"});
+        for (field, value) in scope.as_object().unwrap() {
+            entry[field] = value.clone();
+        }
+        match json["plugins"][key].as_array_mut() {
+            Some(installs) => installs.push(entry),
+            None => json["plugins"][key] = serde_json::json!([entry]),
+        }
         fs::write(&record, json.to_string()).unwrap();
         install
     }
@@ -555,4 +564,85 @@ fn plugins_root_is_the_variable_else_plugins_in_the_config_folder() {
     assert_eq!(named, Some(PathBuf::from("cache")));
     assert_eq!(empty, Some(config.join("plugins")));
     assert_eq!(none, None);
+}
+
+#[test]
+fn check_counts_a_project_install_only_for_its_own_repository() {
+    let home = Home::new();
+    home.install_plugin_as(
+        "mine@team",
+        &["tdd"],
+        serde_json::json!({"scope": "project", "projectPath": home.repo()}),
+    );
+    home.install_plugin_as(
+        "theirs@team",
+        &["to-spec"],
+        serde_json::json!({"scope": "local", "projectPath": home.dir.path().join("other")}),
+    );
+
+    let skills = check(
+        &names(&["tdd", "to-spec"]),
+        Some(CLAUDE_TEMPLATE),
+        &home.places(),
+    );
+
+    assert_eq!(unavailable(&skills), [("to-spec", &Why::NotInstalled)]);
+}
+
+#[test]
+fn check_says_a_plugin_might_provide_a_skill_when_its_install_names_no_repository() {
+    let home = Home::new();
+    home.install_plugin_as("mine@team", &["tdd"], serde_json::json!({"scope": "local"}));
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &home.places());
+
+    assert_eq!(
+        unavailable(&skills),
+        [(
+            "tdd",
+            &Why::PluginScope {
+                plugin: "mine@team".to_string()
+            }
+        )]
+    );
+    assert_eq!(
+        skills.fix(None),
+        Some(
+            "see in Claude Code's `/plugin` whether `mine@team` is installed for this repository"
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn check_says_a_skill_is_not_installed_when_no_plugin_was_ever_installed() {
+    let home = Home::new();
+    fs::remove_file(home.plugins().join("installed_plugins.json")).unwrap();
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &home.places());
+
+    assert_eq!(unavailable(&skills), [("tdd", &Why::NotInstalled)]);
+    assert!(
+        skills
+            .fix(Some(&home.config()))
+            .unwrap()
+            .starts_with("install `tdd`"),
+        "{:?}",
+        skills.fix(Some(&home.config()))
+    );
+}
+
+#[test]
+fn check_counts_a_plugin_when_any_of_its_installs_is_for_the_drovers_folder() {
+    let home = Home::new();
+    home.install_plugin_as(
+        "mine@team",
+        &["tdd"],
+        serde_json::json!({"scope": "project", "projectPath": home.dir.path().join("other")}),
+    );
+    home.install_plugin_as("mine@team", &["tdd"], serde_json::json!({"scope": "user"}));
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &home.places());
+
+    assert_eq!(unavailable(&skills), []);
 }

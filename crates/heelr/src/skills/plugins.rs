@@ -7,8 +7,15 @@
 //! `skills/` under its install path, and in each folder its manifest's `skills` field adds.
 //! Read from <https://code.claude.com/docs/en/plugins/loading> and
 //! <https://code.claude.com/docs/en/plugins-reference> on 2026-12-17.
+//!
+//! A `user` install is for every project, and a `project` or `local` one for one
+//! repository: <https://code.claude.com/docs/en/discover-plugins>. The docs don't say
+//! which field names that repository. The record Claude Code 2.1.351 writes gives
+//! `projectPath` on each `project` install, so that's what's read, and an install that
+//! gives none, or has another scope, might or might not be the drover's.
 
 use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
@@ -21,19 +28,60 @@ const RECORD: &str = "installed_plugins.json";
 pub(super) struct Plugin {
     /// `<plugin>@<marketplace>`, as `enabledPlugins` names it.
     pub key: String,
+    installs: Vec<Install>,
+}
+
+/// One install of a plugin, as the record gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Install {
+    scope: Scope,
     /// Each folder of its skills: `skills/`, then the ones its manifest adds.
     folders: Vec<PathBuf>,
 }
 
+/// Which sessions an install is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Scope {
+    /// A `user` install: every project.
+    Everywhere,
+    /// A `project` or `local` install for the repository at this path.
+    Project(PathBuf),
+    /// A scope the record gives with no repository, or one Heelr doesn't know.
+    Unknown,
+}
+
+/// Whether a plugin provides a skill for a drover's folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Provides {
+    No,
+    /// An install has the skill, and the record doesn't say whether it's for this folder.
+    Might,
+    Yes,
+}
+
 impl Plugin {
-    /// Whether the plugin provides `skill`: a folder of its skills holds `<skill>/SKILL.md`,
-    /// or is itself the folder `<skill>` holding `SKILL.md`.
-    pub fn provides(&self, skill: &str) -> bool {
-        self.folders.iter().any(|folder| {
-            folder.join(skill).join("SKILL.md").is_file()
-                || (folder.file_name().is_some_and(|name| name == skill)
-                    && folder.join("SKILL.md").is_file())
-        })
+    /// Whether the plugin provides `skill` to a drover that starts in `start`: an install
+    /// for it has a folder of skills that holds `<skill>/SKILL.md`, or is itself the folder
+    /// `<skill>` holding `SKILL.md`. A `project` install is for `start` when `start` is its
+    /// path or a folder below it.
+    pub fn provides(&self, skill: &str, start: &Path) -> Provides {
+        self.installs
+            .iter()
+            .filter(|install| {
+                install.folders.iter().any(|folder| {
+                    folder.join(skill).join("SKILL.md").is_file()
+                        || (folder.file_name().is_some_and(|name| name == skill)
+                            && folder.join("SKILL.md").is_file())
+                })
+            })
+            .map(|install| match &install.scope {
+                Scope::Everywhere => Provides::Yes,
+                Scope::Project(path) if start.starts_with(path) => Provides::Yes,
+                Scope::Project(_) => Provides::No,
+                Scope::Unknown => Provides::Might,
+            })
+            .max()
+            .unwrap_or(Provides::No)
     }
 }
 
@@ -42,28 +90,40 @@ pub(super) fn record(root: &Path) -> PathBuf {
     root.join(RECORD)
 }
 
-/// The plugins the record under `root` holds, each once. `None` when the record can't be
-/// read or isn't the shape the docs give, so what plugins provide isn't known.
+/// The plugins the record under `root` holds. No record means no plugin is installed.
+/// `None` when the record is there and can't be read, or isn't the shape the docs give, so
+/// what plugins provide isn't known.
 pub(super) fn installed(root: &Path) -> Option<Vec<Plugin>> {
-    let text = fs::read_to_string(record(root)).ok()?;
+    let text = match fs::read_to_string(record(root)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(Vec::new()),
+        Err(_) => return None,
+    };
     let json: Value = serde_json::from_str(&text).ok()?;
     let mut plugins = Vec::new();
     for (key, installs) in json.get("plugins")?.as_object()? {
-        let mut folders = Vec::new();
-        for install in installs.as_array()? {
-            let Some(path) = install.get("installPath").and_then(Value::as_str) else {
-                continue;
-            };
-            let path = PathBuf::from(path);
-            for folder in skill_folders(&path) {
-                if !folders.contains(&folder) {
-                    folders.push(folder);
-                }
-            }
-        }
+        let installs = installs
+            .as_array()?
+            .iter()
+            .filter_map(|install| {
+                let path = install.get("installPath").and_then(Value::as_str)?;
+                let field = |name: &str| install.get(name).and_then(Value::as_str);
+                let scope = match (field("scope"), field("projectPath")) {
+                    (Some("user"), _) => Scope::Everywhere,
+                    (Some("project" | "local"), Some(project)) if !project.is_empty() => {
+                        Scope::Project(PathBuf::from(project))
+                    }
+                    _ => Scope::Unknown,
+                };
+                Some(Install {
+                    scope,
+                    folders: skill_folders(Path::new(path)),
+                })
+            })
+            .collect();
         plugins.push(Plugin {
             key: key.clone(),
-            folders,
+            installs,
         });
     }
     Some(plugins)
