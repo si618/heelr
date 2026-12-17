@@ -114,26 +114,30 @@ enum Need {
 /// watcher that isn't stuck. A reflector alone needs none, because it makes no news. A herd whose drover is lost still makes
 /// news, which waits for the next drover.
 fn need(hc: &impl Hc, space: &str, folder: &Space, at: u64) -> Result<Option<Need>, Error> {
-    let terminals = live_terminals(hc, space)?;
+    Ok(need_of(&live_terminals(hc, space)?, folder, at))
+}
+
+/// [`need`], for a space whose live terminals are `terminals`.
+fn need_of(terminals: &[Detail], folder: &Space, at: u64) -> Option<Need> {
     let followed = terminals.iter().any(|detail| {
         Role::of(&detail.labels).is_some_and(|role| role == Role::Drover || role.is_herd())
     });
     if !followed {
-        return Ok(None);
+        return None;
     }
     let watchers: Vec<&Detail> = terminals
         .iter()
         .filter(|detail| detail.has_role(&Role::Watch))
         .collect();
     if watchers.is_empty() {
-        return Ok(Some(Need::Start));
+        return Some(Need::Start);
     }
     let beat = last_heartbeat(folder);
     if watchers.iter().all(|watcher| stuck(watcher, beat, at)) {
         let addresses = watchers.iter().map(|watcher| watcher.address.clone());
-        return Ok(Some(Need::Replace(addresses.collect())));
+        return Some(Need::Replace(addresses.collect()));
     }
-    Ok(None)
+    None
 }
 
 /// When the space's watcher last recorded a heartbeat. `None` when none has.
@@ -172,12 +176,37 @@ pub fn revive(
     at: u64,
 ) -> Option<Revived> {
     let space = space_of(hc, space).ok()?;
+    match live_terminals(hc, &space) {
+        Ok(terminals) => revive_from(hc, root, &space, &terminals, heelr, at).revived,
+        Err(error) => Some(not_checked(&error)),
+    }
+}
+
+/// What [`revive_from`] did.
+pub struct Revival {
+    pub revived: Option<Revived>,
+    /// Whether it may have started or ended a terminal, so a listing from before it can be
+    /// out of date.
+    pub changed: bool,
+}
+
+/// [`revive`] for the space with the id `space`, whose live terminals are `terminals`. It
+/// asks `hc` again only when they show the space needs a watcher, because another command
+/// can have started one since.
+pub fn revive_from(
+    hc: &impl Hc,
+    root: &Path,
+    space: &str,
+    terminals: &[Detail],
+    heelr: &Path,
+    at: u64,
+) -> Revival {
     let mut replacing = false;
     let mut checked = false;
     let started = (|| {
-        let folder = Space::new(root, &space)?;
+        let folder = Space::new(root, space)?;
         // Most calls find the watcher working, and take no lock.
-        if need(hc, &space, &folder, at)?.is_none() {
+        if need_of(terminals, &folder, at).is_none() {
             return Ok(None);
         }
         checked = true;
@@ -188,7 +217,7 @@ pub fn revive(
             return Ok(None);
         }
         // Asked again, because another command can have started or replaced it meanwhile.
-        match need(hc, &space, &folder, at)? {
+        match need(hc, space, &folder, at)? {
             None => return Ok(None),
             Some(Need::Start) => {}
             Some(Need::Replace(stuck)) => {
@@ -215,8 +244,30 @@ pub fn revive(
             ..Extras::default()
         };
         let debug = folder.watcher_debug().exists();
-        start_watcher(hc, &space, heelr, debug, &extras).map(Some)
+        start_watcher(hc, space, heelr, debug, &extras).map(Some)
     })();
+    Revival {
+        revived: revived(started, checked, replacing),
+        // Another command can have started the watcher in the time the check took.
+        changed: checked,
+    }
+}
+
+/// What a command says when it couldn't check the space's watcher, because of `error`.
+fn not_checked(error: &Error) -> Revived {
+    Revived {
+        address: None,
+        line: format!("couldn't check the space's watcher: {error}"),
+    }
+}
+
+/// What [`revive_from`] says it did, when `started` is what its start gave, `checked` says
+/// it found the space needs a watcher, and `replacing` that it ended a stuck one.
+fn revived(
+    started: Result<Option<Watcher>, Error>,
+    checked: bool,
+    replacing: bool,
+) -> Option<Revived> {
     let stopped = "the space's watcher stopped answering";
     match started {
         // Another command started it first, and says so itself.
@@ -229,11 +280,10 @@ pub fn revive(
             },
             address: Some(address),
         }),
+        Err(error) if !checked => Some(not_checked(&error)),
         Err(error) => Some(Revived {
             address: None,
-            line: if !checked {
-                format!("couldn't check the space's watcher: {error}")
-            } else if replacing {
+            line: if replacing {
                 format!("{stopped}, and heelr couldn't start another: {error}")
             } else {
                 format!("couldn't start the space's watcher: {error}")
