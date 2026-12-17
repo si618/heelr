@@ -1,7 +1,7 @@
 ---
 description: Addy Osmani's lifecycle. Define a spec, plan small tasks, build in slices, verify, review on five axes, ship.
 source: https://github.com/addyosmani/agent-skills
-skills: spec-driven-development, idea-refine, planning-and-task-breakdown, incremental-implementation, test-driven-development, debugging-and-error-recovery, code-review-and-quality, shipping-and-launch
+skills: spec-driven-development, idea-refine, planning-and-task-breakdown, context-engineering, deprecation-and-migration, incremental-implementation, test-driven-development, doubt-driven-development, debugging-and-error-recovery, code-review-and-quality, security-and-hardening, performance-optimization, shipping-and-launch
 reviewers: five-axes
 ---
 
@@ -23,18 +23,18 @@ From `spec-driven-development` and `idea-refine`.
 
 ## 2. Plan
 
-From `planning-and-task-breakdown`.
+From `planning-and-task-breakdown`, `context-engineering`, and `deprecation-and-migration`.
 
 - **Who:** you, with the engineer. A worker that only reads can map the code first.
-- **Do:** break the spec into small tasks, in the order their dependencies need. Give each task its acceptance criteria and the command that verifies it.
+- **Do:** break the spec into small tasks, in the order their dependencies need. Give each task its acceptance criteria and the command that verifies it. Point each task's brief at the sections of the spec it needs, and no more. When the work removes or replaces something, plan how its users move over before it goes.
 - **Gate:** the engineer approves the task list.
 
 ## 3. Build
 
-From `incremental-implementation` and `test-driven-development`.
+From `incremental-implementation`, `test-driven-development`, `context-engineering`, and `doubt-driven-development`.
 
 - **Who:** one run for each task.
-- **Brief:** build the task as thin slices that each work end to end. For each slice, write a failing test, make it pass, then tidy the code, and commit. Keep the build passing between slices. Touch nothing outside the task.
+- **Brief:** build the task as thin slices that each work end to end. For each slice, write a failing test, make it pass, then tidy the code, and commit. Keep the build passing between slices. Touch nothing outside the task. Read the spec sections the brief names, and load nothing else. Before a decision that's hard to undo, have a fresh context argue against it.
 - **Done-criterion:** the task's acceptance criteria pass, shown by its verifying command.
 
 ## 4. Verify
@@ -47,9 +47,9 @@ From `test-driven-development` and `debugging-and-error-recovery`.
 
 ## 5. Review
 
-From `code-review-and-quality`.
+From `code-review-and-quality`, `security-and-hardening`, and `performance-optimization`.
 
-- **Who:** Heelr's review reads each run when it's delivered, with one reviewer. `five-axes` reads for correctness, readability and simplicity, architecture, security, and performance.
+- **Who:** Heelr's review reads each run when it's delivered, with one reviewer. `five-axes` reads for correctness, readability and simplicity, architecture, security, and performance. Its security and performance axes are what `security-and-hardening` and `performance-optimization` cover, so a run that fixes a finding on either uses that skill.
 - **Brief:** none to write. Give each run's brief what the task asked for, because `five-axes` judges the change against it.
 - **Gate:** the run is ready, and the engineer has reviewed it.
 

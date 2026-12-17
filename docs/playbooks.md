@@ -16,6 +16,7 @@ A playbook names the skill each stage comes from. It tells the drover to use tha
 | `matt-pocock` | Grill, research, spec, tickets, implement, review   | [mattpocock/skills](https://github.com/mattpocock/skills)                                                           |
 
 - **Which skills went in:** the ones that fit work in any language and any repository, from the first question to the review. Each repository was read on 2026-12-04.
+- **`addy-osmani` took five more on 2026-12-17,** read from its repository at `57d90c8`: `context-engineering` and `deprecation-and-migration` in Plan, `context-engineering` and `doubt-driven-development` in Build, and `security-and-hardening` and `performance-optimization` in Review, behind two of the axes `five-axes` judges. Each works in any language. Its skills for the front end alone stay out.
 - **Which stayed out:** skills for one stack, such as `frontend-ui-engineering` and `react-best-practices`. Skills for one tool, such as Noodle's `schedule`. Skills that keep a memory between sessions, such as `brain` and `ruminate`, because a route and a brief already carry a space's context.
 - **A stage that reviews is Heelr's review.** Each shipped playbook names the reviewers that [a run's review](review.md) starts, and its review stage says what each one reads for: [Reviewers](#reviewers).
 
