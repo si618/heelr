@@ -220,6 +220,8 @@ pub(crate) struct Gathered {
     pub unsent: Vec<Unsent>,
     /// The news that waits for the drover, which it hasn't taken, the oldest first.
     pub untold: Vec<News>,
+    /// When a `heelr news wait` last said it was running for the drover.
+    pub waited: Option<u64>,
     pub demo: Option<Notice>,
 }
 
@@ -268,6 +270,7 @@ fn gather_from(hc: &impl Hc, root: &Path, space: &str, seen: Vec<Seen>) -> Resul
         .unwrap_or_default();
     Ok(Gathered {
         untold,
+        waited: watch::last_wait(&folder),
         demo: demo::notice(hc, root, Some(&space))?,
         space_name: terminals.iter().find_map(|entry| entry.space_name.clone()),
         space,
@@ -336,6 +339,7 @@ fn report_of(
         places,
         unsent,
         untold,
+        waited,
         demo,
     } = gathered;
     for entry in &mut terminals {
@@ -345,7 +349,7 @@ fn report_of(
     let mut inbox = inbox::items(&terminals, &news, &places, at);
     inbox::note_waiting(&mut inbox, &waiting);
     inbox::note_unsent(&mut inbox, &unsent, &terminals, &news);
-    inbox::note_untold(&mut inbox, &untold, &terminals, at);
+    inbox::note_untold(&mut inbox, &untold, waited, &terminals, at);
     inbox::note_no_drover(&mut inbox, &terminals);
     let folder = Space::new(root, &space)?;
     let leftovers = clean::leftovers(

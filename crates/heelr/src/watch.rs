@@ -42,7 +42,7 @@ pub use news::{Kind, News};
 use outbox::{Carried, Outbox};
 use shown::Shown;
 use taken::Claim;
-pub use taken::{Look, WANTED_FOR_MS, look, untold};
+pub use taken::{Look, WANTED_FOR_MS, last_wait, look, note_wait, untold};
 pub use tracker::{Latest, Tracker};
 
 /// The runs of the space a watcher follows, as its tracker asks about them.

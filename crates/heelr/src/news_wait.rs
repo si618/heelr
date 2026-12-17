@@ -18,6 +18,9 @@ use crate::watch::{self, Look, News};
 /// How long a wait leaves between two looks at the news.
 pub const POLL: Duration = Duration::from_secs(2);
 
+/// How often a wait records that it runs, so the inbox knows the drover has one.
+pub const NOTED_EVERY: Duration = Duration::from_secs(15);
+
 /// How long news waits for the watcher before a wait takes it, unless `--held` says
 /// otherwise: a minute, so news the drover takes in the usual way never reaches the wait.
 pub const HELD: Duration = Duration::from_secs(60);
@@ -60,8 +63,14 @@ fn wait_in(
     mut sleep: impl FnMut(Duration),
 ) -> Result<Caught, Error> {
     let held_ms = u64::try_from(held.as_millis()).unwrap_or(u64::MAX);
+    let noted_every_ms = u64::try_from(NOTED_EVERY.as_millis()).unwrap_or(u64::MAX);
+    let mut noted: Option<u64> = None;
     loop {
         let at = now();
+        if noted.is_none_or(|noted| at.saturating_sub(noted) >= noted_every_ms) {
+            watch::note_wait(folder, at)?;
+            noted = Some(at);
+        }
         let log = folder.news().read::<News>()?.records;
         // A watcher that's stuck or gone sends nothing, so what it claimed is the wait's.
         let alive = up::watcher_beat_within(folder, at);
@@ -194,6 +203,25 @@ mod tests {
         assert_eq!(
             sleeps, 46,
             "a minute and a half after the watcher's last heartbeat"
+        );
+    }
+
+    #[test]
+    fn wait_records_that_it_runs_at_its_first_look_and_every_15_seconds() {
+        let log = [news(10_000, "a")];
+        let (_state, space) = space(&log);
+        let noted = RefCell::new(Vec::new());
+
+        waited(&space, 10_000, |_| {
+            let last = watch::last_wait(&space);
+            if noted.borrow().last() != Some(&last) {
+                noted.borrow_mut().push(last);
+            }
+        });
+
+        assert_eq!(
+            noted.into_inner(),
+            [Some(10_000), Some(26_000), Some(42_000), Some(58_000)]
         );
     }
 
