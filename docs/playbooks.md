@@ -6,7 +6,7 @@ A playbook is a Markdown file that says which stages a drover moves a space's wo
 
 Each is one to explore, written from an engineer's public, MIT-licensed skills. Heelr wrote each summary, and its author hasn't endorsed it.
 
-A playbook names the skill each stage comes from. It tells the drover to use that skill when it's installed, and to work from the summary when it isn't. `heelr up` doesn't check whether a skill is installed, so a playbook works with none of them.
+A playbook names the skill each stage comes from. It tells the drover to use that skill when it's installed, and to work from the summary when it isn't, so a playbook works with none of them. `heelr up` and `heelr doctor` warn of each skill the drover's agent can't load: [Checking a playbook's skills](#checking-a-playbooks-skills).
 
 | Playbook      | Stages                                              | Written from                                                                                                        |
 | ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -24,7 +24,7 @@ A playbook names the skill each stage comes from. It tells the drover to use tha
 
 - **`just install-playbooks`** copies the shipped playbooks into `playbooks/` in Heelr's config folder, beside `settings.json`: [Heelr's settings](settings.md#heelrs-settings) says where that is on each platform. It leaves a playbook of yours with another name as it is, and replaces one with a shipped name. To change a shipped playbook, copy it to a new name and edit the copy.
 - **`heelr playbook list`** lists each playbook in that folder with its description. `heelr playbook show <name>` prints one as a drover reads it. Both take `--json`.
-- **A playbook lists the skills its stages come from,** split by commas in its front matter: `skills: to-spec, tdd`. `heelr playbook show` prints the line with the rest of the file, and `--json` gives the names as `skills`. Heelr doesn't look for a skill and refuses nothing without one, because where a skill is installed depends on the agent. The drover uses each skill it has and the playbook's own words for the rest. A test keeps each shipped playbook's line the same as the skills its stages name.
+- **A playbook lists the skills its stages come from,** split by commas in its front matter: `skills: to-spec, tdd`. `heelr playbook show` prints the line with the rest of the file, and `--json` gives the names as `skills`. Heelr refuses nothing without a skill. It warns of one the drover's agent can't load, and the drover uses each skill it has and the playbook's own words for the rest. A test keeps each shipped playbook's line the same as the skills its stages name.
 - **`heelr up --playbook <name>`** starts the space's drover with that playbook. The command copies the file to `playbook.md` in the space's state folder, and the drover's task names the copy and says to read it before it plans.
 - **Tab completes the name.** After `just install-completions`, Tab after `--playbook` offers the playbooks `heelr playbook list` lists, each with its description where the shell shows one. A config folder that can't be read offers none. Built on 2026-12-10.
 - **The space keeps its playbook.** A later `heelr up` with no flag names the same copy, so a drover that takes over moves the work by the playbook the last one read. A change to the file in the config folder doesn't reach a space until `heelr up --playbook` names it again.
@@ -32,6 +32,18 @@ A playbook names the skill each stage comes from. It tells the drover to use tha
 - **A wrong name starts nothing.** The command reads the playbook before it starts the watcher, and its error lists the playbooks the folder holds.
 - **A plain `heelr up` gives a space the `default` playbook,** when the space has none and its drover starts. `default` names the reviewers of a review and has no stages: `reviewers: security, adversary, standards`. A playbook with nothing after its front matter gives a drover nothing to read, so the drover isn't pointed at it and plans as its template says.
 - **`default` is yours to change.** Edit `default.md` in the playbooks folder, for example to add a reviewer of your own to every space you start without a playbook. `just install-playbooks` installs it once and keeps yours after that. With no `default.md` there, Heelr uses the one it builds in, which `heelr playbook show default` prints.
+
+## Checking a playbook's skills
+
+`heelr up` and `heelr doctor` warn of each skill the space's playbook names that the drover's agent can't load, and name the fix. Built on 2026-12-17, after a space's drover couldn't load any of `addy-osmani`'s skills: all eight were in `~/.claude/skills/`, and `skillOverrides` in `~/.claude/settings.json` turned each one off.
+
+- **A warning, never a refusal.** The drover works from the playbook's summary for a skill it can't load. `heelr up` prints `warning:` and its fix after it starts the drover, and `--json` gives them as `skills` and `skills_fix`. `heelr doctor` adds a `skills` check that warns, in a terminal of a space whose playbook names a skill.
+- **It reads, and changes nothing.** Heelr never writes an agent's settings or installs a skill. The fix says what to do.
+- **Claude Code alone.** The drover's agent is the program its template, `heelr-drover.md` in herdr-core's templates folder, runs: the word after `exec` in its `command:` line, which `just install-templates` writes, or else its first word. For any program but `claude`, or with no template there, the check is skipped and says why.
+- **Not installed:** no `<name>/SKILL.md` in `skills/` in Claude Code's config folder, which is `CLAUDE_CONFIG_DIR` or else `~/.claude`, or in `.claude/skills/` of the folder `heelr` runs in or a folder above it, up to the repository's root. That's where Claude Code loads a personal and a project skill. A plugin's skill is named `<plugin>:<skill>`, so it's never looked for, and a name that holds a path, such as `../x`, counts as not installed.
+- **Turned off:** `skillOverrides` sets the skill to `off` or `user-invocable-only`, which both hide it from the agent. `on` and `name-only` leave it to the agent. Each skill's value comes from the highest file that sets it: `.claude/settings.local.json`, then `.claude/settings.json` of the folder `heelr` runs in, then `settings.json` in the config folder. A file that isn't JSON is passed over. Managed settings aren't read.
+- **Where it comes from:** Claude Code's [skills page](https://code.claude.com/docs/en/skills) and [settings page](https://code.claude.com/docs/en/settings), read on 2026-12-17 for Claude Code 2.1.351. [PLAN.md: Agent profiles](../PLAN.md#what-a-profile-holds) keeps it as the `skills` field of Claude Code's profile.
+- **Where `heelr` runs:** both commands look for project skills from the folder they run in, which is the folder `heelr up` starts the drover in.
 
 ## Writing your own
 
@@ -154,6 +166,7 @@ The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an ag
 ## As built
 
 - **`crates/heelr/src/reviewers.rs`** lists, finds, and reads reviewers, and says which a round in a space starts. `crates/heelr/src/reviewer.rs` writes each one's brief.
+- **`crates/heelr/src/skills.rs`** finds the skills a space's playbook names that Claude Code can't load. `crates/heelr/src/doctor/skills.rs` is doctor's check.
 - **`crates/heelr/src/playbook.rs`** lists, finds, and reads playbooks. A name is checked before any file is read, so `--playbook ../settings` names no file outside the folder.
 - **The drover's template has one line for it:** when the task names a playbook, read it before planning, tell the engineer which stage the work is at, and let them skip or change a stage.
 - **Not built yet:**

@@ -32,7 +32,7 @@ fn with_skills_passes_when_the_agent_can_load_every_skill() {
 }
 
 #[test]
-fn with_skills_warns_of_a_skill_that_isnt_installed_and_names_the_fix() {
+fn with_skills_warns_of_a_skill_that_is_not_installed_and_names_the_fix() {
     let config = PathBuf::from("home").join(".claude");
     let skills = checked(vec![Unavailable {
         skill: "tdd".to_string(),

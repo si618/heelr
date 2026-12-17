@@ -41,6 +41,8 @@ heelr down                    # end the watcher until heelr up, and keep the dro
 
 `heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read, a reflector still reads, or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says.
 
+`heelr up` and `heelr doctor` warn of each skill the space's playbook names that the drover's agent can't load, with the fix. The drover then works from the playbook's summary for that skill. Tell the engineer, and change no agent's settings.
+
 `heelr down --drover` ends the drover too and loses its conversation, so run it only when the engineer asks. The engineer talks to the drover in its terminal. Don't start a second drover in a space.
 
 ## Delegate a run

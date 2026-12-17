@@ -111,7 +111,7 @@ fn check_skips_a_drover_that_runs_another_agent() {
 }
 
 #[test]
-fn check_skips_when_the_drovers_template_isnt_installed() {
+fn check_skips_without_the_drovers_template() {
     let home = Home::new();
 
     let skills = check(&names(&["tdd"]), None, &home.places());
@@ -123,7 +123,7 @@ fn check_skips_when_the_drovers_template_isnt_installed() {
 }
 
 #[test]
-fn check_finds_a_personal_skill_and_one_in_a_folder_up_to_the_repositorys_root() {
+fn check_finds_a_personal_skill_and_one_in_a_folder_up_to_the_repository_root() {
     let home = Home::new();
     home.install(&home.config().join("skills"), "tdd");
     home.install(&home.repo().join(".claude").join("skills"), "to-spec");
@@ -144,7 +144,7 @@ fn check_finds_a_personal_skill_and_one_in_a_folder_up_to_the_repositorys_root()
 }
 
 #[test]
-fn check_says_a_skill_isnt_installed_when_no_folder_holds_its_skill_md() {
+fn check_says_a_skill_is_not_installed_when_no_folder_holds_its_skill_md() {
     let home = Home::new();
     // A folder without `SKILL.md` isn't a skill.
     fs::create_dir_all(home.config().join("skills").join("tdd")).unwrap();
@@ -267,7 +267,7 @@ fn check_takes_a_skills_switch_from_the_highest_settings_file_that_sets_it() {
 }
 
 #[test]
-fn check_passes_over_a_settings_file_that_isnt_json() {
+fn check_passes_over_a_settings_file_that_is_not_json() {
     let home = Home::new();
     home.install(&home.config().join("skills"), "tdd");
     let user = home.config().join("settings.json");
