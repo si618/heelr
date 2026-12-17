@@ -12,11 +12,12 @@ use std::time::{Duration, Instant};
 use super::{
     APP_HOME, Core, DRAFT_WAIT_DEFAULT, Detail, Event, Events, Found, Hc, Install, Launch, Line,
     Listed, Location, Machine, Program, ROLE_LABEL, RUN_LABEL, Role, SILENCE, SPACE_LABEL, Sending,
-    Started, Typed, WATCHED_LABEL, core_config_from_env, draft_wait, is_name_taken, mod_logic_path,
-    parse_core, parse_detail, parse_event, parse_listing, parse_machines, parse_started,
-    parse_templates, parse_typed, parse_version,
+    Started, Typed, WATCHED_LABEL, core_config_from_env, core_folder, draft_wait, first_message,
+    is_name_taken, mod_logic_path, parse_core, parse_detail, parse_event, parse_listing,
+    parse_machines, parse_started, parse_templates, parse_typed, parse_version,
 };
 use crate::error::Error;
+use crate::state::Platform;
 
 /// The lines of a running `hc events`, which ends when the stream is dropped. A stream that
 /// says nothing for `silence` gives [`Event::Silent`] and ends, so a watcher whose `hc`
@@ -568,6 +569,13 @@ impl Hc for HcCli {
             }
             started => started,
         }
+    }
+
+    fn first_message(&self, template: &str, task: &str) -> Option<String> {
+        let file = core_folder(Platform::current(), |name| env::var_os(name))?
+            .join("templates")
+            .join(format!("{template}.md"));
+        first_message(&std::fs::read_to_string(file).ok()?, task)
     }
 
     fn run_program(&self, program: &Program) -> Result<Started, Error> {

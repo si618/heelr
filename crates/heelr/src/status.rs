@@ -218,6 +218,8 @@ pub(crate) struct Gathered {
     pub places: BTreeMap<String, PathBuf>,
     /// What the engineer hasn't submitted in each of the space's reviews.
     pub unsent: Vec<Unsent>,
+    /// The news that waits for the drover, which it hasn't taken, the oldest first.
+    pub untold: Vec<News>,
     pub demo: Option<Notice>,
 }
 
@@ -259,7 +261,13 @@ fn gather_from(hc: &impl Hc, root: &Path, space: &str, seen: Vec<Seen>) -> Resul
         }
     }
 
+    // A record of what the drover took that can't be read costs the line that says it wasn't
+    // told, and no more: the watcher says why in its log.
+    let untold = watch::untold(&folder, &news)
+        .map(Vec::from)
+        .unwrap_or_default();
     Ok(Gathered {
+        untold,
         demo: demo::notice(hc, root, Some(&space))?,
         space_name: terminals.iter().find_map(|entry| entry.space_name.clone()),
         space,
@@ -327,6 +335,7 @@ fn report_of(
         waiting,
         places,
         unsent,
+        untold,
         demo,
     } = gathered;
     for entry in &mut terminals {
@@ -336,6 +345,7 @@ fn report_of(
     let mut inbox = inbox::items(&terminals, &news, &places, at);
     inbox::note_waiting(&mut inbox, &waiting);
     inbox::note_unsent(&mut inbox, &unsent, &terminals, &news);
+    inbox::note_untold(&mut inbox, &untold, &terminals, at);
     inbox::note_no_drover(&mut inbox, &terminals);
     let folder = Space::new(root, &space)?;
     let leftovers = clean::leftovers(

@@ -319,7 +319,7 @@ fn watch_does_not_try_the_drover_again_when_its_labels_change() {
 
     let out = String::from_utf8(out).unwrap();
     assert_eq!(
-        out.matches("not sent to t1 yet").count(),
+        hc.send_starts.borrow().len(),
         2,
         "once for the news, and once when the drover's status changed: {out}"
     );

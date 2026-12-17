@@ -71,6 +71,15 @@ pub(crate) fn status(address: &str, state: &str) -> Event {
     }
 }
 
+/// How the real `hc` fails a send, for [`FakeHc::send_fails_as_cli`].
+#[derive(Clone, Copy, Debug)]
+pub enum SendFailure {
+    /// `hc` refused it, as `Error::HcFailed`.
+    Refused,
+    /// `hc` printed what Heelr couldn't read, as `Error::HcOutput`.
+    Unreadable,
+}
+
 #[derive(Default)]
 pub(crate) struct FakeHc {
     pub own_address: Option<String>,
@@ -111,6 +120,17 @@ pub(crate) struct FakeHc {
     pub sent: RefCell<Vec<(String, String)>>,
     /// Whether `send` fails, as it does for a blocked program.
     pub refuse_send: Cell<bool>,
+    /// How many of the next sends fail, as they do while a program is blocked, before
+    /// `send` works again.
+    pub refuse_sends: Cell<u32>,
+    /// Whether `send` fails because `hc` no longer knows the terminal.
+    pub send_gone: Cell<bool>,
+    /// How the real `hc` fails each of the next sends, with the whole command in the
+    /// error, its text among it. `send` makes the error of the next from the address and
+    /// the text.
+    pub send_fails_as_cli: RefCell<std::collections::VecDeque<SendFailure>>,
+    /// Whether `first_message` finds no template, as when its file can't be read.
+    pub no_template: Cell<bool>,
     /// For each call to `start_send`, in order, how many times `ended` finds the line held
     /// before `hc` types it. After the last, a line is typed at once.
     pub hold_sends: RefCell<std::collections::VecDeque<u32>>,
@@ -346,8 +366,42 @@ impl Hc for FakeHc {
         })
     }
 
+    fn first_message(&self, template: &str, task: &str) -> Option<String> {
+        (!self.no_template.get()).then(|| format!("{template} instructions\n\n{task}"))
+    }
+
     fn send(&self, address: &str, text: &str) -> Result<Typed, Error> {
-        if self.refuse_send.get() {
+        let refusing = self.refuse_sends.get();
+        if refusing > 0 {
+            self.refuse_sends.set(refusing - 1);
+        }
+        let args = || {
+            ["send", "--json", address, text]
+                .map(str::to_string)
+                .to_vec()
+        };
+        match self.send_fails_as_cli.borrow_mut().pop_front() {
+            Some(SendFailure::Refused) => {
+                return Err(Error::HcFailed {
+                    args: args(),
+                    stderr: "blocked (permission)\n".to_string(),
+                });
+            }
+            Some(SendFailure::Unreadable) => {
+                return Err(Error::HcOutput {
+                    args: args(),
+                    source: serde_json::from_str::<serde_json::Value>("not json").unwrap_err(),
+                });
+            }
+            None => {}
+        }
+        if self.send_gone.get() {
+            return Err(Error::HcFailed {
+                args: vec!["send".to_string(), address.to_string()],
+                stderr: r#"{"error":{"kind":"not_found"}}"#.to_string(),
+            });
+        }
+        if self.refuse_send.get() || refusing > 0 {
             return Err(Error::HcFailed {
                 args: vec!["send".to_string(), address.to_string()],
                 stderr: "blocked".to_string(),

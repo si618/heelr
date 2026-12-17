@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use super::agents::named;
 use super::settings::{clean_rounds, reviewer_on, rounds as rounds_allowed, verifiers};
 use super::unstarted::{self, Look};
+use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
 use crate::error::Error;
@@ -91,9 +92,21 @@ pub(super) fn advance(
     news: &mut Option<Closed>,
 ) -> Result<Advanced, (Error, Option<PathBuf>)> {
     let owed = || delivered.map(Path::to_path_buf);
+    // Whether a task that `hc` didn't send still waits, so the review is tried again.
+    let mut untasked_wait = false;
     let mut step = || -> Result<Advanced, Error> {
         let running = reviewers_of(hc, space_id, worktree)?;
         let mut rounds: Vec<Round> = space.review(worktree).read()?.records;
+
+        // A reviewer or a verifier whose task `hc` didn't send gets it typed again first.
+        for round in &rounds {
+            let tried = untasked::retry(hc, space, worktree, round, at)?;
+            lines.extend(tried.lines);
+            untasked_wait |= tried.waiting;
+            if news.is_none() {
+                *news = tried.news;
+            }
+        }
 
         let mut judging = running.contains_key(&ReviewRole::Verifier);
         if let Some(round) = to_verify(space, worktree, &rounds)? {
@@ -108,6 +121,20 @@ pub(super) fn advance(
                     let verifying =
                         verifier::judge(hc, space, space_id, worktree, round, asked)?;
                     lines.push(format!("{heading}: started {}", verifying.started()));
+                    for verifier in verifying.verifiers.iter().filter(|v| !v.task_sent) {
+                        untasked::note(
+                            hc,
+                            space,
+                            worktree,
+                            round.n,
+                            "verifier",
+                            &verifier.address,
+                            verifier.first_message.clone(),
+                            verifier.reason.as_deref(),
+                            at,
+                        )?;
+                        untasked_wait = true;
+                    }
                 }
             }
         }
@@ -164,7 +191,7 @@ pub(super) fn advance(
                         Ok(run.map(|run| Closed {
                             run,
                             close: Close::Ready,
-                            detail: "it got no review: no file differs from the base".to_string(),
+                            detail: super::NO_CHANGE.to_string(),
                         }))
                     });
                 }
@@ -260,6 +287,22 @@ pub(super) fn advance(
                     );
                 }
                 lines.push(line);
+                // A reviewer that was taken on might have its task in its prompt, so it's
+                // never typed twice.
+                if !reading.task_sent && !reading.adopted {
+                    untasked::note(
+                        hc,
+                        space,
+                        worktree,
+                        latest.n,
+                        &reviewer.title(),
+                        &reading.address,
+                        reading.first_message.clone(),
+                        reading.reason.as_deref(),
+                        at,
+                    )?;
+                    untasked_wait = true;
+                }
                 started = true;
                 before.push(reviewer);
             }
@@ -272,7 +315,13 @@ pub(super) fn advance(
         }
         finished(&|| close(space, worktree, &rounds))
     };
-    step().map_err(|error| (error, owed()))
+    match step() {
+        // A task that waits is typed again at the next heartbeat, which needs the review owed.
+        Ok(Advanced::Done { closed: None }) if untasked_wait => {
+            Ok(Advanced::Waiting { delivered: None })
+        }
+        advanced => advanced.map_err(|error| (error, owed())),
+    }
 }
 
 /// Whether round `n` of the review of `worktree` is clean: a reviewer read it, every reviewer

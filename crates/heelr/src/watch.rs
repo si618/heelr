@@ -41,6 +41,7 @@ pub(crate) use journal::{OldLines, old_lines, space_called, trim};
 pub use news::{Kind, News};
 use outbox::{Carried, Outbox};
 use shown::Shown;
+pub use taken::untold;
 pub use tracker::{Latest, Tracker};
 
 /// The runs of the space a watcher follows, as its tracker asks about them.
@@ -89,11 +90,12 @@ const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 /// Sends the news that waits to the drover once it has its task, as [`deliver`] does.
 /// News sent to a drover that waits for its task would arrive in the same prompt as the
 /// task, so it waits until the drover settles, and the event that settles it sends it.
-/// The first hold for each drover goes in the log through `held`, so a drover that never
-/// gets its task shows without `--debug`.
+/// The first hold for each drover goes in the log through `trouble`, so a drover that never
+/// gets its task shows without `--debug`, and so does each new reason a send failed. A
+/// heartbeat tries again, so the same reason is said once.
 #[expect(
     clippy::too_many_arguments,
-    reason = "what `deliver` takes, and the hold"
+    reason = "what `deliver` takes, and the trouble"
 )]
 fn deliver_to_settled<'h>(
     hc: &'h impl Hc,
@@ -102,12 +104,12 @@ fn deliver_to_settled<'h>(
     outbox: &mut Outbox<'h>,
     pending: &mut VecDeque<News>,
     at: u64,
-    held: &mut Complaint,
+    trouble: &mut DroverTrouble,
     journal: &mut Journal<'_, impl Write>,
 ) {
     match (tracker.settled_drover(), tracker.drover()) {
         (None, Some(drover)) if !pending.is_empty() => {
-            held.say(
+            trouble.held.say(
                 journal,
                 format!("holding the news for drover {drover} until it has its task"),
             );
@@ -117,15 +119,27 @@ fn deliver_to_settled<'h>(
             ));
         }
         (None, Some(_)) => {}
-        (settled, _) => deliver(hc, space, settled, outbox, pending, at, journal),
+        (settled, _) => match deliver(hc, space, settled, outbox, pending, at, journal) {
+            Some(refused) => trouble.refused.say(journal, refused),
+            None => trouble.refused.clear(),
+        },
     }
+}
+
+/// What went wrong with the news for the drover, each said once.
+#[derive(Debug, Default)]
+struct DroverTrouble {
+    /// That the news waits for the drover to have its task.
+    held: Complaint,
+    /// Why `hc` didn't send the news.
+    refused: Complaint,
 }
 
 /// Sends the drover the news that waits for it, oldest first, and records each piece it
 /// takes, at `at`, so a watcher that starts later sends only what it didn't. `hc` refuses a
-/// blocked drover, so what it refuses stays in `pending` for the next try. What `hc` holds
-/// while the engineer has an unfinished draft stays there too, until [`settle_held`] hears
-/// that it went.
+/// blocked drover, so what it refuses stays in `pending` for the next try, and the line
+/// that says why comes back. What `hc` holds while the engineer has an unfinished draft
+/// stays there too, until [`settle_held`] hears that it went.
 fn deliver<'h>(
     hc: &'h impl Hc,
     space: &Space,
@@ -134,7 +148,7 @@ fn deliver<'h>(
     pending: &mut VecDeque<News>,
     at: u64,
     journal: &mut Journal<'_, impl Write>,
-) {
+) -> Option<String> {
     let Some(drover) = drover else {
         if !pending.is_empty() {
             journal.detail(&format!(
@@ -142,7 +156,7 @@ fn deliver<'h>(
                 pending.len()
             ));
         }
-        return;
+        return None;
     };
     while !outbox.is_holding()
         && let Some(news) = pending.front()
@@ -154,12 +168,10 @@ fn deliver<'h>(
                 took(space, drover, pending, at, journal);
             }
             Ok(false) => journal.line(&holds("the news", drover)),
-            Err(error) => {
-                journal.line(&format!("not sent to {drover} yet: {error}"));
-                return;
-            }
+            Err(error) => return Some(format!("not sent to {drover} yet: {error}")),
         }
     }
+    None
 }
 
 /// The line that says `hc` holds `what` for `drover`.
@@ -973,8 +985,9 @@ pub fn watch(
     let mut clean_due = 0;
     let mut clean_trouble = Complaint::default();
     let mut beat_trouble = Complaint::default();
-    // Says once for each drover that news waits for it to have its task.
-    let mut held = Complaint::default();
+    // Says once for each drover that news waits for it to have its task, and once for each
+    // reason a send to it failed.
+    let mut drover_trouble = DroverTrouble::default();
 
     // How many heartbeats in a row found the space with no live terminal.
     let mut empty = 0;
@@ -1205,7 +1218,10 @@ pub fn watch(
                 }
             }
             // The drover hears its news first, because starting a reviewer can take a while.
-            if !news.is_empty() || about_drover || held_ended {
+            // News that `hc` refused is tried again at each heartbeat too, because a drover
+            // that sits idle at its prompt makes no other event.
+            let retry = heartbeat && !pending.is_empty();
+            if !news.is_empty() || about_drover || held_ended || retry {
                 deliver_to_settled(
                     hc,
                     &folder,
@@ -1213,7 +1229,7 @@ pub fn watch(
                     &mut outbox,
                     &mut pending,
                     at,
-                    &mut held,
+                    &mut drover_trouble,
                     &mut journal,
                 );
                 ask_refused = false;
@@ -1314,7 +1330,7 @@ pub fn watch(
                     &mut outbox,
                     &mut pending,
                     at,
-                    &mut held,
+                    &mut drover_trouble,
                     &mut journal,
                 );
                 ask_refused = false;

@@ -45,18 +45,38 @@ fn write(space: &Space, taken: &Taken) -> Result<(), Error> {
 /// again. When `heelr clean` removed the last news the drover took from the log, the news
 /// after its time is what it hasn't taken.
 pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque<News>, Error> {
-    let path = space.drover_taken();
-    let taken = match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str::<Taken>(&text).map_err(|source| Error::State {
-            path,
-            source: io::Error::new(io::ErrorKind::InvalidData, source),
-        })?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+    match read(space)? {
+        Some(taken) => Ok(after(&taken, log)),
+        None => {
             write(space, &Taken { at, news: None })?;
-            return Ok(VecDeque::new());
+            Ok(VecDeque::new())
         }
-        Err(source) => return Err(Error::State { path, source }),
-    };
+    }
+}
+
+/// The news in `log` that waits for the drover, as [`not_taken`] gives it, without writing
+/// anything: none, in a space with no record.
+pub fn untold(space: &Space, log: &[News]) -> Result<VecDeque<News>, Error> {
+    Ok(read(space)?.map_or_else(VecDeque::new, |taken| after(&taken, log)))
+}
+
+/// What `drover-taken.json` holds. `None` when there's no file.
+fn read(space: &Space) -> Result<Option<Taken>, Error> {
+    let path = space.drover_taken();
+    match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str::<Taken>(&text)
+            .map(Some)
+            .map_err(|source| Error::State {
+                path,
+                source: io::Error::new(io::ErrorKind::InvalidData, source),
+            }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(Error::State { path, source }),
+    }
+}
+
+/// The news in `log` after what `taken` says the drover took last, that needs its judgement.
+fn after(taken: &Taken, log: &[News]) -> VecDeque<News> {
     // Where the drover's last news is in the log, or else the time the news not taken
     // follows. That's the last news's own millisecond, because news made later in it
     // counts, and the last isn't in the log to be counted again.
@@ -64,15 +84,14 @@ pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque
         Some(last) => (log.iter().rposition(|news| news == last), last.at),
         None => (None, taken.at),
     };
-    Ok(log
-        .iter()
+    log.iter()
         .enumerate()
         .filter(|(index, news)| {
             let after = place.map_or(news.at >= since, |place| *index > place);
             news.kind.needs_judgement() && after
         })
         .map(|(_, news)| news.clone())
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]
@@ -160,6 +179,29 @@ mod tests {
 
         assert!(first.is_empty(), "{first:?}");
         assert_eq!(runs(&second), ["new"]);
+    }
+
+    #[test]
+    fn untold_is_what_not_taken_gives_and_writes_no_record() {
+        let (_state, space) = space();
+        let log = [news(1, Kind::Ready, "a"), news(2, Kind::Failed, "b")];
+
+        let before = untold(&space, &log).unwrap();
+        record(&space, &log[0], 1).unwrap();
+        let after = untold(&space, &log).unwrap();
+
+        assert!(before.is_empty(), "{before:?}");
+        assert_eq!(runs(&after), ["b"]);
+        assert_eq!(after, not_taken(&space, &log, 9).unwrap());
+    }
+
+    #[test]
+    fn untold_starts_no_record() {
+        let (_state, space) = space();
+
+        untold(&space, &[news(1, Kind::Ready, "a")]).unwrap();
+
+        assert!(!space.drover_taken().exists());
     }
 
     #[test]

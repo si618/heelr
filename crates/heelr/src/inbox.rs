@@ -13,6 +13,7 @@ use crate::demo::Notice;
 use crate::error::Error;
 use crate::hc::{AgentState, Hc, Role, space_shown};
 use crate::report::utc;
+use crate::reviewing;
 use crate::status::{self, Entry, Gathered};
 use crate::unsent::Unsent;
 use crate::waiting::Waiting;
@@ -23,6 +24,11 @@ pub const SCHEMA: u32 = 1;
 
 /// What the `no drover` item says to do.
 pub const NO_DROVER_DETAIL: &str = "run `heelr up`";
+
+/// How long news waits for the drover before the inbox says it hasn't been told. An idle
+/// drover takes a line in under a second, and the watcher tries again at each heartbeat,
+/// every 15 seconds.
+pub const UNTOLD_AFTER_MS: u64 = 60 * 1000;
 
 /// How long a failed run stays in the inbox once its terminal is gone: a day, which is how
 /// long `hc` lists a finished terminal.
@@ -36,6 +42,8 @@ pub enum Why {
     /// The herd lives and the space has no drover, so nothing brings its work in until
     /// `heelr up` starts one.
     NoDrover,
+    /// News has waited for the drover for a minute or more, because `hc` hasn't sent it.
+    Untold,
     /// An agent is blocked on a permission, a question, or a sign-in, or a run's review
     /// stopped with findings nobody is fixing.
     NeedsYou,
@@ -54,6 +62,7 @@ impl Why {
     pub const fn label(self) -> &'static str {
         match self {
             Self::NoDrover => "no drover",
+            Self::Untold => "not told",
             Self::NeedsYou => "needs you",
             Self::Failed => "failed",
             Self::TurnEnded => "ended its turn",
@@ -89,6 +98,9 @@ pub struct Item {
     /// recorded, or the folder its live terminal is in when Heelr recorded none. `None`
     /// when nothing says, and for a terminal with no run.
     pub folder: Option<PathBuf>,
+    /// Whether the run's last delivery got no review, because no file differs from the base,
+    /// so it has no review to open.
+    pub no_review: bool,
 }
 
 impl Item {
@@ -106,6 +118,7 @@ impl Item {
                 .run
                 .as_ref()
                 .and_then(|_| entry.cwd.as_ref().map(PathBuf::from)),
+            no_review: false,
         }
     }
 
@@ -120,6 +133,7 @@ impl Item {
             since: Some(told.at),
             detail: told.detail.clone(),
             folder: folder.cloned(),
+            no_review: false,
         }
     }
 }
@@ -232,12 +246,19 @@ pub fn items(
     at: u64,
 ) -> Vec<Item> {
     let mut last: BTreeMap<&str, &News> = BTreeMap::new();
+    // Each run whose last news says it got no review because nothing differs from the base.
+    let mut unchanged: BTreeSet<&str> = BTreeSet::new();
     // Each worker whose run got a review, by its run and its terminal.
     let mut reviewed: BTreeSet<(&str, &str)> = BTreeSet::new();
     // When the engineer last approved each run.
     let mut approved: BTreeMap<&str, u64> = BTreeMap::new();
     for item in news {
         last.insert(&item.run, item);
+        if item.kind == Kind::Ready && item.detail.as_deref() == Some(reviewing::NO_CHANGE) {
+            unchanged.insert(&item.run);
+        } else {
+            unchanged.remove(item.run.as_str());
+        }
         if item.kind == Kind::Reviewing {
             reviewed.insert((&item.run, &item.address));
         }
@@ -359,6 +380,14 @@ pub fn items(
         };
         items.push(Item::gone(told, why, folder));
     }
+    // A run that got no review has none to open, so a panel offers no link to one.
+    for item in &mut items {
+        item.no_review = item.why == Why::Ready
+            && item
+                .run
+                .as_deref()
+                .is_some_and(|run| unchanged.contains(run));
+    }
     // The most urgent first, and the longest wait first among equals. `sort_by_key` is
     // stable, so items with no time keep the order `hc` listed their terminals in.
     items.sort_by_key(|item| (item.why, item.since.unwrap_or(0)));
@@ -387,8 +416,58 @@ pub fn note_no_drover(items: &mut Vec<Item>, live: &[Entry]) {
             since: None,
             detail: Some(NO_DROVER_DETAIL.to_string()),
             folder: None,
+            no_review: false,
         },
     );
+}
+
+/// Says that the live drover in `live` hasn't been told the news in `untold`, once the
+/// oldest has waited [`UNTOLD_AFTER_MS`] at `at`. The drover's instructions tell it to wait
+/// for the news and not to look, so nothing else would show it. A drover that's blocked
+/// already has an item, which gets the note.
+pub fn note_untold(items: &mut Vec<Item>, untold: &[News], live: &[Entry], at: u64) {
+    let Some(oldest) = untold.first() else {
+        return;
+    };
+    if at.saturating_sub(oldest.at) < UNTOLD_AFTER_MS {
+        return;
+    }
+    let Some(drover) = live
+        .iter()
+        .find(|entry| entry.role.as_ref() == Some(&Role::Drover))
+    else {
+        return;
+    };
+    let pieces = match untold.len() {
+        1 => "1 piece of news".to_string(),
+        more => format!("{more} pieces of news"),
+    };
+    let note = format!(
+        "`hc` hasn't sent the drover {pieces}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+    );
+    if let Some(item) = items
+        .iter_mut()
+        .find(|item| item.address == drover.address && item.why == Why::NeedsYou)
+    {
+        item.detail = Some(match item.detail.take() {
+            Some(detail) => format!("{detail}; {note}"),
+            None => note,
+        });
+        return;
+    }
+    let why = Why::Untold;
+    items.push(Item {
+        why,
+        label: why.label(),
+        address: drover.address.clone(),
+        role: drover.role.clone(),
+        run: None,
+        since: Some(oldest.at),
+        detail: Some(note),
+        folder: None,
+        no_review: false,
+    });
+    items.sort_by_key(|item| (item.why, item.since.unwrap_or(0)));
 }
 
 /// Says on each blocked worker's item which submissions of the engineer's wait for it, from
@@ -451,6 +530,7 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
             since: Some(review.drafts.since),
             detail: Some(note),
             folder: Some(review.folder.clone()),
+            no_review: false,
         });
     }
     items.sort_by_key(|item| (item.why, item.since.unwrap_or(0)));
@@ -466,11 +546,13 @@ pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<
         waiting,
         places,
         unsent,
+        untold,
         demo,
     } = status::gather(hc, root, space)?;
     let mut items = items(&terminals, &news, &places, at);
     note_waiting(&mut items, &waiting);
     note_unsent(&mut items, &unsent, &terminals, &news);
+    note_untold(&mut items, &untold, &terminals, at);
     note_no_drover(&mut items, &terminals);
     Ok(Inbox {
         schema: SCHEMA,
@@ -562,6 +644,7 @@ mod tests {
                 since: Some(7),
                 detail: Some("permission: Run cargo test?".to_string()),
                 folder: None,
+                no_review: false,
             }]
         );
     }
@@ -606,6 +689,55 @@ mod tests {
 
         assert_eq!(whys(&items), [(Why::NeedsYou, "t1")]);
         assert_eq!(items[0].role, Some(Role::Drover));
+    }
+
+    #[test]
+    fn items_says_a_ready_run_that_got_no_review_has_none_to_open() {
+        let live = [
+            worker("t2", "done", "research"),
+            worker("t3", "done", "fix"),
+        ];
+        let log = [
+            news(1, Kind::Reviewing, "research", "t2", None),
+            news(2, Kind::Ready, "research", "t2", Some(reviewing::NO_CHANGE)),
+            news(3, Kind::Reviewing, "fix", "t3", None),
+            news(
+                4,
+                Kind::Ready,
+                "fix",
+                "t3",
+                Some("round 1 of its review found nothing to fix"),
+            ),
+        ];
+
+        let items = items(&live, &log, &nowhere(), 9);
+
+        let no_review: Vec<(&str, bool)> = items
+            .iter()
+            .map(|item| (item.run.as_deref().unwrap_or_default(), item.no_review))
+            .collect();
+        assert_eq!(no_review, [("research", true), ("fix", false)]);
+    }
+
+    #[test]
+    fn items_offers_the_review_of_a_run_delivered_with_a_change_after_one_without() {
+        let live = [worker("t2", "done", "research")];
+        let log = [
+            news(2, Kind::Ready, "research", "t2", Some(reviewing::NO_CHANGE)),
+            news(3, Kind::Reviewing, "research", "t2", None),
+            news(
+                4,
+                Kind::Ready,
+                "research",
+                "t2",
+                Some("round 1 of its review found nothing to fix"),
+            ),
+        ];
+
+        let items = items(&live, &log, &nowhere(), 9);
+
+        assert_eq!(whys(&items), [(Why::Ready, "t2")]);
+        assert!(!items[0].no_review);
     }
 
     #[test]
@@ -836,6 +968,7 @@ mod tests {
                 since: Some(1_000),
                 detail: Some("killed".to_string()),
                 folder: None,
+                no_review: false,
             }]
         );
     }
@@ -1112,6 +1245,7 @@ mod tests {
                     since: None,
                     detail: Some("question".to_string()),
                     folder: None,
+                    no_review: false,
                 },
                 Item {
                     why: Why::Ready,
@@ -1122,6 +1256,7 @@ mod tests {
                     since: Some(1_795_000_320_000),
                     detail: None,
                     folder: None,
+                    no_review: false,
                 },
             ],
         };
@@ -1133,6 +1268,72 @@ mod tests {
             "space sp1\n\
              t1     needs you      drover: question\n\
              t2     ready          run fix-anchors, since 2026-11-18 11:12 UTC"
+        );
+    }
+
+    #[test]
+    fn note_untold_says_the_drover_was_not_told_news_that_waited_a_minute() {
+        let live = [
+            worker("t2", "blocked", "fix-anchors"),
+            entry("t1", Some("idle"), Some("drover"), None),
+        ];
+        let untold = [
+            news(5, Kind::Ready, "a", "t3", None),
+            news(6, Kind::Failed, "b", "t4", None),
+        ];
+        let mut items = items(&live, &[], &nowhere(), 9);
+
+        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+
+        assert_eq!(whys(&items), [(Why::Untold, "t1"), (Why::NeedsYou, "t2")]);
+        assert_eq!(items[0].label, "not told");
+        assert_eq!(items[0].role, Some(Role::Drover));
+        assert_eq!(items[0].since, Some(5));
+        assert_eq!(
+            items[0].detail.as_deref(),
+            Some(
+                "`hc` hasn't sent the drover 2 pieces of news: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+            )
+        );
+    }
+
+    #[test]
+    fn note_untold_says_nothing_of_news_younger_than_a_minute() {
+        let live = [entry("t1", Some("idle"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let mut items = Vec::new();
+
+        note_untold(&mut items, &untold, &live, 4 + UNTOLD_AFTER_MS);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn note_untold_says_nothing_without_a_live_drover() {
+        let live = [worker("t2", "working", "a")];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let mut items = Vec::new();
+
+        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn note_untold_adds_its_note_to_a_blocked_drover() {
+        let live = [entry("t1", Some("blocked"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let mut items = items(&live, &[], &nowhere(), 9);
+
+        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+
+        assert_eq!(whys(&items), [(Why::NeedsYou, "t1")]);
+        assert!(
+            items[0]
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("hasn't sent the drover 1 piece of news")),
+            "{items:?}"
         );
     }
 
@@ -1568,6 +1769,7 @@ mod tests {
                 since: Some(5),
                 detail: Some("nothing to fix".to_string()),
                 folder: Some(PathBuf::from("/work/fix-anchors")),
+                no_review: false,
             }]
         );
     }
@@ -1714,6 +1916,7 @@ mod tests {
                 since: Some(6),
                 detail: Some("2 comments to send".to_string()),
                 folder: Some(PathBuf::from("/work/fix-anchors")),
+                no_review: false,
             }]
         );
     }

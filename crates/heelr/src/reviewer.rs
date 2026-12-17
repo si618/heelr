@@ -40,6 +40,11 @@ pub struct Reading {
     /// running, and its screen says what it's waiting for.
     pub task_sent: bool,
     pub reason: Option<String>,
+    /// What to type into the reviewer when `hc` didn't send its task: the template's
+    /// instructions and the task. `None` when the task was sent, when it might wait in the
+    /// reviewer's prompt, and when the template can't be read.
+    #[serde(skip)]
+    pub first_message: Option<String>,
     /// Whether the reviewer was already running, left by a start that failed after the core
     /// had started it, and was given its brief and task in place of a second reviewer.
     pub adopted: bool,
@@ -294,17 +299,23 @@ pub(crate) fn read(
                 "the reviewer started no turn on its task, which might wait in its prompt"
                     .to_string()
             }),
+            first_message: None,
             adopted: true,
         });
     }
     let started = hc.start(&launch).inspect_err(remove_brief)?;
     let (address, task_sent, reason) = started.into_parts();
+    // `hc` types nothing when it doesn't send the first message, so it can go again whole.
+    let first_message = (!task_sent)
+        .then(|| hc.first_message(&launch.template, &launch.task))
+        .flatten();
     Ok(Reading {
         address,
         round: round.n,
         brief: path,
         task_sent,
         reason,
+        first_message,
         adopted: false,
     })
 }

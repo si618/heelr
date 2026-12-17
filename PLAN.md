@@ -1442,7 +1442,7 @@ A reboot ends every terminal, and nothing says which runs could resume. The prop
 
 #### A run that delivers a report
 
-A run's result is its diff, so a run that investigates and changes no file has nowhere to put what it found. `heelr run deliver --report <file>` could hand in a file as the run's result, with no round, and the inbox would open it. A report could recommend a change, and wouldn't start one. From [Compared with firstmate](docs/comparisons.md#firstmate).
+A run's result is its diff, so a run that investigates and changes no file has nowhere to put what it found. `heelr run deliver --report <file>` could hand in a file as the run's result, with no round, and the inbox would open it. A report could recommend a change, and wouldn't start one. From [Compared with firstmate](docs/comparisons.md#firstmate). Until then a run delivered with no change is ready with no review, and the panel offers no `review` link for it, since 2026-12-17: [heelr#82](https://github.com/si618/heelr/issues/82).
 
 #### A limit on the herd
 

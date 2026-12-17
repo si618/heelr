@@ -125,8 +125,9 @@ fn watch_sends_held_news_again_when_hc_then_refuses_it() {
 
     let out = written(folder.path(), &hc);
 
-    // The held line, and one more at the heartbeat that hears `hc` refused it.
-    assert_eq!(hc.send_starts.borrow().len(), 2, "{out}");
+    // The held line, one more at the heartbeat that hears `hc` refused it, and one more at
+    // the next heartbeat.
+    assert_eq!(hc.send_starts.borrow().len(), 3, "{out}");
     assert_eq!(out.matches("not sent to t1 yet").count(), 2, "{out}");
 }
 
@@ -411,4 +412,32 @@ fn watch_sends_the_news_behind_a_held_line_after_an_event_it_cannot_read() {
     let out = written(folder.path(), &hc);
 
     assert_eq!(typed_into(&hc), ["t1", "t1"], "{out}");
+}
+
+#[test]
+fn watch_sends_refused_news_at_the_next_heartbeat_to_an_idle_drover() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let hc = delivered_then(vec![Event::Heartbeat]);
+    hc.refuse_sends.set(1);
+
+    let out = written(folder.path(), &hc);
+
+    assert_eq!(typed_into(&hc), ["t1"], "{out}");
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let log = space.news().read::<News>().unwrap().records;
+    assert!(taken::not_taken(&space, &log, 9).unwrap().is_empty());
+}
+
+#[test]
+fn watch_says_once_why_news_it_tries_again_at_each_heartbeat_was_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let hc = delivered_then(vec![Event::Heartbeat, Event::Heartbeat, Event::Heartbeat]);
+    hc.refuse_send.set(true);
+
+    let out = written(folder.path(), &hc);
+
+    assert_eq!(hc.send_starts.borrow().len(), 4, "{out}");
+    assert_eq!(out.matches("not sent to t1 yet").count(), 1, "{out}");
 }
