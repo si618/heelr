@@ -286,10 +286,9 @@ mod tests {
         if let Some(before) = before {
             commit_settings(&repo, before);
         }
-        let fix = crate::run::worktree::make(&space, repo.path(), "fix", 1)
-            .unwrap()
-            .folder;
+        let fix = crate::run::fixture::started_with_worktree(&space, repo.path(), "fix", 1).folder;
         commit_file(&fix, "own.txt", "own\n");
+        crate::run::fixture::delivered(&space, "fix", &fix, 1);
         review::start(&space, "sp1", &fix, None, 1).unwrap();
         match after {
             Some(after) => commit_settings(&repo, after),

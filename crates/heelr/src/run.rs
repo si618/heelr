@@ -20,6 +20,8 @@ use crate::hc::{
 use crate::session::Session;
 use crate::state::{Space, write_whole};
 
+#[cfg(test)]
+pub(crate) mod fixture;
 pub mod worktree;
 
 use worktree::Worktree;
@@ -148,6 +150,9 @@ pub fn now() -> u64 {
         })
 }
 
+/// What `heelr run start` records as a run's progress before its worker starts.
+pub(crate) const STARTED: &str = "started";
+
 /// Starts a worker for `run` in `space`, or in the space this runs in, with the brief in
 /// the file at `brief`. The brief is copied into the state folder first, so the worker
 /// reads it there even if the original moves. With `worktree_from`, the drover's folder,
@@ -210,7 +215,7 @@ pub fn start(
     space.progress().append(&Progress {
         run: run.to_string(),
         at,
-        text: "started".to_string(),
+        text: STARTED.to_string(),
         done: None,
         ready: false,
         folder: None,

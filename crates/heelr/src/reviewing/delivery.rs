@@ -249,13 +249,13 @@ mod tests {
     fn delivered_after_moving_main(settings: &str) -> (TempDir, TempDir, Space, PathBuf) {
         let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
         let space = Space::own(state.path(), "sp1").unwrap();
-        let fix = crate::run::worktree::make(&space, clone.path(), "fix", 1)
-            .unwrap()
-            .folder;
+        let fix =
+            crate::run::fixture::started_with_worktree(&space, clone.path(), "fix-anchors", 1)
+                .folder;
         crate::git::fixture::commit_file(&fix, "own.txt", "own\n");
         run(&fix, &["switch", "--quiet", "-c", "sneak", "main"]);
         let sneak = crate::git::fixture::commit_file(&fix, "heelr.json", settings);
-        run(&fix, &["switch", "--quiet", "fix"]);
+        run(&fix, &["switch", "--quiet", "fix-anchors"]);
         run(&fix, &["update-ref", "refs/heads/main", &sneak]);
         run(&fix, &["update-ref", "refs/remotes/origin/main", &sneak]);
         run(&fix, &["merge", "--quiet", "--no-edit", &sneak]);
@@ -281,9 +281,9 @@ mod tests {
     fn expected_is_true_when_the_run_moves_main_to_its_own_commit_that_turns_reviews_off() {
         let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
         let space = Space::own(state.path(), "sp1").unwrap();
-        let fix = crate::run::worktree::make(&space, clone.path(), "fix", 1)
-            .unwrap()
-            .folder;
+        let fix =
+            crate::run::fixture::started_with_worktree(&space, clone.path(), "fix-anchors", 1)
+                .folder;
         let off = crate::git::fixture::commit_file(&fix, "heelr.json", r#"{"review": false}"#);
         run(&fix, &["update-ref", "refs/heads/main", &off]);
         run(&fix, &["update-ref", "refs/remotes/origin/main", &off]);

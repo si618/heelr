@@ -10,12 +10,13 @@ use serde::{Deserialize, Serialize};
 use crate::comments::{self, Comment};
 use crate::error::Error;
 use crate::findings::{self, Done, Reply, Reviewer, Thread};
+use crate::fixes;
 use crate::follow_ups::{self, Listed};
 use crate::git::{self, Change};
 use crate::marks::{self, LatestMark, Mark};
 use crate::reviewers;
 use crate::reviewing;
-use crate::run::worktree;
+use crate::run::{self, worktree};
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
 use crate::waiting::{self, Waiting};
@@ -732,10 +733,31 @@ fn open(
 /// before its worker could act, which a review of it reads its rules from. A ref names no
 /// commit here, because the worker can move any of them, a base branch's local ref and its
 /// remote-tracking ref alike, to a commit of its own. So a rules change that lands on a
-/// base branch mid-run applies from the next run. `None` for a worktree Heelr didn't make,
+/// base branch mid-run applies from the next run.
+///
+/// The record counts only while it's still the worktree's: the run last delivered at `root`
+/// is the run the record names, and that run hasn't started again since Heelr made the
+/// worktree, which `heelr run start` records at the same time. A worktree made by hand
+/// where an earlier run's worktree was, or a run started there again without
+/// `--worktree`, has no such record. `None` for those and for a worktree Heelr didn't make,
 /// whose review falls back to its base.
 pub(crate) fn rules_commit(space: &Space, root: &Path) -> Result<Option<String>, Error> {
-    Ok(worktree::made_at(space, root)?.map(|made| made.commit))
+    let Some(made) = worktree::made_at(space, root)? else {
+        return Ok(None);
+    };
+    let Some(delivered) = fixes::last_delivered(space, root)? else {
+        return Ok(None);
+    };
+    let started = space
+        .progress()
+        .read::<run::Progress>()?
+        .records
+        .into_iter()
+        .filter(|progress| progress.run == delivered && progress.text == run::STARTED)
+        .map(|progress| progress.at)
+        .max();
+    let current = made.run == delivered && started.is_none_or(|at| at <= made.at);
+    Ok(current.then_some(made.commit))
 }
 
 /// The commit the next round of the review of the worktree at `root` compares with: the

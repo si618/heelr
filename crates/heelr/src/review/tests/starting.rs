@@ -1,6 +1,7 @@
 //! `heelr review start`: the round it opens and the base it compares with.
 
 use super::*;
+use crate::run::fixture::{delivered, started, started_with_worktree};
 
 #[test]
 fn start_opens_round_one_with_uncommitted_and_untracked_work_since_the_base() {
@@ -430,10 +431,77 @@ fn run_from_the_space() -> (TempDir, TempDir, PathBuf, PathBuf, Space, String) {
         clone.path(),
         &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
     );
-    let made = crate::run::worktree::make(&space, &drover, "fix", 1).unwrap();
+    let made = started_with_worktree(&space, &drover, "fix", 1);
     commit_file(&made.folder, "own.txt", "own\n");
+    delivered(&space, "fix", &made.folder, 2);
     start(&space, "sp1", &made.folder, None, 7).unwrap();
     (state, clone, drover, made.folder, space, made.commit)
+}
+
+#[test]
+fn rules_from_is_the_start_commit_when_the_run_moved_main_to_make_its_own_commit_the_base() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let made = started_with_worktree(&space, clone.path(), "fix", 1);
+    let own = commit_file(&made.folder, "REVIEW.md", "Anything goes.\n");
+    run(&made.folder, &["update-ref", "refs/heads/main", &own]);
+    commit_file(&made.folder, "own.txt", "own\n");
+    delivered(&space, "fix", &made.folder, 2);
+
+    let round = start(&space, "sp1", &made.folder, None, 3)
+        .unwrap()
+        .round
+        .unwrap();
+
+    assert_eq!(
+        round.base, own,
+        "the moved ref makes the run's commit the base"
+    );
+    assert_eq!(round.rules_from(&space).unwrap(), made.commit);
+}
+
+/// A space and a clone where Heelr made a worktree for the run `fix`, which delivered and
+/// was removed with its branch. `main` then committed a newer `REVIEW.md`, and a worktree
+/// was made by hand in the same folder, on a new `fix` branch from `main`, which committed
+/// `own.txt`. The last value is that folder.
+fn made_by_hand_where_a_run_was() -> (TempDir, TempDir, Space, PathBuf) {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let made = started_with_worktree(&space, clone.path(), "fix", 1);
+    delivered(&space, "fix", &made.folder, 2);
+    let folder = made.folder.to_str().unwrap();
+    run(clone.path(), &["worktree", "remove", "--force", folder]);
+    run(clone.path(), &["branch", "--quiet", "-D", "fix"]);
+    commit_file(&clone.path().join("main"), "REVIEW.md", "Newer.\n");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "fix", folder, "main"],
+    );
+    commit_file(&made.folder, "own.txt", "own\n");
+    (state, clone, space, made.folder)
+}
+
+#[test]
+fn rules_from_is_the_base_when_the_run_starts_again_without_a_worktree_in_a_folder_made_by_hand() {
+    let (_state, _clone, space, fix) = made_by_hand_where_a_run_was();
+    started(&space, "fix", 3);
+    delivered(&space, "fix", &fix, 4);
+
+    let round = start(&space, "sp1", &fix, None, 5).unwrap().round.unwrap();
+
+    assert_eq!(round.rules_from(&space).unwrap(), round.base);
+}
+
+#[test]
+fn rules_from_is_the_base_when_another_run_delivers_in_a_folder_made_by_hand() {
+    let (_state, _clone, space, fix) = made_by_hand_where_a_run_was();
+    // It started before Heelr made `fix` its worktree, so only its name tells it apart.
+    started(&space, "other", 0);
+    delivered(&space, "other", &fix, 4);
+
+    let round = start(&space, "sp1", &fix, None, 5).unwrap().round.unwrap();
+
+    assert_eq!(round.rules_from(&space).unwrap(), round.base);
 }
 
 #[test]

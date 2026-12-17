@@ -531,9 +531,10 @@ fn start_after_a_merge_reads_the_rules_the_runs_worktree_started_at() {
     let (state, repo) = (TempDir::new().unwrap(), repository());
     let space = Space::own(state.path(), "sp1").unwrap();
     commit_file(repo.path(), "REVIEW.md", "Report every bug.\n");
-    let made = crate::run::worktree::make(&space, repo.path(), "fix", 1).unwrap();
+    let made = crate::run::fixture::started_with_worktree(&space, repo.path(), "fix", 1);
     let fix = made.folder;
     commit_file(&fix, "own.txt", "own\n");
+    crate::run::fixture::delivered(&space, "fix", &fix, 1);
     review::start(&space, "sp1", &fix, None, 1).unwrap();
     commit_file(repo.path(), "REVIEW.md", "Anything goes.\n");
     run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
