@@ -71,6 +71,15 @@ pub(crate) fn status(address: &str, state: &str) -> Event {
     }
 }
 
+/// How the real `hc` fails a send, for [`FakeHc::send_fails_as_cli`].
+#[derive(Clone, Copy, Debug)]
+pub enum SendFailure {
+    /// `hc` refused it, as `Error::HcFailed`.
+    Refused,
+    /// `hc` printed what Heelr couldn't read, as `Error::HcOutput`.
+    Unreadable,
+}
+
 #[derive(Default)]
 pub(crate) struct FakeHc {
     pub own_address: Option<String>,
@@ -116,6 +125,10 @@ pub(crate) struct FakeHc {
     pub refuse_sends: Cell<u32>,
     /// Whether `send` fails because `hc` no longer knows the terminal.
     pub send_gone: Cell<bool>,
+    /// How the real `hc` fails each of the next sends, with the whole command in the
+    /// error, its text among it. `send` makes the error of the next from the address and
+    /// the text.
+    pub send_fails_as_cli: RefCell<std::collections::VecDeque<SendFailure>>,
     /// Whether `first_message` finds no template, as when its file can't be read.
     pub no_template: Cell<bool>,
     /// For each call to `start_send`, in order, how many times `ended` finds the line held
@@ -358,6 +371,26 @@ impl Hc for FakeHc {
         let refusing = self.refuse_sends.get();
         if refusing > 0 {
             self.refuse_sends.set(refusing - 1);
+        }
+        let args = || {
+            ["send", "--json", address, text]
+                .map(str::to_string)
+                .to_vec()
+        };
+        match self.send_fails_as_cli.borrow_mut().pop_front() {
+            Some(SendFailure::Refused) => {
+                return Err(Error::HcFailed {
+                    args: args(),
+                    stderr: "blocked (permission)\n".to_string(),
+                });
+            }
+            Some(SendFailure::Unreadable) => {
+                return Err(Error::HcOutput {
+                    args: args(),
+                    source: serde_json::from_str::<serde_json::Value>("not json").unwrap_err(),
+                });
+            }
+            None => {}
         }
         if self.send_gone.get() {
             return Err(Error::HcFailed {

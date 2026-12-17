@@ -308,7 +308,7 @@ mod tests {
     use crate::findings::{self, Reviewer};
     use crate::hc::FirstMessage;
     use crate::hc::REVIEW_LABEL;
-    use crate::hc::fake::FakeHc;
+    use crate::hc::fake::{FakeHc, SendFailure};
     use crate::reviewer::fixture::name_of;
 
     /// The terminals `hc` typed a line into, in order.
@@ -732,6 +732,58 @@ mod tests {
             .map(|untasked| (untasked.agent.as_str(), untasked.address.as_str()))
             .collect();
         assert_eq!(agents, [("verifier", "t99"), ("verifier", "t100")]);
+    }
+
+    /// Retries the task of `started_unsent` once the grace has passed, with `hc` failing
+    /// the send as `failure`, and gives the record's reason, the news's detail, and the
+    /// task.
+    fn failed_after_the_grace(failure: SendFailure) -> (String, String, String) {
+        let (_state, repo, space, owed) = started_unsent();
+        let hc = waiting_in_t99(&repo);
+        hc.send_fails_as_cli.borrow_mut().push_back(failure);
+        let task = read(&space, &name_of(&repo), 1).unwrap()[0]
+            .message
+            .clone()
+            .unwrap();
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 5 + GRACE_MS);
+
+        let reason = read(&space, &name_of(&repo), 1).unwrap()[0]
+            .reason
+            .clone()
+            .unwrap();
+        (reason, said.closed.unwrap().detail, task)
+    }
+
+    #[test]
+    fn retry_leaves_the_task_out_of_the_news_when_hc_refuses_the_send() {
+        let (reason, detail, task) = failed_after_the_grace(SendFailure::Refused);
+
+        for line in task.lines().filter(|line| !line.is_empty()) {
+            assert!(
+                !detail.contains(line) && !reason.contains(line),
+                "{detail} holds {line:?}"
+            );
+        }
+        assert_eq!(reason, "`hc send t99` failed: blocked (permission)");
+        assert!(detail.ends_with(&format!(": {reason}")), "{detail}");
+    }
+
+    #[test]
+    fn retry_leaves_the_task_out_of_the_news_when_hc_prints_what_heelr_cannot_read() {
+        let (reason, detail, task) = failed_after_the_grace(SendFailure::Unreadable);
+
+        for line in task.lines().filter(|line| !line.is_empty()) {
+            assert!(
+                !detail.contains(line) && !reason.contains(line),
+                "{detail} holds {line:?}"
+            );
+        }
+        assert!(
+            reason.starts_with("couldn't read the output of `hc send t99`: "),
+            "{reason}"
+        );
+        assert!(detail.ends_with(&format!(": {reason}")), "{detail}");
     }
 
     #[test]
