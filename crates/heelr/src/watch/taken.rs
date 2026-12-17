@@ -38,6 +38,9 @@ struct Taken {
     /// When a wait last asked the watcher to give up what it sends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     wanted: Option<u64>,
+    /// When a wait last said it was running, so the inbox knows the drover has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    waited: Option<u64>,
 }
 
 impl Taken {
@@ -58,6 +61,7 @@ pub(super) fn record(space: &Space, news: &News, at: u64) -> Result<(), Error> {
             news: Some(news.clone()),
             sending: None,
             wanted: None,
+            waited: None,
         },
     )
 }
@@ -92,9 +96,9 @@ pub(super) fn claim(space: &Space, log: &[News], news: &News, at: u64) -> Result
     Ok(Claim::Send)
 }
 
-/// Records that the drover took `news` from the watcher, at `at`, and that the watcher sends
-/// nothing now. News a wait took already stays where it is, so what the drover took never
-/// goes back.
+/// Records that the drover took `news` from the watcher, at `at`, that the watcher sends
+/// nothing now, and that no wait asks for it. News a wait took already stays where it is,
+/// so what the drover took never goes back.
 pub(super) fn sent(space: &Space, log: &[News], news: &News, at: u64) -> Result<(), Error> {
     let _lock = lock(space)?;
     let Some(mut taken) = read(space)? else {
@@ -105,6 +109,7 @@ pub(super) fn sent(space: &Space, log: &[News], news: &News, at: u64) -> Result<
                 news: Some(news.clone()),
                 sending: None,
                 wanted: None,
+                waited: None,
             },
         );
     };
@@ -112,7 +117,10 @@ pub(super) fn sent(space: &Space, log: &[News], news: &News, at: u64) -> Result<
         taken.at = at;
         taken.news = Some(news.clone());
     }
+    // A wait asked for what the watcher was sending, which `hc` has typed, so the ask is
+    // answered and holds up no later news.
     taken.sending = None;
+    taken.wanted = None;
     write(space, &taken)
 }
 
@@ -194,6 +202,24 @@ pub fn look(
     Ok(Look::Took(waiting.into()))
 }
 
+/// Records that a wait runs, at `at`. A space with no record has no watcher to share news
+/// with, so nothing is written.
+pub fn note_wait(space: &Space, at: u64) -> Result<(), Error> {
+    let _lock = lock(space)?;
+    match read(space)? {
+        Some(mut taken) => {
+            taken.waited = Some(at);
+            write(space, &taken)
+        }
+        None => Ok(()),
+    }
+}
+
+/// When a wait last said it was running. `None` when none has, or the record can't be read.
+pub fn last_wait(space: &Space) -> Option<u64> {
+    read(space).ok().flatten()?.waited
+}
+
 /// Locks the record until the returned file is dropped.
 fn lock(space: &Space) -> Result<fs::File, Error> {
     lock_file(&space.drover_taken_lock())
@@ -244,6 +270,7 @@ pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque
                     news: None,
                     sending: None,
                     wanted: None,
+                    waited: None,
                 },
             )?;
             Ok(VecDeque::new())
@@ -684,6 +711,39 @@ mod tests {
     }
 
     #[test]
+    fn sent_answers_a_waits_ask_so_later_news_goes_at_once() {
+        let log = [news(10, Kind::Ready, "a"), news(61_000, Kind::Failed, "b")];
+        let (_state, space) = started(&log);
+        claim(&space, &log, &log[0], 11).unwrap();
+        look(&space, &log, 60_010, 60_000, true).unwrap();
+
+        sent(&space, &log, &log[0], 60_500).unwrap();
+        let next = claim(&space, &log, &log[1], 61_000).unwrap();
+
+        assert_eq!(read(&space).unwrap().unwrap().wanted, None);
+        assert_eq!(next, Claim::Send);
+    }
+
+    #[test]
+    fn note_wait_records_when_a_wait_last_ran() {
+        let (_state, space) = started(&[]);
+
+        note_wait(&space, 42).unwrap();
+
+        assert_eq!(last_wait(&space), Some(42));
+    }
+
+    #[test]
+    fn note_wait_writes_nothing_in_a_space_with_no_record() {
+        let (_state, space) = space();
+
+        note_wait(&space, 42).unwrap();
+
+        assert!(!space.drover_taken().exists());
+        assert_eq!(last_wait(&space), None);
+    }
+
+    #[test]
     fn a_record_without_a_claim_reads_as_before() {
         let (_state, space) = space();
         write_whole(&space.drover_taken(), r#"{"at":3,"news":null}"#).unwrap();
@@ -696,7 +756,8 @@ mod tests {
                 at: 3,
                 news: None,
                 sending: None,
-                wanted: None
+                wanted: None,
+                waited: None
             }
         );
     }
