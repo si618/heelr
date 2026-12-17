@@ -572,7 +572,9 @@ mod tests {
         hc.not_started.set(true);
         retry_review(&hc, &space, "sp1", &owed, 20);
         hc.removed_after_listing = vec!["t99".to_string()];
-        let round = crate::review::rounds(&space, &name_of(&repo), repo.path()).unwrap()[0].clone();
+        // The review keeps its root as git prints it, as every caller of `rounds` finds it.
+        let root = crate::git::root(repo.path()).unwrap();
+        let round = crate::review::rounds(&space, &name_of(&repo), &root).unwrap()[0].clone();
 
         let tried = retry(&hc, &space, &name_of(&repo), &round, 35).unwrap();
 
