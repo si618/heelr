@@ -1146,7 +1146,7 @@ export default class HeelrDebug extends View {
   }
 
   /**
-   * What a search found, by group: News, Logs, Overview, and State, each with how many it
+   * What a search found, by group: Overview, State, News, and Logs, each with how many it
    * found, and each match with the text it found marked. A click opens the match.
    * @param {Theme} t
    * @param {number} now

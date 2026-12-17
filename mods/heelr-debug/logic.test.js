@@ -141,14 +141,14 @@ test("askArgs asks for the space's status and its state", () => {
   });
 });
 
-test("the sections are the overview, the news, the log, and the state's files, in that order", () => {
+test("the sections are the overview, the state's files, the news, and the log, in that order", () => {
   assert.deepEqual(
     SECTIONS.map((section) => [section.id, section.title, section.icon]),
     [
       ["state", "Overview", "mods/heelr-debug/state.svg"],
+      ["raw", "State", "mods/heelr-debug/raw.svg"],
       ["news", "News", "mods/heelr-debug/news.svg"],
       ["logs", "Logs", "mods/heelr-debug/logs.svg"],
-      ["raw", "State", "mods/heelr-debug/raw.svg"],
     ],
   );
 });
@@ -1344,13 +1344,13 @@ test("searchGroups finds the text in the news, the logs, and the state, ignoring
   assert.deepEqual(
     groups.map((one) => [one.id, one.title, one.count]),
     [
+      ["state", "Overview", String(groups[0].matches.length)],
+      ["files", "State", "0"],
       ["news", "News", "1"],
       ["logs", "Logs", "1"],
-      ["state", "Overview", String(groups[2].matches.length)],
-      ["files", "State", "0"],
     ],
   );
-  assert.deepEqual(groups[0].matches, [
+  assert.deepEqual(groups[2].matches, [
     {
       key: "news-0",
       section: "news",
@@ -1359,14 +1359,14 @@ test("searchGroups finds the text in the news, the logs, and the state, ignoring
     },
   ]);
   // The watcher's line heads the Logs section, so the second record is its third item.
-  assert.deepEqual(groups[1].matches, [
+  assert.deepEqual(groups[3].matches, [
     { key: "log-1", section: "logs", item: 2, text: "sent the FIX" },
   ]);
   const card = stateGroups(space, status, 0).findIndex(
     (one) => one.title === "Run fix-anchors",
   );
-  assert.notEqual(groups[2].matches.length, 0);
-  for (const one of groups[2].matches) {
+  assert.notEqual(groups[0].matches.length, 0);
+  for (const one of groups[0].matches) {
     assert.equal(one.item, card);
     assert.equal(one.section, "state");
     assert.match(one.text, /^Run fix-anchors · /);
@@ -1383,10 +1383,10 @@ test("searchGroups gives what heelr found in the files, and what it cut", () => 
   );
 
   const groups = searchGroups("fix", null, null, found, 0);
-  const files = groups[3];
+  const files = groups[1];
 
   assert.equal(files.count, "2+");
-  assert.equal(groups[0].count, "0");
+  assert.equal(groups[2].count, "0");
   assert.equal(
     files.note,
     "Shows the first 200 matches. Didn't search the lines of big.jsonl: each is over 4 MiB.",
@@ -1409,13 +1409,13 @@ test("searchGroups waits for heelr's answer for the text the box holds", () => {
     null,
     searched([], { text: "fi" }),
     0,
-  )[3];
-  const none = searchGroups("fix", null, null, null, 0)[3];
+  )[1];
+  const none = searchGroups("fix", null, null, null, 0)[1];
 
   assert.equal(files.note, "Asking heelr");
   assert.equal(files.count, "0");
   assert.equal(none.note, "Asking heelr");
-  assert.equal(searchGroups("fix", null, null, searched([]), 0)[3].note, "");
+  assert.equal(searchGroups("fix", null, null, searched([]), 0)[1].note, "");
 });
 
 const lineMatch = (line, text = "fix") => ({

@@ -36,9 +36,9 @@ export const LOG_LINES = 8;
  */
 export const SECTIONS = [
   { id: "state", title: "Overview", icon: "mods/heelr-debug/state.svg" },
+  { id: "raw", title: "State", icon: "mods/heelr-debug/raw.svg" },
   { id: "news", title: "News", icon: "mods/heelr-debug/news.svg" },
   { id: "logs", title: "Logs", icon: "mods/heelr-debug/logs.svg" },
-  { id: "raw", title: "State", icon: "mods/heelr-debug/raw.svg" },
 ];
 
 /** How wide the list of sections can be dragged, and how wide it is until it is. */
@@ -1013,10 +1013,10 @@ export function marked(text, query) {
  */
 
 /**
- * What a search finds, grouped by the section it opens: News, Logs, Overview, and State,
- * each with how many it found and what it found. The first three are searched here, in
- * what the dialog already holds, and State is what `heelr state --search` found in the
- * state folder's files. A match's `item` is the place in its section of what it opens:
+ * What a search finds, grouped by the section it opens, in the order of the list:
+ * Overview, State, News, and Logs, each with how many it found and what it found.
+ * Overview, News, and Logs are searched here, in what the dialog already holds, and State
+ * is what `heelr state --search` found in the state folder's files. A match's `item` is the place in its section of what it opens:
  * the news row, the log record after the watcher's line, or the Overview card.
  * @param {string} query
  * @param {StatusReport | null} report
@@ -1094,10 +1094,10 @@ export function searchGroups(query, report, state, found, now) {
     matches,
   });
   return [
-    group("news", "News", news),
-    group("logs", "Logs", logs),
     group("state", "Overview", cards),
     group("files", "State", files, notes.join(" ")),
+    group("news", "News", news),
+    group("logs", "Logs", logs),
   ];
 }
 
