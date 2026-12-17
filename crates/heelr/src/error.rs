@@ -310,8 +310,10 @@ pub enum Error {
     UnknownSpace { space: String },
     /// `heelr learn` found no state of the space it was given or runs in.
     NoSpaceState { space: String },
-    /// `heelr learn` was given what learning `id` already records for the same run, or,
-    /// with no run, the same role. `by` names that run or role.
+    /// `heelr learn` was given what learning `id` already records, from the same role, run,
+    /// review, round, and reviewer, and no reflection has read `id`. `by` names whose it
+    /// was: a run, a reviewer or a verifier with its review and round, a role, or the
+    /// engineer.
     DuplicateLearning {
         space: String,
         id: String,
