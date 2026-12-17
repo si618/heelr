@@ -423,3 +423,98 @@ fn write_writes_a_spaces_own_file_that_is_not_settings_afresh_and_refuses_the_en
         r#"{"review": {"rounds": 0}}"#
     );
 }
+
+/// The space's own file with `review.rounds` 5, `news.days` 14, and `review.clean_rounds`
+/// 1, each recorded, and `review.verifiers` set then removed, then broken by a hand-written
+/// zero.
+fn broken_after_three_values(space: &Space) -> Place {
+    let session = Place::session(space);
+    set(&session, Key::ReviewRounds, Some(Value::Count(5)), 1);
+    set(&session, Key::NewsDays, Some(Value::Count(14)), 2);
+    set(&session, Key::ReviewCleanRounds, Some(Value::Count(1)), 3);
+    set(&session, Key::ReviewVerifiers, Some(Value::Count(2)), 4);
+    set(&session, Key::ReviewVerifiers, None, 5);
+    fs::write(
+        &session.file,
+        r#"{"review": {"rounds": 0, "clean_rounds": 1}, "news": {"days": 14}}"#,
+    )
+    .unwrap();
+    session
+}
+
+/// Sets `review.rounds` to 6 in the broken file, which writes it afresh.
+fn set_six_rounds(session: &Place) -> Vec<Change> {
+    set(session, Key::ReviewRounds, Some(Value::Count(6)), 6)
+}
+
+fn removed(key: Key, old: u32) -> Change {
+    Change {
+        at: 6,
+        key: key.name().to_string(),
+        old: Some(Value::Count(old)),
+        new: None,
+        level: Level::Session,
+    }
+}
+
+#[test]
+fn write_records_each_value_a_fresh_write_drops_as_removed() {
+    let (_root, space) = space();
+    let session = broken_after_three_values(&space);
+
+    let made = set_six_rounds(&session);
+
+    let dropped = [
+        removed(Key::NewsDays, 14),
+        removed(Key::ReviewCleanRounds, 1),
+    ];
+    assert_eq!(made[1..], dropped);
+    let records = session.log().read::<Change>().unwrap().records;
+    assert_eq!(records[6..], dropped);
+    assert_eq!(session.read().unwrap(), (rounds(6), Vec::new()));
+}
+
+#[test]
+fn read_ignores_a_dropped_value_written_back_by_hand() {
+    let (_root, space) = space();
+    let session = broken_after_three_values(&space);
+    set_six_rounds(&session);
+    fs::write(
+        &session.file,
+        r#"{"review": {"rounds": 6, "clean_rounds": 1}}"#,
+    )
+    .unwrap();
+
+    let read = session.read().unwrap();
+
+    let ignored = Ignored {
+        key: Key::ReviewCleanRounds,
+        level: Level::Session,
+        value: Value::Count(1),
+    };
+    assert_eq!(read, (rounds(6), vec![ignored]));
+}
+
+#[test]
+fn write_posts_news_naming_each_value_a_fresh_write_drops_and_how_to_set_it_again() {
+    let (_root, space) = space();
+    let session = broken_after_three_values(&space);
+
+    set_six_rounds(&session);
+
+    let details: Vec<String> = space
+        .news()
+        .read::<News>()
+        .unwrap()
+        .records
+        .into_iter()
+        .filter_map(|news| news.detail)
+        .collect();
+    assert_eq!(
+        details,
+        [
+            "`news.days` was 14 at the session level, and writing its file afresh dropped it, so Heelr no longer counts it: set it again with `heelr settings set --space sp1 news.days 14`",
+            "`review.clean_rounds` was 1 at the session level, and writing its file afresh dropped it, so Heelr no longer counts it: set it again with `heelr settings set --space sp1 review.clean_rounds 1`",
+        ]
+    );
+}

@@ -15,7 +15,7 @@ use super::{FILE, Key, Set, Value, read, rewrite, seen};
 use crate::error::Error;
 use crate::hc::Hc;
 use crate::roles::{self, Command};
-use crate::state::{Log, Space};
+use crate::state::{Log, NEWS, Space};
 use crate::watch::News;
 
 /// Each level's change log, beside its `settings.json`.
@@ -231,6 +231,11 @@ pub fn switch(key: Key, project: &Set, levels: &Levels) -> bool {
 /// records each in the level's change log. `by` is the command that writes, which refuses
 /// a terminal that carries `heelr.role` before it writes anything: only the engineer
 /// changes a setting. A change whose record can't be written is taken back.
+///
+/// A space's own file that isn't settings is written afresh, which drops every value the
+/// log still names: each is recorded as removed, so a copy written back by hand is
+/// ignored, and the space's news names it and how to set it again. The returned changes
+/// include those removals.
 pub fn write(
     hc: &impl Hc,
     by: Command,
@@ -244,8 +249,8 @@ pub fn write(
     // The file is written under the log's lock, so a log that can't be opened changes no
     // file, and one that can't take the record has the file taken back.
     for &(key, value) in changes {
-        let change = log.append_after_or_undo(
-            |_: Vec<Change>| {
+        let (change, _, dropped) = log.append_all_after_or_undo(
+            |records: Vec<Change>| {
                 // Readers ignore a space's own file that isn't settings, so the engineer can
                 // write it afresh. The engineer's file is refused, as readers refuse it.
                 let afresh = place.level == Level::Session;
@@ -257,9 +262,16 @@ pub fn write(
                     new: value,
                     level: place.level,
                 };
-                Ok((Some(change.clone()), (change, rewritten.before)))
+                let dropped = if rewritten.afresh {
+                    dropped(&records, key, place.level, at)
+                } else {
+                    Vec::new()
+                };
+                let mut appended = vec![change.clone()];
+                appended.extend(dropped.iter().cloned());
+                Ok((appended, (change, rewritten.before, dropped)))
             },
-            |(_, before)| {
+            |(_, before, _)| {
                 // The file goes back to what it held, so it holds no value without a record.
                 let _ = match before {
                     Some(text) => crate::state::try_write_whole(&place.file, text),
@@ -267,9 +279,63 @@ pub fn write(
                 };
             },
         )?;
-        made.push(change.0);
+        made.push(change);
+        if !dropped.is_empty() {
+            post_dropped(place, &dropped, at)?;
+        }
+        made.extend(dropped);
     }
     Ok(made)
+}
+
+/// The removal of each key other than `key` whose latest record in `records` still names a
+/// value, for a file written afresh that no longer holds it.
+fn dropped(records: &[Change], key: Key, level: Level, at: u64) -> Vec<Change> {
+    Key::ALL
+        .into_iter()
+        .filter(|other| *other != key)
+        .filter_map(|other| {
+            let latest = records
+                .iter()
+                .rev()
+                .find(|change| change.key == other.name())?;
+            latest.new.map(|value| Change {
+                at,
+                key: other.name().to_string(),
+                old: Some(value),
+                new: None,
+                level,
+            })
+        })
+        .collect()
+}
+
+/// Posts news in the space whose own file `place` is, naming each `dropped` value and the
+/// command that sets it again.
+fn post_dropped(place: &Place, dropped: &[Change], at: u64) -> Result<(), Error> {
+    let Some(folder) = place.file.parent() else {
+        return Ok(());
+    };
+    let space = folder
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let news = Log::new(folder.join(NEWS));
+    for change in dropped {
+        let (Some(key), Some(value)) = (Key::from_name(&change.key), change.old) else {
+            continue;
+        };
+        news.append(&News::setting(
+            at,
+            format!(
+                "`{name}` was {value} at the {level} level, and writing its file afresh dropped it, so Heelr no longer counts it: set it again with `{command}`",
+                name = change.key,
+                level = place.level,
+                command = set_command(place.level, &space, key, Some(value)),
+            ),
+        ))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -407,6 +407,8 @@ pub(crate) struct Rewritten {
     pub old: Option<Value>,
     /// The file's text before, or `None` when there was no file.
     pub before: Option<String>,
+    /// Whether the file was written from nothing, dropping every other value it held.
+    pub afresh: bool,
 }
 
 /// Sets `key` to `value` in the settings `file`, or removes it when `value` is `None`, so
@@ -429,8 +431,12 @@ pub(crate) fn rewrite(
         Err(source) if source.kind() == io::ErrorKind::NotFound => None,
         Err(source) => return Err(refused(source.to_string())),
     };
+    let afresh = afresh
+        && before
+            .as_deref()
+            .is_some_and(|text| parse(text, file).is_err());
     let text = match before.as_deref() {
-        Some(text) if afresh && parse(text, file).is_err() => "{}",
+        Some(_) if afresh => "{}",
         Some(text) => text,
         None => "{}",
     };
@@ -468,7 +474,11 @@ pub(crate) fn rewrite(
         serde_json::to_string_pretty(&whole).map_err(|source| refused(source.to_string()))?;
     text.push('\n');
     try_write_whole(file, &text).map_err(|source| refused(source.to_string()))?;
-    Ok(Rewritten { old, before })
+    Ok(Rewritten {
+        old,
+        before,
+        afresh,
+    })
 }
 
 /// The engineer's settings file: in the folder `HEELR_CONFIG` names, else in `heelr` under

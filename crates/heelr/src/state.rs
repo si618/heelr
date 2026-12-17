@@ -19,6 +19,9 @@ use crate::findings::Reviewer;
 /// The variable that names the state folder, in place of the platform's own.
 pub const STATE_VARIABLE: &str = "HEELR_STATE";
 
+/// A space's news, in its state folder.
+pub(crate) const NEWS: &str = "news.jsonl";
+
 /// The platforms that keep state in different places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -223,7 +226,7 @@ impl Space {
 
     /// The status changes the watcher recorded.
     pub fn news(&self) -> Log {
-        Log::new(self.dir.join("news.jsonl"))
+        Log::new(self.dir.join(NEWS))
     }
 
     /// The file `heelr down` writes when it ends the space's watcher, and `heelr up`
@@ -536,6 +539,22 @@ impl Log {
     where
         T: Serialize + DeserializeOwned,
     {
+        self.append_all_after_or_undo(
+            |records| next(records).map(|(record, result)| (record.into_iter().collect(), result)),
+            undo,
+        )
+    }
+
+    /// Does what [`Log::append_after_or_undo`] does, for a `next` that gives any number of
+    /// records, which go in together as one write.
+    pub fn append_all_after_or_undo<T, R>(
+        &self,
+        next: impl FnOnce(Vec<T>) -> Result<(Vec<T>, R), Error>,
+        undo: impl FnOnce(&R),
+    ) -> Result<R, Error>
+    where
+        T: Serialize + DeserializeOwned,
+    {
         if let Some(folder) = self.path.parent() {
             fs::create_dir_all(folder).map_err(|source| self.failed(source))?;
         }
@@ -550,18 +569,21 @@ impl Log {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)
             .map_err(|source| self.failed(source))?;
-        let (record, result) = next(parse_lines(&bytes).records)?;
-        if let Some(record) = record {
+        let (records, result) = next(parse_lines(&bytes).records)?;
+        if !records.is_empty() {
             let mut line = Vec::new();
             if bytes.last().is_some_and(|last| *last != b'\n') {
                 line.push(b'\n');
             }
-            let appended = serde_json::to_writer(&mut line, &record)
-                .map_err(|source| self.failed(source.into()))
-                .and_then(|()| {
+            let appended = records
+                .iter()
+                .try_for_each(|record| {
+                    serde_json::to_writer(&mut line, record)?;
                     line.push(b'\n');
-                    file.write_all(&line).map_err(|source| self.failed(source))
-                });
+                    Ok(())
+                })
+                .map_err(|source: serde_json::Error| self.failed(source.into()))
+                .and_then(|()| file.write_all(&line).map_err(|source| self.failed(source)));
             if let Err(error) = appended {
                 undo(&result);
                 return Err(error);
