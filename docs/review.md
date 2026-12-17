@@ -107,7 +107,7 @@ Every key under `review` can be set in four places, and the first that sets it w
 3. **The repository's `heelr.json`,** for what the project decides: its rules, its reviewers, and how many rounds. A round reads it from the commit its rules come from, so the work under review can't change it: [The rules come from the base](#the-rules-come-from-the-base).
 4. **The engineer's `settings.json`** in Heelr's config folder, for what the engineer decides on their own machine.
 
-A value at either `settings.json` counts only when `heelr settings set` recorded it, so one written into the file by hand is ignored.
+A value written into either `settings.json` by hand counts too, and is news in the space: [docs/settings.md](settings.md).
 
 - **`fix`** is `worker` or `engineer`. It decides whether a worker fixes what it must before the engineer looks.
 - **The reviewers' model** isn't a `review` key. `models.reviewer`, `models.reviewers.<name>`, and `models.verifier` set it, and a reviewer without one runs on the worker's model: [PLAN.md: Models](../PLAN.md#models). Until 2026-12-08 the plan had `template` here, which named the template the reviewers start from. It was never read.

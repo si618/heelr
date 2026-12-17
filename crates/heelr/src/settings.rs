@@ -29,7 +29,7 @@ mod levels;
 mod seen;
 
 pub use levels::{
-    CHANGES, Change, Ignored, Level, Levels, Place, Written, count, levels, resolve, switch, write,
+    CHANGES, Change, Level, Levels, Place, Written, count, levels, resolve, switch, write,
 };
 pub use seen::{SESSION_SEEN, USER_SEEN};
 
@@ -297,21 +297,6 @@ impl Key {
             Self::ReflectOnDown => {
                 "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
             }
-        }
-    }
-
-    /// Gives the setting `value` in `set`, or takes it out with `None`. A value of the
-    /// other kind takes it out too.
-    pub(crate) fn put(self, set: &mut Set, value: Option<Value>) {
-        let count = value.and_then(Value::count);
-        let switch = value.and_then(Value::switch);
-        match self {
-            Self::NewsDays => set.news_days = count,
-            Self::ReviewRounds => set.review_rounds = count,
-            Self::ReviewCleanRounds => set.review_clean_rounds = count,
-            Self::ReviewVerifiers => set.review_verifiers = count,
-            Self::CleanAuto => set.clean_auto = switch,
-            Self::ReflectOnDown => set.reflect_on_down = switch,
         }
     }
 

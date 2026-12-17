@@ -147,7 +147,7 @@ Your own settings are in `settings.json` in Heelr's config folder: `~/.config/he
 | `clean.auto`      | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days`  | `false` |
 | `reflect.on_down` | Whether `heelr down` starts an agent that suggests changes from what the space's agents learned | `true`  |
 
-To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. `heelr settings show` lists each with its value. Heelr records each change it makes, and ignores a value written into a `settings.json` by hand, or saved before 2026-12-17: set it again with `heelr settings set`. Only you can change a setting, because each of these commands refuses an agent's terminal.
+To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. `heelr settings show` lists each with its value. Heelr records each change it makes, and a change written into a `settings.json` by hand is news in each space, saying the change log doesn't record it. Only you can change a setting, because each of these commands refuses an agent's terminal.
 
 ### The progress report
 

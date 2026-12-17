@@ -552,30 +552,15 @@ pub(crate) fn up_with(
     })
 }
 
-/// What `heelr up` says of `space`'s settings levels: the news reading them posted, then
-/// each value Heelr ignores that the news didn't name. A level that can't be read is said,
+/// What `heelr up` says of `space`'s settings levels: the news reading them posted. A level that can't be read is said,
 /// and starts the space all the same, as every other reader would refuse it.
 fn settings_lines(space: &Space) -> Vec<String> {
-    let id = space
-        .dir()
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
     match settings::levels(space, run::now()) {
-        Ok(levels) => {
-            let mut lines: Vec<String> = levels
-                .news
-                .iter()
-                .filter_map(|news| news.detail.clone())
-                .collect();
-            for ignored in &levels.ignored {
-                let line = ignored.to_text(&id);
-                if !lines.contains(&line) {
-                    lines.push(line);
-                }
-            }
-            lines
-        }
+        Ok(levels) => levels
+            .news
+            .iter()
+            .filter_map(|news| news.detail.clone())
+            .collect(),
         Err(error) => vec![format!("couldn't read them: {error}")],
     }
 }
@@ -1787,7 +1772,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            place.read().unwrap().0,
+            place.read().unwrap(),
             settings::Set {
                 review_rounds: Some(5),
                 clean_auto: Some(true),
@@ -1816,27 +1801,5 @@ mod tests {
         );
         assert!(!Place::session(&space).file.exists());
         assert!(hc.launched.borrow().is_empty());
-    }
-
-    #[test]
-    fn up_names_each_setting_its_change_log_does_not_record() {
-        let state = tempfile::tempdir().unwrap();
-        let space = Space::new(state.path(), "sp1").unwrap();
-        write_whole(&Place::session(&space).file, r#"{"review": {"rounds": 1}}"#).unwrap();
-
-        let up = up_setting(&shell(), state.path(), &[]).unwrap();
-
-        assert_eq!(
-            up.settings,
-            [
-                "`review.rounds` is 1 at the session level, and its change log doesn't record it, so Heelr ignores it: set it again with `heelr settings set --space sp1 review.rounds 1`"
-            ]
-        );
-        assert!(
-            up.to_text()
-                .contains("\nsettings: `review.rounds` is 1 at the session level"),
-            "{}",
-            up.to_text()
-        );
     }
 }

@@ -204,62 +204,42 @@ fn write_changes_no_file_when_its_change_log_cannot_be_opened() {
 }
 
 #[test]
-fn read_ignores_a_value_whose_latest_record_does_not_name_it() {
+fn read_counts_a_value_written_by_hand_that_its_change_log_does_not_record() {
     let (_root, space) = space();
     let place = Place::session(&space);
     set(&place, Key::ReviewRounds, Some(Value::Count(5)), 1);
-    set(&place, Key::NewsDays, Some(Value::Count(2)), 2);
-    let recorded = place.read().unwrap();
     fs::write(
         &place.file,
-        r#"{"review": {"rounds": 1}, "news": {"days": 2}, "clean": {"auto": true}}"#,
+        r#"{"review": {"rounds": 1}, "clean": {"auto": true}}"#,
     )
     .unwrap();
 
-    let (kept, ignored) = place.read().unwrap();
+    let read = place.read().unwrap();
 
-    assert_eq!(recorded.0.review_rounds, Some(5));
     assert_eq!(
-        kept,
+        read,
         Set {
-            news_days: Some(2),
+            review_rounds: Some(1),
+            clean_auto: Some(true),
             ..Set::default()
         }
-    );
-    assert_eq!(
-        ignored,
-        [
-            Ignored {
-                key: Key::ReviewRounds,
-                level: Level::Session,
-                value: Value::Count(1),
-            },
-            Ignored {
-                key: Key::CleanAuto,
-                level: Level::Session,
-                value: Value::Switch(true),
-            },
-        ]
     );
 }
 
 #[test]
-fn read_ignores_a_value_saved_before_the_change_log_existed() {
+fn read_counts_a_value_saved_before_the_change_log_existed() {
     let (_root, space) = space();
     let place = user(&space);
     fs::create_dir_all(place.file.parent().unwrap()).unwrap();
     fs::write(&place.file, r#"{"review": {"rounds": 5}}"#).unwrap();
 
-    let before = place.read().unwrap();
-    set(&place, Key::ReviewRounds, Some(Value::Count(5)), 1);
-    let after = place.read().unwrap();
+    let read = place.read().unwrap();
 
-    assert_eq!(before.0, Set::default());
-    assert_eq!(after, (rounds(5), Vec::new()));
+    assert_eq!(read, rounds(5));
 }
 
 #[test]
-fn levels_reads_both_levels_without_their_unrecorded_values() {
+fn levels_reads_both_levels() {
     let (_root, space) = space();
     set(
         &Place::session(&space),
@@ -268,21 +248,10 @@ fn levels_reads_both_levels_without_their_unrecorded_values() {
         1,
     );
     set(&user(&space), Key::ReviewRounds, Some(Value::Count(4)), 1);
-    let session = Place::session(&space).file;
-    fs::write(&session, r#"{"review": {"rounds": 5, "verifiers": 2}}"#).unwrap();
 
     let levels = levels(&space, 3).unwrap();
 
-    assert_eq!(levels.session, rounds(5));
-    assert_eq!(levels.user, rounds(4));
-    assert_eq!(
-        levels.ignored,
-        [Ignored {
-            key: Key::ReviewVerifiers,
-            level: Level::Session,
-            value: Value::Count(2),
-        }]
-    );
+    assert_eq!((levels.session, levels.user), (rounds(5), rounds(4)));
 }
 
 #[test]
@@ -342,31 +311,6 @@ fn a_space_set_to_five_rounds_stops_after_five_while_another_stops_after_three()
 }
 
 #[test]
-fn ignored_to_text_names_the_command_that_sets_it_again_at_its_level() {
-    let value = Value::Count(5);
-    let session = Ignored {
-        key: Key::ReviewRounds,
-        level: Level::Session,
-        value,
-    };
-    let user = Ignored {
-        level: Level::User,
-        ..session
-    };
-
-    assert_eq!(
-        session.to_text("sp1"),
-        "`review.rounds` is 5 at the session level, and its change log doesn't record it, so Heelr ignores it: set it again with `heelr settings set --space sp1 review.rounds 5`"
-    );
-    assert!(
-        user.to_text("sp1")
-            .ends_with("`heelr settings set review.rounds 5`"),
-        "{}",
-        user.to_text("sp1")
-    );
-}
-
-#[test]
 fn every_agent_template_denies_edits_to_both_settings_files_on_each_platform() {
     let templates = crate::playbook::fixture::checkout().join("templates");
     let denied = [
@@ -413,7 +357,7 @@ fn write_writes_a_spaces_own_file_that_is_not_settings_afresh_and_refuses_the_en
     );
 
     assert_eq!(made.changes[0].old, None);
-    assert_eq!(session.read().unwrap(), (rounds(5), Vec::new()));
+    assert_eq!(session.read().unwrap(), rounds(5));
     assert!(
         matches!(refused, Err(Error::Settings { .. })),
         "{refused:?}"
@@ -471,28 +415,7 @@ fn write_records_each_value_a_fresh_write_drops_as_removed() {
     assert_eq!(made.dropped, dropped);
     let records = session.log().read::<Change>().unwrap().records;
     assert_eq!(records[6..], dropped);
-    assert_eq!(session.read().unwrap(), (rounds(6), Vec::new()));
-}
-
-#[test]
-fn read_ignores_a_dropped_value_written_back_by_hand() {
-    let (_root, space) = space();
-    let session = broken_after_three_values(&space);
-    set_six_rounds(&session);
-    fs::write(
-        &session.file,
-        r#"{"review": {"rounds": 6, "clean_rounds": 1}}"#,
-    )
-    .unwrap();
-
-    let read = session.read().unwrap();
-
-    let ignored = Ignored {
-        key: Key::ReviewCleanRounds,
-        level: Level::Session,
-        value: Value::Count(1),
-    };
-    assert_eq!(read, (rounds(6), vec![ignored]));
+    assert_eq!(session.read().unwrap(), rounds(6));
 }
 
 #[test]

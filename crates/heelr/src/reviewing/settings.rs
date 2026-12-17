@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn rounds_ignores_a_session_value_written_by_hand() {
+    fn rounds_counts_a_session_value_written_by_hand() {
         let (_state, repo, space) = round_with(Some(r#"{"review": {"rounds": 2}}"#), None);
         fs::write(
             space.dir().join("settings.json"),
@@ -253,7 +253,7 @@ mod tests {
 
         let rounds = rounds_in(&space, &repo).unwrap();
 
-        assert_eq!(rounds, 2);
+        assert_eq!(rounds, 1);
     }
 
     #[test]

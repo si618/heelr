@@ -1,10 +1,10 @@
 //! The two levels the engineer writes, the user's and a space's, with the change log each
 //! keeps, and the one function that resolves a setting from every place that sets it.
 //!
-//! A value at either level counts only while its change log's latest record for the key
-//! names it, so a value written into the file by hand is ignored, and the next place that
-//! sets the key wins. Only `heelr settings set` and `unset` and `heelr up --set` write a
-//! level, through [`write`], which refuses a terminal that carries `heelr.role`.
+//! Only `heelr settings set` and `unset` and `heelr up --set` write a level, through
+//! [`write`], which refuses a terminal that carries `heelr.role`, and records each change
+//! in the level's change log. A value written into the file by hand still counts: the
+//! space's news says its change log doesn't record it, through [`seen`].
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -84,34 +84,16 @@ impl Place {
         Log::new(self.file.with_file_name(CHANGES))
     }
 
-    /// The level's own values: those its file sets whose latest record in its change log
-    /// names them. The others are ignored, each named in the second value. A space's own
-    /// file that isn't settings is ignored whole, because it's in the state folder, where an
-    /// agent's tools can write: it sets nothing, and its news says why. The engineer's file
-    /// is refused, naming the key, as before the levels.
-    pub fn read(&self) -> Result<(Set, Vec<Ignored>), Error> {
-        let set = match read(Some(&self.file)) {
-            Ok(set) => set,
-            Err(Error::Settings { .. }) if self.level == Level::Session => Set::default(),
-            Err(error) => return Err(error),
-        };
-        let changes = self.log().read::<Change>()?.records;
-        let mut kept = set;
-        let mut ignored = Vec::new();
-        for key in Key::ALL {
-            let Some(value) = key.of(&set) else {
-                continue;
-            };
-            if !recorded(&changes, key, Some(value)) {
-                key.put(&mut kept, None);
-                ignored.push(Ignored {
-                    key,
-                    level: self.level,
-                    value,
-                });
-            }
+    /// The level's own values: those its file sets, whether its change log records them or
+    /// not. A space's own file that isn't settings is ignored whole, because it's in the
+    /// state folder, where an agent's tools can write: it sets nothing, and its news says
+    /// why. The engineer's file is refused, naming the key, as before the levels.
+    pub fn read(&self) -> Result<Set, Error> {
+        match read(Some(&self.file)) {
+            Ok(set) => Ok(set),
+            Err(Error::Settings { .. }) if self.level == Level::Session => Ok(Set::default()),
+            Err(error) => Err(error),
         }
-        Ok((kept, ignored))
     }
 }
 
@@ -120,28 +102,6 @@ impl Place {
 pub(crate) fn recorded(changes: &[Change], key: Key, value: Option<Value>) -> bool {
     let latest = changes.iter().rev().find(|change| change.key == key.name());
     latest.map_or(value.is_none(), |change| change.new == value)
-}
-
-/// A value a level's file sets that its change log doesn't record, which Heelr ignores.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ignored {
-    pub key: Key,
-    pub level: Level,
-    pub value: Value,
-}
-
-impl Ignored {
-    /// What the engineer reads about it, and how to set it again. `space` is the space
-    /// whose session level holds it.
-    pub fn to_text(&self, space: &str) -> String {
-        format!(
-            "`{key}` is {value} at the {level} level, and its change log doesn't record it, so Heelr ignores it: set it again with `{command}`",
-            key = self.key.name(),
-            value = self.value,
-            level = self.level,
-            command = set_command(self.level, space, self.key, Some(self.value)),
-        )
-    }
 }
 
 /// The command that sets `key` to `value` at `level`, or removes it with `None`.
@@ -163,14 +123,11 @@ pub struct Levels {
     pub session: Set,
     /// The engineer's values, under a repository's.
     pub user: Set,
-    /// The values either level sets that its change log doesn't record.
-    pub ignored: Vec<Ignored>,
     /// The news this read posted, of changes since the space's last-seen copies.
     pub news: Vec<News>,
 }
 
-/// The levels `space` reads, each without the values its change log doesn't record. A
-/// space that reads no settings, as a demo's, gets none. Each level's file is compared with
+/// The levels `space` reads. A space that reads no settings, as a demo's, gets none. Each level's file is compared with
 /// the space's last-seen copy of it, and a difference is news in the space: [`seen`].
 pub fn levels(space: &Space, at: u64) -> Result<Levels, Error> {
     if !space.reads_settings() {
@@ -182,19 +139,14 @@ pub fn levels(space: &Space, at: u64) -> Result<Levels, Error> {
     if let Some(user) = &user {
         news.extend(seen::compare(space, user, at)?);
     }
-    let (session, mut ignored) = session.read()?;
+    let session = session.read()?;
     let user = match &user {
-        Some(user) => {
-            let (set, also) = user.read()?;
-            ignored.extend(also);
-            set
-        }
+        Some(user) => user.read()?,
         None => Set::default(),
     };
     Ok(Levels {
         session,
         user,
-        ignored,
         news,
     })
 }
@@ -233,8 +185,8 @@ pub fn switch(key: Key, project: &Set, levels: &Levels) -> bool {
 /// changes a setting. A change whose record can't be written is taken back.
 ///
 /// A space's own file that isn't settings is written afresh, which drops every value the
-/// log still names: each is recorded as removed, so a copy written back by hand is
-/// ignored, and the space's news names it and how to set it again. A key that `changes`
+/// log still names: each is recorded as removed, so the log says what the file holds, and
+/// the space's news names it and how to set it again. A key that `changes`
 /// sets is never one of them, because the same call writes it.
 pub fn write(
     hc: &impl Hc,

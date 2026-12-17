@@ -53,23 +53,16 @@ fn compare_makes_a_new_spaces_copy_and_posts_nothing_of_a_recorded_value() {
 }
 
 #[test]
-fn compare_names_each_value_saved_before_the_log_in_a_new_copy() {
+fn compare_posts_nothing_for_a_value_saved_before_the_spaces_copy() {
     let root = tempfile::tempdir().unwrap();
     let space = space_in(&root, "sp1");
     let file = user(&space).file;
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, r#"{"review": {"rounds": 5}}"#).unwrap();
 
-    let first = read_news(&space);
-    let second = read_news(&space);
+    let news = read_news(&space);
 
-    assert_eq!(
-        first,
-        [
-            "`review.rounds` is 5 at the user level, and its change log doesn't record it, so Heelr ignores it: set it again with `heelr settings set review.rounds 5`"
-        ]
-    );
-    assert_eq!(second, Vec::<String>::new());
+    assert_eq!(news, Vec::<String>::new());
 }
 
 #[test]
@@ -96,7 +89,7 @@ fn compare_posts_a_change_made_through_heelr_with_its_old_and_new_value() {
 }
 
 #[test]
-fn compare_says_a_hand_edit_was_made_outside_heelr_and_is_ignored() {
+fn compare_says_a_hand_edit_was_made_outside_heelr() {
     let root = tempfile::tempdir().unwrap();
     let space = space_in(&root, "sp1");
     let session = Place::session(&space);
@@ -109,7 +102,7 @@ fn compare_says_a_hand_edit_was_made_outside_heelr_and_is_ignored() {
     assert_eq!(
         news,
         [
-            "`review.rounds` changed at the session level from 5 to 1, over any repository's `heelr.json`, outside `heelr`, and its change log doesn't record it, so Heelr ignores it: set it again with `heelr settings set --space sp1 review.rounds 1`"
+            "`review.rounds` changed at the session level from 5 to 1, over any repository's `heelr.json`, outside `heelr`, and its change log doesn't record it"
         ]
     );
 }

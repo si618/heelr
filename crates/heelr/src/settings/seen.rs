@@ -2,11 +2,10 @@
 //! makes. An agent that writes a settings file by hand gets past the refusal, so every
 //! change is news in the space, where the engineer is working, whoever made it.
 
-use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write as _};
 
-use super::levels::{Change, Level, Place, recorded, set_command};
+use super::levels::{Change, Level, Place, recorded};
 use super::{Key, Value, parse};
 use crate::error::Error;
 use crate::state::Space;
@@ -20,8 +19,8 @@ pub const USER_SEEN: &str = "user-settings.seen.json";
 
 /// Compares `place`'s file with `space`'s last-seen copy of it, posts news in the space of
 /// each setting that differs, and makes the copy the file. A space with no copy yet makes
-/// one from the file as it is, and its news names only the values the level's change log
-/// doesn't record, which Heelr ignores. A space with no folder yet has nothing to compare.
+/// one from the file as it is, and posts nothing, so it reports nothing older than the
+/// space. A space with no folder yet has nothing to compare.
 /// The copy is locked while it's read and written, so two readers at once post a change
 /// once. Returns the news it posted.
 pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> Result<Vec<News>, Error> {
@@ -82,26 +81,19 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> Result<Vec<News>
         Err(error) => return Err(error),
     };
     let changes = place.log().read::<Change>()?.records;
-    let id = space_id(space);
     // A copy that isn't settings, as one cut short, counts as none.
     let before = (!was.trim().is_empty())
         .then(|| parse(&was, &path).ok())
         .flatten();
-    let news: Vec<News> = Key::ALL
-        .into_iter()
-        .filter_map(|key| {
-            let new = key.of(&now);
-            let is_recorded = recorded(&changes, key, new);
-            let detail = match &before {
-                Some(before) => {
-                    let old = key.of(before);
-                    (old != new).then(|| changed(place.level, &id, key, old, new, is_recorded))
-                }
-                None => new
-                    .filter(|_| !is_recorded)
-                    .map(|value| ignored(place.level, &id, key, value)),
-            }?;
-            Some(News::setting(at, detail))
+    let news: Vec<News> = before
+        .iter()
+        .flat_map(|before| {
+            Key::ALL.into_iter().filter_map(|key| {
+                let (old, new) = (key.of(before), key.of(&now));
+                let is_recorded = recorded(&changes, key, new);
+                (old != new)
+                    .then(|| News::setting(at, changed(place.level, key, old, new, is_recorded)))
+            })
         })
         .collect();
     if was != text {
@@ -137,10 +129,9 @@ fn shown(value: Option<Value>) -> String {
 
 /// The news that `key` changed at `level` from `old` to `new`. A space's own value of a
 /// key a repository can set wins over the repository's `heelr.json`, so the news says so.
-/// One its change log doesn't record says that Heelr ignores it, and how to set it again.
+/// One its change log doesn't record says so, because an agent might have made it.
 fn changed(
     level: Level,
-    space: &str,
     key: Key,
     old: Option<Value>,
     new: Option<Value>,
@@ -157,20 +148,8 @@ fn changed(
     }
     if !is_recorded {
         text.push_str(", outside `heelr`, and its change log doesn't record it");
-        if let Some(value) = new {
-            let _ = write!(
-                text,
-                ", so Heelr ignores it: set it again with `{}`",
-                set_command(level, space, key, Some(value))
-            );
-        }
     }
     text
-}
-
-/// The news that `key` is `value` at `level` with no record, which Heelr ignores.
-fn ignored(level: Level, space: &str, key: Key, value: Value) -> String {
-    super::Ignored { key, level, value }.to_text(space)
 }
 
 #[cfg(test)]
