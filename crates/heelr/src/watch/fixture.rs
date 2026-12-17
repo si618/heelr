@@ -132,3 +132,37 @@ pub(crate) fn removed(address: &str) -> Event {
 pub(crate) fn shell(address: &str) -> Detail {
     terminal(address, &[(SPACE_LABEL, "sp1")], Some("working"), 0)
 }
+
+/// `text` with the id taken out of each line of news it holds, so a test that isn't about
+/// ids can name the news by its text: `heelr news 1a2b3c4d: run …` becomes
+/// `heelr news: run …`.
+pub(crate) fn without_ids(text: &str) -> String {
+    const PREFIX: &str = "heelr news ";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(PREFIX) {
+        let after = &rest[start + PREFIX.len()..];
+        let is_id = after.len() > 9
+            && after.as_bytes()[..8].iter().all(u8::is_ascii_hexdigit)
+            && after.as_bytes()[8] == b':';
+        out.push_str(&rest[..start]);
+        if is_id {
+            out.push_str("heelr news");
+            rest = &after[8..];
+        } else {
+            out.push_str(PREFIX);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What `hc` was asked to send, by terminal, with the ids taken out as [`without_ids`] does.
+pub(crate) fn sent_without_ids(hc: &fake::FakeHc) -> Vec<(String, String)> {
+    hc.sent
+        .borrow()
+        .iter()
+        .map(|(address, text)| (address.clone(), without_ids(text)))
+        .collect()
+}
