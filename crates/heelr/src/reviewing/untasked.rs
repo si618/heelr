@@ -1,10 +1,12 @@
 //! A reviewer or a verifier that `hc` started without sending its task, such as one whose
 //! terminal was blocked on a dialog at its start. `hc` types nothing then, and refuses to
 //! type into a dialog. The watcher types the task again at each heartbeat, and never with
-//! `--force`. Once [`GRACE_MS`] has passed without it, the round needs the engineer, and
-//! the news names the terminal, as it does for a reviewer that ends its turn without
-//! `heelr review done`. The watcher still tries after that, so the round goes on once the
-//! engineer clears what was in the way.
+//! `--force`. Once [`GRACE_MS`] has passed without the agent starting on it, the round needs
+//! the engineer, and the news names the terminal, as it does for a reviewer that ends its
+//! turn without `heelr review done`. Until `hc` types the task, the watcher still tries
+//! after that, so the round goes on once the engineer clears what was in the way. A task
+//! `hc` typed and the agent started no turn on might wait in its prompt, so it's never typed
+//! again: the engineer submits it there.
 
 use std::fs;
 use std::io;
@@ -25,7 +27,7 @@ pub(super) const GRACE_MS: u64 = 60_000;
 
 /// Why a task that `hc` typed, and that the agent started no turn on, still counts as not
 /// sent.
-const MIGHT_WAIT: &str = "it started no turn on its task, which might wait in its prompt";
+const MIGHT_WAIT: &str = "its task was typed, and it started no turn on it, so the task might wait in its prompt: submit it there";
 
 /// An agent of a round whose task `hc` didn't send, as `reviews/<worktree>.round-<n>.untasked`
 /// holds it, one to a line of a JSON array.
@@ -94,7 +96,7 @@ pub(super) struct Tried {
     /// A line for each task that went, each agent that's gone, and each the round now needs
     /// the engineer for.
     pub lines: Vec<String>,
-    /// Whether a task still waits to be typed.
+    /// Whether an agent still waits for its task: to be typed, or to start on one typed.
     pub waiting: bool,
     /// The news that the round needs the engineer, when the grace passed for a task at this
     /// try.
@@ -121,7 +123,19 @@ pub(super) fn retry(
     for mut untasked in waiting {
         // A send the watcher's limit ended after `hc` typed the message is reported as failed,
         // so an agent that has started a turn since the record, or works, got its task.
-        let detail = hc.terminal(&untasked.address).ok();
+        let looked = hc.terminal(&untasked.address);
+        // A terminal `hc` no longer knows, or one whose program ended, won't take the task.
+        // A typed task isn't sent again, so no send would say so.
+        if looked.as_ref().is_err_and(is_not_found)
+            || looked.as_ref().is_ok_and(|detail| detail.is_finished())
+        {
+            tried.lines.push(format!(
+                "{heading}: the {} in terminal {} is gone, and never started on its task",
+                untasked.agent, untasked.address
+            ));
+            continue;
+        }
+        let detail = looked.ok();
         let took = |turn: u64| {
             detail.as_ref().is_some_and(|detail| {
                 detail.turn > turn
@@ -146,6 +160,7 @@ pub(super) fn retry(
                     // The message might wait in the prompt, so it's kept and never typed again,
                     // and the turn the agent had before it says whether it went.
                     untasked.typed = true;
+                    untasked.reason = Some(MIGHT_WAIT.to_string());
                     if let Some(detail) = &detail {
                         untasked.turn = Some(detail.turn);
                     }
@@ -166,7 +181,7 @@ pub(super) fn retry(
                 untasked.agent, untasked.address
             )),
             Ok(false) => tried.lines.push(format!(
-                "{heading}: the {} in terminal {} is gone, and never got its task",
+                "{heading}: the {} in terminal {} is gone, and never started on its task",
                 untasked.agent, untasked.address
             )),
             Err(why) => {
@@ -197,7 +212,8 @@ pub(super) fn retry(
     Ok(tried)
 }
 
-/// The news's detail for `untasked`, the agents of round `n` that never got their task.
+/// The news's detail for `untasked`, the agents of round `n` that haven't started on their
+/// task.
 /// `None` when there are none.
 fn detail(n: u32, untasked: &[Untasked]) -> Option<String> {
     let named: Vec<String> = untasked
@@ -214,7 +230,12 @@ fn detail(n: u32, untasked: &[Untasked]) -> Option<String> {
         .find_map(|untasked| untasked.reason.as_deref())
         .map_or(String::new(), |reason| format!(": {reason}"));
     Some(format!(
-        "{who} of round {n} of its review never got {} task{reason}",
+        "{who} of round {n} of its review {} started on {} task{reason}",
+        if untasked.len() == 1 {
+            "hasn't"
+        } else {
+            "haven't"
+        },
         if untasked.len() == 1 { "its" } else { "their" },
     ))
 }
@@ -371,7 +392,7 @@ mod tests {
         let expected = Closed {
             run: "fix-anchors".to_string(),
             close: Close::Stopped,
-            detail: "the standards reviewer in terminal t99 of round 1 of its review never got its task: t99 is blocked (permission)".to_string(),
+            detail: "the standards reviewer in terminal t99 of round 1 of its review hasn't started on its task: t99 is blocked (permission)".to_string(),
         };
         assert_eq!(first.closed, Some(expected));
         assert!(
@@ -465,15 +486,58 @@ mod tests {
         let detail = second.closed.map(|closed| closed.detail);
         assert!(
             detail.as_deref().is_some_and(
-                |detail| detail.ends_with("never got its task: t99 is blocked (permission)")
+                |detail| detail.ends_with(&format!("hasn't started on its task: {MIGHT_WAIT}"))
             ),
             "{detail:?}"
         );
         assert!(
-            second.line.contains("so the round needs you: it started no turn on its task, which might wait in its prompt"),
+            second
+                .line
+                .contains(&format!("so the round needs you: {MIGHT_WAIT}")),
             "{}",
             second.line
         );
+    }
+
+    #[test]
+    fn retry_lets_go_of_a_typed_task_whose_agent_ended() {
+        let (_state, repo, space, owed) = started_unsent();
+        let mut hc = waiting_in_t99(&repo);
+        hc.not_started.set(true);
+        retry_review(&hc, &space, "sp1", &owed, 20);
+        hc.terminals.last_mut().unwrap().state = Some("finished".to_string());
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 35);
+
+        assert!(
+            said.line.contains(
+                "the standards reviewer in terminal t99 is gone, and never started on its task"
+            ),
+            "{}",
+            said.line
+        );
+        assert_eq!(typed_into(&hc), ["t99"]);
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_lets_go_of_a_typed_task_whose_terminal_hc_no_longer_knows() {
+        let (_state, repo, space, owed) = started_unsent();
+        let mut hc = waiting_in_t99(&repo);
+        hc.not_started.set(true);
+        retry_review(&hc, &space, "sp1", &owed, 20);
+        hc.removed_after_listing = vec!["t99".to_string()];
+        let round = crate::review::rounds(&space, &name_of(&repo), repo.path()).unwrap()[0].clone();
+
+        let tried = retry(&hc, &space, &name_of(&repo), &round, 35).unwrap();
+
+        assert!(!tried.waiting);
+        assert!(
+            tried.lines[0].ends_with("is gone, and never started on its task"),
+            "{:?}",
+            tried.lines
+        );
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
     }
 
     #[test]
@@ -543,8 +607,9 @@ mod tests {
         let said = retry_review(&hc, &space, "sp1", &owed, 20);
 
         assert!(
-            said.line
-                .contains("the standards reviewer in terminal t99 is gone, and never got its task"),
+            said.line.contains(
+                "the standards reviewer in terminal t99 is gone, and never started on its task"
+            ),
             "{}",
             said.line
         );
@@ -656,13 +721,13 @@ mod tests {
         assert_eq!(
             one.as_deref(),
             Some(
-                "the security reviewer in terminal t7 of round 2 of its review never got its task: a dialogue is open"
+                "the security reviewer in terminal t7 of round 2 of its review hasn't started on its task: a dialogue is open"
             )
         );
         assert_eq!(
             three.as_deref(),
             Some(
-                "the security reviewer in terminal t7, the verifier in terminal t8 and the verifier in terminal t9 of round 2 of its review never got their task: a dialogue is open"
+                "the security reviewer in terminal t7, the verifier in terminal t8 and the verifier in terminal t9 of round 2 of its review haven't started on their task: a dialogue is open"
             )
         );
         assert_eq!(detail(2, &[]), None);
