@@ -168,11 +168,22 @@ pub fn record(
         _ => None,
     };
     let learning = space.learnings().append_after(|recorded: Vec<Learning>| {
+        let run = labels.remove(RUN_LABEL);
+        if let Some(same) = recorded
+            .iter()
+            .find(|earlier| repeats(earlier, run.as_deref(), role.as_ref(), note))
+        {
+            return Err(Error::DuplicateLearning {
+                space: id.clone(),
+                id: same.id.clone(),
+                by: by(run.as_deref(), role.as_ref()),
+            });
+        }
         let learning = Learning {
             id: format!("L{}", recorded.len() + 1),
             at,
             role,
-            run: labels.remove(RUN_LABEL),
+            run,
             review: labels.remove(REVIEW_LABEL),
             round: labels
                 .remove(ROUND_LABEL)
@@ -192,6 +203,28 @@ pub fn record(
         space: id,
         learning,
     })
+}
+
+/// Whether `earlier` already records `note` for the same run, or, with no run, for the same
+/// role. The texts match once the whitespace around them is trimmed, because an agent's
+/// shell quoting can add a newline or a space that changes nothing a reader sees.
+fn repeats(earlier: &Learning, run: Option<&str>, role: Option<&Role>, note: Note<'_>) -> bool {
+    let same_author = match run {
+        Some(run) => earlier.run.as_deref() == Some(run),
+        None => earlier.run.is_none() && earlier.role.as_ref() == role,
+    };
+    same_author
+        && earlier.happened.trim() == note.happened.trim()
+        && earlier.helped.trim() == note.helped.trim()
+}
+
+/// The run or the role a refused learning repeats, as the refusal names it.
+fn by(run: Option<&str>, role: Option<&Role>) -> String {
+    match (run, role) {
+        (Some(run), _) => format!("run {run}"),
+        (None, Some(role)) => format!("the {}", role.as_str()),
+        (None, None) => "the engineer".to_string(),
+    }
 }
 
 /// The session the terminal at `address` last recorded with `heelr session`.

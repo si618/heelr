@@ -310,6 +310,13 @@ pub enum Error {
     UnknownSpace { space: String },
     /// `heelr learn` found no state of the space it was given or runs in.
     NoSpaceState { space: String },
+    /// `heelr learn` was given what learning `id` already records for the same run, or,
+    /// with no run, the same role. `by` names that run or role.
+    DuplicateLearning {
+        space: String,
+        id: String,
+        by: String,
+    },
     /// `heelr reflect show` was given the number of a reflection no reflector reads.
     NoReflection { space: String, n: u32 },
     /// A reflector's terminal names no reflection the space holds.
@@ -835,6 +842,10 @@ impl fmt::Display for Error {
                 f,
                 "space {space} has no Heelr state: check the id you passed to --space, or start the space's drover with `heelr up`"
             ),
+            Self::DuplicateLearning { space, id, by } => write!(
+                f,
+                "learning {id} in space {space} already records this for {by}, with the same `--helped`, so it isn't recorded again"
+            ),
             Self::NoReflection { space, n } => write!(
                 f,
                 "no reflector reads a reflection {n} of space {space}: `heelr reflect show --space {space}` lists the ones a reflector read"
@@ -943,6 +954,7 @@ impl std::error::Error for Error {
             Self::HcFailed { .. }
             | Self::UnknownSpace { .. }
             | Self::NoSpaceState { .. }
+            | Self::DuplicateLearning { .. }
             | Self::NoReflection { .. }
             | Self::NoReflectionLabel
             | Self::ReflectorRunning { .. }

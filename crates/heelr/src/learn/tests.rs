@@ -69,6 +69,16 @@ fn learned(hc: &FakeHc, root: &Path) -> Learning {
         .learning
 }
 
+/// Records `happened` and `helped` in `hc`'s terminal, as [`learned`] records [`NOTE`].
+fn noted(hc: &FakeHc, root: &Path, happened: &str, helped: &str) -> Result<Learned, Error> {
+    let note = Note {
+        happened,
+        helped,
+        about: None,
+    };
+    record(hc, root, None, Path::new("/work"), note, 7)
+}
+
 /// The record [`NOTE`] makes as `L1` in `/work` at 7, with no labels.
 fn bare() -> Learning {
     Learning {
@@ -294,7 +304,9 @@ fn record_numbers_each_learning_after_those_already_recorded() {
     let hc = in_terminal(&[(ROLE_LABEL, "worker")]);
 
     let first = learned(&hc, state.path());
-    let second = learned(&hc, state.path());
+    let second = noted(&hc, state.path(), NOTE.happened, "another help")
+        .unwrap()
+        .learning;
 
     assert_eq!(first.id, "L1");
     assert_eq!(second.id, "L2");
@@ -411,4 +423,120 @@ fn record_gives_its_json_a_schema() {
 
     let json = serde_json::to_value(&learned).unwrap();
     assert_eq!(json["schema"], 1);
+}
+
+#[test]
+fn record_refuses_what_its_run_already_recorded_and_names_that_learning() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    learned(&hc, state.path());
+
+    let again = record(&hc, state.path(), None, Path::new("/work"), NOTE, 8);
+
+    match again {
+        Err(Error::DuplicateLearning { space, id, by }) => {
+            assert_eq!((space.as_str(), id.as_str()), ("sp1", "L1"));
+            assert_eq!(by, "run fix-anchors");
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    let lines = fs::read_to_string(sp1(state.path()).learnings().path()).unwrap();
+    assert_eq!(lines.lines().count(), 1, "{lines}");
+}
+
+#[test]
+fn record_refuses_a_repeat_that_differs_only_in_surrounding_whitespace() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    learned(&hc, state.path());
+
+    let again = noted(
+        &hc,
+        state.path(),
+        &format!("  {}\n", NOTE.happened),
+        &format!("\t{} ", NOTE.helped),
+    );
+
+    assert!(
+        matches!(&again, Err(Error::DuplicateLearning { id, .. }) if id == "L1"),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn record_keeps_a_repeat_whose_helped_text_differs() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    learned(&hc, state.path());
+
+    let other = noted(
+        &hc,
+        state.path(),
+        NOTE.happened,
+        "a brief that names the file",
+    )
+    .unwrap();
+
+    assert_eq!(other.learning.id, "L2");
+}
+
+#[test]
+fn record_keeps_a_repeat_from_another_run() {
+    let state = state();
+    let first = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    let second = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-labels")]);
+    learned(&first, state.path());
+
+    let other = learned(&second, state.path());
+
+    assert_eq!(other.id, "L2");
+    assert_eq!(other.run.as_deref(), Some("fix-labels"));
+}
+
+#[test]
+fn record_with_no_run_refuses_what_its_role_already_recorded() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "drover")]);
+    learned(&hc, state.path());
+
+    let again = record(&hc, state.path(), None, Path::new("/work"), NOTE, 8);
+
+    match again {
+        Err(Error::DuplicateLearning { id, by, .. }) => {
+            assert_eq!(id, "L1");
+            assert_eq!(by, "the drover");
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn record_with_no_run_keeps_a_repeat_from_another_role_or_a_run() {
+    let state = state();
+    let drover = in_terminal(&[(ROLE_LABEL, "drover")]);
+    let worker = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    let engineer = in_terminal(&[]);
+    learned(&drover, state.path());
+    learned(&worker, state.path());
+
+    let theirs = learned(&engineer, state.path());
+    let again = noted(&engineer, state.path(), NOTE.happened, NOTE.helped);
+
+    assert_eq!(theirs.id, "L3");
+    assert!(
+        matches!(&again, Err(Error::DuplicateLearning { id, by, .. }) if id == "L3" && by == "the engineer"),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn record_with_no_run_keeps_a_repeat_its_role_recorded_for_a_run() {
+    let state = state();
+    let in_run = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    let no_run = in_terminal(&[(ROLE_LABEL, "worker")]);
+    learned(&in_run, state.path());
+
+    let other = learned(&no_run, state.path());
+
+    assert_eq!(other.id, "L2");
 }
