@@ -148,7 +148,20 @@ pub(super) fn retry(
                         .is_some_and(|status| status.state == AgentState::Working)
             })
         };
-        if untasked.turn.is_some_and(took) {
+        let works = detail
+            .as_ref()
+            .and_then(|detail| detail.status.as_ref())
+            .is_some_and(|status| status.state == AgentState::Working);
+        // A typed record without a turn, because `hc` couldn't say then, takes it from the
+        // first look that can, so a later turn lets it go.
+        if untasked.typed
+            && untasked.turn.is_none()
+            && !works
+            && let Some(detail) = &detail
+        {
+            untasked.turn = Some(detail.turn);
+        }
+        if untasked.turn.is_some_and(took) || (untasked.typed && works) {
             tried.lines.push(format!(
                 "{heading}: the {} in terminal {} has its task",
                 untasked.agent, untasked.address
@@ -569,6 +582,51 @@ mod tests {
             "{:?}",
             tried.lines
         );
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    /// Marks the task of `started_unsent` typed, with no turn, as when `hc` couldn't say
+    /// the agent's turn at the record or at the send that typed it.
+    fn typed_without_a_turn(space: &Space, repo: &tempfile::TempDir) {
+        let mut waiting = read(space, &name_of(repo), 1).unwrap();
+        waiting[0].typed = true;
+        waiting[0].turn = None;
+        write(space, &name_of(repo), 1, &waiting).unwrap();
+    }
+
+    #[test]
+    fn retry_lets_go_of_a_typed_task_without_a_turn_once_the_agent_works() {
+        let (_state, repo, space, owed) = started_unsent();
+        typed_without_a_turn(&space, &repo);
+        let mut hc = watcher();
+        let mut standards = reviewer("t99", "standards", Some("working"), 0);
+        standards
+            .labels
+            .insert(REVIEW_LABEL.to_string(), name_of(&repo));
+        hc.terminals.push(standards);
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 20);
+
+        assert!(said.line.contains("has its task"), "{}", said.line);
+        assert_eq!(typed_into(&hc), Vec::<String>::new());
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
+    fn retry_gives_a_typed_task_without_a_turn_the_turn_it_sees_and_lets_go_after_the_next() {
+        let (_state, repo, space, owed) = started_unsent();
+        typed_without_a_turn(&space, &repo);
+        let mut hc = waiting_in_t99(&repo);
+        hc.terminals.last_mut().unwrap().turn = 3;
+
+        retry_review(&hc, &space, "sp1", &owed, 20);
+        let kept = read(&space, &name_of(&repo), 1).unwrap();
+        hc.terminals.last_mut().unwrap().turn = 4;
+        let said = retry_review(&hc, &space, "sp1", &owed, 35);
+
+        assert_eq!(kept[0].turn, Some(3));
+        assert!(said.line.contains("has its task"), "{}", said.line);
+        assert_eq!(typed_into(&hc), Vec::<String>::new());
         assert!(!space.untasked(&name_of(&repo), 1).exists());
     }
 
