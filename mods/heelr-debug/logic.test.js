@@ -20,6 +20,7 @@ import {
   LOG_LINES,
   SCHEMA,
   SECTIONS,
+  listRows,
   STATUS_SCHEMA,
   age,
   askArgs,
@@ -151,6 +152,14 @@ test("the sections are the overview, the state's files, the news, and the log, i
       ["logs", "Logs", "mods/heelr-debug/logs.svg"],
     ],
   );
+});
+
+test("listRows puts the state folder's tree straight under State", () => {
+  const rows = listRows().map((row) =>
+    "section" in row ? row.section.title : "tree",
+  );
+
+  assert.deepEqual(rows, ["Overview", "State", "tree", "News", "Logs"]);
 });
 
 test("current shows the section picked, or the first until one is", () => {

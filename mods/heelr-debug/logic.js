@@ -41,6 +41,17 @@ export const SECTIONS = [
   { id: "logs", title: "Logs", icon: "mods/heelr-debug/logs.svg" },
 ];
 
+/**
+ * What the list draws, in order: each section's row, and the state folder's tree straight
+ * under `State`, whose files it holds.
+ * @returns {({ section: typeof SECTIONS[number] } | { tree: true })[]}
+ */
+export function listRows() {
+  return SECTIONS.flatMap((section) =>
+    section.id === "raw" ? [{ section }, { tree: true }] : [{ section }],
+  );
+}
+
 /** How wide the list of sections can be dragged, and how wide it is until it is. */
 export const LIST_WIDTH = { least: 140, most: 360, first: 190 };
 

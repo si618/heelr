@@ -27,7 +27,7 @@ import {
 } from "herdr";
 import {
   SEARCH_PAUSE_MS,
-  SECTIONS,
+  listRows,
   WIDTH_KEY,
   WRAP_KEY,
   askArgs,
@@ -1284,7 +1284,7 @@ export default class HeelrDebug extends View {
     const query = this.search.value().trim();
     const searching = query !== "" && !this.leftMatches;
 
-    /** @param {typeof SECTIONS[number]} one */
+    /** @param {typeof import("./logic.js").SECTIONS[number]} one */
     const item = (one) => {
       const on = !searching && one.id === section.id;
       return h_flex()
@@ -1358,8 +1358,11 @@ export default class HeelrDebug extends View {
               .text_color(t.foreground),
           ),
       )
-      .children(SECTIONS.map(item))
-      .children(this.treeList(t));
+      .children(
+        listRows().flatMap((row) =>
+          "section" in row ? [item(row.section)] : this.treeList(t),
+        ),
+      );
 
     const where = this.name
       ? `${this.name}${this.machine ? ` on ${this.machine}` : ""}`
