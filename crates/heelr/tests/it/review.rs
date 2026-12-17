@@ -305,12 +305,7 @@ fn review_verify_starts_the_verifiers_the_engineers_settings_ask_for() {
     let found = as_reviewer(&herd, &work, &finding);
     assert!(found.status.success(), "{found:?}");
     let verify = ["review", "verify", "--space", SPACE, "--json"];
-    fs::create_dir_all(herd.config()).unwrap();
-    fs::write(
-        herd.config().join("settings.json"),
-        r#"{"review": {"verifiers": 2}}"#,
-    )
-    .unwrap();
+    herd.heelr(&["settings", "set", "review.verifiers", "2"]);
 
     let first = in_work(heelr, &verify);
     let second = in_work(heelr, &verify);

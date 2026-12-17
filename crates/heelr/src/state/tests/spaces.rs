@@ -103,40 +103,38 @@ fn space_refuses_an_id_that_is_not_one_folder_name() {
 }
 
 #[test]
-fn settings_reads_the_file_a_space_was_given_each_time() {
+fn with_settings_has_the_space_read_its_levels_and_the_engineers_file() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("settings.json");
+
     let space = Space::new(folder.path(), "sp1")
         .unwrap()
         .with_settings(Some(file.clone()));
 
-    let before = space.settings().unwrap();
-    fs::write(&file, r#"{"review": {"rounds": 5}}"#).unwrap();
-    let after = space.settings().unwrap();
-
-    assert_eq!(before, Set::default());
-    assert_eq!(after.review_rounds, Some(5));
+    assert!(space.reads_settings());
+    assert_eq!(space.user_settings(), Some(file.as_path()));
 }
 
 #[test]
-fn settings_sets_nothing_for_a_space_that_was_given_no_file() {
+fn a_space_reads_no_settings_until_it_is_given_them() {
     let folder = tempfile::tempdir().unwrap();
 
     let space = Space::new(folder.path(), "sp1").unwrap();
 
-    assert_eq!(space.settings().unwrap(), Set::default());
+    assert!(!space.reads_settings());
+    assert_eq!(space.user_settings(), None);
 }
 
 #[test]
-fn settings_sets_nothing_while_the_space_runs_a_demo() {
+fn with_settings_reads_nothing_while_the_space_runs_a_demo() {
     let folder = tempfile::tempdir().unwrap();
     point_at_a_demo(folder.path(), "sp1");
     let file = folder.path().join("settings.json");
-    fs::write(&file, r#"{"review": {"rounds": 5}}"#).unwrap();
 
     let space = Space::new(folder.path(), "sp1")
         .unwrap()
         .with_settings(Some(file));
 
-    assert_eq!(space.settings().unwrap(), Set::default());
+    assert!(!space.reads_settings());
+    assert_eq!(space.user_settings(), None);
 }

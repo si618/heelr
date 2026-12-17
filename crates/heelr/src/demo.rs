@@ -413,6 +413,8 @@ fn make(
         opening: OPENING,
         prompt: None,
         fake: demo.fake,
+        reads_settings: false,
+        settings: None,
     };
     let up = up::up_with(hc, root, &demo.space, options.heelr, options.debug, &extras)?;
 

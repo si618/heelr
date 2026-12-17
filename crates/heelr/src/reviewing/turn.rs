@@ -833,7 +833,7 @@ mod tests {
         let (state, repo, space) = reviewer_done_first();
         findings::done(&space, repo.path(), None, Reviewer::Security, None, 8).unwrap();
         let file = state.path().join("settings.json");
-        fs::write(&file, r#"{"review": {"verifiers": 3}}"#).unwrap();
+        crate::settings::fixture::recorded(&file, r#"{"review": {"verifiers": 3}}"#);
         let space = space.with_settings(Some(file));
         let hc = watcher();
 
@@ -991,7 +991,7 @@ mod tests {
         deliver(&space, Some(repo.path()));
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let file = state.path().join("settings.json");
-        fs::write(&file, r#"{"review": {"clean_rounds": 2}}"#).unwrap();
+        crate::settings::fixture::recorded(&file, r#"{"review": {"clean_rounds": 2}}"#);
         (state, repo, space.with_settings(Some(file)))
     }
 
@@ -1066,7 +1066,7 @@ mod tests {
     fn turn_ended_reads_no_round_again_that_has_a_finding_to_fix() {
         let (state, repo, space) = confirmed();
         let file = state.path().join("settings.json");
-        fs::write(&file, r#"{"review": {"clean_rounds": 2}}"#).unwrap();
+        crate::settings::fixture::recorded(&file, r#"{"review": {"clean_rounds": 2}}"#);
         let space = space.with_settings(Some(file));
 
         turn_ended(&with_worker(), &space, "sp1", &verifier_of(&repo), None, 9);
@@ -1107,7 +1107,7 @@ mod tests {
         let (state, repo, space) = reviewed();
         findings::done(&space, repo.path(), None, Reviewer::Standards, None, 3).unwrap();
         let file = state.path().join("settings.json");
-        fs::write(&file, r#"{"review": {"clean_rounds": 2}}"#).unwrap();
+        crate::settings::fixture::recorded(&file, r#"{"review": {"clean_rounds": 2}}"#);
         let space = space.with_settings(Some(file));
 
         turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 4);

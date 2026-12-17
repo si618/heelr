@@ -481,6 +481,7 @@ pub(crate) const fn kind_label(kind: Kind) -> &'static str {
         Kind::WorkSent => "work sent",
         Kind::Done => "done",
         Kind::DroverEnded => "drover ended",
+        Kind::Setting => "setting",
     }
 }
 
@@ -503,6 +504,8 @@ fn news_html(news: &News) -> String {
         Kind::Done => "ready",
         // The herd has nobody to bring its work in until `heelr up` starts a drover.
         Kind::DroverEnded => "failed",
+        // The page lists only a run's news and the drover's end, so it shows none.
+        Kind::Setting => "turn-ended",
     };
     let label = kind_label(news.kind);
     // The drover's end is the one piece of news that names no run.

@@ -341,7 +341,8 @@ pub fn items(
                 | Kind::ChangesRequested
                 | Kind::WorkSent
                 | Kind::Done
-                | Kind::DroverEnded => {
+                | Kind::DroverEnded
+                | Kind::Setting => {
                     return None;
                 }
             };

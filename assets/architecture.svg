@@ -75,10 +75,10 @@
 <text x="447" y="502" class="mono small muted" text-anchor="start">heelr start · claude pi codex agy</text>
 <line x1="772" y1="281" x2="772" y2="219" class="arrow" marker-end="url(#head)"/>
 <text x="772" y="301" class="small muted" text-anchor="middle">news</text>
-<rect x="828" y="130" width="342" height="420" rx="10" class="box"/>
+<rect x="828" y="130" width="342" height="436" rx="10" class="box"/>
 <text x="844" y="158" class="h2" text-anchor="start">Disk</text>
 <text x="844" y="178" class="small muted" text-anchor="start">written by the CLI alone</text>
-<rect x="844" y="192" width="310" height="200" rx="10" class="inner"/>
+<rect x="844" y="192" width="310" height="216" rx="10" class="inner"/>
 <text x="856" y="214" class="h3" text-anchor="start">state dir · spaces/&lt;space&gt;/</text>
 <text xml:space="preserve" x="856" y="236" class="mono" text-anchor="start">news.jsonl  progress.jsonl</text>
 <text xml:space="preserve" x="856" y="252" class="mono" text-anchor="start">watch.jsonl  report*</text>
@@ -89,21 +89,22 @@
 <text xml:space="preserve" x="856" y="332" class="mono" text-anchor="start">worktrees.jsonl  drover-taken.json</text>
 <text xml:space="preserve" x="856" y="348" class="mono" text-anchor="start">briefs/&lt;run&gt;.md  *.lock</text>
 <text xml:space="preserve" x="856" y="364" class="mono" text-anchor="start">reflections*  suggestions.jsonl</text>
-<text x="856" y="380" class="mono muted" text-anchor="start">route.md · Phase 4</text>
-<rect x="844" y="400" width="310" height="76" rx="10" class="inner"/>
-<text x="856" y="422" class="h3" text-anchor="start">each repository</text>
-<text xml:space="preserve" x="856" y="444" class="mono" text-anchor="start">heelr.json  checks, settings</text>
-<text xml:space="preserve" x="856" y="464" class="mono" text-anchor="start">refs/heelr/…/round-N  rounds</text>
-<rect x="844" y="484" width="310" height="54" rx="10" class="inner"/>
-<text xml:space="preserve" x="856" y="506" class="mono" text-anchor="start">settings.json playbooks/ reviewers/</text>
-<text x="856" y="526" class="small muted" text-anchor="start">reflection.md · config dir · you write them</text>
+<text xml:space="preserve" x="856" y="380" class="mono" text-anchor="start">settings.json  -changes, *.seen</text>
+<text x="856" y="396" class="mono muted" text-anchor="start">route.md · Phase 4</text>
+<rect x="844" y="416" width="310" height="76" rx="10" class="inner"/>
+<text x="856" y="438" class="h3" text-anchor="start">each repository</text>
+<text xml:space="preserve" x="856" y="460" class="mono" text-anchor="start">heelr.json  checks, settings</text>
+<text xml:space="preserve" x="856" y="480" class="mono" text-anchor="start">refs/heelr/…/round-N  rounds</text>
+<rect x="844" y="500" width="310" height="54" rx="10" class="inner"/>
+<text xml:space="preserve" x="856" y="522" class="mono" text-anchor="start">settings.json playbooks/ reviewers/</text>
+<text x="856" y="542" class="small muted" text-anchor="start">reflection.md · config dir · you write them</text>
 <line x1="50" y1="552" x2="50" y2="598" class="arrow" marker-end="url(#head)"/>
 <text x="58" y="580" class="small muted" text-anchor="start">mods run heelr … --json</text>
 <line x1="470" y1="552" x2="470" y2="598" class="arrow" marker-end="url(#head)"/>
 <text x="462" y="580" class="small muted" text-anchor="end">agents run heelr run …, news, learn</text>
 <line x1="510" y1="598" x2="510" y2="552" class="arrow" marker-end="url(#head)"/>
 <text x="518" y="580" class="small muted" text-anchor="start">hc run · send · label · events</text>
-<line x1="860" y1="598" x2="860" y2="552" class="arrow" marker-end="url(#head)"/>
+<line x1="860" y1="598" x2="860" y2="568" class="arrow" marker-end="url(#head)"/>
 <text x="868" y="580" class="small muted" text-anchor="start">JSONL under a lock</text>
 <rect x="30" y="600" width="1140" height="94" rx="10" class="cli"/>
 <text x="46" y="630" class="h2 accent" text-anchor="start">heelr CLI</text>

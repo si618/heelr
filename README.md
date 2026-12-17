@@ -139,7 +139,7 @@ A repository's `heelr.json` can turn parts of a review off, and set its numbers:
 
 The watcher reads the file from the commit the work started from, so a change can't turn its own review off.
 
-Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `heelr.json` overrides, and three more:
+Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `heelr.json` overrides, and three more. A space can have its own values too, which win over both: `heelr up --set review.rounds=5` or `heelr settings set --space <id> review.rounds 5` sets one.
 
 | Setting           | What it sets                                                                                    | Default |
 | ----------------- | ----------------------------------------------------------------------------------------------- | ------- |
@@ -147,7 +147,7 @@ Your own settings are in `settings.json` in Heelr's config folder: `~/.config/he
 | `clean.auto`      | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days`  | `false` |
 | `reflect.on_down` | Whether `heelr down` starts an agent that suggests changes from what the space's agents learned | `true`  |
 
-To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. `heelr settings show` lists each with its value.
+To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. `heelr settings show` lists each with its value. Heelr records each change it makes, and a change written into a `settings.json` by hand is news in each space, saying the change log doesn't record it. Only you can change a setting, because each of these commands refuses an agent's terminal.
 
 ### The progress report
 

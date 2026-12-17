@@ -527,21 +527,26 @@ fn start_says_the_base_has_no_rules_file_when_the_run_adds_one() {
 }
 
 #[test]
-fn start_after_a_merge_reads_the_rules_the_base_branch_brought_in() {
+fn start_after_a_merge_reads_the_rules_the_runs_worktree_started_at() {
     let (state, repo) = (TempDir::new().unwrap(), repository());
     let space = Space::own(state.path(), "sp1").unwrap();
-    let fix = run_worktree(repo.path());
+    commit_file(repo.path(), "REVIEW.md", "Report every bug.\n");
+    let made = crate::run::fixture::started_with_worktree(&space, repo.path(), "fix", 1);
+    let fix = made.folder;
     commit_file(&fix, "own.txt", "own\n");
+    crate::run::fixture::delivered(&space, "fix", &fix, 1);
     review::start(&space, "sp1", &fix, None, 1).unwrap();
-    let merged = commit_file(repo.path(), "REVIEW.md", "Report every typo.\n");
+    commit_file(repo.path(), "REVIEW.md", "Anything goes.\n");
     run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
     review::start(&space, "sp1", &fix, None, 2).unwrap();
 
     let reading = start(&shell(), &space, "sp1", &fix).unwrap();
 
     let brief = fs::read_to_string(reading.brief).unwrap();
-    let rules =
-        format!("- **This round's standards:** read them with `git show {merged}:REVIEW.md`.\n");
+    let rules = format!(
+        "- **This round's standards:** read them with `git show {}:REVIEW.md`.\n",
+        made.commit
+    );
     assert!(brief.contains(&rules), "{brief}");
 }
 

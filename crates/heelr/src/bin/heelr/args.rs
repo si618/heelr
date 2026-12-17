@@ -137,6 +137,10 @@ pub(crate) enum Command {
         /// that's already running has its task, so it isn't sent
         #[arg(long)]
         prompt: Option<String>,
+        /// Set a setting for this space alone, as `heelr settings set --space` does. Give it
+        /// once for each setting. Refused in a terminal that carries `heelr.role`
+        #[arg(long = "set", value_name = "KEY=VALUE", value_parser = setting_pair)]
+        set: Vec<(settings::Key, settings::Value)>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
@@ -1106,6 +1110,24 @@ pub(crate) enum ReviewerCommand {
     },
 }
 
+/// A `KEY=VALUE` that `heelr up --set` takes: a setting's name, and a value it takes.
+fn setting_pair(text: &str) -> Result<(settings::Key, settings::Value), String> {
+    let (name, value) = text
+        .split_once('=')
+        .ok_or_else(|| format!("`{text}` isn't KEY=VALUE"))?;
+    let key = settings::Key::from_name(name).ok_or_else(|| {
+        format!(
+            "`{name}` isn't a setting: one of {}",
+            settings::Key::NAMES.join(", ")
+        )
+    })?;
+    let value: settings::Value = value.parse()?;
+    if !key.accepts(value) {
+        return Err(format!("`{name}` takes {}", key.takes()));
+    }
+    Ok((key, value))
+}
+
 /// A name `--reviewer` takes: one Heelr builds in, or one that can be a file's name.
 fn reviewer_name(name: &str) -> Result<String, String> {
     findings::Reviewer::named(name).map(|_| name.to_string())
@@ -1119,22 +1141,28 @@ pub(crate) enum SettingsCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Set one of your settings, in `settings.json` in Heelr's config folder
+    /// Set one of your settings, in `settings.json` in Heelr's config folder, or in a space's own with `--space`, and record it in that level's change log. Refused in a terminal that carries `heelr.role`
     Set {
         /// The setting
         #[arg(value_parser = clap::builder::PossibleValuesParser::new(settings::Key::NAMES))]
         key: String,
         /// A whole number from 1 up, or `true` or `false` for a setting that's on or off
         value: settings::Value,
+        /// Set it for this space alone, in its own level, which wins over a repository's `heelr.json`
+        #[arg(long, value_name = "ID")]
+        space: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
     },
-    /// Remove one of your settings, so it has its default again
+    /// Remove one of your settings, so the next place that sets it wins, and record it in that level's change log. Refused in a terminal that carries `heelr.role`
     Unset {
         /// The setting
         #[arg(value_parser = clap::builder::PossibleValuesParser::new(settings::Key::NAMES))]
         key: String,
+        /// Remove it from this space's own level
+        #[arg(long, value_name = "ID")]
+        space: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
