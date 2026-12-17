@@ -44,6 +44,11 @@ fn names(text: &str, key: &str) -> Vec<String> {
         .collect()
 }
 
+/// The skills that the front matter of a playbook's `text` names, in its order.
+pub(crate) fn skills(text: &str) -> Vec<String> {
+    names(text, SKILLS)
+}
+
 /// The reviewers that the front matter of a playbook's `text` names, in its order. `None`
 /// when the line is missing or empty.
 pub(crate) fn reviewers(text: &str) -> Option<Vec<String>> {
