@@ -16,17 +16,17 @@ use heelr::reflect::{reflector, show, suggestions};
 use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
-    inbox, learn, marks, playbook, publish_file, reflect, report, review, reviewer, reviewers,
-    reviewing, roles, run, run_done, session, settings, space_state, state, status, submit, up,
-    verifier, watch,
+    inbox, learn, marks, news_wait, playbook, publish_file, reflect, report, review, reviewer,
+    reviewers, reviewing, roles, run, run_done, session, settings, space_state, state, status,
+    submit, up, verifier, watch,
 };
 use serde::Serialize;
 
 mod args;
 
 use args::{
-    Cli, Command, DemoCommand, PlaybookCommand, ReflectCommand, ReportCommand, ReviewCommand,
-    ReviewerCommand, RunCommand, SettingsCommand,
+    Cli, Command, DemoCommand, NewsCommand, PlaybookCommand, ReflectCommand, ReportCommand,
+    ReviewCommand, ReviewerCommand, RunCommand, SettingsCommand,
 };
 
 /// The environment variable a shell sets to ask for completions, as `just
@@ -295,6 +295,7 @@ fn main() -> ExitCode {
                 )
             }),
         Command::Run { command } => run_command(&hc, command),
+        Command::News { command } => news_command(&hc, command),
         Command::Session => session_command(&hc),
         Command::Report { command } => report_command(&hc, command),
         Command::Review { command } => review_command(&hc, command),
@@ -513,6 +514,24 @@ fn session_command(hc: &HcCli) -> Result<(String, ExitCode), Error> {
         fixes::last_delivered_from,
     )?;
     Ok((arguments, ExitCode::SUCCESS))
+}
+
+fn news_command(hc: &HcCli, command: NewsCommand) -> Result<(String, ExitCode), Error> {
+    let NewsCommand::Wait { held, space, json } = command;
+    roles::check(hc, Checked::NewsWait, None)?;
+    let root = state::root_from_env()?;
+    let caught = news_wait::wait(
+        hc,
+        &root,
+        space.as_deref(),
+        Duration::from_secs(held),
+        run::now,
+        thread::sleep,
+    )?;
+    Ok((
+        render(&caught, json, news_wait::Caught::to_text),
+        ExitCode::SUCCESS,
+    ))
 }
 
 fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Error> {

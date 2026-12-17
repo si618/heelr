@@ -49,7 +49,7 @@ The drover does this, or an agent the engineer asks to start a worker by hand.
 
 1. Write a brief to a file outside the repository: the unit of work, its done-criterion, the sections of the repository's instruction files that apply, and what to report back. Name those sections, and don't copy them.
 2. Run `heelr run start <name> --brief <file>`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`.
-3. If you're the drover, wait for news, and don't poll. The watcher sends news to the drover alone. Any other agent waits with `hc wait <address>`, on the address `heelr run start` prints, which returns when the worker's turn ends. Then read `heelr inbox`: it lists the run once its review ends, as ready or as needing the engineer.
+3. If you're the drover, wait for news, and don't poll. The watcher sends news to the drover alone, each line with an id. When your instructions say to, keep `heelr news wait --held 60` running in the background: it ends once news has gone untaken for 60 seconds, prints it, and records it as taken, so the watcher doesn't send it too. Act on it, and start the wait again. Any other agent waits with `hc wait <address>`, on the address `heelr run start` prints, which returns when the worker's turn ends. Then read `heelr inbox`: it lists the run once its review ends, as ready or as needing the engineer.
 
 When the engineer says a run's work was accepted, merged, or dropped, the drover runs `heelr run done <name>`. It refuses a run with uncommitted changes, and leaves the worktree and the branch to the engineer. When the engineer asks for it, `--worktree` also removes the worktree that `--worktree` made and deletes its branch, and refuses while either holds work no commit or remote has.
 

@@ -165,6 +165,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: RunCommand,
     },
+    /// Catch the news the watcher couldn't send the drover. It runs only in a drover's terminal
+    News {
+        #[command(subcommand)]
+        command: NewsCommand,
+    },
     /// Print the arguments that give this terminal's Claude Code its session, and record the session. Only a template's command runs this
     Session,
     /// Build the page that shows a space's progress outside Herdr
@@ -717,6 +722,22 @@ pub(crate) enum ReportCommand {
         #[arg(long)]
         off: bool,
         /// The space to change it for. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum NewsCommand {
+    /// Wait until news for the drover has gone untaken for `--held` seconds, then print it with each piece's id, record it as taken so the watcher never sends it, and end. Keep it running in the background, and start it again once it ends
+    Wait {
+        /// How many seconds news waits for the watcher to send it before this takes it
+        #[arg(long, value_name = "SECONDS", default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..))]
+        held: u64,
+        /// The space whose news to wait for. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
         /// Print JSON instead of text

@@ -151,9 +151,20 @@ impl News {
         text
     }
 
-    /// The text typed into the drover's terminal.
+    /// The id that names this piece of news to the drover: eight hexadecimal digits of the
+    /// FNV-1a hash of its line in `news.jsonl`. The watcher's line and `heelr news wait` both
+    /// carry it, so a drover that gets one piece both ways can tell.
+    pub fn id(&self) -> String {
+        let line = serde_json::to_string(self).expect("news always serialises");
+        let hash = line.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        });
+        format!("{hash:08x}")
+    }
+
+    /// The line that tells the drover of it, with its id.
     pub fn to_message(&self) -> String {
-        format!("heelr news: {}", self.to_text())
+        format!("heelr news {}: {}", self.id(), self.to_text())
     }
 }
 
@@ -173,9 +184,61 @@ mod tests {
     }
 
     #[test]
+    fn id_is_the_fnv_1a_hash_of_the_news_line() {
+        let ready = news(Kind::Ready, None);
+        let line = serde_json::to_string(&ready).unwrap();
+
+        let id = ready.id();
+
+        assert_eq!(
+            line,
+            r#"{"at":5,"kind":"ready","run":"fix-anchors","address":"t2","detail":null}"#
+        );
+        assert_eq!(id, "5746d915");
+    }
+
+    #[test]
+    fn id_differs_for_news_that_differs_only_in_its_time() {
+        let first = news(Kind::Ready, None);
+        let later = News {
+            at: 6,
+            ..first.clone()
+        };
+
+        assert_ne!(first.id(), later.id());
+    }
+
+    #[test]
+    fn to_message_starts_with_the_news_prefix_and_its_id() {
+        let ready = news(Kind::Ready, None);
+
+        let message = ready.to_message();
+
+        assert_eq!(
+            message,
+            format!(
+                "heelr news {}: run `fix-anchors` is ready in terminal t2",
+                ready.id()
+            )
+        );
+    }
+
+    #[test]
+    fn without_ids_takes_out_only_an_id() {
+        let text = "heelr news 0a1b2c3d: run `a` is ready\nheelr news about x\nheelr news 0a1b2c3de: y\nheelr news zzzzzzzz: y";
+
+        let stripped = without_ids(text);
+
+        assert_eq!(
+            stripped,
+            "heelr news: run `a` is ready\nheelr news about x\nheelr news 0a1b2c3de: y\nheelr news zzzzzzzz: y"
+        );
+    }
+
+    #[test]
     fn to_message_names_the_run_after_the_news_prefix() {
-        let ready = news(Kind::Ready, None).to_message();
-        let failed = news(Kind::Failed, Some("exited with code 3")).to_message();
+        let ready = without_ids(&news(Kind::Ready, None).to_message());
+        let failed = without_ids(&news(Kind::Failed, Some("exited with code 3")).to_message());
 
         assert_eq!(
             ready,
@@ -273,7 +336,8 @@ mod tests {
 
     #[test]
     fn to_message_tells_the_drover_what_the_engineer_decided() {
-        let approved = news(Kind::Approved, Some("the engineer approved round 2")).to_message();
+        let approved =
+            without_ids(&news(Kind::Approved, Some("the engineer approved round 2")).to_message());
         let changes = news(Kind::ChangesRequested, Some("the engineer asked")).to_text();
 
         assert_eq!(
@@ -309,7 +373,7 @@ mod tests {
             r#"{"at":5,"kind":"drover-ended","run":"","address":"t1","detail":"exited with code 0"}"#
         );
         assert_eq!(
-            ended.to_message(),
+            without_ids(&ended.to_message()),
             "heelr news: the drover in terminal t1 ended: exited with code 0"
         );
         assert!(!ended.is_of_run());
@@ -348,7 +412,7 @@ mod tests {
         assert!(Kind::WorkSent.needs_judgement());
         assert!(json.contains(r#""kind":"work-sent""#), "{json}");
         assert_eq!(
-            sent.to_message(),
+            without_ids(&sent.to_message()),
             "heelr news: run `fix-anchors` has work again in terminal t2: the engineer sent its worker a follow-up on F3"
         );
     }
