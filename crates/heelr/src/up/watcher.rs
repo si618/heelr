@@ -140,6 +140,12 @@ fn need_of(terminals: &[Detail], folder: &Space, at: u64) -> Option<Need> {
     None
 }
 
+/// Whether the space's watcher recorded a heartbeat in the [`STUCK_MS`] before `at`, so it
+/// isn't stuck or gone.
+pub fn watcher_beat_within(folder: &Space, at: u64) -> bool {
+    last_heartbeat(folder).is_some_and(|beat| at.saturating_sub(beat) <= STUCK_MS)
+}
+
 /// When the space's watcher last recorded a heartbeat. `None` when none has.
 fn last_heartbeat(folder: &Space) -> Option<u64> {
     std::fs::read_to_string(folder.watcher_heartbeat())

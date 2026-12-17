@@ -24,7 +24,7 @@ use crate::state::{Space, write_whole};
 
 mod watcher;
 
-pub use watcher::{Revival, Revived, STUCK_MS, revive, revive_from};
+pub use watcher::{Revival, Revived, STUCK_MS, revive, revive_from, watcher_beat_within};
 pub(crate) use watcher::{hold, lock};
 use watcher::{release, remember_debug, start_watcher};
 

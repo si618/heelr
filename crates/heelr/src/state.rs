@@ -278,6 +278,12 @@ impl Space {
         self.dir.join("drover-taken.json")
     }
 
+    /// The file the watcher and `heelr news wait` lock while they read and write
+    /// [`Space::drover_taken`], so one piece of news reaches the drover one way.
+    pub fn drover_taken_lock(&self) -> PathBuf {
+        self.dir.join("drover-taken.lock")
+    }
+
     /// Each line the space's watcher wrote to its terminal.
     pub fn watch_log(&self) -> Log {
         Log::new(self.dir.join("watch.jsonl"))

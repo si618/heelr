@@ -74,14 +74,27 @@ impl<'h> Outbox<'h> {
     }
 
     /// Cancels a line held for any terminal but `drover`, so it can go to the space's
-    /// drover as it is now.
-    pub(super) fn keep_for(&mut self, drover: Option<&str>) {
+    /// drover as it is now, and returns what the cancelled line carried.
+    pub(super) fn keep_for(&mut self, drover: Option<&str>) -> Option<Carried> {
         if self
             .held
             .as_ref()
             .is_some_and(|held| Some(held.drover.as_str()) != drover)
         {
-            self.held = None;
+            return self.held.take().map(|held| held.carried);
+        }
+        None
+    }
+
+    /// Cancels the news that `hc` holds, and returns the drover it was for. A held request
+    /// to publish stays.
+    pub(super) fn cancel_news(&mut self) -> Option<String> {
+        match &self.held {
+            Some(Held {
+                carried: Carried::News,
+                ..
+            }) => self.held.take().map(|held| held.drover),
+            _ => None,
         }
     }
 

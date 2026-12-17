@@ -30,6 +30,16 @@ pub const NO_DROVER_DETAIL: &str = "run `heelr up`";
 /// every 15 seconds.
 pub const UNTOLD_AFTER_MS: u64 = 60 * 1000;
 
+/// [`UNTOLD_AFTER_MS`] for a drover that runs `heelr news wait`. A wait with `--held 60`
+/// gets news `hc` couldn't send within about 77 seconds: the minute, the watcher's next
+/// heartbeat, and the wait's next look. So news that waits 2 minutes reached the drover
+/// neither way.
+pub const UNTOLD_WITH_WAIT_MS: u64 = 2 * 60 * 1000;
+
+/// How recently a wait must have said it runs for the inbox to count the drover as running
+/// one. A wait says so every [`crate::news_wait::NOTED_EVERY`].
+pub const WAIT_SEEN_MS: u64 = 60 * 1000;
+
 /// How long a failed run stays in the inbox once its terminal is gone: a day, which is how
 /// long `hc` lists a finished terminal.
 pub const FAILED_KEPT_MS: u64 = 24 * 60 * 60 * 1000;
@@ -423,14 +433,27 @@ pub fn note_no_drover(items: &mut Vec<Item>, live: &[Entry]) {
 }
 
 /// Says that the live drover in `live` hasn't been told the news in `untold`, once the
-/// oldest has waited [`UNTOLD_AFTER_MS`] at `at`. The drover's instructions tell it to wait
-/// for the news and not to look, so nothing else would show it. A drover that's blocked
-/// already has an item, which gets the note.
-pub fn note_untold(items: &mut Vec<Item>, untold: &[News], live: &[Entry], at: u64) {
+/// oldest has waited [`UNTOLD_AFTER_MS`] at `at`, or [`UNTOLD_WITH_WAIT_MS`] when `waited`
+/// says a `heelr news wait` ran in the last [`WAIT_SEEN_MS`]. The drover's instructions
+/// tell it to wait for the news and not to look, so nothing else would show it. A drover
+/// that's blocked already has an item, which gets the note.
+pub fn note_untold(
+    items: &mut Vec<Item>,
+    untold: &[News],
+    waited: Option<u64>,
+    live: &[Entry],
+    at: u64,
+) {
     let Some(oldest) = untold.first() else {
         return;
     };
-    if at.saturating_sub(oldest.at) < UNTOLD_AFTER_MS {
+    let waits = waited.is_some_and(|waited| at.saturating_sub(waited) <= WAIT_SEEN_MS);
+    let after = if waits {
+        UNTOLD_WITH_WAIT_MS
+    } else {
+        UNTOLD_AFTER_MS
+    };
+    if at.saturating_sub(oldest.at) < after {
         return;
     }
     let Some(drover) = live
@@ -443,8 +466,13 @@ pub fn note_untold(items: &mut Vec<Item>, untold: &[News], live: &[Entry], at: u
         1 => "1 piece of news".to_string(),
         more => format!("{more} pieces of news"),
     };
+    let caught = if waits {
+        ", and its `heelr news wait` didn't take it"
+    } else {
+        ""
+    };
     let note = format!(
-        "`hc` hasn't sent the drover {pieces}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+        "`hc` hasn't sent the drover {pieces}{caught}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
     );
     if let Some(item) = items
         .iter_mut()
@@ -548,12 +576,13 @@ pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<
         places,
         unsent,
         untold,
+        waited,
         demo,
     } = status::gather(hc, root, space)?;
     let mut items = items(&terminals, &news, &places, at);
     note_waiting(&mut items, &waiting);
     note_unsent(&mut items, &unsent, &terminals, &news);
-    note_untold(&mut items, &untold, &terminals, at);
+    note_untold(&mut items, &untold, waited, &terminals, at);
     note_no_drover(&mut items, &terminals);
     Ok(Inbox {
         schema: SCHEMA,
@@ -571,6 +600,7 @@ mod tests {
     use crate::hc::{Detail, ROLE_LABEL, RUN_LABEL, Reported, SPACE_LABEL};
     use crate::run::Progress;
     use crate::state::Space;
+    use std::time::Duration;
 
     const DAY: u64 = FAILED_KEPT_MS;
 
@@ -1273,6 +1303,113 @@ mod tests {
     }
 
     #[test]
+    fn untold_with_a_wait_leaves_a_wait_held_a_minute_time_to_take_the_news() {
+        let caught_by = crate::news_wait::HELD + Duration::from_secs(15) + crate::news_wait::POLL;
+
+        let after = Duration::from_millis(UNTOLD_WITH_WAIT_MS);
+
+        assert_eq!(after, Duration::from_secs(120));
+        assert!(after > caught_by, "{after:?} isn't after {caught_by:?}");
+    }
+
+    #[test]
+    fn wait_seen_outlasts_the_time_between_a_waits_records() {
+        let seen = Duration::from_millis(WAIT_SEEN_MS);
+
+        assert!(seen > crate::news_wait::NOTED_EVERY, "{seen:?}");
+    }
+
+    #[test]
+    fn note_untold_gives_a_drover_that_runs_a_wait_two_minutes() {
+        let live = [entry("t1", Some("idle"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let at = 4 + UNTOLD_WITH_WAIT_MS;
+        let mut early = Vec::new();
+        let mut late = Vec::new();
+
+        note_untold(&mut early, &untold, Some(at), &live, at);
+        note_untold(&mut late, &untold, Some(at), &live, at + 1);
+
+        assert_eq!(early, []);
+        assert_eq!(whys(&late), [(Why::Untold, "t1")]);
+        assert_eq!(
+            late[0].detail.as_deref(),
+            Some(
+                "`hc` hasn't sent the drover 1 piece of news, and its `heelr news wait` didn't take it: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+            )
+        );
+    }
+
+    #[test]
+    fn note_untold_gives_a_drover_whose_wait_stopped_a_minute() {
+        let live = [entry("t1", Some("idle"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let at = 5 + UNTOLD_AFTER_MS;
+        let stale = at - WAIT_SEEN_MS - 1;
+        let mut items = Vec::new();
+
+        note_untold(&mut items, &untold, Some(stale), &live, at);
+
+        assert_eq!(whys(&items), [(Why::Untold, "t1")]);
+        assert!(
+            !items[0]
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("heelr news wait"),
+            "{items:?}"
+        );
+    }
+
+    #[test]
+    fn note_untold_counts_a_wait_seen_exactly_wait_seen_ago() {
+        let live = [entry("t1", Some("idle"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let at = 5 + UNTOLD_AFTER_MS;
+        let mut items = Vec::new();
+
+        note_untold(&mut items, &untold, Some(at - WAIT_SEEN_MS), &live, at);
+
+        assert_eq!(items, []);
+    }
+
+    #[test]
+    fn inbox_reads_from_the_record_whether_the_drover_runs_a_wait() {
+        let at = 5 + UNTOLD_AFTER_MS;
+        let inbox_with = |record: &str| {
+            let folder = tempfile::tempdir().unwrap();
+            let hc = FakeHc {
+                terminals: vec![Detail {
+                    address: "t1".to_string(),
+                    labels: [
+                        (SPACE_LABEL.to_string(), "sp1".to_string()),
+                        (ROLE_LABEL.to_string(), "drover".to_string()),
+                    ]
+                    .into(),
+                    ..Detail::default()
+                }],
+                ..FakeHc::default()
+            };
+            let space = Space::new(folder.path(), "sp1").unwrap();
+            space
+                .news()
+                .append(&news(5, Kind::Ready, "a", "t3", None))
+                .unwrap();
+            crate::state::write_whole(&space.drover_taken(), record).unwrap();
+            whys(&inbox(&hc, folder.path(), Some("sp1"), at).unwrap().items)
+                .into_iter()
+                .map(|(why, address)| (why, address.to_string()))
+                .collect::<Vec<_>>()
+        };
+
+        let without = inbox_with(r#"{"at":1,"news":null}"#);
+        let with = inbox_with(&format!(r#"{{"at":1,"news":null,"waited":{at}}}"#));
+
+        assert_eq!(without, [(Why::Untold, "t1".to_string())]);
+        assert_eq!(with, []);
+    }
+
+    #[test]
     fn note_untold_says_the_drover_was_not_told_news_that_waited_a_minute() {
         let live = [
             worker("t2", "blocked", "fix-anchors"),
@@ -1284,7 +1421,7 @@ mod tests {
         ];
         let mut items = items(&live, &[], &nowhere(), 9);
 
-        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+        note_untold(&mut items, &untold, None, &live, 5 + UNTOLD_AFTER_MS);
 
         assert_eq!(whys(&items), [(Why::Untold, "t1"), (Why::NeedsYou, "t2")]);
         assert_eq!(items[0].label, "not told");
@@ -1304,7 +1441,7 @@ mod tests {
         let untold = [news(5, Kind::Ready, "a", "t3", None)];
         let mut items = Vec::new();
 
-        note_untold(&mut items, &untold, &live, 4 + UNTOLD_AFTER_MS);
+        note_untold(&mut items, &untold, None, &live, 4 + UNTOLD_AFTER_MS);
 
         assert_eq!(items, []);
     }
@@ -1315,7 +1452,7 @@ mod tests {
         let untold = [news(5, Kind::Ready, "a", "t3", None)];
         let mut items = Vec::new();
 
-        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+        note_untold(&mut items, &untold, None, &live, 5 + UNTOLD_AFTER_MS);
 
         assert_eq!(items, []);
     }
@@ -1326,7 +1463,7 @@ mod tests {
         let untold = [news(5, Kind::Ready, "a", "t3", None)];
         let mut items = items(&live, &[], &nowhere(), 9);
 
-        note_untold(&mut items, &untold, &live, 5 + UNTOLD_AFTER_MS);
+        note_untold(&mut items, &untold, None, &live, 5 + UNTOLD_AFTER_MS);
 
         assert_eq!(whys(&items), [(Why::NeedsYou, "t1")]);
         assert!(

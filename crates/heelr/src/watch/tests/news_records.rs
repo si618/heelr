@@ -26,7 +26,7 @@ fn watch_calls_a_turn_that_ends_without_run_deliver_a_turn_ended() {
 
     assert_eq!(kinds, [Kind::TurnEnded]);
     assert_eq!(
-        *hc.sent.borrow(),
+        sent_without_ids(&hc),
         [(
             "t1".to_string(),
             "heelr news: run `fix-anchors` ended its turn in terminal t2 \
@@ -154,7 +154,7 @@ fn watch_sends_the_drover_only_the_news_that_needs_judgement() {
     );
 
     assert_eq!(
-        *hc.sent.borrow(),
+        sent_without_ids(&hc),
         [
             (
                 "t1".to_string(),
@@ -224,7 +224,7 @@ fn watch_with_debug_writes_each_event_and_what_came_of_it() {
     );
 
     assert_eq!(
-        String::from_utf8(out).unwrap(),
+        without_ids(&String::from_utf8(out).unwrap()),
         "watching space sp1\n\
          event: line 1\n  \
            no news: nothing changed for a run\n\
@@ -292,7 +292,7 @@ fn watch_holds_the_news_until_a_drover_starts() {
     );
 
     assert_eq!(
-        *hc.sent.borrow(),
+        sent_without_ids(&hc),
         [(
             "t9".to_string(),
             "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
@@ -360,7 +360,7 @@ fn watch_sends_the_held_news_once_a_new_drover_has_its_task() {
     );
 
     assert_eq!(
-        *hc.sent.borrow(),
+        sent_without_ids(&hc),
         [(
             "t9".to_string(),
             "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
@@ -1374,7 +1374,7 @@ fn watch_writes_the_drovers_end_and_sends_it_to_the_next_drover() {
         )]
     );
     assert_eq!(
-        *hc.sent.borrow(),
+        sent_without_ids(&hc),
         [(
             "t9".to_string(),
             "heelr news: the drover in terminal t1 ended: exited with code 0".to_string()

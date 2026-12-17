@@ -8,6 +8,7 @@ use crate::publish_artifact::fixture::publishing;
 use crate::watch::fixture::*;
 
 mod blocked_worker;
+mod caught;
 mod cleaning;
 mod demo;
 mod done;
@@ -276,4 +277,34 @@ fn clock(times: &[u64]) -> impl Fn() -> u64 + use<> {
         let earlier = calls.replace(calls.get() + 1);
         times[earlier.saturating_sub(1)]
     }
+}
+
+#[test]
+fn settle_held_drops_the_claim_on_news_hc_failed_to_send() {
+    let (_state, space) = a_space();
+    let hc = FakeHc::default();
+    let log = [ready("first", 1)];
+    taken::not_taken(&space, &log, 0).unwrap();
+    taken::claim(&space, &log, &log[0], 2).unwrap();
+    // Held at the send's own look, then refused.
+    hc.hold_sends.borrow_mut().push_back(1);
+    hc.refuse_send.set(true);
+    let mut outbox = Outbox::default();
+    let went = outbox.send(&hc, "t1", &log[0].to_message(), Carried::News);
+    let mut pending = VecDeque::from([log[0].clone()]);
+
+    let ended = settle_held(
+        &space,
+        &mut outbox,
+        &mut pending,
+        &mut publish_artifact::Asker::default(),
+        Duration::ZERO,
+        5,
+        &mut journal(&mut Vec::new()),
+    );
+
+    assert!(!went.unwrap());
+    assert!(ended);
+    let look = taken::look(&space, &log, 60_001, 60_000, true).unwrap();
+    assert_eq!(look, Look::Took(log.to_vec()), "the claim was dropped");
 }
