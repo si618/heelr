@@ -585,7 +585,7 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
     }
 }
 
-/// `heelr settings`: shows the engineer's settings, or sets or unsets one at the user level,
+/// `heelr settings`: shows the engineer's settings, or sets or removes one at the user level,
 /// or at a space's own level with `--space`, through the one refusal and change log.
 fn settings_command(hc: &HcCli, command: SettingsCommand) -> Result<(String, ExitCode), Error> {
     let file = settings::file_from_env();

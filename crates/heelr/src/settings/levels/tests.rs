@@ -380,7 +380,10 @@ fn every_agent_template_denies_edits_to_both_settings_files_on_each_platform() {
 
     for role in ["drover", "worker", "reviewer", "verifier", "reflector"] {
         let text = fs::read_to_string(templates.join(format!("heelr-{role}.md"))).unwrap();
-        let command = text.lines().find(|line| line.starts_with("command:")).unwrap();
+        let command = text
+            .lines()
+            .find(|line| line.starts_with("command:"))
+            .unwrap();
         for path in denied {
             assert!(
                 command.contains(&format!("\"Edit({path})\"")),

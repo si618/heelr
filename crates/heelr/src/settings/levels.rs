@@ -137,7 +137,7 @@ impl Ignored {
     }
 }
 
-/// The command that sets `key` to `value` at `level`, or unsets it with `None`.
+/// The command that sets `key` to `value` at `level`, or removes it with `None`.
 pub(crate) fn set_command(level: Level, space: &str, key: Key, value: Option<Value>) -> String {
     let space = match level {
         Level::User => String::new(),
@@ -220,7 +220,7 @@ pub fn switch(key: Key, project: &Set, levels: &Levels) -> bool {
     }
 }
 
-/// Sets each key of `changes` to its value at `place`, or unsets it with `None`, and
+/// Sets each key of `changes` to its value at `place`, or removes it with `None`, and
 /// records each in the level's change log. `by` is the command that writes, which refuses
 /// a terminal that carries `heelr.role` before it writes anything: only the engineer
 /// changes a setting. A change whose record can't be written is taken back.
