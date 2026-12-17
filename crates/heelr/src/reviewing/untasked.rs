@@ -46,10 +46,11 @@ pub(super) struct Untasked {
     pub reason: Option<String>,
     /// When `hc` started the agent, in milliseconds since the Unix epoch.
     pub at: u64,
-    /// The agent's turn before its task could have gone, as `hc` counts it: at the record,
-    /// then at the send that typed the task, or, for a typed task without one, at the first
-    /// later look `hc` answers. A later turn, or an agent that works, says the task went, so
-    /// it isn't typed again. `None` while `hc` hasn't said.
+    /// The agent's turn before its task could have gone, as `hc` counts it. It's taken when
+    /// the task is recorded, and again at the send that types it. A typed task without one
+    /// takes it from the first later look `hc` answers, unless the agent works then. A later
+    /// turn says the task went, and so does an agent that works, whatever this holds. `None`
+    /// while `hc` hasn't said.
     #[serde(default)]
     pub turn: Option<u64>,
     /// Whether the news that the round needs the engineer has been made.
@@ -162,7 +163,7 @@ pub(super) fn retry(
         {
             untasked.turn = Some(detail.turn);
         }
-        if untasked.turn.is_some_and(took) || (untasked.typed && works) {
+        if untasked.turn.is_some_and(took) || works {
             tried.lines.push(format!(
                 "{heading}: the {} in terminal {} has its task",
                 untasked.agent, untasked.address
@@ -595,6 +596,25 @@ mod tests {
         waiting[0].typed = true;
         waiting[0].turn = None;
         write(space, &name_of(repo), 1, &waiting).unwrap();
+    }
+
+    #[test]
+    fn retry_types_nothing_into_a_working_agent_whose_untyped_record_has_no_turn() {
+        let (_state, repo, space, owed) = started_unsent();
+        let waiting = read(&space, &name_of(&repo), 1).unwrap();
+        assert_eq!((waiting[0].typed, waiting[0].turn), (false, None));
+        let mut hc = watcher();
+        let mut standards = reviewer("t99", "standards", Some("working"), 0);
+        standards
+            .labels
+            .insert(REVIEW_LABEL.to_string(), name_of(&repo));
+        hc.terminals.push(standards);
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 20);
+
+        assert_eq!(typed_into(&hc), Vec::<String>::new());
+        assert!(said.line.contains("has its task"), "{}", said.line);
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
     }
 
     #[test]
