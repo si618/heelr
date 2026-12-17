@@ -20,11 +20,16 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::hc::DROVER_TEMPLATE;
 use crate::playbook;
-use crate::state::Space;
+use crate::stamp;
+use crate::state::{Platform, Space};
+use crate::usage::claude_code_config_folder_from_env;
 
-/// The drover's template, which says what program the drover runs.
-pub const DROVER_TEMPLATE: &str = "heelr-drover.md";
+/// The file of the drover's template, which says what program the drover runs.
+fn drover_template_file() -> String {
+    format!("{DROVER_TEMPLATE}.md")
+}
 
 /// The program Claude Code runs as.
 const CLAUDE: &str = "claude";
@@ -155,13 +160,15 @@ fn count(n: usize, what: &str) -> String {
     }
 }
 
-/// The program the template `text` runs: the first word of its `command:` line. `None`
-/// when it has none.
+/// The program the template `text` runs: the word after `exec` in its `command:` line, or
+/// else its first word. `just install-templates` writes `export PATH=...; exec <program>`.
+/// `None` when it has no command.
 pub fn program(text: &str) -> Option<String> {
-    playbook::front(text, "command:")
-        .split_whitespace()
-        .next()
-        .map(str::to_string)
+    let command = playbook::front(text, "command:");
+    let mut words = command.split_whitespace();
+    let first = words.next()?;
+    let after_exec = words.skip_while(|word| *word != "exec").nth(1);
+    Some(after_exec.unwrap_or(first).to_string())
 }
 
 /// Whether `program` is Claude Code, by its name or by a path that ends in it.
@@ -181,8 +188,25 @@ pub fn of_space(space: &Space, templates: Option<&Path>, places: &Places) -> Opt
         return None;
     }
     let template =
-        templates.and_then(|folder| fs::read_to_string(folder.join(DROVER_TEMPLATE)).ok());
+        templates.and_then(|folder| fs::read_to_string(folder.join(drover_template_file())).ok());
     Some(check(&named, template.as_deref(), places))
+}
+
+/// Where this process's Claude Code keeps its skills, for a drover that starts in the
+/// folder this runs in. `None` when that folder can't be read.
+pub fn places_from_env() -> Option<Places> {
+    Some(Places {
+        config: claude_code_config_folder_from_env(),
+        start: std::env::current_dir().ok()?,
+    })
+}
+
+/// [`of_space`] for the space `space` under the state folder `root`, with the templates
+/// folder and the places this process's environment gives.
+pub fn of_space_from_env(root: &Path, space: &str) -> Option<Skills> {
+    let space = Space::own(root, space).ok()?;
+    let templates = stamp::templates_folder(Platform::current(), |name| std::env::var_os(name));
+    of_space(&space, templates.as_deref(), &places_from_env()?)
 }
 
 /// Checks `named` for the agent that the drover's template `template` runs. A template
@@ -206,7 +230,10 @@ pub fn check(named: &[String], template: Option<&str>, places: &Places) -> Skill
         }
         None => {
             return Skills::Skipped {
-                reason: format!("the drover's template, {DROVER_TEMPLATE}, has no command"),
+                reason: format!(
+                    "the drover's template, {}, has no command",
+                    drover_template_file()
+                ),
             };
         }
     }

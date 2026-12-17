@@ -179,6 +179,11 @@ fn main() -> ExitCode {
             if let Some(space) = &here {
                 let live = status::live(&hc, space);
                 report = doctor::with_space(report, space, live.as_deref());
+                let skills = state::root_from_env()
+                    .ok()
+                    .and_then(|root| heelr::skills::of_space_from_env(&root, space));
+                let config = heelr::usage::claude_code_config_folder_from_env();
+                report = doctor::with_skills(report, skills.as_ref(), config.as_deref());
             }
             // A herd whose drover is lost is found from any terminal.
             let lost = doctor::lost(&hc);
@@ -257,16 +262,25 @@ fn main() -> ExitCode {
                     set: &set,
                     settings: settings_file.as_deref(),
                 };
-                up::up_with_options(
+                let up = up::up_with_options(
                     &hc,
                     &root,
                     space.as_deref(),
                     &heelr_program(),
                     debug,
                     &options,
-                )
+                )?;
+                // Read once the playbook is the space's, so it covers the one the drover reads.
+                let skills = heelr::skills::of_space_from_env(&root, &up.space);
+                let config = heelr::usage::claude_code_config_folder_from_env();
+                Ok(up::WithSkills::new(up, skills, config.as_deref()))
             })
-            .map(|result| (render(&result, json, up::Up::to_text), ExitCode::SUCCESS)),
+            .map(|result| {
+                (
+                    render(&result, json, up::WithSkills::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
         Command::Down {
             space,
             drover,

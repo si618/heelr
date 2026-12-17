@@ -67,10 +67,15 @@ fn unavailable(skills: &Skills) -> Vec<(&str, &Why)> {
 }
 
 #[test]
-fn program_is_the_first_word_of_the_templates_command() {
+fn program_is_the_word_after_exec_or_else_the_first_word_of_the_command() {
     let fake = "---\ncommand: heelr-fake-agent\n---\n";
+    let installed = "---\ncommand: export PATH='/home/ada/.local/bin':\"$PATH\"; exec /home/ada/.local/bin/claude $(heelr session)\n---\n";
 
     assert_eq!(program(CLAUDE_TEMPLATE).as_deref(), Some("claude"));
+    assert_eq!(
+        program(installed).as_deref(),
+        Some("/home/ada/.local/bin/claude")
+    );
     assert_eq!(program(fake).as_deref(), Some("heelr-fake-agent"));
     assert_eq!(program("---\ndescription: none\n---\n"), None);
 }
@@ -352,7 +357,7 @@ fn of_space_checks_the_skills_the_spaces_copy_of_its_playbook_names() {
     let root = home.dir.path().join("state");
     let space = Space::own(&root, "sp1").unwrap();
     let templates = home.dir.path().join("templates");
-    home.write(&templates.join(DROVER_TEMPLATE), CLAUDE_TEMPLATE);
+    home.write(&templates.join(drover_template_file()), CLAUDE_TEMPLATE);
 
     let none = of_space(&space, Some(&templates), &home.places());
     home.write(&space.playbook(), "---\nreviewers: standards\n---\n");

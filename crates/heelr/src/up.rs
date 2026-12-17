@@ -19,6 +19,7 @@ use crate::reviewers::{self, ReviewerFile};
 use crate::roles::Command;
 use crate::run;
 use crate::settings::{self, Key, Place, Value};
+use crate::skills::Skills;
 use crate::state::{Space, write_whole};
 
 mod watcher;
@@ -69,6 +70,49 @@ pub struct Up {
     /// What the engineer reads of the settings levels: the news reading them posted, of
     /// each change since the space's last-seen copies, or why they couldn't be read.
     pub settings: Vec<String>,
+}
+
+/// What `heelr up` prints: [`Up`], with what it found of the skills the space's playbook
+/// names. A skill the drover's agent can't load is a warning, and `up` still starts it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct WithSkills {
+    #[serde(flatten)]
+    pub up: Up,
+    /// `None` when the space has no playbook, or it names no skill.
+    pub skills: Option<Skills>,
+    /// What fixes each skill the agent can't load.
+    pub skills_fix: Option<String>,
+}
+
+impl WithSkills {
+    /// `up` with `skills`, and their fix, which names Claude Code's config folder `config`.
+    pub fn new(up: Up, skills: Option<Skills>, config: Option<&Path>) -> Self {
+        let skills_fix = skills.as_ref().and_then(|skills| skills.fix(config));
+        Self {
+            up,
+            skills,
+            skills_fix,
+        }
+    }
+
+    /// The result as a person reads it in a terminal. It says nothing of skills the agent
+    /// can load.
+    pub fn to_text(&self) -> String {
+        let mut text = self.up.to_text();
+        match &self.skills {
+            Some(skills @ Skills::Skipped { .. }) => {
+                let _ = write!(text, "\n{}", skills.summary());
+            }
+            Some(skills) if skills.warns() => {
+                let _ = write!(text, "\nwarning: {}", skills.summary());
+                if let Some(fix) = &self.skills_fix {
+                    let _ = write!(text, "\n  fix: {fix}");
+                }
+            }
+            _ => {}
+        }
+        text
+    }
 }
 
 impl Up {
@@ -744,6 +788,64 @@ mod tests {
             "started the drover for space sp1 in terminal t99\n\
              started its watcher in terminal t98"
         );
+    }
+
+    #[test]
+    fn with_skills_warns_of_a_skill_the_agent_cant_load_and_names_the_fix() {
+        let state = tempfile::tempdir().unwrap();
+        let result = up(&shell(), state.path(), None, Path::new("/bin/heelr"), false).unwrap();
+        let skills = Skills::Checked {
+            named: vec!["tdd".to_string()],
+            unavailable: vec![crate::skills::Unavailable {
+                skill: "tdd".to_string(),
+                why: crate::skills::Why::NotInstalled,
+            }],
+        };
+        let config = Path::new("claude");
+
+        let shown = WithSkills::new(result, Some(skills.clone()), Some(config));
+
+        assert_eq!(
+            shown.to_text(),
+            format!(
+                "started the drover for space sp1 in terminal t99\n\
+                 started its watcher in terminal t98\n\
+                 warning: {}\n  fix: {}",
+                skills.summary(),
+                skills.fix(Some(config)).unwrap()
+            )
+        );
+        let json = serde_json::to_value(&shown).unwrap();
+        assert_eq!(json["address"], "t99");
+        assert_eq!(json["skills"]["unavailable"][0]["skill"], "tdd");
+        assert_eq!(json["skills_fix"], skills.fix(Some(config)).unwrap());
+    }
+
+    #[test]
+    fn with_skills_says_the_check_was_skipped_and_nothing_of_skills_the_agent_can_load() {
+        let state = tempfile::tempdir().unwrap();
+        let result = up(&shell(), state.path(), None, Path::new("/bin/heelr"), false).unwrap();
+        let plain = result.to_text();
+        let skipped = Skills::Skipped {
+            reason: "the drover runs `pi`".to_string(),
+        };
+        let loaded = Skills::Checked {
+            named: vec!["tdd".to_string()],
+            unavailable: Vec::new(),
+        };
+
+        let shown_skipped = WithSkills::new(
+            up(&shell(), state.path(), None, Path::new("/bin/heelr"), false).unwrap(),
+            Some(skipped),
+            None,
+        );
+        let shown_loaded = WithSkills::new(result, Some(loaded), None);
+
+        assert_eq!(
+            shown_skipped.to_text().lines().last(),
+            Some("the playbook's skills weren't checked: the drover runs `pi`")
+        );
+        assert_eq!(shown_loaded.to_text(), plain);
     }
 
     #[test]
