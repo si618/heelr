@@ -14,11 +14,14 @@
 //! `projectPath` on each `project` install, so that's what's read, and an install that
 //! gives none, or has another scope, might or might not be the drover's.
 
+use std::cell::OnceCell;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
+
+use crate::git;
 
 /// The file under the plugins root that records each install.
 const RECORD: &str = "installed_plugins.json";
@@ -63,8 +66,16 @@ impl Plugin {
     /// Whether the plugin provides `skill` to a drover that starts in `start`: an install
     /// for it has a folder of skills that holds `<skill>/SKILL.md`, or is itself the folder
     /// `<skill>` holding `SKILL.md`. A `project` install is for `start` when `start` is its
-    /// path or a folder below it.
-    pub fn provides(&self, skill: &str, start: &Path) -> Provides {
+    /// path or a folder below it, or when git gives both the same common directory, as it
+    /// does for two worktrees of one repository. `start_common` holds `start`'s once it's
+    /// asked for. When git
+    /// can't say for either, the install might be for `start`.
+    pub fn provides(
+        &self,
+        skill: &str,
+        start: &Path,
+        start_common: &OnceCell<Option<PathBuf>>,
+    ) -> Provides {
         self.installs
             .iter()
             .filter(|install| {
@@ -77,7 +88,14 @@ impl Plugin {
             .map(|install| match &install.scope {
                 Scope::Everywhere => Provides::Yes,
                 Scope::Project(path) if start.starts_with(path) => Provides::Yes,
-                Scope::Project(_) => Provides::No,
+                Scope::Project(path) => match (
+                    start_common.get_or_init(|| git::common_dir(start)),
+                    git::common_dir(path),
+                ) {
+                    (Some(start), Some(project)) if *start == project => Provides::Yes,
+                    (Some(_), Some(_)) => Provides::No,
+                    _ => Provides::Might,
+                },
                 Scope::Unknown => Provides::Might,
             })
             .max()

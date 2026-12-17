@@ -15,6 +15,7 @@
 //! <https://code.claude.com/docs/en/skills> and
 //! <https://code.claude.com/docs/en/settings> on 2026-12-17, for Claude Code 2.1.351.
 
+use std::cell::OnceCell;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -314,10 +315,19 @@ pub fn check(named: &[String], template: Option<&str>, places: &Places) -> Skill
     let folders = skill_folders(places);
     let settings = settings_files(places);
     let installed = places.plugins.as_deref().and_then(plugins::installed);
+    // Asked once, and only when a plugin is installed for one repository.
+    let start_common = OnceCell::new();
     let unavailable = named
         .iter()
         .filter_map(|skill| {
-            let why = why(skill, &folders, &settings, installed.as_deref(), places)?;
+            let why = why(
+                skill,
+                &folders,
+                &settings,
+                installed.as_deref(),
+                places,
+                &start_common,
+            )?;
             Some(Unavailable {
                 skill: skill.clone(),
                 why,
@@ -340,6 +350,7 @@ fn why(
     settings: &[PathBuf],
     installed: Option<&[plugins::Plugin]>,
     places: &Places,
+    start_common: &OnceCell<Option<PathBuf>>,
 ) -> Option<Why> {
     if !plain(skill) {
         return Some(Why::NotInstalled);
@@ -347,7 +358,7 @@ fn why(
     let mut off = None;
     let mut might = None;
     for plugin in installed.unwrap_or_default() {
-        let provides = plugin.provides(skill, &places.start);
+        let provides = plugin.provides(skill, &places.start, start_common);
         if provides == plugins::Provides::No {
             continue;
         }

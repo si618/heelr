@@ -567,26 +567,62 @@ fn plugins_root_is_the_variable_else_plugins_in_the_config_folder() {
 }
 
 #[test]
-fn check_counts_a_project_install_only_for_its_own_repository() {
+fn check_counts_a_project_install_for_a_folder_below_its_path() {
     let home = Home::new();
     home.install_plugin_as(
         "mine@team",
         &["tdd"],
         serde_json::json!({"scope": "project", "projectPath": home.repo()}),
     );
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &home.places());
+
+    assert_eq!(unavailable(&skills), []);
+}
+
+#[test]
+fn check_counts_a_project_install_by_repository_so_another_worktree_counts() {
+    let home = Home::new();
+    let clone = crate::git::fixture::bare_clone();
+    let fix = crate::git::fixture::run_worktree(clone.path());
+    let other = crate::git::fixture::repository();
+    let scoped = |path: PathBuf| serde_json::json!({"scope": "project", "projectPath": path});
+    // Another repository's comes first, so the drover's folder's answer can't be its.
     home.install_plugin_as(
         "theirs@team",
         &["to-spec"],
-        serde_json::json!({"scope": "local", "projectPath": home.dir.path().join("other")}),
+        scoped(other.path().to_path_buf()),
     );
+    home.install_plugin_as("mine@team", &["tdd"], scoped(clone.path().join("main")));
+    home.install_plugin_as(
+        "gone@team",
+        &["grill-me"],
+        scoped(home.dir.path().join("gone")),
+    );
+    let places = Places {
+        start: fix,
+        ..home.places()
+    };
 
     let skills = check(
-        &names(&["tdd", "to-spec"]),
+        // Another repository's skill first, so its answer is the one asked for first.
+        &names(&["to-spec", "tdd", "grill-me"]),
         Some(CLAUDE_TEMPLATE),
-        &home.places(),
+        &places,
     );
 
-    assert_eq!(unavailable(&skills), [("to-spec", &Why::NotInstalled)]);
+    assert_eq!(
+        unavailable(&skills),
+        [
+            ("to-spec", &Why::NotInstalled),
+            (
+                "grill-me",
+                &Why::PluginScope {
+                    plugin: "gone@team".to_string()
+                }
+            )
+        ]
+    );
 }
 
 #[test]
