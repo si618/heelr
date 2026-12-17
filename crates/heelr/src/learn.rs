@@ -1,7 +1,7 @@
 //! `heelr learn`: a surprise or a correction an agent or the engineer met, recorded in the
 //! space's `learnings.jsonl` with who met it and where.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -9,7 +9,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::findings::Reviewer;
+use crate::findings::{Reviewer, role_title};
 use crate::hc::{Hc, REVIEW_LABEL, ROUND_LABEL, RUN_LABEL, Role, SPACE_LABEL, space_id};
 use crate::session::Session;
 use crate::state::Space;
@@ -137,7 +137,9 @@ impl Learned {
 /// record one, so the engineer can too: the record takes its role and the rest from the
 /// terminal's labels, and leaves out what the terminal doesn't carry. A space with no
 /// state folder is refused, so a mistyped `--space` makes no folder. The session comes
-/// from the terminal's own space, whichever space the learning goes to.
+/// from the terminal's own space, whichever space the learning goes to. A learning that
+/// repeats one the same terminal's place recorded, and that `read` doesn't name as read by
+/// a reflection, is refused.
 pub fn record(
     hc: &impl Hc,
     root: &Path,
@@ -145,6 +147,7 @@ pub fn record(
     folder: &Path,
     note: Note<'_>,
     at: u64,
+    read: fn(&Space) -> Result<BTreeSet<String>, Error>,
 ) -> Result<Learned, Error> {
     let address = hc.own_address();
     let mut labels = match address {
@@ -167,23 +170,15 @@ pub fn record(
         (Some(address), Some(own)) => last_session_of(&Space::new(root, &own)?, address)?,
         _ => None,
     };
+    // Read before the learnings' lock, because `heelr reflect` reads the learnings while it
+    // holds the reflections' lock.
+    let read = read(&space)?;
     let learning = space.learnings().append_after(|recorded: Vec<Learning>| {
-        let run = labels.remove(RUN_LABEL);
-        if let Some(same) = recorded
-            .iter()
-            .find(|earlier| repeats(earlier, run.as_deref(), role.as_ref(), note))
-        {
-            return Err(Error::DuplicateLearning {
-                space: id.clone(),
-                id: same.id.clone(),
-                by: by(run.as_deref(), role.as_ref()),
-            });
-        }
         let learning = Learning {
             id: format!("L{}", recorded.len() + 1),
             at,
             role,
-            run,
+            run: labels.remove(RUN_LABEL),
             review: labels.remove(REVIEW_LABEL),
             round: labels
                 .remove(ROUND_LABEL)
@@ -196,6 +191,17 @@ pub fn record(
             happened: note.happened.to_string(),
             helped: note.helped.to_string(),
         };
+        if let Some(same) = recorded
+            .iter()
+            .filter(|earlier| !read.contains(&earlier.id))
+            .find(|earlier| repeats(earlier, &learning))
+        {
+            return Err(Error::DuplicateLearning {
+                space: id.clone(),
+                id: same.id.clone(),
+                by: by(&learning),
+            });
+        }
         Ok((Some(learning.clone()), learning))
     })?;
     Ok(Learned {
@@ -205,25 +211,33 @@ pub fn record(
     })
 }
 
-/// Whether `earlier` already records `note` for the same run, or, with no run, for the same
-/// role. The texts match once the whitespace around them is trimmed, because an agent's
-/// shell quoting can add a newline or a space that changes nothing a reader sees.
-fn repeats(earlier: &Learning, run: Option<&str>, role: Option<&Role>, note: Note<'_>) -> bool {
-    let same_author = match run {
-        Some(run) => earlier.run.as_deref() == Some(run),
-        None => earlier.run.is_none() && earlier.role.as_ref() == role,
-    };
-    same_author
-        && earlier.happened.trim() == note.happened.trim()
-        && earlier.helped.trim() == note.helped.trim()
+/// Whether `earlier` already records what `learning` does, from the same terminal's place in
+/// the space: the same role, run, review, round, and reviewer. The texts match once the
+/// whitespace around them is trimmed, because an agent's shell quoting can add a newline or
+/// a space that changes nothing a reader sees.
+fn repeats(earlier: &Learning, learning: &Learning) -> bool {
+    earlier.role == learning.role
+        && earlier.run == learning.run
+        && earlier.review == learning.review
+        && earlier.round == learning.round
+        && earlier.reviewer == learning.reviewer
+        && earlier.happened.trim() == learning.happened.trim()
+        && earlier.helped.trim() == learning.helped.trim()
 }
 
-/// The run or the role a refused learning repeats, as the refusal names it.
-fn by(run: Option<&str>, role: Option<&Role>) -> String {
-    match (run, role) {
-        (Some(run), _) => format!("run {run}"),
-        (None, Some(role)) => format!("the {}", role.as_str()),
-        (None, None) => "the engineer".to_string(),
+/// Who a refused learning repeats, as the refusal names them.
+fn by(learning: &Learning) -> String {
+    if let Some(run) = &learning.run {
+        return format!("run {run}");
+    }
+    let Some(role) = &learning.role else {
+        return "the engineer".to_string();
+    };
+    let title = role_title(role, learning.reviewer);
+    match (&learning.review, learning.round) {
+        (Some(review), Some(round)) => format!("the {title} of review {review}, round {round}"),
+        (Some(review), None) => format!("the {title} of review {review}"),
+        (None, _) => format!("the {title}"),
     }
 }
 

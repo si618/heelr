@@ -256,6 +256,14 @@ pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
     ))
 }
 
+/// The ids of the learnings in `space` that a reflection has read. `heelr learn` refuses a
+/// repeat only of a learning that isn't among them.
+pub fn read_learnings(space: &Space) -> Result<BTreeSet<String>, Error> {
+    let reflections = space.reflections().read::<Reflection>()?.records;
+    let covered = covered(&reflections, &suggestions::finished(space)?);
+    Ok(covered.into_iter().map(str::to_string).collect())
+}
+
 /// The files of the reflections `space` holds, the first first.
 pub fn written(space: &Space) -> Result<Vec<PathBuf>, Error> {
     let folder = space.reflections_folder();
@@ -278,14 +286,20 @@ fn unread_of(
     reflections: &[Reflection],
     finished: &BTreeSet<u32>,
 ) -> Vec<Learning> {
-    let covered: BTreeSet<&str> = reflections
-        .iter()
-        .filter(|done| is_read(done, finished))
-        .flat_map(|done| done.learnings.iter().map(String::as_str))
-        .collect();
+    let covered = covered(reflections, finished);
     learnings
         .into_iter()
         .filter(|learning| !covered.contains(learning.id.as_str()))
+        .collect()
+}
+
+/// The ids of the learnings `reflections` covered, where `finished` are the ones a
+/// reflector finished.
+fn covered<'a>(reflections: &'a [Reflection], finished: &BTreeSet<u32>) -> BTreeSet<&'a str> {
+    reflections
+        .iter()
+        .filter(|done| is_read(done, finished))
+        .flat_map(|done| done.learnings.iter().map(String::as_str))
         .collect()
 }
 

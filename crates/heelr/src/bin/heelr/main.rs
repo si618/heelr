@@ -304,7 +304,15 @@ fn main() -> ExitCode {
                     helped: &helped,
                     about: about.map(|about| about.parse().expect(named)),
                 };
-                learn::record(&hc, &root, space.as_deref(), &folder, note, run::now())
+                learn::record(
+                    &hc,
+                    &root,
+                    space.as_deref(),
+                    &folder,
+                    note,
+                    run::now(),
+                    reflect::read_learnings,
+                )
             })
             .map(|learned| {
                 (
