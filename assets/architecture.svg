@@ -100,7 +100,7 @@
 <line x1="50" y1="552" x2="50" y2="598" class="arrow" marker-end="url(#head)"/>
 <text x="58" y="580" class="small muted" text-anchor="start">mods run heelr … --json</text>
 <line x1="470" y1="552" x2="470" y2="598" class="arrow" marker-end="url(#head)"/>
-<text x="462" y="580" class="small muted" text-anchor="end">agents run heelr run …, learn</text>
+<text x="462" y="580" class="small muted" text-anchor="end">agents run heelr run …, news, learn</text>
 <line x1="510" y1="598" x2="510" y2="552" class="arrow" marker-end="url(#head)"/>
 <text x="518" y="580" class="small muted" text-anchor="start">hc run · send · label · events</text>
 <line x1="860" y1="598" x2="860" y2="552" class="arrow" marker-end="url(#head)"/>
@@ -108,30 +108,32 @@
 <rect x="30" y="600" width="1140" height="94" rx="10" class="cli"/>
 <text x="46" y="630" class="h2 accent" text-anchor="start">heelr CLI</text>
 <text x="165" y="630" class="muted" text-anchor="start">Rust, one binary, deterministic. The single writer of state; agents and mods only call it</text>
-<rect x="46" y="648" width="74" height="30" rx="15" class="chip"/>
-<text x="58" y="668" class="mono" text-anchor="start">status</text>
-<rect x="128" y="648" width="66" height="30" rx="15" class="chip"/>
-<text x="140" y="668" class="mono" text-anchor="start">inbox</text>
-<rect x="202" y="648" width="58" height="30" rx="15" class="chip"/>
-<text x="214" y="668" class="mono" text-anchor="start">dock</text>
-<rect x="268" y="648" width="41" height="30" rx="15" class="chip"/>
-<text x="280" y="668" class="mono" text-anchor="start">up</text>
-<rect x="317" y="648" width="58" height="30" rx="15" class="chip"/>
-<text x="329" y="668" class="mono" text-anchor="start">down</text>
-<rect x="383" y="648" width="66" height="30" rx="15" class="chip"/>
-<text x="395" y="668" class="mono" text-anchor="start">run …</text>
-<rect x="457" y="648" width="91" height="30" rx="15" class="chip"/>
-<text x="469" y="668" class="mono" text-anchor="start">report …</text>
-<rect x="556" y="648" width="91" height="30" rx="15" class="chip"/>
-<text x="568" y="668" class="mono" text-anchor="start">review …</text>
-<rect x="655" y="648" width="66" height="30" rx="15" class="chip"/>
-<text x="667" y="668" class="mono" text-anchor="start">learn</text>
-<rect x="729" y="648" width="99" height="30" rx="15" class="chip"/>
-<text x="741" y="668" class="mono" text-anchor="start">reflect …</text>
-<rect x="836" y="648" width="125" height="30" rx="15" class="chip planned"/>
-<text x="848" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
-<rect x="969" y="648" width="150" height="30" rx="15" class="chip planned"/>
-<text x="981" y="668" class="mono muted" text-anchor="start">route · Phase 4</text>
+<rect x="46" y="648" width="70" height="30" rx="15" class="chip"/>
+<text x="56" y="668" class="mono" text-anchor="start">status</text>
+<rect x="122" y="648" width="62" height="30" rx="15" class="chip"/>
+<text x="132" y="668" class="mono" text-anchor="start">inbox</text>
+<rect x="190" y="648" width="54" height="30" rx="15" class="chip"/>
+<text x="200" y="668" class="mono" text-anchor="start">dock</text>
+<rect x="250" y="648" width="37" height="30" rx="15" class="chip"/>
+<text x="260" y="668" class="mono" text-anchor="start">up</text>
+<rect x="293" y="648" width="54" height="30" rx="15" class="chip"/>
+<text x="303" y="668" class="mono" text-anchor="start">down</text>
+<rect x="353" y="648" width="62" height="30" rx="15" class="chip"/>
+<text x="363" y="668" class="mono" text-anchor="start">run …</text>
+<rect x="421" y="648" width="71" height="30" rx="15" class="chip"/>
+<text x="431" y="668" class="mono" text-anchor="start">news …</text>
+<rect x="498" y="648" width="87" height="30" rx="15" class="chip"/>
+<text x="508" y="668" class="mono" text-anchor="start">report …</text>
+<rect x="591" y="648" width="87" height="30" rx="15" class="chip"/>
+<text x="601" y="668" class="mono" text-anchor="start">review …</text>
+<rect x="684" y="648" width="62" height="30" rx="15" class="chip"/>
+<text x="694" y="668" class="mono" text-anchor="start">learn</text>
+<rect x="752" y="648" width="95" height="30" rx="15" class="chip"/>
+<text x="762" y="668" class="mono" text-anchor="start">reflect …</text>
+<rect x="853" y="648" width="121" height="30" rx="15" class="chip planned"/>
+<text x="863" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
+<rect x="980" y="648" width="146" height="30" rx="15" class="chip planned"/>
+<text x="990" y="668" class="mono muted" text-anchor="start">route · Phase 4</text>
 <text x="1154" y="630" class="mono muted" text-anchor="end">more in heelr --help</text>
 <line x1="310" y1="696" x2="310" y2="750" class="arrow" marker-end="url(#head)"/>
 <text x="318" y="728" class="small muted" text-anchor="start">render, then publish</text>
