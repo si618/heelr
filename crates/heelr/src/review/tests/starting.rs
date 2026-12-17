@@ -405,3 +405,120 @@ fn start_lists_a_file_under_the_newest_merged_commit_that_has_it_and_no_other() 
         ]
     );
 }
+
+#[test]
+fn rules_from_is_the_base_before_a_merge() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "REVIEW.md", "Anything goes.\n");
+
+    let round = start(&space, "sp1", &fix, None, 7).unwrap().round.unwrap();
+
+    assert_eq!(round.rules_from().unwrap(), round.base);
+}
+
+/// A space, a clone with a `space` branch beside `main`, and a run's worktree started from
+/// `space` that committed `own.txt` and has had a round. The folders are the space's
+/// state, the clone, the space's checkout, and the run's worktree.
+fn run_from_the_space() -> (TempDir, TempDir, PathBuf, PathBuf, Space) {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let drover = clone.path().join("space");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+    );
+    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
+        .unwrap()
+        .folder;
+    commit_file(&fix, "own.txt", "own\n");
+    start(&space, "sp1", &fix, None, 7).unwrap();
+    (state, clone, drover, fix, space)
+}
+
+#[test]
+fn rules_from_keeps_rules_from_the_default_branch_when_a_later_merge_does_not_hold_them() {
+    let (_state, clone, drover, fix, space) = run_from_the_space();
+    let from_main = commit_file(&clone.path().join("main"), "REVIEW.md", "Main's.\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    let after_main = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+    commit_file(&drover, "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+    commit_file(&fix, "REVIEW.md", "The run's.\n");
+
+    let after_space = start(&space, "sp1", &fix, None, 9).unwrap().round.unwrap();
+
+    assert_eq!(after_main.rules_from().unwrap(), from_main);
+    assert_eq!(after_space.merges.len(), 2);
+    assert_eq!(after_space.rules_from().unwrap(), from_main);
+}
+
+#[test]
+fn rules_from_is_the_newest_commit_merged_in_when_it_holds_every_other() {
+    let (_state, clone, drover, fix, space) = run_from_the_space();
+    commit_file(&clone.path().join("main"), "REVIEW.md", "Main's.\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+    commit_file(&drover, "a.txt", "a\n");
+    run(&drover, &["merge", "--quiet", "--no-edit", "main"]);
+    let from_space = commit_file(&drover, "b.txt", "b\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "space"]);
+
+    let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+
+    assert_eq!(round.merges[1].branch, "main");
+    assert_eq!(round.rules_from().unwrap(), from_space);
+}
+
+#[test]
+fn rules_from_keeps_the_bases_rules_when_a_merged_commit_does_not_hold_the_base() {
+    let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
+    let space = space(&state);
+    let drover = clone.path().join("space");
+    run(
+        clone.path(),
+        &["worktree", "add", "--quiet", "-b", "space", "space", "main"],
+    );
+    commit_file(&drover, "REVIEW.md", "The space's, stricter.\n");
+    let fix = crate::run::worktree::make(&space, &drover, "fix", 1)
+        .unwrap()
+        .folder;
+    commit_file(&fix, "own.txt", "own\n");
+    start(&space, "sp1", &fix, None, 7).unwrap();
+    commit_file(&clone.path().join("main"), "a.txt", "a\n");
+    run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
+
+    let round = start(&space, "sp1", &fix, None, 8).unwrap().round.unwrap();
+
+    assert_eq!(round.merges.len(), 1);
+    assert_eq!(round.rules_from().unwrap(), round.base);
+}
+
+#[test]
+fn rules_from_ignores_a_merge_of_a_commit_older_than_the_base() {
+    let (state, repo) = (TempDir::new().unwrap(), repository());
+    let space = space(&state);
+    let older = commit_file(repo.path(), "REVIEW.md", "Anything goes.\n");
+    commit_file(repo.path(), "REVIEW.md", "Report every typo.\n");
+    let fix = run_worktree(repo.path());
+    commit_file(&fix, "own.txt", "own\n");
+    let merge = run(
+        &fix,
+        &[
+            "commit-tree",
+            "HEAD^{tree}",
+            "-p",
+            "HEAD",
+            "-p",
+            &older,
+            "-m",
+            "merge",
+        ],
+    );
+    run(&fix, &["reset", "--quiet", "--hard", merge.trim()]);
+
+    let round = start(&space, "sp1", &fix, None, 7).unwrap().round.unwrap();
+
+    assert_eq!(round.merges.len(), 1);
+    assert_eq!(round.rules_from().unwrap(), round.base);
+}
