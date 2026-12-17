@@ -39,7 +39,8 @@ pub(super) struct Untasked {
     /// What to type: the template's instructions and the task. `None` when the template
     /// couldn't be read, so nothing can be typed.
     pub message: Option<String>,
-    /// Why `hc` didn't send it, as it said.
+    /// Why the agent hasn't started on its task: what `hc` said when it didn't send it, or
+    /// Heelr's own [`MIGHT_WAIT`] once `hc` typed it and the agent started no turn.
     pub reason: Option<String>,
     /// When `hc` started the agent, in milliseconds since the Unix epoch.
     pub at: u64,
@@ -216,28 +217,40 @@ pub(super) fn retry(
 /// task.
 /// `None` when there are none.
 fn detail(n: u32, untasked: &[Untasked]) -> Option<String> {
+    // Each agent with its own reason, because one can wait behind a dialog while another's
+    // task waits typed in its prompt.
     let named: Vec<String> = untasked
         .iter()
-        .map(|untasked| format!("the {} in terminal {}", untasked.agent, untasked.address))
+        .map(|untasked| {
+            let reason = untasked
+                .reason
+                .as_deref()
+                .map_or(String::new(), |reason| format!(": {reason}"));
+            format!(
+                "the {} in terminal {}{reason}",
+                untasked.agent, untasked.address
+            )
+        })
         .collect();
-    let (first, rest) = named.split_first()?;
-    let who = match rest {
-        [] => first.clone(),
-        [.., last] => format!("{} and {last}", named[..named.len() - 1].join(", ")),
-    };
-    let reason = untasked
-        .iter()
-        .find_map(|untasked| untasked.reason.as_deref())
-        .map_or(String::new(), |reason| format!(": {reason}"));
-    Some(format!(
-        "{who} of round {n} of its review {} started on {} task{reason}",
-        if untasked.len() == 1 {
-            "hasn't"
-        } else {
-            "haven't"
-        },
-        if untasked.len() == 1 { "its" } else { "their" },
-    ))
+    match named.as_slice() {
+        [] => None,
+        [_] => {
+            let one = &untasked[0];
+            let reason = one
+                .reason
+                .as_deref()
+                .map_or(String::new(), |reason| format!(": {reason}"));
+            Some(format!(
+                "the {} in terminal {} of round {n} of its review hasn't started on its task{reason}",
+                one.agent, one.address
+            ))
+        }
+        several => Some(format!(
+            "{} agents of round {n} of its review haven't started on their task: {}",
+            several.len(),
+            several.join("; ")
+        )),
+    }
 }
 
 /// What waits for round `n` of the review of `worktree`. A record this can't read says
@@ -696,25 +709,25 @@ mod tests {
     }
 
     #[test]
-    fn detail_names_each_agent_that_never_got_its_task() {
-        let agent = |agent: &str, address: &str| Untasked {
+    fn detail_names_each_agent_that_has_not_started_with_its_own_reason() {
+        let agent = |agent: &str, address: &str, reason: &str| Untasked {
             agent: agent.to_string(),
             address: address.to_string(),
             message: None,
-            reason: Some("a dialogue is open".to_string()),
+            reason: Some(reason.to_string()),
             at: 0,
             turn: None,
             told: false,
             typed: false,
         };
 
-        let one = detail(2, &[agent("security reviewer", "t7")]);
+        let one = detail(2, &[agent("security reviewer", "t7", "a dialogue is open")]);
         let three = detail(
             2,
             &[
-                agent("security reviewer", "t7"),
-                agent("verifier", "t8"),
-                agent("verifier", "t9"),
+                agent("security reviewer", "t7", MIGHT_WAIT),
+                agent("standards reviewer", "t8", "t8 is blocked (permission)"),
+                agent("verifier", "t9", "a dialogue is open"),
             ],
         );
 
@@ -725,10 +738,10 @@ mod tests {
             )
         );
         assert_eq!(
-            three.as_deref(),
-            Some(
-                "the security reviewer in terminal t7, the verifier in terminal t8 and the verifier in terminal t9 of round 2 of its review haven't started on their task: a dialogue is open"
-            )
+            three,
+            Some(format!(
+                "3 agents of round 2 of its review haven't started on their task: the security reviewer in terminal t7: {MIGHT_WAIT}; the standards reviewer in terminal t8: t8 is blocked (permission); the verifier in terminal t9: a dialogue is open"
+            ))
         );
         assert_eq!(detail(2, &[]), None);
     }
