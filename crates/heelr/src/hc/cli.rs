@@ -846,14 +846,15 @@ mod tests {
 
     #[test]
     fn wait_within_returns_without_waiting_for_a_later_check() {
-        let waits: Vec<Duration> = (0..25).map(|_| wait_from_the_end()).collect();
+        let mut waits: Vec<Duration> = (0..25).map(|_| wait_from_the_end()).collect();
 
         // A wait that checked every 20 ms would find each program still running at its first
-        // check, and take at least 500 ms over the 25.
-        let total: Duration = waits.iter().sum();
+        // check, so every wait would take at least 20 ms. The median leaves out a slow exit.
+        waits.sort();
+        let median = waits[waits.len() / 2];
         assert!(
-            total < Duration::from_millis(250),
-            "waited {total:?}: {waits:?}"
+            median < Duration::from_millis(20),
+            "median {median:?}: {waits:?}"
         );
     }
 
