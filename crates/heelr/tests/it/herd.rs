@@ -544,6 +544,29 @@ fn settings_set_with_space_writes_and_records_the_spaces_own_level() {
 }
 
 #[test]
+fn settings_set_and_unset_with_space_take_a_space_named_with_its_machine() {
+    let herd = Herd::start();
+    let space = herd.state().join("spaces").join(SPACE);
+    let named = format!("laptop/{SPACE}");
+
+    let set = herd.heelr(&["settings", "set", "--space", &named, "review.rounds", "5"]);
+    let written = fs::read_to_string(space.join("settings.json")).unwrap();
+    let unset = herd.heelr(&["settings", "unset", "--space", &named, "review.rounds"]);
+
+    assert!(
+        set.starts_with(&format!("`review.rounds` is 5 in space {SPACE}, in ")),
+        "{set}"
+    );
+    assert_eq!(written, "{\n  \"review\": {\n    \"rounds\": 5\n  }\n}\n");
+    assert!(
+        unset.starts_with(&format!(
+            "`review.rounds` isn't set in space {SPACE} any more"
+        )),
+        "{unset}"
+    );
+}
+
+#[test]
 fn settings_set_with_space_prints_its_own_change_when_it_writes_a_broken_file_afresh() {
     let herd = Herd::start();
     let space = herd.state().join("spaces").join(SPACE);

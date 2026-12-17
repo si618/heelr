@@ -730,8 +730,11 @@ fn open(
 }
 
 /// The commit Heelr recorded when `heelr run start --worktree` made the worktree at `root`,
-/// before its worker could act, which a review of it reads its rules from. A ref names no
-/// commit here, because the worker can move any of them, a base branch's local ref and its
+/// before its worker could act, which a review of it reads its rules from. That's the
+/// drover's `HEAD` when the run started, so an earlier worker that moved `main` reaches a
+/// later run's rules, and the record is a file a worker can append to: PLAN.md's "What an
+/// agent can get past" accepts both. Once the run starts, no ref names the commit,
+/// because the worker can move any of them, a base branch's local ref and its
 /// remote-tracking ref alike, to a commit of its own. So a rules change that lands on a
 /// base branch mid-run applies from the next run.
 ///
