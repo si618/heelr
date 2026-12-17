@@ -899,7 +899,7 @@ test("inboxRows show a drover that hasn't been told its news as a blocked row", 
       role: "drover",
       run: null,
       since: 0,
-      detail: "`hc` hasn't sent it 1 piece of news",
+      detail: "`hc` hasn't sent the drover 1 piece of news",
     },
   ];
 

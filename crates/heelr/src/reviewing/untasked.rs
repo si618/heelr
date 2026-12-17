@@ -23,6 +23,10 @@ use crate::state::{Space, write_whole};
 /// start, after `hc` itself waited up to 60 seconds for the agent to be ready.
 pub(super) const GRACE_MS: u64 = 60_000;
 
+/// Why a task that `hc` typed, and that the agent started no turn on, still counts as not
+/// sent.
+const MIGHT_WAIT: &str = "it started no turn on its task, which might wait in its prompt";
+
 /// An agent of a round whose task `hc` didn't send, as `reviews/<worktree>.round-<n>.untasked`
 /// holds it, one to a line of a JSON array.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +49,10 @@ pub(super) struct Untasked {
     /// Whether the news that the round needs the engineer has been made.
     #[serde(default)]
     pub told: bool,
+    /// Whether `hc` typed the message and the agent started no turn on it, so it might wait
+    /// in the agent's prompt. It's never typed again: a turn the agent starts says it went.
+    #[serde(default)]
+    pub typed: bool,
 }
 
 /// Records that `hc` started `agent` in the terminal `address` for round `n` of the review
@@ -75,6 +83,7 @@ pub(super) fn note(
         at,
         turn: hc.terminal(address).ok().map(|detail| detail.turn),
         told: false,
+        typed: false,
     });
     write(space, worktree, n, &waiting)
 }
@@ -112,15 +121,17 @@ pub(super) fn retry(
     for mut untasked in waiting {
         // A send the watcher's limit ended after `hc` typed the message is reported as failed,
         // so an agent that has started a turn since the record, or works, got its task.
-        if let Some(turn) = untasked.turn
-            && hc.terminal(&untasked.address).is_ok_and(|detail| {
+        let detail = hc.terminal(&untasked.address).ok();
+        let took = |turn: u64| {
+            detail.as_ref().is_some_and(|detail| {
                 detail.turn > turn
                     || detail
                         .status
                         .as_ref()
                         .is_some_and(|status| status.state == AgentState::Working)
             })
-        {
+        };
+        if untasked.turn.is_some_and(took) {
             tried.lines.push(format!(
                 "{heading}: the {} in terminal {} has its task",
                 untasked.agent, untasked.address
@@ -129,7 +140,21 @@ pub(super) fn retry(
         }
         let sent = match untasked.message.as_deref() {
             None => Err("Heelr couldn't read its template, so it has nothing to type".to_string()),
+            Some(_) if untasked.typed => Err(MIGHT_WAIT.to_string()),
             Some(message) => match hc.send(&untasked.address, message) {
+                Ok(typed) if typed.not_started() => {
+                    // The message might wait in the prompt, so it's kept and never typed again,
+                    // and the turn the agent had before it says whether it went.
+                    untasked.typed = true;
+                    if let Some(detail) = &detail {
+                        untasked.turn = Some(detail.turn);
+                    }
+                    tried.lines.push(format!(
+                        "{heading}: typed the task into the {} in terminal {}, which started no turn on it",
+                        untasked.agent, untasked.address
+                    ));
+                    Err(MIGHT_WAIT.to_string())
+                }
                 Ok(_) => Ok(true),
                 Err(error) if is_not_found(&error) => Ok(false),
                 Err(error) => Err(error.to_string()),
@@ -419,6 +444,55 @@ mod tests {
     }
 
     #[test]
+    fn retry_keeps_a_task_the_agent_started_no_turn_on_and_never_types_it_again() {
+        let (_state, repo, space, owed) = started_unsent();
+        let mut hc = waiting_in_t99(&repo);
+        hc.terminals.last_mut().unwrap().turn = 4;
+        hc.not_started.set(true);
+
+        let first = retry_review(&hc, &space, "sp1", &owed, 20);
+        let second = retry_review(&hc, &space, "sp1", &owed, 5 + GRACE_MS);
+
+        assert_eq!(typed_into(&hc), ["t99"]);
+        assert!(
+            first.line.contains("which started no turn on it"),
+            "{}",
+            first.line
+        );
+        let waiting = read(&space, &name_of(&repo), 1).unwrap();
+        assert_eq!(waiting[0].turn, Some(4));
+        assert!(waiting[0].typed);
+        let detail = second.closed.map(|closed| closed.detail);
+        assert!(
+            detail.as_deref().is_some_and(
+                |detail| detail.ends_with("never got its task: t99 is blocked (permission)")
+            ),
+            "{detail:?}"
+        );
+        assert!(
+            second.line.contains("so the round needs you: it started no turn on its task, which might wait in its prompt"),
+            "{}",
+            second.line
+        );
+    }
+
+    #[test]
+    fn retry_lets_go_of_a_typed_task_once_the_agent_starts_a_turn() {
+        let (_state, repo, space, owed) = started_unsent();
+        let mut hc = waiting_in_t99(&repo);
+        hc.terminals.last_mut().unwrap().turn = 4;
+        hc.not_started.set(true);
+        retry_review(&hc, &space, "sp1", &owed, 20);
+        hc.terminals.last_mut().unwrap().turn = 5;
+
+        let said = retry_review(&hc, &space, "sp1", &owed, 35);
+
+        assert_eq!(typed_into(&hc), ["t99"]);
+        assert!(said.line.contains("has its task"), "{}", said.line);
+        assert!(!space.untasked(&name_of(&repo), 1).exists());
+    }
+
+    #[test]
     fn retry_types_nothing_into_an_agent_that_works() {
         let (_state, repo, space, owed) = started_unsent();
         let mut waiting = read(&space, &name_of(&repo), 1).unwrap();
@@ -566,6 +640,7 @@ mod tests {
             at: 0,
             turn: None,
             told: false,
+            typed: false,
         };
 
         let one = detail(2, &[agent("security reviewer", "t7")]);

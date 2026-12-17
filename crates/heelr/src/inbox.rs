@@ -443,7 +443,7 @@ pub fn note_untold(items: &mut Vec<Item>, untold: &[News], live: &[Entry], at: u
         more => format!("{more} pieces of news"),
     };
     let note = format!(
-        "`hc` hasn't sent it {pieces}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+        "`hc` hasn't sent the drover {pieces}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
     );
     if let Some(item) = items
         .iter_mut()
@@ -1292,7 +1292,7 @@ mod tests {
         assert_eq!(
             items[0].detail.as_deref(),
             Some(
-                "`hc` hasn't sent it 2 pieces of news: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+                "`hc` hasn't sent the drover 2 pieces of news: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
             )
         );
     }
@@ -1332,7 +1332,7 @@ mod tests {
             items[0]
                 .detail
                 .as_deref()
-                .is_some_and(|detail| detail.contains("hasn't sent it 1 piece of news")),
+                .is_some_and(|detail| detail.contains("hasn't sent the drover 1 piece of news")),
             "{items:?}"
         );
     }
