@@ -39,8 +39,10 @@ pub(super) struct Untasked {
     /// What to type: the template's instructions and the task. `None` when the template
     /// couldn't be read, so nothing can be typed.
     pub message: Option<String>,
-    /// Why the agent hasn't started on its task: what `hc` said when it didn't send it, or
-    /// Heelr's own [`MIGHT_WAIT`] once `hc` typed it and the agent started no turn.
+    /// Why the agent hasn't started on its task. It's what `hc` said when it started the agent
+    /// without sending it, until the watcher's try after [`GRACE_MS`] puts what held it up
+    /// then: a refused send, Heelr's own words for a template it couldn't read, or
+    /// [`MIGHT_WAIT`] once `hc` typed the task and the agent started no turn.
     pub reason: Option<String>,
     /// When `hc` started the agent, in milliseconds since the Unix epoch.
     pub at: u64,
@@ -173,7 +175,7 @@ pub(super) fn retry(
                 }
                 Ok(_) => Ok(true),
                 Err(error) if is_not_found(&error) => Ok(false),
-                Err(error) => Err(error.to_string()),
+                Err(error) => Err(send_failed(&untasked.address, &error)),
             },
         };
         match sent {
@@ -214,6 +216,20 @@ pub(super) fn retry(
             })
     });
     Ok(tried)
+}
+
+/// Why a send of the task to `address` failed, without the task: `hc`'s error names each
+/// argument of the command, and the task is one of them.
+fn send_failed(address: &str, error: &Error) -> String {
+    match error {
+        Error::HcFailed { stderr, .. } => {
+            format!("`hc send {address}` failed: {}", stderr.trim())
+        }
+        Error::HcOutput { source, .. } => {
+            format!("couldn't read the output of `hc send {address}`: {source}")
+        }
+        other => other.to_string(),
+    }
 }
 
 /// The news's detail for `untasked`, the agents of round `n` that haven't started on their
@@ -716,6 +732,20 @@ mod tests {
             .map(|untasked| (untasked.agent.as_str(), untasked.address.as_str()))
             .collect();
         assert_eq!(agents, [("verifier", "t99"), ("verifier", "t100")]);
+    }
+
+    #[test]
+    fn send_failed_leaves_the_task_out_of_why_a_send_failed() {
+        let failed = Error::HcFailed {
+            args: ["send", "--json", "t99", "instructions\n\nthe whole task"]
+                .map(str::to_string)
+                .to_vec(),
+            stderr: "t99 is blocked (permission)\n".to_string(),
+        };
+
+        let why = send_failed("t99", &failed);
+
+        assert_eq!(why, "`hc send t99` failed: t99 is blocked (permission)");
     }
 
     #[test]
