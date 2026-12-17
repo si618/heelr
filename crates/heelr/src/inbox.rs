@@ -27,8 +27,10 @@ pub const NO_DROVER_DETAIL: &str = "run `heelr up`";
 
 /// How long news waits for the drover before the inbox says it hasn't been told. An idle
 /// drover takes a line in under a second, and the watcher tries again at each heartbeat,
-/// every 15 seconds.
-pub const UNTOLD_AFTER_MS: u64 = 60 * 1000;
+/// every 15 seconds. A drover that keeps `heelr news wait --held 60` running gets news `hc`
+/// couldn't send within about 77 seconds: the minute, the watcher's next heartbeat, and
+/// the wait's next look. So news that waits 2 minutes reached the drover neither way.
+pub const UNTOLD_AFTER_MS: u64 = 2 * 60 * 1000;
 
 /// How long a failed run stays in the inbox once its terminal is gone: a day, which is how
 /// long `hc` lists a finished terminal.
@@ -443,7 +445,7 @@ pub fn note_untold(items: &mut Vec<Item>, untold: &[News], live: &[Entry], at: u
         more => format!("{more} pieces of news"),
     };
     let note = format!(
-        "`hc` hasn't sent the drover {pieces}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+        "`hc` hasn't sent the drover {pieces}, and no `heelr news wait` took it: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
     );
     if let Some(item) = items
         .iter_mut()
@@ -570,6 +572,7 @@ mod tests {
     use crate::hc::{Detail, ROLE_LABEL, RUN_LABEL, Reported, SPACE_LABEL};
     use crate::run::Progress;
     use crate::state::Space;
+    use std::time::Duration;
 
     const DAY: u64 = FAILED_KEPT_MS;
 
@@ -1272,7 +1275,17 @@ mod tests {
     }
 
     #[test]
-    fn note_untold_says_the_drover_was_not_told_news_that_waited_a_minute() {
+    fn untold_after_leaves_a_wait_held_a_minute_time_to_take_the_news() {
+        let caught_by = crate::news_wait::HELD + Duration::from_secs(15) + crate::news_wait::POLL;
+
+        let after = Duration::from_millis(UNTOLD_AFTER_MS);
+
+        assert_eq!(after, Duration::from_secs(120));
+        assert!(after > caught_by, "{after:?} isn't after {caught_by:?}");
+    }
+
+    #[test]
+    fn note_untold_says_the_drover_was_not_told_news_that_waited_two_minutes() {
         let live = [
             worker("t2", "blocked", "fix-anchors"),
             entry("t1", Some("idle"), Some("drover"), None),
@@ -1292,13 +1305,13 @@ mod tests {
         assert_eq!(
             items[0].detail.as_deref(),
             Some(
-                "`hc` hasn't sent the drover 2 pieces of news: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+                "`hc` hasn't sent the drover 2 pieces of news, and no `heelr news wait` took it: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
             )
         );
     }
 
     #[test]
-    fn note_untold_says_nothing_of_news_younger_than_a_minute() {
+    fn note_untold_says_nothing_of_news_younger_than_two_minutes() {
         let live = [entry("t1", Some("idle"), Some("drover"), None)];
         let untold = [news(5, Kind::Ready, "a", "t3", None)];
         let mut items = Vec::new();
