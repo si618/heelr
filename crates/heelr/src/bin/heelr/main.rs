@@ -179,9 +179,11 @@ fn main() -> ExitCode {
             if let Some(space) = &here {
                 let live = status::live(&hc, space);
                 report = doctor::with_space(report, space, live.as_deref());
+                // Project skills and settings are the drover's folder's, not this one's.
+                let start = live.as_deref().ok().and_then(heelr::skills::drover_folder);
                 let skills = state::root_from_env()
                     .ok()
-                    .and_then(|root| heelr::skills::of_space_from_env(&root, space));
+                    .and_then(|root| heelr::skills::of_space_from_env(&root, space, start));
                 let config = heelr::usage::claude_code_config_folder_from_env();
                 report = doctor::with_skills(report, skills.as_ref(), config.as_deref());
             }
@@ -271,7 +273,12 @@ fn main() -> ExitCode {
                     &options,
                 )?;
                 // Read once the playbook is the space's, so it covers the one the drover reads.
-                let skills = heelr::skills::of_space_from_env(&root, &up.space);
+                // A drover started now starts in this folder, and a live one in its own.
+                let start = status::live(&hc, &up.space)
+                    .ok()
+                    .as_deref()
+                    .and_then(heelr::skills::drover_folder);
+                let skills = heelr::skills::of_space_from_env(&root, &up.space, start);
                 let config = heelr::usage::claude_code_config_folder_from_env();
                 Ok(up::WithSkills::new(up, skills, config.as_deref()))
             })

@@ -16,6 +16,10 @@ impl Home {
             dir: TempDir::new().unwrap(),
         };
         fs::create_dir_all(home.config()).unwrap();
+        home.write(
+            &home.plugins().join("installed_plugins.json"),
+            r#"{"version": 2, "plugins": {}}"#,
+        );
         fs::create_dir_all(home.repo().join(".git")).unwrap();
         fs::create_dir_all(home.start()).unwrap();
         home
@@ -23,6 +27,28 @@ impl Home {
 
     fn config(&self) -> PathBuf {
         self.dir.path().join(".claude")
+    }
+
+    fn plugins(&self) -> PathBuf {
+        self.config().join("plugins")
+    }
+
+    /// Installs the plugin `key` with `skills` in its `skills/` folder, and records it.
+    fn install_plugin(&self, key: &str, skills: &[&str]) -> PathBuf {
+        let install = self.plugins().join("cache").join(key.replace('@', "-"));
+        for skill in skills {
+            self.install(&install.join("skills"), skill);
+        }
+        let record = self.plugins().join("installed_plugins.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&record).unwrap()).unwrap();
+        json["plugins"][key] = serde_json::json!([{
+            "scope": "user",
+            "installPath": install,
+            "version": "1.0.0"
+        }]);
+        fs::write(&record, json.to_string()).unwrap();
+        install
     }
 
     fn repo(&self) -> PathBuf {
@@ -36,6 +62,7 @@ impl Home {
     fn places(&self) -> Places {
         Places {
             config: Some(self.config()),
+            plugins: Some(self.plugins()),
             start: self.start(),
         }
     }
@@ -371,4 +398,161 @@ fn of_space_checks_the_skills_the_spaces_copy_of_its_playbook_names() {
         named.as_ref().map(unavailable),
         Some(vec![("tdd", &Why::NotInstalled)])
     );
+}
+
+#[test]
+fn check_finds_a_skill_an_installed_plugin_provides_whatever_skill_overrides_says() {
+    let home = Home::new();
+    home.install_plugin("agent-skills@addy", &["tdd"]);
+    home.write(
+        &home.config().join("settings.json"),
+        r#"{"skillOverrides": {"tdd": "off"}}"#,
+    );
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &home.places());
+
+    assert_eq!(unavailable(&skills), []);
+}
+
+#[test]
+fn check_finds_a_skill_in_a_folder_a_plugins_manifest_adds() {
+    let home = Home::new();
+    let install = home.install_plugin("tools@team", &[]);
+    home.install(&install.join("more"), "to-spec");
+    home.write(&install.join("grill-me").join("SKILL.md"), "---\n---\n");
+    home.install(&home.dir.path().join("outside"), "caveman");
+    home.write(
+        &install.join(".claude-plugin").join("plugin.json"),
+        r#"{"name": "tools", "skills": ["./more", "grill-me", "../../../../outside"]}"#,
+    );
+
+    let skills = check(
+        &names(&["to-spec", "grill-me", "caveman"]),
+        Some(CLAUDE_TEMPLATE),
+        &home.places(),
+    );
+
+    assert_eq!(unavailable(&skills), [("caveman", &Why::NotInstalled)]);
+}
+
+#[test]
+fn check_says_a_plugin_is_turned_off_by_the_highest_file_that_sets_it() {
+    let home = Home::new();
+    home.install_plugin("one@team", &["tdd"]);
+    home.install_plugin("two@team", &["to-spec"]);
+    let user = home.config().join("settings.json");
+    home.write(
+        &user,
+        r#"{"enabledPlugins": {"one@team": false, "two@team": false}}"#,
+    );
+    home.write(
+        &home.start().join(".claude").join("settings.json"),
+        r#"{"enabledPlugins": {"two@team": true}}"#,
+    );
+
+    let skills = check(
+        &names(&["tdd", "to-spec"]),
+        Some(CLAUDE_TEMPLATE),
+        &home.places(),
+    );
+
+    assert_eq!(
+        unavailable(&skills),
+        [(
+            "tdd",
+            &Why::PluginOff {
+                plugin: "one@team".to_string(),
+                file: user
+            }
+        )]
+    );
+}
+
+#[test]
+fn check_says_a_plugin_might_provide_a_skill_when_the_record_cant_be_read() {
+    let home = Home::new();
+    let record = home.plugins().join("installed_plugins.json");
+    fs::write(&record, "{not json").unwrap();
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &home.places());
+
+    assert_eq!(
+        unavailable(&skills),
+        [(
+            "tdd",
+            &Why::NotFound {
+                record: record.clone()
+            }
+        )]
+    );
+    assert_eq!(
+        skills.fix(Some(&home.config())),
+        Some(
+            "see in Claude Code's `/plugin` whether a plugin provides `tdd` before you install it"
+                .to_string()
+        )
+    );
+    assert!(
+        skills.summary().contains("so a plugin might provide it"),
+        "{}",
+        skills.summary()
+    );
+}
+
+#[test]
+fn drover_folder_is_the_live_drovers_folder() {
+    let entry = |role: &str, cwd: &str| Entry {
+        address: "t1".to_string(),
+        agent: None,
+        status: None,
+        message: None,
+        kind: None,
+        cwd: Some(cwd.to_string()),
+        role: Some(Role::from(role)),
+        reviewer: None,
+        reviewer_title: None,
+        run: None,
+        progress: None,
+        delivery: None,
+        own: false,
+        turns: 0,
+        space_name: None,
+    };
+
+    let found = drover_folder(&[entry("worker", "/work/fix"), entry("drover", "/work/main")]);
+    let none = drover_folder(&[entry("worker", "/work/fix")]);
+
+    assert_eq!(found, Some(PathBuf::from("/work/main")));
+    assert_eq!(none, None);
+}
+
+#[test]
+fn check_reads_project_skills_and_settings_from_the_drovers_folder() {
+    let home = Home::new();
+    home.install(&home.start().join(".claude").join("skills"), "tdd");
+    let elsewhere = home.dir.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let here = Places {
+        start: elsewhere,
+        ..home.places()
+    };
+
+    let from_drover = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &home.places());
+    let from_here = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &here);
+
+    assert_eq!(unavailable(&from_drover), []);
+    assert_eq!(unavailable(&from_here), [("tdd", &Why::NotInstalled)]);
+}
+
+#[test]
+fn plugins_root_is_the_variable_else_plugins_in_the_config_folder() {
+    let config = PathBuf::from("home").join(".claude");
+
+    let named = plugins_root(Some(&config), |_| Some("cache".into()));
+    let empty = plugins_root(Some(&config), |_| Some("".into()));
+    let none = plugins_root(None, |_| None);
+
+    assert_eq!(named, Some(PathBuf::from("cache")));
+    assert_eq!(empty, Some(config.join("plugins")));
+    assert_eq!(none, None);
 }

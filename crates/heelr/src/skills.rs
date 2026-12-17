@@ -5,12 +5,13 @@
 //!
 //! Only Claude Code is checked. It loads a skill from a folder `<name>/SKILL.md` in
 //! `skills/` in its config folder, and in `.claude/skills/` of the folder it starts in and
-//! each folder above it to the repository's root. A plugin's skills are named
-//! `<plugin>:<skill>`, so a playbook's plain name never means one. `skillOverrides` in a
-//! settings file maps a skill's name to `on`, `name-only`, `user-invocable-only`, or
-//! `off`, and the last two hide the skill from the agent. A key in a higher settings
-//! file wins: `.claude/settings.local.json`, then `.claude/settings.json` of the folder it
-//! starts in, then `settings.json` in its config folder. Read from
+//! each folder above it to the repository's root. An installed plugin provides skills
+//! too, which [`plugins`] finds, when `enabledPlugins` doesn't turn the plugin off.
+//! `skillOverrides` in a settings file maps a skill's name to `on`, `name-only`,
+//! `user-invocable-only`, or `off`, and the last two hide the skill from the agent. It
+//! doesn't apply to a skill from a plugin installed from a marketplace. A key in a higher
+//! settings file wins: `.claude/settings.local.json`, then `.claude/settings.json` of the
+//! folder it starts in, then `settings.json` in its config folder. Read from
 //! <https://code.claude.com/docs/en/skills> and
 //! <https://code.claude.com/docs/en/settings> on 2026-12-17, for Claude Code 2.1.351.
 
@@ -21,10 +22,14 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::hc::DROVER_TEMPLATE;
+use crate::hc::Role;
 use crate::playbook;
 use crate::stamp;
 use crate::state::{Platform, Space};
+use crate::status::Entry;
 use crate::usage::claude_code_config_folder_from_env;
+
+mod plugins;
 
 /// The file of the drover's template, which says what program the drover runs.
 fn drover_template_file() -> String {
@@ -43,6 +48,9 @@ pub struct Places {
     /// Claude Code's config folder, which holds its personal `skills/` and the user's
     /// `settings.json`. `None` when no variable names a home folder.
     pub config: Option<PathBuf>,
+    /// Claude Code's plugins root, which holds its record of installed plugins. `None`
+    /// when no variable names a home folder.
+    pub plugins: Option<PathBuf>,
     /// The folder the drover starts in.
     pub start: PathBuf,
 }
@@ -72,10 +80,16 @@ pub struct Unavailable {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "why", rename_all = "kebab-case")]
 pub enum Why {
-    /// No folder Claude Code looks in holds `<skill>/SKILL.md`.
+    /// No folder Claude Code looks in holds `<skill>/SKILL.md`, and no installed plugin
+    /// provides it.
     NotInstalled,
+    /// No folder Claude Code looks in holds `<skill>/SKILL.md`, and its record of installed
+    /// plugins, `record`, couldn't be read, so a plugin might provide it.
+    NotFound { record: PathBuf },
     /// `skillOverrides` in `file` sets the skill to `value`, which hides it.
     TurnedOff { file: PathBuf, value: String },
+    /// Only the plugin `plugin` provides it, and `enabledPlugins` in `file` turns that off.
+    PluginOff { plugin: String, file: PathBuf },
 }
 
 impl Skills {
@@ -102,6 +116,18 @@ impl Skills {
                 for skill in unavailable {
                     let _ = match &skill.why {
                         Why::NotInstalled => write!(text, " `{}` isn't installed;", skill.skill),
+                        Why::NotFound { record } => write!(
+                            text,
+                            " `{}` isn't in a skills folder, and {} couldn't be read, so a plugin might provide it;",
+                            skill.skill,
+                            record.display()
+                        ),
+                        Why::PluginOff { plugin, file } => write!(
+                            text,
+                            " `{}` comes from the plugin `{plugin}`, which `enabledPlugins` turns off in {};",
+                            skill.skill,
+                            file.display()
+                        ),
                         Why::TurnedOff { file, value } => write!(
                             text,
                             " `{}` is turned off, set to `{value}` in `skillOverrides` in {};",
@@ -139,12 +165,21 @@ impl Skills {
             ));
         }
         for skill in unavailable {
-            if let Why::TurnedOff { file, .. } = &skill.why {
-                fixes.push(format!(
+            match &skill.why {
+                Why::NotInstalled => {}
+                Why::NotFound { .. } => fixes.push(format!(
+                    "see in Claude Code's `/plugin` whether a plugin provides `{}` before you install it",
+                    skill.skill
+                )),
+                Why::TurnedOff { file, .. } => fixes.push(format!(
                     "remove `{}` from `skillOverrides` in {}, or set it to `on`",
                     skill.skill,
                     file.display()
-                ));
+                )),
+                Why::PluginOff { plugin, file } => fixes.push(format!(
+                    "set `{plugin}` to true in `enabledPlugins` in {}",
+                    file.display()
+                )),
             }
         }
         (!fixes.is_empty()).then(|| fixes.join("; "))
@@ -192,21 +227,49 @@ pub fn of_space(space: &Space, templates: Option<&Path>, places: &Places) -> Opt
     Some(check(&named, template.as_deref(), places))
 }
 
-/// Where this process's Claude Code keeps its skills, for a drover that starts in the
-/// folder this runs in. `None` when that folder can't be read.
-pub fn places_from_env() -> Option<Places> {
+/// The folder the space's live drover started in, from its terminals `live`. `None` when
+/// it has no live drover, or `hc` gave no folder for it.
+pub fn drover_folder(live: &[Entry]) -> Option<PathBuf> {
+    live.iter()
+        .find(|entry| entry.role == Some(Role::Drover))
+        .and_then(|entry| entry.cwd.as_deref())
+        .filter(|cwd| !cwd.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The plugins root: the folder `CLAUDE_CODE_PLUGIN_CACHE_DIR` names, else `plugins` in
+/// Claude Code's config folder `config`. `var` reads an environment variable.
+pub fn plugins_root(
+    config: Option<&Path>,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    var("CLAUDE_CODE_PLUGIN_CACHE_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| config.map(|config| config.join("plugins")))
+}
+
+/// Where this process's Claude Code keeps its skills, for a drover that starts in `start`,
+/// or else in the folder this runs in. `None` when neither is known.
+pub fn places_from_env(start: Option<PathBuf>) -> Option<Places> {
+    let config = claude_code_config_folder_from_env();
     Some(Places {
-        config: claude_code_config_folder_from_env(),
-        start: std::env::current_dir().ok()?,
+        plugins: plugins_root(config.as_deref(), |name| std::env::var_os(name)),
+        config,
+        start: match start {
+            Some(start) => start,
+            None => std::env::current_dir().ok()?,
+        },
     })
 }
 
 /// [`of_space`] for the space `space` under the state folder `root`, with the templates
-/// folder and the places this process's environment gives.
-pub fn of_space_from_env(root: &Path, space: &str) -> Option<Skills> {
+/// folder and the places this process's environment gives, for a drover that starts in
+/// `start`, or else in the folder this runs in.
+pub fn of_space_from_env(root: &Path, space: &str, start: Option<PathBuf>) -> Option<Skills> {
     let space = Space::own(root, space).ok()?;
     let templates = stamp::templates_folder(Platform::current(), |name| std::env::var_os(name));
-    of_space(&space, templates.as_deref(), &places_from_env()?)
+    of_space(&space, templates.as_deref(), &places_from_env(start)?)
 }
 
 /// Checks `named` for the agent that the drover's template `template` runs. A template
@@ -239,18 +302,11 @@ pub fn check(named: &[String], template: Option<&str>, places: &Places) -> Skill
     }
     let folders = skill_folders(places);
     let settings = settings_files(places);
+    let installed = places.plugins.as_deref().and_then(plugins::installed);
     let unavailable = named
         .iter()
         .filter_map(|skill| {
-            let why = if !plain(skill)
-                || !folders
-                    .iter()
-                    .any(|folder| folder.join(skill).join("SKILL.md").is_file())
-            {
-                Why::NotInstalled
-            } else {
-                hidden(skill, &settings)?
-            };
+            let why = why(skill, &folders, &settings, installed.as_deref(), places)?;
             Some(Unavailable {
                 skill: skill.clone(),
                 why,
@@ -261,6 +317,71 @@ pub fn check(named: &[String], template: Option<&str>, places: &Places) -> Skill
         named: named.to_vec(),
         unavailable,
     }
+}
+
+/// Why the agent can't load `skill`, or `None` when it can. A plugin that provides it and
+/// that `enabledPlugins` leaves on is enough, because `skillOverrides` doesn't reach a
+/// marketplace plugin's skill. `installed` is `None` when the record of installed plugins
+/// couldn't be read.
+fn why(
+    skill: &str,
+    folders: &[PathBuf],
+    settings: &[PathBuf],
+    installed: Option<&[plugins::Plugin]>,
+    places: &Places,
+) -> Option<Why> {
+    if !plain(skill) {
+        return Some(Why::NotInstalled);
+    }
+    let providers: Vec<&plugins::Plugin> = installed
+        .unwrap_or_default()
+        .iter()
+        .filter(|plugin| plugin.provides(skill))
+        .collect();
+    let mut off = None;
+    for plugin in &providers {
+        // A plugin that's on provides the skill.
+        let file = plugin_off(&plugin.key, settings)?;
+        off = off.or(Some((plugin.key.clone(), file)));
+    }
+    if folders
+        .iter()
+        .any(|folder| folder.join(skill).join("SKILL.md").is_file())
+    {
+        return hidden(skill, settings);
+    }
+    if let Some((plugin, file)) = off {
+        return Some(Why::PluginOff { plugin, file });
+    }
+    match (installed, &places.plugins) {
+        (None, Some(root)) => Some(Why::NotFound {
+            record: plugins::record(root),
+        }),
+        _ => Some(Why::NotInstalled),
+    }
+}
+
+/// The settings file that turns the plugin `key` off: the highest of `files` whose
+/// `enabledPlugins` sets it, when that sets it to false. A plugin no file sets is on,
+/// because installing one writes it there.
+fn plugin_off(key: &str, files: &[PathBuf]) -> Option<PathBuf> {
+    for file in files {
+        let Some(on) =
+            read_json(file).and_then(|json| json.get("enabledPlugins")?.get(key)?.as_bool())
+        else {
+            continue;
+        };
+        return (!on).then(|| file.clone());
+    }
+    None
+}
+
+/// The JSON in `file`. `None` when it can't be read or isn't JSON, which counts as a file
+/// that sets nothing.
+fn read_json(file: &Path) -> Option<serde_json::Value> {
+    fs::read_to_string(file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
 }
 
 /// Whether `name` can be a folder's name in `skills/`: no path in it.
@@ -313,16 +434,12 @@ fn settings_files(places: &Places) -> Vec<PathBuf> {
 /// isn't JSON is passed over, as one that sets nothing.
 fn hidden(skill: &str, files: &[PathBuf]) -> Option<Why> {
     for file in files {
-        let Some(value) = fs::read_to_string(file)
-            .ok()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-            .and_then(|json| {
-                json.get("skillOverrides")?
-                    .get(skill)?
-                    .as_str()
-                    .map(str::to_string)
-            })
-        else {
+        let Some(value) = read_json(file).and_then(|json| {
+            json.get("skillOverrides")?
+                .get(skill)?
+                .as_str()
+                .map(str::to_string)
+        }) else {
             continue;
         };
         return HIDDEN.contains(&value.as_str()).then(|| Why::TurnedOff {
