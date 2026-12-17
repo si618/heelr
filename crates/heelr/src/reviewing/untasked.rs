@@ -192,6 +192,9 @@ pub(super) fn retry(
                         "{heading}: the {} in terminal {} still hasn't got its task, so the round needs you: {why}",
                         untasked.agent, untasked.address
                     ));
+                    // The news gives what held the task up at this try, which can differ from
+                    // what held it up at the start.
+                    untasked.reason = Some(why);
                     needs_you.push(untasked.clone());
                 }
                 kept.push(untasked);
@@ -405,7 +408,7 @@ mod tests {
         let expected = Closed {
             run: "fix-anchors".to_string(),
             close: Close::Stopped,
-            detail: "the standards reviewer in terminal t99 of round 1 of its review hasn't started on its task: t99 is blocked (permission)".to_string(),
+            detail: "the standards reviewer in terminal t99 of round 1 of its review hasn't started on its task: `hc send t99` failed: blocked".to_string(),
         };
         assert_eq!(first.closed, Some(expected));
         assert!(
@@ -649,6 +652,13 @@ mod tests {
             said.line
         );
         assert!(space.untasked(&name_of(&repo), 1).exists());
+        let detail = said.closed.map(|closed| closed.detail);
+        assert!(
+            detail.as_deref().is_some_and(|detail| detail.ends_with(
+                "hasn't started on its task: Heelr couldn't read its template, so it has nothing to type"
+            )),
+            "{detail:?}"
+        );
     }
 
     #[test]
