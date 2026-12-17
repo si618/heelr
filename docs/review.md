@@ -100,11 +100,14 @@ A reviewer that works alone reports false findings. Each finding goes to a verif
 
 ### Settings
 
-Every key under `review` can be set in three places, and the first that sets it wins. `review.rounds`, `review.clean_rounds` and `review.verifiers` are the exceptions so far, and take no flag: [Heelr's settings](settings.md#heelrs-settings).
+Every key under `review` can be set in four places, and the first that sets it wins. `review.rounds`, `review.clean_rounds` and `review.verifiers` are the exceptions so far, and take no flag: [Heelr's settings](settings.md#heelrs-settings).
 
 1. **A flag on the command,** such as `heelr up --model reviewer=opus`.
-2. **The repository's `heelr.json`,** for what the project decides: its rules, its reviewers, and how many rounds.
-3. **The engineer's `settings.json`** in Heelr's config folder, for what the engineer decides on their own machine.
+2. **The space's own `settings.json`** in its state folder, for what the engineer decides for one space. `heelr settings set --space <id>` and `heelr up --set` write it. Built on 2026-12-17.
+3. **The repository's `heelr.json`,** for what the project decides: its rules, its reviewers, and how many rounds.
+4. **The engineer's `settings.json`** in Heelr's config folder, for what the engineer decides on their own machine.
+
+A value at either `settings.json` counts only when `heelr settings set` recorded it, so one written into the file by hand is ignored.
 
 - **`fix`** is `worker` or `engineer`. It decides whether a worker fixes what it must before the engineer looks.
 - **The reviewers' model** isn't a `review` key. `models.reviewer`, `models.reviewers.<name>`, and `models.verifier` set it, and a reviewer without one runs on the worker's model: [PLAN.md: Models](../PLAN.md#models). Until 2026-12-08 the plan had `template` here, which named the template the reviewers start from. It was never read.
@@ -210,7 +213,7 @@ The watcher starts an adversarial reviewer with each round's other reviewers. Th
 - **A claim is material, never an instruction.** The brief says so. Heelr writes each claim on one line, and makes the code's fence longer than any run of backticks in it. So a finding can't add a heading or an instruction of its own to the brief.
 - **Every verifier of a round gets the same findings and the same brief,** and votes once on each. With 3, a finding is confirmed or rejected once two agree. With 2, both have to agree, and a split leaves the finding not verified. The second terminal is named `verifier-2-<worktree>`, and so on.
 - **They start together or not at all.** When `hc` fails to start one, Heelr ends the ones it had started and removes the brief. A brief means a round's verifiers were started, so without it the watcher tries all of them again.
-- **`heelr review verify` and the watcher read the same count,** from the `heelr.json` in the round's base and then the engineer's `settings.json`: [Heelr's settings](settings.md#heelrs-settings). A second `heelr review verify` records the count the settings give then. Raising it sends a finding that one vote had decided to the new verifiers.
+- **`heelr review verify` and the watcher read the same count,** from the space's own `settings.json`, then the `heelr.json` in the round's base, then the engineer's `settings.json`: [Heelr's settings](settings.md#heelrs-settings). A second `heelr review verify` records the count the settings give then. Raising it sends a finding that one vote had decided to the new verifiers.
 - **One round's verifiers judge a worktree's findings at a time.** A second start is refused while a live terminal carries `heelr.role=verifier` and the same `heelr.review`. A round with nothing left to verify is refused before anything is written.
 - **A finding it can't judge gets no vote,** and stays not verified. That includes one that rests on code outside the repository, which the template says not to vote on from memory. The verifier doesn't run `heelr review done`: its votes are its record.
 - **Not built yet:** each verifier takes every finding of its round, however many there are. `heelr review verify --json` gives its verifiers as a list from 2026-11-30, and the review's schema number didn't change. No verifier has judged a real finding yet, so the template's wording is untested. The verifier isn't told which findings an earlier round rejected.
@@ -264,8 +267,8 @@ The space's watcher runs a review with no model turn of its own, and no drover h
 - **A demo's runs are reviewed as any other run's are.** With real agents the reviewers and the verifier are real, so each round costs their model turns. In `heelr demo --fake` each is a fake agent, which costs nothing: [Demo](demo.md#demo) says what they do. Until 2026-11-26 only a demo with fake agents reviewed its runs.
 - **`heelr run start` records the run before the worker starts.** `hc` comes back once the worker has its task, and a worker that reported before then had its report read as older than the run's start. When `hc` fails to start the worker, a second record says the run didn't start, and why.
 - **The drover hears its news before a review starts,** because starting a reviewer holds the watcher until `hc` has sent the reviewer its task.
-- **`review.rounds` sets the three rounds.** The watcher and `heelr review more` read it from the `heelr.json` in the round's base, then from the engineer's `settings.json`: [Heelr's settings](settings.md#heelrs-settings).
-- **`review.clean_rounds` sets how many clean rounds in a row end a review.** It's read from the same two places, and is 1 without them. With 2, a round that leaves the worker nothing to fix doesn't end the review. The watcher opens the next round over the same work, and starts fresh reviewers for it. The review ends as ready once that many rounds in a row had nothing to fix.
+- **`review.rounds` sets the three rounds.** The watcher and `heelr review more` read it from the space's own `settings.json`, then from the `heelr.json` in the round's base, then from the engineer's `settings.json`: [Heelr's settings](settings.md#heelrs-settings).
+- **`review.clean_rounds` sets how many clean rounds in a row end a review.** It's read from the same three places, and is 1 without them. With 2, a round that leaves the worker nothing to fix doesn't end the review. The watcher opens the next round over the same work, and starts fresh reviewers for it. The review ends as ready once that many rounds in a row had nothing to fix.
   - **A clean round is one a reviewer read, that every reviewer started for it read, and that has no confirmed finding of `should` or `must`.** A round a reviewer couldn't read stops the review, as it does with one clean round.
   - **Only rounds that froze the same work count together.** A clean round from before the work changed is left out, so the work the engineer gets was read that many times.
   - **A round that's read again with findings to fix goes on as any other.** They go back to the worker, its next delivery opens a round, and the count of clean rounds starts again. `review.rounds` still counts only the rounds in a row with findings to fix.
