@@ -46,9 +46,10 @@ pub(super) struct Untasked {
     pub reason: Option<String>,
     /// When `hc` started the agent, in milliseconds since the Unix epoch.
     pub at: u64,
-    /// The agent's turn when it was recorded, as `hc` counts it. A later turn, or an agent
-    /// that works, says the task went, so it isn't typed again. `None` when `hc` couldn't
-    /// say.
+    /// The agent's turn before its task could have gone, as `hc` counts it: at the record,
+    /// then at the send that typed the task, or, for a typed task without one, at the first
+    /// later look `hc` answers. A later turn, or an agent that works, says the task went, so
+    /// it isn't typed again. `None` while `hc` hasn't said.
     #[serde(default)]
     pub turn: Option<u64>,
     /// Whether the news that the round needs the engineer has been made.
