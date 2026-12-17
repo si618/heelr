@@ -234,18 +234,19 @@ pub fn switch(key: Key, project: &Set, levels: &Levels) -> bool {
 ///
 /// A space's own file that isn't settings is written afresh, which drops every value the
 /// log still names: each is recorded as removed, so a copy written back by hand is
-/// ignored, and the space's news names it and how to set it again. The returned changes
-/// include those removals.
+/// ignored, and the space's news names it and how to set it again. A key that `changes`
+/// sets is never one of them, because the same call writes it.
 pub fn write(
     hc: &impl Hc,
     by: Command,
     place: &Place,
     changes: &[(Key, Option<Value>)],
     at: u64,
-) -> Result<Vec<Change>, Error> {
+) -> Result<Written, Error> {
     roles::check(hc, by, None)?;
     let log = place.log();
-    let mut made = Vec::new();
+    let set: Vec<Key> = changes.iter().map(|&(key, _)| key).collect();
+    let mut written = Written::default();
     // The file is written under the log's lock, so a log that can't be opened changes no
     // file, and one that can't take the record has the file taken back.
     for &(key, value) in changes {
@@ -263,7 +264,7 @@ pub fn write(
                     level: place.level,
                 };
                 let dropped = if rewritten.afresh {
-                    dropped(&records, key, place.level, at)
+                    dropped(&records, &set, place.level, at)
                 } else {
                     Vec::new()
                 };
@@ -279,21 +280,30 @@ pub fn write(
                 };
             },
         )?;
-        made.push(change);
+        written.changes.push(change);
         if !dropped.is_empty() {
             post_dropped(place, &dropped, at)?;
         }
-        made.extend(dropped);
+        written.dropped.extend(dropped);
     }
-    Ok(made)
+    Ok(written)
 }
 
-/// The removal of each key other than `key` whose latest record in `records` still names a
+/// What [`write`] recorded.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Written {
+    /// One change for each it was given, in the same order.
+    pub changes: Vec<Change>,
+    /// The removal of each value a fresh write of a space's own file dropped.
+    pub dropped: Vec<Change>,
+}
+
+/// The removal of each key outside `set` whose latest record in `records` still names a
 /// value, for a file written afresh that no longer holds it.
-fn dropped(records: &[Change], key: Key, level: Level, at: u64) -> Vec<Change> {
+fn dropped(records: &[Change], set: &[Key], level: Level, at: u64) -> Vec<Change> {
     Key::ALL
         .into_iter()
-        .filter(|other| *other != key)
+        .filter(|other| !set.contains(other))
         .filter_map(|other| {
             let latest = records
                 .iter()

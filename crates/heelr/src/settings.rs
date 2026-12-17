@@ -29,7 +29,7 @@ mod levels;
 mod seen;
 
 pub use levels::{
-    CHANGES, Change, Ignored, Level, Levels, Place, count, levels, resolve, switch, write,
+    CHANGES, Change, Ignored, Level, Levels, Place, Written, count, levels, resolve, switch, write,
 };
 pub use seen::{SESSION_SEEN, USER_SEEN};
 

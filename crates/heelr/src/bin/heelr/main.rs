@@ -622,8 +622,9 @@ fn settings_command(hc: &HcCli, command: SettingsCommand) -> Result<(String, Exi
     };
     let root = state::root_from_env()?;
     let place = settings::Place::session(&state::Space::own(&root, &id)?);
-    let mut made = settings::write(hc, by, &place, &[(key, value)], run::now())?;
-    let change = made
+    let mut written = settings::write(hc, by, &place, &[(key, value)], run::now())?;
+    let change = written
+        .changes
         .pop()
         .expect("`write` makes one change for each it's given");
     let text = if json {

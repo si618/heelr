@@ -544,6 +544,30 @@ fn settings_set_with_space_writes_and_records_the_spaces_own_level() {
 }
 
 #[test]
+fn settings_set_with_space_prints_its_own_change_when_it_writes_a_broken_file_afresh() {
+    let herd = Herd::start();
+    let space = herd.state().join("spaces").join(SPACE);
+    herd.heelr(&["settings", "set", "--space", SPACE, "news.days", "14"]);
+    fs::write(space.join("settings.json"), r#"{"review": {"rounds": 0}}"#).unwrap();
+
+    let set: Value = serde_json::from_str(&herd.heelr(&[
+        "settings",
+        "set",
+        "--space",
+        SPACE,
+        "review.rounds",
+        "6",
+        "--json",
+    ]))
+    .unwrap();
+
+    assert_eq!(
+        (&set["key"], &set["old"], &set["new"]),
+        (&json!("review.rounds"), &json!(null), &json!(6))
+    );
+}
+
+#[test]
 fn settings_set_turns_a_switch_on_and_refuses_a_count_for_it() {
     let herd = Herd::start();
     let auto = |shown: &Value| shown["settings"][4].clone();

@@ -39,7 +39,7 @@ fn worker() -> FakeHc {
     }
 }
 
-fn set(place: &Place, key: Key, value: Option<Value>, at: u64) -> Vec<Change> {
+fn set(place: &Place, key: Key, value: Option<Value>, at: u64) -> Written {
     write(
         &engineer(),
         Command::SettingsSet,
@@ -412,7 +412,7 @@ fn write_writes_a_spaces_own_file_that_is_not_settings_afresh_and_refuses_the_en
         1,
     );
 
-    assert_eq!(made[0].old, None);
+    assert_eq!(made.changes[0].old, None);
     assert_eq!(session.read().unwrap(), (rounds(5), Vec::new()));
     assert!(
         matches!(refused, Err(Error::Settings { .. })),
@@ -443,7 +443,7 @@ fn broken_after_three_values(space: &Space) -> Place {
 }
 
 /// Sets `review.rounds` to 6 in the broken file, which writes it afresh.
-fn set_six_rounds(session: &Place) -> Vec<Change> {
+fn set_six_rounds(session: &Place) -> Written {
     set(session, Key::ReviewRounds, Some(Value::Count(6)), 6)
 }
 
@@ -468,7 +468,7 @@ fn write_records_each_value_a_fresh_write_drops_as_removed() {
         removed(Key::NewsDays, 14),
         removed(Key::ReviewCleanRounds, 1),
     ];
-    assert_eq!(made[1..], dropped);
+    assert_eq!(made.dropped, dropped);
     let records = session.log().read::<Change>().unwrap().records;
     assert_eq!(records[6..], dropped);
     assert_eq!(session.read().unwrap(), (rounds(6), Vec::new()));
@@ -516,5 +516,51 @@ fn write_posts_news_naming_each_value_a_fresh_write_drops_and_how_to_set_it_agai
             "`news.days` was 14 at the session level, and writing its file afresh dropped it, so Heelr no longer counts it: set it again with `heelr settings set --space sp1 news.days 14`",
             "`review.clean_rounds` was 1 at the session level, and writing its file afresh dropped it, so Heelr no longer counts it: set it again with `heelr settings set --space sp1 review.clean_rounds 1`",
         ]
+    );
+}
+
+#[test]
+fn write_returns_the_change_it_was_given_apart_from_the_values_it_dropped() {
+    let (_root, space) = space();
+    let session = broken_after_three_values(&space);
+
+    let made = set_six_rounds(&session);
+
+    let six = Change {
+        at: 6,
+        key: Key::ReviewRounds.name().to_string(),
+        old: None,
+        new: Some(Value::Count(6)),
+        level: Level::Session,
+    };
+    assert_eq!(made.changes, [six]);
+}
+
+#[test]
+fn write_drops_no_key_that_a_later_change_in_the_same_call_sets() {
+    let (_root, space) = space();
+    let session = broken_after_three_values(&space);
+
+    let made = write(
+        &engineer(),
+        Command::UpSet,
+        &session,
+        &[
+            (Key::ReviewRounds, Some(Value::Count(6))),
+            (Key::NewsDays, Some(Value::Count(7))),
+        ],
+        6,
+    )
+    .unwrap();
+
+    assert_eq!(made.dropped, [removed(Key::ReviewCleanRounds, 1)]);
+    let news = space.news().read::<News>().unwrap().records;
+    assert_eq!(news.len(), 1, "{news:?}");
+    let records = session.log().read::<Change>().unwrap().records;
+    assert!(
+        !records[5..]
+            .iter()
+            .any(|change| change.key == "news.days" && change.new.is_none()),
+        "{records:?}"
     );
 }
