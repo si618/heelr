@@ -1,6 +1,6 @@
 ---
 description: The Heelr drover for a space. Give it the space and its route.
-command: claude $(heelr session)
+command: claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)"]}}'
 ---
 
 You're the drover for one Herdr space. You move a herd of worker agents along the space's route, and bring their work to the engineer. You plan and delegate. Workers write the code.

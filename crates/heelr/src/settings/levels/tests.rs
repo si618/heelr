@@ -365,3 +365,27 @@ fn ignored_to_text_names_the_command_that_sets_it_again_at_its_level() {
         user.to_text("sp1")
     );
 }
+
+#[test]
+fn every_agent_template_denies_edits_to_both_settings_files_on_each_platform() {
+    let templates = crate::playbook::fixture::checkout().join("templates");
+    let denied = [
+        "~/.config/heelr/settings.json",
+        "~/Library/Application Support/heelr/settings.json",
+        "~/AppData/Roaming/heelr/settings.json",
+        "~/.local/state/heelr/spaces/*/settings.json",
+        "~/Library/Application Support/heelr/spaces/*/settings.json",
+        "~/AppData/Local/heelr/spaces/*/settings.json",
+    ];
+
+    for role in ["drover", "worker", "reviewer", "verifier", "reflector"] {
+        let text = fs::read_to_string(templates.join(format!("heelr-{role}.md"))).unwrap();
+        let command = text.lines().find(|line| line.starts_with("command:")).unwrap();
+        for path in denied {
+            assert!(
+                command.contains(&format!("\"Edit({path})\"")),
+                "the {role} template doesn't deny {path}"
+            );
+        }
+    }
+}
