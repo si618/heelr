@@ -411,8 +411,15 @@ pub(crate) struct Rewritten {
 
 /// Sets `key` to `value` in the settings `file`, or removes it when `value` is `None`, so
 /// the setting has its default again. Everything else in the file stays, including a key
-/// this version doesn't know. A file Heelr can't read is left as it is.
-pub(crate) fn rewrite(file: &Path, key: Key, value: Option<Value>) -> Result<Rewritten, Error> {
+/// this version doesn't know. A file Heelr can't read is left as it is, unless `afresh`
+/// says to write it from nothing, as a space's own file that Heelr ignores whole is. Its
+/// text is still `before`, so a failed record can put it back.
+pub(crate) fn rewrite(
+    file: &Path,
+    key: Key,
+    value: Option<Value>,
+    afresh: bool,
+) -> Result<Rewritten, Error> {
     let refused = |reason: String| Error::Settings {
         path: file.to_path_buf(),
         reason,
@@ -422,7 +429,11 @@ pub(crate) fn rewrite(file: &Path, key: Key, value: Option<Value>) -> Result<Rew
         Err(source) if source.kind() == io::ErrorKind::NotFound => None,
         Err(source) => return Err(refused(source.to_string())),
     };
-    let text = before.as_deref().unwrap_or("{}");
+    let text = match before.as_deref() {
+        Some(text) if afresh && parse(text, file).is_err() => "{}",
+        Some(text) => text,
+        None => "{}",
+    };
     let old = key.of(&parse(text, file)?);
     let mut whole: Json =
         serde_json::from_str(text).map_err(|source| refused(source.to_string()))?;
@@ -891,7 +902,7 @@ mod tests {
 
     /// The settings in `file` once [`rewrite`] has changed it.
     fn changed(file: &Path, key: Key, value: Option<Value>) -> Result<Shown, Error> {
-        rewrite(file, key, value)?;
+        rewrite(file, key, value, false)?;
         show(Some(file))
     }
 
@@ -899,10 +910,10 @@ mod tests {
     fn rewrite_gives_the_old_value_and_the_text_before() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("settings.json");
-        let first = rewrite(&file, Key::ReviewRounds, Some(Value::Count(4))).unwrap();
+        let first = rewrite(&file, Key::ReviewRounds, Some(Value::Count(4)), false).unwrap();
         let written = fs::read_to_string(&file).unwrap();
 
-        let second = rewrite(&file, Key::ReviewRounds, None).unwrap();
+        let second = rewrite(&file, Key::ReviewRounds, None, false).unwrap();
 
         assert_eq!((first.old, first.before), (None, None));
         assert_eq!(second.old, Some(Value::Count(4)));

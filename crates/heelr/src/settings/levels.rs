@@ -246,7 +246,10 @@ pub fn write(
     for &(key, value) in changes {
         let change = log.append_after_or_undo(
             |_: Vec<Change>| {
-                let rewritten = rewrite(&place.file, key, value)?;
+                // Readers ignore a space's own file that isn't settings, so the engineer can
+                // write it afresh. The engineer's file is refused, as readers refuse it.
+                let afresh = place.level == Level::Session;
+                let rewritten = rewrite(&place.file, key, value, afresh)?;
                 let change = Change {
                     at,
                     key: key.name().to_string(),

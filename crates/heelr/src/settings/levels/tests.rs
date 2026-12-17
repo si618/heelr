@@ -392,3 +392,34 @@ fn every_agent_template_denies_edits_to_both_settings_files_on_each_platform() {
         }
     }
 }
+
+#[test]
+fn write_writes_a_spaces_own_file_that_is_not_settings_afresh_and_refuses_the_engineers() {
+    let (_root, space) = space();
+    let session = Place::session(&space);
+    let user = user(&space);
+    for place in [&session, &user] {
+        fs::create_dir_all(place.file.parent().unwrap()).unwrap();
+        fs::write(&place.file, r#"{"review": {"rounds": 0}}"#).unwrap();
+    }
+
+    let made = set(&session, Key::ReviewRounds, Some(Value::Count(5)), 1);
+    let refused = write(
+        &engineer(),
+        Command::SettingsSet,
+        &user,
+        &[(Key::ReviewRounds, Some(Value::Count(5)))],
+        1,
+    );
+
+    assert_eq!(made[0].old, None);
+    assert_eq!(session.read().unwrap(), (rounds(5), Vec::new()));
+    assert!(
+        matches!(refused, Err(Error::Settings { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(&user.file).unwrap(),
+        r#"{"review": {"rounds": 0}}"#
+    );
+}

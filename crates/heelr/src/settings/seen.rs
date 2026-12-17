@@ -68,7 +68,10 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> Result<Vec<News>
                 rewrite_copy(&mut copy, &text).map_err(failed)?;
                 vec![News::setting(
                     at,
-                    format!("{error}, so Heelr ignores the whole file at the session level"),
+                    format!(
+                        "{error}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
+                        space_id(space)
+                    ),
                 )]
             };
             for item in &news {

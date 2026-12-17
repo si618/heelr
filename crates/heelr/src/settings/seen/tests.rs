@@ -227,7 +227,7 @@ fn compare_posts_once_that_a_spaces_own_file_is_not_settings_and_reading_carries
     assert_eq!(
         said,
         [format!(
-            "couldn't read the settings in {}: `review.rounds` is 0, and it takes a whole number from 1 up, so Heelr ignores the whole file at the session level",
+            "couldn't read the settings in {}: `review.rounds` is 0, and it takes a whole number from 1 up, so Heelr ignores the whole file at the session level: `heelr settings set --space sp1` writes it afresh",
             session.file.display()
         )]
     );
