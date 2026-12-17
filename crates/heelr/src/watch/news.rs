@@ -203,13 +203,13 @@ mod tests {
 
     #[test]
     fn without_ids_takes_out_only_an_id() {
-        let text = "heelr news 0a1b2c3d: run `a` is ready\nheelr news about x\nheelr news deadbeefs: y\nheelr news zzzzzzzz: y";
+        let text = "heelr news 0a1b2c3d: run `a` is ready\nheelr news about x\nheelr news 0a1b2c3de: y\nheelr news zzzzzzzz: y";
 
         let stripped = without_ids(text);
 
         assert_eq!(
             stripped,
-            "heelr news: run `a` is ready\nheelr news about x\nheelr news deadbeefs: y\nheelr news zzzzzzzz: y"
+            "heelr news: run `a` is ready\nheelr news about x\nheelr news 0a1b2c3de: y\nheelr news zzzzzzzz: y"
         );
     }
 

@@ -490,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn look_takes_news_the_watcher_claimed_when_the_watcher_isnt_alive() {
+    fn look_takes_news_the_watcher_claimed_when_the_watcher_is_gone() {
         let log = [news(10, Kind::Ready, "a")];
         let (_state, space) = started(&log);
         claim(&space, &log, &log[0], 11).unwrap();
@@ -636,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn claim_goes_by_time_for_news_the_log_doesnt_hold() {
+    fn claim_goes_by_time_for_news_missing_from_the_log() {
         let log = [news(10, Kind::Ready, "a"), news(20, Kind::Failed, "b")];
         let (_state, space) = started(&log);
         look(&space, &log, 60_020, 60_000, true).unwrap();
