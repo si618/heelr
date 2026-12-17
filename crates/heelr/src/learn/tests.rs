@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::sync::mpsc;
 use std::thread;
@@ -18,6 +19,16 @@ const NOTE: Note<'static> = Note {
     helped: "a brief that names the folder",
     about: Some(About::Prompt),
 };
+
+/// What `record` reads when no reflection has read a learning.
+fn none_read(_: &Space) -> Result<BTreeSet<String>, Error> {
+    Ok(BTreeSet::new())
+}
+
+/// What `record` reads when a reflection has read `L1`.
+fn l1_read(_: &Space) -> Result<BTreeSet<String>, Error> {
+    Ok(BTreeSet::from(["L1".to_string()]))
+}
 
 /// A state folder that holds space `sp1`.
 fn state() -> TempDir {
@@ -64,9 +75,19 @@ fn started(space: &Space, address: &str, session: &str) {
 
 /// Records [`NOTE`] in `hc`'s terminal, in `/work`, at 7, and gives what was recorded.
 fn learned(hc: &FakeHc, root: &Path) -> Learning {
-    record(hc, root, None, Path::new("/work"), NOTE, 7)
+    record(hc, root, None, Path::new("/work"), NOTE, 7, none_read)
         .unwrap()
         .learning
+}
+
+/// Records `happened` and `helped` in `hc`'s terminal, as [`learned`] records [`NOTE`].
+fn noted(hc: &FakeHc, root: &Path, happened: &str, helped: &str) -> Result<Learned, Error> {
+    let note = Note {
+        happened,
+        helped,
+        about: None,
+    };
+    record(hc, root, None, Path::new("/work"), note, 7, none_read)
 }
 
 /// The record [`NOTE`] makes as `L1` in `/work` at 7, with no labels.
@@ -259,6 +280,7 @@ fn record_outside_a_terminal_goes_to_the_space_named_and_leaves_the_terminal_out
         Path::new("/work"),
         note,
         7,
+        none_read,
     )
     .unwrap();
 
@@ -294,7 +316,9 @@ fn record_numbers_each_learning_after_those_already_recorded() {
     let hc = in_terminal(&[(ROLE_LABEL, "worker")]);
 
     let first = learned(&hc, state.path());
-    let second = learned(&hc, state.path());
+    let second = noted(&hc, state.path(), NOTE.happened, "another help")
+        .unwrap()
+        .learning;
 
     assert_eq!(first.id, "L1");
     assert_eq!(second.id, "L2");
@@ -311,7 +335,15 @@ fn record_refuses_when_no_space_is_named_and_the_terminal_is_in_none() {
     };
 
     for hc in [outside, spaceless] {
-        let result = record(&hc, state.path(), None, Path::new("/work"), NOTE, 7);
+        let result = record(
+            &hc,
+            state.path(),
+            None,
+            Path::new("/work"),
+            NOTE,
+            7,
+            none_read,
+        );
 
         assert!(matches!(result, Err(Error::NoSpace)), "{result:?}");
     }
@@ -326,7 +358,15 @@ fn record_refuses_a_space_with_no_state_and_makes_no_folder() {
     let state = state();
     let hc = FakeHc::default();
 
-    let result = record(&hc, state.path(), Some("sp9"), Path::new("/work"), NOTE, 7);
+    let result = record(
+        &hc,
+        state.path(),
+        Some("sp9"),
+        Path::new("/work"),
+        NOTE,
+        7,
+        none_read,
+    );
 
     assert!(
         matches!(&result, Err(Error::NoSpaceState { space }) if space == "sp9"),
@@ -396,7 +436,16 @@ fn record_into_another_space_takes_the_session_from_the_terminals_own_space() {
     );
     let hc = in_terminal(&[(ROLE_LABEL, "worker")]);
 
-    let learned = record(&hc, state.path(), Some("sp2"), Path::new("/work"), NOTE, 7).unwrap();
+    let learned = record(
+        &hc,
+        state.path(),
+        Some("sp2"),
+        Path::new("/work"),
+        NOTE,
+        7,
+        none_read,
+    )
+    .unwrap();
 
     assert_eq!(learned.space, "sp2");
     assert_eq!(learned.learning.session.as_deref(), Some(SESSION));
@@ -407,8 +456,212 @@ fn record_gives_its_json_a_schema() {
     let state = state();
     let hc = in_terminal(&[(ROLE_LABEL, "worker")]);
 
-    let learned = record(&hc, state.path(), None, Path::new("/work"), NOTE, 7).unwrap();
+    let learned = record(
+        &hc,
+        state.path(),
+        None,
+        Path::new("/work"),
+        NOTE,
+        7,
+        none_read,
+    )
+    .unwrap();
 
     let json = serde_json::to_value(&learned).unwrap();
     assert_eq!(json["schema"], 1);
+}
+
+#[test]
+fn record_refuses_what_its_run_already_recorded_and_names_that_learning() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    learned(&hc, state.path());
+
+    let again = record(
+        &hc,
+        state.path(),
+        None,
+        Path::new("/work"),
+        NOTE,
+        8,
+        none_read,
+    );
+
+    match again {
+        Err(Error::DuplicateLearning { space, id, by }) => {
+            assert_eq!((space.as_str(), id.as_str()), ("sp1", "L1"));
+            assert_eq!(by, "run fix-anchors");
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    let lines = fs::read_to_string(sp1(state.path()).learnings().path()).unwrap();
+    assert_eq!(lines.lines().count(), 1, "{lines}");
+}
+
+#[test]
+fn record_refuses_a_repeat_that_differs_only_in_surrounding_whitespace() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    learned(&hc, state.path());
+
+    let again = noted(
+        &hc,
+        state.path(),
+        &format!("  {}\n", NOTE.happened),
+        &format!("\t{} ", NOTE.helped),
+    );
+
+    assert!(
+        matches!(&again, Err(Error::DuplicateLearning { id, .. }) if id == "L1"),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn record_keeps_a_repeat_whose_helped_text_differs() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    learned(&hc, state.path());
+
+    let other = noted(
+        &hc,
+        state.path(),
+        NOTE.happened,
+        "a brief that names the file",
+    )
+    .unwrap();
+
+    assert_eq!(other.learning.id, "L2");
+}
+
+#[test]
+fn record_keeps_a_repeat_from_another_run() {
+    let state = state();
+    let first = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    let second = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-labels")]);
+    learned(&first, state.path());
+
+    let other = learned(&second, state.path());
+
+    assert_eq!(other.id, "L2");
+    assert_eq!(other.run.as_deref(), Some("fix-labels"));
+}
+
+#[test]
+fn record_with_no_run_refuses_what_its_role_already_recorded() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "drover")]);
+    learned(&hc, state.path());
+
+    let again = record(
+        &hc,
+        state.path(),
+        None,
+        Path::new("/work"),
+        NOTE,
+        8,
+        none_read,
+    );
+
+    match again {
+        Err(Error::DuplicateLearning { id, by, .. }) => {
+            assert_eq!(id, "L1");
+            assert_eq!(by, "the drover");
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn record_with_no_run_keeps_a_repeat_from_another_role_or_a_run() {
+    let state = state();
+    let drover = in_terminal(&[(ROLE_LABEL, "drover")]);
+    let worker = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    let engineer = in_terminal(&[]);
+    learned(&drover, state.path());
+    learned(&worker, state.path());
+
+    let theirs = learned(&engineer, state.path());
+    let again = noted(&engineer, state.path(), NOTE.happened, NOTE.helped);
+
+    assert_eq!(theirs.id, "L3");
+    assert!(
+        matches!(&again, Err(Error::DuplicateLearning { id, by, .. }) if id == "L3" && by == "the engineer"),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn record_with_no_run_keeps_a_repeat_its_role_recorded_for_a_run() {
+    let state = state();
+    let in_run = in_terminal(&[(ROLE_LABEL, "worker"), (RUN_LABEL, "fix-anchors")]);
+    let no_run = in_terminal(&[(ROLE_LABEL, "worker")]);
+    learned(&in_run, state.path());
+
+    let other = learned(&no_run, state.path());
+
+    assert_eq!(other.id, "L2");
+}
+
+#[test]
+fn record_refuses_what_the_same_reviewer_recorded_in_the_same_round() {
+    let state = state();
+    let hc = in_terminal(&[
+        (ROLE_LABEL, "reviewer"),
+        (REVIEWER_LABEL, "security"),
+        (REVIEW_LABEL, "fix-anchors"),
+        (ROUND_LABEL, "2"),
+    ]);
+    learned(&hc, state.path());
+
+    let again = noted(&hc, state.path(), NOTE.happened, NOTE.helped);
+
+    match again {
+        Err(Error::DuplicateLearning { id, by, .. }) => {
+            assert_eq!(id, "L1");
+            assert_eq!(by, "the security reviewer of review fix-anchors, round 2");
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn record_keeps_a_repeat_from_another_review_round_or_reviewer() {
+    let state = state();
+    let reviewer = |reviewer: &'static str, review: &'static str, round: &'static str| {
+        in_terminal(&[
+            (ROLE_LABEL, "reviewer"),
+            (REVIEWER_LABEL, reviewer),
+            (REVIEW_LABEL, review),
+            (ROUND_LABEL, round),
+        ])
+    };
+    learned(&reviewer("security", "fix-anchors", "1"), state.path());
+
+    let review = learned(&reviewer("security", "fix-labels", "1"), state.path());
+    let round = learned(&reviewer("security", "fix-anchors", "2"), state.path());
+    let other = learned(&reviewer("standards", "fix-anchors", "1"), state.path());
+
+    let ids = [review.id, round.id, other.id];
+    assert_eq!(ids, ["L2", "L3", "L4"]);
+}
+
+#[test]
+fn record_keeps_a_repeat_of_a_learning_a_reflection_has_read() {
+    let state = state();
+    let hc = in_terminal(&[(ROLE_LABEL, "drover")]);
+    learned(&hc, state.path());
+
+    let again = record(
+        &hc,
+        state.path(),
+        None,
+        Path::new("/work"),
+        NOTE,
+        8,
+        l1_read,
+    )
+    .unwrap();
+
+    assert_eq!(again.learning.id, "L2");
 }

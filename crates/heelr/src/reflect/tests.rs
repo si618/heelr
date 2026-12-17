@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::fixture::{AT, in_terminal, learned, sp1, state};
+use super::fixture::{AT, finished, for_reflector, in_terminal, learned, sp1, state};
 use super::*;
 use crate::hc::fake::FakeHc;
 
@@ -780,4 +780,17 @@ fn reflect_says_when_the_space_records_no_folder() {
         ),
         "{text}"
     );
+}
+
+#[test]
+fn read_learnings_names_what_a_finished_reflection_covered_and_not_an_unfinished_one() {
+    let state = state();
+    let space = sp1(state.path());
+    for_reflector(&space, 1, &["L1"], 0);
+    finished(&space, 1);
+    for_reflector(&space, 2, &["L2"], 0);
+
+    let read = read_learnings(&space).unwrap();
+
+    assert_eq!(read, BTreeSet::from(["L1".to_string()]));
 }

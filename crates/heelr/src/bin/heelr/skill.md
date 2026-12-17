@@ -88,7 +88,7 @@ Record a surprise or a correction: an instruction that was wrong, missing, or co
 heelr learn "<what happened>" --helped "<what would have helped>"
 ```
 
-Heelr adds the time and, from your terminal's labels, your role and run or round. `--about heelr|prompt|repository|work` says where the fix would go.
+Heelr adds the time and, from your terminal's labels, your role and run or round. `--about heelr|prompt|repository|work` says where the fix would go. Record each once: one you already recorded with the same two texts, and no reflection has read, is refused.
 
 `heelr reflect`, from the drover or the engineer, writes the learnings no reflection has read, a digest of each run, and the paths of the space's prompts to one file, and prints its path. `--read` also starts a reflector on it: an agent session that suggests changes, so run it only when the engineer asks. `heelr reflect show` prints the suggestions. Act on one only when the engineer says so. `heelr reflect suggest` and `heelr reflect done` are the reflector's own.
 
