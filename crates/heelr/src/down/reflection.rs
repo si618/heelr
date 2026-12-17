@@ -11,7 +11,7 @@ use crate::error::Error;
 use crate::hc::{Hc, task_not_sent};
 use crate::reflect::reflector::{self, show_command};
 use crate::reflect::{Installed, count};
-use crate::settings;
+use crate::settings::{self, Key, Set};
 use crate::state::Space;
 
 /// What `heelr down` did: what it ended, and what it did about a reflection.
@@ -147,7 +147,9 @@ fn reflect(
     at: u64,
 ) -> Result<Outcome, Error> {
     let space = Space::new(root, id)?.with_settings(options.settings.clone());
-    if !options.reflect && !settings::reflect_on_down(&space.settings()?) {
+    let levels = settings::levels(&space, at)?;
+    let on = settings::switch(Key::ReflectOnDown, &Set::default(), &levels);
+    if !options.reflect && !on {
         return Ok(Outcome::Skipped { why: Why::Off });
     }
     if !reflector::something_to_read(&space)? {

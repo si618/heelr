@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::findings::Reviewer;
-use crate::settings::{self, Set};
 
 /// The variable that names the state folder, in place of the platform's own.
 pub const STATE_VARIABLE: &str = "HEELR_STATE";
@@ -118,8 +117,10 @@ pub fn demo_folder(root: &Path) -> PathBuf {
 pub struct Space {
     dir: PathBuf,
     demo: Option<Demo>,
-    /// The engineer's settings file. `None` reads no settings.
-    settings: Option<PathBuf>,
+    /// Whether the space reads the settings levels. A demo's reads none.
+    reads_settings: bool,
+    /// The engineer's settings file. `None` reads no user level.
+    user_settings: Option<PathBuf>,
 }
 
 impl Space {
@@ -136,7 +137,8 @@ impl Space {
         Ok(Self {
             dir: demo_folder(root).join("state"),
             demo: Some(demo),
-            settings: None,
+            reads_settings: false,
+            user_settings: None,
         })
     }
 
@@ -151,25 +153,31 @@ impl Space {
         Ok(Self {
             dir: root.join("spaces").join(space),
             demo: None,
-            settings: None,
+            reads_settings: false,
+            user_settings: None,
         })
     }
 
-    /// The space, reading the engineer's settings from `file`. Without this, a space
-    /// reads none. A demo's script counts on Heelr's own values, so a space that runs a
-    /// demo still reads none.
+    /// The space, reading its own settings level and the engineer's, from `file`. Without
+    /// this, a space reads neither. A demo's script counts on Heelr's own values, so a
+    /// space that runs a demo still reads none. `crate::settings::levels` reads them.
     #[must_use]
     pub fn with_settings(mut self, file: Option<PathBuf>) -> Self {
         if self.demo.is_none() {
-            self.settings = file;
+            self.reads_settings = true;
+            self.user_settings = file;
         }
         self
     }
 
-    /// What the engineer's settings file sets now. It's read each time, so a change
-    /// reaches a watcher that's already running.
-    pub fn settings(&self) -> Result<Set, Error> {
-        settings::read(self.settings.as_deref())
+    /// Whether the space reads the settings levels.
+    pub fn reads_settings(&self) -> bool {
+        self.reads_settings
+    }
+
+    /// The engineer's settings file, which the space reads as the user level.
+    pub fn user_settings(&self) -> Option<&Path> {
+        self.user_settings.as_deref()
     }
 
     /// The demo the space runs. `None` for a space that runs none, and from [`Self::own`].

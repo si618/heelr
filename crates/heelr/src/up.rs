@@ -16,7 +16,9 @@ use crate::playbook::{self, Playbook};
 use crate::reflect::reflector::{self, Unfinished, show_command};
 use crate::reflect::suggestions;
 use crate::reviewers::{self, ReviewerFile};
+use crate::roles::Command;
 use crate::run;
+use crate::settings::{self, Key, Place, Value};
 use crate::state::{Space, write_whole};
 
 mod watcher;
@@ -64,6 +66,10 @@ pub struct Up {
     pub suggestions: Vec<String>,
     /// The last reflection, when its reflector didn't finish.
     pub unfinished: Option<Unfinished>,
+    /// What the engineer reads of the settings levels: each change since the space's
+    /// last-seen copies, each value Heelr ignores because its change log doesn't record
+    /// it, or why they couldn't be read.
+    pub settings: Vec<String>,
 }
 
 impl Up {
@@ -121,6 +127,9 @@ impl Up {
                 show_command(&self.space)
             );
         }
+        for line in &self.settings {
+            let _ = write!(text, "\nsettings: {line}");
+        }
         if let Some(Unfinished { n, learnings }) = &self.unfinished {
             let _ = write!(
                 text,
@@ -171,6 +180,10 @@ pub struct Options<'a> {
     /// The engineer's first request, which the task of a drover started now ends with. A
     /// drover that's already running has its task, so it doesn't get it.
     pub prompt: Option<&'a str>,
+    /// The settings `heelr up --set` gives the space's own level, before anything starts.
+    pub set: &'a [(Key, Value)],
+    /// The engineer's settings file, which the space reads as its user level.
+    pub settings: Option<&'a Path>,
 }
 
 /// [`up`], with the playbook and the first request in `options`.
@@ -184,17 +197,35 @@ pub fn up_with_options(
 ) -> Result<Up, Error> {
     let named = options.named;
     let space_id = space_of(hc, space)?;
-    if let Some(demo) = Space::new(root, &space_id)?.demo() {
+    let own = Space::new(root, &space_id)?;
+    if let Some(demo) = own.demo() {
         return Err(Error::DemoRunning {
             what: "start a drover",
             line: demo::line(hc, demo)?,
         });
+    }
+    // Only the engineer seeds a space's settings, so a refusal starts nothing.
+    if !options.set.is_empty() {
+        let changes: Vec<(Key, Option<Value>)> = options
+            .set
+            .iter()
+            .map(|&(key, value)| (key, Some(value)))
+            .collect();
+        settings::write(
+            hc,
+            Command::UpSet,
+            &Place::session(&own),
+            &changes,
+            run::now(),
+        )?;
     }
     let extras = Extras {
         playbook: named.map(|(playbook, _)| playbook),
         reviewers: named.map_or(&[], |(_, reviewers)| reviewers),
         default: options.default,
         prompt: options.prompt,
+        reads_settings: true,
+        settings: options.settings,
         ..Extras::default()
     };
     up_with(hc, root, &space_id, heelr, debug, &extras)
@@ -240,6 +271,10 @@ pub(crate) struct Extras<'a> {
     pub prompt: Option<&'a str>,
     /// Whether the drover's agent is a fake agent, which needs no model.
     pub fake: bool,
+    /// Whether the space reads its settings levels. A demo reads none.
+    pub reads_settings: bool,
+    /// The engineer's settings file, which the space reads as its user level.
+    pub settings: Option<&'a Path>,
 }
 
 /// The task a drover starts with. `space_name` is the name the Herdr app shows for the space.
@@ -347,6 +382,15 @@ pub(crate) fn up_with(
         .map(|suggestion| suggestion.id)
         .collect();
     let unfinished = reflector::unfinished(&folder, &terminals)?;
+    let settings = if extras.reads_settings {
+        settings_lines(
+            &folder
+                .clone()
+                .with_settings(extras.settings.map(Path::to_path_buf)),
+        )
+    } else {
+        Vec::new()
+    };
     let drover = with_role(&terminals, &Role::Drover);
     let template = drover_template(extras.fake);
     match (&drover, extras.playbook) {
@@ -452,6 +496,7 @@ pub(crate) fn up_with(
             watcher_started,
             suggestions,
             unfinished,
+            settings,
         });
     }
 
@@ -503,7 +548,36 @@ pub(crate) fn up_with(
         watcher_started,
         suggestions,
         unfinished,
+        settings,
     })
+}
+
+/// What `heelr up` says of `space`'s settings levels: the news reading them posted, then
+/// each value Heelr ignores that the news didn't name. A level that can't be read is said,
+/// and starts the space all the same, as every other reader would refuse it.
+fn settings_lines(space: &Space) -> Vec<String> {
+    let id = space
+        .dir()
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match settings::levels(space, run::now()) {
+        Ok(levels) => {
+            let mut lines: Vec<String> = levels
+                .news
+                .iter()
+                .filter_map(|news| news.detail.clone())
+                .collect();
+            for ignored in &levels.ignored {
+                let line = ignored.to_text(&id);
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+            lines
+        }
+        Err(error) => vec![format!("couldn't read them: {error}")],
+    }
 }
 
 #[cfg(test)]
@@ -1680,6 +1754,89 @@ mod tests {
         assert!(
             !result.prompt_sent,
             "the request is in a task that wasn't sent"
+        );
+    }
+
+    fn up_setting(hc: &FakeHc, root: &Path, set: &[(Key, Value)]) -> Result<Up, Error> {
+        let options = Options {
+            set,
+            ..Options::default()
+        };
+        up_with_options(hc, root, None, Path::new("/bin/heelr"), false, &options)
+    }
+
+    #[test]
+    fn up_set_writes_each_setting_to_the_spaces_own_level_and_records_it() {
+        let state = tempfile::tempdir().unwrap();
+        let set = [
+            (Key::ReviewRounds, Value::Count(5)),
+            (Key::CleanAuto, Value::Switch(true)),
+        ];
+
+        let up = up_setting(&shell(), state.path(), &set).unwrap();
+
+        let space = Space::new(state.path(), "sp1").unwrap();
+        let place = Place::session(&space);
+        let changes = place.log().read::<settings::Change>().unwrap().records;
+        let recorded: Vec<_> = changes.iter().map(|c| (c.key.as_str(), c.new)).collect();
+        assert_eq!(
+            recorded,
+            [
+                ("review.rounds", Some(Value::Count(5))),
+                ("clean.auto", Some(Value::Switch(true))),
+            ]
+        );
+        assert_eq!(
+            place.read().unwrap().0,
+            settings::Set {
+                review_rounds: Some(5),
+                clean_auto: Some(true),
+                ..settings::Set::default()
+            }
+        );
+        assert!(up.started);
+        assert_eq!(up.settings, Vec::<String>::new());
+    }
+
+    #[test]
+    fn up_set_is_refused_in_a_terminal_that_carries_a_role_and_starts_nothing() {
+        let state = tempfile::tempdir().unwrap();
+        let mut hc = shell();
+        hc.terminals = vec![terminal(
+            "t1",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "worker")],
+        )];
+
+        let refused = up_setting(&hc, state.path(), &[(Key::ReviewRounds, Value::Count(1))]);
+
+        let space = Space::new(state.path(), "sp1").unwrap();
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            "`heelr up --set` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `worker`"
+        );
+        assert!(!Place::session(&space).file.exists());
+        assert!(hc.launched.borrow().is_empty());
+    }
+
+    #[test]
+    fn up_names_each_setting_its_change_log_does_not_record() {
+        let state = tempfile::tempdir().unwrap();
+        let space = Space::new(state.path(), "sp1").unwrap();
+        write_whole(&Place::session(&space).file, r#"{"review": {"rounds": 1}}"#).unwrap();
+
+        let up = up_setting(&shell(), state.path(), &[]).unwrap();
+
+        assert_eq!(
+            up.settings,
+            [
+                "`review.rounds` is 1 at the session level, and its change log doesn't record it, so Heelr ignores it: set it again with `heelr settings set --space sp1 review.rounds 1`"
+            ]
+        );
+        assert!(
+            up.to_text()
+                .contains("\nsettings: `review.rounds` is 1 at the session level"),
+            "{}",
+            up.to_text()
         );
     }
 }

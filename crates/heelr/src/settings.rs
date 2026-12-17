@@ -1,10 +1,11 @@
-//! Heelr's settings: what the engineer's `settings.json` and a repository's `heelr.json`
+//! Heelr's settings: what each level's `settings.json` and a repository's `heelr.json`
 //! set, and which of them wins.
 //!
-//! A setting can be set in three places, and the first that sets it wins: a flag on the
-//! command, the repository's `heelr.json`, and the engineer's `settings.json` in Heelr's
-//! config folder. Not every setting takes all three. Each function here that gives a
-//! setting's value names the places it reads.
+//! A setting can be set in five places, and the first that sets it wins: a flag on the
+//! command, the space's own `settings.json`, the repository's `heelr.json`, the engineer's
+//! `settings.json` in Heelr's config folder, and the default. Not every setting takes all
+//! five: [`Key::takes_flag`] and [`Key::takes_repository`] say which do. [`resolve`] is the
+//! one function that knows the order, and [`levels`] reads the two levels it takes.
 //!
 //! This module owns one platform difference: the config folder.
 
@@ -16,11 +17,21 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
 use crate::error::Error;
 use crate::state::{Platform, try_write_whole};
+
+#[cfg(test)]
+pub(crate) mod fixture;
+mod levels;
+mod seen;
+
+pub use levels::{
+    CHANGES, Change, Ignored, Level, Levels, Place, count, levels, resolve, switch, write,
+};
+pub use seen::{SESSION_SEEN, USER_SEEN};
 
 /// The version of the JSON `heelr settings` prints. A mod checks it before it reads the rest.
 pub const SCHEMA: u32 = 1;
@@ -53,7 +64,7 @@ pub const CLEAN_AUTO: bool = false;
 pub const REFLECT_ON_DOWN: bool = true;
 
 /// What a setting holds: a count, or a switch that's on or off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(rename = "SettingValue", untagged))]
@@ -208,7 +219,7 @@ impl Key {
     }
 
     /// What the setting takes, as an error says it.
-    const fn takes(self) -> &'static str {
+    pub const fn takes(self) -> &'static str {
         match self.default() {
             Value::Count(_) => "a whole number from 1 up",
             Value::Switch(_) => "`true` or `false`",
@@ -217,7 +228,7 @@ impl Key {
 
     /// Whether `value` is one the setting takes: a count from 1 up for a count, and a
     /// switch for a switch.
-    const fn accepts(self, value: Value) -> bool {
+    pub const fn accepts(self, value: Value) -> bool {
         match (self.default(), value) {
             (Value::Count(_), Value::Count(count)) => count >= 1,
             (Value::Switch(_), Value::Switch(_)) => true,
@@ -236,6 +247,23 @@ impl Key {
             Value::Switch(_) => json.as_bool().map(Value::Switch),
         }?;
         self.accepts(value).then_some(value)
+    }
+
+    /// Whether a flag on a command can set it. Only `news.days` takes one, as
+    /// `heelr status --news-days`: the watcher and `heelr review more` both count a
+    /// review's rounds, and a flag on one command would have the two disagree.
+    pub const fn takes_flag(self) -> bool {
+        matches!(self, Self::NewsDays)
+    }
+
+    /// Whether a repository's `heelr.json` can set it. `news.days`, `clean.auto`, and
+    /// `reflect.on_down` are the engineer's alone, because a space's state, its news, and a
+    /// reflection it pays for are theirs, in a space that can hold several repositories.
+    pub const fn takes_repository(self) -> bool {
+        matches!(
+            self,
+            Self::ReviewRounds | Self::ReviewCleanRounds | Self::ReviewVerifiers
+        )
     }
 
     /// What a panel calls the setting.
@@ -272,8 +300,23 @@ impl Key {
         }
     }
 
+    /// Gives the setting `value` in `set`, or takes it out with `None`. A value of the
+    /// other kind takes it out too.
+    pub(crate) fn put(self, set: &mut Set, value: Option<Value>) {
+        let count = value.and_then(Value::count);
+        let switch = value.and_then(Value::switch);
+        match self {
+            Self::NewsDays => set.news_days = count,
+            Self::ReviewRounds => set.review_rounds = count,
+            Self::ReviewCleanRounds => set.review_clean_rounds = count,
+            Self::ReviewVerifiers => set.review_verifiers = count,
+            Self::CleanAuto => set.clean_auto = switch,
+            Self::ReflectOnDown => set.reflect_on_down = switch,
+        }
+    }
+
     /// What `set` gives the setting.
-    fn of(self, set: &Set) -> Option<Value> {
+    pub(crate) fn of(self, set: &Set) -> Option<Value> {
         match self {
             Self::NewsDays => set.news_days.map(Value::Count),
             Self::ReviewRounds => set.review_rounds.map(Value::Count),
@@ -356,23 +399,33 @@ pub fn show(file: Option<&Path>) -> Result<Shown, Error> {
     })
 }
 
-/// Sets `key` to `value` in the engineer's settings `file`, or removes it when `value` is
-/// `None`, so the setting has its default again. Everything else in the file stays,
-/// including a key this version doesn't know. A file Heelr can't read is left as it is.
-pub fn change(file: Option<&Path>, key: Key, value: Option<Value>) -> Result<Shown, Error> {
-    let file = file.ok_or(Error::NoConfigFolder)?;
+/// What [`rewrite`] did to a settings file, so a change log can record it and a failed
+/// record can take it back.
+#[derive(Debug)]
+pub(crate) struct Rewritten {
+    /// The value the file gave the setting before.
+    pub old: Option<Value>,
+    /// The file's text before, or `None` when there was no file.
+    pub before: Option<String>,
+}
+
+/// Sets `key` to `value` in the settings `file`, or removes it when `value` is `None`, so
+/// the setting has its default again. Everything else in the file stays, including a key
+/// this version doesn't know. A file Heelr can't read is left as it is.
+pub(crate) fn rewrite(file: &Path, key: Key, value: Option<Value>) -> Result<Rewritten, Error> {
     let refused = |reason: String| Error::Settings {
         path: file.to_path_buf(),
         reason,
     };
-    let text = match fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => "{}".to_string(),
+    let before = match fs::read_to_string(file) {
+        Ok(text) => Some(text),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => None,
         Err(source) => return Err(refused(source.to_string())),
     };
-    parse(&text, file)?;
+    let text = before.as_deref().unwrap_or("{}");
+    let old = key.of(&parse(text, file)?);
     let mut whole: Json =
-        serde_json::from_str(&text).map_err(|source| refused(source.to_string()))?;
+        serde_json::from_str(text).map_err(|source| refused(source.to_string()))?;
     let (group, name) = key.place();
     let top = whole
         .as_object_mut()
@@ -404,7 +457,7 @@ pub fn change(file: Option<&Path>, key: Key, value: Option<Value>) -> Result<Sho
         serde_json::to_string_pretty(&whole).map_err(|source| refused(source.to_string()))?;
     text.push('\n');
     try_write_whole(file, &text).map_err(|source| refused(source.to_string()))?;
-    show(Some(file))
+    Ok(Rewritten { old, before })
 }
 
 /// The engineer's settings file: in the folder `HEELR_CONFIG` names, else in `heelr` under
@@ -486,60 +539,6 @@ pub fn parse(text: &str, path: &Path) -> Result<Set, Error> {
         clean_auto: held(Key::CleanAuto)?.and_then(Value::switch),
         reflect_on_down: held(Key::ReflectOnDown)?.and_then(Value::switch),
     })
-}
-
-/// How many days of news `heelr status` shows: what the command's `flag` says, else the
-/// engineer's `news.days`, else [`NEWS_DAYS`]. No `heelr.json` sets it, because a space
-/// can hold several repositories, and the news is the engineer's view of all of them.
-pub fn news_days(flag: Option<u32>, engineer: &Set) -> u32 {
-    flag.or(engineer.news_days).unwrap_or(NEWS_DAYS)
-}
-
-/// How many rounds in a row hand findings back to a worker before a review stops: the
-/// `review.rounds` of the `project`, else the engineer's, else [`REVIEW_ROUNDS`]. No flag
-/// sets it, because the watcher and `heelr review more` both count a review's rounds, and
-/// a flag on one command would have the two disagree.
-pub fn review_rounds(project: &Set, engineer: &Set) -> u32 {
-    project
-        .review_rounds
-        .or(engineer.review_rounds)
-        .unwrap_or(REVIEW_ROUNDS)
-}
-
-/// How many rounds in a row with nothing to fix end a review as ready: the
-/// `review.clean_rounds` of the `project`, else the engineer's, else
-/// [`REVIEW_CLEAN_ROUNDS`]. No flag sets it, as none sets `review.rounds`.
-pub fn review_clean_rounds(project: &Set, engineer: &Set) -> u32 {
-    project
-        .review_clean_rounds
-        .or(engineer.review_clean_rounds)
-        .unwrap_or(REVIEW_CLEAN_ROUNDS)
-}
-
-/// How many verifiers vote on each finding of a round: the `review.verifiers` of the
-/// `project`, else the engineer's, else [`REVIEW_VERIFIERS`]. No flag sets it, because the
-/// watcher and `heelr review verify` both start a round's verifiers, and a flag on one
-/// command would have the two disagree.
-pub fn review_verifiers(project: &Set, engineer: &Set) -> u32 {
-    project
-        .review_verifiers
-        .or(engineer.review_verifiers)
-        .unwrap_or(REVIEW_VERIFIERS)
-}
-
-/// Whether a space's watcher cleans up on its own: the engineer's `clean.auto`, else
-/// [`CLEAN_AUTO`]. No `heelr.json` sets it, because a space's state is the engineer's and
-/// a repository can't have it removed. No flag does, because the watcher takes none.
-pub fn clean_auto(engineer: &Set) -> bool {
-    engineer.clean_auto.unwrap_or(CLEAN_AUTO)
-}
-
-/// Whether `heelr down` starts a reflection when there's something to read: the engineer's
-/// `reflect.on_down`, else [`REFLECT_ON_DOWN`]. No `heelr.json` sets it, because a
-/// reflection is an agent session the engineer pays for, on a space that can hold several
-/// repositories. `heelr down --reflect` asks for one whatever it says.
-pub fn reflect_on_down(engineer: &Set) -> bool {
-    engineer.reflect_on_down.unwrap_or(REFLECT_ON_DOWN)
 }
 
 #[cfg(test)]
@@ -890,12 +889,32 @@ mod tests {
         );
     }
 
+    /// The settings in `file` once [`rewrite`] has changed it.
+    fn changed(file: &Path, key: Key, value: Option<Value>) -> Result<Shown, Error> {
+        rewrite(file, key, value)?;
+        show(Some(file))
+    }
+
+    #[test]
+    fn rewrite_gives_the_old_value_and_the_text_before() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        let first = rewrite(&file, Key::ReviewRounds, Some(Value::Count(4))).unwrap();
+        let written = fs::read_to_string(&file).unwrap();
+
+        let second = rewrite(&file, Key::ReviewRounds, None).unwrap();
+
+        assert_eq!((first.old, first.before), (None, None));
+        assert_eq!(second.old, Some(Value::Count(4)));
+        assert_eq!(second.before, Some(written));
+    }
+
     #[test]
     fn change_writes_a_setting_to_a_file_and_a_folder_that_were_not_there() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("heelr").join("settings.json");
 
-        let all = change(Some(&file), Key::NewsDays, Some(Value::Count(14))).unwrap();
+        let all = changed(&file, Key::NewsDays, Some(Value::Count(14))).unwrap();
 
         assert_eq!(all, shown(&file, (14, true), (3, false)));
         assert_eq!(
@@ -914,7 +933,7 @@ mod tests {
         )
         .unwrap();
 
-        change(Some(&file), Key::ReviewRounds, Some(Value::Count(4))).unwrap();
+        changed(&file, Key::ReviewRounds, Some(Value::Count(4))).unwrap();
 
         let kept: Json = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(
@@ -933,8 +952,8 @@ mod tests {
         )
         .unwrap();
 
-        change(Some(&file), Key::NewsDays, None).unwrap();
-        let all = change(Some(&file), Key::ReviewRounds, None).unwrap();
+        changed(&file, Key::NewsDays, None).unwrap();
+        let all = changed(&file, Key::ReviewRounds, None).unwrap();
 
         let kept: Json = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(all, shown(&file, (7, false), (3, false)));
@@ -947,7 +966,7 @@ mod tests {
         let file = folder.path().join("settings.json");
         fs::write(&file, "{ half").unwrap();
 
-        let result = change(Some(&file), Key::NewsDays, Some(Value::Count(2)));
+        let result = changed(&file, Key::NewsDays, Some(Value::Count(2)));
 
         assert!(matches!(result, Err(Error::Settings { .. })), "{result:?}");
         assert_eq!(fs::read_to_string(&file).unwrap(), "{ half");
@@ -958,7 +977,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("settings.json");
 
-        let error = change(Some(&file), Key::ReviewRounds, Some(Value::Count(0))).unwrap_err();
+        let error = changed(&file, Key::ReviewRounds, Some(Value::Count(0))).unwrap_err();
 
         assert!(
             error
@@ -974,9 +993,9 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("settings.json");
 
-        let on = change(Some(&file), Key::CleanAuto, Some(Value::Switch(true))).unwrap();
+        let on = changed(&file, Key::CleanAuto, Some(Value::Switch(true))).unwrap();
         let written = fs::read_to_string(&file).unwrap();
-        let off = change(Some(&file), Key::CleanAuto, Some(Value::Switch(false))).unwrap();
+        let off = changed(&file, Key::CleanAuto, Some(Value::Switch(false))).unwrap();
 
         assert_eq!(on, shown_with(&file, (7, false), (3, false), (true, true)));
         assert_eq!(written, "{\n  \"clean\": {\n    \"auto\": true\n  }\n}\n");
@@ -995,8 +1014,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("settings.json");
 
-        let switch = change(Some(&file), Key::CleanAuto, Some(Value::Count(1))).unwrap_err();
-        let count = change(Some(&file), Key::NewsDays, Some(Value::Switch(true))).unwrap_err();
+        let switch = changed(&file, Key::CleanAuto, Some(Value::Count(1))).unwrap_err();
+        let count = changed(&file, Key::NewsDays, Some(Value::Switch(true))).unwrap_err();
 
         assert!(
             switch
@@ -1011,87 +1030,5 @@ mod tests {
             "{count}"
         );
         assert!(!file.exists());
-    }
-
-    #[test]
-    fn review_verifiers_takes_the_projects_then_the_engineers_then_one() {
-        let project = Set {
-            review_verifiers: Some(3),
-            ..Set::default()
-        };
-        let engineer = Set {
-            review_verifiers: Some(5),
-            ..Set::default()
-        };
-
-        assert_eq!(review_verifiers(&project, &engineer), 3);
-        assert_eq!(review_verifiers(&Set::default(), &engineer), 5);
-        assert_eq!(review_verifiers(&Set::default(), &Set::default()), 1);
-    }
-
-    #[test]
-    fn review_clean_rounds_takes_the_projects_then_the_engineers_then_one() {
-        let project = Set {
-            review_clean_rounds: Some(2),
-            ..Set::default()
-        };
-        let engineer = Set {
-            review_clean_rounds: Some(3),
-            ..Set::default()
-        };
-
-        assert_eq!(review_clean_rounds(&project, &engineer), 2);
-        assert_eq!(review_clean_rounds(&Set::default(), &engineer), 3);
-        assert_eq!(review_clean_rounds(&Set::default(), &Set::default()), 1);
-    }
-
-    #[test]
-    fn clean_auto_is_the_engineers_and_off_without_it() {
-        let engineer = Set {
-            clean_auto: Some(true),
-            ..Set::default()
-        };
-
-        assert!(clean_auto(&engineer));
-        assert!(!clean_auto(&Set::default()));
-    }
-
-    #[test]
-    fn reflect_on_down_is_the_engineers_and_on_without_it() {
-        let engineer = Set {
-            reflect_on_down: Some(false),
-            ..Set::default()
-        };
-
-        assert!(!reflect_on_down(&engineer));
-        assert!(reflect_on_down(&Set::default()));
-    }
-
-    #[test]
-    fn news_days_takes_the_flag_then_the_engineers_then_seven() {
-        let engineer = Set {
-            news_days: Some(14),
-            ..Set::default()
-        };
-
-        assert_eq!(news_days(Some(30), &engineer), 30);
-        assert_eq!(news_days(None, &engineer), 14);
-        assert_eq!(news_days(None, &Set::default()), 7);
-    }
-
-    #[test]
-    fn review_rounds_takes_the_projects_then_the_engineers_then_three() {
-        let project = Set {
-            review_rounds: Some(2),
-            ..Set::default()
-        };
-        let engineer = Set {
-            review_rounds: Some(5),
-            ..Set::default()
-        };
-
-        assert_eq!(review_rounds(&project, &engineer), 2);
-        assert_eq!(review_rounds(&Set::default(), &engineer), 5);
-        assert_eq!(review_rounds(&Set::default(), &Set::default()), 3);
     }
 }

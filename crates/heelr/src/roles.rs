@@ -45,6 +45,12 @@ pub enum Command {
     ReflectSuggest,
     /// `heelr reflect done`, which a reflector runs when it has read its reflection.
     ReflectDone,
+    /// `heelr settings set`, which changes a setting at the user or the session level.
+    SettingsSet,
+    /// `heelr settings unset`, which removes one.
+    SettingsUnset,
+    /// `heelr up --set`, which sets the session level as the space starts.
+    UpSet,
     /// `heelr watch`, which `heelr up` starts as the space's watcher.
     Watch,
 }
@@ -69,7 +75,8 @@ const WATCH: &[Role] = &[Role::Watch];
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 20] = [
+        Self::UpSet,
         Self::RunStatus,
         Self::RunDeliver,
         Self::RunDone,
@@ -86,6 +93,8 @@ impl Command {
         Self::ReflectShow,
         Self::ReflectSuggest,
         Self::ReflectDone,
+        Self::SettingsSet,
+        Self::SettingsUnset,
         Self::Watch,
     ];
 
@@ -108,6 +117,9 @@ impl Command {
             Self::ReflectShow => "heelr reflect show",
             Self::ReflectSuggest => "heelr reflect suggest",
             Self::ReflectDone => "heelr reflect done",
+            Self::SettingsSet => "heelr settings set",
+            Self::SettingsUnset => "heelr settings unset",
+            Self::UpSet => "heelr up --set",
             Self::Watch => "heelr watch",
         }
     }
@@ -126,7 +138,10 @@ impl Command {
             | Self::ReviewAsk
             | Self::ReviewSubmit
             | Self::ReviewMark
-            | Self::ReviewFollowUp => Runs::Engineer,
+            | Self::ReviewFollowUp
+            | Self::SettingsSet
+            | Self::SettingsUnset
+            | Self::UpSet => Runs::Engineer,
         }
     }
 }

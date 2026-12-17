@@ -30,7 +30,7 @@ fn space_with(settings: &str) -> (TempDir, Space, PathBuf) {
     let space = Space::new(state.path(), "sp1").unwrap();
     approved(&space, "old", 1);
     let file = state.path().join("settings.json");
-    fs::write(&file, settings).unwrap();
+    crate::settings::fixture::recorded(&file, settings);
     (state, space, file)
 }
 
@@ -72,7 +72,11 @@ fn follow(state: &TempDir, settings: Option<&Path>, later: &[u64], before: impl 
 
 fn runs_told(space: &Space) -> Vec<String> {
     let records = space.news().read::<News>().unwrap().records;
-    records.into_iter().map(|news| news.run).collect()
+    records
+        .into_iter()
+        .filter(News::is_of_run)
+        .map(|news| news.run)
+        .collect()
 }
 
 #[test]
@@ -100,8 +104,8 @@ fn watch_removes_nothing_on_its_own_unless_clean_auto_is_on() {
     let unset = follow(&state, Some(&file), &[], || {});
 
     assert_eq!(runs_told(&space), ["old"]);
-    assert!(!off.contains("clean.auto"), "{off}");
-    assert!(!unset.contains("clean.auto"), "{unset}");
+    assert!(!off.contains("`clean.auto` is on"), "{off}");
+    assert!(!unset.contains("`clean.auto` is on"), "{unset}");
 }
 
 #[test]
@@ -168,7 +172,7 @@ fn watch_removes_its_logs_old_lines_and_writes_no_line_about_them() {
     let state = tempfile::tempdir().unwrap();
     let space = Space::new(state.path(), "sp1").unwrap();
     let file = state.path().join("settings.json");
-    fs::write(&file, r#"{"clean": {"auto": true}}"#).unwrap();
+    crate::settings::fixture::recorded(&file, r#"{"clean": {"auto": true}}"#);
     logged(&space, 1..=LINES_KEPT as u64 + 2);
 
     let out = follow(&state, Some(&file), &[], || {});
@@ -194,4 +198,18 @@ fn watch_says_once_that_it_could_not_clean_up_and_carries_on() {
         1,
         "{out}"
     );
+}
+
+#[test]
+fn watch_says_as_it_starts_that_a_setting_changed_while_no_watcher_ran() {
+    let (state, space, file) = space_with(r#"{"clean": {"auto": false}}"#);
+    follow(&state, Some(&file), &[], || {});
+    fs::write(&file, r#"{"clean": {"auto": false}, "news": {"days": 2}}"#).unwrap();
+
+    let out = follow(&state, Some(&file), &[], || {});
+
+    let said = "setting: `news.days` changed at the user level from not set to 2, outside `heelr`";
+    assert!(out.contains(said), "{out}");
+    let news = space.news().read::<News>().unwrap().records;
+    assert_eq!(news.last().map(|news| news.kind), Some(Kind::Setting));
 }

@@ -1,0 +1,367 @@
+use std::fs;
+
+use tempfile::TempDir;
+
+use super::*;
+use crate::hc::fake::{FakeHc, terminal};
+use crate::hc::{ROLE_LABEL, SPACE_LABEL};
+use crate::state::{Demo, demo_folder, write_whole};
+
+/// A state folder, with the engineer's settings file in a config folder beside it, and the
+/// space `sp1` that reads both.
+fn space() -> (TempDir, Space) {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("config").join(FILE);
+    let space = Space::new(root.path(), "sp1")
+        .unwrap()
+        .with_settings(Some(file));
+    (root, space)
+}
+
+fn user(space: &Space) -> Place {
+    Place::user(space.user_settings().unwrap())
+}
+
+/// The engineer's own terminal, which carries no role.
+fn engineer() -> FakeHc {
+    FakeHc::default()
+}
+
+/// A worker's terminal in `sp1`.
+fn worker() -> FakeHc {
+    FakeHc {
+        own_address: Some("t2".to_string()),
+        terminals: vec![terminal(
+            "t2",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "worker")],
+        )],
+        ..FakeHc::default()
+    }
+}
+
+fn set(place: &Place, key: Key, value: Option<Value>, at: u64) -> Vec<Change> {
+    write(
+        &engineer(),
+        Command::SettingsSet,
+        place,
+        &[(key, value)],
+        at,
+    )
+    .unwrap()
+}
+
+fn rounds(count: u32) -> Set {
+    Set {
+        review_rounds: Some(count),
+        ..Set::default()
+    }
+}
+
+#[test]
+fn resolve_takes_the_flag_then_the_session_then_the_repository_then_the_user() {
+    let days = |count| Set {
+        news_days: Some(count),
+        review_rounds: Some(count),
+        ..Set::default()
+    };
+    let all = Levels {
+        session: days(2),
+        user: days(4),
+        ..Levels::default()
+    };
+    let no_session = Levels {
+        user: days(4),
+        ..Levels::default()
+    };
+
+    let flag = count(Key::NewsDays, Some(1), &days(3), &all);
+    let session = count(Key::ReviewRounds, None, &days(3), &all);
+    let repository = count(Key::ReviewRounds, None, &days(3), &no_session);
+    let user = count(Key::ReviewRounds, None, &Set::default(), &no_session);
+    let default = count(Key::ReviewRounds, None, &Set::default(), &Levels::default());
+
+    assert_eq!([flag, session, repository, user, default], [1, 2, 3, 4, 3]);
+}
+
+#[test]
+fn resolve_skips_the_places_a_key_does_not_take() {
+    let project = Set {
+        news_days: Some(30),
+        clean_auto: Some(true),
+        ..Set::default()
+    };
+
+    let days = count(Key::NewsDays, None, &project, &Levels::default());
+    let rounds = count(
+        Key::ReviewRounds,
+        Some(9),
+        &Set::default(),
+        &Levels::default(),
+    );
+    let auto = switch(Key::CleanAuto, &project, &Levels::default());
+
+    assert_eq!(days, 7, "no repository sets `news.days`");
+    assert_eq!(rounds, 3, "no flag sets `review.rounds`");
+    assert!(!auto, "no repository sets `clean.auto`");
+}
+
+#[test]
+fn write_records_each_change_with_its_old_and_new_value() {
+    let (_root, space) = space();
+    let place = Place::session(&space);
+
+    set(&place, Key::ReviewRounds, Some(Value::Count(5)), 10);
+    set(&place, Key::ReviewRounds, None, 20);
+
+    let log = place.log().read::<Change>().unwrap().records;
+    assert_eq!(
+        place.log().path(),
+        space.dir().join("settings-changes.jsonl")
+    );
+    assert_eq!(
+        log,
+        [
+            Change {
+                at: 10,
+                key: "review.rounds".to_string(),
+                old: None,
+                new: Some(Value::Count(5)),
+                level: Level::Session,
+            },
+            Change {
+                at: 20,
+                key: "review.rounds".to_string(),
+                old: Some(Value::Count(5)),
+                new: None,
+                level: Level::Session,
+            },
+        ]
+    );
+    assert_eq!(read(Some(&place.file)).unwrap(), Set::default());
+}
+
+#[test]
+fn write_keeps_the_user_levels_log_beside_its_settings_file() {
+    let (root, space) = space();
+
+    set(&user(&space), Key::NewsDays, Some(Value::Count(2)), 1);
+
+    let log = root.path().join("config").join("settings-changes.jsonl");
+    let line = fs::read_to_string(log).unwrap();
+    assert_eq!(
+        line,
+        "{\"at\":1,\"key\":\"news.days\",\"old\":null,\"new\":2,\"level\":\"user\"}\n"
+    );
+}
+
+#[test]
+fn write_refuses_a_terminal_that_carries_a_role_at_either_level_and_writes_nothing() {
+    let (_root, space) = space();
+
+    for by in [Command::SettingsSet, Command::SettingsUnset, Command::UpSet] {
+        for place in [user(&space), Place::session(&space)] {
+            let change = [(Key::ReviewRounds, Some(Value::Count(1)))];
+
+            let refused = write(&worker(), by, &place, &change, 1).unwrap_err();
+
+            assert_eq!(
+                refused.to_string(),
+                format!(
+                    "`{}` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `worker`",
+                    by.name()
+                )
+            );
+            assert!(
+                !place.file.exists(),
+                "{by:?} wrote {}",
+                place.file.display()
+            );
+            assert!(!place.log().path().exists());
+        }
+    }
+}
+
+#[test]
+fn write_changes_no_file_when_its_change_log_cannot_be_opened() {
+    let (_root, space) = space();
+    let place = Place::session(&space);
+    set(&place, Key::ReviewRounds, Some(Value::Count(2)), 1);
+    let before = fs::read_to_string(&place.file).unwrap();
+    // A log that's a folder can't take a line.
+    fs::remove_file(place.log().path()).unwrap();
+    fs::create_dir(place.log().path()).unwrap();
+
+    let result = write(
+        &engineer(),
+        Command::SettingsSet,
+        &place,
+        &[(Key::ReviewRounds, Some(Value::Count(9)))],
+        2,
+    );
+
+    assert!(result.is_err());
+    assert_eq!(fs::read_to_string(&place.file).unwrap(), before);
+}
+
+#[test]
+fn read_ignores_a_value_whose_latest_record_does_not_name_it() {
+    let (_root, space) = space();
+    let place = Place::session(&space);
+    set(&place, Key::ReviewRounds, Some(Value::Count(5)), 1);
+    set(&place, Key::NewsDays, Some(Value::Count(2)), 2);
+    let recorded = place.read().unwrap();
+    fs::write(
+        &place.file,
+        r#"{"review": {"rounds": 1}, "news": {"days": 2}, "clean": {"auto": true}}"#,
+    )
+    .unwrap();
+
+    let (kept, ignored) = place.read().unwrap();
+
+    assert_eq!(recorded.0.review_rounds, Some(5));
+    assert_eq!(
+        kept,
+        Set {
+            news_days: Some(2),
+            ..Set::default()
+        }
+    );
+    assert_eq!(
+        ignored,
+        [
+            Ignored {
+                key: Key::ReviewRounds,
+                level: Level::Session,
+                value: Value::Count(1),
+            },
+            Ignored {
+                key: Key::CleanAuto,
+                level: Level::Session,
+                value: Value::Switch(true),
+            },
+        ]
+    );
+}
+
+#[test]
+fn read_ignores_a_value_saved_before_the_change_log_existed() {
+    let (_root, space) = space();
+    let place = user(&space);
+    fs::create_dir_all(place.file.parent().unwrap()).unwrap();
+    fs::write(&place.file, r#"{"review": {"rounds": 5}}"#).unwrap();
+
+    let before = place.read().unwrap();
+    set(&place, Key::ReviewRounds, Some(Value::Count(5)), 1);
+    let after = place.read().unwrap();
+
+    assert_eq!(before.0, Set::default());
+    assert_eq!(after, (rounds(5), Vec::new()));
+}
+
+#[test]
+fn levels_reads_both_levels_without_their_unrecorded_values() {
+    let (_root, space) = space();
+    set(
+        &Place::session(&space),
+        Key::ReviewRounds,
+        Some(Value::Count(5)),
+        1,
+    );
+    set(&user(&space), Key::ReviewRounds, Some(Value::Count(4)), 1);
+    let session = Place::session(&space).file;
+    fs::write(&session, r#"{"review": {"rounds": 5, "verifiers": 2}}"#).unwrap();
+
+    let levels = levels(&space, 3).unwrap();
+
+    assert_eq!(levels.session, rounds(5));
+    assert_eq!(levels.user, rounds(4));
+    assert_eq!(
+        levels.ignored,
+        [Ignored {
+            key: Key::ReviewVerifiers,
+            level: Level::Session,
+            value: Value::Count(2),
+        }]
+    );
+}
+
+#[test]
+fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo() {
+    let (root, space) = space();
+    set(
+        &Place::session(&space),
+        Key::ReviewRounds,
+        Some(Value::Count(5)),
+        1,
+    );
+    let plain = Space::new(root.path(), "sp1").unwrap();
+    let demo = Demo {
+        space: "sp1".to_string(),
+        folder: demo_folder(root.path()),
+        at: 7,
+        fake: true,
+    };
+    let pointer = Space::own(root.path(), "sp1").unwrap().demo_pointer();
+    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+    let demo = Space::new(root.path(), "sp1")
+        .unwrap()
+        .with_settings(space.user_settings().map(Path::to_path_buf));
+
+    assert_eq!(levels(&plain, 2).unwrap(), Levels::default());
+    assert_eq!(levels(&demo, 2).unwrap(), Levels::default());
+}
+
+#[test]
+fn a_space_set_to_five_rounds_stops_after_five_while_another_stops_after_three() {
+    let (root, first) = space();
+    let second = Space::new(root.path(), "sp2")
+        .unwrap()
+        .with_settings(first.user_settings().map(Path::to_path_buf));
+    set(
+        &Place::session(&first),
+        Key::ReviewRounds,
+        Some(Value::Count(5)),
+        1,
+    );
+    let repository = Set::default();
+
+    let first = count(
+        Key::ReviewRounds,
+        None,
+        &repository,
+        &levels(&first, 2).unwrap(),
+    );
+    let second = count(
+        Key::ReviewRounds,
+        None,
+        &repository,
+        &levels(&second, 2).unwrap(),
+    );
+
+    assert_eq!((first, second), (5, 3));
+}
+
+#[test]
+fn ignored_to_text_names_the_command_that_sets_it_again_at_its_level() {
+    let value = Value::Count(5);
+    let session = Ignored {
+        key: Key::ReviewRounds,
+        level: Level::Session,
+        value,
+    };
+    let user = Ignored {
+        level: Level::User,
+        ..session
+    };
+
+    assert_eq!(
+        session.to_text("sp1"),
+        "`review.rounds` is 5 at the session level, and its change log doesn't record it, so Heelr ignores it: set it again with `heelr settings set --space sp1 review.rounds 5`"
+    );
+    assert!(
+        user.to_text("sp1")
+            .ends_with("`heelr settings set review.rounds 5`"),
+        "{}",
+        user.to_text("sp1")
+    );
+}

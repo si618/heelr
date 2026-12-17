@@ -1,0 +1,266 @@
+//! The two levels the engineer writes, the user's and a space's, with the change log each
+//! keeps, and the one function that resolves a setting from every place that sets it.
+//!
+//! A value at either level counts only while its change log's latest record for the key
+//! names it, so a value written into the file by hand is ignored, and the next place that
+//! sets the key wins. Only `heelr settings set` and `unset` and `heelr up --set` write a
+//! level, through [`write`], which refuses a terminal that carries `heelr.role`.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::{FILE, Key, Set, Value, read, rewrite, seen};
+use crate::error::Error;
+use crate::hc::Hc;
+use crate::roles::{self, Command};
+use crate::state::{Log, Space};
+use crate::watch::News;
+
+/// Each level's change log, beside its `settings.json`.
+pub const CHANGES: &str = "settings-changes.jsonl";
+
+/// A level the engineer writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    /// `settings.json` in Heelr's config folder, for every space.
+    User,
+    /// `settings.json` in one space's state folder, which wins over a repository's.
+    Session,
+}
+
+impl fmt::Display for Level {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::User => "user",
+            Self::Session => "session",
+        })
+    }
+}
+
+/// One change to a level, as its change log holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    /// When it was made, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// The setting's name, such as `review.rounds`. A name this version doesn't know is
+    /// kept as it is.
+    pub key: String,
+    /// What the file held for the key before: `None` when it held nothing.
+    pub old: Option<Value>,
+    /// What the file holds for the key after: `None` once it's unset.
+    pub new: Option<Value>,
+    pub level: Level,
+}
+
+/// A level's files: its `settings.json` and its change log beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub level: Level,
+    pub file: PathBuf,
+}
+
+impl Place {
+    /// The user level, in the engineer's settings `file`.
+    pub fn user(file: &Path) -> Self {
+        Self {
+            level: Level::User,
+            file: file.to_path_buf(),
+        }
+    }
+
+    /// The session level of `space`, in its own state folder.
+    pub fn session(space: &Space) -> Self {
+        Self {
+            level: Level::Session,
+            file: space.dir().join(FILE),
+        }
+    }
+
+    /// The level's change log.
+    pub fn log(&self) -> Log {
+        Log::new(self.file.with_file_name(CHANGES))
+    }
+
+    /// The level's own values: those its file sets whose latest record in its change log
+    /// names them. The others are ignored, each named in the second value.
+    pub fn read(&self) -> Result<(Set, Vec<Ignored>), Error> {
+        let set = read(Some(&self.file))?;
+        let changes = self.log().read::<Change>()?.records;
+        let mut kept = set;
+        let mut ignored = Vec::new();
+        for key in Key::ALL {
+            let Some(value) = key.of(&set) else {
+                continue;
+            };
+            if !recorded(&changes, key, Some(value)) {
+                key.put(&mut kept, None);
+                ignored.push(Ignored {
+                    key,
+                    level: self.level,
+                    value,
+                });
+            }
+        }
+        Ok((kept, ignored))
+    }
+}
+
+/// Whether the latest record of `key` in `changes` names `value`. With no record, only a
+/// file that leaves the key out matches.
+pub(crate) fn recorded(changes: &[Change], key: Key, value: Option<Value>) -> bool {
+    let latest = changes.iter().rev().find(|change| change.key == key.name());
+    latest.map_or(value.is_none(), |change| change.new == value)
+}
+
+/// A value a level's file sets that its change log doesn't record, which Heelr ignores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ignored {
+    pub key: Key,
+    pub level: Level,
+    pub value: Value,
+}
+
+impl Ignored {
+    /// What the engineer reads about it, and how to set it again. `space` is the space
+    /// whose session level holds it.
+    pub fn to_text(&self, space: &str) -> String {
+        format!(
+            "`{key}` is {value} at the {level} level, and its change log doesn't record it, so Heelr ignores it: set it again with `{command}`",
+            key = self.key.name(),
+            value = self.value,
+            level = self.level,
+            command = set_command(self.level, space, self.key, Some(self.value)),
+        )
+    }
+}
+
+/// The command that sets `key` to `value` at `level`, or unsets it with `None`.
+pub(crate) fn set_command(level: Level, space: &str, key: Key, value: Option<Value>) -> String {
+    let space = match level {
+        Level::User => String::new(),
+        Level::Session => format!(" --space {space}"),
+    };
+    match value {
+        Some(value) => format!("heelr settings set{space} {} {value}", key.name()),
+        None => format!("heelr settings unset{space} {}", key.name()),
+    }
+}
+
+/// The two levels the engineer writes, as a reader in one space finds them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Levels {
+    /// The space's own values, which win over a repository's.
+    pub session: Set,
+    /// The engineer's values, under a repository's.
+    pub user: Set,
+    /// The values either level sets that its change log doesn't record.
+    pub ignored: Vec<Ignored>,
+    /// The news this read posted, of changes since the space's last-seen copies.
+    pub news: Vec<News>,
+}
+
+/// The levels `space` reads, each without the values its change log doesn't record. A
+/// space that reads no settings, as a demo's, gets none. Each level's file is compared with
+/// the space's last-seen copy of it, and a difference is news in the space: [`seen`].
+pub fn levels(space: &Space, at: u64) -> Result<Levels, Error> {
+    if !space.reads_settings() {
+        return Ok(Levels::default());
+    }
+    let session = Place::session(space);
+    let user = space.user_settings().map(Place::user);
+    let mut news = seen::compare(space, &session, at)?;
+    if let Some(user) = &user {
+        news.extend(seen::compare(space, user, at)?);
+    }
+    let (session, mut ignored) = session.read()?;
+    let user = match &user {
+        Some(user) => {
+            let (set, also) = user.read()?;
+            ignored.extend(also);
+            set
+        }
+        None => Set::default(),
+    };
+    Ok(Levels {
+        session,
+        user,
+        ignored,
+        news,
+    })
+}
+
+/// The value of `key`: the command's `flag`, then the space's own level, then the
+/// repository's `project`, then the engineer's level, then the default. A place that
+/// [`Key::takes_flag`] or [`Key::takes_repository`] says doesn't take the key is skipped.
+/// Every reader resolves a setting here, so no two disagree.
+pub fn resolve(key: Key, flag: Option<Value>, project: &Set, levels: &Levels) -> Value {
+    flag.filter(|_| key.takes_flag())
+        .or_else(|| key.of(&levels.session))
+        .or_else(|| key.takes_repository().then(|| key.of(project)).flatten())
+        .or_else(|| key.of(&levels.user))
+        .unwrap_or_else(|| key.default())
+}
+
+/// [`resolve`] for a count.
+pub fn count(key: Key, flag: Option<u32>, project: &Set, levels: &Levels) -> u32 {
+    match resolve(key, flag.map(Value::Count), project, levels) {
+        Value::Count(count) => count,
+        Value::Switch(_) => unreachable!("`{}` is a count", key.name()),
+    }
+}
+
+/// [`resolve`] for a switch, which no flag sets.
+pub fn switch(key: Key, project: &Set, levels: &Levels) -> bool {
+    match resolve(key, None, project, levels) {
+        Value::Switch(on) => on,
+        Value::Count(_) => unreachable!("`{}` is a switch", key.name()),
+    }
+}
+
+/// Sets each key of `changes` to its value at `place`, or unsets it with `None`, and
+/// records each in the level's change log. `by` is the command that writes, which refuses
+/// a terminal that carries `heelr.role` before it writes anything: only the engineer
+/// changes a setting. A change whose record can't be written is taken back.
+pub fn write(
+    hc: &impl Hc,
+    by: Command,
+    place: &Place,
+    changes: &[(Key, Option<Value>)],
+    at: u64,
+) -> Result<Vec<Change>, Error> {
+    roles::check(hc, by, None)?;
+    let log = place.log();
+    let mut made = Vec::new();
+    // The file is written under the log's lock, so a log that can't be opened changes no
+    // file, and one that can't take the record has the file taken back.
+    for &(key, value) in changes {
+        let change = log.append_after_or_undo(
+            |_: Vec<Change>| {
+                let rewritten = rewrite(&place.file, key, value)?;
+                let change = Change {
+                    at,
+                    key: key.name().to_string(),
+                    old: rewritten.old,
+                    new: value,
+                    level: place.level,
+                };
+                Ok((Some(change.clone()), (change, rewritten.before)))
+            },
+            |(_, before)| {
+                // The file goes back to what it held, so it holds no value without a record.
+                let _ = match before {
+                    Some(text) => crate::state::try_write_whole(&place.file, text),
+                    None => std::fs::remove_file(&place.file),
+                };
+            },
+        )?;
+        made.push(change.0);
+    }
+    Ok(made)
+}
+
+#[cfg(test)]
+mod tests;

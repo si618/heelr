@@ -18,7 +18,7 @@ use crate::reviewers;
 use crate::run::worktree::{self, Worktree};
 use crate::run::{Progress, done_times, latest_progress, work_folders};
 use crate::session::Session;
-use crate::settings::{self, Set};
+use crate::settings::{self, Key, Set};
 use crate::state::Space;
 use crate::status::{self, Entry, Gathered};
 
@@ -277,12 +277,13 @@ fn briefs(space: &Space) -> Result<Vec<String>, Error> {
 }
 
 /// The state of `space`, or of the space of the terminal this runs in when `space` is
-/// `None`. `engineer` is what the engineer's settings file sets.
+/// `None`. `user_settings` is the engineer's settings file, which the space reads as its
+/// user level under its own.
 pub fn show(
     hc: &impl Hc,
     root: &Path,
     space: Option<&str>,
-    engineer: &Set,
+    user_settings: Option<&Path>,
 ) -> Result<Shown, Error> {
     let Gathered {
         space: id,
@@ -290,7 +291,8 @@ pub fn show(
         terminals,
         ..
     } = status::gather(hc, root, space)?;
-    let folder = Space::new(root, &id)?;
+    let folder = Space::new(root, &id)?.with_settings(user_settings.map(Path::to_path_buf));
+    let levels = settings::levels(&folder, crate::run::now())?;
     let sessions = folder.sessions().read::<Session>()?.records;
     let mut progress = latest_progress(&folder)?;
     let mut places = work_folders(&folder)?;
@@ -399,7 +401,7 @@ pub fn show(
         runs,
         others,
         cleaning: Cleaning {
-            auto: settings::clean_auto(engineer),
+            auto: settings::switch(Key::CleanAuto, &Set::default(), &levels),
             briefs,
         },
     })
@@ -476,7 +478,7 @@ mod tests {
     }
 
     fn show_in(root: &Path, hc: &FakeHc) -> Shown {
-        show(hc, root, Some(SPACE), &Set::default()).unwrap()
+        show(hc, root, Some(SPACE), None).unwrap()
     }
 
     fn run<'a>(shown: &'a Shown, name: &str) -> &'a RunState {
@@ -727,12 +729,18 @@ mod tests {
     #[test]
     fn show_reads_clean_auto_from_the_engineers_settings() {
         let root = tempfile::tempdir().unwrap();
-        let engineer = Set {
-            clean_auto: Some(true),
-            ..Set::default()
-        };
+        let file = root.path().join("config").join("settings.json");
+        let on = [(Key::CleanAuto, Some(settings::Value::Switch(true)))];
+        settings::write(
+            &FakeHc::default(),
+            crate::roles::Command::SettingsSet,
+            &settings::Place::user(&file),
+            &on,
+            1,
+        )
+        .unwrap();
 
-        let on = show(&herd(), root.path(), Some(SPACE), &engineer).unwrap();
+        let on = show(&herd(), root.path(), Some(SPACE), Some(&file)).unwrap();
         let off = show_in(root.path(), &herd());
 
         assert!(on.cleaning.auto);

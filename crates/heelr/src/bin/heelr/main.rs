@@ -57,8 +57,13 @@ fn main() -> ExitCode {
             json,
         } => state::root_from_env()
             .and_then(|root| {
-                let engineer = settings::read(settings::file_from_env().as_deref())?;
-                let days = settings::news_days(news_days, &engineer);
+                let id = heelr::hc::space_of(&hc, space.as_deref())?;
+                let folder =
+                    state::Space::new(&root, &id)?.with_settings(settings::file_from_env());
+                let levels = settings::levels(&folder, run::now())?;
+                let none = settings::Set::default();
+                let days = settings::count(settings::Key::NewsDays, news_days, &none, &levels);
+                let space = Some(id);
                 // The panel ends a `heelr status` that takes 10 seconds, so each call to a
                 // core that answers nothing ends sooner, and says so.
                 let hc = HcCli::from_env().within(CLI_LIMIT);
@@ -113,8 +118,8 @@ fn main() -> ExitCode {
                         ),
                     });
                 }
-                let engineer = settings::read(settings::file_from_env().as_deref())?;
-                let shown = space_state::show(&hc, &root, space.as_deref(), &engineer)?;
+                let file = settings::file_from_env();
+                let shown = space_state::show(&hc, &root, space.as_deref(), file.as_deref())?;
                 Ok(render(&shown, json, space_state::Shown::to_text))
             })
             .map(|text| (text, ExitCode::SUCCESS)),
@@ -219,6 +224,7 @@ fn main() -> ExitCode {
             debug,
             playbook,
             prompt,
+            set,
             json,
         } => state::root_from_env()
             .and_then(|root| {
@@ -239,12 +245,15 @@ fn main() -> ExitCode {
                     Ok((default, reviewers))
                 };
                 let has_config = playbooks().is_ok() && reviewer_files().is_ok();
+                let settings_file = settings::file_from_env();
                 let options = up::Options {
                     named: playbook
                         .as_ref()
                         .map(|playbook| (playbook, named.as_slice())),
                     default: has_config.then_some(&default as up::ReadDefault<'_>),
                     prompt: prompt.as_deref(),
+                    set: &set,
+                    settings: settings_file.as_deref(),
                 };
                 up::up_with_options(
                     &hc,
@@ -361,31 +370,7 @@ fn main() -> ExitCode {
                     )
                 }),
         },
-        Command::Settings { command } => {
-            let file = settings::file_from_env();
-            let named = "clap offers only the names the library reads";
-            let key = |name: &str| settings::Key::from_name(name).expect(named);
-            let (shown, json) = match command {
-                SettingsCommand::Show { json } => (settings::show(file.as_deref()), json),
-                SettingsCommand::Set {
-                    key: name,
-                    value,
-                    json,
-                } => (
-                    settings::change(file.as_deref(), key(&name), Some(value)),
-                    json,
-                ),
-                SettingsCommand::Unset { key: name, json } => {
-                    (settings::change(file.as_deref(), key(&name), None), json)
-                }
-            };
-            shown.map(|shown| {
-                (
-                    render(&shown, json, settings::Shown::to_text),
-                    ExitCode::SUCCESS,
-                )
-            })
-        }
+        Command::Settings { command } => settings_command(&hc, command),
         Command::Demo {
             command: Some(DemoCommand::End { json }),
             ..
@@ -598,6 +583,64 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
             ))
         }
     }
+}
+
+/// `heelr settings`: shows the engineer's settings, or sets or unsets one at the user level,
+/// or at a space's own level with `--space`, through the one refusal and change log.
+fn settings_command(hc: &HcCli, command: SettingsCommand) -> Result<(String, ExitCode), Error> {
+    let file = settings::file_from_env();
+    let named = "clap offers only the names the library reads";
+    let key = |name: &str| settings::Key::from_name(name).expect(named);
+    let (name, value, space, json, by) = match command {
+        SettingsCommand::Show { json } => {
+            let shown = settings::show(file.as_deref())?;
+            let text = render(&shown, json, settings::Shown::to_text);
+            return Ok((text, ExitCode::SUCCESS));
+        }
+        SettingsCommand::Set {
+            key: name,
+            value,
+            space,
+            json,
+        } => (name, Some(value), space, json, Checked::SettingsSet),
+        SettingsCommand::Unset {
+            key: name,
+            space,
+            json,
+        } => (name, None, space, json, Checked::SettingsUnset),
+    };
+    let key = key(&name);
+    let Some(id) = space else {
+        let file = file.ok_or(Error::NoConfigFolder)?;
+        let place = settings::Place::user(&file);
+        settings::write(hc, by, &place, &[(key, value)], run::now())?;
+        let shown = settings::show(Some(&file))?;
+        return Ok((
+            render(&shown, json, settings::Shown::to_text),
+            ExitCode::SUCCESS,
+        ));
+    };
+    let root = state::root_from_env()?;
+    let place = settings::Place::session(&state::Space::own(&root, &id)?);
+    let mut made = settings::write(hc, by, &place, &[(key, value)], run::now())?;
+    let change = made
+        .pop()
+        .expect("`write` makes one change for each it's given");
+    let text = if json {
+        serde_json::to_string_pretty(&change).expect("a change serialises")
+    } else {
+        match value {
+            Some(value) => format!(
+                "`{name}` is {value} in space {id}, in {}",
+                place.file.display()
+            ),
+            None => format!(
+                "`{name}` isn't set in space {id} any more, in {}",
+                place.file.display()
+            ),
+        }
+    };
+    Ok((text, ExitCode::SUCCESS))
 }
 
 fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCode), Error> {

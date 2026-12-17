@@ -1,0 +1,208 @@
+use tempfile::TempDir;
+
+use super::*;
+use crate::hc::fake::FakeHc;
+use crate::roles::Command;
+use crate::settings::{FILE, levels, write};
+use crate::watch::Kind;
+
+/// A state folder with the engineer's settings file in a config folder beside it, and the
+/// space `id` in it, which reads both and has a folder.
+fn space_in(root: &TempDir, id: &str) -> Space {
+    let file = root.path().join("config").join(FILE);
+    let space = Space::new(root.path(), id)
+        .unwrap()
+        .with_settings(Some(file));
+    fs::create_dir_all(space.dir()).unwrap();
+    space
+}
+
+fn set(place: &Place, key: Key, value: Option<Value>) {
+    let changes = [(key, value)];
+    write(&FakeHc::default(), Command::SettingsSet, place, &changes, 1).unwrap();
+}
+
+fn user(space: &Space) -> Place {
+    Place::user(space.user_settings().unwrap())
+}
+
+/// What each piece of news a reading of `space`'s levels posts says.
+fn read_news(space: &Space) -> Vec<String> {
+    let news = levels(space, 9).unwrap().news;
+    news.iter()
+        .map(|item| {
+            assert_eq!((item.kind, item.run.as_str()), (Kind::Setting, ""));
+            item.detail.clone().unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn compare_makes_a_new_spaces_copy_and_posts_nothing_of_a_recorded_value() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    set(&user(&space), Key::ReviewRounds, Some(Value::Count(5)));
+
+    let news = read_news(&space);
+
+    assert_eq!(news, Vec::<String>::new());
+    assert_eq!(
+        fs::read_to_string(space.dir().join(USER_SEEN)).unwrap(),
+        fs::read_to_string(user(&space).file).unwrap()
+    );
+}
+
+#[test]
+fn compare_names_each_value_saved_before_the_log_in_a_new_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    let file = user(&space).file;
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, r#"{"review": {"rounds": 5}}"#).unwrap();
+
+    let first = read_news(&space);
+    let second = read_news(&space);
+
+    assert_eq!(
+        first,
+        [
+            "`review.rounds` is 5 at the user level, and its change log doesn't record it, so Heelr ignores it: set it again with `heelr settings set review.rounds 5`"
+        ]
+    );
+    assert_eq!(second, Vec::<String>::new());
+}
+
+#[test]
+fn compare_posts_a_change_made_through_heelr_with_its_old_and_new_value() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    set(&user(&space), Key::NewsDays, Some(Value::Count(7)));
+    read_news(&space);
+    set(&user(&space), Key::NewsDays, Some(Value::Count(14)));
+    set(&user(&space), Key::CleanAuto, Some(Value::Switch(true)));
+
+    let news = read_news(&space);
+    let again = read_news(&space);
+
+    assert_eq!(
+        news,
+        [
+            "`news.days` changed at the user level from 7 to 14",
+            "`clean.auto` changed at the user level from not set to on",
+        ]
+    );
+    assert_eq!(again, Vec::<String>::new());
+    assert_eq!(space.news().read::<News>().unwrap().records.len(), 2);
+}
+
+#[test]
+fn compare_says_a_hand_edit_was_made_outside_heelr_and_is_ignored() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    let session = Place::session(&space);
+    set(&session, Key::ReviewRounds, Some(Value::Count(5)));
+    read_news(&space);
+    fs::write(&session.file, r#"{"review": {"rounds": 1}}"#).unwrap();
+
+    let news = read_news(&space);
+
+    assert_eq!(
+        news,
+        [
+            "`review.rounds` changed at the session level from 5 to 1, over any repository's `heelr.json`, outside `heelr`, and its change log doesn't record it, so Heelr ignores it: set it again with `heelr settings set --space sp1 review.rounds 1`"
+        ]
+    );
+}
+
+#[test]
+fn compare_says_a_value_removed_by_hand_was_removed_outside_heelr() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    set(&user(&space), Key::ReviewRounds, Some(Value::Count(5)));
+    read_news(&space);
+    fs::write(user(&space).file, "{}").unwrap();
+
+    let news = read_news(&space);
+
+    assert_eq!(
+        news,
+        [
+            "`review.rounds` changed at the user level from 5 to not set, outside `heelr`, and its change log doesn't record it"
+        ]
+    );
+}
+
+#[test]
+fn compare_posts_a_user_change_once_in_each_space_and_none_in_a_space_made_after() {
+    let root = tempfile::tempdir().unwrap();
+    let first = space_in(&root, "sp1");
+    let second = space_in(&root, "sp2");
+    read_news(&first);
+    read_news(&second);
+    set(&user(&first), Key::ReviewRounds, Some(Value::Count(4)));
+    let later = space_in(&root, "sp3");
+
+    let news = [&first, &second, &later, &first, &second].map(read_news);
+
+    let changed = vec!["`review.rounds` changed at the user level from not set to 4".to_string()];
+    assert_eq!(
+        news,
+        [changed.clone(), changed, Vec::new(), Vec::new(), Vec::new()]
+    );
+}
+
+#[test]
+fn compare_posts_a_hand_edit_made_while_no_reader_ran_at_the_next_read() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    set(&user(&space), Key::ReflectOnDown, Some(Value::Switch(true)));
+    read_news(&space);
+    fs::write(user(&space).file, r#"{"reflect": {"on_down": false}}"#).unwrap();
+    fs::write(
+        user(&space).file,
+        r#"{"reflect": {"on_down": true}, "news": {"days": 2}}"#,
+    )
+    .unwrap();
+
+    let news = read_news(&space);
+
+    assert_eq!(news.len(), 1, "{news:?}");
+    assert!(
+        news[0].starts_with(
+            "`news.days` changed at the user level from not set to 2, outside `heelr`"
+        ),
+        "{news:?}"
+    );
+}
+
+#[test]
+fn compare_does_nothing_for_a_space_with_no_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("config").join(FILE);
+    let space = Space::new(root.path(), "sp1")
+        .unwrap()
+        .with_settings(Some(file));
+    fs::create_dir_all(root.path().join("config")).unwrap();
+    fs::write(user(&space).file, r#"{"review": {"rounds": 5}}"#).unwrap();
+
+    let news = read_news(&space);
+
+    assert_eq!(news, Vec::<String>::new());
+    assert!(!space.dir().exists());
+}
+
+#[test]
+fn compare_takes_a_copy_that_is_not_settings_as_none() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    set(&user(&space), Key::NewsDays, Some(Value::Count(3)));
+    fs::write(space.dir().join(USER_SEEN), "{ half").unwrap();
+
+    let news = read_news(&space);
+
+    assert_eq!(news, Vec::<String>::new());
+    assert_eq!(
+        fs::read_to_string(space.dir().join(USER_SEEN)).unwrap(),
+        fs::read_to_string(user(&space).file).unwrap()
+    );
+}

@@ -52,8 +52,9 @@ impl From<Kind> for Phase {
             Kind::NeedsYou => Self::NeedsYou,
             Kind::Failed => Self::Failed,
             Kind::WorkingAgain => Self::Working,
-            // The drover's end is recorded under an empty run, which no worker has.
-            Kind::Done | Kind::DroverEnded => Self::Done,
+            // The drover's end is recorded under an empty run, which no worker has, and a
+            // setting's news is no run's.
+            Kind::Done | Kind::DroverEnded | Kind::Setting => Self::Done,
         }
     }
 }
@@ -374,6 +375,8 @@ impl Tracker {
     /// Notes `item` as its run's last news, and what the run had when work was sent.
     fn record(&mut self, item: &News) {
         match item.kind {
+            // A setting's news is no run's, and says nothing of the herd.
+            Kind::Setting => return,
             Kind::DroverEnded => {
                 self.drovers_ended.insert(item.address.clone(), item.at);
             }
@@ -436,7 +439,8 @@ impl Tracker {
             | Kind::Approved
             | Kind::ChangesRequested
             | Kind::WorkSent
-            | Kind::DroverEnded => false,
+            | Kind::DroverEnded
+            | Kind::Setting => false,
         };
         if !ends_anew {
             return None;
@@ -1261,7 +1265,8 @@ fn report(
         | Kind::ChangesRequested
         | Kind::WorkSent
         | Kind::Done
-        | Kind::DroverEnded => None,
+        | Kind::DroverEnded
+        | Kind::Setting => None,
     };
     made.push(news(kind, at, detail));
     made

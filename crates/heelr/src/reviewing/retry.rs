@@ -304,7 +304,7 @@ mod tests {
     fn retry_keeps_the_first_rounds_findings_when_the_engineers_settings_allow_one_round() {
         let (state, repo, space) = confirmed();
         let file = state.path().join("settings.json");
-        fs::write(&file, r#"{"review": {"rounds": 1}}"#).unwrap();
+        crate::settings::fixture::recorded(&file, r#"{"review": {"rounds": 1}}"#);
         let space = space.with_settings(Some(file));
         let hc = with_worker();
 
