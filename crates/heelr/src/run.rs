@@ -78,7 +78,7 @@ pub struct Delivered {
     pub run: String,
     /// How many checks passed.
     pub checks: usize,
-    /// The folder whose `heelr.json` declares the checks, when one does.
+    /// The folder whose `.heelr.json` declares the checks, when one does.
     pub folder: Option<PathBuf>,
 }
 

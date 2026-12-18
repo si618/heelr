@@ -1,4 +1,4 @@
-//! What the `heelr.json` in a round's base says of its review: whether there is one,
+//! What the `.heelr.json` in a round's base says of its review: whether there is one,
 //! which reviewers it has, and how many rounds it runs. The work under review can't change
 //! its own review, so the file in the folder is never read, and nor is the round's copy. A
 //! round reads the commit its rules come from, [`Round::rules_from`].
@@ -15,7 +15,7 @@ use crate::run;
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
 
-/// Whether reviews are on, by the `heelr.json` nearest the folder at `prefix` in the
+/// Whether reviews are on, by the `.heelr.json` nearest the folder at `prefix` in the
 /// commit `base`. The work under review can't turn its own review off, so the file in the
 /// folder isn't read.
 pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> Result<bool, Error> {
@@ -25,7 +25,7 @@ pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> Result<bool, 
     }
 }
 
-/// The text of the `heelr.json` nearest the folder at `prefix` in the commit `base`, with
+/// The text of the `.heelr.json` nearest the folder at `prefix` in the commit `base`, with
 /// the name an error gives it.
 fn nearest(root: &Path, prefix: &str, base: &str) -> Result<Option<(String, PathBuf)>, Error> {
     let folders: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
@@ -44,7 +44,7 @@ fn nearest(root: &Path, prefix: &str, base: &str) -> Result<Option<(String, Path
 }
 
 /// Whether `reviewer` reads `round`, by the
-/// `heelr.json` in the commit its rules come from that's nearest the folder the worktree's run was last
+/// `.heelr.json` in the commit its rules come from that's nearest the folder the worktree's run was last
 /// delivered in. A round no run was delivered for reads the file at the worktree's top.
 /// The work under review can't turn one of its own reviewers off, so the file in the folder
 /// isn't read.
@@ -56,7 +56,7 @@ pub(super) fn reviewer_on(space: &Space, round: &Round, reviewer: Reviewer) -> R
 }
 
 /// The value of the count `key` for the review that `round` is in, as
-/// [`settings::resolve`] gives it: the space's own level, then the `heelr.json` that
+/// [`settings::resolve`] gives it: the space's own level, then the `.heelr.json` that
 /// [`reviewer_on`] reads, then the engineer's level, then the default. No flag sets it,
 /// because the watcher and `heelr review more` or `verify` would disagree.
 fn count(space: &Space, round: &Round, key: Key) -> Result<u32, Error> {
@@ -93,7 +93,7 @@ pub fn verifiers_in(space: &Space, folder: &Path) -> Result<u32, Error> {
     verifiers(space, latest)
 }
 
-/// What the `heelr.json` that [`reviewer_on`] reads for `round` sets.
+/// What the `.heelr.json` that [`reviewer_on`] reads for `round` sets.
 fn project(space: &Space, round: &Round) -> Result<Set, Error> {
     match of_round(space, round)? {
         Some((text, shown)) => settings::parse(&text, &shown),
@@ -101,7 +101,7 @@ fn project(space: &Space, round: &Round) -> Result<Set, Error> {
     }
 }
 
-/// The text of the `heelr.json` that's nearest the folder the worktree's run was last
+/// The text of the `.heelr.json` that's nearest the folder the worktree's run was last
 /// delivered in, in the commit the rules of `round` come from, with the name an error gives
 /// it. That's the review's base, or a newer commit of a base branch the run merged in.
 fn of_round(space: &Space, round: &Round) -> Result<Option<(String, PathBuf)>, Error> {
@@ -123,7 +123,7 @@ mod tests {
     use crate::reviewing::fixture::{commit_settings, delivered, rounds_of};
 
     /// A delivered run whose round 1 opened after `project` was committed as the
-    /// repository's `heelr.json`, in a space that reads `engineer` as the engineer's
+    /// repository's `.heelr.json`, in a space that reads `engineer` as the engineer's
     /// settings. Either can be left out.
     fn round_with(project: Option<&str>, engineer: Option<&str>) -> (TempDir, TempDir, Space) {
         let (state, repo, space) = delivered();
@@ -260,7 +260,7 @@ mod tests {
     fn rounds_ignores_a_heelr_json_the_work_under_review_wrote() {
         let (_state, repo, space) = round_with(Some(r#"{"review": {"rounds": 2}}"#), None);
         fs::write(
-            repo.path().join("heelr.json"),
+            repo.path().join(".heelr.json"),
             r#"{"review": {"rounds": 9}}"#,
         )
         .unwrap();
@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(rounds, 2);
     }
 
-    /// A space, a repository whose `main` holds `before` as its `heelr.json`, and a run's
+    /// A space, a repository whose `main` holds `before` as its `.heelr.json`, and a run's
     /// worktree beside it, which `heelr run start --worktree` made, that writes `own` as its
     /// own. The run's review has had a round,
     /// and then the run merged `main` after `main` committed `after`, and the next round
@@ -298,7 +298,7 @@ mod tests {
         }
         run(&fix, &["merge", "--quiet", "--no-edit", "main"]);
         if let Some(own) = own {
-            commit_file(&fix, "heelr.json", own);
+            commit_file(&fix, ".heelr.json", own);
         }
         review::start(&space, "sp1", &fix, None, 2).unwrap();
         let root = crate::git::root(&fix).unwrap();
@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(
             error.to_string(),
             format!(
-                "couldn't read the settings in {base}:heelr.json: `review.rounds` is 0, and it takes a whole number from 1 up"
+                "couldn't read the settings in {base}:.heelr.json: `review.rounds` is 0, and it takes a whole number from 1 up"
             )
         );
     }

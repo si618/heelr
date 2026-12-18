@@ -53,7 +53,7 @@ The drover does this, or an agent the engineer asks to start a worker by hand.
 
 When the engineer says a run's work was accepted, merged, or dropped, the drover runs `heelr run done <name>`. It refuses a run with uncommitted changes, and leaves the worktree and the branch to the engineer. When the engineer asks for it, `--worktree` also removes the worktree that `--worktree` made and deletes its branch, and refuses while either holds work no commit or remote has.
 
-Run one worker that writes to a worktree at a time. To run writers alongside each other, start each with `--worktree`: it makes the run a worktree and a branch of its own beside the repository's others, and starts the worker there. A run is ready when its worker ran `heelr run deliver`, the checks in the repository's `heelr.json` passed, and its review left the worker nothing to fix. A worker that ended its turn without delivering has a question: `hc get <address>` shows it.
+Run one worker that writes to a worktree at a time. To run writers alongside each other, start each with `--worktree`: it makes the run a worktree and a branch of its own beside the repository's others, and starts the worker there. A run is ready when its worker ran `heelr run deliver`, the checks in the repository's `.heelr.json` passed, and its review left the worker nothing to fix. A worker that ended its turn without delivering has a question: `hc get <address>` shows it.
 
 ## Do a run
 

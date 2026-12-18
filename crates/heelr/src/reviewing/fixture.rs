@@ -69,11 +69,11 @@ pub(super) fn agents_of(launched: &[crate::hc::Launch]) -> Vec<String> {
         .collect()
 }
 
-/// Commits a `heelr.json` that holds `text`, so it's in the base of a review that
+/// Commits a `.heelr.json` that holds `text`, so it's in the base of a review that
 /// opens afterwards.
 pub(super) fn commit_settings(repo: &TempDir, text: &str) {
-    fs::write(repo.path().join("heelr.json"), text).unwrap();
-    run(repo.path(), &["add", "heelr.json"]);
+    fs::write(repo.path().join(".heelr.json"), text).unwrap();
+    run(repo.path(), &["add", ".heelr.json"]);
     run(repo.path(), &["commit", "--quiet", "--message", "settings"]);
 }
 

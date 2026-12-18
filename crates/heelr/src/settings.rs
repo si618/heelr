@@ -1,8 +1,8 @@
-//! Heelr's settings: what each level's `settings.json` and a repository's `heelr.json`
+//! Heelr's settings: what each level's `settings.json` and a repository's `.heelr.json`
 //! set, and which of them wins.
 //!
 //! A setting can be set in five places, and the first that sets it wins: a flag on the
-//! command, the space's own `settings.json`, the repository's `heelr.json`, the engineer's
+//! command, the space's own `settings.json`, the repository's `.heelr.json`, the engineer's
 //! `settings.json` in Heelr's config folder, and the default. Not every setting takes all
 //! five: [`Key::takes_flag`] and [`Key::takes_repository`] say which do. [`resolve`] is the
 //! one function that knows the order, and [`levels`] reads the two levels it takes.
@@ -256,7 +256,7 @@ impl Key {
         matches!(self, Self::NewsDays)
     }
 
-    /// Whether a repository's `heelr.json` can set it. `news.days`, `clean.auto`, and
+    /// Whether a repository's `.heelr.json` can set it. `news.days`, `clean.auto`, and
     /// `reflect.on_down` are the engineer's alone, because a space's state, its news, and a
     /// reflection it pays for are theirs, in a space that can hold several repositories.
     pub const fn takes_repository(self) -> bool {
@@ -283,13 +283,13 @@ impl Key {
         match self {
             Self::NewsDays => "How many days of news `heelr status` and the panel show",
             Self::ReviewRounds => {
-                "How many rounds in a row hand findings back to a worker before a review stops. A repository's `heelr.json` wins over it"
+                "How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it"
             }
             Self::ReviewCleanRounds => {
-                "How many rounds in a row with nothing to fix end a review as ready. A repository's `heelr.json` wins over it"
+                "How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it"
             }
             Self::ReviewVerifiers => {
-                "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `heelr.json` wins over it"
+                "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it"
             }
             Self::CleanAuto => {
                 "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows"
@@ -511,7 +511,7 @@ pub fn read(path: Option<&Path>) -> Result<Set, Error> {
     }
 }
 
-/// What the text of a `settings.json` or a `heelr.json` sets. `path` names the file in an
+/// What the text of a `settings.json` or a `.heelr.json` sets. `path` names the file in an
 /// error. A key this version doesn't know is ignored, so a later version can add one. A
 /// setting it does know is refused unless its value is one it takes: a whole number from 1
 /// up, or `true` or `false` for a switch.
@@ -660,7 +660,7 @@ mod tests {
 
     #[test]
     fn parse_sets_nothing_for_a_file_that_turns_reviews_off() {
-        let set = parse(r#"{"review": false}"#, Path::new("heelr.json")).unwrap();
+        let set = parse(r#"{"review": false}"#, Path::new(".heelr.json")).unwrap();
 
         assert_eq!(set, Set::default());
     }
@@ -670,12 +670,12 @@ mod tests {
         for value in ["0", "-1", "1.5", "\"3\"", "null", "4294967296"] {
             let text = format!(r#"{{"review": {{"rounds": {value}}}}}"#);
 
-            let error = parse(&text, Path::new("heelr.json")).unwrap_err();
+            let error = parse(&text, Path::new(".heelr.json")).unwrap_err();
 
             assert_eq!(
                 error.to_string(),
                 format!(
-                    "couldn't read the settings in heelr.json: `review.rounds` is {value}, and it takes a whole number from 1 up"
+                    "couldn't read the settings in .heelr.json: `review.rounds` is {value}, and it takes a whole number from 1 up"
                 )
             );
         }
@@ -790,7 +790,7 @@ mod tests {
                 Setting {
                     key: "review.rounds",
                     label: "Review rounds",
-                    about: "How many rounds in a row hand findings back to a worker before a review stops. A repository's `heelr.json` wins over it",
+                    about: "How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it",
                     value: Value::Count(rounds.0),
                     default: Value::Count(3),
                     set: rounds.1,
@@ -798,7 +798,7 @@ mod tests {
                 Setting {
                     key: "review.clean_rounds",
                     label: "Clean review rounds",
-                    about: "How many rounds in a row with nothing to fix end a review as ready. A repository's `heelr.json` wins over it",
+                    about: "How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     set: false,
@@ -806,7 +806,7 @@ mod tests {
                 Setting {
                     key: "review.verifiers",
                     label: "Verifiers",
-                    about: "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `heelr.json` wins over it",
+                    about: "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
                     set: false,
@@ -887,9 +887,9 @@ mod tests {
             text,
             "your settings are in settings.json\n\
              news.days           14   yours, and 7 without it: How many days of news `heelr status` and the panel show\n\
-             review.rounds       3    the default: How many rounds in a row hand findings back to a worker before a review stops. A repository's `heelr.json` wins over it\n\
-             review.clean_rounds 1    the default: How many rounds in a row with nothing to fix end a review as ready. A repository's `heelr.json` wins over it\n\
-             review.verifiers    1    the default: How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `heelr.json` wins over it\n\
+             review.rounds       3    the default: How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it\n\
+             review.clean_rounds 1    the default: How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it\n\
+             review.verifiers    1    the default: How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it\n\
              clean.auto          off  the default: Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows\n\
              reflect.on_down     on   the default: Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
         );

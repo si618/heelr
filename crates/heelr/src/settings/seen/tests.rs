@@ -102,7 +102,7 @@ fn compare_says_a_hand_edit_was_made_outside_heelr() {
     assert_eq!(
         news,
         [
-            "`review.rounds` changed at the session level from 5 to 1, over any repository's `heelr.json`, outside `heelr`, and its change log doesn't record it"
+            "`review.rounds` changed at the session level from 5 to 1, over any repository's `.heelr.json`, outside `heelr`, and its change log doesn't record it"
         ]
     );
 }
