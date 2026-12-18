@@ -94,6 +94,12 @@ The panel's header draws the favicon, in its own colours, left of `Heelr`, and t
 - **The Down dialog says what ends before it ends.** It has two boxes. `Reflect on what the agents learned` starts ticked when `reflect.on_down` is on, and says when there's nothing to read, from what `heelr status` gives as `reflect`. `End the drover as well` starts clear, and says it loses the drover's conversation. `Down` runs `heelr down` with `--reflect` or `--no-reflect`, and `--drover` when it's ticked, and then shows what it printed. `Cancel` and Esc end nothing, and a click beside the dialog doesn't close it.
 - **The favicon is the brand's one copy.** The app draws an image only from a mod's own folder in the app home, so `just install-mods` copies `website/pages/assets/brand/favicon.svg` into the installed `heelr` mod, and the repository's `mods/heelr/` holds none.
 
+## The focused terminal's row
+
+The panel's row for the terminal the app has focused takes the theme's `selected` colour. With the drover's tab selected, the drover's row has it. The app's `focused()` names the terminal, and is live, so the mark follows the focus as it moves. No row has it while the focus is on a terminal outside the herd, a mod's pane, or nothing. A terminal on another machine matches by its machine's name in front, as a click on a row finds it.
+
+The selected tab itself is drawn in the theme's `background`, unless its program paints its own background, and the panel's card is `background` too, so a row in the tab's exact colour wouldn't show. The engineer chose `selected` on 2026-12-19, the colour the app's `sheet-tabs` gives the chosen row of its menu of hidden tabs (`defaults/mods/sheet-tabs/main.js:210` at herdr-app `11ca88f`).
+
 ## When the panel asks heelr again
 
 The panel runs `heelr status --json --space <id>` when it starts, when the shown space changes, when a terminal in the space changes, and every 5 seconds. The panel also runs it when the clean-up dialog has removed something, and after a command its label ran. It doesn't ask while the window is hidden, and one call ends before the next starts.
@@ -114,6 +120,7 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 
 ## History
 
+- **2026-12-19:** The panel marks the focused terminal's row in the theme's `selected` colour: [The focused terminal's row](#the-focused-terminals-row).
 - **2026-12-19:** `heelr dock` adds the signal, `heelr-signal`, in place of the sidebar's line, `heelr-line`, and neither command knows the line's id any more. The line counted what waited in the shown space alone, and a click on it hid or showed the panel. The tab bar's Heelr button now takes its colour from every space, and opens a popup of each space's drover, `Doctor`, and `Help`. The panel's label became a button whose menu starts, pauses, resumes, or ends the space. [heelr#162](https://github.com/si618/heelr/issues/162).
 - **2026-12-11:** The panel asks heelr again within about half a second of a status or a `heelr.*` label changing in the space, as [When the panel asks heelr again](#when-the-panel-asks-heelr-again) says. Before, it waited for its 5-second timer.
 - **2026-12-07:** `heelr doctor` checks the layout each app home shows, and warns when Heelr isn't docked into it. [Doctor](doctor.md) says what it reads.

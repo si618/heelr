@@ -52,6 +52,7 @@ import {
   shown,
   terminalsKey,
   showTerminal,
+  isFocused,
   statusColour,
 } from "./logic.js";
 import { CLEANED_KEY as DIALOG_KEY } from "../heelr-clean/logic.js";
@@ -1628,4 +1629,16 @@ test("modeOf tells the signal, a leftover line, and the panel apart", () => {
   assert.equal(modeOf({ line: true }), "line");
   assert.equal(modeOf({}), "panel");
   assert.equal(modeOf(undefined), "panel");
+});
+
+test("isFocused marks the row of the terminal the app has focused, on its machine", () => {
+  assert.equal(isFocused("t31x", { terminal: "t31x" }), true);
+  assert.equal(isFocused("t2", { terminal: "t31x" }), false);
+  assert.equal(isFocused("t31x", { terminal: "wsl/t31x" }, "wsl"), true);
+  assert.equal(isFocused("t31x", { terminal: "t31x" }, "wsl"), false);
+});
+
+test("isFocused marks no row while the focus names no terminal", () => {
+  assert.equal(isFocused("t31x", null), false);
+  assert.equal(isFocused("t31x", { terminal: null }), false);
 });

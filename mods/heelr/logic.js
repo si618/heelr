@@ -195,6 +195,21 @@ export function showTerminal(address, panes, machine) {
 }
 
 /**
+ * Whether a row's terminal is the one the app has focused, so the row takes the theme's
+ * `selected` colour, as the tab bar marks its selected tab. `focused` is what the app's
+ * `focused()` gives: no row has the focus while it names no terminal, or one outside the
+ * herd. The app puts another machine's name in front of a terminal on it, as
+ * `showTerminal` does.
+ * @param {string} address The row's terminal, as heelr gives it.
+ * @param {{ terminal: string | null } | null} focused
+ * @param {string | null} [machine] The machine the space lives on, or none for this one.
+ */
+export function isFocused(address, focused, machine) {
+  if (!focused?.terminal) return false;
+  return focused.terminal === (machine ? `${machine}/${address}` : address);
+}
+
+/**
  * The icon that stands for a row's terminal, as the app's list of agents draws one: the
  * icon the app's program table gives the terminal's program, with the program's name for
  * a hover. The app knows a terminal's program from its pane, and an agent's without one.

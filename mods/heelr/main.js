@@ -14,6 +14,7 @@ import {
   agents,
   closeOverlay,
   exec,
+  focused,
   openOverlay,
   panes,
   props,
@@ -62,6 +63,7 @@ import {
   rows,
   shown,
   showTerminal,
+  isFocused,
   statusColour,
   terminalsKey,
 } from "./logic.js";
@@ -428,6 +430,8 @@ export default class Heelr extends View {
       run(command.name, command.args);
     };
     const shownPanes = panes();
+    // Read in the render, so a move of the focus draws the panel again.
+    const focusedNow = focused();
     const shownAgents = agents();
     const heading = (/** @type {string} */ text) =>
       div().pt(6).font_semibold().text_color(t.muted).child(text);
@@ -519,6 +523,8 @@ export default class Heelr extends View {
       .child(heading(headline(this.report)))
       .children(
         rows(this.report).map((row) => {
+          // The focused terminal's row is marked as the tab bar marks its selected tab.
+          const on = isFocused(row.address, focusedNow, space?.machine);
           // The terminal's icon, as the app's list of agents draws it. A hover names it.
           const icon = rowIcon(row, shownPanes, shownAgents, space?.machine);
           const picture = icon.tint
@@ -529,7 +535,9 @@ export default class Heelr extends View {
             .id(`row-${row.address}`)
             .gap(8)
             .items_center()
+            .rounded(4)
             .cursor_pointer()
+            .when(on, (el) => el.bg(t.selected))
             .hover((el) => el.bg(t.hover))
             .on_click(show(row.address))
             .child(
