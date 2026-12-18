@@ -41,6 +41,8 @@ heelr down                    # end the watcher until heelr up, and keep the dro
 
 `heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read, a reflector still reads, or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says.
 
+`heelr up` and `heelr doctor` warn of each skill the space's playbook names that the drover's agent can't load, with the fix. The drover then works from the playbook's summary for that skill. Tell the engineer, and change no agent's settings.
+
 `heelr down --drover` ends the drover too and loses its conversation, so run it only when the engineer asks. The engineer talks to the drover in its terminal. Don't start a second drover in a space.
 
 ## Delegate a run
@@ -53,7 +55,7 @@ The drover does this, or an agent the engineer asks to start a worker by hand.
 
 When the engineer says a run's work was accepted, merged, or dropped, the drover runs `heelr run done <name>`. It refuses a run with uncommitted changes, and leaves the worktree and the branch to the engineer. When the engineer asks for it, `--worktree` also removes the worktree that `--worktree` made and deletes its branch, and refuses while either holds work no commit or remote has.
 
-Run one worker that writes to a worktree at a time. To run writers alongside each other, start each with `--worktree`: it makes the run a worktree and a branch of its own beside the repository's others, and starts the worker there. A run is ready when its worker ran `heelr run deliver`, the checks in the repository's `heelr.json` passed, and its review left the worker nothing to fix. A worker that ended its turn without delivering has a question: `hc get <address>` shows it.
+Run one worker that writes to a worktree at a time. To run writers alongside each other, start each with `--worktree`: it makes the run a worktree and a branch of its own beside the repository's others, and starts the worker there. A run is ready when its worker ran `heelr run deliver`, the checks in the repository's `.heelr.json` passed, and its review left the worker nothing to fix. A worker that ended its turn without delivering has a question: `hc get <address>` shows it.
 
 ## Do a run
 

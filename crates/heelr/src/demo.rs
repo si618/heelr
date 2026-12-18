@@ -509,7 +509,7 @@ fn remove(root: &Path, own: &Space) -> Result<(), Error> {
 }
 
 /// Makes the demo's repository in `repo`: one commit on `main` that holds a README, a
-/// `heelr.json`, and the [`sample`] files as they are before a worker changes them. It has
+/// `.heelr.json`, and the [`sample`] files as they are before a worker changes them. It has
 /// no remote. It runs `git`, so the commit carries the engineer's own name.
 pub fn init_repo(repo: &Path) -> io::Result<()> {
     fs::create_dir_all(repo)?;

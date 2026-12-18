@@ -6,7 +6,7 @@ use super::*;
 fn declare(folder: &Path, checks: &str) {
     fs::create_dir(folder.join(".git")).unwrap();
     fs::write(
-        folder.join("heelr.json"),
+        folder.join(".heelr.json"),
         format!(r#"{{"checks": {checks}}}"#),
     )
     .unwrap();
@@ -273,7 +273,7 @@ fn ready_to_text_says_how_many_checks_passed_and_where() {
 
     assert_eq!(
         none,
-        "run fix-anchors is ready: no `heelr.json` declares checks for this folder"
+        "run fix-anchors is ready: no `.heelr.json` declares checks for this folder"
     );
     assert_eq!(one, "run fix-anchors is ready: 1 check passed in repo");
     assert_eq!(two, "run fix-anchors is ready: 2 checks passed in repo");

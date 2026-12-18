@@ -42,6 +42,7 @@ hexdigit
 Hinnant
 htmltitle
 inotify
+invocable
 javascripts
 Jinja
 katex

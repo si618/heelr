@@ -10,6 +10,7 @@ mod herds;
 mod layout;
 mod machines;
 mod mods;
+mod skills;
 mod space;
 
 /// An `hc` install that answers with fixed values. `None` stands for a failure.

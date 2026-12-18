@@ -168,7 +168,7 @@ mod tests {
         assert_eq!(agents_of(&hc.launched.borrow()), ["security"]);
         assert!(
             line.contains(
-                "round 1: no `spec` reviewer, because the base's `heelr.json` turns it off"
+                "round 1: no `spec` reviewer, because the base's `.heelr.json` turns it off"
             ),
             "{line}"
         );
@@ -202,8 +202,8 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `heelr.json` turns it off\n\
-                 review of {name}, round 1: the base's `heelr.json` turns off every reviewer of the round, so the `spec` reviewer reads it: `\"review\": false` turns reviews off\n\
+                "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `.heelr.json` turns it off\n\
+                 review of {name}, round 1: the base's `.heelr.json` turns off every reviewer of the round, so the `spec` reviewer reads it: `\"review\": false` turns reviews off\n\
                  review of {name}, round 1: started the `spec` reviewer in terminal t99",
                 name = name_of(&repo)
             )
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `heelr.json` turns it off\n\
+                "run `fix-anchors`: review of {name}, round 1: no security reviewer, because the base's `.heelr.json` turns it off\n\
                  review of {name}, round 1: started the adversarial reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
@@ -244,7 +244,7 @@ mod tests {
     }
 
     /// A run's worktree that Heelr made from a bare clone's top folder, which committed
-    /// work of its own and then merged a commit it made itself, whose `heelr.json` holds
+    /// work of its own and then merged a commit it made itself, whose `.heelr.json` holds
     /// `settings`, after pointing `main` and `origin/main` at that commit. It delivered there.
     fn delivered_after_moving_main(settings: &str) -> (TempDir, TempDir, Space, PathBuf) {
         let (state, clone) = (TempDir::new().unwrap(), crate::git::fixture::bare_clone());
@@ -254,7 +254,7 @@ mod tests {
                 .folder;
         crate::git::fixture::commit_file(&fix, "own.txt", "own\n");
         run(&fix, &["switch", "--quiet", "-c", "sneak", "main"]);
-        let sneak = crate::git::fixture::commit_file(&fix, "heelr.json", settings);
+        let sneak = crate::git::fixture::commit_file(&fix, ".heelr.json", settings);
         run(&fix, &["switch", "--quiet", "fix-anchors"]);
         run(&fix, &["update-ref", "refs/heads/main", &sneak]);
         run(&fix, &["update-ref", "refs/remotes/origin/main", &sneak]);
@@ -284,7 +284,7 @@ mod tests {
         let fix =
             crate::run::fixture::started_with_worktree(&space, clone.path(), "fix-anchors", 1)
                 .folder;
-        let off = crate::git::fixture::commit_file(&fix, "heelr.json", r#"{"review": false}"#);
+        let off = crate::git::fixture::commit_file(&fix, ".heelr.json", r#"{"review": false}"#);
         run(&fix, &["update-ref", "refs/heads/main", &off]);
         run(&fix, &["update-ref", "refs/remotes/origin/main", &off]);
         crate::git::fixture::commit_file(&fix, "own.txt", "own\n");
@@ -398,7 +398,7 @@ mod tests {
     fn of_run_starts_the_security_reviewer_of_work_that_turns_its_own_off() {
         let (_state, repo, space) = delivered();
         fs::write(
-            repo.path().join("heelr.json"),
+            repo.path().join(".heelr.json"),
             r#"{"review": {"security": false}}"#,
         )
         .unwrap();
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "run `fix-anchors`: review of {name}, round 1: no adversarial reviewer, because the base's `heelr.json` turns it off\n\
+                "run `fix-anchors`: review of {name}, round 1: no adversarial reviewer, because the base's `.heelr.json` turns it off\n\
                  review of {name}, round 1: started the security reviewer in terminal t99\n\
                  review of {name}, round 1: started the standards reviewer in terminal t99",
                 name = name_of(&repo)
@@ -436,7 +436,7 @@ mod tests {
     fn of_run_starts_the_adversary_of_work_that_turns_its_own_off() {
         let (_state, repo, space) = delivered();
         fs::write(
-            repo.path().join("heelr.json"),
+            repo.path().join(".heelr.json"),
             r#"{"review": {"adversary": false}}"#,
         )
         .unwrap();
@@ -457,7 +457,7 @@ mod tests {
         let part = repo.path().join("part");
         fs::create_dir(&part).unwrap();
         fs::write(
-            part.join("heelr.json"),
+            part.join(".heelr.json"),
             r#"{"review": {"security": false}}"#,
         )
         .unwrap();
@@ -563,8 +563,8 @@ mod tests {
     #[test]
     fn of_run_starts_no_review_when_the_base_turns_reviews_off() {
         let (_state, repo, space) = delivered();
-        fs::write(repo.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
-        run(repo.path(), &["add", "heelr.json"]);
+        fs::write(repo.path().join(".heelr.json"), r#"{"review": false}"#).unwrap();
+        run(repo.path(), &["add", ".heelr.json"]);
         run(
             repo.path(),
             &["commit", "--quiet", "--message", "no reviews"],
@@ -577,7 +577,7 @@ mod tests {
         assert_eq!(rounds_of(&space, &repo).len(), 0);
         assert_eq!(
             said.line,
-            "no review of run `fix-anchors`: the base's `heelr.json` turns reviews off"
+            "no review of run `fix-anchors`: the base's `.heelr.json` turns reviews off"
         );
         assert_eq!(said.owed, None);
     }
@@ -585,7 +585,7 @@ mod tests {
     #[test]
     fn of_run_reviews_work_that_turns_its_own_review_off() {
         let (_state, repo, space) = delivered();
-        fs::write(repo.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
+        fs::write(repo.path().join(".heelr.json"), r#"{"review": false}"#).unwrap();
         let hc = watcher();
 
         of_run(&hc, &space, "sp1", "fix-anchors", 5);
@@ -598,9 +598,9 @@ mod tests {
     fn of_run_reads_the_base_file_nearest_the_folder_the_run_was_delivered_in() {
         let (_state, repo, space) = delivered();
         fs::create_dir_all(repo.path().join("app")).unwrap();
-        fs::write(repo.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
-        fs::write(repo.path().join("app/heelr.json"), "{}").unwrap();
-        run(repo.path(), &["add", "heelr.json", "app/heelr.json"]);
+        fs::write(repo.path().join(".heelr.json"), r#"{"review": false}"#).unwrap();
+        fs::write(repo.path().join("app/.heelr.json"), "{}").unwrap();
+        run(repo.path(), &["add", ".heelr.json", "app/.heelr.json"]);
         run(
             repo.path(),
             &["commit", "--quiet", "--message", "reviews in app"],
@@ -809,8 +809,8 @@ mod tests {
     #[test]
     fn expected_is_not_so_when_the_base_turns_reviews_off() {
         let (_state, repo, space) = delivered();
-        fs::write(repo.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
-        run(repo.path(), &["add", "heelr.json"]);
+        fs::write(repo.path().join(".heelr.json"), r#"{"review": false}"#).unwrap();
+        run(repo.path(), &["add", ".heelr.json"]);
         run(
             repo.path(),
             &["commit", "--quiet", "--message", "no reviews"],

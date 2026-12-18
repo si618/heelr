@@ -264,20 +264,20 @@ pub enum Error {
     NoFollowUpPending { id: String },
     /// A worker asked for a follow-up the engineer never sent at once.
     NoFollowUpSent { id: String, worktree: String },
-    /// A repository's `heelr.json` couldn't be read, or doesn't hold checks.
+    /// A repository's `.heelr.json` couldn't be read, or doesn't hold checks.
     Checks { path: PathBuf, reason: String },
     /// The engineer's `settings.json` couldn't be read, or a file gives a setting a value
     /// it doesn't take.
     Settings { path: PathBuf, reason: String },
     /// The folder a command runs in couldn't be found, usually because it was removed.
     NoFolder { source: std::io::Error },
-    /// A check that `heelr.json` declares ran and failed. A signal ended it when it has no code.
+    /// A check that `.heelr.json` declares ran and failed. A signal ended it when it has no code.
     CheckFailed {
         command: String,
         folder: PathBuf,
         code: Option<i32>,
     },
-    /// A check that `heelr.json` declares couldn't start, usually because its program isn't installed.
+    /// A check that `.heelr.json` declares couldn't start, usually because its program isn't installed.
     CheckNotStarted {
         command: String,
         folder: PathBuf,

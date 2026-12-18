@@ -1,4 +1,4 @@
-//! The checks a repository declares in `heelr.json`. `heelr run deliver` runs them before a
+//! The checks a repository declares in `.heelr.json`. `heelr run deliver` runs them before a
 //! run counts as ready, so the engineer never reviews work that fails the repository's own
 //! checks.
 
@@ -14,9 +14,9 @@ use crate::error::Error;
 
 /// The file that declares a repository's checks, at the repository's root or in a folder
 /// under it.
-pub const FILE: &str = "heelr.json";
+pub const FILE: &str = ".heelr.json";
 
-/// What `heelr.json` holds. A key this version doesn't know is ignored, so a later
+/// What `.heelr.json` holds. A key this version doesn't know is ignored, so a later
 /// version can add one.
 #[derive(Deserialize)]
 struct Declared {
@@ -28,7 +28,7 @@ struct Declared {
     review: Option<serde_json::Value>,
 }
 
-/// The checks one `heelr.json` declares.
+/// The checks one `.heelr.json` declares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checks {
     /// The folder the file is in, which each check runs in.
@@ -44,7 +44,7 @@ pub fn shown(command: &[String]) -> String {
     command.join(" ")
 }
 
-/// Finds the checks for work in `from`: the `heelr.json` in that folder, or in the nearest
+/// Finds the checks for work in `from`: the `.heelr.json` in that folder, or in the nearest
 /// folder above it. The search stops at the repository's root, which is the first folder
 /// that holds `.git`, so a file outside the repository never applies. A folder outside any
 /// repository has no checks, whatever the folders above it hold.
@@ -71,12 +71,12 @@ pub fn find(from: &Path) -> Result<Option<Checks>, Error> {
     Ok(None)
 }
 
-/// Whether the `heelr.json` text read from `path` leaves reviews on.
+/// Whether the `.heelr.json` text read from `path` leaves reviews on.
 pub fn reviews_on(text: &str, path: &Path) -> Result<bool, Error> {
     parse(text, path, path).map(|declared| declared.review)
 }
 
-/// Whether the `heelr.json` text read from `path` leaves on the reviewer of a review that
+/// Whether the `.heelr.json` text read from `path` leaves on the reviewer of a review that
 /// `key` names, such as `security`, `adversary`, or a reviewer a playbook named. Only
 /// `false` at that key under `review` turns the reviewer off.
 pub fn reviewer_on(text: &str, path: &Path, key: &str) -> Result<bool, Error> {
@@ -226,7 +226,7 @@ mod tests {
     fn find_reads_the_checks_in_the_folder_it_starts_from() {
         let folder = repository();
         fs::write(
-            folder.path().join("heelr.json"),
+            folder.path().join(".heelr.json"),
             r#"{"checks": [["just", "check"], ["cargo", "test", "--locked"]]}"#,
         )
         .unwrap();
@@ -247,9 +247,9 @@ mod tests {
         let folder = repository();
         let inner = folder.path().join("crates").join("heelr");
         fs::create_dir_all(&inner).unwrap();
-        fs::write(folder.path().join("heelr.json"), r#"{"checks": [["a"]]}"#).unwrap();
+        fs::write(folder.path().join(".heelr.json"), r#"{"checks": [["a"]]}"#).unwrap();
         fs::write(
-            folder.path().join("crates").join("heelr.json"),
+            folder.path().join("crates").join(".heelr.json"),
             r#"{"checks": [["b"]]}"#,
         )
         .unwrap();
@@ -269,7 +269,7 @@ mod tests {
         let inner = repo.join("src");
         fs::create_dir_all(&inner).unwrap();
         fs::write(repo.join(".git"), "a worktree keeps a file here\n").unwrap();
-        fs::write(folder.path().join("heelr.json"), r#"{"checks": [["a"]]}"#).unwrap();
+        fs::write(folder.path().join(".heelr.json"), r#"{"checks": [["a"]]}"#).unwrap();
 
         let found = find(&inner).unwrap();
 
@@ -281,8 +281,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let inner = folder.path().join("notes");
         fs::create_dir_all(&inner).unwrap();
-        fs::write(folder.path().join("heelr.json"), r#"{"checks": [["a"]]}"#).unwrap();
-        fs::write(inner.join("heelr.json"), "not Heelr's file").unwrap();
+        fs::write(folder.path().join(".heelr.json"), r#"{"checks": [["a"]]}"#).unwrap();
+        fs::write(inner.join(".heelr.json"), "not Heelr's file").unwrap();
 
         let found = find(&inner).unwrap();
 
@@ -295,7 +295,7 @@ mod tests {
         let inner = folder.path().join("src");
         fs::create_dir_all(&inner).unwrap();
         fs::create_dir(folder.path().join(".git")).unwrap();
-        fs::write(folder.path().join("heelr.json"), r#"{"checks": [["a"]]}"#).unwrap();
+        fs::write(folder.path().join(".heelr.json"), r#"{"checks": [["a"]]}"#).unwrap();
 
         let found = find(&inner).unwrap();
 
@@ -305,7 +305,7 @@ mod tests {
     #[test]
     fn find_takes_a_file_with_no_checks_as_none_to_run() {
         let folder = repository();
-        fs::write(folder.path().join("heelr.json"), r#"{"later": true}"#).unwrap();
+        fs::write(folder.path().join(".heelr.json"), r#"{"later": true}"#).unwrap();
 
         let found = find(folder.path()).unwrap();
 
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn find_reads_that_the_repository_turns_reviews_off() {
         let folder = repository();
-        fs::write(folder.path().join("heelr.json"), r#"{"review": false}"#).unwrap();
+        fs::write(folder.path().join(".heelr.json"), r#"{"review": false}"#).unwrap();
 
         let found = find(folder.path()).unwrap();
 
@@ -332,7 +332,7 @@ mod tests {
     fn find_leaves_reviews_on_when_the_file_holds_review_settings() {
         let folder = repository();
         fs::write(
-            folder.path().join("heelr.json"),
+            folder.path().join(".heelr.json"),
             r#"{"review": {"rounds": 3}}"#,
         )
         .unwrap();
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn reviewer_on_is_off_only_when_review_says_the_reviewer_is_false() {
-        let path = Path::new("heelr.json");
+        let path = Path::new(".heelr.json");
         let texts = [
             r#"{}"#,
             r#"{"review": {"rounds": 3}}"#,
@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn reviewer_on_reads_only_the_key_it_is_given() {
-        let path = Path::new("heelr.json");
+        let path = Path::new(".heelr.json");
         let text = r#"{"review": {"security": false, "adversary": true}}"#;
 
         let on = ["security", "adversary"].map(|key| reviewer_on(text, path, key).unwrap());
@@ -375,10 +375,10 @@ mod tests {
 
     #[test]
     fn reviewer_on_refuses_a_file_that_is_not_json() {
-        let result = reviewer_on("{", Path::new("base:heelr.json"), "security");
+        let result = reviewer_on("{", Path::new("base:.heelr.json"), "security");
 
         assert!(
-            matches!(&result, Err(Error::Checks { path, .. }) if path == Path::new("base:heelr.json")),
+            matches!(&result, Err(Error::Checks { path, .. }) if path == Path::new("base:.heelr.json")),
             "{result:?}"
         );
     }
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn find_refuses_a_file_that_is_not_json() {
         let folder = repository();
-        let path = folder.path().join("heelr.json");
+        let path = folder.path().join(".heelr.json");
         fs::write(&path, r#"{"checks": "just check"}"#).unwrap();
 
         let result = find(folder.path());
@@ -401,7 +401,7 @@ mod tests {
     fn find_refuses_a_check_that_names_no_program() {
         let folder = repository();
         fs::write(
-            folder.path().join("heelr.json"),
+            folder.path().join(".heelr.json"),
             r#"{"checks": [["a"], []]}"#,
         )
         .unwrap();

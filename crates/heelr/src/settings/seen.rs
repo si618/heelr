@@ -128,7 +128,7 @@ fn shown(value: Option<Value>) -> String {
 }
 
 /// The news that `key` changed at `level` from `old` to `new`. A space's own value of a
-/// key a repository can set wins over the repository's `heelr.json`, so the news says so.
+/// key a repository can set wins over the repository's `.heelr.json`, so the news says so.
 /// One its change log doesn't record says so, because an agent might have made it.
 fn changed(
     level: Level,
@@ -144,7 +144,7 @@ fn changed(
         shown(new)
     );
     if level == Level::Session && key.takes_repository() && new.is_some() {
-        text.push_str(", over any repository's `heelr.json`");
+        text.push_str(", over any repository's `.heelr.json`");
     }
     if !is_recorded {
         text.push_str(", outside `heelr`, and its change log doesn't record it");
