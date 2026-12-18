@@ -542,19 +542,22 @@ export default class HeelrClean extends View {
       .p(10)
       .gap(2)
       .children(
-        all.flatMap((group) => [
+        all.flatMap((group, at) => [
+          // A heading as DESIGN.md has a dialog's list draw one: larger than its items,
+          // semibold in the theme's text colour, with room above it and its items indented.
           div()
             .px(10)
-            .pt(8)
+            .pt(at === 0 ? 4 : 18)
             .pb(4)
-            .text_size(12)
+            .text_size(14)
             .font_semibold()
-            .text_color(t.muted)
+            .text_color(t.foreground)
             .child(group.title),
           ...group.items.map((item) => {
             const on = item.id === id;
             return v_flex()
               .id(`item-${item.id}`)
+              .ml(10)
               .px(10)
               .py(6)
               .gap(1)
