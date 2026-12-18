@@ -699,10 +699,44 @@ fn repository_with_tdd(home: &Home) -> (TempDir, Places) {
     (repo, places)
 }
 
+/// What `check` finds of a skill the root's local file turns off, on this platform. On
+/// Windows Claude Code doesn't read that file, so nothing. Elsewhere the file is named as
+/// `local_root` builds its path, from the common directory git gives for `start`, which
+/// can differ from a temporary folder's own form, as a short name on Windows does.
+fn turned_off_at_the_root(start: &Path) -> Vec<(String, Why)> {
+    if cfg!(windows) {
+        return Vec::new();
+    }
+    let common = crate::git::common_dir(start).unwrap();
+    let file = common
+        .parent()
+        .unwrap()
+        .join(".claude")
+        .join("settings.local.json");
+    vec![(
+        "tdd".to_string(),
+        Why::TurnedOff {
+            file,
+            value: "off".to_string(),
+        },
+    )]
+}
+
+fn owned(skills: &Skills) -> Vec<(String, Why)> {
+    unavailable(skills)
+        .into_iter()
+        .map(|(skill, why)| (skill.to_string(), why.clone()))
+        .collect()
+}
+
 #[test]
 fn check_reads_local_settings_at_the_repository_root_for_a_drover_in_a_folder_below_it() {
     let home = Home::new();
     let (repo, places) = repository_with_tdd(&home);
+    let places = Places {
+        windows: cfg!(windows),
+        ..places
+    };
     let local = repo.path().join(".claude").join("settings.local.json");
     home.write(&local, r#"{"skillOverrides": {"tdd": "off"}}"#);
     // The shared file is read in the start folder alone.
@@ -713,16 +747,7 @@ fn check_reads_local_settings_at_the_repository_root_for_a_drover_in_a_folder_be
 
     let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &places);
 
-    assert_eq!(
-        unavailable(&skills),
-        [(
-            "tdd",
-            &Why::TurnedOff {
-                file: local,
-                value: "off".to_string()
-            }
-        )]
-    );
+    assert_eq!(owned(&skills), turned_off_at_the_root(&places.start));
 }
 
 #[test]
@@ -752,21 +777,13 @@ fn check_reads_a_worktrees_local_settings_at_its_main_checkouts_root() {
     home.write(&local, r#"{"skillOverrides": {"tdd": "off"}}"#);
     let in_worktree = Places {
         start: fix,
+        windows: cfg!(windows),
         ..places
     };
 
     let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &in_worktree);
 
-    assert_eq!(
-        unavailable(&skills),
-        [(
-            "tdd",
-            &Why::TurnedOff {
-                file: local,
-                value: "off".to_string()
-            }
-        )]
-    );
+    assert_eq!(owned(&skills), turned_off_at_the_root(&in_worktree.start));
 }
 
 #[test]
