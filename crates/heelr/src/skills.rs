@@ -481,9 +481,9 @@ fn settings_files(places: &Places) -> Vec<PathBuf> {
 /// The folder whose `.claude/settings.local.json` Claude Code reads for a drover that
 /// starts in a folder of a git repository other than its root: the repository's root, or
 /// for a worktree the main checkout's root. Claude Code still reads a local file in the
-/// start folder, and the root's value wins. `None` outside a repository, at the root, on
-/// Windows, and when the root is the home folder, where Claude Code reads the start
-/// folder's alone. Claude Code also keeps it in the start folder when the root, its `.git`,
+/// start folder, and the root's value wins. `None` outside a repository, at the root, in a
+/// bare repository's worktree, on Windows, and when the root is the home folder, where
+/// Claude Code reads the start folder's alone. Claude Code also keeps it in the start folder when the root, its `.git`,
 /// or its `.claude` isn't the engineer's, which isn't checked.
 fn local_root(places: &Places) -> Option<PathBuf> {
     if places.windows {
@@ -491,10 +491,10 @@ fn local_root(places: &Places) -> Option<PathBuf> {
     }
     let common = git::common_dir(&places.start)?;
     // A worktree's common directory is the main checkout's `.git`. A bare repository has
-    // no main checkout, so the worktree's own root is used.
+    // no main checkout, and Claude Code 2.1.352 then reads the start folder's file alone.
     let root = match common.file_name() {
         Some(name) if name == ".git" => common.parent()?.to_path_buf(),
-        _ => git::root(&places.start).ok()?,
+        _ => return None,
     };
     let same = |a: &Path, b: &Path| match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,

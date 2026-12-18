@@ -792,3 +792,27 @@ fn check_reads_no_local_settings_at_the_root_on_windows_or_when_the_root_is_home
     assert_eq!(unavailable(&windows), []);
     assert_eq!(unavailable(&home_root), []);
 }
+
+#[test]
+fn check_reads_a_bare_repository_worktree_local_settings_in_the_start_folder_alone() {
+    let home = Home::new();
+    home.install(&home.config().join("skills"), "tdd");
+    let clone = crate::git::fixture::bare_clone();
+    let worktree = clone.path().join("main");
+    let start = worktree.join("crates");
+    fs::create_dir_all(&start).unwrap();
+    let off = r#"{"skillOverrides": {"tdd": "off"}}"#;
+    home.write(&worktree.join(".claude").join("settings.local.json"), off);
+    home.write(
+        &clone.path().join(".claude").join("settings.local.json"),
+        off,
+    );
+    let places = Places {
+        start,
+        ..home.places()
+    };
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &places);
+
+    assert_eq!(unavailable(&skills), []);
+}
