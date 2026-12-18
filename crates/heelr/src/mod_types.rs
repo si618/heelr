@@ -166,6 +166,7 @@ const REVIEW: &str = include_str!("../../../mods/heelr-review/logic.js");
 const SETTINGS: &str = include_str!("../../../mods/heelr-settings/logic.js");
 const DEBUG: &str = include_str!("../../../mods/heelr-debug/logic.js");
 const CLEAN: &str = include_str!("../../../mods/heelr-clean/logic.js");
+const MENU: &str = include_str!("../../../mods/heelr-menu/logic.js");
 
 /// The number `source` sets the constant `name` to.
 fn constant(source: &str, name: &str) -> Option<u32> {
@@ -212,4 +213,21 @@ fn the_clean_mod_reads_the_clean_and_state_schemas_the_cli_prints() {
 
     assert_eq!(reads, Some(clean::SCHEMA));
     assert_eq!(state_reads, Some(space_state::SCHEMA));
+}
+
+#[test]
+fn the_panel_reads_the_inbox_all_schema_the_cli_prints() {
+    let reads = constant(PANEL, "ALL_SCHEMA");
+
+    assert_eq!(reads, Some(crate::inbox::all::SCHEMA));
+}
+
+#[test]
+fn the_menu_reads_the_doctor_and_commands_schemas_the_cli_prints() {
+    let doctor_reads = constant(MENU, "DOCTOR_SCHEMA");
+
+    let commands_reads = constant(MENU, "COMMANDS_SCHEMA");
+
+    assert_eq!(doctor_reads, Some(crate::doctor::SCHEMA));
+    assert_eq!(commands_reads, Some(crate::commands::SCHEMA));
 }

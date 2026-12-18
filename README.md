@@ -25,7 +25,7 @@ just install-cli                          # build the CLI and the fake agent, an
 just install-mods <your Herdr app home>   # for example /mnt/c/Users/<you>/.config/herdr-app
 just install-templates                    # the agent templates, where herdr-core reads them
 just install-playbooks                    # optional: the playbooks and reviewers Heelr ships
-heelr dock                                # optional: the panel and its line, in the layout the app shows
+heelr dock                                # optional: the panel and its signal, in the layout the app shows
 just install-completions                  # optional: Tab completes heelr's commands in your shell
 ```
 
@@ -44,6 +44,7 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 ### The drover and its workers
 
 - **`heelr up`** in a terminal of a space starts the space's drover, which asks what the space is for, and its watcher, which runs with no tab. `--playbook <name>` gives the drover a [playbook](#playbooks).
+- **`heelr stay`** pauses every Heelr agent in the space: it stops each working turn, and the watcher holds its news until **`heelr heel`** resumes them.
 - **`heelr down`** ends the watcher, and `heelr down --drover` ends both. It then starts an agent that reads what the space's agents learned and suggests changes, when there's something to read: [docs/learnings.md](docs/learnings.md#the-reflector). When news goes missing, `heelr up --debug` starts a watcher that prints each event it reads.
 - **`heelr run start <name> --brief <file>`** starts a worker by hand. The drover does the same for each piece of its plan. `--worktree` first makes the run a worktree and a branch of its own, so writers can work alongside each other.
 - **`heelr reflect show`** prints those suggestions. Nothing acts on one until you do.
@@ -52,7 +53,7 @@ To see all of it without a model, run `heelr demo --fake` in any terminal. It ta
 
 The `heelr` panel shows what waits on you, then the herd. A click on a row goes to its terminal. `Heelr Debug` at its foot opens a dialog with the news of the last 7 days, what the watcher did, and what the space's state holds.
 
-To dock the panel, run `heelr dock`. It adds the panel and one line under the list of spaces to the layout the app shows, and leaves the rest of that layout as it is. `heelr undock` takes them out again. A click on the line hides and shows the panel, and so does `Heelr: show or hide the panel` in the command palette. In a layout without them, `herdr-app do mod.open --name heelr` opens the panel as a dialog. For the details, see [docs/dock.md](docs/dock.md).
+To dock the panel, run `heelr dock`. It adds the panel, and a signal with no height under the list of spaces, to the layout the app shows, and leaves the rest of that layout as it is. `heelr undock` takes them out again. `Heelr: show or hide the panel` in the command palette hides and shows the panel. A Heelr button in your own tab bar mod does too, and takes its colour from what waits in every space, and resting the pointer on it lists each space's drover, with `Doctor` and `Help`: [docs/dock.md](docs/dock.md#the-tab-bars-heelr-button) has the snippet. The panel's label starts, pauses, resumes, or ends the space. In a layout without them, `herdr-app do mod.open --name heelr` opens the panel as a dialog. For the details, see [docs/dock.md](docs/dock.md).
 
 ### Playbooks
 
