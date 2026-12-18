@@ -8,13 +8,13 @@ use serde::Serialize;
 
 use crate::clean;
 use crate::demo::{self, Notice};
+use crate::down::reflection::Outlook;
 use crate::error::Error;
 use crate::findings::{Reviewer, role_title};
 use crate::hc::{
     AgentState, Hc, RUN_LABEL, Role, Seen, live_of, seen_in_space, space_of, space_shown,
 };
 use crate::inbox::{self, Item};
-use crate::down::reflection::Outlook;
 use crate::pause::{self, Paused, State};
 use crate::report::kind_label;
 use crate::run::{Progress, last_deliveries, work_folders};

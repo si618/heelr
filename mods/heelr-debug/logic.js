@@ -1174,3 +1174,15 @@ export function plainMarkdown(text) {
     })
     .join("\\\n");
 }
+
+/**
+ * The keys this mod handles, as the help dialog lists them: each key, and what it does.
+ * Ctrl+F, or Cmd+F on macOS, puts the keyboard in the search box. Esc clears the search,
+ * and a second Esc closes the dialog. `heelr-menu`'s `logic.js` holds a copy, and a test compares
+ * them. A test fails when the mod handles a key this leaves out.
+ * @type {[string, string][]}
+ */
+export const KEYS = [
+  ["Ctrl+F / Cmd+F", "Put the keyboard in the search box"],
+  ["Esc", "Clear the search, and a second Esc closes the dialog"],
+];

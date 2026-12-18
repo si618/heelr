@@ -12,6 +12,9 @@ import {
   sections,
   settingsArgs,
 } from "./logic.js";
+import { readFileSync as readSource } from "node:fs";
+import { KEYS as declaredKeys } from "./logic.js";
+import { undeclared } from "../handled-keys.mjs";
 
 const setting = (extra = {}) => ({
   key: "news.days",
@@ -283,4 +286,14 @@ test("dialogSize is 80% of the window, no taller than 4:3, with a floor of 480",
     [480, 320, true],
     [768, 432, false],
   ]);
+});
+
+test("the mod handles no key its KEYS leaves out", () => {
+  const sources = ["main.js", "logic.js"].map((file) =>
+    readSource(new URL(`./${file}`, import.meta.url), "utf8"),
+  );
+
+  const left = undeclared(sources, declaredKeys);
+
+  assert.deepEqual(left, []);
 });

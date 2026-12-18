@@ -1,16 +1,23 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
-// waits on the engineer, and the herd. At the right of its foot are the icons of `Heelr
-// Clean up`, `Heelr Debug`, and `Heelr Settings`, which each open a dialog. Every decision
-// is in logic.js; this file asks the CLI and builds elements.
+// waits on the engineer, and the herd. Its label, the favicon and `Heelr`, is a button
+// whose menu starts, pauses, resumes, or ends the space. At the right of its foot are the
+// icons of `Heelr Clean up`, `Heelr Debug`, and `Heelr Settings`, which each open a dialog.
+//
+// `heelr dock` also adds a copy with `props: { signal: true }` and no height, which draws
+// nothing. It asks `heelr inbox --all --json` about every space, shares what the tab bar's
+// button shows, and opens the popup and each dialog. Every decision is in logic.js; this
+// file asks the CLI and builds elements.
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { Popover, v_flex, h_flex } from "gpui-base";
 import {
   agents,
+  closeOverlay,
   exec,
-  layout,
+  openOverlay,
   panes,
   props,
   run,
+  setShared,
   shared,
   spaces,
   terminals,
@@ -18,7 +25,11 @@ import {
   window,
 } from "herdr";
 import {
-  LINE_NODE,
+  HOVER_KEY,
+  MENU_HOVER_KEY,
+  MENU_OPEN_KEY,
+  OPEN_KEY,
+  SIGNAL_KEY,
   askNow,
   footItems,
   banner,
@@ -35,20 +46,22 @@ import {
   endCall,
   headline,
   inboxRows,
+  labelItems,
+  machinesOf,
+  menuStep,
+  overlay,
+  parseAll,
+  signalOf,
   staleFor,
-  lineCommand,
+  timeoutOf,
   newCalls,
-  nodeOf,
-  onRail,
   parseReport,
   rowIcon,
   rows,
   shown,
-  showCommand,
   showTerminal,
   statusColour,
   terminalsKey,
-  waitingLine,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -81,6 +94,10 @@ export default class Heelr extends View {
    * @param {Context} cx
    */
   init(_props, cx) {
+    // The program that last started the CLI, for each machine.
+    /** @type {Record<string, string>} */
+    this.program = {};
+    if (props()?.signal === true) return this.initSignal(cx);
     /** @type {import("../types/heelr").StatusReport | null} */
     this.report = null;
     /** @type {string | null} */
@@ -96,9 +113,14 @@ export default class Heelr extends View {
     // With no type of its own, a field set here reads as possibly undefined elsewhere.
     /** @type {ReturnType<typeof newCalls>} */
     this.calls = newCalls();
-    // The program that last started the CLI, for each machine.
-    /** @type {Record<string, string>} */
-    this.program = {};
+    // Whether the label's menu is open, which a click on an item closes.
+    /** @type {boolean} */
+    this.labelOpen = false;
+    // The label's item whose command runs, and what the last one said.
+    /** @type {string | null} */
+    this.busy = null;
+    /** @type {{ line: string, failed: boolean } | null} */
+    this.said = null;
     // Each piece of `done` news the panel has acted on. The app's storage keeps it, so a
     // new copy of the panel doesn't close a review tab the engineer opened again.
     /** @type {Set<string>} */
@@ -144,18 +166,8 @@ export default class Heelr extends View {
       this.report = parsed.ok === true ? parsed.report : null;
       this.error = parsed.ok === false ? parsed.error : null;
       this.elapsed = Date.now() - started;
-      // The sidebar's copy leaves its line out of a space heelr has nothing in, by giving
-      // its node no height. The copy still asks, so the line comes back when heelr starts
-      // there. The panel's copy shows a line that something hid, which can't show itself.
-      const node = nodeOf(layout(), LINE_NODE);
-      const command =
-        props()?.line === true
-          ? lineCommand(this.report, this.error, node)
-          : showCommand(node);
-      if (command) run(command.name, command.args);
-      // The panel's copy closes the review tab of a run that's done. The sidebar's copy
-      // leaves it, so the two don't both close the same tab.
-      if (this.report && props()?.line !== true) {
+      // The panel closes the review tab of a run that's done.
+      if (this.report) {
         const tabs = spaces().find((s) => s.id === space.id)?.tabs;
         // Another copy might have acted since, so what it stored counts too.
         this.closedReviews = doneMerged(this.closedReviews, stored(DONE_KEY));
@@ -178,16 +190,17 @@ export default class Heelr extends View {
    * Runs the CLI on the machine the space lives on, so no path crosses to this one.
    * @param {{ machine: string | null }} space
    * @param {string[]} args
+   * @param {number} [timeout] How long it may take, in ms.
    * @returns {Promise<{ ok: true, stdout: string } | { ok: false, error: string }>}
    */
-  async heelr(space, args) {
+  async heelr(space, args, timeout = 10000) {
     const machine = space.machine ?? "";
     let failure = null;
     for (const program of candidates(this.program[machine])) {
       try {
         const result = await exec(program, args, {
           on: space.machine,
-          timeout: 10000,
+          timeout,
         });
         this.program[machine] = program;
         return result.code === 0
@@ -203,8 +216,154 @@ export default class Heelr extends View {
     };
   }
 
+  /**
+   * The signal's copy: it asks about every space now and on the panel's timer, while the
+   * window shows.
+   * @param {Context} cx
+   */
+  initSignal(cx) {
+    this.asking = false;
+    // The signal last shared, as JSON, so an answer that changes nothing renders nothing.
+    /** @type {string | null} */
+    this.sharedSignal = null;
+    // Where the pointer was at the popup's last step, which `menuStep` reads.
+    /** @type {number | null} */
+    this.since = null;
+    /** @type {boolean} */
+    this.was = false;
+    /** @type {boolean} */
+    this.held = false;
+    this.stepping = false;
+    // The `at` of the last dialog the popup asked for, so each request opens one.
+    /** @type {unknown} */
+    this.request = /** @type {any} */ (shared(OPEN_KEY))?.at ?? null;
+    this.askAll(cx);
+    cx.timer.every(REFRESH_MS, (cx) => {
+      if (shown(window())) this.askAll(cx);
+    });
+  }
+
+  /** @param {Context} cx */
+  askAll(cx) {
+    if (this.asking) return;
+    this.asking = true;
+    cx.spawn(async () => {
+      const answers = [];
+      // Each machine has its own spaces, and its own heelr to ask about them.
+      for (const machine of machinesOf(spaces())) {
+        const ran = await this.heelr({ machine }, ["inbox", "--all", "--json"]);
+        /** @type {ReturnType<typeof parseAll>} */
+        const parsed =
+          ran.ok === true
+            ? parseAll(ran.stdout)
+            : { ok: false, error: ran.error };
+        answers.push(
+          parsed.ok === true
+            ? { machine, ok: true, all: parsed.all }
+            : { machine, ok: false, error: parsed.error },
+        );
+      }
+      this.asking = false;
+      const signal = signalOf(answers);
+      const json = JSON.stringify(signal);
+      if (json === this.sharedSignal) return;
+      this.sharedSignal = json;
+      setShared(SIGNAL_KEY, signal);
+    });
+  }
+
+  /**
+   * Opens or closes the popup as the pointer moves, and steps again when a delay ends.
+   * @param {Context} cx
+   */
+  stepMenu(cx) {
+    const open = typeof shared(MENU_OPEN_KEY) === "string";
+    const step = menuStep(
+      {
+        button: shared(HOVER_KEY) === true,
+        menu: shared(MENU_HOVER_KEY) === true,
+        open,
+        was: this.was,
+        held: this.held,
+        since: this.since,
+      },
+      Date.now(),
+    );
+    this.since = step.since;
+    this.held = step.held;
+    this.was = open;
+    if (step.act === "open") {
+      const rows = /** @type {any} */ (shared(SIGNAL_KEY))?.rows?.length ?? 0;
+      // The popup clears it when it closes, however it closes.
+      setShared(MENU_OPEN_KEY, openOverlay(overlay("menu", {}, rows)));
+      this.was = true;
+    }
+    if (step.act === "close")
+      closeOverlay(/** @type {string} */ (shared(MENU_OPEN_KEY)));
+    if (step.wait !== null && !this.stepping) {
+      this.stepping = true;
+      cx.timer.after(step.wait, (cx) => {
+        this.stepping = false;
+        this.stepMenu(cx);
+      });
+    }
+  }
+
+  /**
+   * The signal's copy draws nothing. A render comes with each change of a shared value, so
+   * it's where the pointer's moves and the popup's requests arrive.
+   * @param {Context} cx
+   */
+  renderSignal(cx) {
+    const request = /** @type {any} */ (shared(OPEN_KEY));
+    if (request && request.at !== this.request) {
+      this.request = request.at;
+      openOverlay(overlay(request.view, request.props ?? {}));
+    }
+    this.stepMenu(cx);
+    return div().size_full();
+  }
+
+  /**
+   * Runs what the label's item does in the shown space: a `heelr` command, or the Down
+   * dialog, which asks before it ends anything.
+   * @param {ReturnType<typeof labelItems>[number]} item
+   * @param {{ id: string, name: string, machine: string | null }} space
+   * @param {Context} cx
+   */
+  act(item, space, cx) {
+    this.labelOpen = false;
+    const report = this.report;
+    if (!report) return;
+    if (item.act === "down") {
+      openOverlay(
+        overlay("down", {
+          space: report.space,
+          machine: space.machine,
+          name: space.name,
+          reflect: report.reflect ?? null,
+        }),
+      );
+      return;
+    }
+    this.busy = item.label;
+    this.said = null;
+    cx.spawn(async (cx) => {
+      const args = [...item.args, "--space", report.space];
+      const ran = await this.heelr(space, args, timeoutOf(args));
+      this.busy = null;
+      this.said =
+        ran.ok === true
+          ? { line: ran.stdout.trim().split("\n").at(-1) ?? "", failed: false }
+          : { line: ran.error, failed: true };
+      this.refresh(cx);
+      cx.notify();
+    });
+  }
+
   /** @param {Context} cx */
   render(cx) {
+    if (props()?.signal === true) return this.renderSignal(cx);
     const t = colours();
     const space = spaces().find((s) => s.active);
     // Herdr renders again when the shown space changes, and at most twice a second when a
@@ -220,34 +379,6 @@ export default class Heelr extends View {
       })
     )
       this.refresh(cx);
-
-    // A layout Heelr is docked into shows a second copy in the sidebar, as one line.
-    if (props()?.line === true) {
-      const line = waitingLine(this.report, this.error);
-      // The rail has room for the icon alone, in the line's colour. A hover says the rest.
-      const rail = onRail(layout());
-      // The sidebar's own background shows through. A click hides or shows the panel.
-      return h_flex()
-        .id("heelr-line")
-        .size_full()
-        .px(rail ? 0 : 13)
-        .items_center()
-        .when(rail, (el) => el.justify_center())
-        .overflow_hidden()
-        .border_t(1)
-        .border_color(t.border)
-        .text_size(12)
-        .text_color(t[line.colour])
-        .cursor_pointer()
-        .hover((el) => el.bg(t.hover))
-        .tooltip(rail ? `${line.text}. ${line.hint}` : line.hint)
-        .on_click(() => run("layout.toggle", { id: "heelr" }))
-        .child(
-          rail
-            ? svg("mods/heelr/heelr.svg").size(14)
-            : div().truncate().child(line.text),
-        );
-    }
 
     const where = space
       ? `${space.name}${space.machine ? ` on ${space.machine}` : ""}`
@@ -268,7 +399,7 @@ export default class Heelr extends View {
       .child(
         h_flex()
           .justify_between()
-          .child(div().font_semibold().child("Heelr"))
+          .child(this.label(t, space))
           .child(
             div()
               .text_color(t.dim)
@@ -465,6 +596,23 @@ export default class Heelr extends View {
     // message, so it's at the foot, over the items. A start that failed is a warning, and
     // shows until a start works.
     const note = watcherNote(report);
+    // What the label's last command said, until a click dismisses it.
+    const saidRow = this.said
+      ? [
+          div()
+            .id("heelr-said")
+            .flex_none()
+            .px(8)
+            .cursor_pointer()
+            .tooltip("Dismiss")
+            .text_color(this.said.failed ? t.blocked : t.muted)
+            .on_click(() => {
+              this.said = null;
+              cx.notify();
+            })
+            .child(this.said.line),
+        ]
+      : [];
     const watcherRow = note
       ? [
           div()
@@ -479,6 +627,73 @@ export default class Heelr extends View {
       .child(content)
       .child(div().flex_none().border_t(1).border_color(t.border))
       .children(watcherRow)
+      .children(saidRow)
       .child(foot);
+  }
+
+  /**
+   * The panel's label: the favicon and `Heelr`, as one button whose click opens the menu
+   * of what the shown space can do. The favicon keeps its own colours, as Herdr's mark does.
+   * @param {Record<string, import("gpui-kit").Color>} t
+   * @param {{ id: string, name: string, machine: string | null } | undefined} space
+   */
+  label(t, space) {
+    const items = space ? labelItems(this.report, space.name) : [];
+    const button = h_flex()
+      .id("heelr-label")
+      .gap(6)
+      .items_center()
+      .px(4)
+      .mx(-4)
+      .rounded(6)
+      .cursor_pointer()
+      .hover((el) => el.bg(t.hover))
+      .accessibility_label("Heelr: start, pause, resume, or end this space")
+      .child(image("mods/heelr/favicon.svg").w(18).h(18).flex_none())
+      .child(div().font_semibold().child("Heelr"))
+      // A busy view says so where the action was taken.
+      .children(
+        this.busy
+          ? [div().text_color(t.dim).child(`${this.busy.toLowerCase()}…`)]
+          : [],
+      );
+    if (!space || !this.report || this.busy) return button;
+    return Popover.new("heelr-label-menu")
+      .open(this.labelOpen)
+      .on_open_change(
+        (/** @type {boolean} */ open, /** @type {Context} */ cx) => {
+          this.labelOpen = open;
+          cx.notify();
+        },
+      )
+      .trigger(button)
+      .content(
+        v_flex()
+          .id("heelr-label-items")
+          .min_w(120)
+          .p(4)
+          .rounded(8)
+          .bg(t.background)
+          .border_1()
+          .border_color(t.border)
+          .children(
+            items.map((item) =>
+              div()
+                .id(`heelr-label-${item.label.toLowerCase()}`)
+                .px(10)
+                .py(4)
+                .rounded(5)
+                .cursor_pointer()
+                .hover((el) => el.bg(t.hover))
+                .tooltip(item.tooltip)
+                .accessibility_label(item.tooltip)
+                .on_click((_event, cx) => {
+                  this.act(item, space, cx);
+                  cx.notify();
+                })
+                .child(item.label),
+            ),
+          ),
+      );
   }
 }

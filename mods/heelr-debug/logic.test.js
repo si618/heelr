@@ -62,6 +62,8 @@ import {
   treeRows,
   watcherNote,
 } from "./logic.js";
+import { KEYS as declaredKeys } from "./logic.js";
+import { undeclared } from "../handled-keys.mjs";
 
 const MINUTE = 60000;
 
@@ -1554,4 +1556,14 @@ test("watcherNote is null when heelr status started no watcher", () => {
     watcherNote(report({ watcher: { address: null, line: "" } })),
     null,
   );
+});
+
+test("the mod handles no key its KEYS leaves out", () => {
+  const sources = ["main.js", "logic.js"].map((file) =>
+    readFileSync(new URL(`./${file}`, import.meta.url), "utf8"),
+  );
+
+  const left = undeclared(sources, declaredKeys);
+
+  assert.deepEqual(left, []);
 });

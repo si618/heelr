@@ -414,6 +414,9 @@ install-mods app_home:
         # Tests stay out of the app home: the app reloads a mod when any file in it changes.
         find "$mod" -maxdepth 1 -type f ! -name '*.test.js' -exec cp {} "$app_home/mods/$name/" \;
     done
+    # The panel's label draws the brand's favicon, and the app draws an image only from a
+    # mod's own folder in the app home. The repository keeps the one copy with the brand.
+    cp website/pages/assets/brand/favicon.svg "$app_home/mods/heelr/favicon.svg"
 
 # Load each mod in the Herdr app and check its first frame, which needs the app on this machine
 check-mods app="":

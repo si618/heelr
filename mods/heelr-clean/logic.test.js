@@ -36,6 +36,8 @@ import {
 } from "./logic.js";
 import { dialogSize as debugSize } from "../heelr-debug/logic.js";
 import { dialogSize as settingsSize } from "../heelr-settings/logic.js";
+import { KEYS as declaredKeys } from "./logic.js";
+import { undeclared } from "../handled-keys.mjs";
 
 const MINUTE = 60000;
 const DAY = 24 * 60 * MINUTE;
@@ -1094,4 +1096,14 @@ test("Heelr Debug, Heelr Clean up, and Heelr Settings are one size in every wind
     const { width, height } = overlayOf(mod);
     assert.deepEqual([width, height], [WIDTH_SHARE, undefined], mod);
   }
+});
+
+test("the mod handles no key its KEYS leaves out", () => {
+  const sources = ["main.js", "logic.js"].map((file) =>
+    readFileSync(new URL(`./${file}`, import.meta.url), "utf8"),
+  );
+
+  const left = undeclared(sources, declaredKeys);
+
+  assert.deepEqual(left, []);
 });

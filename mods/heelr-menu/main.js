@@ -1,0 +1,631 @@
+// The Heelr menu: the popup under the tab bar's Heelr button, and a dialog each for Doctor,
+// Help, and Down. The `heelr` mod opens each, with `props: { view }`, from its `overlay`, so they
+// open alike and from one place. Every decision is in logic.js; this file asks the CLI and
+// builds elements.
+import { View, div, svg } from "gpui-kit";
+import { Scrollbar, h_flex, v_flex } from "gpui-base";
+import {
+  closeOverlay,
+  exec,
+  props,
+  run,
+  setShared,
+  settings,
+  shared,
+  theme,
+} from "herdr";
+import {
+  MENU_HOVER_KEY,
+  MENU_OPEN_KEY,
+  MENU_ROW,
+  OPEN_KEY,
+  SIGNAL_KEY,
+  SITE,
+  dialogSize,
+  doctorRows,
+  downArgs,
+  downLead,
+  downStart,
+  keySections,
+  menuRows,
+  parseCommands,
+  parseDoctor,
+  rowDetail,
+} from "./logic.js";
+
+/** @typedef {import("gpui-kit").Context} Context */
+/** @typedef {Record<string, import("gpui-kit").Color>} Theme */
+
+// The app's typings give a theme's colours as plain strings, and an element takes only a
+// string that starts with `#`. Every colour of a theme is one.
+const colours = () => /** @type {Theme} */ (theme());
+
+// The programs to try for the CLI, as the `heelr` mod tries them: herdr-core's PATH might
+// leave out `~/.local/bin`, and a program runs in the machine's home folder.
+const CANDIDATES = ["heelr", ".local/bin/heelr"];
+
+// The doctor asks every machine, which takes longer than a status.
+const DOCTOR_MS = 30000;
+const HELP_MS = 10000;
+// `heelr down` ends terminals and might start a reflector.
+const DOWN_MS = 60000;
+
+// The font of a command: the terminals' own.
+const mono = () =>
+  /** @type {string | undefined} */ (settings().font_family) ??
+  "JetBrains Mono";
+
+export default class HeelrMenu extends View {
+  /**
+   * @param {unknown} _props
+   * @param {Context} cx
+   */
+  init(_props, cx) {
+    /** @type {"menu" | "doctor" | "help" | "down"} */
+    this.view = props()?.view ?? "menu";
+    /** @type {any} */
+    this.result = null;
+    /** @type {string | null} */
+    this.error = null;
+    this.busy = false;
+    const start = downStart(props()?.reflect);
+    /** @type {{ reflect: boolean, drover: boolean }} */
+    this.ticks = start.ticks;
+    /** @type {{ reflect: string, drover: string }} */
+    this.notes = start.notes;
+    // What `heelr down` printed, which replaces the dialog's boxes once it has run.
+    /** @type {string | null} */
+    this.ended = null;
+    if (this.view === "doctor")
+      this.ask(cx, ["doctor", "--json"], parseDoctor, DOCTOR_MS);
+    if (this.view === "help")
+      this.ask(cx, ["--commands", "--json"], parseCommands, HELP_MS);
+  }
+
+  /** The app calls this as the overlay closes, however it was closed. */
+  async close() {
+    if (this.view !== "menu") return;
+    // The signal reads both to know the popup is gone.
+    setShared(MENU_OPEN_KEY, null);
+    setShared(MENU_HOVER_KEY, false);
+  }
+
+  /**
+   * Runs the CLI, on the space's machine for the Down dialog and on this one otherwise. It
+   * gives what the program printed whatever its exit code, because `heelr doctor` exits 1
+   * when a check fails and still prints its report.
+   * @param {string[]} args
+   * @param {number} timeout
+   * @returns {Promise<{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }>}
+   */
+  async heelr(args, timeout) {
+    const machine = /** @type {string | null} */ (props()?.machine ?? null);
+    let failure = null;
+    for (const program of CANDIDATES) {
+      try {
+        const result = await exec(program, args, { on: machine, timeout });
+        return {
+          ok: true,
+          code: result.code,
+          stdout: result.stdout,
+          stderr: result.stderr.trim(),
+        };
+      } catch (error) {
+        failure = /** @type {Error} */ (error);
+      }
+    }
+    return {
+      ok: false,
+      error: `couldn't run heelr: ${failure?.message ?? failure}`,
+    };
+  }
+
+  /**
+   * Asks the CLI for what a dialog shows, and reads it with `parse`.
+   * @param {Context} cx
+   * @param {string[]} args
+   * @param {(stdout: string) => { ok: true, value: any } | { ok: false, error: string }} parse
+   * @param {number} timeout
+   */
+  ask(cx, args, parse, timeout) {
+    this.busy = true;
+    this.error = null;
+    cx.spawn(async (cx) => {
+      const ran = await this.heelr(args, timeout);
+      /** @type {ReturnType<typeof parse>} */
+      const parsed =
+        ran.ok !== true
+          ? { ok: false, error: ran.error }
+          : ran.stdout.trim() === ""
+            ? { ok: false, error: ran.stderr || `heelr exited ${ran.code}` }
+            : parse(ran.stdout);
+      this.result = parsed.ok === true ? parsed.value : null;
+      this.error = parsed.ok === true ? null : parsed.error;
+      this.busy = false;
+      cx.notify();
+    });
+  }
+
+  /** @param {Context} cx */
+  render(cx) {
+    const t = colours();
+    if (this.view === "menu") return this.menu(t);
+    const zoom = /** @type {number | undefined} */ (settings().zoom) || 1;
+    const size = dialogSize(globalThis.window?.viewport_size?.(), zoom);
+    const page =
+      this.view === "doctor"
+        ? this.doctor(t)
+        : this.view === "help"
+          ? this.help(t)
+          : this.down(t, cx);
+    return (
+      v_flex()
+        .id(`heelr-${this.view}`)
+        // The app sizes the width. The height is the mod's, less the dialog's border, a
+        // window pixel at the top and the bottom.
+        .w_full()
+        .h(size.height - 2 / zoom)
+        .min_h(0)
+        .text_color(t.foreground)
+        .child(this.header(t, page.title, page.line, page.buttons))
+        .child(this.body(t, page.content, size.compact))
+    );
+  }
+
+  /**
+   * The popup: one row for each space, which shows it with its drover focused, then a
+   * divider, `Doctor`, and `Help`.
+   * @param {Theme} t
+   */
+  menu(t) {
+    const { rows, said } = menuRows(shared(SIGNAL_KEY));
+    const close = () => closeOverlay(props()?.overlay);
+    /**
+     * @param {string} id
+     * @param {any} content
+     * @param {() => void} act
+     * @param {string} [tooltip]
+     */
+    const item = (id, content, act, tooltip) =>
+      h_flex()
+        .id(id)
+        .h(MENU_ROW)
+        .flex_none()
+        .px(10)
+        .gap(8)
+        .items_center()
+        .rounded(6)
+        .cursor_pointer()
+        .hover((el) => el.bg(t.hover))
+        .when(Boolean(tooltip), (el) =>
+          el.tooltip(/** @type {string} */ (tooltip)),
+        )
+        .on_click(() => {
+          act();
+          close();
+        })
+        .child(content);
+    // The signal opens each dialog, so each opens where the others do.
+    const open = (/** @type {string} */ view) => () =>
+      setShared(OPEN_KEY, { view, at: Date.now() });
+    const spaces = rows.map((row) =>
+      item(
+        `menu-${row.id}`,
+        h_flex()
+          .flex_1()
+          .min_w(0)
+          .gap(8)
+          .child(div().flex_1().truncate().child(row.name))
+          .child(
+            div()
+              .flex_none()
+              .text_color(row.waiting > 0 ? t[row.colour] : t.dim)
+              .child(rowDetail(row)),
+          ),
+        () => {
+          for (const command of row.commands) run(command.name, command.args);
+        },
+        row.commands.length > 1
+          ? `Show ${row.name} with its drover`
+          : `Show ${row.name}`,
+      ),
+    );
+    return v_flex()
+      .id("heelr-menu")
+      .size_full()
+      .p(6)
+      .text_size(13)
+      .text_color(t.foreground)
+      .on_hover((/** @type {boolean} */ hovered) =>
+        setShared(MENU_HOVER_KEY, hovered),
+      )
+      .children(
+        said
+          ? [
+              div()
+                .h(MENU_ROW)
+                .px(10)
+                .flex()
+                .items_center()
+                .text_color(t.dim)
+                .child(said),
+            ]
+          : spaces,
+      )
+      .child(
+        div()
+          .h(MENU_ROW / 2)
+          .flex_none(),
+      )
+      .child(div().flex_none().border_t(1).border_color(t.border))
+      .child(
+        div()
+          .h(MENU_ROW / 2 - 1)
+          .flex_none(),
+      )
+      .child(
+        item(
+          "menu-doctor",
+          div().child("Doctor"),
+          open("doctor"),
+          "Check that Heelr's install is whole",
+        ),
+      )
+      .child(
+        item(
+          "menu-help",
+          div().child("Help"),
+          open("help"),
+          "Your commands, and the keys Heelr's views take",
+        ),
+      );
+  }
+
+  /**
+   * A dialog's header: its title and a line under it, with its buttons at the right.
+   * @param {Theme} t
+   * @param {string} title
+   * @param {string} line
+   * @param {any[]} buttons
+   */
+  header(t, title, line, buttons) {
+    return h_flex()
+      .flex_none()
+      .w_full()
+      .px(20)
+      .py(14)
+      .gap(12)
+      .items_center()
+      .border_b(1)
+      .border_color(t.border)
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w(0)
+          .gap(2)
+          .child(div().text_size(16).font_semibold().child(title))
+          .child(div().text_size(12.5).text_color(t.muted).child(line)),
+      )
+      .children(buttons);
+  }
+
+  /**
+   * A dialog's content, which scrolls with a bar that always shows.
+   * @param {Theme} t
+   * @param {any[]} content
+   * @param {boolean} compact
+   */
+  body(t, content, compact) {
+    return div()
+      .relative()
+      .flex_1()
+      .w_full()
+      .min_h(0)
+      .child(
+        div()
+          .id(`heelr-${this.view}-body`)
+          .size_full()
+          .overflow_y_scroll()
+          .child(
+            v_flex()
+              .w_full()
+              .px(compact ? 14 : 24)
+              .py(compact ? 14 : 18)
+              .gap(6)
+              .text_size(13)
+              .children(content),
+          ),
+      )
+      .child(
+        Scrollbar.vertical(`heelr-${this.view}-body`)
+          .mode("always")
+          .absolute()
+          .inset_0(),
+      );
+  }
+
+  /**
+   * A button of a dialog's header, as `Heelr Clean up` draws one.
+   * @param {Theme} t
+   * @param {string} id
+   * @param {string} label
+   * @param {boolean} main
+   * @param {((cx: Context) => void) | null} act Null while it can't be pressed.
+   */
+  button(t, id, label, main, act) {
+    const base = div()
+      .id(id)
+      .flex_none()
+      .px(12)
+      .py(5)
+      .rounded(7)
+      .border_1()
+      .border_color(main && act ? t.accent : t.border)
+      .bg(main && act ? t.accent : t.raised)
+      .text_size(13)
+      .child(label);
+    if (!act) return base.text_color(t.dim);
+    return base
+      .text_color(main ? t.accent_foreground : t.foreground)
+      .cursor_pointer()
+      .hover((el) => (main ? el.opacity(0.88) : el.bg(t.hover)))
+      .on_click((_event, cx) => act(cx));
+  }
+
+  /**
+   * A section's heading in a dialog's content.
+   * @param {Theme} t
+   * @param {string} text
+   */
+  heading(t, text) {
+    return div().pt(12).text_size(14).font_semibold().child(text);
+  }
+
+  /** @param {Theme} t */
+  closeButton(t) {
+    return this.button(t, `${this.view}-close`, "Close", false, () =>
+      closeOverlay(props()?.overlay),
+    );
+  }
+
+  /**
+   * The Doctor dialog: each check's outcome, its summary, and its fix.
+   * @param {Theme} t
+   */
+  doctor(t) {
+    const report = this.result ? doctorRows(this.result) : null;
+    const line = this.busy
+      ? "Checking the install"
+      : (this.error ?? report?.headline ?? "");
+    const again = this.busy
+      ? null
+      : (/** @type {Context} */ cx) =>
+          this.ask(cx, ["doctor", "--json"], parseDoctor, DOCTOR_MS);
+    const content = (report?.rows ?? []).map((row) =>
+      h_flex()
+        .id(`doctor-${row.id}`)
+        .gap(12)
+        .items_start()
+        .py(4)
+        .child(
+          div().w(56).flex_none().text_color(t[row.colour]).child(row.outcome),
+        )
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w(0)
+            .gap(2)
+            .child(div().whitespace_normal().child(row.summary))
+            .children(
+              row.fix
+                ? [
+                    div()
+                      .whitespace_normal()
+                      .font_family(mono())
+                      .text_size(12)
+                      .text_color(t.muted)
+                      .child(row.fix),
+                  ]
+                : [],
+            ),
+        ),
+    );
+    return {
+      title: "Heelr Doctor",
+      line,
+      buttons: [
+        this.button(t, "doctor-again", "Check again", false, again),
+        this.closeButton(t),
+      ],
+      content,
+    };
+  }
+
+  /**
+   * The Help dialog: the commands you run, as `heelr --commands` gives them, the keys
+   * Heelr's views take, and a link to heelr.dev.
+   * @param {Theme} t
+   */
+  help(t) {
+    const commands = this.result?.commands ?? [];
+    const line = this.busy
+      ? "Asking heelr for your commands"
+      : (this.error ?? "Your commands, and the keys Heelr's views take");
+    const content = [
+      this.heading(t, "Commands"),
+      ...commands.map(
+        (/** @type {{ command: string, about: string }} */ line) =>
+          h_flex()
+            .id(`help-${line.command}`)
+            .gap(12)
+            .items_start()
+            .child(
+              div()
+                .w(130)
+                .flex_none()
+                .font_family(mono())
+                .text_size(12.5)
+                .child(line.command),
+            )
+            .child(
+              div()
+                .flex_1()
+                .min_w(0)
+                .whitespace_normal()
+                .text_color(t.muted)
+                .child(line.about),
+            ),
+      ),
+      this.heading(t, "Keys"),
+      ...keySections().flatMap((section) => [
+        div().pt(6).font_semibold().text_color(t.muted).child(section.title),
+        ...section.keys.map(([keys, does]) =>
+          h_flex()
+            .id(`keys-${section.mod}-${keys}`)
+            .gap(12)
+            .items_start()
+            .pl(10)
+            .child(
+              div()
+                .w(160)
+                .flex_none()
+                .font_family(mono())
+                .text_size(12.5)
+                .child(keys),
+            )
+            .child(
+              div()
+                .flex_1()
+                .min_w(0)
+                .whitespace_normal()
+                .text_color(t.muted)
+                .child(does),
+            ),
+        ),
+      ]),
+    ];
+    return {
+      title: "Heelr Help",
+      line,
+      buttons: [
+        this.button(t, "help-site", "heelr.dev", false, (cx) =>
+          cx.open_url(SITE),
+        ),
+        this.closeButton(t),
+      ],
+      content,
+    };
+  }
+
+  /**
+   * The Down dialog: what ends, a box for the reflection and one for the drover, then
+   * `Cancel` and `Down`. It runs `heelr down` only from `Down`, and then shows what it said.
+   * @param {Theme} t
+   * @param {Context} _cx
+   */
+  down(t, _cx) {
+    const name = /** @type {string} */ (props()?.name ?? props()?.space ?? "");
+    const space = /** @type {string} */ (props()?.space ?? "");
+    const close = this.busy ? null : () => closeOverlay(props()?.overlay);
+    const line = this.busy
+      ? "Ending the space's watcher"
+      : (this.error ?? (this.ended === null ? downLead(name) : "Done"));
+    /**
+     * @param {"reflect" | "drover"} which
+     * @param {string} label
+     */
+    const tick = (which, label) =>
+      h_flex()
+        .id(`down-${which}`)
+        .gap(10)
+        .items_start()
+        .py(4)
+        .cursor_pointer()
+        .on_click((_event, cx) => {
+          if (this.busy) return;
+          this.ticks = { ...this.ticks, [which]: !this.ticks[which] };
+          cx.notify();
+        })
+        .child(
+          div()
+            .size(15)
+            .mt(1)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(3)
+            .border_1()
+            .border_color(t.border)
+            .children(
+              this.ticks[which]
+                ? [
+                    svg("mods/heelr-debug/check.svg")
+                      .size(12)
+                      .text_color(t.foreground),
+                  ]
+                : [],
+            ),
+        )
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w(0)
+            .child(div().child(label))
+            .child(
+              div()
+                .whitespace_normal()
+                .text_size(12.5)
+                .text_color(t.muted)
+                .child(this.notes[which]),
+            ),
+        );
+    const content =
+      this.ended !== null
+        ? this.ended
+            .split("\n")
+            .map((text, at) =>
+              div().id(`down-said-${at}`).whitespace_normal().child(text),
+            )
+        : [
+            tick("reflect", "Reflect on what the agents learned"),
+            tick("drover", "End the drover as well"),
+          ];
+    const buttons =
+      this.ended !== null
+        ? [this.closeButton(t)]
+        : [
+            this.button(t, "down-cancel", "Cancel", false, close),
+            this.button(
+              t,
+              "down-down",
+              "Down",
+              true,
+              this.busy ? null : (cx) => this.end(cx, space),
+            ),
+          ];
+    return { title: `Heelr Down: ${name}`, line, buttons, content };
+  }
+
+  /**
+   * Runs `heelr down` as the boxes are ticked.
+   * @param {Context} cx
+   * @param {string} space
+   */
+  end(cx, space) {
+    this.busy = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const ran = await this.heelr(downArgs(space, this.ticks), DOWN_MS);
+      this.busy = false;
+      if (ran.ok === true && ran.code === 0) this.ended = ran.stdout.trim();
+      else
+        this.error =
+          ran.ok === true
+            ? ran.stderr || `heelr exited ${ran.code}`
+            : ran.error;
+      cx.notify();
+    });
+  }
+}

@@ -1282,12 +1282,12 @@ fn engineers_commands() -> commands::Commands {
             .map(ToString::to_string)
             .unwrap_or_default()
     };
-    let abouts: Vec<(&str, String, commands::Audience)> = args::AUDIENCE
+    let described: Vec<(&str, String, commands::Audience)> = args::AUDIENCE
         .iter()
         .map(|&(name, audience)| (name, about(name), audience))
         .collect();
     commands::Commands::of(
-        abouts
+        described
             .iter()
             .map(|(name, about, audience)| (*name, about.as_str(), *audience)),
     )
