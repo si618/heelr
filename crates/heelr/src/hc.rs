@@ -81,6 +81,9 @@ pub trait Hc {
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error>;
     /// Ends the program in a terminal, and comes back once it has ended.
     fn kill(&self, address: &str) -> Result<(), Error>;
+    /// Presses the agent's stop key in a terminal, as `hc interrupt` does. The agent ends
+    /// its turn and keeps its session.
+    fn interrupt(&self, address: &str) -> Result<(), Error>;
     /// The space's terminals as they are now, then each change as it happens. The stream
     /// ends when `hc events` does.
     fn events(&self, space: &str) -> Result<Events, Error>;

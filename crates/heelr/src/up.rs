@@ -241,6 +241,7 @@ pub fn up_with_options(
     let named = options.named;
     let space_id = space_of(hc, space)?;
     let own = Space::new(root, &space_id)?;
+    crate::pause::refuse_while_paused(&own, &space_id, "start a drover")?;
     if let Some(demo) = own.demo() {
         return Err(Error::DemoRunning {
             what: "start a drover",
@@ -630,6 +631,23 @@ mod tests {
             }),
             ..FakeHc::default()
         }
+    }
+
+    #[test]
+    fn up_in_a_paused_space_starts_nothing_and_names_heel() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = shell();
+        crate::pause::stay(&hc, state.path(), Some("sp1"), 1).unwrap();
+
+        let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false);
+
+        let refused = result.unwrap_err().to_string();
+        assert_eq!(
+            refused,
+            "can't start a drover: space sp1 is paused since 1970-01-01 00:00 UTC, so run `heelr heel` to resume it first"
+        );
+        assert!(hc.launched.borrow().is_empty());
+        assert!(hc.programs.borrow().is_empty());
     }
 
     #[test]

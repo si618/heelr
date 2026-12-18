@@ -16,9 +16,9 @@ use heelr::reflect::{reflector, show, suggestions};
 use heelr::roles::Command as Checked;
 use heelr::{
     ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
-    inbox, learn, marks, news_wait, playbook, publish_file, reflect, report, review, reviewer,
-    reviewers, reviewing, roles, run, run_done, session, settings, space_state, state, status,
-    submit, up, verifier, watch,
+    inbox, learn, marks, news_wait, pause, playbook, publish_file, reflect, report, review,
+    reviewer, reviewers, reviewing, roles, run, run_done, session, settings, space_state, state,
+    status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
@@ -292,12 +292,14 @@ fn main() -> ExitCode {
             space,
             drover,
             reflect,
+            no_reflect,
             json,
         } => state::root_from_env()
             .and_then(|root| {
                 let options = down::reflection::Options {
                     drover,
                     reflect,
+                    no_reflect,
                     settings: settings::file_from_env(),
                     installed: reflect::Installed::from_env(),
                 };
@@ -312,6 +314,22 @@ fn main() -> ExitCode {
             .map(|result| {
                 (
                     render(&result, json, down::reflection::Ended::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Stay { space, json } => state::root_from_env()
+            .and_then(|root| pause::stay(&hc, &root, space.as_deref(), run::now()))
+            .map(|stayed| {
+                (
+                    render(&stayed, json, pause::Stayed::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Heel { space, json } => state::root_from_env()
+            .and_then(|root| pause::heel(&hc, &root, space.as_deref()))
+            .map(|heeled| {
+                (
+                    render(&heeled, json, pause::Heeled::to_text),
                     ExitCode::SUCCESS,
                 )
             }),

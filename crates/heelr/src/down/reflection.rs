@@ -55,6 +55,8 @@ pub enum Outcome {
 pub enum Why {
     /// `reflect.on_down` is off, and `--reflect` wasn't given.
     Off,
+    /// `--no-reflect` was given.
+    NotAsked,
     /// No learning is unread, and no run has failed or stopped since the last reflection.
     NothingToRead,
     /// A reflector of the space still reads reflection `n`, in terminal `address`.
@@ -93,6 +95,9 @@ impl Outcome {
             Self::Skipped { why: Why::Off } => {
                 "skipped the reflection: `reflect.on_down` is off, and `heelr down --reflect` starts one anyway".to_string()
             }
+            Self::Skipped { why: Why::NotAsked } => {
+                "skipped the reflection: `heelr down --no-reflect` starts none".to_string()
+            }
             Self::Skipped {
                 why: Why::NothingToRead,
             } => {
@@ -115,6 +120,8 @@ pub struct Options {
     pub drover: bool,
     /// Start a reflection whatever `reflect.on_down` says.
     pub reflect: bool,
+    /// Start no reflection whatever `reflect.on_down` says.
+    pub no_reflect: bool,
     /// The engineer's settings file.
     pub settings: Option<PathBuf>,
     pub installed: Installed,
@@ -146,6 +153,9 @@ fn reflect(
     options: &Options,
     at: u64,
 ) -> Result<Outcome, Error> {
+    if options.no_reflect {
+        return Ok(Outcome::Skipped { why: Why::NotAsked });
+    }
     let space = Space::new(root, id)?.with_settings(options.settings.clone());
     let levels = settings::levels(&space, at)?;
     let on = settings::switch(Key::ReflectOnDown, &Set::default(), &levels);

@@ -154,8 +154,29 @@ pub(crate) enum Command {
         #[arg(long)]
         drover: bool,
         /// Start a reflection even when your `reflect.on_down` is off. With nothing to read, or while a reflector still reads, it starts none
-        #[arg(long)]
+        #[arg(long, conflicts_with = "no_reflect")]
         reflect: bool,
+        /// Start no reflection, even when your `reflect.on_down` is on
+        #[arg(long)]
+        no_reflect: bool,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Pause every Heelr agent in a space: stop each one's turn and hold the watcher's news until `heelr heel`
+    Stay {
+        /// The space to pause. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resume a space `heelr stay` paused: tell each agent it stopped to carry on, and let the watcher send what waited
+    Heel {
+        /// The space to resume. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

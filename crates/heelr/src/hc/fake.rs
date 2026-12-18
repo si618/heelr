@@ -152,6 +152,10 @@ pub(crate) struct FakeHc {
     pub killed: RefCell<Vec<String>>,
     /// Whether `kill` fails.
     pub refuse_kill: Cell<bool>,
+    /// Every address `interrupt` pressed the stop key in, in order.
+    pub interrupted: RefCell<Vec<String>>,
+    /// Whether `interrupt` fails.
+    pub refuse_interrupt: Cell<bool>,
     /// Whether `terminals_in_space` fails, as it does when the core answers nothing.
     pub refuse_list: Cell<bool>,
     /// The terminals a listing still names and `terminal` no longer finds, as when `hc rm`
@@ -450,6 +454,17 @@ impl Hc for FakeHc {
             });
         }
         self.killed.borrow_mut().push(address.to_string());
+        Ok(())
+    }
+
+    fn interrupt(&self, address: &str) -> Result<(), Error> {
+        if self.refuse_interrupt.get() {
+            return Err(Error::HcFailed {
+                args: vec!["interrupt".to_string(), address.to_string()],
+                stderr: "no such terminal".to_string(),
+            });
+        }
+        self.interrupted.borrow_mut().push(address.to_string());
         Ok(())
     }
 

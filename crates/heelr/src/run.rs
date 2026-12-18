@@ -170,6 +170,7 @@ pub fn start(
     check_name(run)?;
     let space_id = space_of(hc, space)?;
     let space = Space::new(root, &space_id)?;
+    crate::pause::refuse_while_paused(&space, &space_id, "start a run")?;
     // Only the demo's own drover starts runs in a space that runs a demo.
     if let Some(demo) = space.demo() {
         let own = hc.own_address().map(|own| hc.terminal(own)).transpose()?;

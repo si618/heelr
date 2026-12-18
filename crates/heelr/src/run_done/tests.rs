@@ -262,6 +262,9 @@ impl Hc for ReadsNewsAtKill<'_> {
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
         self.hc.label(address, key, value)
     }
+    fn interrupt(&self, address: &str) -> Result<(), Error> {
+        self.hc.interrupt(address)
+    }
     fn kill(&self, address: &str) -> Result<(), Error> {
         self.seen.replace(news_in(self.root));
         self.hc.kill(address)
@@ -589,6 +592,9 @@ impl Hc for Troubled {
     }
     fn kill(&self, address: &str) -> Result<(), Error> {
         self.hc.kill(address)
+    }
+    fn interrupt(&self, address: &str) -> Result<(), Error> {
+        self.hc.interrupt(address)
     }
     fn events(&self, space: &str) -> Result<crate::hc::Events, Error> {
         self.hc.events(space)

@@ -24,6 +24,7 @@ pub mod marks;
 #[cfg(test)]
 mod mod_types;
 pub mod news_wait;
+pub mod pause;
 pub mod playbook;
 pub mod publish_artifact;
 pub mod publish_file;

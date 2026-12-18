@@ -84,6 +84,10 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.kill(address))
     }
 
+    fn interrupt(&self, address: &str) -> Result<(), Error> {
+        self.after(self.hc.interrupt(address))
+    }
+
     fn events(&self, space: &str) -> Result<Events, Error> {
         self.after(self.hc.events(space))
     }

@@ -220,6 +220,20 @@ fn start_refuses_when_the_template_is_not_installed() {
 }
 
 #[test]
+fn start_refuses_in_a_paused_space_and_names_heel() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = drover();
+    crate::pause::stay(&hc, folder.path(), Some("sp1"), 1).unwrap();
+
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 2);
+
+    let refused = result.unwrap_err().to_string();
+    assert!(refused.contains("run `heelr heel`"), "{refused}");
+    assert!(hc.launched.borrow().is_empty());
+}
+
+#[test]
 fn start_refuses_a_run_that_is_already_live_in_the_space() {
     let folder = tempfile::tempdir().unwrap();
     let brief = brief_file(folder.path());
