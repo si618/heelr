@@ -1,4 +1,4 @@
-//! `heelr dock` and `heelr undock`: put Heelr's panel and its sidebar line into a layout of
+//! `heelr dock` and `heelr undock`: put Heelr's panel and its signal into a layout of
 //! the Herdr app, and take them out again.
 //!
 //! A layout is one JSON file in the app home, and the engineer's own layout names their
@@ -21,8 +21,11 @@ use crate::state::{Platform, try_write_whole};
 
 /// The id of the layout node that holds the panel, which `layout.toggle` hides and shows.
 pub const PANEL: &str = "heelr";
-/// The id of the layout node that holds the sidebar's line, as `mods/heelr/logic.js` names it.
-pub const LINE: &str = "heelr-line";
+/// The id of the layout node that holds the signal: a copy of the `heelr` mod with no height
+/// that draws nothing, and works out the tab bar button's signal for every space, as
+/// `mods/heelr/logic.js` names it. A node with no height still runs, and a hidden one doesn't
+/// after a restart.
+pub const SIGNAL: &str = "heelr-signal";
 /// The layout Heelr makes from one the app ships, because the app replaces its own on
 /// every start.
 pub const COPY: &str = "heelr";
@@ -60,7 +63,7 @@ pub fn app_home_from_env() -> Option<PathBuf> {
 pub enum Missing {
     /// No row holds the block that shows the tab, which the panel goes beside.
     TabRow,
-    /// No node holds the list of spaces, which the line goes under.
+    /// No node holds the list of spaces, which the signal goes under.
     Spaces,
 }
 
@@ -68,33 +71,33 @@ impl Missing {
     fn reason(self) -> &'static str {
         match self {
             Self::TabRow => "it has no row that holds the shown tab, which the panel goes beside",
-            Self::Spaces => "it has no list of spaces, which the line goes under",
+            Self::Spaces => "it has no list of spaces, which the signal goes under",
         }
     }
 }
 
-/// Adds the panel and the line to a layout's tree, each only when the layout has no node
+/// Adds the panel and the signal to a layout's tree, each only when the layout has no node
 /// of its id. So a block the engineer moved or resized stays as they left it. Returns
 /// whether the tree changed. A layout that lacks a place for either is left as it was.
 pub fn add(layout: &mut Value) -> Result<bool, Missing> {
-    let line = find(layout, LINE).is_none();
+    let signal = find(layout, SIGNAL).is_none();
     let panel = find(layout, PANEL).is_none();
     // Both places are found before either block goes in, so a refusal changes nothing.
-    if line && find_mut(layout, &holds_spaces).is_none() {
+    if signal && find_mut(layout, &holds_spaces).is_none() {
         return Err(Missing::Spaces);
     }
     if panel && find_mut(layout, &is_tab_row).is_none() {
         return Err(Missing::TabRow);
     }
-    if line && let Some(children) = find_mut(layout, &holds_spaces).and_then(children_mut) {
+    if signal && let Some(children) = find_mut(layout, &holds_spaces).and_then(children_mut) {
         let after = children.iter().position(is_spaces).map_or(0, |at| at + 1);
         children.insert(
             after,
             json!({
-                "id": LINE,
+                "id": SIGNAL,
                 "type": "block",
-                "size": { "px": 30 },
-                "content": { "mod": "heelr", "props": { "line": true } },
+                "size": { "px": 0 },
+                "content": { "mod": "heelr", "props": { "signal": true } },
             }),
         );
     }
@@ -108,17 +111,17 @@ pub fn add(layout: &mut Value) -> Result<bool, Missing> {
             "content": { "mod": "heelr" },
         }));
     }
-    Ok(line || panel)
+    Ok(signal || panel)
 }
 
-/// Takes the panel and the line out of a layout's tree, wherever they are. Returns whether
+/// Takes the panel and the signal out of a layout's tree, wherever they are. Returns whether
 /// the tree changed.
 pub fn remove(layout: &mut Value) -> bool {
     let Some(children) = children_mut(layout) else {
         return false;
     };
     let before = children.len();
-    children.retain(|child| !matches!(id(child), Some(PANEL | LINE)));
+    children.retain(|child| !matches!(id(child), Some(PANEL | SIGNAL)));
     let mut changed = children.len() != before;
     for child in children {
         changed |= remove(child);
@@ -202,17 +205,17 @@ impl Docked {
     pub fn to_text(&self) -> String {
         let mut text = match (&self.copied_from, self.changed) {
             (Some(from), _) => format!(
-                "made the layout {} from {from}, with Heelr's panel and line, in {}\nthe Herdr app replaces {from} on every start, so Heelr goes in a copy",
+                "made the layout {} from {from}, with Heelr's panel and signal, in {}\nthe Herdr app replaces {from} on every start, so Heelr goes in a copy",
                 self.layout,
                 self.file.display()
             ),
             (None, true) => format!(
-                "docked Heelr's panel and line into the layout {}, in {}",
+                "docked Heelr's panel and signal into the layout {}, in {}",
                 self.layout,
                 self.file.display()
             ),
             (None, false) => format!(
-                "the layout {} already has Heelr's panel and line",
+                "the layout {} already has Heelr's panel and signal",
                 self.layout
             ),
         };
@@ -240,12 +243,15 @@ impl Undocked {
     pub fn to_text(&self) -> String {
         if self.changed {
             format!(
-                "took Heelr's panel and line out of the layout {}, in {}",
+                "took Heelr's panel and signal out of the layout {}, in {}",
                 self.layout,
                 self.file.display()
             )
         } else {
-            format!("the layout {} has no panel or line of Heelr's", self.layout)
+            format!(
+                "the layout {} has no panel or signal of Heelr's",
+                self.layout
+            )
         }
     }
 }
@@ -374,7 +380,7 @@ pub fn layout_path(name: &str) -> Option<String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Held {
     pub panel: bool,
-    pub line: bool,
+    pub signal: bool,
     /// It names the tab bar `just install-layouts` made, so it's that layout or a copy.
     pub old_tabs: bool,
 }
@@ -384,7 +390,7 @@ pub fn held(text: &str) -> Option<Held> {
     let tree: Value = serde_json::from_str(text).ok()?;
     Some(Held {
         panel: find(&tree, PANEL).is_some(),
-        line: find(&tree, LINE).is_some(),
+        signal: find(&tree, SIGNAL).is_some(),
         old_tabs: names_mod(&tree, OLD_TABS),
     })
 }
@@ -486,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn add_puts_the_line_under_the_spaces_and_the_panel_last_beside_the_tab() {
+    fn add_puts_the_signal_under_the_spaces_and_the_panel_last_beside_the_tab() {
         let mut layout = main_layout();
 
         let changed = add(&mut layout).unwrap();
@@ -499,7 +505,7 @@ mod tests {
                 "sidebar",
                 "sidebar-lists",
                 "spaces",
-                "heelr-line",
+                "heelr-signal",
                 "agents",
                 "work",
                 "tabs",
@@ -510,12 +516,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            find(&layout, LINE),
+            find(&layout, SIGNAL),
             Some(&json!({
-                "id": "heelr-line",
+                "id": "heelr-signal",
                 "type": "block",
-                "size": { "px": 30 },
-                "content": { "mod": "heelr", "props": { "line": true } },
+                "size": { "px": 0 },
+                "content": { "mod": "heelr", "props": { "signal": true } },
             }))
         );
         assert_eq!(
@@ -554,7 +560,7 @@ mod tests {
 
         let changed = add(&mut layout).unwrap();
 
-        assert!(changed, "the line was still to add");
+        assert!(changed, "the signal was still to add");
         assert_eq!(layout["children"][0], moved);
         assert_eq!(ids(&layout).iter().filter(|id| *id == PANEL).count(), 1);
     }
@@ -570,7 +576,13 @@ mod tests {
 
         assert_eq!(
             ids(&layout["children"][0]),
-            ["sidebar", "sidebar-lists", "spaces", "heelr-line", "agents"]
+            [
+                "sidebar",
+                "sidebar-lists",
+                "spaces",
+                "heelr-signal",
+                "agents"
+            ]
         );
     }
 
@@ -607,6 +619,36 @@ mod tests {
 
         assert!(changed);
         assert_eq!(layout, main_layout());
+    }
+
+    /// `main` with the sidebar's line an install from before 2026-12-19 added, which the
+    /// engineer removes by hand.
+    fn with_old_line() -> Value {
+        let mut layout = main_layout();
+        find_mut(&mut layout, &holds_spaces)
+            .and_then(children_mut)
+            .unwrap()
+            .insert(1, json!({ "id": "heelr-line", "type": "block" }));
+        layout
+    }
+
+    #[test]
+    fn add_puts_the_signal_beside_a_leftover_line_and_leaves_the_line() {
+        let mut layout = with_old_line();
+
+        add(&mut layout).unwrap();
+
+        assert_eq!(ids(&layout)[3..6], ["spaces", "heelr-signal", "heelr-line"]);
+    }
+
+    #[test]
+    fn remove_leaves_a_leftover_line() {
+        let mut layout = with_old_line();
+        add(&mut layout).unwrap();
+
+        remove(&mut layout);
+
+        assert_eq!(layout, with_old_line());
     }
 
     #[test]
@@ -691,7 +733,7 @@ mod tests {
             }
         );
         assert_eq!(layout_in(home.path(), "main"), main_layout());
-        assert!(find(&layout_in(home.path(), "heelr"), LINE).is_some());
+        assert!(find(&layout_in(home.path(), "heelr"), SIGNAL).is_some());
     }
 
     #[test]
@@ -861,8 +903,8 @@ mod tests {
     fn held_says_which_blocks_of_heelr_a_layout_has() {
         let mut docked = main_layout();
         add(&mut docked).unwrap();
-        let mut line_only = docked.clone();
-        find_mut(&mut line_only, &is_tab_row)
+        let mut signal_only = docked.clone();
+        find_mut(&mut signal_only, &is_tab_row)
             .and_then(children_mut)
             .unwrap()
             .retain(|child| id(child) != Some(PANEL));
@@ -872,16 +914,16 @@ mod tests {
         find_mut(&mut panel_only, &holds_spaces)
             .and_then(children_mut)
             .unwrap()
-            .retain(|child| id(child) != Some(LINE));
+            .retain(|child| id(child) != Some(SIGNAL));
         let mut old = docked.clone();
         old["children"][1]["children"][0]["content"]["mod"] = json!("heelr-tabs");
 
-        let found = [&main_layout(), &docked, &line_only, &panel_only, &old]
+        let found = [&main_layout(), &docked, &signal_only, &panel_only, &old]
             .map(|layout| held(&layout.to_string()).unwrap());
 
-        let held = |panel, line, old_tabs| Held {
+        let held = |panel, signal, old_tabs| Held {
             panel,
-            line,
+            signal,
             old_tabs,
         };
         assert_eq!(
@@ -976,7 +1018,7 @@ mod tests {
 
         assert_eq!(
             text,
-            "made the layout heelr from main, with Heelr's panel and line, in heelr.json\n\
+            "made the layout heelr from main, with Heelr's panel and signal, in heelr.json\n\
              the Herdr app replaces main on every start, so Heelr goes in a copy\n\
              to show it, run `herdr-app do layout.switch --name heelr`"
         );
@@ -1007,10 +1049,10 @@ mod tests {
         assert_eq!(
             texts,
             [
-                "docked Heelr's panel and line into the layout mine, in mine.json",
-                "the layout mine already has Heelr's panel and line",
-                "took Heelr's panel and line out of the layout mine, in mine.json",
-                "the layout mine has no panel or line of Heelr's",
+                "docked Heelr's panel and signal into the layout mine, in mine.json",
+                "the layout mine already has Heelr's panel and signal",
+                "took Heelr's panel and signal out of the layout mine, in mine.json",
+                "the layout mine has no panel or signal of Heelr's",
             ]
         );
     }
