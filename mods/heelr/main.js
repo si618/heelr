@@ -523,7 +523,8 @@ export default class Heelr extends View {
       .child(heading(headline(this.report)))
       .children(
         rows(this.report).map((row) => {
-          // The focused terminal's row is marked as the tab bar marks its selected tab.
+          // The focused terminal's row takes `selected`, not the selected tab's
+          // `background`, which is the card's colour too: docs/dock.md says why.
           const on = isFocused(row.address, focusedNow, space?.machine);
           // The terminal's icon, as the app's list of agents draws it. A hover names it.
           const icon = rowIcon(row, shownPanes, shownAgents, space?.machine);

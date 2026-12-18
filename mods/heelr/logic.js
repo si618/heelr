@@ -196,7 +196,9 @@ export function showTerminal(address, panes, machine) {
 
 /**
  * Whether a row's terminal is the one the app has focused, so the row takes the theme's
- * `selected` colour, as the tab bar marks its selected tab. `focused` is what the app's
+ * `selected` colour. The tab bar draws its selected tab in `background`, which is the
+ * panel card's colour too, so the row takes `selected`, as `sheet-tabs` marks the chosen
+ * row of its menu of hidden tabs: docs/dock.md says why. `focused` is what the app's
  * `focused()` gives: no row has the focus while it names no terminal, or one outside the
  * herd. The app puts another machine's name in front of a terminal on it, as
  * `showTerminal` does.
