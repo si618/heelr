@@ -57,6 +57,11 @@
       "words": ["dont"]
     },
     {
+      // A playbook's skills line names other projects' skills, as their authors spell them.
+      "filename": "playbooks/*.md",
+      "ignoreRegExpList": ["/^skills:.*$/gm"]
+    },
+    {
       // The American spelling the plain-words rule tells a writer not to use.
       "filename": "AGENTS.md",
       // cspell:disable-next-line

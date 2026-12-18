@@ -98,6 +98,20 @@ fn no_work_tree(folder: &Path) -> Result<Error, Error> {
     })
 }
 
+/// The folder every worktree of the repository that `folder` is in shares: git's common
+/// directory, as the absolute path git gives, which resolves links, so two worktrees of
+/// one repository give the same path. `None` when git can't say, as for a folder that isn't
+/// in a repository or isn't there.
+pub fn common_dir(folder: &Path) -> Option<PathBuf> {
+    let printed = try_git(
+        folder,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .ok()??;
+    let common = printed.trim();
+    (!common.is_empty()).then(|| PathBuf::from(common))
+}
+
 /// The top folder of the working tree that `folder` is in, and where `folder` sits in it:
 /// a path with `/` after each folder, empty at the top. One git call gives both.
 pub fn locate(folder: &Path) -> Result<(PathBuf, String), Error> {
@@ -527,6 +541,39 @@ mod tests {
             matches!(&rooted, Err(Error::NoWorkTree { .. })),
             "{rooted:?}"
         );
+    }
+
+    #[test]
+    fn common_dir_is_the_same_for_two_worktrees_of_one_repository() {
+        let clone = bare_clone();
+        let fix = run_worktree(clone.path());
+        let other = repository();
+        let outside = TempDir::new().unwrap();
+
+        let main = common_dir(&clone.path().join("main"));
+        let second = common_dir(&fix.join("."));
+
+        assert!(
+            main.as_deref()
+                .is_some_and(|common| common.ends_with(".bare")),
+            "{main:?}"
+        );
+        assert_eq!(second, main);
+        assert_ne!(common_dir(other.path()), main);
+        assert_eq!(common_dir(&outside.path().join("gone")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn common_dir_resolves_a_link_in_the_path() {
+        let clone = bare_clone();
+        let links = TempDir::new().unwrap();
+        let linked = links.path().join("clone");
+        std::os::unix::fs::symlink(clone.path(), &linked).unwrap();
+
+        let through_link = common_dir(&linked.join("main"));
+
+        assert_eq!(through_link, common_dir(&clone.path().join("main")));
     }
 
     #[test]
