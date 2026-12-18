@@ -543,7 +543,7 @@ export default class HeelrClean extends View {
       .gap(2)
       .children(
         all.flatMap((group, at) => [
-          // A heading as DESIGN.md has a dialog's list draw one: a size above its items,
+          // A heading as DESIGN.md has a dialog's list draw one: larger than its items,
           // semibold in the theme's text colour, with room above it and its items indented.
           div()
             .px(10)
@@ -574,7 +574,7 @@ export default class HeelrClean extends View {
               .child(
                 div()
                   .truncate()
-                  .text_size(13)
+                  .text_size(13.5)
                   .text_color(on ? t.foreground : t.muted)
                   .child(item.label),
               )
