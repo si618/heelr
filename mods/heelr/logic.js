@@ -203,9 +203,10 @@ export function showTerminal(address, panes, machine) {
  * herd. The app puts another machine's name in front of a terminal on it, as
  * `showTerminal` does.
  * @param {string} address The row's terminal, as heelr gives it.
- * A pane that `terminal.show` has given another terminal shows that one, as `shown`, and
- * the engineer types into it, so its row has the mark and not the pane's own.
- * @param {{ terminal: string | null, shown?: string | null } | null} focused
+ * @param {{ terminal: string | null, shown?: string | null } | null} focused What the app's
+ *   `focused()` gives. A pane that `terminal.show` has given another terminal shows that
+ *   one, as `shown`, and the engineer types into it, so its row has the mark and not the
+ *   pane's own.
  * @param {string | null} [machine] The machine the space lives on, or none for this one.
  */
 export function isFocused(address, focused, machine) {
