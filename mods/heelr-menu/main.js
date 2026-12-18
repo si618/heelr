@@ -173,12 +173,12 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * The popup: one row for each space, which shows it with its drover focused, then a
-   * divider, `Doctor`, and `Help`.
+   * The popup: one row for each space, which shows it with its drover focused, a line for
+   * each machine whose heelr couldn't answer, then a divider, `Doctor`, and `Help`.
    * @param {Theme} t
    */
   menu(t) {
-    const { rows, said } = menuRows(shared(SIGNAL_KEY));
+    const { rows, errors, said } = menuRows(shared(SIGNAL_KEY));
     const close = () => closeOverlay(props()?.overlay);
     /**
      * @param {string} id
@@ -230,55 +230,73 @@ export default class HeelrMenu extends View {
           : `Show ${row.name}`,
       ),
     );
-    return v_flex()
-      .id("heelr-menu")
-      .size_full()
-      .p(6)
-      .text_size(13)
-      .text_color(t.foreground)
-      .on_hover((/** @type {boolean} */ hovered) =>
-        setShared(MENU_HOVER_KEY, hovered),
-      )
-      .children(
-        said
-          ? [
-              div()
-                .h(MENU_ROW)
-                .px(10)
-                .flex()
-                .items_center()
-                .text_color(t.dim)
-                .child(said),
-            ]
-          : spaces,
-      )
-      .child(
-        div()
-          .h(MENU_ROW / 2)
-          .flex_none(),
-      )
-      .child(div().flex_none().border_t(1).border_color(t.border))
-      .child(
-        div()
-          .h(MENU_ROW / 2 - 1)
-          .flex_none(),
-      )
-      .child(
-        item(
-          "menu-doctor",
-          div().child("Doctor"),
-          open("doctor"),
-          "Check that Heelr's install is whole",
-        ),
-      )
-      .child(
-        item(
-          "menu-help",
-          div().child("Help"),
-          open("help"),
-          "Your commands, and the keys Heelr's views take",
-        ),
-      );
+    return (
+      v_flex()
+        .id("heelr-menu")
+        .size_full()
+        .p(6)
+        .text_size(13)
+        .text_color(t.foreground)
+        .on_hover((/** @type {boolean} */ hovered) =>
+          setShared(MENU_HOVER_KEY, hovered),
+        )
+        .children(
+          said
+            ? [
+                div()
+                  .h(MENU_ROW)
+                  .px(10)
+                  .flex()
+                  .items_center()
+                  .text_color(t.dim)
+                  .child(said),
+              ]
+            : spaces,
+        )
+        // A machine whose heelr couldn't answer, in one line each. A hover shows the line
+        // whole when the popup cuts it.
+        .children(
+          errors.map((error, index) =>
+            div()
+              .id(`menu-error-${index}`)
+              .h(MENU_ROW)
+              .flex_none()
+              .px(10)
+              .flex()
+              .items_center()
+              .text_color(t.blocked)
+              .tooltip(error)
+              .child(div().truncate().child(error)),
+          ),
+        )
+        .child(
+          div()
+            .h(MENU_ROW / 2)
+            .flex_none(),
+        )
+        .child(div().flex_none().border_t(1).border_color(t.border))
+        .child(
+          div()
+            .h(MENU_ROW / 2 - 1)
+            .flex_none(),
+        )
+        .child(
+          item(
+            "menu-doctor",
+            div().child("Doctor"),
+            open("doctor"),
+            "Check that Heelr's install is whole",
+          ),
+        )
+        .child(
+          item(
+            "menu-help",
+            div().child("Help"),
+            open("help"),
+            "Your commands, and the keys Heelr's views take",
+          ),
+        )
+    );
   }
 
   /**

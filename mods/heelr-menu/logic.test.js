@@ -112,17 +112,33 @@ test("menuRows waits for the signal, says when no space has Heelr in it, and giv
 
   assert.deepEqual(menuRows(null), {
     rows: [],
+    errors: [],
     said: "Asking heelr about every space",
   });
   assert.deepEqual(menuRows({ rows: [] }), {
     rows: [],
+    errors: [],
     said: "No space has a drover, herd, or watcher",
   });
-  assert.deepEqual(menuRows({ rows }), { rows, said: null });
+  assert.deepEqual(menuRows({ rows }), { rows, errors: [], said: null });
   assert.equal(
     menuRows({ colour: "muted" }).said,
     "Asking heelr about every space",
   );
+});
+
+test("menuRows lists each failure, and says nothing more when every machine failed", () => {
+  const errors = [
+    "couldn't ask heelr: error: unexpected argument '--all' found",
+  ];
+  const rows = [{ id: "sp1" }];
+
+  assert.deepEqual(menuRows({ rows: [], errors }), {
+    rows: [],
+    errors,
+    said: null,
+  });
+  assert.deepEqual(menuRows({ rows, errors }), { rows, errors, said: null });
 });
 
 test("rowDetail gives the drover's status and what waits, or that the space is paused, or why it couldn't be read", () => {

@@ -203,12 +203,15 @@ export function showTerminal(address, panes, machine) {
  * herd. The app puts another machine's name in front of a terminal on it, as
  * `showTerminal` does.
  * @param {string} address The row's terminal, as heelr gives it.
- * @param {{ terminal: string | null } | null} focused
+ * A pane that `terminal.show` has given another terminal shows that one, as `shown`, and
+ * the engineer types into it, so its row has the mark and not the pane's own.
+ * @param {{ terminal: string | null, shown?: string | null } | null} focused
  * @param {string | null} [machine] The machine the space lives on, or none for this one.
  */
 export function isFocused(address, focused, machine) {
-  if (!focused?.terminal) return false;
-  return focused.terminal === (machine ? `${machine}/${address}` : address);
+  const seen = focused?.shown ?? focused?.terminal;
+  if (!seen) return false;
+  return seen === (machine ? `${machine}/${address}` : address);
 }
 
 /**
@@ -628,6 +631,9 @@ export const ALL_SCHEMA = 1;
  */
 export const SIGNAL_KEY = "heelr-signal";
 
+/** The key the tab bar's button shares its bounds under, for `popupAt`. */
+export const ANCHOR_KEY = "heelr-anchor";
+
 /**
  * Which copy of the mod this is, from its props: the signal that `heelr dock` adds, a
  * `heelr-line` node that a dock before 2026-12-19 added with `props: { line: true }`, or
@@ -710,8 +716,9 @@ const URGENCY = ["blocked", "done", "idle"];
  * What the tab bar's button shows, from what each machine's `heelr inbox --all --json`
  * gave. The icon takes the colour of the most urgent thing that waits in any space, then
  * the theme's `working` colour while any Heelr agent works, and is muted otherwise. `label`
- * says the same in words, for the tooltip and a screen reader. `rows` has one row for each
- * space, for the popup: what a click on it shows, and what waits there.
+ * says the same in words, for a screen reader. `rows` has one row for each space, for the
+ * popup: what a click on it shows, and what waits there. `errors` has a short line for each
+ * machine whose heelr couldn't answer, which the popup lists under the rows.
  * @param {{ machine: string | null, ok: boolean, all?: AllSpaces, error?: string }[]} answers
  */
 export function signalOf(answers) {
@@ -721,7 +728,7 @@ export function signalOf(answers) {
   const errors = [];
   for (const answer of answers) {
     if (!answer.ok || !answer.all) {
-      errors.push(answer.error ?? "no answer");
+      errors.push(failureLine(answer.machine, answer.error));
       continue;
     }
     for (const space of answer.all.spaces) {
@@ -739,9 +746,35 @@ export function signalOf(answers) {
     ...(working > 0
       ? [`${working} ${working === 1 ? "agent" : "agents"} working`]
       : []),
-    ...errors.map((error) => `couldn't ask heelr: ${error}`),
+    ...errors,
   ];
-  return { colour, label: `Heelr: ${said.join(", ")}`, rows };
+  return { colour, label: `Heelr: ${said.join(", ")}`, rows, errors };
+}
+
+/**
+ * One short line for a machine whose heelr couldn't answer, for the popup: the machine,
+ * and the first line of the error alone. A heelr older than the mod prints clap's whole
+ * usage text after the line that says what's wrong.
+ * @param {string | null} machine
+ * @param {string | undefined} error
+ */
+function failureLine(machine, error) {
+  const first =
+    (error ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .find(Boolean) ?? "no answer";
+  const where = machine ? ` on ${machine}` : "";
+  return `couldn't ask heelr${where}: ${first}`;
+}
+
+/**
+ * How many lines the popup lists above its divider: a row for each space, and a line for
+ * each machine that couldn't answer, so the popup opens tall enough for both.
+ * @param {any} signal What the signal shared, or nothing yet.
+ */
+export function popupLines(signal) {
+  return (signal?.rows?.length ?? 0) + (signal?.errors?.length ?? 0);
 }
 
 /**
@@ -817,22 +850,47 @@ export function menuStep({ button, menu, open, was, held, since }, now) {
 /** The height of one of the popup's rows, and of its divider, in px. */
 export const MENU_ROW = 30;
 
+// The popup's width, and the gap between the button and the popup, in pixels.
+const POPUP_WIDTH = 320;
+const POPUP_GAP = 4;
+
 /**
- * The overlay Heelr opens for `view`, as the app's `openOverlay` takes it. The popup sits
- * under the pointer, which is on the button. Each dialog is centred, at the width the
+ * Where the popup opens, under the tab bar's Heelr button, from the bounds the button
+ * shares as `ANCHOR_KEY`: its right edge under the button's, and its left edge no nearer
+ * the window's than the gap. `null` while the button hasn't shared its bounds, so the
+ * popup waits for them and never opens at the pointer, which can have left the button by
+ * the time the signal opens it.
+ * @param {any} anchor The button's bounds in the window: `x`, `y`, `width`, and `height`.
+ * @returns {{ x: number, y: number } | null}
+ */
+export function popupAt(anchor) {
+  const sides = ["x", "y", "width", "height"];
+  if (!anchor || !sides.every((side) => Number.isFinite(anchor[side])))
+    return null;
+  return {
+    x: Math.max(POPUP_GAP, Math.round(anchor.x + anchor.width - POPUP_WIDTH)),
+    y: Math.round(anchor.y + anchor.height + POPUP_GAP),
+  };
+}
+
+/**
+ * The overlay Heelr opens for `view`, as the app's `openOverlay` takes it. The popup opens
+ * at `at`, which `popupAt` gives. Each dialog is centred, at the width the
  * panel's other dialog takes, and sizes its own height as they do. The Down dialog is
  * modal, as `Heelr Clean up` is, because it ends something.
  * @param {"menu" | "doctor" | "help" | "down"} view
  * @param {Record<string, unknown>} [props] What the view reads beside its name.
- * @param {number} [rows] For the popup, how many spaces it lists.
- * @returns {{ mod: string, props: Record<string, unknown>, kind: "popup" | "dialog", width: number, height?: number, modal?: boolean }}
+ * @param {number} [rows] For the popup, how many lines it lists above its divider.
+ * @param {{ x: number, y: number } | null} [at] For the popup, where it opens.
+ * @returns {{ mod: string, props: Record<string, unknown>, kind: "popup" | "dialog", width: number, height?: number, modal?: boolean, at?: { x: number, y: number } }}
  */
-export function overlay(view, props = {}, rows = 0) {
+export function overlay(view, props = {}, rows = 0, at = null) {
   const spec = { mod: "heelr-menu", props: { view, ...props } };
   if (view === "menu") {
     // A row for each space, or one that says there's none, then the divider, Doctor, and Help.
     const height = (Math.max(rows, 1) + 3) * MENU_ROW + 12;
-    return { ...spec, kind: "popup", width: 320, height };
+    const popup = { ...spec, kind: /** @type {const} */ ("popup") };
+    return { ...popup, width: POPUP_WIDTH, height, ...(at ? { at } : {}) };
   }
   return { ...spec, kind: "dialog", width: 0.8, modal: view === "down" };
 }

@@ -84,17 +84,23 @@ export function keySections() {
 }
 
 /**
- * The rows the popup lists: one for each space from the signal, or none while the signal
- * hasn't answered. `said` is the line the popup shows when there's no row.
+ * What the popup lists: a row for each space from the signal, then a short line for each
+ * machine whose heelr couldn't answer, or nothing while the signal hasn't answered. `said`
+ * is the line the popup shows when it has neither.
  * @param {any} signal What the `heelr` signal shared, or nothing yet.
- * @returns {{ rows: any[], said: string | null }}
+ * @returns {{ rows: any[], errors: string[], said: string | null }}
  */
 export function menuRows(signal) {
   if (!signal || !Array.isArray(signal.rows))
-    return { rows: [], said: "Asking heelr about every space" };
-  if (signal.rows.length === 0)
-    return { rows: [], said: "No space has a drover, herd, or watcher" };
-  return { rows: signal.rows, said: null };
+    return { rows: [], errors: [], said: "Asking heelr about every space" };
+  const errors = Array.isArray(signal.errors) ? signal.errors : [];
+  if (signal.rows.length === 0 && errors.length === 0)
+    return {
+      rows: [],
+      errors,
+      said: "No space has a drover, herd, or watcher",
+    };
+  return { rows: signal.rows, errors, said: null };
 }
 
 /**

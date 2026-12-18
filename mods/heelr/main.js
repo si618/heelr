@@ -27,6 +27,7 @@ import {
   window,
 } from "herdr";
 import {
+  ANCHOR_KEY,
   HOVER_KEY,
   MENU_HOVER_KEY,
   MENU_OPEN_KEY,
@@ -55,6 +56,8 @@ import {
   parseAll,
   signalOf,
   modeOf,
+  popupLines,
+  popupAt,
   staleFor,
   timeoutOf,
   newCalls,
@@ -298,10 +301,12 @@ export default class Heelr extends View {
     this.since = step.since;
     this.held = step.held;
     this.was = open;
-    if (step.act === "open") {
-      const rows = /** @type {any} */ (shared(SIGNAL_KEY))?.rows?.length ?? 0;
+    // Under the button, from the bounds it shares, and not at the pointer.
+    const at = popupAt(shared(ANCHOR_KEY));
+    if (step.act === "open" && at) {
+      const rows = popupLines(shared(SIGNAL_KEY));
       // The popup clears it when it closes, however it closes.
-      setShared(MENU_OPEN_KEY, openOverlay(overlay("menu", {}, rows)));
+      setShared(MENU_OPEN_KEY, openOverlay(overlay("menu", {}, rows, at)));
       this.was = true;
     }
     if (step.act === "close")

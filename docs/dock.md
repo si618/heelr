@@ -55,8 +55,13 @@ A layout has one tab bar mod, and the buttons for Files and Changes are written 
   return h_flex().id("panel-heelr").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
     .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
     .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-    .tooltip(signal.label).accessibility_label(signal.label)
+    .accessibility_label(signal.label)
     .on_hover(over => setShared("heelr-hover", over))
+    .on_mouse_move(({ bounds: b }) => {
+      const a = shared("heelr-anchor");
+      if (a?.x !== b.x || a?.y !== b.y || a?.width !== b.width || a?.height !== b.height)
+        setShared("heelr-anchor", { x: b.x, y: b.y, width: b.width, height: b.height });
+    })
     .on_click(() => run("layout.toggle", { id: "heelr" }))
     .child(svg("mods/heelr/heelr.svg").size(14).text_color(t[signal.colour] ?? t.muted))
     .child("Heelr");
@@ -67,15 +72,15 @@ A layout has one tab bar mod, and the buttons for Files and Changes are written 
 
 It uses `root`, `findNode`, `stop`, and `t` as the app's `sheet-tabs` mod defines them, and `shared` and `setShared`, which it imports from `herdr`, in herdr-app at `11ca88f`. A tab bar mod of another kind needs the same names.
 
-- **The icon's colour says what Heelr needs, in every space.** It takes the theme's colour for the most urgent thing that waits in any space: `blocked` for what's blocked or failed, then `done` for a run that's ready, then `idle` for a turn that ended or a space you paused. With nothing waiting, it's the theme's `working` colour while any Heelr agent works, and muted otherwise. The tooltip says the same in words, such as `Heelr: 2 waiting on you, 3 agents working`, and a screen reader announces it.
+- **The icon's colour says what Heelr needs, in every space.** It takes the theme's colour for the most urgent thing that waits in any space: `blocked` for what's blocked or failed, then `done` for a run that's ready, then `idle` for a turn that ended or a space you paused. With nothing waiting, it's the theme's `working` colour while any Heelr agent works, and muted otherwise. Its label for a screen reader says the same in words, such as `Heelr: 2 waiting on you, 3 agents working`. It has no tooltip, which opened over the popup and said what the popup's rows say: the engineer took it out on 2026-12-19.
 - **A click hides or shows the panel,** as before.
-- **Resting the pointer on it opens a popup under it,** after a quarter of a second. It lists a row for each space with a live drover, herd, or watcher: the space's name, its drover's status or `paused`, and how many things wait there. A click on a row shows the space and focuses its drover, with `space.select` and then `agent.focus`. Under a divider, `Doctor` opens a dialog of every check `heelr doctor` makes, with its outcome, its summary, and its fix, and `Help` opens one with the commands you run, the keys Heelr's views take, and a link to heelr.dev. The popup closes on Esc, on a click beside it, and 0.4 seconds after the pointer leaves both it and the button.
+- **Resting the pointer on it opens a popup under it,** after a quarter of a second, with the popup's right edge under the button's. The signal places it from `heelr-anchor`, and opens nothing until the button has shared it. Until 2026-12-19 the popup opened at the pointer, so one that opened after the pointer had moved, such as onto the panel's foot, opened there. It lists a row for each space with a live drover, herd, or watcher: the space's name, its drover's status or `paused`, and how many things wait there. A click on a row shows the space and focuses its drover, with `space.select` and then `agent.focus`. Under a divider, `Doctor` opens a dialog of every check `heelr doctor` makes, with its outcome, its summary, and its fix, and `Help` opens one with the commands you run, the keys Heelr's views take, and a link to heelr.dev. A machine whose `heelr` couldn't answer gets one line under the rows, in the theme's `blocked` colour, with the first line of the error alone, such as `couldn't ask heelr: error: unexpected argument '--all' found` from a `heelr` older than the mods. The popup closes on Esc, on a click beside it, and 0.4 seconds after the pointer leaves both it and the button.
 
-The button reads one value the app shares between mods, `heelr-signal`, and sets another, `heelr-hover`. Heelr's mods do the rest: the signal writes the first and opens the popup, and the `heelr-menu` mod draws the popup and each dialog.
+The button reads one value the app shares between mods, `heelr-signal`, and sets two, `heelr-hover` and `heelr-anchor`. `heelr-anchor` holds the button's bounds in the window, from each move of the pointer over it, and it changes only when the bounds do, so a move redraws nothing. Heelr's mods do the rest: the signal writes the first and opens the popup, and the `heelr-menu` mod draws the popup and each dialog.
 
 ## The signal
 
-The node `heelr-signal` is a copy of the `heelr` mod with `props: { signal: true }` and no height, so it draws nothing. It runs `heelr inbox --all --json` on each machine the app shows a space on, when it starts and every 5 seconds while the window shows, and shares what the button shows as `heelr-signal`: the icon's colour, the label, and a row for each space.
+The node `heelr-signal` is a copy of the `heelr` mod with `props: { signal: true }` and no height, so it draws nothing. It runs `heelr inbox --all --json` on each machine the app shows a space on, when it starts and every 5 seconds while the window shows, and shares what the button shows as `heelr-signal`: the icon's colour, the label, a row for each space, and a line for each machine whose `heelr` couldn't answer.
 
 - **It runs with the panel hidden.** The app starts a mod when its node first shows, so after a restart a hidden panel's mod isn't started. A node with no height still runs, so the button's colour is right before you open the panel.
 - **It opens every overlay Heelr opens:** the popup, and each dialog the popup asks for. `overlay` in the `heelr` mod's `logic.js` says how each opens, so each dialog is centred at the width of `Heelr Debug`, and only the Down dialog is modal.
@@ -96,7 +101,7 @@ The panel's header draws the favicon, in its own colours, left of `Heelr`, and t
 
 ## The focused terminal's row
 
-The panel's row for the terminal the app has focused takes the theme's `selected` colour. With the drover's tab selected, the drover's row has it. The app's `focused()` names the terminal, and is live, so the mark follows the focus as it moves. No row has it while the focus is on a terminal outside the herd, a mod's pane, or nothing. A terminal on another machine matches by its machine's name in front, as a click on a row finds it.
+The panel's row for the terminal the app has focused takes the theme's `selected` colour. With the drover's tab selected, the drover's row has it. The app's `focused()` names the terminal, and is live, so the mark follows the focus as it moves. A pane that shows another terminal in place of its own, with `terminal.show`, marks the one it shows, which `focused()` gives as `shown`. No row has it while the focus is on a terminal outside the herd, a mod's pane, or nothing. A terminal on another machine matches by its machine's name in front, as a click on a row finds it.
 
 The selected tab itself is drawn in the theme's `background`, unless its program paints its own background, and the panel's card is `background` too, so a row in the tab's exact colour wouldn't show. The engineer chose `selected` on 2026-12-19, the colour the app's `sheet-tabs` gives the chosen row of its menu of hidden tabs (`defaults/mods/sheet-tabs/main.js:210` at herdr-app `11ca88f`).
 
@@ -120,6 +125,8 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 
 ## History
 
+- **2026-12-19:** The snippet's button shares its bounds as `heelr-anchor`, and the popup opens under it. It opened at the pointer, wherever the pointer was when the signal opened it. Paste the snippet again.
+- **2026-12-19:** The snippet's button has no tooltip, and a machine whose `heelr` couldn't answer has a line of its own in the popup, where it was in the tooltip with the CLI's whole usage text. The panel's focused row follows the terminal a pane shows in place of its own.
 - **2026-12-19:** The panel marks the focused terminal's row in the theme's `selected` colour: [The focused terminal's row](#the-focused-terminals-row).
 - **2026-12-19:** `heelr dock` adds the signal, `heelr-signal`, in place of the sidebar's line, `heelr-line`, and neither command knows the line's id any more. The line counted what waited in the shown space alone, and a click on it hid or showed the panel. The tab bar's Heelr button now takes its colour from every space, and opens a popup of each space's drover, `Doctor`, and `Help`. The panel's label became a button whose menu starts, pauses, resumes, or ends the space. [heelr#162](https://github.com/si618/heelr/issues/162).
 - **2026-12-11:** The panel asks heelr again within about half a second of a status or a `heelr.*` label changing in the space, as [When the panel asks heelr again](#when-the-panel-asks-heelr-again) says. Before, it waited for its 5-second timer.

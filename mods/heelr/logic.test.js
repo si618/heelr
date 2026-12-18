@@ -53,6 +53,8 @@ import {
   terminalsKey,
   showTerminal,
   isFocused,
+  popupLines,
+  popupAt,
   statusColour,
 } from "./logic.js";
 import { CLEANED_KEY as DIALOG_KEY } from "../heelr-clean/logic.js";
@@ -1397,10 +1399,40 @@ test("signalOf says why a machine couldn't be asked, and keeps the others", () =
   ]);
 
   assert.equal(signal.rows.length, 1);
+  assert.deepEqual(signal.errors, [
+    "couldn't ask heelr on wsl: no heelr",
+    "couldn't ask heelr on mac: no answer",
+  ]);
   assert.equal(
     signal.label,
-    "Heelr: nothing waits on you, couldn't ask heelr: no heelr, couldn't ask heelr: no answer",
+    "Heelr: nothing waits on you, couldn't ask heelr on wsl: no heelr, couldn't ask heelr on mac: no answer",
   );
+});
+
+test("signalOf keeps the first line of an error alone, without the usage text after it", () => {
+  const signal = signalOf([
+    {
+      machine: null,
+      ok: false,
+      error:
+        "  \nerror: unexpected argument '--all' found\n\nUsage: heelr inbox [OPTIONS]\n\nFor more information, try '--help'.",
+    },
+  ]);
+
+  assert.deepEqual(signal.errors, [
+    "couldn't ask heelr: error: unexpected argument '--all' found",
+  ]);
+});
+
+test("popupLines counts a row for each space and a line for each failure", () => {
+  const signal = signalOf([
+    { machine: "wsl", ok: false, error: "no heelr" },
+    answer(null, summary("sp1"), summary("sp2")),
+  ]);
+
+  assert.equal(popupLines(signal), 3);
+  assert.equal(popupLines(undefined), 0);
+  assert.equal(popupLines({ rows: [] }), 0);
 });
 
 test("signalOf gives each space a row that shows the space and focuses its drover", () => {
@@ -1529,8 +1561,8 @@ test("menuStep keeps a popup that closed under the pointer shut until the pointe
   assert.equal(back.since, 7000);
 });
 
-test("overlay opens the popup under the pointer, tall enough for its rows", () => {
-  const menu = overlay("menu", {}, 2);
+test("overlay opens the popup where it's told, tall enough for its lines", () => {
+  const menu = overlay("menu", {}, 2, { x: 900, y: 40 });
   const empty = overlay("menu");
 
   assert.deepEqual(menu, {
@@ -1539,8 +1571,28 @@ test("overlay opens the popup under the pointer, tall enough for its rows", () =
     kind: "popup",
     width: 320,
     height: 5 * 30 + 12,
+    at: { x: 900, y: 40 },
   });
   assert.equal(empty.height, 4 * 30 + 12);
+  assert.equal("at" in empty, false);
+});
+
+test("popupAt puts the popup under the button, its right edge under the button's", () => {
+  const at = popupAt({ x: 1180.4, y: 6, width: 80, height: 26 });
+
+  assert.deepEqual(at, { x: 1180 + 80 - 320, y: 6 + 26 + 4 });
+});
+
+test("popupAt keeps the popup off the window's left edge", () => {
+  const at = popupAt({ x: 10, y: 6, width: 80, height: 26 });
+
+  assert.deepEqual(at, { x: 4, y: 36 });
+});
+
+test("popupAt waits while the button hasn't shared whole bounds", () => {
+  assert.equal(popupAt(undefined), null);
+  assert.equal(popupAt({ x: 10, y: 6, width: 80 }), null);
+  assert.equal(popupAt({ x: 10, y: 6, width: 80, height: "26" }), null);
 });
 
 test("overlay centres each dialog at the width of the panel's other dialog, and only Down is modal", () => {
@@ -1636,6 +1688,14 @@ test("isFocused marks the row of the terminal the app has focused, on its machin
   assert.equal(isFocused("t2", { terminal: "t31x" }), false);
   assert.equal(isFocused("t31x", { terminal: "wsl/t31x" }, "wsl"), true);
   assert.equal(isFocused("t31x", { terminal: "t31x" }, "wsl"), false);
+});
+
+test("isFocused marks the terminal a pane shows in place of its own", () => {
+  const showing = { terminal: "t2", shown: "t31x" };
+
+  assert.equal(isFocused("t31x", showing), true);
+  assert.equal(isFocused("t2", showing), false);
+  assert.equal(isFocused("t2", { terminal: "t2", shown: null }), true);
 });
 
 test("isFocused marks no row while the focus names no terminal", () => {
