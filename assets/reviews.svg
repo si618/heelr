@@ -122,5 +122,5 @@
 <text x="237" y="816" class="small muted" text-anchor="start">you grant one more</text>
 <text x="40" y="920" class="small muted" text-anchor="start">review.rounds sets how many rounds in a row with findings to fix stop a review: 3 by default.</text>
 <text x="40" y="942" class="small muted" text-anchor="start">review.clean_rounds sets how many in a row with nothing to fix end it, each read by fresh reviewers: 1 by default.</text>
-<text x="40" y="964" class="small muted" text-anchor="start">The heelr.json of the round&#x27;s base can turn off reviews, or any reviewer by name.</text>
+<text x="40" y="964" class="small muted" text-anchor="start">The .heelr.json of the round&#x27;s base can turn off reviews, or any reviewer by name.</text>
 </svg>

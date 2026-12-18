@@ -92,7 +92,7 @@ A playbook also names its reviewers. A reviewer reads a round for one thing, and
 
 ### Checks
 
-To have a run checked before you look at it, add a `heelr.json` at the root of the repository:
+To have a run checked before you look at it, add a `.heelr.json` at the root of the repository:
 
 ```json
 {
@@ -100,7 +100,7 @@ To have a run checked before you look at it, add a `heelr.json` at the root of t
 }
 ```
 
-Each check is a program and its arguments, and no shell reads it. A worker ends its run with `heelr run deliver`, which runs each check and stops at the first that fails. A repository with no `heelr.json` has no checks.
+Each check is a program and its arguments, and no shell reads it. A worker ends its run with `heelr run deliver`, which runs each check and stops at the first that fails. A repository with no `.heelr.json` has no checks.
 
 ### Reviews
 
@@ -126,7 +126,7 @@ Every action is also a command, such as `heelr review show`, `heelr review comme
 
 ### Settings
 
-A repository's `heelr.json` can turn parts of a review off, and set its numbers:
+A repository's `.heelr.json` can turn parts of a review off, and set its numbers:
 
 | Setting                          | What it does                                          | Default |
 | -------------------------------- | ----------------------------------------------------- | ------- |
@@ -139,7 +139,7 @@ A repository's `heelr.json` can turn parts of a review off, and set its numbers:
 
 The watcher reads the file from the commit the work started from, so a change can't turn its own review off.
 
-Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `heelr.json` overrides, and three more. A space can have its own values too, which win over both: `heelr up --set review.rounds=5` or `heelr settings set --space <id> review.rounds 5` sets one.
+Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `.heelr.json` overrides, and three more. A space can have its own values too, which win over both: `heelr up --set review.rounds=5` or `heelr settings set --space <id> review.rounds 5` sets one.
 
 | Setting           | What it sets                                                                                    | Default |
 | ----------------- | ----------------------------------------------------------------------------------------------- | ------- |
