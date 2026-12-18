@@ -187,5 +187,26 @@ fn reflect(
     })
 }
 
+/// What `heelr down` would do about a reflection, as the panel's Down dialog says it before
+/// the engineer ends the space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ReflectOutlook"))]
+pub struct Outlook {
+    /// Whether `reflect.on_down` is on, so `heelr down` starts a reflection unless told not to.
+    pub on_down: bool,
+    /// Whether a reflection would have something to read: a learning none has read, or a
+    /// run that failed or stopped since the last one.
+    pub to_read: bool,
+}
+
+/// What `heelr down` would do about a reflection of `space`, with the settings `levels`.
+pub fn outlook(space: &Space, levels: &settings::Levels) -> Result<Outlook, Error> {
+    Ok(Outlook {
+        on_down: settings::switch(Key::ReflectOnDown, &Set::default(), levels),
+        to_read: reflector::something_to_read(space)?,
+    })
+}
+
 #[cfg(test)]
 mod tests;

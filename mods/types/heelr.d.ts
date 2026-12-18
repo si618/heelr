@@ -41,7 +41,12 @@ state: State,
  * When `heelr stay` paused the space, in milliseconds since the Unix epoch. `None`
  * unless it's paused.
  */
-paused_since: number | null, };
+paused_since: number | null, 
+/**
+ * What `heelr down` would do about a reflection. `heelr status` fills it in from the
+ * engineer's settings, and it's `None` where no settings were read.
+ */
+reflect: ReflectOutlook | null, };
 
 export type Terminal = { address: string, 
 /**
@@ -245,6 +250,17 @@ command: string,
  * What it does, as `heelr --help` says it.
  */
 about: string, };
+
+export type ReflectOutlook = { 
+/**
+ * Whether `reflect.on_down` is on, so `heelr down` starts a reflection unless told not to.
+ */
+on_down: boolean, 
+/**
+ * Whether a reflection would have something to read: a learning none has read, or a
+ * run that failed or stopped since the last one.
+ */
+to_read: boolean, };
 
 export type DoctorReport = { schema: number, 
 /**

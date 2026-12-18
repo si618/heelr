@@ -75,14 +75,16 @@ fn main() -> ExitCode {
                 // The panel ends a `heelr status` that takes 10 seconds, so each call to a
                 // core that answers nothing ends sooner, and says so.
                 let hc = HcCli::from_env().within(CLI_LIMIT);
-                status::report_reviving(
+                let mut report = status::report_reviving(
                     &hc,
                     &root,
                     space.as_deref(),
                     &heelr_program(),
                     days,
                     run::now(),
-                )
+                )?;
+                report.reflect = Some(down::reflection::outlook(&folder, &levels)?);
+                Ok(report)
             })
             .map(|report| {
                 (

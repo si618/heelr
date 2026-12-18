@@ -62,6 +62,7 @@ fn rendered() -> String {
         // `heelr --commands --json`
         crate::commands::Commands,
         crate::commands::Line,
+        crate::down::reflection::Outlook,
         // `heelr doctor --json`
         crate::doctor::Report,
         crate::doctor::Check,

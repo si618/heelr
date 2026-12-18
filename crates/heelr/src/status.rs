@@ -14,6 +14,7 @@ use crate::hc::{
     AgentState, Hc, RUN_LABEL, Role, Seen, live_of, seen_in_space, space_of, space_shown,
 };
 use crate::inbox::{self, Item};
+use crate::down::reflection::Outlook;
 use crate::pause::{self, Paused, State};
 use crate::report::kind_label;
 use crate::run::{Progress, last_deliveries, work_folders};
@@ -64,6 +65,9 @@ pub struct Report {
     /// When `heelr stay` paused the space, in milliseconds since the Unix epoch. `None`
     /// unless it's paused.
     pub paused_since: Option<u64>,
+    /// What `heelr down` would do about a reflection. `heelr status` fills it in from the
+    /// engineer's settings, and it's `None` where no settings were read.
+    pub reflect: Option<Outlook>,
 }
 
 /// A piece of news, with the words a panel shows for its kind. The CLI owns the wording,
@@ -405,6 +409,7 @@ fn report_of(
         watcher: None,
         state,
         paused_since: paused.map(|paused| paused.at),
+        reflect: None,
     })
 }
 
