@@ -27,6 +27,8 @@ pub use watchers::{Watching, watchers, with_watchers};
 pub const SCHEMA: u32 = 1;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DoctorReport"))]
 pub struct Report {
     pub schema: u32,
     /// False when any check failed. A warning leaves it true.
@@ -35,6 +37,8 @@ pub struct Report {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DoctorCheck"))]
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
     /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `cli-commit`,
@@ -49,6 +53,8 @@ pub struct Check {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DoctorOutcome"))]
 pub enum Outcome {
     Ok,
     /// Heelr works now, and might not after the next change.

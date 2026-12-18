@@ -43,8 +43,11 @@ pub(crate) enum Command {
     /// Show what waits on you in a space: blocked agents, and runs that are ready, stopped, or failed
     Inbox {
         /// The space to report on. Defaults to the space of the terminal this runs in
-        #[arg(long)]
+        #[arg(long, conflicts_with = "all")]
         space: Option<String>,
+        /// Report on every space on this machine with a live drover, herd, or watcher: its state, its drover, how many agents work, and its inbox
+        #[arg(long)]
+        all: bool,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

@@ -12,12 +12,15 @@ use serde::Serialize;
 use crate::demo::Notice;
 use crate::error::Error;
 use crate::hc::{AgentState, Hc, Role, space_shown};
+use crate::pause::State;
 use crate::report::utc;
 use crate::reviewing;
 use crate::status::{self, Entry, Gathered};
 use crate::unsent::Unsent;
 use crate::waiting::Waiting;
 use crate::watch::{Kind, News};
+
+pub mod all;
 
 /// The version of the JSON `heelr inbox --json` prints.
 pub const SCHEMA: u32 = 1;
@@ -52,6 +55,8 @@ pub enum Why {
     /// The herd lives and the space has no drover, so nothing brings its work in until
     /// `heelr up` starts one.
     NoDrover,
+    /// The engineer paused the space with `heelr stay`, so nothing moves until `heelr heel`.
+    Paused,
     /// News has waited for the drover for a minute or more, because `hc` hasn't sent it.
     Untold,
     /// An agent is blocked on a permission, a question, or a sign-in, or a run's review
@@ -72,6 +77,7 @@ impl Why {
     pub const fn label(self) -> &'static str {
         match self {
             Self::NoDrover => "no drover",
+            Self::Paused => "paused",
             Self::Untold => "not told",
             Self::NeedsYou => "needs you",
             Self::Failed => "failed",
@@ -148,6 +154,9 @@ impl Item {
     }
 }
 
+/// What the `paused` item says to do.
+pub const PAUSED_DETAIL: &str = "run `heelr heel`";
+
 /// What `heelr inbox` prints.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Inbox {
@@ -156,6 +165,11 @@ pub struct Inbox {
     /// The name the Herdr app shows for the space. `None` when no live terminal is in one of
     /// the app's tabs.
     pub space_name: Option<String>,
+    /// Whether the space is up, paused, or down.
+    pub state: State,
+    /// When `heelr stay` paused the space, in milliseconds since the Unix epoch. `None`
+    /// unless it's paused.
+    pub paused_since: Option<u64>,
     /// Why the space looks the way it does, while it runs a demo. `None` otherwise.
     pub demo: Option<Notice>,
     pub items: Vec<Item>,
@@ -173,7 +187,9 @@ impl Inbox {
             let who = match (&item.run, &item.role) {
                 (Some(run), _) => format!("run {run}"),
                 (None, Some(role)) => role.as_str().to_string(),
-                (None, None) if item.why == Why::NoDrover => "space".to_string(),
+                (None, None) if matches!(item.why, Why::NoDrover | Why::Paused) => {
+                    "space".to_string()
+                }
                 (None, None) => "terminal".to_string(),
             };
             let mut line = format!("{:<6} {:<14} {who}", item.address, item.why.label());
@@ -405,6 +421,55 @@ pub fn items(
     items
 }
 
+/// Puts `paused` first in `items` while `heelr stay` has the space paused, since `paused`,
+/// so a paused space waits on the engineer. [`note_no_drover`] goes before it.
+pub fn note_paused(items: &mut Vec<Item>, paused: Option<u64>) {
+    let Some(since) = paused else {
+        return;
+    };
+    let why = Why::Paused;
+    items.insert(
+        0,
+        Item {
+            why,
+            label: why.label(),
+            address: String::new(),
+            role: None,
+            run: None,
+            since: Some(since),
+            detail: Some(PAUSED_DETAIL.to_string()),
+            folder: None,
+            no_review: false,
+        },
+    );
+}
+
+/// The inbox of what `gathered` holds, at the time `at`, for `heelr inbox` and `heelr
+/// status` alike. While the space is paused, news waits for the drover on purpose, so no
+/// item says it hasn't been told.
+pub(crate) fn of_gathered(gathered: &Gathered, at: u64) -> Vec<Item> {
+    let Gathered {
+        terminals,
+        news,
+        waiting,
+        places,
+        unsent,
+        untold,
+        waited,
+        paused,
+        ..
+    } = gathered;
+    let mut items = items(terminals, news, places, at);
+    note_waiting(&mut items, waiting);
+    note_unsent(&mut items, unsent, terminals, news);
+    if paused.is_none() {
+        note_untold(&mut items, untold, *waited, terminals, at);
+    }
+    note_paused(&mut items, paused.as_ref().map(|paused| paused.at));
+    note_no_drover(&mut items, terminals);
+    items
+}
+
 /// Puts `no drover` first in `items` while one of the herd in `live` lives and no drover
 /// does. Nothing brings the herd's work in until `heelr up` starts a drover.
 pub fn note_no_drover(items: &mut Vec<Item>, live: &[Entry]) {
@@ -567,29 +632,16 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
 
 /// The inbox of `space`, or of the space this runs in, at the time `at`.
 pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Inbox, Error> {
-    let Gathered {
-        space,
-        space_name,
-        terminals,
-        news,
-        waiting,
-        places,
-        unsent,
-        untold,
-        waited,
-        demo,
-    } = status::gather(hc, root, space)?;
-    let mut items = items(&terminals, &news, &places, at);
-    note_waiting(&mut items, &waiting);
-    note_unsent(&mut items, &unsent, &terminals, &news);
-    note_untold(&mut items, &untold, waited, &terminals, at);
-    note_no_drover(&mut items, &terminals);
+    let gathered = status::gather(hc, root, space)?;
+    let items = of_gathered(&gathered, at);
     Ok(Inbox {
         schema: SCHEMA,
+        state: gathered.state(),
+        paused_since: gathered.paused.as_ref().map(|paused| paused.at),
         items,
-        space,
-        space_name,
-        demo,
+        space: gathered.space,
+        space_name: gathered.space_name,
+        demo: gathered.demo,
     })
 }
 
@@ -1071,6 +1123,75 @@ mod tests {
         );
     }
 
+    /// Space `sp1` with a drover in `t1` that's working, and its watcher in `t2`.
+    fn a_space_that_is_up() -> FakeHc {
+        let mut drover =
+            crate::hc::fake::terminal("t1", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")]);
+        drover.status = Some(crate::hc::fake::reported("working"));
+        let watcher = crate::hc::fake::terminal(
+            "t2",
+            &[(crate::hc::WATCHED_LABEL, "sp1"), (ROLE_LABEL, "watch")],
+        );
+        FakeHc {
+            terminals: vec![drover, watcher],
+            ..FakeHc::default()
+        }
+    }
+
+    #[test]
+    fn inbox_puts_paused_first_and_says_the_space_is_paused() {
+        let folder = tempfile::tempdir().unwrap();
+        let hc = a_space_that_is_up();
+        crate::pause::stay(&hc, folder.path(), Some("sp1"), 7).unwrap();
+
+        let inbox = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(inbox.state, State::Paused);
+        assert_eq!(inbox.paused_since, Some(7));
+        assert_eq!(whys(&inbox.items), [(Why::Paused, "")]);
+        assert_eq!(inbox.items[0].detail.as_deref(), Some(PAUSED_DETAIL));
+        assert_eq!(
+            inbox.to_text(),
+            "space sp1\n       paused         space, since 1970-01-01 00:00 UTC: run `heelr heel`"
+        );
+    }
+
+    #[test]
+    fn inbox_says_a_space_is_up_and_then_down_once_down_holds_its_watcher() {
+        let folder = tempfile::tempdir().unwrap();
+        let hc = a_space_that_is_up();
+
+        let before = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap().state;
+        let space = Space::new(folder.path(), "sp1").unwrap();
+        crate::state::write_whole(&space.watcher_down(), "8").unwrap();
+        let after = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap().state;
+
+        assert_eq!((before, after), (State::Up, State::Down));
+    }
+
+    #[test]
+    fn inbox_says_nothing_untold_while_paused() {
+        let folder = tempfile::tempdir().unwrap();
+        let hc = a_space_that_is_up();
+        let space = Space::new(folder.path(), "sp1").unwrap();
+        space
+            .news()
+            .append(&news(1, Kind::Ready, "fix-anchors", "t3", None))
+            .unwrap();
+        crate::state::write_whole(&space.drover_taken(), r#"{"at":1,"news":null}"#).unwrap();
+        let untold = inbox(&hc, folder.path(), Some("sp1"), UNTOLD_AFTER_MS + 5).unwrap();
+        crate::pause::stay(&hc, folder.path(), Some("sp1"), 7).unwrap();
+
+        let paused = inbox(&hc, folder.path(), Some("sp1"), UNTOLD_AFTER_MS + 5).unwrap();
+
+        assert!(
+            whys(&untold.items)
+                .iter()
+                .any(|(why, _)| *why == Why::Untold)
+        );
+        assert_eq!(whys(&paused.items), [(Why::Paused, "")]);
+    }
+
     #[test]
     fn inbox_reads_each_workers_latest_progress() {
         let folder = tempfile::tempdir().unwrap();
@@ -1263,6 +1384,8 @@ mod tests {
     fn to_text_gives_each_item_a_line() {
         let inbox = Inbox {
             schema: SCHEMA,
+            state: State::Up,
+            paused_since: None,
             space: "sp1".to_string(),
             space_name: None,
             demo: None,
@@ -1525,6 +1648,8 @@ mod tests {
         note_no_drover(&mut items, &live);
         let inbox = Inbox {
             schema: SCHEMA,
+            state: State::Up,
+            paused_since: None,
             space: "sp1".to_string(),
             space_name: None,
             demo: None,
@@ -1543,6 +1668,8 @@ mod tests {
     fn to_text_says_when_nothing_waits() {
         let inbox = Inbox {
             schema: SCHEMA,
+            state: State::Up,
+            paused_since: None,
             space: "sp1".to_string(),
             space_name: None,
             demo: None,
@@ -1556,6 +1683,8 @@ mod tests {
     fn to_text_names_the_space_by_its_name_with_its_id_beside_it() {
         let inbox = Inbox {
             schema: SCHEMA,
+            state: State::Up,
+            paused_since: None,
             space: "sp1".to_string(),
             space_name: Some("Heelr".to_string()),
             demo: None,

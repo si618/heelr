@@ -32,7 +32,16 @@ log: Array<Logged>,
  * The watcher this command started, or failed to start, because the space's drover or
  * herd is live and its watcher isn't. `None` when it started none.
  */
-watcher: Revived | null, };
+watcher: Revived | null, 
+/**
+ * Whether the space is up, paused, or down.
+ */
+state: State, 
+/**
+ * When `heelr stay` paused the space, in milliseconds since the Unix epoch. `None`
+ * unless it's paused.
+ */
+paused_since: number | null, };
 
 export type Terminal = { address: string, 
 /**
@@ -182,7 +191,68 @@ folder: string | null,
  */
 no_review: boolean, };
 
-export type Why = "no-drover" | "untold" | "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
+export type Why = "no-drover" | "paused" | "untold" | "needs-you" | "failed" | "turn-ended" | "ready" | "not-submitted";
+
+export type State = "up" | "paused" | "down";
+
+export type AllSpaces = { schema: number, 
+/**
+ * Each space, by id.
+ */
+spaces: Array<SpaceSummary>, };
+
+export type SpaceSummary = { space: string, 
+/**
+ * The name the Herdr app shows for the space. `None` when no live terminal is in one of
+ * the app's tabs.
+ */
+space_name: string | null, state: State, 
+/**
+ * When `heelr stay` paused the space, in milliseconds since the Unix epoch.
+ */
+paused_since: number | null, 
+/**
+ * The space's live drover. `None` when it has none.
+ */
+drover: SpaceDrover | null, 
+/**
+ * How many of the space's agents report `working`, the drover included.
+ */
+working: number, 
+/**
+ * What waits on the engineer, the most urgent first, as `heelr inbox` gives it.
+ */
+inbox: Array<InboxItem>, 
+/**
+ * Why the space couldn't be read, when it couldn't. Its other fields are then empty.
+ */
+error: string | null, };
+
+export type SpaceDrover = { address: string, status: AgentState | null, };
+
+export type DoctorReport = { schema: number, 
+/**
+ * False when any check failed. A warning leaves it true.
+ */
+ok: boolean, checks: Array<DoctorCheck>, };
+
+export type DoctorCheck = { 
+/**
+ * A stable name for the check: `hc-found`, `hc-version`, `core-running`,
+ * `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `cli-commit`,
+ * `templates`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or `demo`.
+ */
+id: string, outcome: DoctorOutcome, 
+/**
+ * One line on what the check found.
+ */
+summary: string, 
+/**
+ * The command that fixes it, when the check didn't pass.
+ */
+fix: string | null, };
+
+export type DoctorOutcome = "ok" | "warn" | "fail" | "skipped";
 
 export type NewsKind = "ready" | "reviewing" | "review-stopped" | "turn-ended" | "needs-you" | "failed" | "working-again" | "approved" | "changes-requested" | "work-sent" | "done" | "drover-ended" | "setting";
 

@@ -82,7 +82,21 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS,
                 )
             }),
-        Command::Inbox { space, json } => state::root_from_env()
+        Command::Inbox {
+            all: true, json, ..
+        } => state::root_from_env()
+            .and_then(|root| inbox::all::all(&hc, &root, run::now()))
+            .map(|all| {
+                (
+                    render(&all, json, inbox::all::All::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Inbox {
+            space,
+            all: false,
+            json,
+        } => state::root_from_env()
             .and_then(|root| {
                 let inbox = inbox::inbox(&hc, &root, space.as_deref(), run::now())?;
                 let text = render(&inbox, json, inbox::Inbox::to_text);

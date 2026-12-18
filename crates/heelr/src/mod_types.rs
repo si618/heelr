@@ -11,8 +11,8 @@ use ts_rs::{Config, TS};
 
 use crate::doctor::mod_schema;
 use crate::{
-    ask, clean, comments, demo, diff, findings, fixes, follow_ups, hc, inbox, learn, marks, review,
-    run, settings, space_state, status, submit, up, waiting, watch,
+    ask, clean, comments, demo, diff, findings, fixes, follow_ups, hc, inbox, learn, marks, pause,
+    review, run, settings, space_state, status, submit, up, waiting, watch,
 };
 
 const HEADER: &str = "\
@@ -54,6 +54,15 @@ fn rendered() -> String {
         up::Revived,
         inbox::Item,
         inbox::Why,
+        pause::State,
+        // `heelr inbox --all --json`
+        inbox::all::All,
+        inbox::all::Summary,
+        inbox::all::Drover,
+        // `heelr doctor --json`
+        crate::doctor::Report,
+        crate::doctor::Check,
+        crate::doctor::Outcome,
         watch::Kind,
         watch::Logged,
         // `heelr clean --json`
