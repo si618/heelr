@@ -16,6 +16,7 @@ mod held;
 mod kept_lines;
 mod news_records;
 mod page;
+mod paused;
 mod publish;
 mod review;
 mod verdict;

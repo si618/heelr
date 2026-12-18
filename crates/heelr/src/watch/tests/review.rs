@@ -97,6 +97,41 @@ fn watch_starts_the_review_of_a_run_that_is_delivered() {
 }
 
 #[test]
+fn watch_holds_a_delivery_while_paused_and_starts_its_review_once_resumed() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = work();
+    say_delivered(folder.path(), repo.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    crate::state::write_whole(&space.paused(), r#"{"at": 1, "agents": []}"#).unwrap();
+    let hc = reviewing(a_delivery_by(worker("t2", "fix-anchors", None, 0)));
+    hc.later_events
+        .borrow_mut()
+        .push_back(vec![Event::Heartbeat]);
+    let started_while_paused = std::cell::RefCell::new(None);
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| {
+            let first = started_while_paused.borrow().is_none();
+            if first {
+                started_while_paused.replace(Some(hc.launched.borrow().len()));
+                std::fs::remove_file(space.paused()).unwrap();
+            }
+            first
+        },
+    );
+
+    assert_eq!(started_while_paused.into_inner(), Some(0));
+    assert_eq!(hc.launched.borrow().len(), 3);
+}
+
+#[test]
 fn watch_starts_no_review_of_a_turn_that_ends_without_run_deliver() {
     let folder = tempfile::tempdir().unwrap();
     let repo = work();
