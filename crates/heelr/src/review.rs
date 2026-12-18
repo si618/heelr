@@ -58,7 +58,7 @@ impl Round {
     }
 
     /// The commit the round's rules come from: `REVIEW.md`, the `review` section of
-    /// `heelr.json`, and the instruction files the standards reviewer falls back to. It's
+    /// `.heelr.json`, and the instruction files the standards reviewer falls back to. It's
     /// [`rules_commit`] for the round's worktree, else the review's base.
     pub fn rules_from(&self, space: &Space) -> Result<String, Error> {
         Ok(rules_commit(space, &self.root)?.unwrap_or_else(|| self.base.clone()))

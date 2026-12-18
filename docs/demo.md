@@ -5,7 +5,7 @@
 - **What it runs:** it creates a local git repository, starts a drover and a watcher, and gives the drover a scripted task. It also turns the progress report on, and copies the page with the `file` publisher. Then:
   1. The drover starts two runs, `alpha` and `beta`. A review reads one worktree, so the drover first makes each run a worktree of its own, `demo/alpha` and `demo/beta`, on a branch with the run's name, and starts its worker there.
   2. Each worker does one task from the repository's `docs/todo.md`, in three steps, and reports its progress after each.
-  3. The worker finishes with `heelr run deliver`, which runs the one check the repository's `heelr.json` declares, `git diff --check`.
+  3. The worker finishes with `heelr run deliver`, which runs the one check the repository's `.heelr.json` declares, `git diff --check`.
   4. The watcher reviews the run, and the drover hears that it's ready when the review ends.
 - **It grows with the phases.** The first version covers Phase 1. Phase 2 adds the reviewer's round and an engineer's round on a worker's diff, and Phase 4 adds the route and its checks. Of Phase 2, the reviewer's round is built.
   - **Every demo has an engineer's round.** In a demo with fake agents the drover plays it, and in one with real agents it's the engineer's own.

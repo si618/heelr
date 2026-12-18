@@ -84,7 +84,7 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
 3. The brief of each run has three parts. It opens with these lines:
    - This is a Heelr demo.
    - Work in the folder you start in, `{worktree}`. Don't touch anything outside it.
-   - Keep it cheap. Read only the files your task names. Don't build the code or run its tests: the machine might have no compiler for it, and `heelr run deliver` runs the check that the repository's `heelr.json` declares.
+   - Keep it cheap. Read only the files your task names. Don't build the code or run its tests: the machine might have no compiler for it, and `heelr run deliver` runs the check that the repository's `.heelr.json` declares.
    - Your task is one line of `docs/todo.md`. Do it in 3 steps. After step N, report it with `heelr run status \"<what you did>\" --done <N times 30>`.
    Then it has the run's own task:
 {tasks}   And it closes with these lines:

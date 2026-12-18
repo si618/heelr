@@ -776,7 +776,7 @@ pub(crate) enum RunCommand {
     /// `heelr session` by its name before 2026-12-08, which a worker template installed before then still runs
     #[command(hide = true)]
     Session,
-    /// Hand in this terminal's run: it is ready once the checks in the repository's `heelr.json` pass. It runs only in a worker's terminal
+    /// Hand in this terminal's run: it is ready once the checks in the repository's `.heelr.json` pass. It runs only in a worker's terminal
     Deliver {
         /// One short line on what the run did
         text: Option<String>,
@@ -1148,7 +1148,7 @@ pub(crate) enum SettingsCommand {
         key: String,
         /// A whole number from 1 up, or `true` or `false` for a setting that's on or off
         value: settings::Value,
-        /// Set it for this space alone, in its own level, which wins over a repository's `heelr.json`
+        /// Set it for this space alone, in its own level, which wins over a repository's `.heelr.json`
         #[arg(long, value_name = "ID")]
         space: Option<String>,
         /// Print JSON instead of text

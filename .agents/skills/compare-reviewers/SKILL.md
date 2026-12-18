@@ -15,7 +15,7 @@ Read status and results from the `--json` output of `heelr`, and from git. Never
 1. Get from the engineer: the repository, the base commit, the commit that holds the change, what the change must do, the reviewers, and a trial folder outside every repository. Resolve both commits to full hashes.
 2. Ask for the defects the engineer knows the change has, each with its file, its lines, and what goes wrong. Write them to `defects.md`. With none, say in the comparison that it can't show what a reviewer missed.
 3. Check each reviewer's name against `heelr reviewer list --json`, and stop at a name it doesn't list.
-4. Read `heelr.json` at the base, with `git show <base>:heelr.json`. Stop when `review` is `false`, or `review.<reviewer>` is `false`: that reviewer wouldn't run. With no file at the base, every reviewer runs, so go on.
+4. Read `.heelr.json` at the base, with `git show <base>:.heelr.json`. Stop when `review` is `false`, or `review.<reviewer>` is `false`: that reviewer wouldn't run. With no file at the base, every reviewer runs, so go on.
 5. Write `brief.md` in the trial folder: what the change must do, in the engineer's words, then "The work is done and committed. Change no file. Run `heelr run deliver`, then stop. Fix no finding a review hands you, and answer none."
 6. Give each reviewer's read a name, `<slug>-<n>`, with `<slug>` a short name for the trial and `<n>` counted from 1. Keep which reviewer has which name. For each, write `<name>.md` to the `folder` that `heelr playbook list --json` gives. Stop when that file exists, and ask for another slug:
 
@@ -38,14 +38,14 @@ For each reviewer:
 4. In the worktree: `heelr up --space <id> --playbook <name> --json`. Its `reviewers` must be the reviewer alone. When `task_sent` is `false`, give the engineer the `reason` and the read to clear, and go on once they have.
 5. In the worktree: `heelr run start deliver --brief <trial>/brief.md --space <id> --json`. Treat a `task_sent` of `false` as in step 4. The worker's delivery runs the repository's checks and opens the round.
 
-A read whose checks fail gets no review. Tell the engineer, and stop: the change has to pass the checks in the base's `heelr.json`.
+A read whose checks fail gets no review. Tell the engineer, and stop: the change has to pass the checks in the base's `.heelr.json`.
 
 ## 3. Collect
 
 Collect each read with `heelr review diff --round 1 --folder <worktree> --space <id> --json`, and its terminals with `heelr status --space <id> --json`. Only round 1 counts. Wait for the reviewer, then for the verifiers:
 
 1. **The reviewer has finished** when `reading` is empty and `read_by` names it. A reviewer that couldn't read the round leaves `reading` too, with `heelr review done --not-reviewed`, and isn't in `read_by`: record its read as unfinished, tell the engineer, and leave it out of the comparison. A reviewer that ended early stays in `reading`. When `reading` names the reviewer and the status has no terminal with the `role` `reviewer`, or that terminal's `status` is `done`, record the read as unfinished, tell the engineer, and leave it out of the comparison.
-2. **The verifiers have finished** when every finding has its votes. A finding is a thread's `finding.id` or one of its `merged` ids, and its votes are the thread's `votes` whose `finding` is that id. It needs as many as the round asked: `review.verifiers` in the base's `heelr.json`, else in the engineer's `settings.json`, else 1.
+2. **The verifiers have finished** when every finding has its votes. A finding is a thread's `finding.id` or one of its `merged` ids, and its votes are the thread's `votes` whose `finding` is that id. It needs as many as the round asked: `review.verifiers` in the base's `.heelr.json`, else in the engineer's `settings.json`, else 1.
 3. **A finding short of its votes** is `unverified` only once a verifier was started and has stopped: the status has a terminal with `role` `verifier`, and none has a `status` of `working` on two reads a minute apart. With no such terminal, wait, because the watcher starts the verifiers on its next tick after the reviewer finishes. When none appears in five minutes, tell the engineer, and count the finding as `unverified` if they say to go on.
 
 Stop at a read whose `base` isn't the base the engineer gave: its reviewer read another diff. Heelr works out a round's base from the other branches, so the base has to be on one.

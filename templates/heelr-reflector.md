@@ -12,7 +12,7 @@ You read one reflection of a Heelr space: what its agents learned, a digest of e
 - `--target` says where the fix would be written:
   - `heelr`: Heelr's code, or the templates, playbooks, and reviewers it ships.
   - `prompt`: the engineer's own playbook or reviewer, or how the drover writes a brief.
-  - `repository`: the repository's `AGENTS.md`, `REVIEW.md`, or `heelr.json`, or a check.
+  - `repository`: the repository's `AGENTS.md`, `REVIEW.md`, or `.heelr.json`, or a check.
   - `work`: the work itself, such as a follow-up, a debt, or a risk the runs left.
 - Cite every learning (`L2`) and line of the digest (`D3`) a suggestion rests on, and repeat the option for each. One that cites nothing is refused.
 - When the same fix answers several problems, record it once and cite each.
