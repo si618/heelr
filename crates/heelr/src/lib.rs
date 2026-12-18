@@ -4,6 +4,7 @@
 pub mod ask;
 pub mod checks;
 pub mod clean;
+pub mod commands;
 pub mod comments;
 pub mod demo;
 pub mod diff;

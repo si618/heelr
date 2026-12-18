@@ -230,6 +230,22 @@ error: string | null, };
 
 export type SpaceDrover = { address: string, status: AgentState | null, };
 
+export type Commands = { schema: number, 
+/**
+ * Each of the engineer's commands, in the order `heelr --help` lists them.
+ */
+commands: Array<CommandLine>, };
+
+export type CommandLine = { 
+/**
+ * The command as it's typed, such as `heelr up`.
+ */
+command: string, 
+/**
+ * What it does, as `heelr --help` says it.
+ */
+about: string, };
+
 export type DoctorReport = { schema: number, 
 /**
  * False when any check failed. A warning leaves it true.

@@ -5,8 +5,9 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{ArgGroup, Parser, Subcommand};
 use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
+use heelr::commands::Audience;
 use heelr::{findings, learn, playbook, settings, submit};
 
 #[derive(Parser)]
@@ -15,16 +16,51 @@ use heelr::{findings, learn, playbook, settings, submit};
     about,
     arg_required_else_help = true,
     args_conflicts_with_subcommands = true,
-    after_help = "Agent? Run: heelr --skill"
+    after_help = "Agent? Run: heelr --skill",
+    group(ArgGroup::new("instead").args(["skill", "commands"]).required(true))
 )]
 pub(crate) struct Cli {
-    /// The command to run. `--skill` is the one way to run without one
+    /// The command to run. `--skill` and `--commands` are the ways to run without one
     #[command(subcommand)]
     pub(crate) command: Option<Command>,
     /// Print the manual an agent reads to use `heelr`
-    #[arg(long, required = true)]
+    #[arg(long)]
     pub(crate) skill: bool,
+    /// Print the commands you run, each with what it does, as the Herdr app's help shows them
+    #[arg(long)]
+    pub(crate) commands: bool,
+    /// With `--commands`, print JSON instead of text
+    #[arg(long, requires = "commands")]
+    pub(crate) json: bool,
 }
+
+/// Who runs each command, by its name. `heelr --commands` lists the engineer's, and a test
+/// fails when a command has no audience here, or has two.
+pub(crate) const AUDIENCE: [(&str, Audience); 23] = [
+    ("status", Audience::Both),
+    ("inbox", Audience::Both),
+    ("state", Audience::Both),
+    ("clean", Audience::Engineer),
+    ("doctor", Audience::Both),
+    ("dock", Audience::Engineer),
+    ("undock", Audience::Engineer),
+    ("up", Audience::Engineer),
+    ("down", Audience::Engineer),
+    ("stay", Audience::Engineer),
+    ("heel", Audience::Engineer),
+    ("run", Audience::Agent),
+    ("news", Audience::Agent),
+    ("session", Audience::Agent),
+    ("report", Audience::Both),
+    ("review", Audience::Both),
+    ("learn", Audience::Both),
+    ("reflect", Audience::Both),
+    ("settings", Audience::Engineer),
+    ("playbook", Audience::Both),
+    ("reviewer", Audience::Both),
+    ("demo", Audience::Engineer),
+    ("watch", Audience::Agent),
+];
 
 #[derive(Subcommand)]
 pub(crate) enum Command {

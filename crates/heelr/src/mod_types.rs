@@ -59,6 +59,9 @@ fn rendered() -> String {
         inbox::all::All,
         inbox::all::Summary,
         inbox::all::Drover,
+        // `heelr --commands --json`
+        crate::commands::Commands,
+        crate::commands::Line,
         // `heelr doctor --json`
         crate::doctor::Report,
         crate::doctor::Check,
