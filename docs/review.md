@@ -52,7 +52,6 @@ A template fixes its command and its standing instructions, and takes plain text
     "security": { "rules": ["docs/security.md"] },
     "adversary": true,
     "briefs": true,
-    "template": "heelr-reviewer",
     "verifiers": 1,
     "rounds": 3,
     "clean_rounds": 1,
