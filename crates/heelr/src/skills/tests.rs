@@ -73,6 +73,8 @@ impl Home {
             config: Some(self.config()),
             plugins: Some(self.plugins()),
             start: self.start(),
+            home: None,
+            windows: false,
         }
     }
 
@@ -681,4 +683,112 @@ fn check_counts_a_plugin_when_any_of_its_installs_is_for_the_drovers_folder() {
     let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &home.places());
 
     assert_eq!(unavailable(&skills), []);
+}
+
+/// A repository with the skill `tdd` installed for every project, and a drover that
+/// starts in its folder `crates/`.
+fn repository_with_tdd(home: &Home) -> (TempDir, Places) {
+    let repo = crate::git::fixture::repository();
+    let start = repo.path().join("crates");
+    fs::create_dir_all(&start).unwrap();
+    home.install(&home.config().join("skills"), "tdd");
+    let places = Places {
+        start,
+        ..home.places()
+    };
+    (repo, places)
+}
+
+#[test]
+fn check_reads_local_settings_at_the_repository_root_for_a_drover_in_a_folder_below_it() {
+    let home = Home::new();
+    let (repo, places) = repository_with_tdd(&home);
+    let local = repo.path().join(".claude").join("settings.local.json");
+    home.write(&local, r#"{"skillOverrides": {"tdd": "off"}}"#);
+    // The shared file is read in the start folder alone.
+    home.write(
+        &repo.path().join(".claude").join("settings.json"),
+        r#"{"skillOverrides": {"tdd": "on"}}"#,
+    );
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &places);
+
+    assert_eq!(
+        unavailable(&skills),
+        [(
+            "tdd",
+            &Why::TurnedOff {
+                file: local,
+                value: "off".to_string()
+            }
+        )]
+    );
+}
+
+#[test]
+fn check_takes_the_roots_local_settings_over_the_start_folders() {
+    let home = Home::new();
+    let (repo, places) = repository_with_tdd(&home);
+    home.write(
+        &repo.path().join(".claude").join("settings.local.json"),
+        r#"{"skillOverrides": {"tdd": "on"}}"#,
+    );
+    home.write(
+        &places.start.join(".claude").join("settings.local.json"),
+        r#"{"skillOverrides": {"tdd": "off"}}"#,
+    );
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &places);
+
+    assert_eq!(unavailable(&skills), []);
+}
+
+#[test]
+fn check_reads_a_worktrees_local_settings_at_its_main_checkouts_root() {
+    let home = Home::new();
+    let (repo, places) = repository_with_tdd(&home);
+    let fix = crate::git::fixture::run_worktree(repo.path());
+    let local = repo.path().join(".claude").join("settings.local.json");
+    home.write(&local, r#"{"skillOverrides": {"tdd": "off"}}"#);
+    let in_worktree = Places {
+        start: fix,
+        ..places
+    };
+
+    let skills = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &in_worktree);
+
+    assert_eq!(
+        unavailable(&skills),
+        [(
+            "tdd",
+            &Why::TurnedOff {
+                file: local,
+                value: "off".to_string()
+            }
+        )]
+    );
+}
+
+#[test]
+fn check_reads_no_local_settings_at_the_root_on_windows_or_when_the_root_is_home() {
+    let home = Home::new();
+    let (repo, places) = repository_with_tdd(&home);
+    home.write(
+        &repo.path().join(".claude").join("settings.local.json"),
+        r#"{"skillOverrides": {"tdd": "off"}}"#,
+    );
+    let on_windows = Places {
+        windows: true,
+        ..places.clone()
+    };
+    let at_home = Places {
+        home: Some(repo.path().to_path_buf()),
+        ..places
+    };
+
+    let windows = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &on_windows);
+    let home_root = check(&names(&["tdd"]), Some(CLAUDE_TEMPLATE), &at_home);
+
+    assert_eq!(unavailable(&windows), []);
+    assert_eq!(unavailable(&home_root), []);
 }

@@ -10,8 +10,10 @@
 //! `skillOverrides` in a settings file maps a skill's name to `on`, `name-only`,
 //! `user-invocable-only`, or `off`, and the last two hide the skill from the agent. It
 //! doesn't apply to a skill from a plugin installed from a marketplace. A key in a higher
-//! settings file wins: `.claude/settings.local.json`, then `.claude/settings.json` of the
-//! folder it starts in, then `settings.json` in its config folder. Read from
+//! settings file wins: `.claude/settings.local.json` at the repository's root, which is
+//! the main checkout's for a worktree, then `.claude/settings.local.json` and
+//! `.claude/settings.json` of the folder it starts in, then `settings.json` in its config
+//! folder. Read from
 //! <https://code.claude.com/docs/en/skills> and
 //! <https://code.claude.com/docs/en/settings> on 2026-12-17, for Claude Code 2.1.351.
 
@@ -22,6 +24,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::git;
 use crate::hc::DROVER_TEMPLATE;
 use crate::hc::Role;
 use crate::playbook;
@@ -54,6 +57,12 @@ pub struct Places {
     pub plugins: Option<PathBuf>,
     /// The folder the drover starts in.
     pub start: PathBuf,
+    /// The engineer's home folder. Claude Code keeps a repository's local settings in the
+    /// start folder when the repository's root is this folder.
+    pub home: Option<PathBuf>,
+    /// Whether the drover runs on Windows, where Claude Code keeps a repository's local
+    /// settings in the start folder.
+    pub windows: bool,
 }
 
 /// What the check found for a playbook's skills.
@@ -272,6 +281,13 @@ pub fn places_from_env(start: Option<PathBuf>) -> Option<Places> {
             Some(start) => start,
             None => std::env::current_dir().ok()?,
         },
+        home: std::env::var_os(match Platform::current() {
+            Platform::Windows => "USERPROFILE",
+            Platform::Linux | Platform::MacOs => "HOME",
+        })
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from),
+        windows: Platform::current() == Platform::Windows,
     })
 }
 
@@ -440,14 +456,19 @@ fn skill_folders(places: &Places) -> Vec<PathBuf> {
     folders
 }
 
-/// The settings files that can hold `skillOverrides`, the highest first. Managed settings
-/// aren't read.
+/// The settings files that can hold `skillOverrides`, the highest first: the local file at
+/// the repository's root, which [`local_root`] finds, the start folder's local and shared
+/// files, then the user's. Managed settings aren't read.
 fn settings_files(places: &Places) -> Vec<PathBuf> {
     let project = places.start.join(".claude");
-    let mut files = vec![
+    let mut files: Vec<PathBuf> = local_root(places)
+        .map(|root| root.join(".claude").join("settings.local.json"))
+        .into_iter()
+        .collect();
+    files.extend([
         project.join("settings.local.json"),
         project.join("settings.json"),
-    ];
+    ]);
     files.extend(
         places
             .config
@@ -455,6 +476,34 @@ fn settings_files(places: &Places) -> Vec<PathBuf> {
             .map(|config| config.join("settings.json")),
     );
     files
+}
+
+/// The folder whose `.claude/settings.local.json` Claude Code reads for a drover that
+/// starts in a folder of a git repository other than its root: the repository's root, or
+/// for a worktree the main checkout's root. Claude Code still reads a local file in the
+/// start folder, and the root's value wins. `None` outside a repository, at the root, on
+/// Windows, and when the root is the home folder, where Claude Code reads the start
+/// folder's alone. Claude Code also keeps it in the start folder when the root, its `.git`,
+/// or its `.claude` isn't the engineer's, which isn't checked.
+fn local_root(places: &Places) -> Option<PathBuf> {
+    if places.windows {
+        return None;
+    }
+    let common = git::common_dir(&places.start)?;
+    // A worktree's common directory is the main checkout's `.git`. A bare repository has
+    // no main checkout, so the worktree's own root is used.
+    let root = match common.file_name() {
+        Some(name) if name == ".git" => common.parent()?.to_path_buf(),
+        _ => git::root(&places.start).ok()?,
+    };
+    let same = |a: &Path, b: &Path| match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    };
+    if same(&root, &places.start) || places.home.as_deref().is_some_and(|home| same(&root, home)) {
+        return None;
+    }
+    Some(root)
 }
 
 /// Why `skill` is hidden, from the highest of `files` whose `skillOverrides` sets it.

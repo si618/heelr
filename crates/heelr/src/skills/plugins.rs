@@ -11,8 +11,9 @@
 //! A `user` install is for every project, and a `project` or `local` one for one
 //! repository: <https://code.claude.com/docs/en/discover-plugins>. The docs don't say
 //! which field names that repository. The record Claude Code 2.1.351 writes gives
-//! `projectPath` on each `project` install, so that's what's read, and an install that
-//! gives none, or has another scope, might or might not be the drover's.
+//! `projectPath` on each `project` install, so that's what's read for a `project` or a
+//! `local` install, and an install that gives none, or has another scope, might or might
+//! not be the drover's.
 
 use std::cell::OnceCell;
 use std::fs;
@@ -65,11 +66,12 @@ pub(super) enum Provides {
 impl Plugin {
     /// Whether the plugin provides `skill` to a drover that starts in `start`: an install
     /// for it has a folder of skills that holds `<skill>/SKILL.md`, or is itself the folder
-    /// `<skill>` holding `SKILL.md`. A `project` install is for `start` when `start` is its
-    /// path or a folder below it, or when git gives both the same common directory, as it
-    /// does for two worktrees of one repository. `start_common` holds `start`'s once it's
-    /// asked for. When git
-    /// can't say for either, the install might be for `start`.
+    /// `<skill>` holding `SKILL.md`. A `user` install is for every folder. A `project` or
+    /// `local` install with a `projectPath` is for `start` when `start` is that path or a
+    /// folder below it, or when git gives both the same common directory, as it does for
+    /// two worktrees of one repository. When git can't answer for either, the install
+    /// might be for `start`. `start_common` holds `start`'s common directory once it's
+    /// asked for.
     pub fn provides(
         &self,
         skill: &str,
