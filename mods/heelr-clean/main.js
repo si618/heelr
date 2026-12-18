@@ -543,13 +543,13 @@ export default class HeelrClean extends View {
       .gap(2)
       .children(
         all.flatMap((group, at) => [
-          // A heading as DESIGN.md has a dialog's list draw one: semibold in the theme's
-          // text colour, with room above it, and its items indented under it.
+          // A heading as DESIGN.md has a dialog's list draw one: a size above its items,
+          // semibold in the theme's text colour, with room above it and its items indented.
           div()
             .px(10)
             .pt(at === 0 ? 4 : 18)
             .pb(4)
-            .text_size(13)
+            .text_size(14)
             .font_semibold()
             .text_color(t.foreground)
             .child(group.title),
