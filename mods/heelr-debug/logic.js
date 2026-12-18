@@ -1027,8 +1027,9 @@ export function marked(text, query) {
  * What a search finds, grouped by the section it opens, in the order of the list:
  * Overview, State, News, and Logs, each with how many it found and what it found.
  * Overview, News, and Logs are searched here, in what the dialog already holds, and State
- * is what `heelr state --search` found in the state folder's files. A match's `item` is the place in its section of what it opens:
- * the news row, the log record after the watcher's line, or the Overview card.
+ * is what `heelr state --search` found in the state folder's files. A match's `item` is
+ * the place in its section of what it opens: the news row, the log record after the
+ * watcher's line, or the Overview card.
  * @param {string} query
  * @param {StatusReport | null} report
  * @param {SpaceState | null} state
