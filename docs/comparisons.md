@@ -63,7 +63,9 @@ Two of these are wanted and new, and [Decisions wanted](../PLAN.md#decisions-wan
 
 ## Noodle
 
-[Noodle](https://poteto.github.io/noodle/) by Lauren Tan runs coding agents from skills. A skill whose front matter has a `schedule:` field, a line of prose that says when it should run, is one the loop can start. `noodle start` runs the loop. It gathers the backlog, the running agents, recent sessions, and the scheduled skills into `.noodle/mise.json`. A scheduler agent, itself a skill, reads that file and writes orders. Noodle checks each order against its skills, starts an agent for each of the order's stages in a worktree of its own, and merges the worktree's branch back. It's a Go program with a web UI on port 3000, at version 0.1.5, under the MIT licence, with releases for macOS, Linux, and Windows.
+[Noodle](https://poteto.github.io/noodle/) by Lauren Tan runs coding agents from skills. It's a Go program with a web UI on port 3000, at version 0.1.5, under the MIT licence, with releases for macOS, Linux, and Windows.
+
+A skill whose front matter has a `schedule:` field, a line of prose that says when it should run, is one the loop can start. `noodle start` runs the loop. It gathers the backlog, the running agents, recent sessions, and the scheduled skills into `.noodle/mise.json`. A scheduler agent, itself a skill, reads that file and writes orders. Noodle checks each order against its skills, starts an agent for each of the order's stages in a worktree of its own, and merges the worktree's branch back.
 
 An order is a list of stages, and each stage names a skill, a provider, a model, and a runtime. The stages run in order, and stages with the same `group` number run at once. Noodle runs Claude Code and Codex headless, as child processes on the machine or on [Sprites](https://sprites.dev) cloud VMs. The backlog is `brain/todos.md`, or comes from GitHub Issues, Linear, or another tracker through an adapter's `sync` script. The mode sets who acts: `auto` schedules, dispatches, and merges on its own, `supervised` waits for the engineer before each merge, and `manual` waits for them at each step. `supervised` is the default.
 
