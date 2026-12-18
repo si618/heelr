@@ -1142,7 +1142,7 @@ mod tests {
     fn inbox_puts_paused_first_and_says_the_space_is_paused() {
         let folder = tempfile::tempdir().unwrap();
         let hc = a_space_that_is_up();
-        crate::pause::stay(&hc, folder.path(), Some("sp1"), 7).unwrap();
+        crate::pause::fixture::pause(folder.path(), "sp1", 7);
 
         let inbox = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
 
@@ -1180,7 +1180,7 @@ mod tests {
             .unwrap();
         crate::state::write_whole(&space.drover_taken(), r#"{"at":1,"news":null}"#).unwrap();
         let untold = inbox(&hc, folder.path(), Some("sp1"), UNTOLD_AFTER_MS + 5).unwrap();
-        crate::pause::stay(&hc, folder.path(), Some("sp1"), 7).unwrap();
+        crate::pause::fixture::pause(folder.path(), "sp1", 7);
 
         let paused = inbox(&hc, folder.path(), Some("sp1"), UNTOLD_AFTER_MS + 5).unwrap();
 

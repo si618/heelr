@@ -5,7 +5,8 @@
 //! reports `working`, so the agent ends its turn and keeps its session. An idle agent has
 //! nothing to stop, and a blocked one waits on a question the stop key would dismiss, so
 //! both are left. While the file is there, the watcher records news and sends none, and
-//! starts no review. `heelr heel` sends each agent it stopped one line to carry on, then
+//! starts no review. Both are the engineer's commands, so an agent can't lift a pause.
+//! `heelr heel` sends each agent the stop key stopped one line to carry on, then
 //! removes the file, so the watcher sends what waited after that line.
 
 use std::fs;
@@ -20,6 +21,7 @@ use crate::hc::{
     space_shown,
 };
 use crate::report::utc;
+use crate::roles::{self, Command};
 use crate::state::{Space, write_whole};
 use crate::up;
 
@@ -34,6 +36,11 @@ pub struct Paused {
     pub at: u64,
     /// Each of the space's agents, with the status it had then.
     pub agents: Vec<Agent>,
+    /// The address of each agent whose stop key `heelr stay` pressed, which `heelr heel`
+    /// tells to carry on. An agent whose key failed, and the terminal that ran `heelr stay`,
+    /// kept working, so neither is here.
+    #[serde(default)]
+    pub stopped: Vec<String>,
 }
 
 /// One of the space's agents when it was paused.
@@ -184,9 +191,9 @@ pub struct Heeled {
     pub space_name: Option<String>,
     /// Whether the space was paused. When it wasn't, nothing was done.
     pub was_paused: bool,
-    /// The agents that were working at the pause and got the line to carry on.
+    /// The agents the pause stopped, which got the line to carry on.
     pub resumed: Vec<String>,
-    /// The agents that were working at the pause and whose terminal has ended since.
+    /// The agents the pause stopped whose terminal has ended since.
     pub gone: Vec<String>,
     /// Each agent the line couldn't be sent to, with why.
     pub failed: Vec<(String, String)>,
@@ -235,6 +242,11 @@ fn agents(terminals: &[Detail]) -> Vec<Agent> {
         .collect()
 }
 
+fn write_paused(folder: &Space, paused: &Paused) -> Result<(), Error> {
+    let text = serde_json::to_string_pretty(paused).expect("a pause is plain data");
+    write_whole(&folder.paused(), &text)
+}
+
 /// The space's folder, refusing a space with no state folder and no live terminal, so a
 /// mistyped id gets no folder.
 fn known(hc: &impl Hc, root: &Path, space: &str) -> Result<Space, Error> {
@@ -254,6 +266,7 @@ fn known(hc: &impl Hc, root: &Path, space: &str) -> Result<Space, Error> {
 pub fn stay(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Stayed, Error> {
     let space = space_of(hc, space)?;
     let folder = known(hc, root, &space)?;
+    roles::check(hc, Command::Stay, folder.demo())?;
     let _lock = up::lock(&folder)?;
     let terminals = live_terminals(hc, &space)?;
     let space_name = space_name(&terminals);
@@ -269,13 +282,13 @@ pub fn stay(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<S
         });
     }
     let agents = agents(&terminals);
-    let paused = Paused {
+    let mut paused = Paused {
         at,
         agents: agents.clone(),
+        stopped: Vec::new(),
     };
-    let text = serde_json::to_string_pretty(&paused).expect("a pause is plain data");
     // Written first, so the watcher holds the news of a turn the stop key ends.
-    write_whole(&folder.paused(), &text)?;
+    write_paused(&folder, &paused)?;
     let mut stayed = Stayed {
         space,
         space_name,
@@ -291,19 +304,26 @@ pub fn stay(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<S
             continue;
         }
         match hc.interrupt(&agent.address) {
-            Ok(()) => stayed.interrupted.push(agent.shown()),
+            Ok(()) => {
+                stayed.interrupted.push(agent.shown());
+                paused.stopped.push(agent.address.clone());
+            }
             Err(error) => stayed.failed.push((agent.shown(), error.to_string())),
         }
+    }
+    if !paused.stopped.is_empty() {
+        write_paused(&folder, &paused)?;
     }
     Ok(stayed)
 }
 
-/// Resumes `space`, or the space this runs in: sends [`RESUME_LINE`] to each agent that was
-/// working when it was paused and is still live, then removes `paused.json`, so the watcher
+/// Resumes `space`, or the space this runs in: sends [`RESUME_LINE`] to each agent whose
+/// stop key `heelr stay` pressed and is still live, then removes `paused.json`, so the watcher
 /// sends the news that waited after that line. An agent whose terminal ended gets nothing.
 pub fn heel(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Heeled, Error> {
     let space = space_of(hc, space)?;
     let folder = known(hc, root, &space)?;
+    roles::check(hc, Command::Heel, folder.demo())?;
     let _lock = up::lock(&folder)?;
     let terminals = live_terminals(hc, &space)?;
     let space_name = space_name(&terminals);
@@ -320,7 +340,8 @@ pub fn heel(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Heeled, Er
     };
     heeled.was_paused = true;
     let live = |address: &str| terminals.iter().any(|detail| detail.address == address);
-    for agent in paused.agents.iter().filter(|agent| agent.was_working()) {
+    let stopped = |agent: &&Agent| paused.stopped.contains(&agent.address);
+    for agent in paused.agents.iter().filter(stopped) {
         if !live(&agent.address) {
             heeled.gone.push(agent.shown());
             continue;
@@ -342,6 +363,9 @@ pub fn heel(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Heeled, Er
     }
     Ok(heeled)
 }
+
+#[cfg(test)]
+pub(crate) mod fixture;
 
 #[cfg(test)]
 mod tests {
@@ -502,6 +526,65 @@ mod tests {
 
         assert_eq!(heeled.gone, ["worker fix in t2"]);
         assert_eq!(hc.sent.borrow().len(), 1);
+    }
+
+    #[test]
+    fn heel_sends_nothing_to_an_agent_whose_stop_key_failed() {
+        let state = tempfile::tempdir().unwrap();
+        let stopping = hc();
+        stopping.refuse_interrupt.set(true);
+        stay(&stopping, state.path(), Some("sp1"), 7).unwrap();
+        let hc = hc();
+
+        let heeled = heel(&hc, state.path(), Some("sp1")).unwrap();
+
+        assert!(hc.sent.borrow().is_empty());
+        assert!(heeled.resumed.is_empty());
+    }
+
+    #[test]
+    fn stay_records_only_the_agents_whose_stop_key_it_pressed() {
+        let state = tempfile::tempdir().unwrap();
+
+        stay(&hc(), state.path(), Some("sp1"), 7).unwrap();
+
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        assert_eq!(read(&folder).unwrap().unwrap().stopped, ["t1", "t2"]);
+    }
+
+    #[test]
+    fn stay_and_heel_refuse_an_agents_terminal_and_leave_the_pause() {
+        let state = tempfile::tempdir().unwrap();
+        stay(&hc(), state.path(), Some("sp1"), 7).unwrap();
+        let mut hc = hc();
+        hc.own_address = Some("t2".to_string());
+
+        let stayed = stay(&hc, state.path(), Some("sp1"), 9);
+        let heeled = heel(&hc, state.path(), Some("sp1"));
+
+        assert!(
+            matches!(
+                stayed,
+                Err(Error::EngineersCommand {
+                    command: "heelr stay",
+                    ..
+                })
+            ),
+            "{stayed:?}"
+        );
+        assert!(
+            matches!(
+                heeled,
+                Err(Error::EngineersCommand {
+                    command: "heelr heel",
+                    ..
+                })
+            ),
+            "{heeled:?}"
+        );
+        assert!(hc.sent.borrow().is_empty());
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        assert_eq!(read(&folder).unwrap().unwrap().at, 7);
     }
 
     #[test]

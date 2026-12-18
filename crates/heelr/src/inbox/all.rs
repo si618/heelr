@@ -296,7 +296,7 @@ mod tests {
     fn all_says_a_paused_space_is_paused() {
         let state = tempfile::tempdir().unwrap();
         let hc = three_spaces();
-        crate::pause::stay(&hc, state.path(), Some("sp1"), 7).unwrap();
+        crate::pause::fixture::pause(state.path(), "sp1", 7);
 
         let all = all(&hc, state.path(), 9).unwrap();
 

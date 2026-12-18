@@ -5,7 +5,8 @@
 //
 // `heelr dock` also adds a copy with `props: { signal: true }` and no height, which draws
 // nothing. It asks `heelr inbox --all --json` about every space, shares what the tab bar's
-// button shows, and opens the popup and each dialog. Every decision is in logic.js; this
+// button shows, and opens the popup and each dialog. A `heelr-line` node left from a dock
+// before 2026-12-19 carries `props: { line: true }`, and draws and asks nothing. Every decision is in logic.js; this
 // file asks the CLI and builds elements.
 import { View, div, image, svg } from "gpui-kit";
 import { Popover, v_flex, h_flex } from "gpui-base";
@@ -52,6 +53,7 @@ import {
   overlay,
   parseAll,
   signalOf,
+  modeOf,
   staleFor,
   timeoutOf,
   newCalls,
@@ -97,7 +99,9 @@ export default class Heelr extends View {
     // The program that last started the CLI, for each machine.
     /** @type {Record<string, string>} */
     this.program = {};
-    if (props()?.signal === true) return this.initSignal(cx);
+    this.mode = modeOf(props());
+    if (this.mode === "signal") return this.initSignal(cx);
+    if (this.mode === "line") return;
     /** @type {import("../types/heelr").StatusReport | null} */
     this.report = null;
     /** @type {string | null} */
@@ -363,7 +367,8 @@ export default class Heelr extends View {
 
   /** @param {Context} cx */
   render(cx) {
-    if (props()?.signal === true) return this.renderSignal(cx);
+    if (this.mode === "signal") return this.renderSignal(cx);
+    if (this.mode === "line") return div();
     const t = colours();
     const space = spaces().find((s) => s.active);
     // Herdr renders again when the shown space changes, and at most twice a second when a

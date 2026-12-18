@@ -21,7 +21,7 @@ heelr undock                    # out again
 - **Nothing else in the layout changes.** Your tab bar, your panels, and every other node keep their mods and their sizes. The keys keep the order the app wrote them in.
 - **What you resized or hid stays.** The app keeps those in `layouts/.state/`, apart from the layout file, and drops one only for a field the file changed.
 - **A layout with no place for a block is refused, and isn't written.** The panel needs a row that holds the block with `"tab": "active"`. The signal needs a node with the id `spaces`, or one the mod `spaces` draws.
-- **A `heelr-line` node from before 2026-12-19 is left as it is.** Neither command knows that id any more, and `heelr doctor` says nothing of it. Remove it from your layout by hand: the mod no longer draws it.
+- **A `heelr-line` node from before 2026-12-19 is left as it is.** Neither command knows that id any more, and `heelr doctor` says nothing of it. The `heelr` mod draws nothing in it and asks `heelr` nothing, so it takes no height, and you remove it from your layout by hand. Until a fix on 2026-12-19, in review round 1, the mod drew its whole panel in it.
 - **`heelr undock` removes the nodes with those two ids, wherever they are.** A layout the app wrote comes back byte for byte.
 - **The file is written the way the app writes one:** two spaces a level, with a line break at the end when the file had one. A layout you formatted another way by hand keeps its nodes and the order of its keys, and takes that format. The app does the same to a layout when it writes it.
 

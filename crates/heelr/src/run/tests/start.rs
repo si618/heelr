@@ -224,7 +224,7 @@ fn start_refuses_in_a_paused_space_and_names_heel() {
     let folder = tempfile::tempdir().unwrap();
     let brief = brief_file(folder.path());
     let hc = drover();
-    crate::pause::stay(&hc, folder.path(), Some("sp1"), 1).unwrap();
+    crate::pause::fixture::pause(folder.path(), "sp1", 1);
 
     let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 2);
 

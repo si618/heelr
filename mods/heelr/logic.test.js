@@ -20,6 +20,7 @@ import {
   overlay,
   parseAll,
   signalOf,
+  modeOf,
   timeoutOf,
   age,
   askNow,
@@ -1351,6 +1352,29 @@ test("signalOf is a ready run's colour when that's the most urgent, and paused c
   assert.equal(paused.label, "Heelr: 1 waiting on you");
 });
 
+test("signalOf finds a blocked item behind a paused space's paused item, in its row too", () => {
+  const signal = signalOf([
+    answer(
+      null,
+      summary("sp1", {
+        state: "paused",
+        inbox: [waits("paused"), waits("turn-ended"), waits("needs-you")],
+      }),
+    ),
+  ]);
+
+  assert.equal(signal.colour, "blocked");
+  assert.equal(signal.rows[0].colour, "blocked");
+});
+
+test("signalOf dims a space whose only item is a kind the mod doesn't know", () => {
+  const signal = signalOf([
+    answer(null, summary("sp1", { inbox: [waits("something-new")] })),
+  ]);
+
+  assert.equal(signal.rows[0].colour, "dim");
+});
+
 test("signalOf is the working colour while an agent works and nothing waits, and muted otherwise", () => {
   const working = signalOf([answer(null, summary("sp1", { working: 1 }))]);
   const quiet = signalOf([answer(null, summary("sp1"))]);
@@ -1359,6 +1383,7 @@ test("signalOf is the working colour while an agent works and nothing waits, and
   assert.equal(working.colour, "working");
   assert.equal(working.label, "Heelr: nothing waits on you, 1 agent working");
   assert.equal(quiet.colour, "muted");
+  assert.equal(quiet.rows[0].colour, "muted");
   assert.equal(none.colour, "muted");
   assert.deepEqual(none.rows, []);
 });
@@ -1390,7 +1415,7 @@ test("signalOf gives each space a row that shows the space and focuses its drove
   assert.equal(row.name, "name of sp1");
   assert.equal(row.drover, "idle");
   assert.equal(row.waiting, 2);
-  assert.equal(row.colour, "idle");
+  assert.equal(row.colour, "done");
   assert.deepEqual(row.commands, [
     { name: "space.select", args: { id: "wsl/sp1" } },
     { name: "agent.focus", args: { terminal: "wsl/t1" } },
@@ -1596,4 +1621,11 @@ test("the mod handles no key its KEYS leaves out", () => {
   const left = undeclared(sources, declaredKeys);
 
   assert.deepEqual(left, []);
+});
+
+test("modeOf tells the signal, a leftover line, and the panel apart", () => {
+  assert.equal(modeOf({ signal: true }), "signal");
+  assert.equal(modeOf({ line: true }), "line");
+  assert.equal(modeOf({}), "panel");
+  assert.equal(modeOf(undefined), "panel");
 });

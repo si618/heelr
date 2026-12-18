@@ -611,6 +611,19 @@ export const ALL_SCHEMA = 1;
  */
 export const SIGNAL_KEY = "heelr-signal";
 
+/**
+ * Which copy of the mod this is, from its props: the signal that `heelr dock` adds, a
+ * `heelr-line` node that a dock before 2026-12-19 added with `props: { line: true }`, or
+ * the panel. A leftover line draws nothing and asks nothing, until the engineer removes it.
+ * @param {any} props
+ * @returns {"signal" | "line" | "panel"}
+ */
+export function modeOf(props) {
+  if (props?.signal === true) return "signal";
+  if (props?.line === true) return "line";
+  return "panel";
+}
+
 /** The shared value the tab bar's button sets while the pointer is on it. */
 export const HOVER_KEY = "heelr-hover";
 
@@ -715,6 +728,18 @@ export function signalOf(answers) {
 }
 
 /**
+ * The most urgent of an inbox's colours, by `URGENCY`, so a paused space's `paused` item,
+ * which comes first, doesn't hide one that's blocked after it. A colour `URGENCY` doesn't
+ * rank comes after those it does, and an empty inbox is muted.
+ * @param {string[]} colours
+ */
+function mostUrgent(colours) {
+  return (
+    URGENCY.find((colour) => colours.includes(colour)) ?? colours[0] ?? "muted"
+  );
+}
+
+/**
  * One space as the popup lists it: its name, its drover's status, and how many things
  * wait there, in the colour of the most urgent. `commands` show it: the space, then its
  * drover's terminal when it has one.
@@ -735,7 +760,7 @@ function spaceRow(machine, space) {
     error: space.error ?? null,
     waiting: inbox.length,
     working: space.working,
-    colour: inbox.length > 0 ? colourOf(inbox[0].why) : "muted",
+    colour: mostUrgent(inbox.map((item) => colourOf(item.why))),
     commands: [
       { name: "space.select", args: { id } },
       ...(terminal ? [{ name: "agent.focus", args: { terminal } }] : []),

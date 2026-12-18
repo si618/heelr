@@ -637,7 +637,7 @@ mod tests {
     fn up_in_a_paused_space_starts_nothing_and_names_heel() {
         let state = tempfile::tempdir().unwrap();
         let hc = shell();
-        crate::pause::stay(&hc, state.path(), Some("sp1"), 1).unwrap();
+        crate::pause::fixture::pause(state.path(), "sp1", 1);
 
         let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false);
 

@@ -454,7 +454,7 @@ mod tests {
     fn report_says_since_when_the_space_is_paused_and_carries_its_state() {
         let state = tempfile::tempdir().unwrap();
         let hc = two_spaces();
-        crate::pause::stay(&hc, state.path(), Some("sp1"), 7).unwrap();
+        crate::pause::fixture::pause(state.path(), "sp1", 7);
 
         let report = report(&hc, state.path(), Some("sp1"), 7, 9).unwrap();
 

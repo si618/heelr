@@ -41,7 +41,7 @@ heelr stay                    # pause the space: stop each working agent's turn,
 heelr heel                    # resume it: each stopped agent gets a line to carry on
 ```
 
-Only the engineer pauses a space. While it's paused, `heelr up` and `heelr run start` refuse and name `heelr heel`. When a line says the engineer resumed the space, carry on where the pause stopped you, and run again a command it cancelled.
+Only the engineer pauses and resumes a space: `heelr stay` and `heelr heel` refuse a terminal Heelr started. While it's paused, `heelr up` and `heelr run start` refuse and name `heelr heel`. When a line says the engineer resumed the space, carry on where the pause stopped you, and run again a command it cancelled.
 
 `heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read, a reflector still reads, or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says. `--no-reflect` starts none.
 
