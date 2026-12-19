@@ -82,3 +82,65 @@ fn watch_says_when_the_space_is_paused_and_when_it_resumes() {
         "{out}"
     );
 }
+
+#[test]
+fn watch_cancels_the_news_hc_holds_once_the_space_is_paused_and_sends_it_after_heel() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "fix-anchors", Some("working"), 0),
+            ]),
+            status("t2", "done"),
+        ],
+        later_events: RefCell::new(VecDeque::from([
+            vec![Event::Heartbeat],
+            vec![Event::Heartbeat],
+        ])),
+        ..FakeHc::default()
+    };
+    // The first line waits for the engineer's draft. Any line after it goes at once.
+    hc.hold_sends.borrow_mut().push_back(u32::MAX);
+    let while_paused = RefCell::new(None);
+    let ends = std::cell::Cell::new(0);
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| {
+            ends.set(ends.get() + 1);
+            match ends.get() {
+                1 => write_whole(&space.paused(), r#"{"at": 1, "agents": []}"#).unwrap(),
+                2 => {
+                    let taken = std::fs::read_to_string(space.drover_taken()).unwrap();
+                    while_paused.replace(Some((
+                        hc.cancelled.borrow().len(),
+                        hc.sent.borrow().len(),
+                        taken.contains("\"sending\""),
+                    )));
+                    std::fs::remove_file(space.paused()).unwrap();
+                }
+                _ => return false,
+            }
+            true
+        },
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(
+        while_paused.into_inner(),
+        Some((1, 0, false)),
+        "the held news wasn't cancelled, or is still claimed, while the space was paused: {out}"
+    );
+    let sent = sent_without_ids(&hc);
+    assert_eq!(sent.len(), 1, "{out}");
+    assert_eq!(sent[0].0, "t1");
+}

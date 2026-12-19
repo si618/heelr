@@ -224,6 +224,24 @@ fn release(space: &Space, journal: &mut Journal<'_, impl Write>) {
     }
 }
 
+/// Cancels the line `hc` holds for the drover once the space is paused. `heelr stay` leaves an
+/// idle drover alone, and `hc` types a held line as soon as the engineer sends or clears
+/// their draft, which would start the drover in a paused space. Held news stays in what
+/// waits, and a held request to publish stays owed, so both go after `heelr heel`.
+fn hold_for_pause(space: &Space, outbox: &mut Outbox<'_>, journal: &mut Journal<'_, impl Write>) {
+    if let Some(drover) = outbox.cancel_news() {
+        release(space, journal);
+        journal.line(&format!(
+            "cancelled the news `hc` held for {drover}, because the space is paused: it goes after `heelr heel`"
+        ));
+    }
+    if let Some(drover) = outbox.cancel_request() {
+        journal.line(&format!(
+            "cancelled the request to publish `hc` held for {drover}, because the space is paused: it goes after `heelr heel`"
+        ));
+    }
+}
+
 /// Gives the news the watcher claimed to `heelr news wait` when it asks for it, cancelling
 /// the send `hc` holds, as [`taken::give_up`] does.
 fn give_up(space: &Space, outbox: &mut Outbox<'_>, at: u64, journal: &mut Journal<'_, impl Write>) {
@@ -1183,6 +1201,7 @@ pub fn watch(
             if !paused && folder.paused().exists() {
                 paused = true;
                 journal.line(PAUSED_LINE);
+                hold_for_pause(&folder, &mut outbox, &mut journal);
             }
             if resumed {
                 paused = false;
