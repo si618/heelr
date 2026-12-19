@@ -48,6 +48,7 @@ import {
   doneStored,
   doneTabs,
   endCall,
+  errorLine,
   headline,
   inboxRows,
   LABEL_WORD,
@@ -433,11 +434,19 @@ export default class Heelr extends View {
             .child(statusTiming(this.elapsed)),
         );
     // A call that failed or timed out still took time, and a slow or failing panel is when
-    // the timing is read, so the foot shows it under the error.
+    // the timing is read, so the foot shows it under the error. The error is its first line
+    // alone, as the tab bar's popup shows one, and scrolls when that line wraps past the
+    // panel's height, so it never pushes the foot off the card.
     if (this.error)
       return root
-        .child(div().text_color(t.blocked).child(this.error))
-        .child(div().flex_1())
+        .child(
+          v_flex()
+            .id("heelr-error")
+            .flex_1()
+            .min_h(0)
+            .overflow_y_scroll()
+            .child(div().text_color(t.blocked).child(errorLine(this.error))),
+        )
         .child(div().flex_none().border_t(1).border_color(t.border))
         .child(footRow());
     if (!this.report)

@@ -45,6 +45,7 @@ import {
   doneStored,
   doneTabs,
   endCall,
+  errorLine,
   headline,
   inboxRows,
   isReviewTab,
@@ -1616,6 +1617,18 @@ test("overlay centres each dialog at the width of the panel's other dialog, and 
   });
   assert.equal(down.modal, true);
   assert.deepEqual(down.props, { view: "down", space: "sp1" });
+});
+
+test("errorLine keeps the first line that isn't blank, and says no answer when there's none", () => {
+  const usage = errorLine(
+    "\n  error: unexpected argument '--space' found\n\nUsage: heelr status [OPTIONS]\n",
+  );
+  const none = errorLine("  \n");
+  const missing = errorLine(null);
+
+  assert.equal(usage, "error: unexpected argument '--space' found");
+  assert.equal(none, "no answer");
+  assert.equal(missing, "no answer");
 });
 
 test("spaceName keeps a space's name, and calls an empty or blank one Unnamed space", () => {

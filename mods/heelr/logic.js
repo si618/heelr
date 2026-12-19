@@ -788,20 +788,29 @@ export function resultLine(ran) {
 }
 
 /**
+ * The first line of an error that isn't blank, or `no answer` when none is. A heelr older
+ * than the mod prints clap's whole usage text after the line that says what's wrong, and
+ * the popup and the panel show that line alone.
+ * @param {string | null | undefined} error
+ */
+export function errorLine(error) {
+  return (
+    (error ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .find(Boolean) ?? "no answer"
+  );
+}
+
+/**
  * One short line for a machine whose heelr couldn't answer, for the popup: the machine,
- * and the first line of the error alone. A heelr older than the mod prints clap's whole
- * usage text after the line that says what's wrong.
+ * and the first line of the error alone.
  * @param {string | null} machine
  * @param {string | undefined} error
  */
 function failureLine(machine, error) {
-  const first =
-    (error ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .find(Boolean) ?? "no answer";
   const where = machine ? ` on ${machine}` : "";
-  return `couldn't ask heelr${where}: ${first}`;
+  return `couldn't ask heelr${where}: ${errorLine(error)}`;
 }
 
 /**
