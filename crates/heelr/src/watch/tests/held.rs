@@ -292,7 +292,9 @@ fn watch_cancels_a_held_request_once_the_space_is_paused() {
     assert_eq!(typed_into(&hc), [""; 0], "{out}");
     assert_eq!(hc.cancelled.borrow().len(), 1, "{out}");
     assert!(
-        out.contains("cancelled the request to publish `hc` held for t1, because the space is paused"),
+        out.contains(
+            "cancelled the request to publish `hc` held for t1, because the space is paused"
+        ),
         "{out}"
     );
     assert!(space.paused().exists());

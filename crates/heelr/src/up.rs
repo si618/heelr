@@ -670,7 +670,13 @@ mod tests {
         );
 
         assert!(
-            matches!(result, Err(Error::Paused { what: "start a drover", .. })),
+            matches!(
+                result,
+                Err(Error::Paused {
+                    what: "start a drover",
+                    ..
+                })
+            ),
             "{result:?}"
         );
         assert!(hc.launched.borrow().is_empty());
