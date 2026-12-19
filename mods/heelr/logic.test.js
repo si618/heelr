@@ -13,7 +13,13 @@ import {
   OPEN_AFTER,
   OPEN_KEY,
   SIGNAL_KEY,
+  LABEL_WORD,
+  UNNAMED,
+  labelAnnounced,
   labelItems,
+  spaceName,
+  spaceTitle,
+  statusTiming,
   machinesOf,
   menuStep,
   onMachine,
@@ -39,6 +45,7 @@ import {
   doneStored,
   doneTabs,
   endCall,
+  errorLine,
   headline,
   inboxRows,
   isReviewTab,
@@ -1610,6 +1617,65 @@ test("overlay centres each dialog at the width of the panel's other dialog, and 
   });
   assert.equal(down.modal, true);
   assert.deepEqual(down.props, { view: "down", space: "sp1" });
+});
+
+test("errorLine keeps the first line that isn't blank, and says no answer when there's none", () => {
+  const usage = errorLine(
+    "\n  error: unexpected argument '--space' found\n\nUsage: heelr status [OPTIONS]\n",
+  );
+  const none = errorLine("  \n");
+  const missing = errorLine(null);
+
+  assert.equal(usage, "error: unexpected argument '--space' found");
+  assert.equal(none, "no answer");
+  assert.equal(missing, "no answer");
+});
+
+test("spaceName keeps a space's name, and calls an empty or blank one Unnamed space", () => {
+  const named = spaceName({ name: "web" });
+  const empty = spaceName({ name: "" });
+  const blank = spaceName({ name: "  " });
+
+  assert.equal(named, "web");
+  assert.equal(empty, "Unnamed space");
+  assert.equal(blank, UNNAMED);
+});
+
+test("spaceTitle adds the machine of a space on another machine, and says when no space is shown", () => {
+  const here = spaceTitle({ name: "web", machine: null });
+  const there = spaceTitle({ name: "web", machine: "box" });
+  const unnamed = spaceTitle({ name: "", machine: "box" });
+  const none = spaceTitle(undefined);
+
+  assert.equal(here, "web");
+  assert.equal(there, "web on box");
+  assert.equal(unnamed, "Unnamed space on box");
+  assert.equal(none, "No space");
+});
+
+test("labelAnnounced names the product and the whole space, which the label might cut", () => {
+  const shown = labelAnnounced({ name: "web", machine: "box" });
+  const none = labelAnnounced(undefined);
+
+  assert.equal(
+    shown,
+    "Heelr in web on box: start, pause, resume, or end this space",
+  );
+  assert.equal(none, "Heelr: no space is shown");
+});
+
+test("LABEL_WORD draws no word between the mark and the space's name", () => {
+  assert.equal(LABEL_WORD, "");
+});
+
+test("statusTiming is empty until the first status answers, then says how long it took", () => {
+  const before = statusTiming(null);
+  const after = statusTiming(15);
+  const instant = statusTiming(0);
+
+  assert.equal(before, "");
+  assert.equal(after, "Status in 15 ms");
+  assert.equal(instant, "Status in 0 ms");
 });
 
 test("labelItems offers Up in a space with no drover or that is down", () => {
