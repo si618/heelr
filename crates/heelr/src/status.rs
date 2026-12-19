@@ -209,10 +209,17 @@ fn entries(seen: Vec<Seen>) -> Vec<Entry> {
                     .status
                     .as_ref()
                     .and_then(|reported| reported.kind.clone()),
+                // From the same `hc get` as the message and the kind, so an agent that
+                // reports between the listing and the get isn't shown as still working
+                // with its error's message. The listing's word stands in when it has none.
+                status: detail
+                    .status
+                    .as_ref()
+                    .map(|reported| reported.state.clone())
+                    .or(listed.status),
                 message: detail.status.and_then(|reported| reported.msg),
                 address: listed.address,
                 agent: listed.agent,
-                status: listed.status,
                 cwd: listed.cwd,
             }
         })
@@ -527,6 +534,45 @@ mod tests {
             .collect();
         assert_eq!(addresses, ["t1", "t2"]);
         assert_eq!(report.space, "sp1");
+    }
+
+    #[test]
+    fn entries_take_the_state_from_the_same_read_as_the_message() {
+        // The listing came before the agent's error, and the `hc get` after it.
+        let mut detail = terminal("t3", &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "broken")]);
+        detail.status = Some(crate::hc::fake::reported("error"));
+        detail.status.as_mut().unwrap().msg = Some("`git` failed".to_string());
+        let seen = Seen {
+            listed: crate::hc::Listed {
+                address: "t3".to_string(),
+                agent: Some("fake-agent".to_string()),
+                status: Some(AgentState::Working),
+                cwd: None,
+            },
+            detail,
+        };
+
+        let entries = entries(vec![seen]);
+
+        assert_eq!(entries[0].status, Some(AgentState::Error));
+        assert_eq!(entries[0].message.as_deref(), Some("`git` failed"));
+    }
+
+    #[test]
+    fn entries_take_the_listings_state_when_the_detail_reports_none() {
+        let seen = Seen {
+            listed: crate::hc::Listed {
+                address: "t3".to_string(),
+                agent: None,
+                status: Some(AgentState::Idle),
+                cwd: None,
+            },
+            detail: terminal("t3", &[(SPACE_LABEL, "sp1")]),
+        };
+
+        let entries = entries(vec![seen]);
+
+        assert_eq!(entries[0].status, Some(AgentState::Idle));
     }
 
     #[test]
