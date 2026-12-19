@@ -230,7 +230,8 @@ test:
     node --test --experimental-test-coverage --test-coverage-include="mods/*/logic.js" \
         --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 \
         "mods/*/*.test.js"
-    # The leak check's tests, which make git repositories of their own.
+    # The scripts' tests: the leak check, which makes git repositories of its own, and the
+    # panel's mark, which fails when its drawing and the favicon's drift apart.
     node --test "scripts/*.test.mjs"
 
 # Build the CLI and the fake agent, and copy them into the folder `hc` is in, where a mod and herdr-core find them, or into ~/.local/bin when you can't write there
@@ -414,9 +415,9 @@ install-mods app_home:
         # Tests stay out of the app home: the app reloads a mod when any file in it changes.
         find "$mod" -maxdepth 1 -type f ! -name '*.test.js' -exec cp {} "$app_home/mods/$name/" \;
     done
-    # The panel's label draws the brand's favicon, and the app draws an image only from a
+    # The panel's label draws the brand's panel mark, and the app draws an image only from a
     # mod's own folder in the app home. The repository keeps the one copy with the brand.
-    cp website/pages/assets/brand/favicon.svg "$app_home/mods/heelr/favicon.svg"
+    cp website/pages/assets/brand/panel-mark.svg "$app_home/mods/heelr/panel-mark.svg"
 
 # Load each mod in the Herdr app and check its first frame, which needs the app on this machine
 check-mods app="":

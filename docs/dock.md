@@ -87,7 +87,7 @@ The node `heelr-signal` is a copy of the `heelr` mod with `props: { signal: true
 
 ## The panel's label
 
-The panel's header draws the favicon, in its own colours, left of `Heelr`, and the two are one button. A click opens a menu under it, and each item's tooltip names the space:
+The panel's header draws the brand's mark, in its own colours, left of `Heelr`, and the two are one button. A click opens a menu under it, and each item's tooltip names the space:
 
 | The space                             | Items          | What each does                                                                                                                 |
 | ------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -97,7 +97,7 @@ The panel's header draws the favicon, in its own colours, left of `Heelr`, and t
 
 - **The last line the command printed shows at the panel's foot,** in the theme's `blocked` colour when it failed. For a failure, that's what it printed on stderr, or else its last line, as a `heelr heel` that leaves the space paused prints. A click on it dismisses it. While it runs, the label says so beside `Heelr`.
 - **The Down dialog says what ends before it ends.** In a space that's up, its lead says the watcher ends until `heelr up` and the herd keeps running. In a paused space, it says the space stays paused with its herd stopped, and `heelr up` starts nothing until `heelr heel`. It has two boxes. `Reflect on what the agents learned` starts ticked when `reflect.on_down` is on, and says when there's nothing to read, from what `heelr status` gives as `reflect`. `End the drover too` starts clear, and says it loses the drover's conversation. `Down` runs `heelr down` with `--reflect` or `--no-reflect`, and `--drover` when it's ticked, and then shows what it printed. `Cancel` and Esc end nothing, and a click beside the dialog doesn't close it.
-- **The favicon is the brand's one copy.** The app draws an image only from a mod's own folder in the app home, so `just install-mods` copies `website/pages/assets/brand/favicon.svg` into the installed `heelr` mod, and the repository's `mods/heelr/` holds none.
+- **The mark is the favicon without its tile.** It's `website/pages/assets/brand/panel-mark.svg`: the favicon's drawing with no fill behind the dog, so the dog draws straight on the panel in any theme, still clipped to the tile's rounded shape. The site's favicon keeps its tile, because a browser's tab can be any colour. A test in `scripts/panel-mark.test.mjs` fails when the two drawings differ in more than the tile. The app draws an image only from a mod's own folder in the app home, so `just install-mods` copies the mark into the installed `heelr` mod, and the repository's `mods/heelr/` holds none. Until 2026-12-19 the panel drew the favicon, tile and all.
 
 ## The focused terminal's row
 

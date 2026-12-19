@@ -1,5 +1,5 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
-// waits on the engineer, and the herd. Its label, the favicon and `Heelr`, is a button
+// waits on the engineer, and the herd. Its label, the brand's mark and `Heelr`, is a button
 // whose menu starts, pauses, resumes, or ends the space. At the right of its foot are the
 // icons of `Heelr Clean up`, `Heelr Debug`, and `Heelr Settings`, which each open a dialog.
 //
@@ -649,8 +649,8 @@ export default class Heelr extends View {
   }
 
   /**
-   * The panel's label: the favicon and `Heelr`, as one button whose click opens the menu
-   * of what the shown space can do. The favicon keeps its own colours, as Herdr's mark does.
+   * The panel's label: the brand's mark and `Heelr`, as one button whose click opens the
+   * menu of what the shown space can do. The mark keeps its own colours, as Herdr's does.
    * @param {Record<string, import("gpui-kit").Color>} t
    * @param {{ id: string, name: string, machine: string | null } | undefined} space
    */
@@ -666,7 +666,7 @@ export default class Heelr extends View {
       .cursor_pointer()
       .hover((el) => el.bg(t.hover))
       .accessibility_label("Heelr: start, pause, resume, or end this space")
-      .child(image("mods/heelr/favicon.svg").w(18).h(18).flex_none())
+      .child(image("mods/heelr/panel-mark.svg").w(18).h(18).flex_none())
       .child(div().font_semibold().child("Heelr"))
       // A busy view says so where the action was taken.
       .children(
