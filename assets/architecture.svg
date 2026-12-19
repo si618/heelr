@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 926" width="1200" height="926" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 964" width="1200" height="964" role="img" aria-labelledby="title desc">
 <title id="title">Heelr architecture</title>
 <desc id="desc">The engineer works in the Herdr app. Its mods, and the agents in herdr-core terminals, call the heelr CLI, which is the only writer of state on disk and publishes the progress report. Reavr, planned, reviews pull requests beside it: it owns the providers, and each program runs the other's CLI. Agent profiles, planned, let heelr start run Claude Code, Pi, Codex, or agy in a terminal. Dashed parts are planned.</desc>
 <style>
@@ -25,7 +25,7 @@
   .accent { fill: var(--accent); }
 </style>
 <defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="head"/></marker></defs>
-<rect width="1200" height="926" class="bg"/>
+<rect width="1200" height="964" class="bg"/>
 <text x="419" y="52" class="h1" text-anchor="start">Heelr architecture</text>
 <text x="419" y="78" class="muted" text-anchor="start">One drover per Herdr space moves a herd of coding agents to a merged pull request</text>
 <rect x="840" y="96" width="28" height="14" rx="3" class="inner"/>
@@ -44,10 +44,10 @@
 <text x="58" y="234" class="mono small muted" text-anchor="start">you talk to the drover here</text>
 <rect x="46" y="254" width="328" height="54" rx="10" class="inner"/>
 <text x="58" y="276" class="h3" text-anchor="start">heelr panel mod</text>
-<text x="58" y="296" class="mono small muted" text-anchor="start">inbox · herd · debug · settings</text>
+<text x="58" y="296" class="mono small muted" text-anchor="start">inbox · herd · tab bar signal</text>
 <rect x="46" y="316" width="328" height="54" rx="10" class="inner"/>
-<text x="58" y="338" class="h3" text-anchor="start">heelr-settings · -debug · -clean dialogs</text>
-<text x="58" y="358" class="mono small muted" text-anchor="start">settings · news · logs · clean up</text>
+<text x="58" y="338" class="h3" text-anchor="start">heelr-menu · -settings · -debug · -clean</text>
+<text x="58" y="358" class="mono small muted" text-anchor="start">popup · doctor · help · down · logs</text>
 <rect x="46" y="378" width="328" height="54" rx="10" class="inner"/>
 <text x="58" y="400" class="h3" text-anchor="start">heelr-review pane mod</text>
 <text x="58" y="420" class="mono small muted" text-anchor="start">a round&#x27;s diff · findings · comments</text>
@@ -81,7 +81,7 @@
 <rect x="844" y="192" width="310" height="216" rx="10" class="inner"/>
 <text x="856" y="214" class="h3" text-anchor="start">state dir · spaces/&lt;space&gt;/</text>
 <text xml:space="preserve" x="856" y="236" class="mono" text-anchor="start">news.jsonl  progress.jsonl</text>
-<text xml:space="preserve" x="856" y="252" class="mono" text-anchor="start">watch.jsonl  report*</text>
+<text xml:space="preserve" x="856" y="252" class="mono" text-anchor="start">watch.jsonl  report*  paused.json</text>
 <text xml:space="preserve" x="856" y="268" class="mono" text-anchor="start">watcher-down, -debug, -heartbeat</text>
 <text xml:space="preserve" x="856" y="284" class="mono" text-anchor="start">sessions.jsonl  learnings.jsonl</text>
 <text xml:space="preserve" x="856" y="300" class="mono" text-anchor="start">playbook.md  reviewers/&lt;name&gt;.md</text>
@@ -106,7 +106,7 @@
 <text x="518" y="580" class="small muted" text-anchor="start">hc run · send · label · events</text>
 <line x1="860" y1="598" x2="860" y2="568" class="arrow" marker-end="url(#head)"/>
 <text x="868" y="580" class="small muted" text-anchor="start">JSONL under a lock</text>
-<rect x="30" y="600" width="1140" height="94" rx="10" class="cli"/>
+<rect x="30" y="600" width="1140" height="132" rx="10" class="cli"/>
 <text x="46" y="630" class="h2 accent" text-anchor="start">heelr CLI</text>
 <text x="165" y="630" class="muted" text-anchor="start">Rust, one binary, deterministic. The single writer of state; agents and mods only call it</text>
 <rect x="46" y="648" width="70" height="30" rx="15" class="chip"/>
@@ -119,44 +119,48 @@
 <text x="260" y="668" class="mono" text-anchor="start">up</text>
 <rect x="293" y="648" width="54" height="30" rx="15" class="chip"/>
 <text x="303" y="668" class="mono" text-anchor="start">down</text>
-<rect x="353" y="648" width="62" height="30" rx="15" class="chip"/>
-<text x="363" y="668" class="mono" text-anchor="start">run …</text>
-<rect x="421" y="648" width="71" height="30" rx="15" class="chip"/>
-<text x="431" y="668" class="mono" text-anchor="start">news …</text>
-<rect x="498" y="648" width="87" height="30" rx="15" class="chip"/>
-<text x="508" y="668" class="mono" text-anchor="start">report …</text>
-<rect x="591" y="648" width="87" height="30" rx="15" class="chip"/>
-<text x="601" y="668" class="mono" text-anchor="start">review …</text>
-<rect x="684" y="648" width="62" height="30" rx="15" class="chip"/>
-<text x="694" y="668" class="mono" text-anchor="start">learn</text>
-<rect x="752" y="648" width="95" height="30" rx="15" class="chip"/>
-<text x="762" y="668" class="mono" text-anchor="start">reflect …</text>
-<rect x="853" y="648" width="121" height="30" rx="15" class="chip planned"/>
-<text x="863" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
-<rect x="980" y="648" width="146" height="30" rx="15" class="chip planned"/>
-<text x="990" y="668" class="mono muted" text-anchor="start">route · Phase 4</text>
+<rect x="353" y="648" width="54" height="30" rx="15" class="chip"/>
+<text x="363" y="668" class="mono" text-anchor="start">stay</text>
+<rect x="413" y="648" width="54" height="30" rx="15" class="chip"/>
+<text x="423" y="668" class="mono" text-anchor="start">heel</text>
+<rect x="473" y="648" width="62" height="30" rx="15" class="chip"/>
+<text x="483" y="668" class="mono" text-anchor="start">run …</text>
+<rect x="541" y="648" width="71" height="30" rx="15" class="chip"/>
+<text x="551" y="668" class="mono" text-anchor="start">news …</text>
+<rect x="618" y="648" width="87" height="30" rx="15" class="chip"/>
+<text x="628" y="668" class="mono" text-anchor="start">report …</text>
+<rect x="711" y="648" width="87" height="30" rx="15" class="chip"/>
+<text x="721" y="668" class="mono" text-anchor="start">review …</text>
+<rect x="804" y="648" width="62" height="30" rx="15" class="chip"/>
+<text x="814" y="668" class="mono" text-anchor="start">learn</text>
+<rect x="872" y="648" width="95" height="30" rx="15" class="chip"/>
+<text x="882" y="668" class="mono" text-anchor="start">reflect …</text>
+<rect x="973" y="648" width="121" height="30" rx="15" class="chip planned"/>
+<text x="983" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
+<rect x="46" y="686" width="146" height="30" rx="15" class="chip planned"/>
+<text x="56" y="706" class="mono muted" text-anchor="start">route · Phase 4</text>
 <text x="1154" y="630" class="mono muted" text-anchor="end">more in heelr --help</text>
-<line x1="310" y1="696" x2="310" y2="750" class="arrow" marker-end="url(#head)"/>
-<text x="318" y="728" class="small muted" text-anchor="start">render, then publish</text>
-<line x1="890" y1="698" x2="890" y2="750" class="arrow planned" marker-start="url(#head)" marker-end="url(#head)"/>
-<text x="898" y="728" class="small muted" text-anchor="start">each runs the other&#x27;s CLI · --json</text>
-<rect x="30" y="752" width="552" height="144" rx="10" class="box"/>
-<text x="46" y="782" class="h2" text-anchor="start">Progress report publishers</text>
-<rect x="46" y="796" width="261" height="60" rx="10" class="inner"/>
-<text x="58" y="821" class="h3" text-anchor="start">artifact</text>
-<text x="58" y="842" class="mono small muted" text-anchor="start">the drover&#x27;s agent publishes</text>
-<rect x="315" y="796" width="251" height="60" rx="10" class="inner"/>
-<text x="327" y="821" class="h3" text-anchor="start">file</text>
-<text x="327" y="842" class="mono small muted" text-anchor="start">a copy at a path you choose</text>
-<text x="46" y="880" class="small muted" text-anchor="start">provider: a status block in the PR description, planned</text>
-<rect x="618" y="752" width="552" height="144" rx="10" class="box planned"/>
-<text x="634" y="782" class="h2 muted" text-anchor="start">Reavr · Phase 3</text>
-<text x="820" y="782" class="small muted" text-anchor="start">reviews pull requests; owns the providers</text>
-<rect x="634" y="796" width="256" height="60" rx="10" class="inner planned"/>
-<text x="646" y="821" class="h3 muted" text-anchor="start">Azure DevOps provider</text>
-<text x="646" y="842" class="mono small muted" text-anchor="start">Phase 3</text>
-<rect x="898" y="796" width="256" height="60" rx="10" class="inner planned"/>
-<text x="910" y="821" class="h3 muted" text-anchor="start">GitHub provider</text>
-<text x="910" y="842" class="mono small muted" text-anchor="start">Phase 3</text>
-<text x="634" y="880" class="small muted" text-anchor="start">its own state dir, reavr/, by key · Heelr&#x27;s engine reads the change</text>
+<line x1="310" y1="734" x2="310" y2="788" class="arrow" marker-end="url(#head)"/>
+<text x="318" y="766" class="small muted" text-anchor="start">render, then publish</text>
+<line x1="890" y1="736" x2="890" y2="788" class="arrow planned" marker-start="url(#head)" marker-end="url(#head)"/>
+<text x="898" y="766" class="small muted" text-anchor="start">each runs the other&#x27;s CLI · --json</text>
+<rect x="30" y="790" width="552" height="144" rx="10" class="box"/>
+<text x="46" y="820" class="h2" text-anchor="start">Progress report publishers</text>
+<rect x="46" y="834" width="261" height="60" rx="10" class="inner"/>
+<text x="58" y="859" class="h3" text-anchor="start">artifact</text>
+<text x="58" y="880" class="mono small muted" text-anchor="start">the drover&#x27;s agent publishes</text>
+<rect x="315" y="834" width="251" height="60" rx="10" class="inner"/>
+<text x="327" y="859" class="h3" text-anchor="start">file</text>
+<text x="327" y="880" class="mono small muted" text-anchor="start">a copy at a path you choose</text>
+<text x="46" y="918" class="small muted" text-anchor="start">provider: a status block in the PR description, planned</text>
+<rect x="618" y="790" width="552" height="144" rx="10" class="box planned"/>
+<text x="634" y="820" class="h2 muted" text-anchor="start">Reavr · Phase 3</text>
+<text x="820" y="820" class="small muted" text-anchor="start">reviews pull requests; owns the providers</text>
+<rect x="634" y="834" width="256" height="60" rx="10" class="inner planned"/>
+<text x="646" y="859" class="h3 muted" text-anchor="start">Azure DevOps provider</text>
+<text x="646" y="880" class="mono small muted" text-anchor="start">Phase 3</text>
+<rect x="898" y="834" width="256" height="60" rx="10" class="inner planned"/>
+<text x="910" y="859" class="h3 muted" text-anchor="start">GitHub provider</text>
+<text x="910" y="880" class="mono small muted" text-anchor="start">Phase 3</text>
+<text x="634" y="918" class="small muted" text-anchor="start">its own state dir, reavr/, by key · Heelr&#x27;s engine reads the change</text>
 </svg>

@@ -27,6 +27,8 @@ pub use watchers::{Watching, watchers, with_watchers};
 pub const SCHEMA: u32 = 1;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DoctorReport"))]
 pub struct Report {
     pub schema: u32,
     /// False when any check failed. A warning leaves it true.
@@ -35,6 +37,8 @@ pub struct Report {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DoctorCheck"))]
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
     /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `cli-commit`,
@@ -49,6 +53,8 @@ pub struct Check {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "DoctorOutcome"))]
 pub enum Outcome {
     Ok,
     /// Heelr works now, and might not after the next change.
@@ -587,7 +593,7 @@ fn shown(install: &impl Install, machine: Option<&str>) -> Shown {
     }
 }
 
-/// The layout each Herdr app home shows has Heelr's panel and its sidebar line, which
+/// The layout each Herdr app home shows has Heelr's panel and its signal, which
 /// `heelr dock` puts there. Without them the mods are installed and nothing shows them.
 ///
 /// `homes` holds the layout of each app home with the `heelr` mod, and the machine it's
@@ -634,12 +640,12 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
                     dock_on(*machine)
                 ),
             )),
-            Some(Held { panel: true, line: true, .. }) => whole.push(layout),
+            Some(Held { panel: true, signal: true, .. }) => whole.push(layout),
             Some(held) => {
-                let missing = match (held.panel, held.line) {
-                    (false, false) => "panel or line",
+                let missing = match (held.panel, held.signal) {
+                    (false, false) => "panel or signal",
                     (false, true) => "panel",
-                    _ => "line",
+                    _ => "signal",
                 };
                 faults.push((format!("{layout} has no Heelr {missing}"), dock_on(*machine)));
             }
@@ -651,7 +657,7 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
             outcome: Outcome::Ok,
             summary: whole
                 .iter()
-                .map(|layout| format!("{layout} has Heelr's panel and line"))
+                .map(|layout| format!("{layout} has Heelr's panel and signal"))
                 .collect::<Vec<_>>()
                 .join("; "),
             fix: None,
@@ -667,7 +673,7 @@ fn check_layout(homes: &[(Option<&str>, Shown)]) -> Check {
     }
 }
 
-/// The mod that draws Heelr's panel and line, whose homes the `layout` check reads.
+/// The mod that draws Heelr's panel and signal, whose homes the `layout` check reads.
 const PANEL_MOD: &str = "heelr";
 
 /// A mod Heelr installs, and the schema it reads.

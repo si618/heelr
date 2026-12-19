@@ -308,6 +308,13 @@ pub enum Error {
     SpaceClosed { space: String },
     /// `heelr down` found no live terminal in the space, and no state of it.
     UnknownSpace { space: String },
+    /// The engineer paused `space` with `heelr stay` at `since`, in milliseconds since the
+    /// Unix epoch, so `what` waits for `heelr heel`.
+    Paused {
+        what: &'static str,
+        space: String,
+        since: u64,
+    },
     /// `heelr learn` found no state of the space it was given or runs in.
     NoSpaceState { space: String },
     /// `heelr learn` was given what learning `id` already records, from the same role, run,
@@ -836,6 +843,11 @@ impl fmt::Display for Error {
                 f,
                 "the demo's drover in terminal {address} ended before it took its task, so the demo was removed: run `heelr demo` again"
             ),
+            Self::Paused { what, space, since } => write!(
+                f,
+                "can't {what}: space {space} is paused since {}, so run `heelr heel` to resume it first",
+                crate::report::utc(*since)
+            ),
             Self::UnknownSpace { space } => write!(
                 f,
                 "space {space} has no live terminal and no state, so there's nothing to end: check the space's id"
@@ -955,6 +967,7 @@ impl std::error::Error for Error {
             | Self::NotEndedNorLabelled { source, .. } => Some(source.as_ref()),
             Self::HcFailed { .. }
             | Self::UnknownSpace { .. }
+            | Self::Paused { .. }
             | Self::NoSpaceState { .. }
             | Self::DuplicateLearning { .. }
             | Self::NoReflection { .. }

@@ -275,3 +275,46 @@ fn down_and_reflect_says_when_the_reflector_did_not_get_its_task() {
         ended.to_text()
     );
 }
+
+#[test]
+fn down_and_reflect_starts_none_when_told_not_to_whatever_the_setting_says() {
+    let state = state();
+    learned(&sp1(state.path()), "L1", Some("worker"), None);
+    let hc = hc();
+    let options = Options {
+        no_reflect: true,
+        ..Options::default()
+    };
+
+    let ended = down_and_reflect(&hc, state.path(), None, &options, AT).unwrap();
+
+    assert_eq!(hc.killed.borrow().as_slice(), ["t3"]);
+    assert!(hc.launched.borrow().is_empty());
+    assert_eq!(
+        last_line(&ended),
+        "skipped the reflection: `heelr down --no-reflect` starts none"
+    );
+}
+
+#[test]
+fn outlook_says_whether_the_setting_is_on_and_whether_there_is_something_to_read() {
+    let state = state();
+    let (_folder, options) = with_settings(OFF);
+    let space = Space::new(state.path(), "sp1")
+        .unwrap()
+        .with_settings(options.settings);
+    let levels = settings::levels(&space, AT).unwrap();
+    let before = outlook(&space, &levels).unwrap();
+    learned(&sp1(state.path()), "L1", Some("worker"), None);
+
+    let after = outlook(&space, &levels).unwrap();
+
+    assert_eq!(
+        before,
+        Outlook {
+            on_down: false,
+            to_read: false
+        }
+    );
+    assert!(after.to_read);
+}

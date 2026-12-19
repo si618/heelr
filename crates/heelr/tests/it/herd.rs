@@ -244,12 +244,19 @@ fn blocked_worker_waits_in_the_inbox_until_it_is_answered() {
     // `hc` refuses to type into a blocked terminal unless it's told the text is the answer.
     herd.hc(&["send", "--force", &worker, "the first one"]);
     // The inbox reads a live terminal's status, so it can say the turn ended before the
-    // watcher has recorded it.
-    let answered = herd.wait_for("the news that the run ended its turn", |status| {
-        news_of(status, "ask")
-            .last()
-            .is_some_and(|kind| kind == "turn-ended")
-    });
+    // watcher has recorded it, and `heelr status` reads the terminals before the news, so
+    // the news can arrive first. The wait is for both.
+    let answered = herd.wait_for(
+        "the news that the run ended its turn, and the worker idle",
+        |status| {
+            news_of(status, "ask")
+                .last()
+                .is_some_and(|kind| kind == "turn-ended")
+                && with_role(status, "worker")
+                    .first()
+                    .is_some_and(|worker| worker["status"] == "idle")
+        },
+    );
 
     let item = &blocked["inbox"][0];
     assert_eq!(item["address"], worker.as_str(), "{item:#}");
@@ -332,11 +339,19 @@ fn run_whose_worker_reports_an_error_is_news_and_waits_in_the_inbox_as_failed() 
     herd.heelr(&["up", "--space", SPACE]);
 
     herd.start_run("broken", &json!([{ "run": ["git", "not-a-git-command"] }]));
-    let status = herd.wait_for("the news that the run failed", |status| {
-        news_of(status, "broken") == ["failed"]
-    });
+    // `heelr status` reads the terminals before the news log, so the worker can report its
+    // error between the two. The inbox is asserted on a status that read both after it.
+    let status = herd.wait_for(
+        "the news that the run failed, and the worker's error",
+        |status| {
+            news_of(status, "broken") == ["failed"]
+                && with_role(status, "worker")
+                    .first()
+                    .is_some_and(|worker| worker["status"] == "error")
+        },
+    );
 
-    assert_eq!(inbox_of(&status, "broken"), ["failed"]);
+    assert_eq!(inbox_of(&status, "broken"), ["failed"], "{status:#}");
     assert_eq!(with_role(&status, "worker")[0]["status"], "error");
 }
 

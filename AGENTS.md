@@ -11,7 +11,7 @@ Heelr brings your agents to heel. It gives a Herdr space one lead agent, the dro
 - **[DESIGN.md](DESIGN.md) is how it looks.** It says where a view's actions and messages go, what the colours are, and how things are worded. When you change a mod, the report's page, a diagram, or the site, follow it.
 - **One vocabulary.** Use the terms in [PLAN.md: Vocabulary](PLAN.md#vocabulary).
 - **`website/` is the heelr.dev site.** It holds the Zensical configuration, the pages under `website/pages/`, the template overrides, and `wrangler.jsonc`, which deploys the built site to Cloudflare as a Worker serving static assets.
-- **`website/pages/assets/brand/` is the brand.** It holds the mark, the lockups, the favicon, and the share image, and the README shows a lockup from there, so there's one copy of each. Add a file only when something uses it.
+- **`website/pages/assets/brand/` is the brand.** It holds the mark, the lockups, the favicon, the panel's mark, and the share image, and the README shows a lockup from there, so there's one copy of each. Add a file only when something uses it.
 - **The `justfile` is every entry point.** CI calls its recipes, never npm, uv, or cargo directly, so a step runs the same way on every machine.
 - **Keep the root for the code.** The site's files stay under `website/`, apart from the check tooling, which covers the whole repository.
 

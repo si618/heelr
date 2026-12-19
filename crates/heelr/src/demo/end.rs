@@ -393,6 +393,9 @@ mod tests {
             self.hc.label(address, key, value)
         }
 
+        fn interrupt(&self, address: &str) -> Result<(), Error> {
+            self.hc.interrupt(address)
+        }
         fn kill(&self, address: &str) -> Result<(), Error> {
             self.hc.kill(address)?;
             if address == self.stubborn {

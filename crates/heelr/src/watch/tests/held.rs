@@ -278,6 +278,29 @@ fn watch_cancels_a_held_request_once_the_publisher_is_off() {
 }
 
 #[test]
+fn watch_cancels_a_held_request_once_the_space_is_paused() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = publishing(folder.path());
+    let hc = held_until_the_third_event(3);
+
+    let out = written_while(folder.path(), &hc, |event| {
+        if event == 2 {
+            crate::pause::fixture::pause(folder.path(), "sp1", 9);
+        }
+    });
+
+    assert_eq!(typed_into(&hc), [""; 0], "{out}");
+    assert_eq!(hc.cancelled.borrow().len(), 1, "{out}");
+    assert!(
+        out.contains(
+            "cancelled the request to publish `hc` held for t1, because the space is paused"
+        ),
+        "{out}"
+    );
+    assert!(space.paused().exists());
+}
+
+#[test]
 fn watch_cancels_a_held_request_once_the_report_is_off() {
     let folder = tempfile::tempdir().unwrap();
     publishing(folder.path());

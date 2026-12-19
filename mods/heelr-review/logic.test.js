@@ -119,6 +119,9 @@ import {
   withSuggestion,
   wrap,
 } from "./logic.js";
+import { readFileSync as readSource } from "node:fs";
+import { KEYS as declaredKeys } from "./logic.js";
+import { undeclared } from "../handled-keys.mjs";
 
 const row = (kind, old, next, text, threads) => ({
   kind,
@@ -5322,4 +5325,15 @@ test("a finding's thread says when a held change is made too", () => {
     (/** @type {any} */ part) => part.label === HELD.label,
   );
   assert.equal(parts[at - 1].label, "Worker will change this");
+});
+
+test("the mod handles no key its KEYS leaves out", () => {
+  const sources = ["main.js", "logic.js"].map((file) =>
+    readSource(new URL(`./${file}`, import.meta.url), "utf8"),
+  );
+  // `composer` is the key of the composer's row in the page's list, and no key on the keyboard.
+
+  const left = undeclared(sources, declaredKeys, ["composer"]);
+
+  assert.deepEqual(left, []);
 });

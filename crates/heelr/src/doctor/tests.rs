@@ -190,7 +190,7 @@ fn healthy() -> FakeInstall {
         review_mods: vec![(Some("windows"), REVIEW_LOGIC)],
         files: home_showing(
             Some("windows"),
-            layout_with(&["heelr", "heelr-line"], "heelr"),
+            layout_with(&["heelr", "heelr-signal"], "heelr"),
         ),
     }
 }
@@ -279,7 +279,7 @@ fn to_text_puts_each_fix_under_its_check() {
              ok    {own} starts through hc on: windows\n\
              ok    {mods}\n\
              ok    this heelr and the heelr-review mod on the machine windows both use review schema {review}\n\
-             ok    the layout mine on the machine windows has Heelr's panel and line",
+             ok    the layout mine on the machine windows has Heelr's panel and signal",
             hc = TESTED_VERSIONS[0],
             own = own().trim(),
             mods = reads_own("the machine windows"),

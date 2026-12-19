@@ -235,6 +235,12 @@ impl Space {
         self.dir.join("watcher-down")
     }
 
+    /// The file `heelr stay` writes when it pauses the space, and `heelr heel` removes. It
+    /// records when, and each of the space's agents with the status it had then.
+    pub fn paused(&self) -> PathBuf {
+        self.dir.join("paused.json")
+    }
+
     /// When the space's watcher last read a heartbeat from `hc events`, in milliseconds
     /// since the Unix epoch. A command that finds it old ends the watcher as stuck and
     /// starts another.

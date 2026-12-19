@@ -37,9 +37,13 @@ heelr up                      # start the drover and its watcher, unless they're
 heelr up --playbook <name>    # give the drover a playbook: heelr playbook list
 heelr up --prompt "<request>" # end a new drover's task with the engineer's first request
 heelr down                    # end the watcher until heelr up, and keep the drover
+heelr stay                    # pause the space: stop each working agent's turn, hold news
+heelr heel                    # resume it: each stopped agent gets a line to carry on
 ```
 
-`heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read, a reflector still reads, or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says.
+Only the engineer pauses and resumes a space: `heelr stay` and `heelr heel` refuse a terminal Heelr started. While it's paused, `heelr up` and `heelr run start` refuse and name `heelr heel`. When a line says the engineer resumed the space, carry on where the pause stopped you, and run again a command it cancelled.
+
+`heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read, a reflector still reads, or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says. `--no-reflect` starts none.
 
 `heelr up` and `heelr doctor` warn of each skill the space's playbook names that the drover's agent can't load, with the fix. The drover then works from the playbook's summary for that skill. Tell the engineer, and change no agent's settings.
 
@@ -101,7 +105,7 @@ Heelr adds the time and, from your terminal's labels, your role and run or round
 - **`heelr report`:** the page that shows a space's progress outside Herdr.
 - **`heelr state`:** what the space's state folder holds about the space, its drover and watcher, and each run. It's for finding why something went wrong. `--files` lists the folder, and `--file <path>` prints one file of it, and `--search <text>` finds a text in the names and lines of its files.
 - **`heelr clean`:** lists what a space still holds about runs that are over. It keeps a run for an hour after `heelr run done`. It removes nothing without `--yes`, which is the engineer's to ask for.
-- **`heelr dock` and `heelr undock`:** put Heelr's panel and its sidebar line into a layout of the Herdr app, and take them out. They change what the engineer sees, so run one only when they ask.
+- **`heelr dock` and `heelr undock`:** put Heelr's panel and its signal into a layout of the Herdr app, and take them out. They change what the engineer sees, so run one only when they ask.
 - **`heelr demo --fake`:** shows the features in a space of the demo's own, `heelr-demo-fake`, with no model. `heelr demo end` removes it.
 - **`heelr watch`:** the watcher itself. It runs only in the terminal Heelr starts it in. `heelr status`, `heelr run status`, and `heelr run deliver` start it again when the space's drover or any of its herd is live and its watcher isn't.
 - **`heelr session`:** prints an agent's session arguments and records the session. A template's command runs it before the agent starts, so don't run it.

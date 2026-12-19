@@ -8,12 +8,14 @@ use serde::Serialize;
 
 use crate::clean;
 use crate::demo::{self, Notice};
+use crate::down::reflection::Outlook;
 use crate::error::Error;
 use crate::findings::{Reviewer, role_title};
 use crate::hc::{
     AgentState, Hc, RUN_LABEL, Role, Seen, live_of, seen_in_space, space_of, space_shown,
 };
 use crate::inbox::{self, Item};
+use crate::pause::{self, Paused, State};
 use crate::report::kind_label;
 use crate::run::{Progress, last_deliveries, work_folders};
 use crate::state::Space;
@@ -58,6 +60,14 @@ pub struct Report {
     /// The watcher this command started, or failed to start, because the space's drover or
     /// herd is live and its watcher isn't. `None` when it started none.
     pub watcher: Option<Revived>,
+    /// Whether the space is up, paused, or down.
+    pub state: State,
+    /// When `heelr stay` paused the space, in milliseconds since the Unix epoch. `None`
+    /// unless it's paused.
+    pub paused_since: Option<u64>,
+    /// What `heelr down` would do about a reflection. `heelr status` fills it in from the
+    /// engineer's settings, and it's `None` where no settings were read.
+    pub reflect: Option<Outlook>,
 }
 
 /// A piece of news, with the words a panel shows for its kind. The CLI owns the wording,
@@ -129,6 +139,13 @@ impl Report {
             "space {}",
             space_shown(&self.space, self.space_name.as_deref())
         ));
+        if let Some(since) = self.paused_since {
+            lines.push(format!(
+                "paused since {}: {}",
+                crate::report::utc(since),
+                inbox::PAUSED_DETAIL
+            ));
+        }
         if self.terminals.is_empty() {
             lines.push("no live terminals".to_string());
         }
@@ -192,10 +209,17 @@ fn entries(seen: Vec<Seen>) -> Vec<Entry> {
                     .status
                     .as_ref()
                     .and_then(|reported| reported.kind.clone()),
+                // From the same `hc get` as the message and the kind, so an agent that
+                // reports between the listing and the get isn't shown as still working
+                // with its error's message. The listing's word stands in when it has none.
+                status: detail
+                    .status
+                    .as_ref()
+                    .map(|reported| reported.state.clone())
+                    .or(listed.status),
                 message: detail.status.and_then(|reported| reported.msg),
                 address: listed.address,
                 agent: listed.agent,
-                status: listed.status,
                 cwd: listed.cwd,
             }
         })
@@ -223,6 +247,22 @@ pub(crate) struct Gathered {
     /// When a `heelr news wait` last said it was running for the drover.
     pub waited: Option<u64>,
     pub demo: Option<Notice>,
+    /// The space's pause, while `heelr stay` has it paused.
+    pub paused: Option<Paused>,
+    /// Whether `heelr down` holds the space's watcher down.
+    pub held_down: bool,
+}
+
+impl Gathered {
+    /// Whether the space is up, paused, or down.
+    pub fn state(&self) -> State {
+        let lead = |role: &Role| matches!(role, Role::Drover | Role::Watch);
+        let live = self
+            .terminals
+            .iter()
+            .any(|entry| entry.role.as_ref().is_some_and(lead));
+        State::of(self.paused.is_some(), self.held_down, live)
+    }
 }
 
 /// Reads `space`, or the space of the terminal this runs in when `space` is `None`. Each
@@ -269,6 +309,8 @@ fn gather_from(hc: &impl Hc, root: &Path, space: &str, seen: Vec<Seen>) -> Resul
         .map(Vec::from)
         .unwrap_or_default();
     Ok(Gathered {
+        paused: pause::read(&folder)?,
+        held_down: folder.watcher_down().exists(),
         untold,
         waited: watch::last_wait(&folder),
         demo: demo::notice(hc, root, Some(&space))?,
@@ -330,27 +372,22 @@ fn report_of(
     news_days: u32,
     at: u64,
 ) -> Result<Report, Error> {
+    let inbox = inbox::of_gathered(&gathered, at);
+    let state = gathered.state();
     let Gathered {
         space,
         space_name,
         mut terminals,
         news,
         waiting,
-        places,
-        unsent,
-        untold,
-        waited,
         demo,
+        paused,
+        ..
     } = gathered;
     for entry in &mut terminals {
         entry.own = hc.own_address() == Some(entry.address.as_str());
     }
 
-    let mut inbox = inbox::items(&terminals, &news, &places, at);
-    inbox::note_waiting(&mut inbox, &waiting);
-    inbox::note_unsent(&mut inbox, &unsent, &terminals, &news);
-    inbox::note_untold(&mut inbox, &untold, waited, &terminals, at);
-    inbox::note_no_drover(&mut inbox, &terminals);
     let folder = Space::new(root, &space)?;
     let leftovers = clean::leftovers(
         &folder,
@@ -377,6 +414,9 @@ fn report_of(
         leftovers,
         log,
         watcher: None,
+        state,
+        paused_since: paused.map(|paused| paused.at),
+        reflect: None,
     })
 }
 
@@ -415,6 +455,25 @@ mod tests {
             ],
             ..FakeHc::default()
         }
+    }
+
+    #[test]
+    fn report_says_since_when_the_space_is_paused_and_carries_its_state() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = two_spaces();
+        crate::pause::fixture::pause(state.path(), "sp1", 7);
+
+        let report = report(&hc, state.path(), Some("sp1"), 7, 9).unwrap();
+
+        assert_eq!(report.state, State::Paused);
+        assert_eq!(
+            report.to_text().lines().nth(1),
+            Some("paused since 1970-01-01 00:00 UTC: run `heelr heel`")
+        );
+        assert_eq!(
+            serde_json::to_value(&report).unwrap()["state"],
+            serde_json::json!("paused")
+        );
     }
 
     #[test]
@@ -475,6 +534,45 @@ mod tests {
             .collect();
         assert_eq!(addresses, ["t1", "t2"]);
         assert_eq!(report.space, "sp1");
+    }
+
+    #[test]
+    fn entries_take_the_state_from_the_same_read_as_the_message() {
+        // The listing came before the agent's error, and the `hc get` after it.
+        let mut detail = terminal("t3", &[(SPACE_LABEL, "sp1"), (RUN_LABEL, "broken")]);
+        detail.status = Some(crate::hc::fake::reported("error"));
+        detail.status.as_mut().unwrap().msg = Some("`git` failed".to_string());
+        let seen = Seen {
+            listed: crate::hc::Listed {
+                address: "t3".to_string(),
+                agent: Some("fake-agent".to_string()),
+                status: Some(AgentState::Working),
+                cwd: None,
+            },
+            detail,
+        };
+
+        let entries = entries(vec![seen]);
+
+        assert_eq!(entries[0].status, Some(AgentState::Error));
+        assert_eq!(entries[0].message.as_deref(), Some("`git` failed"));
+    }
+
+    #[test]
+    fn entries_take_the_listings_state_when_the_detail_reports_none() {
+        let seen = Seen {
+            listed: crate::hc::Listed {
+                address: "t3".to_string(),
+                agent: None,
+                status: Some(AgentState::Idle),
+                cwd: None,
+            },
+            detail: terminal("t3", &[(SPACE_LABEL, "sp1")]),
+        };
+
+        let entries = entries(vec![seen]);
+
+        assert_eq!(entries[0].status, Some(AgentState::Idle));
     }
 
     #[test]

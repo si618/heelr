@@ -6,6 +6,8 @@
 /** @typedef {import("../types/heelr").StatusReport} StatusReport */
 /** @typedef {import("../types/heelr").Terminal} Terminal */
 /** @typedef {import("../types/heelr").InboxItem} InboxItem */
+/** @typedef {import("../types/heelr").AllSpaces} AllSpaces */
+/** @typedef {import("../types/heelr").SpaceSummary} SpaceSummary */
 /** @typedef {{ name: string, icon: string | null, tint: boolean }} AppProgram */
 
 /** The version of `heelr status --json` this mod reads. */
@@ -114,6 +116,8 @@ const COLOURS = {
   "needs-you": "blocked",
   failed: "blocked",
   "turn-ended": "idle",
+  // The engineer paused the space, so it waits on them, and nothing is wrong.
+  paused: "idle",
   ready: "done",
 };
 
@@ -188,6 +192,27 @@ export function showTerminal(address, panes, machine) {
     ? "pane.focus"
     : "terminal.peek";
   return { name, args: { terminal } };
+}
+
+/**
+ * Whether a row's terminal is the one the app has focused, so the row takes the theme's
+ * `selected` colour. The tab bar draws its selected tab in `background`, which is the
+ * panel card's colour too, so the row takes `selected`, as `sheet-tabs` marks the chosen
+ * row of its menu of hidden tabs: docs/dock.md says why. `focused` is what the app's
+ * `focused()` gives: no row has the focus while it names no terminal, or one outside the
+ * herd. The app puts another machine's name in front of a terminal on it, as
+ * `showTerminal` does.
+ * @param {string} address The row's terminal, as heelr gives it.
+ * @param {{ terminal: string | null, shown?: string | null } | null} focused What the app's
+ *   `focused()` gives. A pane that `terminal.show` has given another terminal shows that
+ *   one, as `shown`, and the engineer types into it, so its row has the mark and not the
+ *   pane's own.
+ * @param {string | null} [machine] The machine the space lives on, or none for this one.
+ */
+export function isFocused(address, focused, machine) {
+  const seen = focused?.shown ?? focused?.terminal;
+  if (!seen) return false;
+  return seen === (machine ? `${machine}/${address}` : address);
 }
 
 /**
@@ -321,122 +346,6 @@ export function headline(report) {
   const noun = total === 1 ? "terminal" : "terminals";
   if (counts.length === 0) return `${total} ${noun}`;
   return `${total} ${noun}: ${counts.map(({ status, count }) => `${count} ${status}`).join(", ")}`;
-}
-
-/**
- * The one line the sidebar shows for the shown space: how many things wait on the
- * engineer, in the colour of the most urgent, which heelr lists first. `hint` says more on
- * a hover. A status that failed is the line too, because nothing else in the sidebar
- * would say so.
- * @param {StatusReport | null} report `null` before heelr's first answer.
- * @param {string | null} error Why the last status failed, when it did.
- */
-export function waitingLine(report, error) {
-  if (error)
-    return { text: "Heelr: no status", colour: "blocked", hint: error };
-  if (!report) return { text: "Heelr", colour: "dim", hint: "Asking heelr" };
-  const inbox = report.inbox ?? [];
-  if (inbox.length === 0) {
-    return {
-      text: "Heelr: nothing to do",
-      colour: "dim",
-      hint: "Nothing to do in this space",
-    };
-  }
-  return {
-    text: `Heelr: ${inbox.length} waiting`,
-    colour: colourOf(inbox[0].why),
-    hint: inbox
-      // A space with no drover has no run, role, or terminal to name.
-      .map((item) =>
-        [item.run ?? item.role ?? item.address, labelOf(item, item.why)]
-          .filter(Boolean)
-          .join(" "),
-      )
-      .join(", "),
-  };
-}
-
-/**
- * Whether heelr has anything in the space: a drover, a watcher, a worker, or a reviewer, or
- * something in the inbox or the news. The sidebar's line is left out of a space with none.
- * @param {StatusReport} report
- */
-export function hasHeelr(report) {
-  return (
-    (report.inbox ?? []).length > 0 ||
-    (report.news ?? []).length > 0 ||
-    report.terminals.some((terminal) => Boolean(terminal.role))
-  );
-}
-
-/**
- * The layout's node `id`, wherever it is in the tree. `null` when the layout has no such
- * node, as in a layout Heelr isn't docked into.
- * @param {any} layout The shown layout, as the app gives it, with what the engineer
- *   resized and hid.
- * @param {string} id
- * @returns {any}
- */
-export function nodeOf(layout, id) {
-  if (!layout || typeof layout !== "object") return null;
-  if (layout.id === id) return layout;
-  for (const child of layout.children ?? []) {
-    const node = nodeOf(child, id);
-    if (node !== null) return node;
-  }
-  return null;
-}
-
-/** The layout node that holds the sidebar's line, as `heelr dock` names it. */
-export const LINE_NODE = "heelr-line";
-
-/** How tall the line is while it shows, in px. `heelr dock` gives its node this size. */
-export const LINE_HEIGHT = 30;
-
-/**
- * The app command that shows the sidebar's line when something hid its node, else `null`.
- * The panel's copy runs it too: after a restart the app doesn't start a hidden line, so
- * the line can't show itself, and the panel is the copy the engineer can still open.
- * @param {any} node The line's node in the shown layout, from `nodeOf`.
- */
-export function showCommand(node) {
-  return node?.hidden === true
-    ? { name: "layout.show", args: { id: LINE_NODE } }
-    : null;
-}
-
-/**
- * The app command that takes the sidebar's line out of a space heelr has nothing in, or
- * puts it back in one it has. `null` when the line is already as it should be, when the
- * layout has no line, and before heelr's first answer. A status that failed shows the
- * line, because the line is what says so.
- *
- * The line goes by getting no height. A node the app hides is one whose mod the app
- * doesn't start again after a restart, so a hidden line would never come back. A line
- * with no height still runs. One that something else hid is shown again for that reason,
- * by `showCommand`.
- * @param {StatusReport | null} report
- * @param {string | null} error
- * @param {any} node The line's node in the shown layout, from `nodeOf`.
- */
-export function lineCommand(report, error, node) {
-  if (!node || (!report && !error)) return null;
-  const show = showCommand(node);
-  if (show) return show;
-  const wanted = Boolean(error) || (report !== null && hasHeelr(report));
-  const px = wanted ? LINE_HEIGHT : 0;
-  if (node.size?.px === px) return null;
-  return { name: "layout.resize", args: { id: LINE_NODE, px } };
-}
-
-/**
- * Whether the sidebar is the narrow rail, which has room for an icon and no text. The
- * app's own sidebar mods draw their rail under the same width.
- * @param {any} layout The shown layout, as the app gives it.
- */
-export function onRail(layout) {
-  return (nodeOf(layout, "sidebar")?.size?.px ?? Infinity) < 160;
 }
 
 /**
@@ -709,3 +618,380 @@ export function askNow({ shown, asked, key, keyAsked, running }) {
 export function footItems(clean) {
   return clean ? [CLEAN, ...FOOT] : FOOT;
 }
+
+// The tab bar's Heelr button, the menu it opens, and the panel's label. A tab bar mod draws
+// the button from the shared value the docked signal writes. Every overlay Heelr opens is
+// specified in `overlay`, so each dialog opens alike and from one place.
+
+/** The version of `heelr inbox --all --json` this mod reads. */
+export const ALL_SCHEMA = 1;
+
+/**
+ * The shared value the signal writes and the tab bar's button reads: `{ colour, label,
+ * rows }`. The `heelr-menu` mod reads its rows.
+ */
+export const SIGNAL_KEY = "heelr-signal";
+
+/** The key the tab bar's button shares its bounds under, for `popupAt`. */
+export const ANCHOR_KEY = "heelr-anchor";
+
+/**
+ * Which copy of the mod this is, from its props: the signal that `heelr dock` adds, a
+ * `heelr-line` node that a dock before 2026-12-19 added with `props: { line: true }`, or
+ * the panel. A leftover line draws nothing and asks nothing, until the engineer removes it.
+ * @param {any} props
+ * @returns {"signal" | "line" | "panel"}
+ */
+export function modeOf(props) {
+  if (props?.signal === true) return "signal";
+  if (props?.line === true) return "line";
+  return "panel";
+}
+
+/** The shared value the tab bar's button sets while the pointer is on it. */
+export const HOVER_KEY = "heelr-hover";
+
+/** The shared value the `heelr-menu` popup sets while the pointer is on it. It names the same key. */
+export const MENU_HOVER_KEY = "heelr-menu-hover";
+
+/** The shared value that holds the open popup's overlay id. The `heelr-menu` mod clears it when it closes. */
+export const MENU_OPEN_KEY = "heelr-menu-open";
+
+/**
+ * The shared value the `heelr-menu` popup sets to ask for a dialog, `{ view, at }`, because
+ * the signal opens every overlay. It names the same key.
+ */
+export const OPEN_KEY = "heelr-open";
+
+/** How long the pointer rests on the button before the popup opens, in ms. */
+export const OPEN_AFTER = 250;
+
+/** How long the popup stays after the pointer leaves it and the button, in ms. */
+export const CLOSE_AFTER = 400;
+
+/**
+ * Reads the output of `heelr inbox --all --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, all: AllSpaces } | { ok: false, error: string }}
+ */
+export function parseAll(stdout) {
+  let all;
+  try {
+    all = JSON.parse(stdout);
+  } catch {
+    return { ok: false, error: "heelr printed something that isn't JSON" };
+  }
+  if (all?.schema !== ALL_SCHEMA || !Array.isArray(all.spaces)) {
+    return {
+      ok: false,
+      error: `this mod reads inbox --all schema ${ALL_SCHEMA}, and heelr printed schema ${all?.schema}`,
+    };
+  }
+  return { ok: true, all };
+}
+
+/**
+ * Each machine the app shows a space on, once: `null` for this one, first.
+ * @param {{ machine: string | null }[]} spaces What the app's `spaces()` gives.
+ * @returns {(string | null)[]}
+ */
+export function machinesOf(spaces) {
+  const others = [
+    ...new Set(spaces.map((space) => space.machine).filter(Boolean)),
+  ];
+  return [null, .../** @type {string[]} */ (others)];
+}
+
+/**
+ * An id or an address as the app names it: with the machine in front of it for another
+ * machine, as `wsl/sp1`, and as heelr gives it for this one.
+ * @param {string | null} machine
+ * @param {string} id
+ */
+export const onMachine = (machine, id) => (machine ? `${machine}/${id}` : id);
+
+// The colours of what waits, the most urgent first, and then what the icon takes for work.
+const URGENCY = ["blocked", "done", "idle"];
+
+/**
+ * What the tab bar's button shows, from what each machine's `heelr inbox --all --json`
+ * gave. The icon takes the colour of the most urgent thing that waits in any space, then
+ * the theme's `working` colour while any Heelr agent works, and is muted otherwise. `label`
+ * says the same in words, for a screen reader. `rows` has one row for each space, for the
+ * popup: what a click on it shows, and what waits there. `errors` has a short line for each
+ * machine whose heelr couldn't answer, which the popup lists under the rows. `answered`
+ * names each machine whose heelr did, with `null` for this one, so the popup's Doctor and
+ * Help views run on a machine that has one.
+ * @param {{ machine: string | null, ok: boolean, all?: AllSpaces, error?: string }[]} answers
+ */
+export function signalOf(answers) {
+  /** @type {ReturnType<typeof spaceRow>[]} */
+  const rows = [];
+  /** @type {string[]} */
+  const errors = [];
+  /** @type {(string | null)[]} */
+  const answered = [];
+  for (const answer of answers) {
+    if (!answer.ok || !answer.all) {
+      errors.push(failureLine(answer.machine, answer.error));
+      continue;
+    }
+    answered.push(answer.machine);
+    for (const space of answer.all.spaces) {
+      rows.push(spaceRow(answer.machine, space));
+    }
+  }
+  const waiting = rows.reduce((all, row) => all + row.waiting, 0);
+  const working = rows.reduce((all, row) => all + row.working, 0);
+  const urgent = URGENCY.find((colour) =>
+    rows.some((row) => row.colour === colour),
+  );
+  const colour = urgent ?? (working > 0 ? "working" : "muted");
+  const said = [
+    waiting > 0 ? `${waiting} waiting on you` : "nothing waits on you",
+    ...(working > 0
+      ? [`${working} ${working === 1 ? "agent" : "agents"} working`]
+      : []),
+    ...errors,
+  ];
+  return { colour, label: `Heelr: ${said.join(", ")}`, rows, errors, answered };
+}
+
+/**
+ * What the panel makes of a `heelr` command that ran: its output when it exited 0, and
+ * otherwise why it failed. That's what it printed on stderr, or else the last line it
+ * printed, as `heelr heel` does when it leaves the space paused, or else its exit code.
+ * @param {{ code: number, stdout: string, stderr: string }} result
+ * @returns {{ ok: true, stdout: string } | { ok: false, error: string }}
+ */
+export function ranOf(result) {
+  if (result.code === 0) return { ok: true, stdout: result.stdout };
+  const lines = result.stdout.trim().split("\n");
+  return {
+    ok: false,
+    error:
+      result.stderr.trim() ||
+      lines[lines.length - 1] ||
+      `heelr exited ${result.code}`,
+  };
+}
+
+/**
+ * What the panel's foot says once a label item's command has run: the last line it printed,
+ * or why it couldn't run, which the foot shows in the theme's `blocked` colour.
+ * @param {{ ok: true, stdout: string } | { ok: false, error: string }} ran
+ */
+export function resultLine(ran) {
+  if (ran.ok !== true) return { line: ran.error, failed: true };
+  const lines = ran.stdout.trim().split("\n");
+  return { line: lines[lines.length - 1], failed: false };
+}
+
+/**
+ * One short line for a machine whose heelr couldn't answer, for the popup: the machine,
+ * and the first line of the error alone. A heelr older than the mod prints clap's whole
+ * usage text after the line that says what's wrong.
+ * @param {string | null} machine
+ * @param {string | undefined} error
+ */
+function failureLine(machine, error) {
+  const first =
+    (error ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .find(Boolean) ?? "no answer";
+  const where = machine ? ` on ${machine}` : "";
+  return `couldn't ask heelr${where}: ${first}`;
+}
+
+/**
+ * How many lines the popup lists above its divider: a row for each space, and a line for
+ * each machine that couldn't answer, so the popup opens tall enough for both.
+ * @param {any} signal What the signal shared, or nothing yet.
+ */
+export function popupLines(signal) {
+  return (signal?.rows?.length ?? 0) + (signal?.errors?.length ?? 0);
+}
+
+/**
+ * The most urgent of an inbox's colours, by `URGENCY`, so a paused space's `paused` item,
+ * which comes first, doesn't hide one that's blocked after it. A colour `URGENCY` doesn't
+ * rank comes after those it does, and an empty inbox is muted.
+ * @param {string[]} colours
+ */
+function mostUrgent(colours) {
+  return (
+    URGENCY.find((colour) => colours.includes(colour)) ?? colours[0] ?? "muted"
+  );
+}
+
+/**
+ * One space as the popup lists it: its name, its drover's status, and how many things
+ * wait there, in the colour of the most urgent. `commands` show it: the space, then its
+ * drover's terminal when it has one.
+ * @param {string | null} machine
+ * @param {SpaceSummary} space
+ */
+function spaceRow(machine, space) {
+  const id = onMachine(machine, space.space);
+  const terminal = space.drover
+    ? onMachine(machine, space.drover.address)
+    : null;
+  const inbox = space.inbox;
+  return {
+    id,
+    name: space.space_name ?? space.space,
+    state: space.state,
+    drover: space.drover?.status ?? (space.error ? "unknown" : "no drover"),
+    error: space.error ?? null,
+    waiting: inbox.length,
+    working: space.working,
+    colour: mostUrgent(inbox.map((item) => colourOf(item.why))),
+    commands: [
+      { name: "space.select", args: { id } },
+      ...(terminal ? [{ name: "agent.focus", args: { terminal } }] : []),
+    ],
+  };
+}
+
+/**
+ * What the signal does about the popup, from where the pointer is: `open` once it has
+ * rested on the button for `OPEN_AFTER`, `close` once it has been off both the button and
+ * the popup for `CLOSE_AFTER`, and `null` while it waits. `since` is when the pointer last
+ * came onto the button or left both. A popup that Esc or a click closed while the pointer
+ * was on the button stays shut until the pointer leaves it: `was` says the popup was open
+ * at the last step, and `held` that it's being kept shut. The caller keeps `since` and
+ * `held` for the next step, and steps again after `wait`.
+ * @param {{ button: boolean, menu: boolean, open: boolean, was: boolean, held: boolean, since: number | null }} state
+ * @param {number} now
+ * @returns {{ act: "open" | "close" | null, since: number | null, wait: number | null, held: boolean }}
+ */
+export function menuStep({ button, menu, open, was, held, since }, now) {
+  const kept = button && (held || (was && !open));
+  const over = (button && !kept) || menu;
+  // The pointer is where the popup should be: on it while open, off both while shut.
+  if (over === open) return { act: null, since: null, wait: null, held: kept };
+  const from = since ?? now;
+  const after = open ? CLOSE_AFTER : OPEN_AFTER;
+  if (now - from >= after)
+    return {
+      act: open ? "close" : "open",
+      since: null,
+      wait: null,
+      held: kept,
+    };
+  return { act: null, since: from, wait: after - (now - from), held: kept };
+}
+
+/** The height of one of the popup's rows, and of its divider, in px. */
+export const MENU_ROW = 30;
+
+// The popup's width, and the gap between the button and the popup, in pixels.
+const POPUP_WIDTH = 320;
+const POPUP_GAP = 4;
+
+/**
+ * Where the popup opens, under the tab bar's Heelr button, from the bounds the button
+ * shares as `ANCHOR_KEY`: its right edge under the button's, and its left edge no nearer
+ * the window's than the gap. `null` while the button hasn't shared its bounds, so the
+ * popup waits for them and never opens at the pointer, which can have left the button by
+ * the time the signal opens it.
+ * @param {any} anchor The button's bounds in the window: `x`, `y`, `width`, and `height`.
+ * @returns {{ x: number, y: number } | null}
+ */
+export function popupAt(anchor) {
+  const sides = ["x", "y", "width", "height"];
+  if (!anchor || !sides.every((side) => Number.isFinite(anchor[side])))
+    return null;
+  return {
+    x: Math.max(POPUP_GAP, Math.round(anchor.x + anchor.width - POPUP_WIDTH)),
+    y: Math.round(anchor.y + anchor.height + POPUP_GAP),
+  };
+}
+
+/**
+ * The overlay Heelr opens for `view`, as the app's `openOverlay` takes it. The popup opens
+ * at `at`, which `popupAt` gives. Each dialog is centred, at the width the
+ * panel's other dialog takes, and sizes its own height as they do. The Down dialog is
+ * modal, as `Heelr Clean up` is, because it ends something.
+ * @param {"menu" | "doctor" | "help" | "down"} view
+ * @param {Record<string, unknown>} [props] What the view reads beside its name.
+ * @param {number} [rows] For the popup, how many lines it lists above its divider.
+ * @param {{ x: number, y: number } | null} [at] For the popup, where it opens.
+ * @returns {{ mod: string, props: Record<string, unknown>, kind: "popup" | "dialog", width: number, height?: number, modal?: boolean, at?: { x: number, y: number } }}
+ */
+export function overlay(view, props = {}, rows = 0, at = null) {
+  const spec = { mod: "heelr-menu", props: { view, ...props } };
+  if (view === "menu") {
+    // A row for each space, or one that says there's none, then the divider, Doctor, and Help.
+    const height = (Math.max(rows, 1) + 3) * MENU_ROW + 12;
+    const popup = { ...spec, kind: /** @type {const} */ ("popup") };
+    return { ...popup, width: POPUP_WIDTH, height, ...(at ? { at } : {}) };
+  }
+  return { ...spec, kind: "dialog", width: 0.8, modal: view === "down" };
+}
+
+/**
+ * The items of the menu the panel's label opens, for the shown space's state. Each has
+ * the words it shows, its tooltip, which names the space, and what it does: a `heelr`
+ * command to run, or the Down dialog to open. `Up` waits longer, because `heelr up` holds
+ * the space's lock until the drover has started.
+ * @param {{ state?: string | null, terminals: { role?: string | null }[] } | null} report
+ * @param {string} space The space's name, as the app shows it.
+ */
+export function labelItems(report, space) {
+  const down = {
+    label: "Down",
+    tooltip: `End ${space}'s watcher`,
+    act: "down",
+    args: [],
+  };
+  const drover = report?.terminals.some(
+    (terminal) => terminal.role === "drover",
+  );
+  if (report?.state === "paused") {
+    const heel = {
+      label: "Heel",
+      tooltip: `Resume every Heelr agent in ${space}`,
+      act: "run",
+      args: ["heel"],
+    };
+    // A paused space stays paused after `heelr down`, and `heelr status` lists a watcher
+    // only while it runs, so with none there's no watcher for Down to end.
+    const watching = report.terminals.some(
+      (terminal) => terminal.role === "watch",
+    );
+    return watching ? [heel, down] : [heel];
+  }
+  if (report?.state === "up" && drover) {
+    return [
+      {
+        label: "Stay",
+        tooltip: `Pause every Heelr agent in ${space}`,
+        act: "run",
+        args: ["stay"],
+      },
+      down,
+    ];
+  }
+  return [
+    {
+      label: "Up",
+      tooltip: `Start ${space}'s drover and watcher`,
+      act: "run",
+      args: ["up"],
+    },
+  ];
+}
+
+/** How long a `heelr` command the label's menu runs may take, in ms, by its first word. */
+export function timeoutOf(/** @type {string[]} */ args) {
+  return args[0] === "up" ? 120000 : 10000;
+}
+
+/**
+ * The keys this mod handles, as the help dialog lists them: each key, and what it does.
+ * The panel handles none. `heelr-menu`'s `logic.js` holds a copy, and a test compares them.
+ * @type {[string, string][]}
+ */
+export const KEYS = [];

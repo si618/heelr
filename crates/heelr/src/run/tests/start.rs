@@ -220,6 +220,35 @@ fn start_refuses_when_the_template_is_not_installed() {
 }
 
 #[test]
+fn start_refuses_in_a_paused_space_and_names_heel() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let hc = drover();
+    crate::pause::fixture::pause(folder.path(), "sp1", 1);
+
+    let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 2);
+
+    let refused = result.unwrap_err().to_string();
+    assert!(refused.contains("run `heelr heel`"), "{refused}");
+    assert!(hc.launched.borrow().is_empty());
+}
+
+#[test]
+fn start_holds_the_watchers_lock_until_the_worker_has_started() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    let hc = FakeHc {
+        lock_file: Some(space.watcher_lock()),
+        ..drover()
+    };
+
+    start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1).unwrap();
+
+    assert_eq!(hc.watched.borrow().last(), Some(&("start", true)));
+}
+
+#[test]
 fn start_refuses_a_run_that_is_already_live_in_the_space() {
     let folder = tempfile::tempdir().unwrap();
     let brief = brief_file(folder.path());

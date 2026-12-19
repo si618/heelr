@@ -4,6 +4,7 @@
 pub mod ask;
 pub mod checks;
 pub mod clean;
+pub mod commands;
 pub mod comments;
 pub mod demo;
 pub mod diff;
@@ -24,6 +25,7 @@ pub mod marks;
 #[cfg(test)]
 mod mod_types;
 pub mod news_wait;
+pub mod pause;
 pub mod playbook;
 pub mod publish_artifact;
 pub mod publish_file;

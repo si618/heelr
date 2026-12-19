@@ -55,6 +55,8 @@ pub enum Outcome {
 pub enum Why {
     /// `reflect.on_down` is off, and `--reflect` wasn't given.
     Off,
+    /// `--no-reflect` was given.
+    NotAsked,
     /// No learning is unread, and no run has failed or stopped since the last reflection.
     NothingToRead,
     /// A reflector of the space still reads reflection `n`, in terminal `address`.
@@ -93,6 +95,9 @@ impl Outcome {
             Self::Skipped { why: Why::Off } => {
                 "skipped the reflection: `reflect.on_down` is off, and `heelr down --reflect` starts one anyway".to_string()
             }
+            Self::Skipped { why: Why::NotAsked } => {
+                "skipped the reflection: `heelr down --no-reflect` starts none".to_string()
+            }
             Self::Skipped {
                 why: Why::NothingToRead,
             } => {
@@ -115,6 +120,8 @@ pub struct Options {
     pub drover: bool,
     /// Start a reflection whatever `reflect.on_down` says.
     pub reflect: bool,
+    /// Start no reflection whatever `reflect.on_down` says.
+    pub no_reflect: bool,
     /// The engineer's settings file.
     pub settings: Option<PathBuf>,
     pub installed: Installed,
@@ -146,6 +153,9 @@ fn reflect(
     options: &Options,
     at: u64,
 ) -> Result<Outcome, Error> {
+    if options.no_reflect {
+        return Ok(Outcome::Skipped { why: Why::NotAsked });
+    }
     let space = Space::new(root, id)?.with_settings(options.settings.clone());
     let levels = settings::levels(&space, at)?;
     let on = settings::switch(Key::ReflectOnDown, &Set::default(), &levels);
@@ -174,6 +184,27 @@ fn reflect(
         task_sent: read.reflector.task_sent,
         reason: read.reflector.reason,
         show: show_command(id),
+    })
+}
+
+/// What `heelr down` would do about a reflection, as the panel's Down dialog says it before
+/// the engineer ends the space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ReflectOutlook"))]
+pub struct Outlook {
+    /// Whether `reflect.on_down` is on, so `heelr down` starts a reflection unless told not to.
+    pub on_down: bool,
+    /// Whether a reflection would have something to read: a learning none has read, or a
+    /// run that failed or stopped since the last one.
+    pub to_read: bool,
+}
+
+/// What `heelr down` would do about a reflection of `space`, with the settings `levels`.
+pub fn outlook(space: &Space, levels: &settings::Levels) -> Result<Outlook, Error> {
+    Ok(Outlook {
+        on_down: settings::switch(Key::ReflectOnDown, &Set::default(), levels),
+        to_read: reflector::something_to_read(space)?,
     })
 }
 

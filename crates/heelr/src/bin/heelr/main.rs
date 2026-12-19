@@ -15,10 +15,10 @@ use heelr::publish_artifact::{self, Change};
 use heelr::reflect::{reflector, show, suggestions};
 use heelr::roles::Command as Checked;
 use heelr::{
-    ask, checks, clean, comments, demo, diff, dock, doctor, down, findings, fixes, follow_ups,
-    inbox, learn, marks, news_wait, playbook, publish_file, reflect, report, review, reviewer,
-    reviewers, reviewing, roles, run, run_done, session, settings, space_state, state, status,
-    submit, up, verifier, watch,
+    ask, checks, clean, commands, comments, demo, diff, dock, doctor, down, findings, fixes,
+    follow_ups, inbox, learn, marks, news_wait, pause, playbook, publish_file, reflect, report,
+    review, reviewer, reviewers, reviewing, roles, run, run_done, session, settings, space_state,
+    state, status, submit, up, verifier, watch,
 };
 use serde::Serialize;
 
@@ -43,9 +43,17 @@ fn main() -> ExitCode {
         .var(COMPLETE_VAR)
         .complete();
     let cli = Cli::parse();
-    // Clap refuses a call with neither a command nor `--skill`, so no command means the flag.
+    // Clap refuses a call with no command and neither `--skill` nor `--commands`, so no
+    // command means one of the flags.
     let Some(command) = cli.command else {
-        print!("{SKILL}");
+        if cli.commands {
+            println!(
+                "{}",
+                render(&engineers_commands(), cli.json, commands::Commands::to_text)
+            );
+        } else {
+            print!("{SKILL}");
+        }
         return ExitCode::SUCCESS;
     };
     let hc = HcCli::from_env();
@@ -67,14 +75,16 @@ fn main() -> ExitCode {
                 // The panel ends a `heelr status` that takes 10 seconds, so each call to a
                 // core that answers nothing ends sooner, and says so.
                 let hc = HcCli::from_env().within(CLI_LIMIT);
-                status::report_reviving(
+                let mut report = status::report_reviving(
                     &hc,
                     &root,
                     space.as_deref(),
                     &heelr_program(),
                     days,
                     run::now(),
-                )
+                )?;
+                report.reflect = Some(down::reflection::outlook(&folder, &levels)?);
+                Ok(report)
             })
             .map(|report| {
                 (
@@ -82,7 +92,21 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS,
                 )
             }),
-        Command::Inbox { space, json } => state::root_from_env()
+        Command::Inbox {
+            all: true, json, ..
+        } => state::root_from_env()
+            .and_then(|root| inbox::all::all(&hc, &root, run::now()))
+            .map(|all| {
+                (
+                    render(&all, json, inbox::all::All::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Inbox {
+            space,
+            all: false,
+            json,
+        } => state::root_from_env()
             .and_then(|root| {
                 let inbox = inbox::inbox(&hc, &root, space.as_deref(), run::now())?;
                 let text = render(&inbox, json, inbox::Inbox::to_text);
@@ -292,12 +316,14 @@ fn main() -> ExitCode {
             space,
             drover,
             reflect,
+            no_reflect,
             json,
         } => state::root_from_env()
             .and_then(|root| {
                 let options = down::reflection::Options {
                     drover,
                     reflect,
+                    no_reflect,
                     settings: settings::file_from_env(),
                     installed: reflect::Installed::from_env(),
                 };
@@ -313,6 +339,22 @@ fn main() -> ExitCode {
                 (
                     render(&result, json, down::reflection::Ended::to_text),
                     ExitCode::SUCCESS,
+                )
+            }),
+        Command::Stay { space, json } => state::root_from_env()
+            .and_then(|root| pause::stay(&hc, &root, space.as_deref(), run::now()))
+            .map(|stayed| {
+                (
+                    render(&stayed, json, pause::Stayed::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Heel { space, json } => state::root_from_env()
+            .and_then(|root| pause::heel(&hc, &root, space.as_deref()))
+            .map(|heeled| {
+                (
+                    render(&heeled, json, pause::Heeled::to_text),
+                    heeled.exit_code(),
                 )
             }),
         Command::Run { command } => run_command(&hc, command),
@@ -1230,6 +1272,27 @@ fn playbooks() -> Result<PathBuf, Error> {
     playbook::folder(settings::file_from_env().as_deref())
 }
 
+/// The engineer's commands, in the order `heelr --help` lists them, each with its `--help`
+/// summary and the audience [`args::AUDIENCE`] gives it.
+fn engineers_commands() -> commands::Commands {
+    let cli = Cli::command();
+    let about = |name: &str| {
+        cli.find_subcommand(name)
+            .and_then(clap::Command::get_about)
+            .map(ToString::to_string)
+            .unwrap_or_default()
+    };
+    let described: Vec<(&str, String, commands::Audience)> = args::AUDIENCE
+        .iter()
+        .map(|&(name, audience)| (name, about(name), audience))
+        .collect();
+    commands::Commands::of(
+        described
+            .iter()
+            .map(|(name, about, audience)| (*name, about.as_str(), *audience)),
+    )
+}
+
 fn render<T: Serialize>(value: &T, json: bool, to_text: impl Fn(&T) -> String) -> String {
     if json {
         serde_json::to_string(value).expect("a report is always valid JSON")
@@ -1424,6 +1487,46 @@ mod tests {
 
         assert_eq!(offered, ["re", "rise", "run"]);
         assert_eq!(offered, expected);
+    }
+
+    #[test]
+    fn every_command_has_one_audience_in_the_order_help_lists_them() {
+        let command = Cli::command();
+        let named: Vec<&str> = command
+            .get_subcommands()
+            .map(|subcommand| subcommand.get_name())
+            .collect();
+
+        let audiences: Vec<&str> = args::AUDIENCE.iter().map(|(name, _)| *name).collect();
+
+        assert_eq!(
+            audiences, named,
+            "give each command one audience in args::AUDIENCE, in the order of `Command`"
+        );
+    }
+
+    #[test]
+    fn engineers_commands_leave_out_the_ones_only_an_agent_runs() {
+        let commands = engineers_commands();
+
+        let names: Vec<&str> = commands
+            .commands
+            .iter()
+            .map(|line| line.command.as_str())
+            .collect();
+
+        for agents in ["heelr run", "heelr session", "heelr watch", "heelr news"] {
+            assert!(!names.contains(&agents), "{names:?}");
+        }
+        assert!(names.contains(&"heelr stay"), "{names:?}");
+        let up = commands
+            .commands
+            .iter()
+            .find(|line| line.command == "heelr up");
+        assert_eq!(
+            up.map(|line| line.about.as_str()),
+            Some("Start the space's drover and its watcher, unless it already has them")
+        );
     }
 
     /// The commands the diagram leaves out, because they don't explain the architecture.

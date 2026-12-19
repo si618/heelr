@@ -1,18 +1,38 @@
-//! The layout each app home shows: whether it has Heelr's panel and its sidebar line.
+//! The layout each app home shows: whether it has Heelr's panel and its signal.
 
 use super::*;
 
 #[test]
-fn report_passes_a_shown_layout_that_has_the_panel_and_the_line() {
+fn report_passes_a_shown_layout_that_has_the_panel_and_the_signal() {
     let report = report(&healthy());
 
     let layout = check(&report, "layout");
     assert_eq!(layout.outcome, Outcome::Ok);
     assert_eq!(
         layout.summary,
-        "the layout mine on the machine windows has Heelr's panel and line"
+        "the layout mine on the machine windows has Heelr's panel and signal"
     );
     assert_eq!(layout.fix, None);
+}
+
+#[test]
+fn report_says_nothing_of_a_line_an_older_dock_left() {
+    let install = FakeInstall {
+        files: home_showing(
+            Some("windows"),
+            layout_with(&["heelr", "heelr-signal", "heelr-line"], "heelr"),
+        ),
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    let layout = check(&report, "layout");
+    assert_eq!(layout.outcome, Outcome::Ok);
+    assert_eq!(
+        layout.summary,
+        "the layout mine on the machine windows has Heelr's panel and signal"
+    );
 }
 
 #[test]
@@ -29,7 +49,7 @@ fn report_warns_about_a_shown_layout_without_heelr() {
     assert_eq!(layout.outcome, Outcome::Warn);
     assert_eq!(
         layout.summary,
-        "the layout mine on this machine has no Heelr panel or line"
+        "the layout mine on this machine has no Heelr panel or signal"
     );
     assert_eq!(layout.fix.as_deref(), Some("heelr dock"));
     assert!(report.ok);
@@ -45,12 +65,12 @@ fn report_names_the_one_block_a_layout_lacks() {
         check(&report(&install), "layout").summary.clone()
     };
 
-    let summaries = [summary(&["heelr"]), summary(&["heelr-line"])];
+    let summaries = [summary(&["heelr"]), summary(&["heelr-signal"])];
 
     assert_eq!(
         summaries,
         [
-            "the layout mine on the machine windows has no Heelr line",
+            "the layout mine on the machine windows has no Heelr signal",
             "the layout mine on the machine windows has no Heelr panel",
         ]
     );
@@ -90,7 +110,7 @@ fn report_reads_the_apps_default_layout_when_the_app_home_names_none() {
 
     assert_eq!(
         check(&report, "layout").summary,
-        "the layout main on this machine has no Heelr panel or line"
+        "the layout main on this machine has no Heelr panel or signal"
     );
 }
 
@@ -103,7 +123,7 @@ fn report_warns_about_the_layout_that_install_layouts_made() {
             (
                 None,
                 "layouts/heelr.json",
-                layout_with(&["heelr", "heelr-line"], "heelr-tabs"),
+                layout_with(&["heelr", "heelr-signal"], "heelr-tabs"),
             ),
         ],
         ..healthy()
@@ -156,7 +176,7 @@ fn report_warns_and_reads_no_layout_when_shared_json_is_unread() {
         files: vec![(
             Some("windows"),
             "layouts/main.json",
-            layout_with(&["heelr", "heelr-line"], "heelr"),
+            layout_with(&["heelr", "heelr-signal"], "heelr"),
         )],
         ..healthy()
     };
@@ -190,7 +210,7 @@ fn report_names_every_app_home_whose_layout_has_a_fault() {
     let layout = check(&report, "layout");
     assert_eq!(
         layout.summary,
-        "the layout mine on this machine has no Heelr line; the layout mine on the machine windows has no Heelr panel or line"
+        "the layout mine on this machine has no Heelr signal; the layout mine on the machine windows has no Heelr panel or signal"
     );
     assert_eq!(
         layout.fix.as_deref(),
@@ -200,7 +220,7 @@ fn report_names_every_app_home_whose_layout_has_a_fault() {
 
 #[test]
 fn report_leaves_out_of_a_warning_the_app_home_whose_layout_is_whole() {
-    let mut files = home_showing(None, layout_with(&["heelr", "heelr-line"], "heelr"));
+    let mut files = home_showing(None, layout_with(&["heelr", "heelr-signal"], "heelr"));
     files.extend(home_showing(Some("windows"), layout_with(&[], "spaces")));
     let install = FakeInstall {
         mods: vec![(None, LOGIC), (Some("windows"), LOGIC)],
@@ -212,7 +232,7 @@ fn report_leaves_out_of_a_warning_the_app_home_whose_layout_is_whole() {
 
     assert_eq!(
         check(&report, "layout").summary,
-        "the layout mine on the machine windows has no Heelr panel or line"
+        "the layout mine on the machine windows has no Heelr panel or signal"
     );
 }
 

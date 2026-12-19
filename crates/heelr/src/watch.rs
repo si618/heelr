@@ -88,6 +88,9 @@ fn gap(ms: u64) -> String {
 /// shouldn't.
 const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 
+/// What the watcher writes when it finds the space paused.
+const PAUSED_LINE: &str = "the engineer paused the space with `heelr stay`, so the watcher records news and sends none, and starts no review, until `heelr heel`";
+
 /// Sends the news that waits to the drover once it has its task, as [`deliver`] does.
 /// News sent to a drover that waits for its task would arrive in the same prompt as the
 /// task, so it waits until the drover settles, and the event that settles it sends it.
@@ -217,6 +220,24 @@ fn release(space: &Space, journal: &mut Journal<'_, impl Write>) {
     if let Err(error) = taken::release(space) {
         journal.line(&format!(
             "couldn't record that the watcher sends nothing now: {error}"
+        ));
+    }
+}
+
+/// Cancels the line `hc` holds for the drover once the space is paused. `heelr stay` leaves an
+/// idle drover alone, and `hc` types a held line as soon as the engineer sends or clears
+/// their draft, which would start the drover in a paused space. Held news stays in what
+/// waits, and a held request to publish stays owed, so both go after `heelr heel`.
+fn hold_for_pause(space: &Space, outbox: &mut Outbox<'_>, journal: &mut Journal<'_, impl Write>) {
+    if let Some(drover) = outbox.cancel_news() {
+        release(space, journal);
+        journal.line(&format!(
+            "cancelled the news `hc` held for {drover}, because the space is paused: it goes after `heelr heel`"
+        ));
+    }
+    if let Some(drover) = outbox.cancel_request() {
+        journal.line(&format!(
+            "cancelled the request to publish `hc` held for {drover}, because the space is paused: it goes after `heelr heel`"
         ));
     }
 }
@@ -1134,6 +1155,10 @@ pub fn watch(
     };
     let hc = &alive;
     let mut outbox = Outbox::default();
+    // While `heelr stay` has the space paused, news waits in `pending`, and each delivery
+    // that would start a review waits here, until `heelr heel` resumes it.
+    let mut paused = false;
+    let mut held_deliveries: Vec<News> = Vec::new();
     let mut attempt = 0;
     loop {
         let stream = match hc.events(&space_id) {
@@ -1170,6 +1195,22 @@ pub fn watch(
             let at = now();
             journal.during(at);
             record_alive(&folder, &mut beat_trouble, &mut journal);
+            // A pause is a file, so the watcher reads it at each event, as the engineer's
+            // `heelr stay` and `heelr heel` make no event of their own.
+            let resumed = paused && !folder.paused().exists();
+            if !paused && folder.paused().exists() {
+                paused = true;
+                journal.line(PAUSED_LINE);
+                hold_for_pause(&folder, &mut outbox, &mut journal);
+            }
+            if resumed {
+                paused = false;
+                journal.line(&format!(
+                    "the engineer resumed the space with `heelr heel`, so {} of news and {} waiting deliveries go now",
+                    pending.len(),
+                    held_deliveries.len()
+                ));
+            }
             let quiet = match &event {
                 // A heartbeat every 15 seconds would bury the rest, so it isn't written. It
                 // still goes to the tracker, which counts heartbeats to settle a cleared
@@ -1311,7 +1352,7 @@ pub fn watch(
             // News that `hc` refused is tried again at each heartbeat too, because a drover
             // that sits idle at its prompt makes no other event.
             let retry = heartbeat && !pending.is_empty();
-            if !news.is_empty() || about_drover || held_ended || retry {
+            if !paused && (!news.is_empty() || about_drover || held_ended || retry || resumed) {
                 deliver_to_settled(
                     hc,
                     &folder,
@@ -1327,11 +1368,33 @@ pub fn watch(
             let mut closed = Vec::new();
             // A run that's ready here gets no review, and the line says why.
             let delivered = |item: &&News| item.is_delivery() || item.kind == Kind::Reviewing;
-            for item in news.iter().filter(delivered) {
+            if paused {
+                held_deliveries.extend(news.iter().filter(delivered).cloned());
+            }
+            let deliveries = if resumed {
+                std::mem::take(&mut held_deliveries)
+            } else {
+                Vec::new()
+            };
+            let now_delivered = news.iter().filter(delivered).filter(|_| !paused);
+            for item in deliveries.iter().chain(now_delivered) {
                 let said = reviewing::of_run(hc, &folder, &space_id, &item.run, at);
                 closed.extend(keep(&mut owed, said, None, &mut journal));
             }
-            for ended in &turns_ended {
+            // A review's agent whose turn ends while paused might only have been stopped,
+            // so its review is tried again once the space resumes, from what it recorded.
+            if paused {
+                for ended in &turns_ended {
+                    owed.entry(ended.worktree.clone()).or_insert_with(|| {
+                        let owes = Owed {
+                            worktree: ended.worktree.clone(),
+                            delivered: None,
+                        };
+                        (owes, Complaint::default())
+                    });
+                }
+            }
+            for ended in turns_ended.iter().filter(|_| !paused) {
                 let before = owed.remove(&ended.worktree);
                 let delivered = before.as_ref().and_then(|(owes, _)| owes.delivered.clone());
                 let said = reviewing::turn_ended_among(
@@ -1350,13 +1413,13 @@ pub fn watch(
                     &mut journal,
                 ));
             }
-            if heartbeat {
+            if (heartbeat && !paused) || resumed {
                 for (owes, trouble) in std::mem::take(&mut owed).into_values() {
                     let said = reviewing::retry(hc, &folder, &space_id, &owes, at);
                     closed.extend(keep(&mut owed, said, Some(trouble), &mut journal));
                 }
             }
-            if may_unblock {
+            if may_unblock && !paused {
                 send_waiting(
                     hc,
                     &folder,
@@ -1412,7 +1475,7 @@ pub fn watch(
                     ended_reviews = true;
                 }
             }
-            if ended_reviews {
+            if ended_reviews && !paused {
                 deliver_to_settled(
                     hc,
                     &folder,
@@ -1424,8 +1487,8 @@ pub fn watch(
                     &mut journal,
                 );
                 ask_refused = false;
-                stale = true;
             }
+            stale |= ended_reviews;
             if at >= clean_due {
                 clean_due = at.saturating_add(CLEAN_EVERY_MS);
                 stale |= clean_up(
@@ -1461,7 +1524,7 @@ pub fn watch(
             }
             // Every event is a chance to ask, heartbeats included, so a change that came
             // too soon after the last request is published once the time has passed.
-            if pending.is_empty() && !ask_refused {
+            if pending.is_empty() && !ask_refused && !paused {
                 ask_refused = ask_to_publish(
                     hc,
                     tracker.settled_drover(),

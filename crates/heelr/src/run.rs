@@ -170,6 +170,10 @@ pub fn start(
     check_name(run)?;
     let space_id = space_of(hc, space)?;
     let space = Space::new(root, &space_id)?;
+    // Held until the worker has started, as `heelr stay` holds it while it lists the space's
+    // agents, so a pause either refuses this run or finds its worker and stops it.
+    let _held = crate::up::lock(&space)?;
+    crate::pause::refuse_while_paused(&space, &space_id, "start a run")?;
     // Only the demo's own drover starts runs in a space that runs a demo.
     if let Some(demo) = space.demo() {
         let own = hc.own_address().map(|own| hc.terminal(own)).transpose()?;

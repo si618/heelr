@@ -609,6 +609,10 @@ impl Hc for HcCli {
         self.run(&["kill", address]).map(|_| ())
     }
 
+    fn interrupt(&self, address: &str) -> Result<(), Error> {
+        self.run(&["interrupt", address]).map(|_| ())
+    }
+
     fn events(&self, space: &str) -> Result<Events, Error> {
         let child = Command::new(&self.program)
             .args(["events", "--json", "--label"])

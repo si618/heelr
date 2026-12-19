@@ -3294,12 +3294,14 @@ export const KEYS = [
   ["v", "Mark the file as viewed, and show the next"],
   ["m", "A Markdown file as its source, or as a document again"],
   ["n / p", "The next finding or comment in the file, and the one before"],
+  ["Shift+n", "The finding or comment before, as p is"],
   [
     "Space / Page Down",
     "Scroll the file down by a screen, and at its foot show more of it",
   ],
   ["Shift+Space / Page Up", "Scroll the file up by a screen"],
-  ["Home / End", "The file's top, and its foot"],
+  ["Up / Down", "Scroll the file by a row"],
+  ["Home / End", "The file's top, and its foot, with Ctrl or without"],
   ["Esc", "Close the composer, or the submit bar"],
 ];
 

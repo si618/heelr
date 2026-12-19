@@ -5,8 +5,9 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{ArgGroup, Parser, Subcommand};
 use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
+use heelr::commands::Audience;
 use heelr::{findings, learn, playbook, settings, submit};
 
 #[derive(Parser)]
@@ -15,16 +16,51 @@ use heelr::{findings, learn, playbook, settings, submit};
     about,
     arg_required_else_help = true,
     args_conflicts_with_subcommands = true,
-    after_help = "Agent? Run: heelr --skill"
+    after_help = "Agent? Run: heelr --skill",
+    group(ArgGroup::new("instead").args(["skill", "commands"]).required(true))
 )]
 pub(crate) struct Cli {
-    /// The command to run. `--skill` is the one way to run without one
+    /// The command to run. `--skill` and `--commands` are the ways to run without one
     #[command(subcommand)]
     pub(crate) command: Option<Command>,
     /// Print the manual an agent reads to use `heelr`
-    #[arg(long, required = true)]
+    #[arg(long)]
     pub(crate) skill: bool,
+    /// Print the commands you run, each with what it does, as the Herdr app's help shows them
+    #[arg(long)]
+    pub(crate) commands: bool,
+    /// With `--commands`, print JSON instead of text
+    #[arg(long, requires = "commands")]
+    pub(crate) json: bool,
 }
+
+/// Who runs each command, by its name. `heelr --commands` lists the engineer's, and a test
+/// fails when a command has no audience here, or has two.
+pub(crate) const AUDIENCE: [(&str, Audience); 23] = [
+    ("status", Audience::Both),
+    ("inbox", Audience::Both),
+    ("state", Audience::Both),
+    ("clean", Audience::Engineer),
+    ("doctor", Audience::Both),
+    ("dock", Audience::Engineer),
+    ("undock", Audience::Engineer),
+    ("up", Audience::Engineer),
+    ("down", Audience::Engineer),
+    ("stay", Audience::Engineer),
+    ("heel", Audience::Engineer),
+    ("run", Audience::Agent),
+    ("news", Audience::Agent),
+    ("session", Audience::Agent),
+    ("report", Audience::Both),
+    ("review", Audience::Both),
+    ("learn", Audience::Both),
+    ("reflect", Audience::Both),
+    ("settings", Audience::Engineer),
+    ("playbook", Audience::Both),
+    ("reviewer", Audience::Both),
+    ("demo", Audience::Engineer),
+    ("watch", Audience::Agent),
+];
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -43,8 +79,11 @@ pub(crate) enum Command {
     /// Show what waits on you in a space: blocked agents, and runs that are ready, stopped, or failed
     Inbox {
         /// The space to report on. Defaults to the space of the terminal this runs in
-        #[arg(long)]
+        #[arg(long, conflicts_with = "all")]
         space: Option<String>,
+        /// Report on every space on this machine with a live drover, herd, or watcher: its state, its drover, how many agents work, and its inbox
+        #[arg(long)]
+        all: bool,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,
@@ -94,7 +133,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Put Heelr's panel and its sidebar line into a layout of the Herdr app
+    /// Put Heelr's panel and its signal into a layout of the Herdr app
     Dock {
         /// The layout to dock into. Defaults to the one the app shows. A layout the app
         /// ships is copied to `heelr` first, because the app replaces its own on every start
@@ -108,7 +147,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Take Heelr's panel and its sidebar line out of a layout of the Herdr app
+    /// Take Heelr's panel and its signal out of a layout of the Herdr app
     Undock {
         /// The layout to take them out of. Defaults to the one the app shows
         #[arg(long, value_name = "NAME")]
@@ -154,8 +193,29 @@ pub(crate) enum Command {
         #[arg(long)]
         drover: bool,
         /// Start a reflection even when your `reflect.on_down` is off. With nothing to read, or while a reflector still reads, it starts none
-        #[arg(long)]
+        #[arg(long, conflicts_with = "no_reflect")]
         reflect: bool,
+        /// Start no reflection, even when your `reflect.on_down` is on
+        #[arg(long)]
+        no_reflect: bool,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Pause every Heelr agent in a space: stop each one's turn and hold the watcher's news until `heelr heel`
+    Stay {
+        /// The space to pause. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resume a space `heelr stay` paused: tell each agent it stopped to carry on, and let the watcher send what waited
+    Heel {
+        /// The space to resume. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

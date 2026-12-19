@@ -2,12 +2,28 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  ALL_SCHEMA,
   CLEAN,
   CLEANED_KEY,
+  CLOSE_AFTER,
+  HOVER_KEY,
+  KEYS,
+  MENU_HOVER_KEY,
+  MENU_OPEN_KEY,
+  OPEN_AFTER,
+  OPEN_KEY,
+  SIGNAL_KEY,
+  labelItems,
+  machinesOf,
+  menuStep,
+  onMachine,
+  overlay,
+  parseAll,
+  signalOf,
+  modeOf,
+  timeoutOf,
   age,
   askNow,
-  LINE_HEIGHT,
-  LINE_NODE,
   FOOT,
   footItems,
   OPEN_DEBUG,
@@ -23,15 +39,11 @@ import {
   doneStored,
   doneTabs,
   endCall,
-  hasHeelr,
   headline,
   inboxRows,
   isReviewTab,
   staleFor,
-  lineCommand,
   newCalls,
-  nodeOf,
-  onRail,
   parseReport,
   rowIcon,
   reviewTab,
@@ -39,12 +51,18 @@ import {
   rows,
   shown,
   terminalsKey,
-  showCommand,
   showTerminal,
+  isFocused,
+  popupLines,
+  popupAt,
+  ranOf,
+  resultLine,
   statusColour,
-  waitingLine,
 } from "./logic.js";
 import { CLEANED_KEY as DIALOG_KEY } from "../heelr-clean/logic.js";
+import { readFileSync as readSource } from "node:fs";
+import { KEYS as declaredKeys } from "./logic.js";
+import { undeclared } from "../handled-keys.mjs";
 
 const terminal = (address, status, extra = {}) => ({
   address,
@@ -688,140 +706,6 @@ test("inboxRows are empty for a report without them", () => {
   assert.deepEqual(inboxRows(report(), 1), []);
 });
 
-test("hasHeelr is true for a role, something that waits, or news, and false without", () => {
-  const item = { why: "failed", address: "t9", run: "old" };
-  const told = { at: 0, kind: "ready", run: "old", address: "t9" };
-
-  const results = [
-    hasHeelr(report(terminal("t1", "idle", { role: "drover" }))),
-    hasHeelr({ ...report(terminal("t1", "idle")), inbox: [item] }),
-    hasHeelr({ ...report(), news: [told] }),
-    hasHeelr({ ...report(terminal("t1", "working")), inbox: [], news: [] }),
-    hasHeelr(report()),
-  ];
-
-  assert.deepEqual(results, [true, true, true, false, false]);
-});
-
-test("nodeOf finds a node anywhere in the layout, and says when it has none", () => {
-  const line = { id: "heelr-line", size: { px: 0 } };
-  const layout = {
-    id: "root",
-    children: [
-      { id: "sidebar", children: [line] },
-      { id: "work", children: [{ id: "heelr" }] },
-    ],
-  };
-
-  assert.equal(nodeOf(layout, "heelr-line"), line);
-  assert.deepEqual(nodeOf(layout, "heelr"), { id: "heelr" });
-  assert.equal(nodeOf(layout, "root"), layout);
-  assert.equal(nodeOf(layout, "other"), null);
-  assert.equal(nodeOf(null, "heelr"), null);
-});
-
-test("lineCommand gives the line no height in a space heelr has nothing in, and its height in one it has", () => {
-  const none = report(terminal("t1", "working"));
-  const some = report(terminal("t1", "idle", { role: "drover" }));
-
-  const shrink = lineCommand(none, null, { size: { px: 30 } });
-  const grow = lineCommand(some, null, { size: { px: 0 } });
-
-  assert.equal(LINE_NODE, "heelr-line");
-  assert.equal(LINE_HEIGHT, 30);
-  assert.deepEqual(shrink, {
-    name: "layout.resize",
-    args: { id: "heelr-line", px: 0 },
-  });
-  assert.deepEqual(grow, {
-    name: "layout.resize",
-    args: { id: "heelr-line", px: 30 },
-  });
-});
-
-test("lineCommand leaves a line that is already as it should be", () => {
-  const none = report(terminal("t1", "working"));
-  const some = report(terminal("t1", "idle", { role: "drover" }));
-
-  assert.equal(lineCommand(none, null, { size: { px: 0 } }), null);
-  assert.equal(lineCommand(some, null, { size: { px: 30 } }), null);
-});
-
-test("lineCommand gives a line the engineer resized its own height back", () => {
-  const some = report(terminal("t1", "idle", { role: "drover" }));
-
-  const dragged = lineCommand(some, null, { size: { px: 52 } });
-  const unsized = lineCommand(some, null, {});
-
-  const grow = { name: "layout.resize", args: { id: "heelr-line", px: 30 } };
-  assert.deepEqual(dragged, grow);
-  assert.deepEqual(unsized, grow);
-});
-
-test("lineCommand shows a hidden line, whose mod the app would not start again", () => {
-  const none = report(terminal("t1", "working"));
-  const some = report(terminal("t1", "idle", { role: "drover" }));
-  const hidden = { size: { px: 30 }, hidden: true };
-
-  const commands = [
-    lineCommand(none, null, hidden),
-    lineCommand(some, null, hidden),
-    lineCommand(some, null, { size: { px: 30 }, hidden: false }),
-  ];
-
-  const show = { name: "layout.show", args: { id: "heelr-line" } };
-  assert.deepEqual(commands, [show, show, null]);
-});
-
-test("showCommand shows a hidden line, and leaves any other alone", () => {
-  const commands = [
-    showCommand({ size: { px: 30 }, hidden: true }),
-    showCommand({ size: { px: 0 }, hidden: false }),
-    showCommand({ size: { px: 30 } }),
-    showCommand(null),
-  ];
-
-  const show = { name: "layout.show", args: { id: "heelr-line" } };
-  assert.deepEqual(commands, [show, null, null, null]);
-});
-
-test("lineCommand shows the line for a status that failed, which the line says", () => {
-  const grow = lineCommand(null, "couldn't run heelr", { size: { px: 0 } });
-  const grown = lineCommand(null, "couldn't run heelr", { size: { px: 30 } });
-
-  assert.deepEqual(grow, {
-    name: "layout.resize",
-    args: { id: "heelr-line", px: 30 },
-  });
-  assert.equal(grown, null);
-});
-
-test("lineCommand does nothing before heelr answers, or in a layout with no line", () => {
-  const none = report(terminal("t1", "working"));
-
-  assert.equal(lineCommand(null, null, { size: { px: 30 } }), null);
-  assert.equal(lineCommand(null, null, { hidden: true }), null);
-  assert.equal(lineCommand(none, null, null), null);
-});
-
-test("onRail is true only for a sidebar narrower than the app's own rail width", () => {
-  const sidebar = (size) => ({
-    id: "root",
-    children: [{ id: "sidebar", size }],
-  });
-
-  const results = [
-    onRail(sidebar({ px: 44 })),
-    onRail(sidebar({ px: 159 })),
-    onRail(sidebar({ px: 160 })),
-    onRail(sidebar({ weight: 1 })),
-    onRail({ id: "root" }),
-    onRail(null),
-  ];
-
-  assert.deepEqual(results, [true, true, false, false, false, false]);
-});
-
 test("canClean offers a clean-up unless heelr counts nothing to remove", () => {
   const results = [
     canClean({ ...report(), leftovers: 2 }),
@@ -830,43 +714,6 @@ test("canClean offers a clean-up unless heelr counts nothing to remove", () => {
   ];
 
   assert.deepEqual(results, [true, false, true]);
-});
-
-test("waitingLine counts what waits, in the colour of the most urgent", () => {
-  const inbox = [
-    { why: "needs-you", label: "needs you", address: "t1", role: "drover" },
-    { why: "ready", label: "ready", address: "t2", run: "fix-anchors" },
-    { why: "failed", address: "t3" },
-  ];
-
-  const line = waitingLine({ ...report(), inbox }, null);
-
-  assert.deepEqual(line, {
-    text: "Heelr: 3 waiting",
-    colour: "blocked",
-    hint: "drover needs you, fix-anchors ready, t3 failed",
-  });
-});
-
-test("waitingLine leads with a space that has no drover, in the colour of what's blocked", () => {
-  const inbox = [
-    {
-      why: "no-drover",
-      label: "no drover",
-      address: "",
-      role: null,
-      run: null,
-    },
-    { why: "ready", label: "ready", address: "t2", run: "fix" },
-  ];
-
-  const line = waitingLine({ ...report(), inbox }, null);
-
-  assert.deepEqual(line, {
-    text: "Heelr: 2 waiting",
-    colour: "blocked",
-    hint: "no drover, fix ready",
-  });
 });
 
 test("inboxRows show a space with no drover as a blocked row with what to run", () => {
@@ -904,51 +751,12 @@ test("inboxRows show a drover that hasn't been told its news as a blocked row", 
   ];
 
   const [row] = inboxRows({ ...report(), inbox }, 120000);
-  const line = waitingLine({ ...report(), inbox }, null);
 
   assert.equal(row.colour, "blocked");
   assert.equal(row.label, "not told");
   assert.equal(row.who, "drover");
   assert.equal(row.age, "2 min");
   assert.equal(row.review, null);
-  assert.equal(line.hint, "drover not told");
-});
-
-test("waitingLine takes the colour of a ready run when that's the most urgent", () => {
-  const inbox = [{ why: "ready", label: "ready", address: "t2", run: "fix" }];
-
-  const line = waitingLine({ ...report(), inbox }, null);
-
-  assert.equal(line.text, "Heelr: 1 waiting");
-  assert.equal(line.colour, "done");
-});
-
-test("waitingLine is dim when there is nothing to do, and before heelr has answered", () => {
-  const empty = waitingLine({ ...report(), inbox: [] }, null);
-  const old = waitingLine(report(), null);
-  const asking = waitingLine(null, null);
-
-  assert.deepEqual(empty, {
-    text: "Heelr: nothing to do",
-    colour: "dim",
-    hint: "Nothing to do in this space",
-  });
-  assert.deepEqual(old, empty);
-  assert.deepEqual(asking, {
-    text: "Heelr",
-    colour: "dim",
-    hint: "Asking heelr",
-  });
-});
-
-test("waitingLine says that the status failed, with the reason on a hover", () => {
-  const line = waitingLine(null, "couldn't run heelr: no such file");
-
-  assert.deepEqual(line, {
-    text: "Heelr: no status",
-    colour: "blocked",
-    hint: "couldn't run heelr: no such file",
-  });
 });
 
 test("showTerminal focuses a terminal that has a pane, and peeks at one that has none", () => {
@@ -1474,4 +1282,482 @@ test("terminalsKey keeps each machine's terminals to its own space with the same
     there,
     terminalsKey([remote], { id: "wsl/sp1", machine: "wsl" }),
   );
+});
+
+const summary = (space, extra = {}) => ({
+  space,
+  space_name: `name of ${space}`,
+  state: "up",
+  paused_since: null,
+  drover: { address: "t1", status: "idle" },
+  working: 0,
+  inbox: [],
+  error: null,
+  ...extra,
+});
+const answer = (machine, ...spaces) => ({
+  machine,
+  ok: true,
+  all: { schema: ALL_SCHEMA, spaces },
+});
+const waits = (why) => ({ why, address: "t2", label: why });
+
+test("parseAll reads every space, and refuses what isn't JSON or another schema", () => {
+  const good = parseAll(
+    JSON.stringify({ schema: 1, spaces: [summary("sp1")] }),
+  );
+
+  assert.equal(good.ok, true);
+  assert.equal(good.all.spaces[0].space, "sp1");
+  assert.equal(parseAll("{").ok, false);
+  assert.match(
+    parseAll('{"schema": 2, "spaces": []}').error,
+    /schema 1.*schema 2/,
+  );
+  assert.equal(parseAll('{"schema": 1}').ok, false);
+});
+
+test("machinesOf gives this machine first, then each other machine once", () => {
+  const spaces = [
+    { machine: "wsl" },
+    { machine: null },
+    { machine: "wsl" },
+    { machine: "mac" },
+  ];
+
+  assert.deepEqual(machinesOf(spaces), [null, "wsl", "mac"]);
+  assert.deepEqual(machinesOf([]), [null]);
+});
+
+test("onMachine puts another machine in front, as the app names it", () => {
+  assert.equal(onMachine("wsl", "sp1"), "wsl/sp1");
+  assert.equal(onMachine(null, "sp1"), "sp1");
+});
+
+test("signalOf takes the most urgent colour across spaces, over work", () => {
+  const signal = signalOf([
+    answer(null, summary("sp1", { working: 2, inbox: [waits("ready")] })),
+    answer("wsl", summary("sp2", { inbox: [waits("needs-you")] })),
+  ]);
+
+  assert.equal(signal.colour, "blocked");
+  assert.equal(signal.label, "Heelr: 2 waiting on you, 2 agents working");
+});
+
+test("signalOf is a ready run's colour when that's the most urgent, and paused counts as waiting", () => {
+  const ready = signalOf([
+    answer(null, summary("sp1", { inbox: [waits("ready")] })),
+  ]);
+  const paused = signalOf([
+    answer(null, summary("sp1", { state: "paused", inbox: [waits("paused")] })),
+  ]);
+
+  assert.equal(ready.colour, "done");
+  assert.equal(paused.colour, "idle");
+  assert.equal(paused.label, "Heelr: 1 waiting on you");
+});
+
+test("signalOf finds a blocked item behind a paused space's paused item, in its row too", () => {
+  const signal = signalOf([
+    answer(
+      null,
+      summary("sp1", {
+        state: "paused",
+        inbox: [waits("paused"), waits("turn-ended"), waits("needs-you")],
+      }),
+    ),
+  ]);
+
+  assert.equal(signal.colour, "blocked");
+  assert.equal(signal.rows[0].colour, "blocked");
+});
+
+test("signalOf dims a space whose only item is a kind the mod doesn't know", () => {
+  const signal = signalOf([
+    answer(null, summary("sp1", { inbox: [waits("something-new")] })),
+  ]);
+
+  assert.equal(signal.rows[0].colour, "dim");
+});
+
+test("signalOf is the working colour while an agent works and nothing waits, and muted otherwise", () => {
+  const working = signalOf([answer(null, summary("sp1", { working: 1 }))]);
+  const quiet = signalOf([answer(null, summary("sp1"))]);
+  const none = signalOf([answer(null)]);
+
+  assert.equal(working.colour, "working");
+  assert.equal(working.label, "Heelr: nothing waits on you, 1 agent working");
+  assert.equal(quiet.colour, "muted");
+  assert.equal(quiet.rows[0].colour, "muted");
+  assert.equal(none.colour, "muted");
+  assert.deepEqual(none.rows, []);
+});
+
+test("signalOf says why a machine couldn't be asked, and keeps the others", () => {
+  const signal = signalOf([
+    { machine: "wsl", ok: false, error: "no heelr" },
+    answer(null, summary("sp1")),
+    { machine: "mac", ok: false },
+  ]);
+
+  assert.equal(signal.rows.length, 1);
+  assert.deepEqual(signal.errors, [
+    "couldn't ask heelr on wsl: no heelr",
+    "couldn't ask heelr on mac: no answer",
+  ]);
+  assert.equal(
+    signal.label,
+    "Heelr: nothing waits on you, couldn't ask heelr on wsl: no heelr, couldn't ask heelr on mac: no answer",
+  );
+});
+
+test("signalOf keeps the first line of an error alone, without the usage text after it", () => {
+  const signal = signalOf([
+    {
+      machine: null,
+      ok: false,
+      error:
+        "  \nerror: unexpected argument '--all' found\n\nUsage: heelr inbox [OPTIONS]\n\nFor more information, try '--help'.",
+    },
+  ]);
+
+  assert.deepEqual(signal.errors, [
+    "couldn't ask heelr: error: unexpected argument '--all' found",
+  ]);
+});
+
+test("popupLines counts a row for each space and a line for each failure", () => {
+  const signal = signalOf([
+    { machine: "wsl", ok: false, error: "no heelr" },
+    answer(null, summary("sp1"), summary("sp2")),
+  ]);
+
+  assert.equal(popupLines(signal), 3);
+  assert.equal(popupLines(undefined), 0);
+  assert.equal(popupLines({ rows: [] }), 0);
+});
+
+test("signalOf gives each space a row that shows the space and focuses its drover", () => {
+  const signal = signalOf([
+    answer(
+      "wsl",
+      summary("sp1", { inbox: [waits("turn-ended"), waits("ready")] }),
+    ),
+  ]);
+
+  const [row] = signal.rows;
+  assert.equal(row.id, "wsl/sp1");
+  assert.equal(row.name, "name of sp1");
+  assert.equal(row.drover, "idle");
+  assert.equal(row.waiting, 2);
+  assert.equal(row.colour, "done");
+  assert.deepEqual(row.commands, [
+    { name: "space.select", args: { id: "wsl/sp1" } },
+    { name: "agent.focus", args: { terminal: "wsl/t1" } },
+  ]);
+});
+
+test("signalOf gives a space with no drover a row that only shows the space", () => {
+  const signal = signalOf([
+    answer(null, summary("sp1", { drover: null, space_name: null })),
+  ]);
+
+  const [row] = signal.rows;
+  assert.equal(row.name, "sp1");
+  assert.equal(row.drover, "no drover");
+  assert.deepEqual(row.commands, [
+    { name: "space.select", args: { id: "sp1" } },
+  ]);
+});
+
+test("signalOf says on its row that a space couldn't be read", () => {
+  const signal = signalOf([
+    answer(
+      null,
+      summary("sp1", { drover: null, error: "no state", inbox: [] }),
+    ),
+  ]);
+
+  const [row] = signal.rows;
+  assert.equal(row.drover, "unknown");
+  assert.equal(row.error, "no state");
+  assert.equal(row.waiting, 0);
+  assert.equal(signal.colour, "muted");
+});
+
+const pointer = (extra) => ({
+  button: false,
+  menu: false,
+  open: false,
+  was: false,
+  held: false,
+  since: null,
+  ...extra,
+});
+
+test("menuStep opens the popup once the pointer has rested on the button", () => {
+  const first = menuStep(pointer({ button: true }), 1000);
+  const early = menuStep(pointer({ button: true, since: 1000 }), 1100);
+  const rested = menuStep(
+    pointer({ button: true, since: 1000 }),
+    1000 + OPEN_AFTER,
+  );
+
+  assert.deepEqual(first, {
+    act: null,
+    since: 1000,
+    wait: OPEN_AFTER,
+    held: false,
+  });
+  assert.deepEqual(early, {
+    act: null,
+    since: 1000,
+    wait: OPEN_AFTER - 100,
+    held: false,
+  });
+  assert.deepEqual(rested, {
+    act: "open",
+    since: null,
+    wait: null,
+    held: false,
+  });
+});
+
+test("menuStep keeps the popup while the pointer is on it or the button, and closes it after it leaves both", () => {
+  const onMenu = menuStep(
+    pointer({ menu: true, open: true, was: true, since: 5 }),
+    1000,
+  );
+  const left = menuStep(pointer({ open: true, was: true }), 1000);
+  const gone = menuStep(
+    pointer({ open: true, was: true, since: 1000 }),
+    1000 + CLOSE_AFTER,
+  );
+  const shut = menuStep(pointer({ since: 7 }), 1000);
+
+  assert.deepEqual(onMenu, { act: null, since: null, wait: null, held: false });
+  assert.deepEqual(left, {
+    act: null,
+    since: 1000,
+    wait: CLOSE_AFTER,
+    held: false,
+  });
+  assert.deepEqual(gone, {
+    act: "close",
+    since: null,
+    wait: null,
+    held: false,
+  });
+  assert.deepEqual(shut, { act: null, since: null, wait: null, held: false });
+});
+
+test("menuStep keeps a popup that closed under the pointer shut until the pointer leaves the button", () => {
+  const closed = menuStep(pointer({ button: true, was: true }), 1000);
+  const still = menuStep(pointer({ button: true, held: true }), 5000);
+  const away = menuStep(pointer({ held: true }), 6000);
+  const back = menuStep(pointer({ button: true }), 7000);
+
+  assert.deepEqual(closed, { act: null, since: null, wait: null, held: true });
+  assert.deepEqual(still, { act: null, since: null, wait: null, held: true });
+  assert.equal(away.held, false);
+  assert.equal(back.since, 7000);
+});
+
+test("overlay opens the popup where it's told, tall enough for its lines", () => {
+  const menu = overlay("menu", {}, 2, { x: 900, y: 40 });
+  const empty = overlay("menu");
+
+  assert.deepEqual(menu, {
+    mod: "heelr-menu",
+    props: { view: "menu" },
+    kind: "popup",
+    width: 320,
+    height: 5 * 30 + 12,
+    at: { x: 900, y: 40 },
+  });
+  assert.equal(empty.height, 4 * 30 + 12);
+  assert.equal("at" in empty, false);
+});
+
+test("popupAt puts the popup under the button, its right edge under the button's", () => {
+  const at = popupAt({ x: 1180.4, y: 6, width: 80, height: 26 });
+
+  assert.deepEqual(at, { x: 1180 + 80 - 320, y: 6 + 26 + 4 });
+});
+
+test("popupAt keeps the popup off the window's left edge", () => {
+  const at = popupAt({ x: 10, y: 6, width: 80, height: 26 });
+
+  assert.deepEqual(at, { x: 4, y: 36 });
+});
+
+test("popupAt waits while the button hasn't shared whole bounds", () => {
+  assert.equal(popupAt(undefined), null);
+  assert.equal(popupAt({ x: 10, y: 6, width: 80 }), null);
+  assert.equal(popupAt({ x: 10, y: 6, width: 80, height: "26" }), null);
+});
+
+test("overlay centres each dialog at the width of the panel's other dialog, and only Down is modal", () => {
+  const doctor = overlay("doctor");
+  const down = overlay("down", { space: "sp1" });
+
+  assert.deepEqual(doctor, {
+    mod: "heelr-menu",
+    props: { view: "doctor" },
+    kind: "dialog",
+    width: 0.8,
+    modal: false,
+  });
+  assert.equal(down.modal, true);
+  assert.deepEqual(down.props, { view: "down", space: "sp1" });
+});
+
+test("labelItems offers Up in a space with no drover or that is down", () => {
+  const none = labelItems(null, "web");
+  const down = labelItems({ state: "down", terminals: [] }, "web");
+  const watcherOnly = labelItems(
+    { state: "up", terminals: [{ role: "watch" }] },
+    "web",
+  );
+
+  for (const items of [none, down, watcherOnly]) {
+    assert.deepEqual(items, [
+      {
+        label: "Up",
+        tooltip: "Start web's drover and watcher",
+        act: "run",
+        args: ["up"],
+      },
+    ]);
+  }
+});
+
+test("labelItems offers Stay and Down in a space that is up, and Heel and Down in one that is paused with its watcher", () => {
+  const up = labelItems(
+    { state: "up", terminals: [{ role: "drover" }] },
+    "web",
+  );
+  const paused = labelItems(
+    { state: "paused", terminals: [{ role: "watch" }] },
+    "web",
+  );
+
+  assert.deepEqual(
+    up.map((item) => [item.label, item.tooltip, item.act, item.args]),
+    [
+      ["Stay", "Pause every Heelr agent in web", "run", ["stay"]],
+      ["Down", "End web's watcher", "down", []],
+    ],
+  );
+  assert.deepEqual(
+    paused.map((item) => [item.label, item.tooltip, item.act, item.args]),
+    [
+      ["Heel", "Resume every Heelr agent in web", "run", ["heel"]],
+      ["Down", "End web's watcher", "down", []],
+    ],
+  );
+});
+
+test("labelItems offers Heel alone in a paused space whose watcher heelr down ended", () => {
+  const paused = labelItems(
+    { state: "paused", terminals: [{ role: "drover" }, { role: "worker" }] },
+    "web",
+  );
+
+  assert.deepEqual(
+    paused.map((item) => item.label),
+    ["Heel"],
+  );
+});
+
+test("timeoutOf gives heelr up longer than the other commands", () => {
+  assert.equal(timeoutOf(["up"]), 120000);
+  assert.equal(timeoutOf(["stay"]), 10000);
+});
+
+test("the shared keys are Heelr's own, and the panel handles no key", () => {
+  const keys = [SIGNAL_KEY, HOVER_KEY, MENU_HOVER_KEY, MENU_OPEN_KEY, OPEN_KEY];
+
+  assert.equal(new Set(keys).size, keys.length);
+  assert.ok(keys.every((key) => key.startsWith("heelr-")));
+  assert.deepEqual(KEYS, []);
+});
+
+test("the mod handles no key its KEYS leaves out", () => {
+  const sources = ["main.js", "logic.js"].map((file) =>
+    readSource(new URL(`./${file}`, import.meta.url), "utf8"),
+  );
+
+  const left = undeclared(sources, declaredKeys);
+
+  assert.deepEqual(left, []);
+});
+
+test("modeOf tells the signal, a leftover line, and the panel apart", () => {
+  assert.equal(modeOf({ signal: true }), "signal");
+  assert.equal(modeOf({ line: true }), "line");
+  assert.equal(modeOf({}), "panel");
+  assert.equal(modeOf(undefined), "panel");
+});
+
+test("isFocused marks the row of the terminal the app has focused, on its machine", () => {
+  assert.equal(isFocused("t31x", { terminal: "t31x" }), true);
+  assert.equal(isFocused("t2", { terminal: "t31x" }), false);
+  assert.equal(isFocused("t31x", { terminal: "wsl/t31x" }, "wsl"), true);
+  assert.equal(isFocused("t31x", { terminal: "t31x" }, "wsl"), false);
+});
+
+test("isFocused marks the terminal a pane shows in place of its own", () => {
+  const showing = { terminal: "t2", shown: "t31x" };
+
+  assert.equal(isFocused("t31x", showing), true);
+  assert.equal(isFocused("t2", showing), false);
+  assert.equal(isFocused("t2", { terminal: "t2", shown: null }), true);
+});
+
+test("isFocused marks no row while the focus names no terminal", () => {
+  assert.equal(isFocused("t31x", null), false);
+  assert.equal(isFocused("t31x", { terminal: null }), false);
+});
+
+test("signalOf names each machine whose heelr answered, this one as null", () => {
+  const signal = signalOf([
+    { machine: null, ok: false, error: "no heelr" },
+    answer("wsl", summary("sp1")),
+    { machine: "mac", ok: true },
+    answer("box", summary("sp2")),
+  ]);
+
+  assert.deepEqual(signal.answered, ["wsl", "box"]);
+});
+
+test("resultLine is the last line a command printed, or why it couldn't run", () => {
+  const ran = resultLine({
+    ok: true,
+    stdout: "paused space sp1\nleft worker in t3\n",
+  });
+  const failed = resultLine({ ok: false, error: "couldn't run heelr: gone" });
+
+  assert.deepEqual(ran, { line: "left worker in t3", failed: false });
+  assert.deepEqual(failed, {
+    line: "couldn't run heelr: gone",
+    failed: true,
+  });
+});
+
+test("ranOf gives the output of a command that exited 0, and else stderr, its last line, or its code", () => {
+  const ran = ranOf({ code: 0, stdout: "resumed space sp1\n", stderr: "" });
+  const said = ranOf({ code: 1, stdout: "half\n", stderr: " error: locked\n" });
+  const printed = ranOf({
+    code: 1,
+    stdout:
+      "couldn't tell drover in t1 to carry on: blocked\nspace sp1 is still paused\n",
+    stderr: "",
+  });
+  const silent = ranOf({ code: 2, stdout: "", stderr: "" });
+
+  assert.deepEqual(ran, { ok: true, stdout: "resumed space sp1\n" });
+  assert.deepEqual(said, { ok: false, error: "error: locked" });
+  assert.deepEqual(printed, { ok: false, error: "space sp1 is still paused" });
+  assert.deepEqual(silent, { ok: false, error: "heelr exited 2" });
 });
