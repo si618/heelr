@@ -987,6 +987,57 @@ export function labelItems(report, space, folder = "") {
   ];
 }
 
+/**
+ * The word the panel's label draws between the mark and the space's name. Empty draws
+ * none. The engineer took `Heelr` out on 2026-12-20 to try the label without it, and
+ * `"Heelr"` here puts it back.
+ */
+export const LABEL_WORD = "";
+
+/** What the panel shows for a space whose name is empty, which Herdr doesn't give one. */
+export const UNNAMED = "Unnamed space";
+
+/**
+ * The space's name, as the panel's label and the tooltips of its menu show it. Herdr
+ * names a space nobody named after its first terminal's repository or folder, so only an
+ * empty name, or one of spaces alone, needs `UNNAMED`.
+ * @param {{ name: string }} space
+ */
+export function spaceName(space) {
+  return space.name.trim() === "" ? UNNAMED : space.name;
+}
+
+/**
+ * What the panel's label says after the mark: the space's name, with the machine it's on
+ * when that isn't this one.
+ * @param {{ name: string, machine: string | null } | undefined} space
+ */
+export function spaceTitle(space) {
+  if (!space) return "No space";
+  const name = spaceName(space);
+  return space.machine ? `${name} on ${space.machine}` : name;
+}
+
+/**
+ * What a screen reader announces for the panel's label. It names the space in full,
+ * because the label cuts a long name to fit.
+ * @param {{ name: string, machine: string | null } | undefined} space
+ */
+export function labelAnnounced(space) {
+  return space
+    ? `Heelr in ${spaceTitle(space)}: start, pause, resume, or end this space`
+    : "Heelr: no space is shown";
+}
+
+/**
+ * How long the last `heelr status` took, as the panel's foot says it. Empty until the
+ * first call has answered.
+ * @param {number | null} elapsed In ms.
+ */
+export function statusTiming(elapsed) {
+  return elapsed === null ? "" : `Status in ${elapsed} ms`;
+}
+
 /** How long a `heelr` command the label's menu runs may take, in ms, by its first word. */
 export function timeoutOf(/** @type {string[]} */ args) {
   return args[0] === "up" ? 120000 : 10000;
