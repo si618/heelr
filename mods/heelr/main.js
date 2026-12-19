@@ -411,8 +411,35 @@ export default class Heelr extends View {
       .text_color(t.foreground)
       .child(this.label(t, space));
 
+    // The foot's left: how long the last status took, cut to fit before it moves an icon.
+    // The panel pads its content by 12; the foot takes back 4 of it on the sides and the
+    // bottom, so its icons are 8 from the edge, as the app's footer is, and pads the timing
+    // by 4, so it lines up with the content above it.
+    const footRow = () =>
+      h_flex()
+        .id("heelr-foot")
+        .flex_none()
+        .mx(-4)
+        .mb(-4)
+        .gap(3)
+        .items_center()
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .pl(4)
+            .truncate()
+            .text_color(t.dim)
+            .child(statusTiming(this.elapsed)),
+        );
+    // A call that failed or timed out still took time, and a slow or failing panel is when
+    // the timing is read, so the foot shows it under the error.
     if (this.error)
-      return root.child(div().text_color(t.blocked).child(this.error));
+      return root
+        .child(div().text_color(t.blocked).child(this.error))
+        .child(div().flex_1())
+        .child(div().flex_none().border_t(1).border_color(t.border))
+        .child(footRow());
     if (!this.report)
       return root.child(div().text_color(t.dim).child("Asking heelr"));
 
@@ -578,38 +605,18 @@ export default class Heelr extends View {
         .accessibility_label(label)
         .on_click(() => act())
         .child(svg(icon).size(15).flex_none());
-    // How long the last status took is at the left of the panel's bottom edge, and cut to
-    // fit before it moves an icon. The items sit at the right, with `Heelr Settings` at the
+    // The items sit at the right of the foot, after the timing, with `Heelr Settings` at the
     // right edge, where the app draws its own `Settings`. `Heelr Clean up`, `Heelr Debug`,
     // and `Heelr Settings` each open their dialog on a click, as the app's `Settings` does.
     // `Heelr Clean up` comes straight before `Heelr Debug`, because what it removes is what
-    // the news tells of runs that are over, which `Heelr Debug` shows. The panel pads its
-    // content by 12; the foot takes back 4 of it on the sides and the bottom, so its icons
-    // are 8 from the edge, as the app's footer is, and pads the timing by 4, so it lines up
-    // with the content above it.
-    const foot = h_flex()
-      .id("heelr-foot")
-      .flex_none()
-      .mx(-4)
-      .mb(-4)
-      .gap(3)
-      .items_center()
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .pl(4)
-          .truncate()
-          .text_color(t.dim)
-          .child(statusTiming(this.elapsed)),
-      )
-      .children(
-        footItems(Boolean(space) && canClean(report)).map((item) =>
-          footItem(item.id, item.icon, item.label, () =>
-            run(item.command.name, item.command.args),
-          ),
+    // the news tells of runs that are over, which `Heelr Debug` shows.
+    const foot = footRow().children(
+      footItems(Boolean(space) && canClean(report)).map((item) =>
+        footItem(item.id, item.icon, item.label, () =>
+          run(item.command.name, item.command.args),
         ),
-      );
+      ),
+    );
     // What `heelr status` did about a watcher that had ended or stopped answering is a
     // message, so it's at the foot, over the items. A start that failed is a warning, and
     // shows until a start works.

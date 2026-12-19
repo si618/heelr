@@ -110,7 +110,7 @@ The selected tab itself is drawn in the theme's `background`, unless its program
 
 ## When the panel asks heelr again
 
-The left of the panel's foot says how long the last call took, such as `Status in 15 ms`, in the theme's dim colour. It's empty until the first call answers. Until 2026-12-20 it was at the right of the header, as `status in 15 ms`.
+The left of the panel's foot says how long the last call took, such as `Status in 15 ms`, in the theme's dim colour. It's empty until the first call answers. A call that failed or timed out still shows it, under the error. Until 2026-12-20 it was at the right of the header, as `status in 15 ms`.
 
 The panel runs `heelr status --json --space <id>` when it starts, when the shown space changes, when a terminal in the space changes, and every 5 seconds. The panel also runs it when the clean-up dialog has removed something, and after a command its label ran. It doesn't ask while the window is hidden, and one call ends before the next starts.
 
