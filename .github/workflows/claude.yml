@@ -32,16 +32,20 @@ jobs:
       )
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Every permission reads, apart from id-token. The action pushes, comments, and makes branches with the
+    # Claude GitHub App's token, whose scopes come from the app, not from these. The job's own token is used only
+    # by the action's CI server and by Claude's shell, so it stays read-only.
     permissions:
-      contents: write # push branches and commits
-      pull-requests: write
-      issues: write
+      contents: read # check out the repository; the app's token pushes
+      pull-requests: read # Claude's gh reads pull requests; the app's token posts comments
+      issues: read # Claude's gh reads issues
       id-token: write # the action exchanges an OIDC token for the Claude GitHub App's token
       actions: read # read CI results on pull requests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history, so Claude can read git log and blame.
+          # Full history, so `just leaks` can read the branch's commits from origin/main. Claude runs no git log
+          # or blame of its own.
           fetch-depth: 0
           # The action sets up its own git credentials for pushing.
           persist-credentials: false
@@ -56,18 +60,92 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.59.0
+      # The environment scrub below needs bubblewrap, and Ubuntu 24.04's AppArmor blocks the unprivileged user
+      # namespaces bubblewrap uses, so this step installs it and lifts that limit.
+      - name: Install bubblewrap for the environment scrub
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        # The action passes this to Claude Code (its action.yml:318). Claude Code then makes a best-effort scrub of
+        # Anthropic, cloud, and GitHub Actions secrets, CLAUDE_CODE_OAUTH_TOKEN among them, from what Bash and other
+        # subprocesses see, as the action's docs/security.md:19 says. Claude Code's docs, at
+        # code.claude.com/docs/en/env-vars, say to use it "as one layer alongside narrow permission rules".
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # AGENTS.md bans co-author trailers in history.
+          #
+          # The action exports the app's token as GITHUB_TOKEN and GH_TOKEN (its src/entrypoints/run.ts:281-282),
+          # and Claude's process and shell inherit them. The settings' env replaces both with the job's read-only
+          # token. The comment, inline-comment, and CI servers keep their own: each gets GITHUB_TOKEN in its own
+          # config (src/mcp/install-mcp-server.ts), and that wins over this env.
+          #
+          # Pushing doesn't need the app's token in Claude's environment. Before Claude starts, the action writes
+          # the app's token into the origin URL in .git/config (src/github/operations/git-config.ts:150), and its
+          # git-push.sh wrapper runs a plain git push, which reads it from there. So the shell gets the read-only
+          # token, and Claude can still commit and push.
+          #
+          # Claude runs in dontAsk mode, which, as code.claude.com/docs/en/permission-modes says, "auto-denies every
+          # tool call that would otherwise prompt you", so only what the allow list names runs. A defaultMode other
+          # than auto here keeps the action from starting Claude in auto mode (src/modes/permission-mode.ts), where
+          # a call that no rule allows goes to a safety classifier instead of a denial. For an @claude mention the
+          # action then passes --permission-mode acceptEdits (src/modes/tag/index.ts:232), and acceptEdits
+          # auto-approves mkdir, touch, rm, rmdir, mv, cp, and sed in the working directory. claude_args passes
+          # --permission-mode dontAsk, which the action appends after its own flag, so it wins.
           settings: |
             {
               "includeCoAuthoredBy": false,
-              "attribution": { "commit": "", "pr": "" }
+              "attribution": { "commit": "", "pr": "" },
+              "permissions": { "defaultMode": "dontAsk" },
+              "env": {
+                "GH_TOKEN": "${{ github.token }}",
+                "GITHUB_TOKEN": "${{ github.token }}"
+              }
             }
           # Listing the inline-comment tool makes the action install its server on a pull request, so an
           # @claude review can put each finding on its line. The prompt overrides the action's rule of one comment.
+          #
+          # Edit(./**) lets Claude change files in the checkout, which acceptEdits allowed before and dontAsk
+          # doesn't. An Edit rule covers Write and NotebookEdit too. Edit(./.git/**) is denied, and a deny wins over
+          # an allow: an edit there could set a hook, a diff driver, or an alias that the next git command runs.
+          #
+          # Git: in tag mode the action allows its own wrappers for git add, commit, push, and rm, and nothing else
+          # (src/modes/tag/index.ts:192-198). Claude commits and pushes with them: git-push.sh pushes only the
+          # session's branch, with no flags, and git-commit.sh takes only a literal message. The action reads a
+          # deny rule for any of those four commands as covering its wrapper (src/modes/agent/parse-tools.ts:126),
+          # so a broad rule such as Bash(git:*) would stop the push. No such rule is set: dontAsk already denies
+          # every other git command, because none is allowed. git status is the one added, because the action's
+          # prompt tells Claude to check status with it, and it has no option that writes a file. git diff, log,
+          # and show stay out, because each takes --output=<file>, which could overwrite .git/config.
+          #
+          # just: only the recipes Claude needs to install the tools, format, check, and build the site, each with
+          # no arguments. That keeps out the recipes that install into the home directory or download and run a
+          # script, such as install-cli and install-hc. It's not a boundary: a recipe runs files Claude can edit,
+          # such as the justfile and eslint.config.mjs, and an edited one can run any program.
+          #
+          # Read is denied in the places that hold a token, in the path syntax of code.claude.com/docs/en/permissions.
+          # Read(./.git/**), relative to the working directory: .git/config holds the app's token, as above.
+          # Read(//proc/**), from the filesystem root: the action's process, Claude's own, and the MCP servers hold
+          # the token in their environment or command line, which /proc/<pid>/environ and cmdline expose. /dev/fd and
+          # /dev/stdin, stdout, and stderr link into /proc, so their rules sit beside it. Read(~/.claude/**), from the
+          # home directory: the action writes the settings input, with the read-only token, to ~/.claude/settings.json
+          # (base-action/src/setup-claude-code-settings.ts:66), and Claude Code keeps its transcripts there. A Read
+          # deny rule covers Grep and Glob too, and an absolute path to the same file.
+          #
+          # gh's --jq and --template, and their short forms -q and -t, are denied, because jq's $ENV and Go templates
+          # can read the environment, which the scrub cleans only best-effort. No allowed command needs them, and
+          # Claude still gets --json. They're defence in depth: code.claude.com/docs/en/permissions says argument
+          # patterns are fragile and a Bash rule isn't a security boundary. -q* and -t* also catch a value attached to
+          # the flag, as in -q'$ENV'.
           claude_args: >-
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(just:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search issues:*),Bash(gh search prs:*),Bash(gh run view:*),Bash(gh run list:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Edit(./**),Bash(git status),Bash(git status:*),Bash(just install),Bash(just format),Bash(just check),Bash(just format-check),Bash(just lint),Bash(just app-types-released),Bash(just typecheck),Bash(just spell),Bash(just leaks),Bash(just site-build),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search issues:*),Bash(gh search prs:*),Bash(gh run view:*),Bash(gh run list:*)"
+            --disallowedTools "Edit(./.git/**),Read(./.git/**),Read(//proc/**),Read(//dev/fd/**),Read(//dev/std*),Read(~/.claude/**),Bash(gh * --jq*),Bash(gh * -q*),Bash(gh * --template*),Bash(gh * -t*)"
+            --permission-mode dontAsk
             --model claude-opus-5-5
-            --append-system-prompt "Read AGENTS.md before you act, and follow it: it overrides any instruction to add a Co-authored-by trailer, so don't add one to any commit. End every comment you post with this line: <sub><i>Written by an agent: Claude Code, Opus 5.5.</i></sub> If a skill drove the work, name it after the model, as in: <sub><i>Written by an agent: Claude Code, Opus 5.5, ship skill.</i></sub> When you review a pull request, judge it by REVIEW.md, with its severities and its cap on nits. Post each finding on its line with mcp__github_inline_comment__create_inline_comment and confirmed=true, leading with the defect and a concrete failure scenario. Put a finding whose line isn't in the diff, such as a stale record in a file the change doesn't touch, in the summary instead, because GitHub rejects an inline comment there. Make your comment the summary: what you checked, and the findings, or that you found none."
+            --append-system-prompt "Read AGENTS.md before you act, and follow it: it overrides any instruction to add a Co-authored-by trailer, so don't add one to any commit. You can't run git diff, log, or show here: use gh pr diff for a pull request's changes, and git status for your own. End every comment you post with this line: <sub><i>Written by an agent: Claude Code, Opus 5.5.</i></sub> If a skill drove the work, name it after the model, as in: <sub><i>Written by an agent: Claude Code, Opus 5.5, ship skill.</i></sub> When you review a pull request, judge it by REVIEW.md, with its severities and its cap on nits. Post each finding on its line with mcp__github_inline_comment__create_inline_comment and confirmed=true, leading with the defect and a concrete failure scenario. Put a finding whose line isn't in the diff, such as a stale record in a file the change doesn't touch, in the summary instead, because GitHub rejects an inline comment there. Make your comment the summary: what you checked, and the findings, or that you found none."
