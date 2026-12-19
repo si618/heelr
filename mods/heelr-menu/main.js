@@ -467,7 +467,7 @@ export default class HeelrMenu extends View {
   help(t) {
     const commands = this.result?.commands ?? [];
     const line = this.busy
-      ? "Asking heelr for your commands"
+      ? "Loading Heelr's commands"
       : (this.error ?? "Heelr's commands and keys");
     const content = [
       this.heading(t, "Commands"),
@@ -607,7 +607,7 @@ export default class HeelrMenu extends View {
             )
         : [
             tick("reflect", "Reflect on what the agents learned"),
-            tick("drover", "End the drover as well"),
+            tick("drover", "End the drover too"),
           ];
     const buttons =
       this.ended !== null

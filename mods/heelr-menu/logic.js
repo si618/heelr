@@ -40,7 +40,7 @@ export const MOD_KEYS = [
   { mod: "heelr", title: "The Heelr panel", keys: [] },
   {
     mod: "heelr-review",
-    title: "A review",
+    title: "The review pane",
     keys: [
       ["j / k", "The next file, and the one before"],
       ["v", "Mark the file as viewed, and show the next"],
@@ -75,7 +75,7 @@ export const MOD_KEYS = [
     title: "Heelr Clean up",
     keys: [["Esc", "Close the dialog and remove nothing"]],
   },
-  { mod: "heelr-menu", title: "This menu", keys: [] },
+  { mod: "heelr-menu", title: "The Heelr menu", keys: [] },
 ];
 
 /** The sections of the help dialog's `Keys`: each mod that handles a key. */
@@ -92,7 +92,7 @@ export function keySections() {
  */
 export function menuRows(signal) {
   if (!signal || !Array.isArray(signal.rows))
-    return { rows: [], errors: [], said: "Asking heelr about every space" };
+    return { rows: [], errors: [], said: "Checking every space" };
   const errors = Array.isArray(signal.errors) ? signal.errors : [];
   if (signal.rows.length === 0 && errors.length === 0)
     return {

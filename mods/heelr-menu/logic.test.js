@@ -116,7 +116,7 @@ test("menuRows waits for the signal, says when no space has Heelr in it, and giv
   assert.deepEqual(menuRows(null), {
     rows: [],
     errors: [],
-    said: "Asking heelr about every space",
+    said: "Checking every space",
   });
   assert.deepEqual(menuRows({ rows: [] }), {
     rows: [],
@@ -124,10 +124,7 @@ test("menuRows waits for the signal, says when no space has Heelr in it, and giv
     said: "No space has a drover, herd, or watcher",
   });
   assert.deepEqual(menuRows({ rows }), { rows, errors: [], said: null });
-  assert.equal(
-    menuRows({ colour: "muted" }).said,
-    "Asking heelr about every space",
-  );
+  assert.equal(menuRows({ colour: "muted" }).said, "Checking every space");
 });
 
 test("menuRows lists each failure, and says nothing more when every machine failed", () => {
