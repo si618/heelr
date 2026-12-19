@@ -241,6 +241,7 @@ pub fn up_with_options(
     let named = options.named;
     let space_id = space_of(hc, space)?;
     let own = Space::new(root, &space_id)?;
+    // Checked again under the lock in `up_with`. This one refuses before a setting is written.
     crate::pause::refuse_while_paused(&own, &space_id, "start a drover")?;
     if let Some(demo) = own.demo() {
         return Err(Error::DemoRunning {
@@ -416,6 +417,9 @@ pub(crate) fn up_with(
     // that starts the watcher run wholly before or after it, and the terminals it lists
     // decide both the drover and the watcher.
     let _held = lock(&folder)?;
+    // Under the lock, as `heelr stay` lists the space's agents under it, so a pause either
+    // refuses this drover or finds it and stops it.
+    crate::pause::refuse_while_paused(&folder, &space_id, "start a drover")?;
     // Everything is read before anything starts, so a failure leaves the space as it was.
     let terminals = live_terminals(hc, &space_id)?;
     // The engineer's own terminal is in one of the app's tabs, so the space's name is known
@@ -648,6 +652,28 @@ mod tests {
         );
         assert!(hc.launched.borrow().is_empty());
         assert!(hc.programs.borrow().is_empty());
+    }
+
+    #[test]
+    fn up_with_refuses_a_paused_space_once_it_holds_the_lock() {
+        let state = tempfile::tempdir().unwrap();
+        let hc = shell();
+        crate::pause::fixture::pause(state.path(), "sp1", 1);
+
+        let result = up_with(
+            &hc,
+            state.path(),
+            "sp1",
+            Path::new("/bin/heelr"),
+            false,
+            &Extras::default(),
+        );
+
+        assert!(
+            matches!(result, Err(Error::Paused { what: "start a drover", .. })),
+            "{result:?}"
+        );
+        assert!(hc.launched.borrow().is_empty());
     }
 
     #[test]
