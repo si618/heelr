@@ -148,8 +148,9 @@ pub struct Stayed {
     /// When the space was paused. An earlier pause keeps its time.
     pub since: u64,
     /// Whether the space was already paused, so it keeps the first pause's time. Each agent
-    /// that worked was still stopped, and is in `interrupted` or `failed`. The agents that
-    /// didn't work aren't listed in `left`.
+    /// that worked was still stopped, and is in `interrupted` or `failed`, except the
+    /// terminal that ran `heelr stay`, which is never stopped and is in no list. The agents
+    /// that didn't work aren't listed in `left`.
     pub already: bool,
     /// The agents whose stop key was pressed.
     pub interrupted: Vec<String>,
