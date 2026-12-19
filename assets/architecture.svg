@@ -44,10 +44,10 @@
 <text x="58" y="234" class="mono small muted" text-anchor="start">you talk to the drover here</text>
 <rect x="46" y="254" width="328" height="54" rx="10" class="inner"/>
 <text x="58" y="276" class="h3" text-anchor="start">heelr panel mod</text>
-<text x="58" y="296" class="mono small muted" text-anchor="start">inbox · herd · debug · settings</text>
+<text x="58" y="296" class="mono small muted" text-anchor="start">inbox · herd · tab bar signal</text>
 <rect x="46" y="316" width="328" height="54" rx="10" class="inner"/>
-<text x="58" y="338" class="h3" text-anchor="start">heelr-settings · -debug · -clean dialogs</text>
-<text x="58" y="358" class="mono small muted" text-anchor="start">settings · news · logs · clean up</text>
+<text x="58" y="338" class="h3" text-anchor="start">heelr-menu · -settings · -debug · -clean</text>
+<text x="58" y="358" class="mono small muted" text-anchor="start">popup · doctor · help · down · logs</text>
 <rect x="46" y="378" width="328" height="54" rx="10" class="inner"/>
 <text x="58" y="400" class="h3" text-anchor="start">heelr-review pane mod</text>
 <text x="58" y="420" class="mono small muted" text-anchor="start">a round&#x27;s diff · findings · comments</text>
@@ -81,7 +81,7 @@
 <rect x="844" y="192" width="310" height="216" rx="10" class="inner"/>
 <text x="856" y="214" class="h3" text-anchor="start">state dir · spaces/&lt;space&gt;/</text>
 <text xml:space="preserve" x="856" y="236" class="mono" text-anchor="start">news.jsonl  progress.jsonl</text>
-<text xml:space="preserve" x="856" y="252" class="mono" text-anchor="start">watch.jsonl  report*</text>
+<text xml:space="preserve" x="856" y="252" class="mono" text-anchor="start">watch.jsonl  report*  paused.json</text>
 <text xml:space="preserve" x="856" y="268" class="mono" text-anchor="start">watcher-down, -debug, -heartbeat</text>
 <text xml:space="preserve" x="856" y="284" class="mono" text-anchor="start">sessions.jsonl  learnings.jsonl</text>
 <text xml:space="preserve" x="856" y="300" class="mono" text-anchor="start">playbook.md  reviewers/&lt;name&gt;.md</text>
