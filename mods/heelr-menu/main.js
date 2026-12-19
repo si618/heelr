@@ -22,8 +22,10 @@ import {
   SIGNAL_KEY,
   SITE,
   answerOf,
+  checkingLeft,
   dialogMachine,
   dialogSize,
+  doctorLine,
   doctorRows,
   downArgs,
   downLead,
@@ -53,6 +55,17 @@ const HELP_MS = 10000;
 // `heelr down` ends terminals and might start a reflector.
 const DOWN_MS = 60000;
 
+// The frames of a spinner, which the app's own mods draw the same way.
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/**
+ * A spinner, for something the dialog waits for, as `heelr-clean` draws one. The app draws
+ * its frames itself, so it costs no render.
+ * @param {Theme} t
+ */
+const spinner = (t) =>
+  div().flex_none().text_color(t.working).child(" ").frames(SPINNER, 90);
+
 // The font of a command: the terminals' own.
 const mono = () =>
   /** @type {string | undefined} */ (settings().font_family) ??
@@ -71,6 +84,9 @@ export default class HeelrMenu extends View {
     /** @type {string | null} */
     this.error = null;
     this.busy = false;
+    // When the Doctor dialog's last check ended, which its header says.
+    /** @type {Date | null} */
+    this.checked = null;
     const start = downStart(props()?.reflect);
     /** @type {{ reflect: boolean, drover: boolean }} */
     this.ticks = start.ticks;
@@ -134,8 +150,13 @@ export default class HeelrMenu extends View {
   ask(cx, args, parse, timeout) {
     this.busy = true;
     this.error = null;
+    const started = Date.now();
     cx.spawn(async (cx) => {
       const ran = await this.heelr(args, timeout);
+      // A check that ends at once still shows that it ran.
+      if (this.view === "doctor")
+        await cx.sleep(checkingLeft(started, Date.now()));
+      this.checked = new Date();
       const parsed = answerOf(ran, parse);
       this.result = parsed.ok === true ? parsed.value : null;
       this.error = parsed.ok === true ? null : parsed.error;
@@ -412,9 +433,12 @@ export default class HeelrMenu extends View {
    */
   doctor(t) {
     const report = this.result ? doctorRows(this.result) : null;
-    const line = this.busy
-      ? "Checking the install"
-      : (this.error ?? report?.headline ?? "");
+    const line = doctorLine({
+      busy: this.busy === true,
+      error: this.error,
+      headline: report?.headline ?? null,
+      at: this.checked,
+    });
     const again = this.busy
       ? null
       : (/** @type {Context} */ cx) =>
@@ -422,6 +446,8 @@ export default class HeelrMenu extends View {
     const content = (report?.rows ?? []).map((row) =>
       h_flex()
         .id(`doctor-${row.id}`)
+        // While a check runs, the rows it might change are dimmed.
+        .when(this.busy, (el) => el.opacity(0.5))
         .gap(12)
         .items_start()
         .py(4)
@@ -452,6 +478,8 @@ export default class HeelrMenu extends View {
       title: "Heelr Doctor",
       line,
       buttons: [
+        // The spinner is beside the button that started the check.
+        ...(this.busy ? [spinner(t)] : []),
         this.button(t, "doctor-again", "Check again", false, again),
         this.closeButton(t),
       ],

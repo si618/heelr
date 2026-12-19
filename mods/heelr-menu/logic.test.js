@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  CHECKING_FLOOR_MS,
   COMMANDS_SCHEMA,
   DOCTOR_SCHEMA,
   HEIGHT_FLOOR,
@@ -16,8 +17,11 @@ import {
   SITE,
   WIDTH_SHARE,
   answerOf,
+  checkingLeft,
+  clockTime,
   dialogMachine,
   dialogSize,
+  doctorLine,
   doctorRows,
   downArgs,
   downLead,
@@ -232,6 +236,74 @@ test("doctorRows says every check passed, or counts the warnings alone", () => {
     doctorRows({ checks: [check("warn"), check("warn")] }).headline,
     "2 warnings",
   );
+});
+
+test("checkingLeft waits out the rest of the floor, and nothing once it has passed", () => {
+  const started = 1000;
+
+  assert.equal(CHECKING_FLOOR_MS, 600);
+  assert.equal(checkingLeft(started, started + 150), 450);
+  assert.equal(checkingLeft(started, started + 600), 0);
+  assert.equal(checkingLeft(started, started + 2500), 0);
+});
+
+test("clockTime gives the local time of day in 24 hours, each part in two digits", () => {
+  const at = new Date(2026, 11, 19, 14, 2, 31);
+
+  const said = clockTime(at);
+
+  assert.equal(said, "14:02:31");
+  assert.equal(clockTime(new Date(2026, 11, 19, 9, 5, 7)), "09:05:07");
+});
+
+test("doctorLine says it's checking while busy, whatever the last check said", () => {
+  const at = new Date(2026, 11, 19, 14, 2, 31);
+
+  const line = doctorLine({
+    busy: true,
+    error: "boom",
+    headline: "2 warnings",
+    at,
+  });
+
+  assert.equal(line, "Checking the install");
+});
+
+test("doctorLine gives how the check went and when it ended", () => {
+  const at = new Date(2026, 11, 19, 14, 2, 31);
+
+  const line = doctorLine({
+    busy: false,
+    error: null,
+    headline: "4 warnings",
+    at,
+  });
+
+  assert.equal(line, "4 warnings, checked at 14:02:31");
+});
+
+test("doctorLine says a check failed, and when, in the same place", () => {
+  const at = new Date(2026, 11, 19, 14, 2, 31);
+
+  const line = doctorLine({
+    busy: false,
+    error: "couldn't run heelr: not found",
+    headline: null,
+    at,
+  });
+
+  assert.equal(line, "Check failed at 14:02:31: couldn't run heelr: not found");
+});
+
+test("doctorLine gives the bare headline or error, or nothing, before any check has ended", () => {
+  const blank = { busy: false, error: null, headline: null, at: null };
+
+  assert.equal(doctorLine(blank), "");
+  assert.equal(
+    doctorLine({ ...blank, headline: "Every check passed" }),
+    "Every check passed",
+  );
+  assert.equal(doctorLine({ ...blank, error: "boom" }), "boom");
 });
 
 test("downArgs runs heelr down in the space, reflecting or not as ticked, and ends the drover only when ticked", () => {
