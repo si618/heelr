@@ -64,7 +64,7 @@ import {
   popupAt,
   ranOf,
   resultLine,
-  staleFor,
+  dropFor,
   timeoutOf,
   newCalls,
   parseReport,
@@ -150,17 +150,21 @@ export default class Heelr extends View {
     });
   }
 
-  /** @param {Context} cx */
-  refresh(cx) {
+  /**
+   * @param {Context} cx
+   * @param {boolean} [rendering] Whether a render calls it, which mustn't notify.
+   */
+  refresh(cx, rendering = false) {
     const space = spaces().find((s) => s.active);
     if (!space) return;
     // Another space's report isn't this one's, so no click lands on its rows while
     // heelr is asked.
-    if (staleFor(this.asked, space.id)) {
+    const step = dropFor({ asked: this.asked, shown: space.id, rendering });
+    if (step.drop) {
       this.report = null;
       this.error = null;
-      cx.notify();
     }
+    if (step.notify) cx.notify();
     this.asked = space.id;
     // A call can take longer than the timer's interval. Wait for it instead of starting another.
     const ticket = beginCall(this.calls, space.id);
@@ -395,7 +399,7 @@ export default class Heelr extends View {
         running: this.calls.pending?.space ?? null,
       })
     )
-      this.refresh(cx);
+      this.refresh(cx, true);
 
     // A card, as the app's Files and Changes panels beside it are.
     const root = v_flex()

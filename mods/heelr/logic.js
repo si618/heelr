@@ -152,6 +152,19 @@ function rowKey(seen, name) {
 export const staleFor = (asked, shown) => asked !== null && asked !== shown;
 
 /**
+ * What the panel does with the report it holds before it asks about the shown space.
+ * `drop`: it's another space's, as `staleFor` says. `notify`: draw the panel again, so
+ * the dropped report goes at once. The app throws on `cx.notify()` during a render and
+ * keeps the frame before it, so only an event or a task asks. A render draws what it
+ * dropped without asking, because it builds the panel after.
+ * @param {{ asked: string | null, shown: string, rendering: boolean }} state
+ */
+export function dropFor({ asked, shown, rendering }) {
+  const drop = staleFor(asked, shown);
+  return { drop, notify: drop && !rendering };
+}
+
+/**
  * What waits on the engineer, as rows, in the order heelr gave: the most urgent first.
  * A run whose work heelr can place also has `review`, the command that opens its review.
  * A row's `key` is its own, because `address` isn't: a run with drafts and no terminal
