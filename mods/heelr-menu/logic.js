@@ -244,13 +244,36 @@ export function doctorRows(report) {
 export const CHECKING_FLOOR_MS = 600;
 
 /**
- * How long the Doctor dialog still waits, once a check has ended, so its busy state has
- * shown for `CHECKING_FLOOR_MS`.
- * @param {number} started When the check started, in ms.
- * @param {number} now
+ * Runs a dialog's call, and waits out the rest of `floor` ms after it when there's any left.
+ * It always settles with an answer, whatever throws, so the dialog's busy state always
+ * ends: a call that throws gives its error, and a wait that throws is skipped. With nothing
+ * left to wait, it doesn't sleep at all.
+ * @template T
+ * @param {() => Promise<{ ok: true, value: T } | { ok: false, error: string }>} call
+ * @param {{ floor: number, now: () => number, sleep: (ms: number) => Promise<unknown> }} clock
+ * @returns {Promise<{ ok: true, value: T } | { ok: false, error: string }>}
  */
-export function checkingLeft(started, now) {
-  return Math.max(0, CHECKING_FLOOR_MS - (now - started));
+export async function answerAtLeastAfter(call, { floor, now, sleep }) {
+  const started = now();
+  /** @type {{ ok: true, value: T } | { ok: false, error: string }} */
+  let answer;
+  try {
+    answer = await call();
+  } catch (error) {
+    answer = {
+      ok: false,
+      error: String(/** @type {Error} */ (error)?.message ?? error),
+    };
+  }
+  const left = Math.max(0, floor - (now() - started));
+  if (left > 0) {
+    try {
+      await sleep(left);
+    } catch {
+      // The wait only keeps the spinner on screen. Without it the answer is still true.
+    }
+  }
+  return answer;
 }
 
 /**

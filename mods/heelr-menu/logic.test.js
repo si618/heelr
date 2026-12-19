@@ -16,8 +16,8 @@ import {
   SIGNAL_KEY,
   SITE,
   WIDTH_SHARE,
+  answerAtLeastAfter,
   answerOf,
-  checkingLeft,
   clockTime,
   dialogMachine,
   dialogSize,
@@ -238,13 +238,72 @@ test("doctorRows says every check passed, or counts the warnings alone", () => {
   );
 });
 
-test("checkingLeft waits out the rest of the floor, and nothing once it has passed", () => {
-  const started = 1000;
+test("answerAtLeastAfter waits out the rest of the floor after a quick call", async () => {
+  let at = 1000;
+  const slept = [];
+  const call = async () => {
+    at += 150;
+    return { ok: true, value: "report" };
+  };
+
+  const answer = await answerAtLeastAfter(call, {
+    floor: CHECKING_FLOOR_MS,
+    now: () => at,
+    sleep: async (ms) => slept.push(ms),
+  });
 
   assert.equal(CHECKING_FLOOR_MS, 600);
-  assert.equal(checkingLeft(started, started + 150), 450);
-  assert.equal(checkingLeft(started, started + 600), 0);
-  assert.equal(checkingLeft(started, started + 2500), 0);
+  assert.deepEqual(slept, [450]);
+  assert.deepEqual(answer, { ok: true, value: "report" });
+});
+
+test("answerAtLeastAfter doesn't sleep when the call took the floor or longer", async () => {
+  let at = 1000;
+  const slept = [];
+  const clock = {
+    floor: 600,
+    now: () => at,
+    sleep: async (ms) => slept.push(ms),
+  };
+
+  await answerAtLeastAfter(async () => {
+    at += 600;
+    return { ok: true, value: 1 };
+  }, clock);
+  await answerAtLeastAfter(async () => {
+    at += 700;
+    return { ok: true, value: 2 };
+  }, clock);
+
+  assert.deepEqual(slept, []);
+});
+
+test("answerAtLeastAfter answers with the error when the call throws", async () => {
+  const call = async () => {
+    throw new Error("exec gave up");
+  };
+
+  const answer = await answerAtLeastAfter(call, {
+    floor: 0,
+    now: () => 0,
+    sleep: async () => {},
+  });
+
+  assert.deepEqual(answer, { ok: false, error: "exec gave up" });
+});
+
+test("answerAtLeastAfter still answers when the wait throws", async () => {
+  const call = async () => ({ ok: true, value: "report" });
+
+  const answer = await answerAtLeastAfter(call, {
+    floor: 600,
+    now: () => 0,
+    sleep: async () => {
+      throw new Error("no host call in progress");
+    },
+  });
+
+  assert.deepEqual(answer, { ok: true, value: "report" });
 });
 
 test("clockTime gives the local time of day in 24 hours, each part in two digits", () => {

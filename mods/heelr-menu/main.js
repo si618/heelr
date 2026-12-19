@@ -20,9 +20,10 @@ import {
   MENU_ROW,
   OPEN_KEY,
   SIGNAL_KEY,
+  CHECKING_FLOOR_MS,
   SITE,
+  answerAtLeastAfter,
   answerOf,
-  checkingLeft,
   dialogMachine,
   dialogSize,
   doctorLine,
@@ -150,14 +151,18 @@ export default class HeelrMenu extends View {
   ask(cx, args, parse, timeout) {
     this.busy = true;
     this.error = null;
-    const started = Date.now();
     cx.spawn(async (cx) => {
-      const ran = await this.heelr(args, timeout);
-      // A check that ends at once still shows that it ran.
-      if (this.view === "doctor")
-        await cx.sleep(checkingLeft(started, Date.now()));
+      // A check that ends at once still shows that it ran. The answer always settles, so
+      // `busy` always ends and `Check again` takes a click again.
+      const parsed = await answerAtLeastAfter(
+        async () => answerOf(await this.heelr(args, timeout), parse),
+        {
+          floor: this.view === "doctor" ? CHECKING_FLOOR_MS : 0,
+          now: () => Date.now(),
+          sleep: (ms) => cx.sleep(ms),
+        },
+      );
       this.checked = new Date();
-      const parsed = answerOf(ran, parse);
       this.result = parsed.ok === true ? parsed.value : null;
       this.error = parsed.ok === true ? null : parsed.error;
       this.busy = false;
@@ -441,8 +446,12 @@ export default class HeelrMenu extends View {
     });
     const again = this.busy
       ? null
-      : (/** @type {Context} */ cx) =>
+      : (/** @type {Context} */ cx) => {
           this.ask(cx, ["doctor", "--json"], parseDoctor, DOCTOR_MS);
+          // A click draws nothing again by itself: the app renders a view only when it's
+          // notified. Without this, the spinner shows only on the dialog's first draw.
+          cx.notify();
+        };
     const content = (report?.rows ?? []).map((row) =>
       h_flex()
         .id(`doctor-${row.id}`)
