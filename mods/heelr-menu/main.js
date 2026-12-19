@@ -21,10 +21,13 @@ import {
   OPEN_KEY,
   SIGNAL_KEY,
   SITE,
+  answerOf,
+  dialogMachine,
   dialogSize,
   doctorRows,
   downArgs,
   downLead,
+  downOutcome,
   downStart,
   keySections,
   menuRows,
@@ -91,9 +94,10 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * Runs the CLI, on the space's machine for the Down dialog and on this one otherwise. It
-   * gives what the program printed whatever its exit code, because `heelr doctor` exits 1
-   * when a check fails and still prints its report.
+   * Runs the CLI on the machine the dialog was opened for: the space's machine for the Down
+   * dialog, and one whose heelr answered the signal for Doctor and Help. It gives what the
+   * program printed whatever its exit code, because `heelr doctor` exits 1 when a check
+   * fails and still prints its report.
    * @param {string[]} args
    * @param {number} timeout
    * @returns {Promise<{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }>}
@@ -132,13 +136,7 @@ export default class HeelrMenu extends View {
     this.error = null;
     cx.spawn(async (cx) => {
       const ran = await this.heelr(args, timeout);
-      /** @type {ReturnType<typeof parse>} */
-      const parsed =
-        ran.ok !== true
-          ? { ok: false, error: ran.error }
-          : ran.stdout.trim() === ""
-            ? { ok: false, error: ran.stderr || `heelr exited ${ran.code}` }
-            : parse(ran.stdout);
+      const parsed = answerOf(ran, parse);
       this.result = parsed.ok === true ? parsed.value : null;
       this.error = parsed.ok === true ? null : parsed.error;
       this.busy = false;
@@ -205,9 +203,11 @@ export default class HeelrMenu extends View {
           close();
         })
         .child(content);
-    // The signal opens each dialog, so each opens where the others do.
+    // The signal opens each dialog, so each opens where the others do. Each runs heelr on
+    // a machine whose heelr answered the signal.
+    const machine = dialogMachine(shared(SIGNAL_KEY));
     const open = (/** @type {string} */ view) => () =>
-      setShared(OPEN_KEY, { view, at: Date.now() });
+      setShared(OPEN_KEY, { view, props: { machine }, at: Date.now() });
     const spaces = rows.map((row) =>
       item(
         `menu-${row.id}`,
@@ -637,12 +637,9 @@ export default class HeelrMenu extends View {
     cx.spawn(async (cx) => {
       const ran = await this.heelr(downArgs(space, this.ticks), DOWN_MS);
       this.busy = false;
-      if (ran.ok === true && ran.code === 0) this.ended = ran.stdout.trim();
-      else
-        this.error =
-          ran.ok === true
-            ? ran.stderr || `heelr exited ${ran.code}`
-            : ran.error;
+      const outcome = downOutcome(ran);
+      this.ended = outcome.ended;
+      this.error = outcome.error;
       cx.notify();
     });
   }

@@ -15,10 +15,13 @@ import {
   SIGNAL_KEY,
   SITE,
   WIDTH_SHARE,
+  answerOf,
+  dialogMachine,
   dialogSize,
   doctorRows,
   downArgs,
   downLead,
+  downOutcome,
   downStart,
   keySections,
   menuRows,
@@ -272,4 +275,70 @@ test("downLead says what ends before it ends", () => {
 
 test("SITE is heelr.dev, over https, which the app opens", () => {
   assert.equal(SITE, "https://heelr.dev");
+});
+
+test("answerOf parses what heelr printed, whatever its exit code", () => {
+  const parse = (/** @type {string} */ stdout) => ({
+    ok: /** @type {const} */ (true),
+    value: stdout.length,
+  });
+
+  const answer = answerOf(
+    { ok: true, code: 1, stdout: "{}\n", stderr: "a check failed" },
+    parse,
+  );
+
+  assert.deepEqual(answer, { ok: true, value: 3 });
+});
+
+test("answerOf says why when heelr printed nothing or couldn't run", () => {
+  const parse = () => ({ ok: /** @type {const} */ (true), value: 0 });
+
+  const said = answerOf(
+    { ok: true, code: 2, stdout: " \n", stderr: "error: no space" },
+    parse,
+  );
+  const silent = answerOf({ ok: true, code: 2, stdout: "", stderr: "" }, parse);
+  const notRun = answerOf(
+    { ok: false, error: "couldn't run heelr: gone" },
+    parse,
+  );
+
+  assert.deepEqual(said, { ok: false, error: "error: no space" });
+  assert.deepEqual(silent, { ok: false, error: "heelr exited 2" });
+  assert.deepEqual(notRun, { ok: false, error: "couldn't run heelr: gone" });
+});
+
+test("downOutcome is what heelr down printed when it exited 0, and why it failed otherwise", () => {
+  const ended = downOutcome({
+    ok: true,
+    code: 0,
+    stdout: "ended the watcher\n",
+    stderr: "",
+  });
+  const said = downOutcome({
+    ok: true,
+    code: 1,
+    stdout: "half\n",
+    stderr: "error: locked",
+  });
+  const silent = downOutcome({ ok: true, code: 1, stdout: "", stderr: "" });
+  const notRun = downOutcome({ ok: false, error: "couldn't run heelr: gone" });
+
+  assert.deepEqual(ended, { ended: "ended the watcher", error: null });
+  assert.deepEqual(said, { ended: null, error: "error: locked" });
+  assert.deepEqual(silent, { ended: null, error: "heelr exited 1" });
+  assert.deepEqual(notRun, { ended: null, error: "couldn't run heelr: gone" });
+});
+
+test("dialogMachine is this machine when its heelr answered, and else the first that did", () => {
+  const here = dialogMachine({ answered: ["wsl", null] });
+  const remote = dialogMachine({ answered: ["wsl", "box"] });
+  const none = dialogMachine({ answered: [] });
+  const waiting = dialogMachine(undefined);
+
+  assert.equal(here, null);
+  assert.equal(remote, "wsl");
+  assert.equal(none, null);
+  assert.equal(waiting, null);
 });

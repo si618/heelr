@@ -55,6 +55,7 @@ import {
   isFocused,
   popupLines,
   popupAt,
+  resultLine,
   statusColour,
 } from "./logic.js";
 import { CLEANED_KEY as DIALOG_KEY } from "../heelr-clean/logic.js";
@@ -1701,4 +1702,29 @@ test("isFocused marks the terminal a pane shows in place of its own", () => {
 test("isFocused marks no row while the focus names no terminal", () => {
   assert.equal(isFocused("t31x", null), false);
   assert.equal(isFocused("t31x", { terminal: null }), false);
+});
+
+test("signalOf names each machine whose heelr answered, this one as null", () => {
+  const signal = signalOf([
+    { machine: null, ok: false, error: "no heelr" },
+    answer("wsl", summary("sp1")),
+    { machine: "mac", ok: true },
+    answer("box", summary("sp2")),
+  ]);
+
+  assert.deepEqual(signal.answered, ["wsl", "box"]);
+});
+
+test("resultLine is the last line a command printed, or why it couldn't run", () => {
+  const ran = resultLine({
+    ok: true,
+    stdout: "paused space sp1\nleft worker in t3\n",
+  });
+  const failed = resultLine({ ok: false, error: "couldn't run heelr: gone" });
+
+  assert.deepEqual(ran, { line: "left worker in t3", failed: false });
+  assert.deepEqual(failed, {
+    line: "couldn't run heelr: gone",
+    failed: true,
+  });
 });

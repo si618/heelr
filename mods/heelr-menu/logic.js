@@ -161,6 +161,49 @@ export const parseDoctor = (stdout) =>
 export const parseCommands = (stdout) =>
   parseList(stdout, COMMANDS_SCHEMA, "commands", "commands");
 
+/**
+ * What a dialog shows from a `heelr` command it ran: what `parse` reads from its output,
+ * or why there's none. `heelr doctor` exits 1 when a check fails and still prints its
+ * report, so the exit code alone says nothing. An empty output does: then stderr says
+ * why, or the exit code when stderr is empty too.
+ * @template T
+ * @param {{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }} ran
+ * @param {(stdout: string) => { ok: true, value: T } | { ok: false, error: string }} parse
+ * @returns {{ ok: true, value: T } | { ok: false, error: string }}
+ */
+export function answerOf(ran, parse) {
+  if (ran.ok !== true) return { ok: false, error: ran.error };
+  if (ran.stdout.trim() === "")
+    return { ok: false, error: ran.stderr || `heelr exited ${ran.code}` };
+  return parse(ran.stdout);
+}
+
+/**
+ * What the Down dialog shows once `heelr down` has run: what it printed when it exited 0,
+ * which replaces the dialog's boxes, or why it failed.
+ * @param {{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }} ran
+ * @returns {{ ended: string, error: null } | { ended: null, error: string }}
+ */
+export function downOutcome(ran) {
+  if (ran.ok !== true) return { ended: null, error: ran.error };
+  if (ran.code === 0) return { ended: ran.stdout.trim(), error: null };
+  return { ended: null, error: ran.stderr || `heelr exited ${ran.code}` };
+}
+
+/**
+ * The machine the Doctor and Help views run `heelr` on: this one when its `heelr`
+ * answered the signal, else the first machine whose `heelr` did, so a window on a machine
+ * with `hc` alone opens both. `null`, this machine, until the signal has answered, and
+ * when no machine's `heelr` did, so the dialog says why this one can't run it.
+ * @param {any} signal What the signal shared, or nothing yet.
+ * @returns {string | null}
+ */
+export function dialogMachine(signal) {
+  const answered = Array.isArray(signal?.answered) ? signal.answered : [];
+  if (answered.length === 0 || answered.includes(null)) return null;
+  return answered[0];
+}
+
 // The theme colour of each outcome of a check: a failure is blocked, and a warning waits on
 // the engineer as a turn that ended does.
 /** @type {Record<string, string>} */

@@ -719,7 +719,9 @@ const URGENCY = ["blocked", "done", "idle"];
  * the theme's `working` colour while any Heelr agent works, and is muted otherwise. `label`
  * says the same in words, for a screen reader. `rows` has one row for each space, for the
  * popup: what a click on it shows, and what waits there. `errors` has a short line for each
- * machine whose heelr couldn't answer, which the popup lists under the rows.
+ * machine whose heelr couldn't answer, which the popup lists under the rows. `answered`
+ * names each machine whose heelr did, with `null` for this one, so the popup's Doctor and
+ * Help views run on a machine that has one.
  * @param {{ machine: string | null, ok: boolean, all?: AllSpaces, error?: string }[]} answers
  */
 export function signalOf(answers) {
@@ -727,11 +729,14 @@ export function signalOf(answers) {
   const rows = [];
   /** @type {string[]} */
   const errors = [];
+  /** @type {(string | null)[]} */
+  const answered = [];
   for (const answer of answers) {
     if (!answer.ok || !answer.all) {
       errors.push(failureLine(answer.machine, answer.error));
       continue;
     }
+    answered.push(answer.machine);
     for (const space of answer.all.spaces) {
       rows.push(spaceRow(answer.machine, space));
     }
@@ -749,7 +754,18 @@ export function signalOf(answers) {
       : []),
     ...errors,
   ];
-  return { colour, label: `Heelr: ${said.join(", ")}`, rows, errors };
+  return { colour, label: `Heelr: ${said.join(", ")}`, rows, errors, answered };
+}
+
+/**
+ * What the panel's foot says once a label item's command has run: the last line it printed,
+ * or why it couldn't run, which the foot shows in the theme's `blocked` colour.
+ * @param {{ ok: true, stdout: string } | { ok: false, error: string }} ran
+ */
+export function resultLine(ran) {
+  if (ran.ok !== true) return { line: ran.error, failed: true };
+  const lines = ran.stdout.trim().split("\n");
+  return { line: lines[lines.length - 1], failed: false };
 }
 
 /**

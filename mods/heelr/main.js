@@ -58,6 +58,7 @@ import {
   modeOf,
   popupLines,
   popupAt,
+  resultLine,
   staleFor,
   timeoutOf,
   newCalls,
@@ -363,10 +364,7 @@ export default class Heelr extends View {
       const args = [...item.args, "--space", report.space];
       const ran = await this.heelr(space, args, timeoutOf(args));
       this.busy = null;
-      this.said =
-        ran.ok === true
-          ? { line: ran.stdout.trim().split("\n").at(-1) ?? "", failed: false }
-          : { line: ran.error, failed: true };
+      this.said = resultLine(ran);
       this.refresh(cx);
       cx.notify();
     });
