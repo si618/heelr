@@ -95,7 +95,7 @@ The panel's header draws the favicon, in its own colours, left of `Heelr`, and t
 | Is up                                 | `Stay`, `Down` | `heelr stay --space <id>`, and the Down dialog                                                                                 |
 | Is paused                             | `Heel`, `Down` | `heelr heel --space <id>`, and the Down dialog                                                                                 |
 
-- **The last line the command printed shows at the panel's foot,** in the theme's `blocked` colour when it failed. A click on it dismisses it. While it runs, the label says so beside `Heelr`.
+- **The last line the command printed shows at the panel's foot,** in the theme's `blocked` colour when it failed. For a failure, that's what it printed on stderr, or else its last line, as a `heelr heel` that leaves the space paused prints. A click on it dismisses it. While it runs, the label says so beside `Heelr`.
 - **The Down dialog says what ends before it ends.** It has two boxes. `Reflect on what the agents learned` starts ticked when `reflect.on_down` is on, and says when there's nothing to read, from what `heelr status` gives as `reflect`. `End the drover as well` starts clear, and says it loses the drover's conversation. `Down` runs `heelr down` with `--reflect` or `--no-reflect`, and `--drover` when it's ticked, and then shows what it printed. `Cancel` and Esc end nothing, and a click beside the dialog doesn't close it.
 - **The favicon is the brand's one copy.** The app draws an image only from a mod's own folder in the app home, so `just install-mods` copies `website/pages/assets/brand/favicon.svg` into the installed `heelr` mod, and the repository's `mods/heelr/` holds none.
 

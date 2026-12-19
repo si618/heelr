@@ -354,7 +354,7 @@ fn main() -> ExitCode {
             .map(|heeled| {
                 (
                     render(&heeled, json, pause::Heeled::to_text),
-                    ExitCode::SUCCESS,
+                    heeled.exit_code(),
                 )
             }),
         Command::Run { command } => run_command(&hc, command),

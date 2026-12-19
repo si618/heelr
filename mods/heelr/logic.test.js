@@ -55,6 +55,7 @@ import {
   isFocused,
   popupLines,
   popupAt,
+  ranOf,
   resultLine,
   statusColour,
 } from "./logic.js";
@@ -1727,4 +1728,21 @@ test("resultLine is the last line a command printed, or why it couldn't run", ()
     line: "couldn't run heelr: gone",
     failed: true,
   });
+});
+
+test("ranOf gives the output of a command that exited 0, and else stderr, its last line, or its code", () => {
+  const ran = ranOf({ code: 0, stdout: "resumed space sp1\n", stderr: "" });
+  const said = ranOf({ code: 1, stdout: "half\n", stderr: " error: locked\n" });
+  const printed = ranOf({
+    code: 1,
+    stdout:
+      "couldn't tell drover in t1 to carry on: blocked\nspace sp1 is still paused\n",
+    stderr: "",
+  });
+  const silent = ranOf({ code: 2, stdout: "", stderr: "" });
+
+  assert.deepEqual(ran, { ok: true, stdout: "resumed space sp1\n" });
+  assert.deepEqual(said, { ok: false, error: "error: locked" });
+  assert.deepEqual(printed, { ok: false, error: "space sp1 is still paused" });
+  assert.deepEqual(silent, { ok: false, error: "heelr exited 2" });
 });

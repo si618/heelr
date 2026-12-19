@@ -758,6 +758,25 @@ export function signalOf(answers) {
 }
 
 /**
+ * What the panel makes of a `heelr` command that ran: its output when it exited 0, and
+ * otherwise why it failed. That's what it printed on stderr, or else the last line it
+ * printed, as `heelr heel` does when it leaves the space paused, or else its exit code.
+ * @param {{ code: number, stdout: string, stderr: string }} result
+ * @returns {{ ok: true, stdout: string } | { ok: false, error: string }}
+ */
+export function ranOf(result) {
+  if (result.code === 0) return { ok: true, stdout: result.stdout };
+  const lines = result.stdout.trim().split("\n");
+  return {
+    ok: false,
+    error:
+      result.stderr.trim() ||
+      lines[lines.length - 1] ||
+      `heelr exited ${result.code}`,
+  };
+}
+
+/**
  * What the panel's foot says once a label item's command has run: the last line it printed,
  * or why it couldn't run, which the foot shows in the theme's `blocked` colour.
  * @param {{ ok: true, stdout: string } | { ok: false, error: string }} ran

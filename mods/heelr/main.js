@@ -58,6 +58,7 @@ import {
   modeOf,
   popupLines,
   popupAt,
+  ranOf,
   resultLine,
   staleFor,
   timeoutOf,
@@ -213,9 +214,7 @@ export default class Heelr extends View {
           timeout,
         });
         this.program[machine] = program;
-        return result.code === 0
-          ? { ok: true, stdout: result.stdout }
-          : { ok: false, error: result.stderr.trim() };
+        return ranOf(result);
       } catch (error) {
         failure = /** @type {Error} */ (error);
       }
