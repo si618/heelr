@@ -214,7 +214,7 @@ test("doctorRows gives each check's outcome in its colour, its summary, and its 
     rows.map((row) => [row.id, row.colour, row.fix]),
     [
       ["hc-found", "done", null],
-      ["mods", "idle", "just install-mods"],
+      ["mods", "ansi3", "just install-mods"],
       ["layout", "blocked", "heelr dock"],
       ["demo", "dim", null],
       ["new", "dim", null],

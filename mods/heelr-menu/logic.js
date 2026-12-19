@@ -204,10 +204,11 @@ export function dialogMachine(signal) {
   return answered[0];
 }
 
-// The theme colour of each outcome of a check: a failure is blocked, and a warning waits on
-// the engineer as a turn that ended does.
+// The theme colour of each outcome of a check: a failure is blocked, and a warning is the
+// theme's ANSI yellow, `ansi3`, as the review pane takes an ANSI colour. The theme has no
+// warning colour, and `idle` already says a turn ended, and is grey in some themes.
 /** @type {Record<string, string>} */
-const OUTCOMES = { ok: "done", warn: "idle", fail: "blocked", skipped: "dim" };
+const OUTCOMES = { ok: "done", warn: "ansi3", fail: "blocked", skipped: "dim" };
 
 /**
  * The doctor's checks as rows: each check's outcome in its colour, its summary, and its
