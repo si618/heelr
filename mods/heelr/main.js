@@ -1,7 +1,8 @@
 // The Heelr panel. It shows what `heelr status --json` reports for the shown space: what
-// waits on the engineer, and the herd. Its label, the brand's mark and `Heelr`, is a button
-// whose menu starts, pauses, resumes, or ends the space. At the right of its foot are the
-// icons of `Heelr Clean up`, `Heelr Debug`, and `Heelr Settings`, which each open a dialog.
+// waits on the engineer, and the herd. Its label, the brand's mark and the space's name, is a
+// button whose menu starts, pauses, resumes, or ends the space. At the left of its foot is
+// how long the last status took, and at the right the icons of `Heelr Clean up`,
+// `Heelr Debug`, and `Heelr Settings`, which each open a dialog.
 //
 // `heelr dock` also adds a copy with `props: { signal: true }` and no height, which draws
 // nothing. It asks `heelr inbox --all --json` about every space, shares what the tab bar's
@@ -47,8 +48,11 @@ import {
   doneStored,
   doneTabs,
   endCall,
+  errorLine,
   headline,
   inboxRows,
+  LABEL_WORD,
+  labelAnnounced,
   labelItems,
   machinesOf,
   menuStep,
@@ -68,6 +72,9 @@ import {
   rows,
   shown,
   showTerminal,
+  spaceName,
+  spaceTitle,
+  statusTiming,
   isFocused,
   statusColour,
   terminalsKey,
@@ -390,9 +397,6 @@ export default class Heelr extends View {
     )
       this.refresh(cx);
 
-    const where = space
-      ? `${space.name}${space.machine ? ` on ${space.machine}` : ""}`
-      : "No space";
     // A card, as the app's Files and Changes panels beside it are.
     const root = v_flex()
       .size_full()
@@ -406,22 +410,45 @@ export default class Heelr extends View {
       .gap(6)
       .text_size(13)
       .text_color(t.foreground)
-      .child(
-        h_flex()
-          .justify_between()
-          .child(this.label(t, space))
-          .child(
-            div()
-              .text_color(t.dim)
-              .child(
-                this.elapsed === null ? "" : `status in ${this.elapsed} ms`,
-              ),
-          ),
-      )
-      .child(div().text_color(t.muted).child(where));
+      .child(this.label(t, space));
 
+    // The foot's left: how long the last status took, cut to fit before it moves an icon.
+    // The panel pads its content by 12; the foot takes back 4 of it on the sides and the
+    // bottom, so its icons are 8 from the edge, as the app's footer is, and pads the timing
+    // by 4, so it lines up with the content above it.
+    const footRow = () =>
+      h_flex()
+        .id("heelr-foot")
+        .flex_none()
+        .mx(-4)
+        .mb(-4)
+        .gap(3)
+        .items_center()
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .pl(4)
+            .truncate()
+            .text_color(t.dim)
+            .child(statusTiming(this.elapsed)),
+        );
+    // A call that failed or timed out still took time, and a slow or failing panel is when
+    // the timing is read, so the foot shows it under the error. The error is its first line
+    // alone, as the tab bar's popup shows one, and scrolls when that line wraps past the
+    // panel's height, so it never pushes the foot off the card.
     if (this.error)
-      return root.child(div().text_color(t.blocked).child(this.error));
+      return root
+        .child(
+          v_flex()
+            .id("heelr-error")
+            .flex_1()
+            .min_h(0)
+            .overflow_y_scroll()
+            .child(div().text_color(t.blocked).child(errorLine(this.error))),
+        )
+        .child(div().flex_none().border_t(1).border_color(t.border))
+        .child(footRow());
     if (!this.report)
       return root.child(div().text_color(t.dim).child("Asking heelr"));
 
@@ -587,28 +614,18 @@ export default class Heelr extends View {
         .accessibility_label(label)
         .on_click(() => act())
         .child(svg(icon).size(15).flex_none());
-    // The items sit at the right of the panel's bottom edge, with `Heelr Settings` at the
+    // The items sit at the right of the foot, after the timing, with `Heelr Settings` at the
     // right edge, where the app draws its own `Settings`. `Heelr Clean up`, `Heelr Debug`,
     // and `Heelr Settings` each open their dialog on a click, as the app's `Settings` does.
     // `Heelr Clean up` comes straight before `Heelr Debug`, because what it removes is what
-    // the news tells of runs that are over, which `Heelr Debug` shows. The panel pads its
-    // content by 12; the foot takes back 4 of it on the sides
-    // and the bottom, so its icons are 8 from the edge, as the app's footer is.
-    const foot = h_flex()
-      .id("heelr-foot")
-      .flex_none()
-      .mx(-4)
-      .mb(-4)
-      .gap(3)
-      .items_center()
-      .justify_end()
-      .children(
-        footItems(Boolean(space) && canClean(report)).map((item) =>
-          footItem(item.id, item.icon, item.label, () =>
-            run(item.command.name, item.command.args),
-          ),
+    // the news tells of runs that are over, which `Heelr Debug` shows.
+    const foot = footRow().children(
+      footItems(Boolean(space) && canClean(report)).map((item) =>
+        footItem(item.id, item.icon, item.label, () =>
+          run(item.command.name, item.command.args),
         ),
-      );
+      ),
+    );
     // What `heelr status` did about a watcher that had ended or stopped answering is a
     // message, so it's at the foot, over the items. A start that failed is a warning, and
     // shows until a start works.
@@ -649,17 +666,21 @@ export default class Heelr extends View {
   }
 
   /**
-   * The panel's label: the brand's mark and `Heelr`, as one button whose click opens the
-   * menu of what the shown space can do. The mark keeps its own colours, as Herdr's does.
+   * The panel's header: the brand's mark and the space's name, as one button whose click
+   * opens the menu of what the shown space can do. The mark keeps its own colours, as
+   * Herdr's does. A long name is cut to fit, with an ellipsis.
    * @param {Record<string, import("gpui-kit").Color>} t
    * @param {{ id: string, name: string, machine: string | null, folder: string } | undefined} space
    */
   label(t, space) {
     const items = space
-      ? labelItems(this.report, space.name, space.folder)
+      ? labelItems(this.report, spaceName(space), space.folder)
       : [];
+    // The button keeps its content's width, and gives way down to nothing, so the name is
+    // cut before it leaves the header.
     const button = h_flex()
       .id("heelr-label")
+      .min_w(0)
       .gap(6)
       .items_center()
       .px(4)
@@ -667,16 +688,38 @@ export default class Heelr extends View {
       .rounded(6)
       .cursor_pointer()
       .hover((el) => el.bg(t.hover))
-      .accessibility_label("Heelr: start, pause, resume, or end this space")
+      .accessibility_label(labelAnnounced(space))
       .child(image("mods/heelr/panel-mark.svg").w(18).h(18).flex_none())
-      .child(div().font_semibold().child("Heelr"))
+      .children(
+        LABEL_WORD ? [div().flex_none().font_semibold().child(LABEL_WORD)] : [],
+      )
+      .child(div().min_w(0).truncate().child(spaceTitle(space)))
       // A busy view says so where the action was taken.
       .children(
         this.busy
-          ? [div().text_color(t.dim).child(`${this.busy.toLowerCase()}…`)]
+          ? [
+              div()
+                .flex_none()
+                .text_color(t.dim)
+                .child(`${this.busy.toLowerCase()}…`),
+            ]
           : [],
       );
-    if (!space || !this.report || this.busy) return button;
+    // The popover lays its trigger out in a box of its own, which takes no style and would
+    // keep the whole name's width. So the header is a row as wide as the panel, which that
+    // box fills, and the button sits in it at the left. A press on the rest of the row
+    // opens nothing, so the button is the mark and the name alone.
+    const header = h_flex()
+      .id("heelr-header")
+      .items_center()
+      .child(button)
+      .child(
+        div()
+          .flex_1()
+          .h_full()
+          .on_mouse_down("left", (_event, cx) => cx.stop_propagation()),
+      );
+    if (!space || !this.report || this.busy) return header;
     return Popover.new("heelr-label-menu")
       .open(this.labelOpen)
       .on_open_change(
@@ -685,7 +728,7 @@ export default class Heelr extends View {
           cx.notify();
         },
       )
-      .trigger(button)
+      .trigger(header)
       .content(
         v_flex()
           .id("heelr-label-items")
