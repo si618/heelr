@@ -227,6 +227,10 @@ pub struct Options<'a> {
     pub set: &'a [(Key, Value)],
     /// The engineer's settings file, which the space reads as its user level.
     pub settings: Option<&'a Path>,
+    /// The folder a drover and a watcher started now start in. `None` is the folder this
+    /// program runs in. A mod runs the CLI in the machine's home folder, so the panel names
+    /// the folder where the space's new terminals start.
+    pub folder: Option<&'a Path>,
 }
 
 /// [`up`], with the playbook and the first request in `options`.
@@ -271,9 +275,24 @@ pub fn up_with_options(
         prompt: options.prompt,
         reads_settings: true,
         settings: options.settings,
+        cwd: options.folder.map(Path::to_path_buf),
         ..Extras::default()
     };
     up_with(hc, root, &space_id, heelr, debug, &extras)
+}
+
+/// The folder the watcher starts in, from the one `up` was given, `cwd`. A folder that
+/// isn't there refuses a drover about to start, so its agent never starts in a folder the
+/// engineer didn't name. Beside a live drover only the watcher can start, so it starts in
+/// the folder this runs in, and the space isn't held down by a folder it doesn't need.
+fn start_folder(cwd: Option<&Path>, drover_live: bool) -> Result<Option<PathBuf>, Error> {
+    match cwd {
+        Some(folder) if !folder.is_dir() && drover_live => Ok(None),
+        Some(folder) if !folder.is_dir() => Err(Error::NoStartFolder {
+            folder: folder.to_path_buf(),
+        }),
+        cwd => Ok(cwd.map(Path::to_path_buf)),
+    }
 }
 
 /// [`up`], with `playbook` as the space's playbook from now on, and `reviewers` as the
@@ -451,6 +470,7 @@ pub(crate) fn up_with(
         (Some(_), None) => {}
         (None, _) => require_template(hc, template)?,
     }
+    let watcher_cwd = start_folder(extras.cwd.as_deref(), drover.is_some())?;
     // A `heelr down --drover` whose kill failed leaves the drover live with `heelr.done`,
     // and with it a later end of this drover would be no news.
     let marked = terminals
@@ -522,7 +542,12 @@ pub(crate) fn up_with(
     let (watcher, watcher_started) = match with_role(&terminals, &Role::Watch) {
         Some(address) => (address, false),
         None => {
-            let watcher = start_watcher(hc, &space_id, heelr, debug, extras)?;
+            let watcher_extras = Extras {
+                labels: extras.labels.clone(),
+                cwd: watcher_cwd,
+                ..Extras::default()
+            };
+            let watcher = start_watcher(hc, &space_id, heelr, debug, &watcher_extras)?;
             (watcher.address, watcher.started)
         }
     };
@@ -1220,6 +1245,86 @@ mod tests {
 
         assert!(matches!(error, Error::NoConfigFolder), "{error:?}");
         assert!(hc.launched.borrow().is_empty());
+    }
+
+    #[test]
+    fn up_starts_the_drover_and_the_watcher_in_the_folder_it_is_given() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+
+        up_with_options(
+            &hc,
+            root.path(),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+            &Options {
+                folder: Some(repo.path()),
+                ..Options::default()
+            },
+        )
+        .unwrap();
+
+        assert_eq!(hc.launched.borrow()[0].cwd.as_deref(), Some(repo.path()));
+        assert_eq!(hc.programs.borrow()[0].cwd.as_deref(), Some(repo.path()));
+    }
+
+    #[test]
+    fn up_starts_nothing_in_a_folder_that_is_not_there() {
+        let hc = shell();
+        let root = tempfile::tempdir().unwrap();
+        let removed = root.path().join("removed");
+
+        let error = up_with_options(
+            &hc,
+            root.path(),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+            &Options {
+                folder: Some(&removed),
+                ..Options::default()
+            },
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "can't start a drover in {}: it isn't a folder, and might have been removed",
+                removed.display()
+            )
+        );
+        assert!(hc.launched.borrow().is_empty());
+        assert!(hc.programs.borrow().is_empty());
+    }
+
+    #[test]
+    fn up_beside_a_live_drover_starts_the_watcher_here_when_its_folder_is_not_there() {
+        let mut hc = shell();
+        hc.terminals.push(terminal(
+            "t2",
+            &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")],
+        ));
+        let root = tempfile::tempdir().unwrap();
+        let removed = root.path().join("removed");
+
+        let result = up_with_options(
+            &hc,
+            root.path(),
+            None,
+            Path::new("/bin/heelr"),
+            false,
+            &Options {
+                folder: Some(&removed),
+                ..Options::default()
+            },
+        )
+        .unwrap();
+
+        assert!(result.watcher_started);
+        assert_eq!(hc.programs.borrow()[0].cwd, None);
     }
 
     #[test]

@@ -271,6 +271,8 @@ pub enum Error {
     Settings { path: PathBuf, reason: String },
     /// The folder a command runs in couldn't be found, usually because it was removed.
     NoFolder { source: std::io::Error },
+    /// `heelr up --folder` named a folder that isn't there, so no drover starts in another.
+    NoStartFolder { folder: PathBuf },
     /// A check that `.heelr.json` declares ran and failed. A signal ended it when it has no code.
     CheckFailed {
         command: String,
@@ -791,6 +793,11 @@ impl fmt::Display for Error {
                 f,
                 "couldn't find the folder this runs in, which might have been removed: {source}"
             ),
+            Self::NoStartFolder { folder } => write!(
+                f,
+                "can't start a drover in {}: it isn't a folder, and might have been removed",
+                folder.display()
+            ),
             Self::CheckFailed {
                 command,
                 folder,
@@ -966,6 +973,7 @@ impl std::error::Error for Error {
             | Self::ReflectorNotStarted { source, .. }
             | Self::NotEndedNorLabelled { source, .. } => Some(source.as_ref()),
             Self::HcFailed { .. }
+            | Self::NoStartFolder { .. }
             | Self::UnknownSpace { .. }
             | Self::Paused { .. }
             | Self::NoSpaceState { .. }

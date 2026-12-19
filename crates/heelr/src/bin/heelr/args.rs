@@ -180,6 +180,10 @@ pub(crate) enum Command {
         /// once for each setting. Refused in a terminal that carries `heelr.role`
         #[arg(long = "set", value_name = "KEY=VALUE", value_parser = setting_pair)]
         set: Vec<(settings::Key, settings::Value)>,
+        /// The folder the drover and the watcher start in. Defaults to the folder this runs
+        /// in. Refused when it isn't there
+        #[arg(long)]
+        folder: Option<PathBuf>,
         /// Print JSON instead of text
         #[arg(long)]
         json: bool,

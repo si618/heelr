@@ -652,10 +652,12 @@ export default class Heelr extends View {
    * The panel's label: the brand's mark and `Heelr`, as one button whose click opens the
    * menu of what the shown space can do. The mark keeps its own colours, as Herdr's does.
    * @param {Record<string, import("gpui-kit").Color>} t
-   * @param {{ id: string, name: string, machine: string | null } | undefined} space
+   * @param {{ id: string, name: string, machine: string | null, folder: string } | undefined} space
    */
   label(t, space) {
-    const items = space ? labelItems(this.report, space.name) : [];
+    const items = space
+      ? labelItems(this.report, space.name, space.folder)
+      : [];
     const button = h_flex()
       .id("heelr-label")
       .gap(6)
