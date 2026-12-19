@@ -352,6 +352,7 @@ export default class Heelr extends View {
           space: report.space,
           machine: space.machine,
           name: space.name,
+          state: report.state ?? null,
           reflect: report.reflect ?? null,
         }),
       );

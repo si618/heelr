@@ -263,10 +263,19 @@ test("downStart ticks reflect as the setting says, never the drover, and says wh
   assert.match(on.notes.drover, /loses its conversation/);
 });
 
-test("downLead says what ends before it ends", () => {
+test("downLead says what ends before it ends, as the space's state makes it", () => {
+  const up = downLead("web", "up");
+  const unknown = downLead("web", null);
+  const paused = downLead("web", "paused");
+
   assert.equal(
-    downLead("web"),
+    up,
     "Ends web's watcher until you run heelr up. The herd keeps running.",
+  );
+  assert.equal(unknown, up);
+  assert.equal(
+    paused,
+    "Ends web's watcher. The space stays paused with its herd stopped, and heelr up starts nothing until you run heelr heel.",
   );
 });
 

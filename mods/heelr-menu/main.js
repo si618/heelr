@@ -547,7 +547,8 @@ export default class HeelrMenu extends View {
     const close = this.busy ? null : () => closeOverlay(props()?.overlay);
     const line = this.busy
       ? "Ending the space's watcher"
-      : (this.error ?? (this.ended === null ? downLead(name) : "Done"));
+      : (this.error ??
+        (this.ended === null ? downLead(name, props()?.state) : "Done"));
     /**
      * @param {"reflect" | "drover"} which
      * @param {string} label
