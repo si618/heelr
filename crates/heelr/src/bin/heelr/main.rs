@@ -345,20 +345,20 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS,
                 )
             }),
-        Command::Stay { space, json } => state::root_from_env()
-            .and_then(|root| pause::stay(&hc, &root, space.as_deref(), run::now()))
-            .map(|stayed| {
+        Command::Pause { space, json } => state::root_from_env()
+            .and_then(|root| pause::pause(&hc, &root, space.as_deref(), run::now()))
+            .map(|pausing| {
                 (
-                    render(&stayed, json, pause::Stayed::to_text),
+                    render(&pausing, json, pause::Pause::to_text),
                     ExitCode::SUCCESS,
                 )
             }),
-        Command::Heel { space, json } => state::root_from_env()
-            .and_then(|root| pause::heel(&hc, &root, space.as_deref()))
-            .map(|heeled| {
+        Command::Resume { space, json } => state::root_from_env()
+            .and_then(|root| pause::resume(&hc, &root, space.as_deref()))
+            .map(|resuming| {
                 (
-                    render(&heeled, json, pause::Heeled::to_text),
-                    heeled.exit_code(),
+                    render(&resuming, json, pause::Resume::to_text),
+                    resuming.exit_code(),
                 )
             }),
         Command::Run { command } => run_command(&hc, command),
@@ -1522,7 +1522,7 @@ mod tests {
         for agents in ["heelr run", "heelr session", "heelr watch", "heelr news"] {
             assert!(!names.contains(&agents), "{names:?}");
         }
-        assert!(names.contains(&"heelr stay"), "{names:?}");
+        assert!(names.contains(&"heelr pause"), "{names:?}");
         let up = commands
             .commands
             .iter()

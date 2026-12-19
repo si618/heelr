@@ -1,4 +1,4 @@
-//! A pause for other modules' tests, written as `heelr stay` writes it, without the role
+//! A pause for other modules' tests, written as `heelr pause` writes it, without the role
 //! check that refuses an agent's terminal.
 
 use std::path::Path;

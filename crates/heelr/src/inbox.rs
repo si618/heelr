@@ -55,7 +55,7 @@ pub enum Why {
     /// The herd lives and the space has no drover, so nothing brings its work in until
     /// `heelr up` starts one.
     NoDrover,
-    /// The engineer paused the space with `heelr stay`, so nothing moves until `heelr heel`.
+    /// The engineer paused the space with `heelr pause`, so nothing moves until `heelr resume`.
     Paused,
     /// News has waited for the drover for a minute or more, because `hc` hasn't sent it.
     Untold,
@@ -155,7 +155,7 @@ impl Item {
 }
 
 /// What the `paused` item says to do.
-pub const PAUSED_DETAIL: &str = "run `heelr heel`";
+pub const PAUSED_DETAIL: &str = "run `heelr resume`";
 
 /// What `heelr inbox` prints.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -167,7 +167,7 @@ pub struct Inbox {
     pub space_name: Option<String>,
     /// Whether the space is up, paused, or down.
     pub state: State,
-    /// When `heelr stay` paused the space, in milliseconds since the Unix epoch. `None`
+    /// When `heelr pause` paused the space, in milliseconds since the Unix epoch. `None`
     /// unless it's paused.
     pub paused_since: Option<u64>,
     /// Why the space looks the way it does, while it runs a demo. `None` otherwise.
@@ -421,7 +421,7 @@ pub fn items(
     items
 }
 
-/// Puts `paused` first in `items` while `heelr stay` has the space paused, since `paused`,
+/// Puts `paused` first in `items` while `heelr pause` has the space paused, since `paused`,
 /// so a paused space waits on the engineer. [`note_no_drover`] goes before it.
 pub fn note_paused(items: &mut Vec<Item>, paused: Option<u64>) {
     let Some(since) = paused else {
@@ -1152,7 +1152,7 @@ mod tests {
         assert_eq!(inbox.items[0].detail.as_deref(), Some(PAUSED_DETAIL));
         assert_eq!(
             inbox.to_text(),
-            "space sp1\n       paused         space, since 1970-01-01 00:00 UTC: run `heelr heel`"
+            "space sp1\n       paused         space, since 1970-01-01 00:00 UTC: run `heelr resume`"
         );
     }
 

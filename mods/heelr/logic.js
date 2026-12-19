@@ -760,7 +760,7 @@ export function signalOf(answers) {
 /**
  * What the panel makes of a `heelr` command that ran: its output when it exited 0, and
  * otherwise why it failed. That's what it printed on stderr, or else the last line it
- * printed, as `heelr heel` does when it leaves the space paused, or else its exit code.
+ * printed, as `heelr resume` does when it leaves the space paused, or else its exit code.
  * @param {{ code: number, stdout: string, stderr: string }} result
  * @returns {{ ok: true, stdout: string } | { ok: false, error: string }}
  */
@@ -942,18 +942,20 @@ export function overlay(view, props = {}, rows = 0, at = null) {
 
 /**
  * The items of the menu the panel's label opens, for the shown space's state. Each has
- * the words it shows, its tooltip, which names the space, and what it does: a `heelr`
- * command to run, or the Down dialog to open. `Up` waits longer, because `heelr up` holds
- * the space's lock until the drover has started. The panel runs `heelr` in the home folder,
- * so `Up` names the folder the drover starts in: `folder`, where the space's new terminals
- * start. An empty one is the home folder, where `heelr up` starts it anyway.
+ * an id for its element, the words it shows, which name the product and the command, its
+ * tooltip, which names the space, and what it does: a `heelr` command to run, or the Down
+ * dialog to open. `Heelr Up` waits longer, because `heelr up` holds the space's lock until
+ * the drover has started. The panel runs `heelr` in the home folder, so `Heelr Up` names
+ * the folder the drover starts in: `folder`, where the space's new terminals start. An
+ * empty one is the home folder, where `heelr up` starts it anyway.
  * @param {{ state?: string | null, terminals: { role?: string | null }[] } | null} report
  * @param {string} space The space's name, as the app shows it.
  * @param {string} [folder] The space's folder, as the app gives it, on the space's machine.
  */
 export function labelItems(report, space, folder = "") {
   const down = {
-    label: "Down",
+    id: "down",
+    label: "Heelr Down",
     tooltip: `End ${space}'s watcher`,
     act: "down",
     args: [],
@@ -962,33 +964,36 @@ export function labelItems(report, space, folder = "") {
     (terminal) => terminal.role === "drover",
   );
   if (report?.state === "paused") {
-    const heel = {
-      label: "Heel",
+    const resume = {
+      id: "resume",
+      label: "Heelr Resume",
       tooltip: `Resume every Heelr agent in ${space}`,
       act: "run",
-      args: ["heel"],
+      args: ["resume"],
     };
     // A paused space stays paused after `heelr down`, and `heelr status` lists a watcher
-    // only while it runs, so with none there's no watcher for Down to end.
+    // only while it runs, so with none there's no watcher for `Heelr Down` to end.
     const watching = report.terminals.some(
       (terminal) => terminal.role === "watch",
     );
-    return watching ? [heel, down] : [heel];
+    return watching ? [resume, down] : [resume];
   }
   if (report?.state === "up" && drover) {
     return [
       {
-        label: "Stay",
+        id: "pause",
+        label: "Heelr Pause",
         tooltip: `Pause every Heelr agent in ${space}`,
         act: "run",
-        args: ["stay"],
+        args: ["pause"],
       },
       down,
     ];
   }
   return [
     {
-      label: "Up",
+      id: "up",
+      label: "Heelr Up",
       tooltip: `Start ${space}'s drover and watcher`,
       act: "run",
       args: ["up", ...(folder ? ["--folder", folder] : [])],

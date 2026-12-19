@@ -741,7 +741,7 @@ export default class Heelr extends View {
           .children(
             items.map((item) =>
               div()
-                .id(`heelr-label-${item.label.toLowerCase()}`)
+                .id(`heelr-label-${item.id}`)
                 .px(10)
                 .py(4)
                 .rounded(5)

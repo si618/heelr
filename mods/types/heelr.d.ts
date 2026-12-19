@@ -38,7 +38,7 @@ watcher: Revived | null,
  */
 state: State, 
 /**
- * When `heelr stay` paused the space, in milliseconds since the Unix epoch. `None`
+ * When `heelr pause` paused the space, in milliseconds since the Unix epoch. `None`
  * unless it's paused.
  */
 paused_since: number | null, 
@@ -213,7 +213,7 @@ export type SpaceSummary = { space: string,
  */
 space_name: string | null, state: State, 
 /**
- * When `heelr stay` paused the space, in milliseconds since the Unix epoch.
+ * When `heelr pause` paused the space, in milliseconds since the Unix epoch.
  */
 paused_since: number | null, 
 /**

@@ -1,5 +1,5 @@
-//! What the watcher holds while `heelr stay` has the space paused, and sends once
-//! `heelr heel` resumes it.
+//! What the watcher holds while `heelr pause` has the space paused, and sends once
+//! `heelr resume` resumes it.
 
 use std::cell::RefCell;
 
@@ -78,13 +78,13 @@ fn watch_says_when_the_space_is_paused_and_when_it_resumes() {
     let out = String::from_utf8(out).unwrap();
     assert!(out.contains(PAUSED_LINE), "{out}");
     assert!(
-        out.contains("the engineer resumed the space with `heelr heel`, so 1 of news and 0 waiting deliveries go now"),
+        out.contains("the engineer resumed the space with `heelr resume`, so 1 of news and 0 waiting deliveries go now"),
         "{out}"
     );
 }
 
 #[test]
-fn watch_cancels_the_news_hc_holds_once_the_space_is_paused_and_sends_it_after_heel() {
+fn watch_cancels_the_news_hc_holds_once_the_space_is_paused_and_sends_it_after_resume() {
     let folder = tempfile::tempdir().unwrap();
     let space = Space::new(folder.path(), "sp1").unwrap();
     let hc = FakeHc {

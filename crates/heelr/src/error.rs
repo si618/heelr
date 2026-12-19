@@ -310,8 +310,8 @@ pub enum Error {
     SpaceClosed { space: String },
     /// `heelr down` found no live terminal in the space, and no state of it.
     UnknownSpace { space: String },
-    /// The engineer paused `space` with `heelr stay` at `since`, in milliseconds since the
-    /// Unix epoch, so `what` waits for `heelr heel`.
+    /// The engineer paused `space` with `heelr pause` at `since`, in milliseconds since the
+    /// Unix epoch, so `what` waits for `heelr resume`.
     Paused {
         what: &'static str,
         space: String,
@@ -852,7 +852,7 @@ impl fmt::Display for Error {
             ),
             Self::Paused { what, space, since } => write!(
                 f,
-                "can't {what}: space {space} is paused since {}, so run `heelr heel` to resume it first",
+                "can't {what}: space {space} is paused since {}, so run `heelr resume` to resume it first",
                 crate::report::utc(*since)
             ),
             Self::UnknownSpace { space } => write!(

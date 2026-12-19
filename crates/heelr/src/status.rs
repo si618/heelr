@@ -62,7 +62,7 @@ pub struct Report {
     pub watcher: Option<Revived>,
     /// Whether the space is up, paused, or down.
     pub state: State,
-    /// When `heelr stay` paused the space, in milliseconds since the Unix epoch. `None`
+    /// When `heelr pause` paused the space, in milliseconds since the Unix epoch. `None`
     /// unless it's paused.
     pub paused_since: Option<u64>,
     /// What `heelr down` would do about a reflection. `heelr status` fills it in from the
@@ -247,7 +247,7 @@ pub(crate) struct Gathered {
     /// When a `heelr news wait` last said it was running for the drover.
     pub waited: Option<u64>,
     pub demo: Option<Notice>,
-    /// The space's pause, while `heelr stay` has it paused.
+    /// The space's pause, while `heelr pause` has it paused.
     pub paused: Option<Paused>,
     /// Whether `heelr down` holds the space's watcher down.
     pub held_down: bool,
@@ -468,7 +468,7 @@ mod tests {
         assert_eq!(report.state, State::Paused);
         assert_eq!(
             report.to_text().lines().nth(1),
-            Some("paused since 1970-01-01 00:00 UTC: run `heelr heel`")
+            Some("paused since 1970-01-01 00:00 UTC: run `heelr resume`")
         );
         assert_eq!(
             serde_json::to_value(&report).unwrap()["state"],

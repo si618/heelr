@@ -37,11 +37,11 @@ heelr up                      # start the drover and its watcher, unless they're
 heelr up --playbook <name>    # give the drover a playbook: heelr playbook list
 heelr up --prompt "<request>" # end a new drover's task with the engineer's first request
 heelr down                    # end the watcher until heelr up, and keep the drover
-heelr stay                    # pause the space: stop each working agent's turn, hold news
-heelr heel                    # resume it: each stopped agent gets a line to carry on
+heelr pause                   # pause the space: stop each working agent's turn, hold news
+heelr resume                  # resume it: each stopped agent gets a line to carry on
 ```
 
-Only the engineer pauses and resumes a space: `heelr stay` and `heelr heel` refuse a terminal Heelr started. While it's paused, `heelr up` and `heelr run start` refuse and name `heelr heel`. When a line says the engineer resumed the space, carry on where the pause stopped you, and run again a command it cancelled.
+Only the engineer pauses and resumes a space: `heelr pause` and `heelr resume` refuse a terminal Heelr started. While it's paused, `heelr up` and `heelr run start` refuse and name `heelr resume`. When a line says the engineer resumed the space, carry on where the pause stopped you, and run again a command it cancelled.
 
 `heelr down` then starts an agent that reads what the space's agents learned and suggests changes, unless there's nothing to read, a reflector still reads, or the engineer turned `reflect.on_down` off. `--reflect` starts one whatever that setting says. `--no-reflect` starts none.
 

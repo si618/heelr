@@ -406,7 +406,7 @@ test("downLead says what ends before it ends, as the space's state makes it", ()
   assert.equal(unknown, up);
   assert.equal(
     paused,
-    "Ends web's watcher. The space stays paused with its herd stopped, and heelr up starts nothing until you run heelr heel.",
+    "Ends web's watcher. The space stays paused with its herd stopped, and heelr up starts nothing until you run heelr resume.",
   );
 });
 

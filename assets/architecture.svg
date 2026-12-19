@@ -119,24 +119,24 @@
 <text x="260" y="668" class="mono" text-anchor="start">up</text>
 <rect x="293" y="648" width="54" height="30" rx="15" class="chip"/>
 <text x="303" y="668" class="mono" text-anchor="start">down</text>
-<rect x="353" y="648" width="54" height="30" rx="15" class="chip"/>
-<text x="363" y="668" class="mono" text-anchor="start">stay</text>
-<rect x="413" y="648" width="54" height="30" rx="15" class="chip"/>
-<text x="423" y="668" class="mono" text-anchor="start">heel</text>
-<rect x="473" y="648" width="62" height="30" rx="15" class="chip"/>
-<text x="483" y="668" class="mono" text-anchor="start">run …</text>
-<rect x="541" y="648" width="71" height="30" rx="15" class="chip"/>
-<text x="551" y="668" class="mono" text-anchor="start">news …</text>
-<rect x="618" y="648" width="87" height="30" rx="15" class="chip"/>
-<text x="628" y="668" class="mono" text-anchor="start">report …</text>
-<rect x="711" y="648" width="87" height="30" rx="15" class="chip"/>
-<text x="721" y="668" class="mono" text-anchor="start">review …</text>
-<rect x="804" y="648" width="62" height="30" rx="15" class="chip"/>
-<text x="814" y="668" class="mono" text-anchor="start">learn</text>
-<rect x="872" y="648" width="95" height="30" rx="15" class="chip"/>
-<text x="882" y="668" class="mono" text-anchor="start">reflect …</text>
-<rect x="973" y="648" width="121" height="30" rx="15" class="chip planned"/>
-<text x="983" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
+<rect x="353" y="648" width="62" height="30" rx="15" class="chip"/>
+<text x="363" y="668" class="mono" text-anchor="start">pause</text>
+<rect x="421" y="648" width="70" height="30" rx="15" class="chip"/>
+<text x="431" y="668" class="mono" text-anchor="start">resume</text>
+<rect x="497" y="648" width="62" height="30" rx="15" class="chip"/>
+<text x="507" y="668" class="mono" text-anchor="start">run …</text>
+<rect x="565" y="648" width="71" height="30" rx="15" class="chip"/>
+<text x="575" y="668" class="mono" text-anchor="start">news …</text>
+<rect x="642" y="648" width="87" height="30" rx="15" class="chip"/>
+<text x="652" y="668" class="mono" text-anchor="start">report …</text>
+<rect x="735" y="648" width="87" height="30" rx="15" class="chip"/>
+<text x="745" y="668" class="mono" text-anchor="start">review …</text>
+<rect x="828" y="648" width="62" height="30" rx="15" class="chip"/>
+<text x="838" y="668" class="mono" text-anchor="start">learn</text>
+<rect x="896" y="648" width="95" height="30" rx="15" class="chip"/>
+<text x="906" y="668" class="mono" text-anchor="start">reflect …</text>
+<rect x="997" y="648" width="121" height="30" rx="15" class="chip planned"/>
+<text x="1007" y="668" class="mono muted" text-anchor="start">pr · Phase 3</text>
 <rect x="46" y="686" width="146" height="30" rx="15" class="chip planned"/>
 <text x="56" y="706" class="mono muted" text-anchor="start">route · Phase 4</text>
 <text x="1154" y="630" class="mono muted" text-anchor="end">more in heelr --help</text>
