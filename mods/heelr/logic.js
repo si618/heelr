@@ -935,11 +935,14 @@ export function overlay(view, props = {}, rows = 0, at = null) {
  * The items of the menu the panel's label opens, for the shown space's state. Each has
  * the words it shows, its tooltip, which names the space, and what it does: a `heelr`
  * command to run, or the Down dialog to open. `Up` waits longer, because `heelr up` holds
- * the space's lock until the drover has started.
+ * the space's lock until the drover has started. The panel runs `heelr` in the home folder,
+ * so `Up` names the folder the drover starts in: `folder`, where the space's new terminals
+ * start. An empty one is the home folder, where `heelr up` starts it anyway.
  * @param {{ state?: string | null, terminals: { role?: string | null }[] } | null} report
  * @param {string} space The space's name, as the app shows it.
+ * @param {string} [folder] The space's folder, as the app gives it, on the space's machine.
  */
-export function labelItems(report, space) {
+export function labelItems(report, space, folder = "") {
   const down = {
     label: "Down",
     tooltip: `End ${space}'s watcher`,
@@ -979,7 +982,7 @@ export function labelItems(report, space) {
       label: "Up",
       tooltip: `Start ${space}'s drover and watcher`,
       act: "run",
-      args: ["up"],
+      args: ["up", ...(folder ? ["--folder", folder] : [])],
     },
   ];
 }

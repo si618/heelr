@@ -1632,6 +1632,24 @@ test("labelItems offers Up in a space with no drover or that is down", () => {
   }
 });
 
+test("labelItems has Up start the drover in the space's folder, and runs Stay and Heel without it", () => {
+  const down = labelItems(null, "web", "/work/web");
+  const up = labelItems(
+    { state: "up", terminals: [{ role: "drover" }] },
+    "web",
+    "/work/web",
+  );
+  const paused = labelItems(
+    { state: "paused", terminals: [{ role: "watch" }] },
+    "web",
+    "/work/web",
+  );
+
+  assert.deepEqual(down[0].args, ["up", "--folder", "/work/web"]);
+  assert.deepEqual(up[0].args, ["stay"]);
+  assert.deepEqual(paused[0].args, ["heel"]);
+});
+
 test("labelItems offers Stay and Down in a space that is up, and Heel and Down in one that is paused with its watcher", () => {
   const up = labelItems(
     { state: "up", terminals: [{ role: "drover" }] },

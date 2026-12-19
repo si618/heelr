@@ -258,6 +258,7 @@ fn main() -> ExitCode {
             playbook,
             prompt,
             set,
+            folder,
             json,
         } => state::root_from_env()
             .and_then(|root| {
@@ -287,6 +288,7 @@ fn main() -> ExitCode {
                     prompt: prompt.as_deref(),
                     set: &set,
                     settings: settings_file.as_deref(),
+                    folder: folder.as_deref(),
                 };
                 let up = up::up_with_options(
                     &hc,
@@ -297,11 +299,13 @@ fn main() -> ExitCode {
                     &options,
                 )?;
                 // Read once the playbook is the space's, so it covers the one the drover reads.
-                // A drover started now starts in this folder, and a live one in its own.
+                // A live drover started in its own folder, and one started now in `--folder`,
+                // else in this one.
                 let start = status::live(&hc, &up.space)
                     .ok()
                     .as_deref()
-                    .and_then(heelr::skills::drover_folder);
+                    .and_then(heelr::skills::drover_folder)
+                    .or(folder);
                 let skills = heelr::skills::of_space_from_env(&root, &up.space, start);
                 let config = heelr::usage::claude_code_config_folder_from_env();
                 Ok(up::WithSkills::new(up, skills, config.as_deref()))
