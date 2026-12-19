@@ -261,15 +261,15 @@ test("downStart ticks reflect as the setting says, never the drover, and says wh
   assert.deepEqual(on.ticks, { reflect: true, drover: false });
   assert.deepEqual(off.ticks, { reflect: false, drover: false });
   assert.deepEqual(unknown.ticks, { reflect: true, drover: false });
-  assert.match(on.notes.reflect, /^Start an agent/);
-  assert.match(off.notes.reflect, /^There's nothing to read/);
+  assert.match(on.notes.reflect, /^Starts an agent/);
+  assert.match(off.notes.reflect, /^Nothing to read/);
   assert.match(on.notes.drover, /loses its conversation/);
 });
 
 test("downLead says what ends before it ends", () => {
   assert.equal(
     downLead("web"),
-    "Ends web's watcher, so nothing starts another until heelr up. The herd's terminals keep running.",
+    "Ends web's watcher until you run heelr up. The herd keeps running.",
   );
 });
 

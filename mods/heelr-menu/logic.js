@@ -265,13 +265,13 @@ export function downArgs(space, ticks) {
 export function downStart(outlook) {
   const reflect =
     outlook?.to_read === false
-      ? "There's nothing to read: no learning is unread, and no run has failed or stopped since the last reflection"
-      : "Start an agent that reads what the space's agents learned, and suggests changes";
+      ? "Nothing to read: no learning is unread, and no run has failed or stopped since the last reflection"
+      : "Starts an agent that reads what the agents learned and suggests changes";
   return {
     ticks: { reflect: outlook?.on_down ?? true, drover: false },
     notes: {
       reflect,
-      drover: "Ends the drover's terminal too, which loses its conversation",
+      drover: "Also ends the drover, and loses its conversation",
     },
   };
 }
@@ -281,7 +281,7 @@ export function downStart(outlook) {
  * @param {string} name The space's name, as the app shows it.
  */
 export function downLead(name) {
-  return `Ends ${name}'s watcher, so nothing starts another until heelr up. The herd's terminals keep running.`;
+  return `Ends ${name}'s watcher until you run heelr up. The herd keeps running.`;
 }
 
 // Each dialog is sized as the Heelr Debug dialog is. A mod can't import another's file, so
