@@ -237,6 +237,69 @@ export function doctorRows(report) {
   return { rows, headline };
 }
 
+// The shortest time the Doctor dialog shows that it's checking. `heelr doctor --json` can
+// end in under a second, and a spinner that shows for one frame looks like a flicker, so
+// the engineer can't tell whether a check ran. 600 ms is about seven of the spinner's
+// 90 ms frames: long enough to see it turn, and short enough not to slow the dialog down.
+export const CHECKING_FLOOR_MS = 600;
+
+/**
+ * Runs a dialog's call, and waits out the rest of `floor` ms after it when there's any left.
+ * It always settles with an answer, whatever throws, so the dialog's busy state always
+ * ends: a call that throws gives its error, and a wait that throws is skipped. With nothing
+ * left to wait, it doesn't sleep at all.
+ * @template T
+ * @param {() => Promise<{ ok: true, value: T } | { ok: false, error: string }>} call
+ * @param {{ floor: number, now: () => number, sleep: (ms: number) => Promise<unknown> }} clock
+ * @returns {Promise<{ ok: true, value: T } | { ok: false, error: string }>}
+ */
+export async function answerAtLeastAfter(call, { floor, now, sleep }) {
+  const started = now();
+  /** @type {{ ok: true, value: T } | { ok: false, error: string }} */
+  let answer;
+  try {
+    answer = await call();
+  } catch (error) {
+    answer = {
+      ok: false,
+      error: String(/** @type {Error} */ (error)?.message ?? error),
+    };
+  }
+  const left = Math.max(0, floor - (now() - started));
+  if (left > 0) {
+    try {
+      await sleep(left);
+    } catch {
+      // The wait only keeps the spinner on screen. Without it the answer is still true.
+    }
+  }
+  return answer;
+}
+
+/**
+ * A time of day as the engineer's clock shows it, in 24 hours: `14:02:31`. The seconds make
+ * a second check that ends with the same rows read differently from the first.
+ * @param {Date} at
+ */
+export function clockTime(at) {
+  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
+  return `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`;
+}
+
+/**
+ * The line under the Doctor dialog's title: that it's checking, or how the last check went
+ * and when it ended. A time of day, and not how long ago, because it changes with each check
+ * whatever the rows say, and stays true without a timer to keep it current.
+ * @param {{ busy: boolean, error: string | null, headline: string | null, at: Date | null }} state
+ */
+export function doctorLine({ busy, error, headline, at }) {
+  if (busy) return "Checking the install";
+  const when = at ? clockTime(at) : null;
+  if (error !== null) return when ? `Check failed at ${when}: ${error}` : error;
+  if (headline === null) return "";
+  return when ? `${headline}, checked at ${when}` : headline;
+}
+
 /** The page the help dialog links to. */
 export const SITE = "https://heelr.dev";
 

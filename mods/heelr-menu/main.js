@@ -20,10 +20,13 @@ import {
   MENU_ROW,
   OPEN_KEY,
   SIGNAL_KEY,
+  CHECKING_FLOOR_MS,
   SITE,
+  answerAtLeastAfter,
   answerOf,
   dialogMachine,
   dialogSize,
+  doctorLine,
   doctorRows,
   downArgs,
   downLead,
@@ -53,6 +56,17 @@ const HELP_MS = 10000;
 // `heelr down` ends terminals and might start a reflector.
 const DOWN_MS = 60000;
 
+// The frames of a spinner, which the app's own mods draw the same way.
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/**
+ * A spinner, for something the dialog waits for, as `heelr-clean` draws one. The app draws
+ * its frames itself, so it costs no render.
+ * @param {Theme} t
+ */
+const spinner = (t) =>
+  div().flex_none().text_color(t.working).child(" ").frames(SPINNER, 90);
+
 // The font of a command: the terminals' own.
 const mono = () =>
   /** @type {string | undefined} */ (settings().font_family) ??
@@ -71,6 +85,9 @@ export default class HeelrMenu extends View {
     /** @type {string | null} */
     this.error = null;
     this.busy = false;
+    // When the Doctor dialog's last check ended, which its header says.
+    /** @type {Date | null} */
+    this.checked = null;
     const start = downStart(props()?.reflect);
     /** @type {{ reflect: boolean, drover: boolean }} */
     this.ticks = start.ticks;
@@ -135,8 +152,17 @@ export default class HeelrMenu extends View {
     this.busy = true;
     this.error = null;
     cx.spawn(async (cx) => {
-      const ran = await this.heelr(args, timeout);
-      const parsed = answerOf(ran, parse);
+      // A check that ends at once still shows that it ran. The answer always settles, so
+      // `busy` always ends and `Check again` takes a click again.
+      const parsed = await answerAtLeastAfter(
+        async () => answerOf(await this.heelr(args, timeout), parse),
+        {
+          floor: this.view === "doctor" ? CHECKING_FLOOR_MS : 0,
+          now: () => Date.now(),
+          sleep: (ms) => cx.sleep(ms),
+        },
+      );
+      this.checked = new Date();
       this.result = parsed.ok === true ? parsed.value : null;
       this.error = parsed.ok === true ? null : parsed.error;
       this.busy = false;
@@ -412,16 +438,25 @@ export default class HeelrMenu extends View {
    */
   doctor(t) {
     const report = this.result ? doctorRows(this.result) : null;
-    const line = this.busy
-      ? "Checking the install"
-      : (this.error ?? report?.headline ?? "");
+    const line = doctorLine({
+      busy: this.busy === true,
+      error: this.error,
+      headline: report?.headline ?? null,
+      at: this.checked,
+    });
     const again = this.busy
       ? null
-      : (/** @type {Context} */ cx) =>
+      : (/** @type {Context} */ cx) => {
           this.ask(cx, ["doctor", "--json"], parseDoctor, DOCTOR_MS);
+          // A click draws nothing again by itself: the app renders a view only when it's
+          // notified. Without this, the spinner shows only on the dialog's first draw.
+          cx.notify();
+        };
     const content = (report?.rows ?? []).map((row) =>
       h_flex()
         .id(`doctor-${row.id}`)
+        // While a check runs, the rows it might change are dimmed.
+        .when(this.busy, (el) => el.opacity(0.5))
         .gap(12)
         .items_start()
         .py(4)
@@ -452,6 +487,8 @@ export default class HeelrMenu extends View {
       title: "Heelr Doctor",
       line,
       buttons: [
+        // The spinner is beside the button that started the check.
+        ...(this.busy ? [spinner(t)] : []),
         this.button(t, "doctor-again", "Check again", false, again),
         this.closeButton(t),
       ],
