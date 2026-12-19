@@ -950,15 +950,18 @@ export function labelItems(report, space) {
     (terminal) => terminal.role === "drover",
   );
   if (report?.state === "paused") {
-    return [
-      {
-        label: "Heel",
-        tooltip: `Resume every Heelr agent in ${space}`,
-        act: "run",
-        args: ["heel"],
-      },
-      down,
-    ];
+    const heel = {
+      label: "Heel",
+      tooltip: `Resume every Heelr agent in ${space}`,
+      act: "run",
+      args: ["heel"],
+    };
+    // A paused space stays paused after `heelr down`, and `heelr status` lists a watcher
+    // only while it runs, so with none there's no watcher for Down to end.
+    const watching = report.terminals.some(
+      (terminal) => terminal.role === "watch",
+    );
+    return watching ? [heel, down] : [heel];
   }
   if (report?.state === "up" && drover) {
     return [

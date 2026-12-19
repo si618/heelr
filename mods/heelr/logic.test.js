@@ -1632,12 +1632,15 @@ test("labelItems offers Up in a space with no drover or that is down", () => {
   }
 });
 
-test("labelItems offers Stay and Down in a space that is up, and Heel and Down in one that is paused", () => {
+test("labelItems offers Stay and Down in a space that is up, and Heel and Down in one that is paused with its watcher", () => {
   const up = labelItems(
     { state: "up", terminals: [{ role: "drover" }] },
     "web",
   );
-  const paused = labelItems({ state: "paused", terminals: [] }, "web");
+  const paused = labelItems(
+    { state: "paused", terminals: [{ role: "watch" }] },
+    "web",
+  );
 
   assert.deepEqual(
     up.map((item) => [item.label, item.tooltip, item.act, item.args]),
@@ -1652,6 +1655,18 @@ test("labelItems offers Stay and Down in a space that is up, and Heel and Down i
       ["Heel", "Resume every Heelr agent in web", "run", ["heel"]],
       ["Down", "End web's watcher", "down", []],
     ],
+  );
+});
+
+test("labelItems offers Heel alone in a paused space whose watcher heelr down ended", () => {
+  const paused = labelItems(
+    { state: "paused", terminals: [{ role: "drover" }, { role: "worker" }] },
+    "web",
+  );
+
+  assert.deepEqual(
+    paused.map((item) => item.label),
+    ["Heel"],
   );
 });
 
