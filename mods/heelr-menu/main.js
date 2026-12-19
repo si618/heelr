@@ -285,7 +285,7 @@ export default class HeelrMenu extends View {
             "menu-doctor",
             div().child("Doctor"),
             open("doctor"),
-            "Check that Heelr's install is whole",
+            "Check Heelr's install",
           ),
         )
         .child(
@@ -293,7 +293,7 @@ export default class HeelrMenu extends View {
             "menu-help",
             div().child("Help"),
             open("help"),
-            "Your commands, and the keys Heelr's views take",
+            "Show Heelr's commands and keys",
           ),
         )
     );
@@ -468,7 +468,7 @@ export default class HeelrMenu extends View {
     const commands = this.result?.commands ?? [];
     const line = this.busy
       ? "Asking heelr for your commands"
-      : (this.error ?? "Your commands, and the keys Heelr's views take");
+      : (this.error ?? "Heelr's commands and keys");
     const content = [
       this.heading(t, "Commands"),
       ...commands.map(
