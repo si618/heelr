@@ -1,5 +1,5 @@
-// The panel's mark is the brand's favicon without its tile, so the dog draws straight on
-// the panel in any theme, while a browser's tab keeps the tile. The two are separate files,
+// The panel's mark is the brand's favicon without its tile, so the dog draws on the panel's
+// own background, while a browser's tab keeps the tile. The two are separate files,
 // and this fails when their drawings drift apart, such as a fix to one and not the other.
 
 import assert from "node:assert/strict";
