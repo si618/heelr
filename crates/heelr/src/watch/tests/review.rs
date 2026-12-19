@@ -132,6 +132,62 @@ fn watch_holds_a_delivery_while_paused_and_starts_its_review_once_resumed() {
 }
 
 #[test]
+fn watch_started_while_paused_starts_the_review_its_last_watcher_held_once_resumed() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = work();
+    say_delivered(folder.path(), repo.path());
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    crate::state::write_whole(&space.paused(), r#"{"at": 1, "agents": []}"#).unwrap();
+    // The first watcher logs the delivery while paused, and ends.
+    let first = reviewing(a_delivery_by(worker("t2", "fix-anchors", None, 0)));
+    let _ = watch(
+        &first,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+    let mut delivered = worker("t2", "fix-anchors", Some("done"), 0);
+    delivered
+        .labels
+        .insert(PROGRESS_LABEL.to_string(), "5".to_string());
+    let second = reviewing(vec![
+        Event::Snapshot(vec![drover("t1"), delivered]),
+        Event::Heartbeat,
+    ]);
+    second
+        .later_events
+        .borrow_mut()
+        .push_back(vec![Event::Heartbeat]);
+    let started_while_paused = std::cell::RefCell::new(None);
+
+    let _ = watch(
+        &second,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 6,
+        &mut Vec::new(),
+        false,
+        |_| {
+            let first_end = started_while_paused.borrow().is_none();
+            if first_end {
+                started_while_paused.replace(Some(second.launched.borrow().len()));
+                std::fs::remove_file(space.paused()).unwrap();
+            }
+            first_end
+        },
+    );
+
+    assert_eq!(first.launched.borrow().len(), 0);
+    assert_eq!(started_while_paused.into_inner(), Some(0));
+    assert_eq!(second.launched.borrow().len(), 3);
+}
+
+#[test]
 fn watch_starts_no_review_of_a_turn_that_ends_without_run_deliver() {
     let folder = tempfile::tempdir().unwrap();
     let repo = work();
