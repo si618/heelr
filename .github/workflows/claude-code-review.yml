@@ -106,15 +106,15 @@ jobs:
           # for the files. Edit, Write, and NotebookEdit are denied, because the reviewer doesn't change files,
           # and a denied Edit also stops a shell redirection to a file.
           #
-          # Read is denied in three places that hold a token, in the path syntax of
-          # code.claude.com/docs/en/permissions. Read(./.git/**), relative to the working directory: the action writes
-          # the app's token into the origin URL in .git/config (src/github/operations/git-config.ts:150).
-          # Read(//proc/**), from the filesystem root: the action's process, Claude's own, and the inline-comment
-          # server hold the app's token in their environment or command line, which /proc/<pid>/environ and cmdline
-          # expose. Read(~/.claude/**), from the home directory: the action writes the settings input, with the job's
-          # token, to ~/.claude/settings.json (base-action/src/setup-claude-code-settings.ts:66), and Claude Code
-          # keeps its transcripts there. A Read deny rule covers Grep and Glob too, and an absolute path to the same
-          # file.
+          # Read is denied in the places that hold a token, in the path syntax of code.claude.com/docs/en/permissions.
+          # Read(./.git/**), relative to the working directory: the action writes the app's token into the origin URL
+          # in .git/config (src/github/operations/git-config.ts:150). Read(//proc/**), from the filesystem root: the
+          # action's process, Claude's own, and the inline-comment server hold the app's token in their environment or
+          # command line, which /proc/<pid>/environ and cmdline expose. /dev/fd and /dev/stdin, stdout, and stderr
+          # link into /proc, so their rules sit beside it. Read(~/.claude/**), from the home directory: the action
+          # writes the settings input, with the job's token, to ~/.claude/settings.json
+          # (base-action/src/setup-claude-code-settings.ts:66), and Claude Code keeps its transcripts there. A Read
+          # deny rule covers Grep and Glob too, and an absolute path to the same file.
           #
           # gh's --jq and --template, and their short forms -q and -t, are denied, because jq's $ENV and Go templates
           # can read the environment, which the scrub cleans only best-effort. --body-file and -F are denied too,
@@ -123,7 +123,7 @@ jobs:
           # attached to the flag, as in -q'$ENV'.
           claude_args: >-
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
-            --disallowedTools "Edit,Write,NotebookEdit,Read(./.git/**),Read(//proc/**),Read(~/.claude/**),Bash(git:*),Bash(gh * --jq*),Bash(gh * -q*),Bash(gh * --template*),Bash(gh * -t*),Bash(gh * --body-file*),Bash(gh * -F*)"
+            --disallowedTools "Edit,Write,NotebookEdit,Read(./.git/**),Read(//proc/**),Read(//dev/fd/**),Read(//dev/std*),Read(~/.claude/**),Bash(git:*),Bash(gh * --jq*),Bash(gh * -q*),Bash(gh * --template*),Bash(gh * -t*),Bash(gh * --body-file*),Bash(gh * -F*)"
             --permission-mode dontAsk
             --model claude-opus-5-5
             --append-system-prompt "End every comment you post with this line: <sub><i>Written by an agent: Claude Code, Opus 5.5.</i></sub> If a skill drove the work, name it after the model, as in: <sub><i>Written by an agent: Claude Code, Opus 5.5, ship skill.</i></sub>"
