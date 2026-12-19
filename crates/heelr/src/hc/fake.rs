@@ -156,6 +156,11 @@ pub(crate) struct FakeHc {
     pub interrupted: RefCell<Vec<String>>,
     /// Whether `interrupt` fails.
     pub refuse_interrupt: Cell<bool>,
+    /// A file whose text `interrupt` records in `read_at_interrupt` each time it's called,
+    /// or `None` while it isn't there, before it does anything else.
+    pub read_on_interrupt: Option<PathBuf>,
+    /// The text of `read_on_interrupt` at each call to `interrupt`, in order.
+    pub read_at_interrupt: RefCell<Vec<Option<String>>>,
     /// Whether `terminals_in_space` fails, as it does when the core answers nothing.
     pub refuse_list: Cell<bool>,
     /// The terminals a listing still names and `terminal` no longer finds, as when `hc rm`
@@ -458,6 +463,11 @@ impl Hc for FakeHc {
     }
 
     fn interrupt(&self, address: &str) -> Result<(), Error> {
+        if let Some(path) = &self.read_on_interrupt {
+            self.read_at_interrupt
+                .borrow_mut()
+                .push(std::fs::read_to_string(path).ok());
+        }
         if self.refuse_interrupt.get() {
             return Err(Error::HcFailed {
                 args: vec!["interrupt".to_string(), address.to_string()],

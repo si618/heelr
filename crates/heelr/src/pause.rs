@@ -7,7 +7,9 @@
 //! both are left. While the file is there, the watcher records news and sends none, and
 //! starts no review. Both are the engineer's commands, so an agent can't lift a pause.
 //! `heelr heel` sends each agent the stop key stopped one line to carry on, then
-//! removes the file, so the watcher sends what waited after that line.
+//! removes the file, so the watcher sends what waited after that line. When the line
+//! can't be sent to one, the file stays with that agent alone, so the space stays paused
+//! and the next `heelr heel` tries it again.
 
 use std::fs;
 use std::io;
@@ -37,8 +39,10 @@ pub struct Paused {
     /// Each of the space's agents, with the status it had then.
     pub agents: Vec<Agent>,
     /// The address of each agent whose stop key `heelr stay` pressed, which `heelr heel`
-    /// tells to carry on. An agent whose key failed, and the terminal that ran `heelr stay`,
-    /// kept working, so neither is here.
+    /// tells to carry on. `heelr stay` records each as its key is pressed, so a pause that
+    /// stops partway still names the agents it stopped. An agent whose key failed, and the
+    /// terminal that ran `heelr stay`, kept working, so neither is here. After a
+    /// `heelr heel` that couldn't tell some of them to carry on, it names those alone.
     #[serde(default)]
     pub stopped: Vec<String>,
 }
@@ -193,10 +197,16 @@ pub struct Heeled {
     pub was_paused: bool,
     /// The agents the pause stopped, which got the line to carry on.
     pub resumed: Vec<String>,
+    /// The agents the line was typed into that started no turn on it, so it might wait in
+    /// their prompt. It isn't typed again, which would put it there twice.
+    pub waiting: Vec<String>,
     /// The agents the pause stopped whose terminal has ended since.
     pub gone: Vec<String>,
     /// Each agent the line couldn't be sent to, with why.
     pub failed: Vec<(String, String)>,
+    /// Whether the space is still paused, because the line couldn't be sent to an agent in
+    /// `failed`. The next `heelr heel` tries those agents again.
+    pub still_paused: bool,
 }
 
 impl Heeled {
@@ -206,9 +216,19 @@ impl Heeled {
         if !self.was_paused {
             return format!("space {space} isn't paused");
         }
-        let mut lines = vec![format!("resumed space {space}")];
+        let mut lines = vec![if self.still_paused {
+            format!("space {space} is still paused: run `heelr heel` again to resume it")
+        } else {
+            format!("resumed space {space}")
+        }];
         if !self.resumed.is_empty() {
             lines.push(format!("told {} to carry on", self.resumed.join(", ")));
+        }
+        if !self.waiting.is_empty() {
+            lines.push(format!(
+                "typed the line to carry on into {}, which started no turn on it, so it might wait in the prompt: press Enter there",
+                self.waiting.join(", ")
+            ));
         }
         if !self.gone.is_empty() {
             lines.push(format!(
@@ -307,12 +327,12 @@ pub fn stay(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<S
             Ok(()) => {
                 stayed.interrupted.push(agent.shown());
                 paused.stopped.push(agent.address.clone());
+                // Written at each key, so a `heelr stay` that ends before the last still
+                // leaves `heelr heel` each agent it stopped.
+                write_paused(&folder, &paused)?;
             }
             Err(error) => stayed.failed.push((agent.shown(), error.to_string())),
         }
-    }
-    if !paused.stopped.is_empty() {
-        write_paused(&folder, &paused)?;
     }
     Ok(stayed)
 }
@@ -320,6 +340,8 @@ pub fn stay(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<S
 /// Resumes `space`, or the space this runs in: sends [`RESUME_LINE`] to each agent whose
 /// stop key `heelr stay` pressed and is still live, then removes `paused.json`, so the watcher
 /// sends the news that waited after that line. An agent whose terminal ended gets nothing.
+/// When the line can't be sent to an agent, `paused.json` stays with that agent alone in
+/// `stopped`, so the space stays paused and the next `heelr heel` tries it again.
 pub fn heel(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Heeled, Error> {
     let space = space_of(hc, space)?;
     let folder = known(hc, root, &space)?;
@@ -332,24 +354,37 @@ pub fn heel(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Heeled, Er
         space_name,
         was_paused: false,
         resumed: Vec::new(),
+        waiting: Vec::new(),
         gone: Vec::new(),
         failed: Vec::new(),
+        still_paused: false,
     };
-    let Some(paused) = read(&folder)? else {
+    let Some(mut paused) = read(&folder)? else {
         return Ok(heeled);
     };
     heeled.was_paused = true;
     let live = |address: &str| terminals.iter().any(|detail| detail.address == address);
     let stopped = |agent: &&Agent| paused.stopped.contains(&agent.address);
+    let mut unsent = Vec::new();
     for agent in paused.agents.iter().filter(stopped) {
         if !live(&agent.address) {
             heeled.gone.push(agent.shown());
             continue;
         }
         match hc.send(&agent.address, RESUME_LINE) {
+            Ok(typed) if typed.not_started() => heeled.waiting.push(agent.shown()),
             Ok(_) => heeled.resumed.push(agent.shown()),
-            Err(error) => heeled.failed.push((agent.shown(), error.to_string())),
+            Err(error) => {
+                heeled.failed.push((agent.shown(), error.to_string()));
+                unsent.push(agent.address.clone());
+            }
         }
+    }
+    if !unsent.is_empty() {
+        paused.stopped = unsent;
+        write_paused(&folder, &paused)?;
+        heeled.still_paused = true;
+        return Ok(heeled);
     }
     let path = folder.paused();
     match fs::remove_file(&path) {
@@ -540,6 +575,95 @@ mod tests {
 
         assert!(hc.sent.borrow().is_empty());
         assert!(heeled.resumed.is_empty());
+    }
+
+    #[test]
+    fn heel_keeps_the_pause_for_an_agent_the_line_could_not_reach() {
+        let state = tempfile::tempdir().unwrap();
+        stay(&hc(), state.path(), Some("sp1"), 7).unwrap();
+        let hc = hc();
+        hc.refuse_sends.set(1);
+
+        let heeled = heel(&hc, state.path(), Some("sp1")).unwrap();
+
+        assert!(heeled.still_paused);
+        assert_eq!(heeled.resumed, ["worker fix in t2"]);
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        let paused = read(&folder).unwrap().unwrap();
+        assert_eq!(paused.stopped, ["t1"]);
+        assert_eq!(paused.at, 7);
+    }
+
+    #[test]
+    fn heel_again_tells_only_the_agent_the_last_one_could_not_reach() {
+        let state = tempfile::tempdir().unwrap();
+        stay(&hc(), state.path(), Some("sp1"), 7).unwrap();
+        let refusing = hc();
+        refusing.refuse_sends.set(1);
+        heel(&refusing, state.path(), Some("sp1")).unwrap();
+        let hc = hc();
+
+        let heeled = heel(&hc, state.path(), Some("sp1")).unwrap();
+
+        let sent: Vec<String> = hc.sent.borrow().iter().map(|(to, _)| to.clone()).collect();
+        assert_eq!(sent, ["t1"]);
+        assert!(!heeled.still_paused);
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        assert_eq!(read(&folder).unwrap(), None);
+    }
+
+    #[test]
+    fn heel_names_an_agent_that_started_no_turn_on_the_line_and_resumes_the_space() {
+        let state = tempfile::tempdir().unwrap();
+        stay(&hc(), state.path(), Some("sp1"), 7).unwrap();
+        let hc = hc();
+        hc.not_started.set(true);
+
+        let heeled = heel(&hc, state.path(), Some("sp1")).unwrap();
+
+        assert_eq!(heeled.waiting, ["drover in t1", "worker fix in t2"]);
+        assert!(heeled.resumed.is_empty());
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        assert_eq!(read(&folder).unwrap(), None);
+    }
+
+    #[test]
+    fn heeled_to_text_says_the_space_is_still_paused_and_names_a_line_that_waits() {
+        let heeled = Heeled {
+            space: "sp1".to_string(),
+            space_name: None,
+            was_paused: true,
+            resumed: Vec::new(),
+            waiting: vec!["worker fix in t2".to_string()],
+            gone: Vec::new(),
+            failed: vec![("drover in t1".to_string(), "blocked".to_string())],
+            still_paused: true,
+        };
+
+        let text = heeled.to_text();
+
+        assert_eq!(
+            text,
+            "space sp1 is still paused: run `heelr heel` again to resume it\n\
+             typed the line to carry on into worker fix in t2, which started no turn on it, so it might wait in the prompt: press Enter there\n\
+             couldn't tell drover in t1 to carry on: blocked"
+        );
+    }
+
+    #[test]
+    fn stay_records_each_stopped_agent_before_it_presses_the_next_key() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        let hc = FakeHc {
+            read_on_interrupt: Some(folder.paused()),
+            ..hc()
+        };
+
+        stay(&hc, state.path(), Some("sp1"), 7).unwrap();
+
+        let seen = hc.read_at_interrupt.borrow();
+        let at_second: Paused = serde_json::from_str(seen[1].as_deref().unwrap()).unwrap();
+        assert_eq!(at_second.stopped, ["t1"]);
     }
 
     #[test]
