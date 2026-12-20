@@ -31,7 +31,6 @@ import {
   canExpand,
   changeArgs,
   changedNote,
-  focusesAfterMove,
   defaultVerdict,
   submitHint,
   agreedWarning,
@@ -569,17 +568,9 @@ export default class HeelrReview extends View {
         this.picked = null;
         this.general = false;
       }
-      // A render asks too, and the app refuses it the focus, so a task takes it once the
-      // frame is drawn.
-      if (this.place || this.submitting) {
-        this.closeOpen();
-        cx.spawn(async (cx) => {
-          await cx.sleep(0);
-          if (!focusesAfterMove(this.place, this.submitting)) return;
-          this.handle.focus();
-          cx.notify();
-        });
-      }
+      // A render asks too, and the app refuses it the focus. The pane takes the keys at
+      // the focus timer's next tick, and only while it's the focused review on screen.
+      if (this.place || this.submitting) this.closeOpen();
     } else if (this.loading && !again) return;
     this.loading = true;
     const call = ++this.calls;
