@@ -185,7 +185,7 @@ impl Pause {
             ));
         }
         for (agent, error) in &self.failed {
-            lines.push(format!("couldn't stop {agent}: {error}"));
+            lines.push(format!("warning: couldn't stop {agent}: {error}"));
         }
         lines.join("\n")
     }
@@ -238,7 +238,7 @@ impl Resume {
         }
         if !self.waiting.is_empty() {
             lines.push(format!(
-                "typed the line to carry on into {}, which started no turn on it, so it might wait in the prompt: press Enter there",
+                "warning: typed the line to carry on into {}, which started no turn on it, so it might wait in the prompt: press Enter there",
                 self.waiting.join(", ")
             ));
         }
@@ -249,7 +249,9 @@ impl Resume {
             ));
         }
         for (agent, error) in &self.failed {
-            lines.push(format!("couldn't tell {agent} to carry on: {error}"));
+            lines.push(format!(
+                "warning: couldn't tell {agent} to carry on: {error}"
+            ));
         }
         // Last, as the line the panel shows, which sums up.
         if self.still_paused {
@@ -677,8 +679,8 @@ mod tests {
 
         assert_eq!(
             text,
-            "typed the line to carry on into worker fix in t2, which started no turn on it, so it might wait in the prompt: press Enter there\n\
-             couldn't tell drover in t1 to carry on: blocked\n\
+            "warning: typed the line to carry on into worker fix in t2, which started no turn on it, so it might wait in the prompt: press Enter there\n\
+             warning: couldn't tell drover in t1 to carry on: blocked\n\
              space sp1 is still paused: run `heelr resume` again to resume it"
         );
     }
@@ -701,6 +703,54 @@ mod tests {
             text,
             "space sp1 is already paused, since 1970-01-01 00:00 UTC: run `heelr resume` to resume it\n\
              stopped the turn of worker fix in t2"
+        );
+    }
+
+    #[test]
+    fn pause_to_text_marks_only_an_agent_it_could_not_stop_as_a_warning() {
+        let pausing = Pause {
+            space: "sp1".to_string(),
+            space_name: None,
+            since: 7,
+            already: false,
+            interrupted: vec!["worker fix in t2".to_string()],
+            left: vec!["worker docs in t4".to_string()],
+            failed: vec![("worker lint in t3".to_string(), "gone".to_string())],
+        };
+
+        let text = pausing.to_text();
+
+        // The panel shows a later line that starts with `warning: `, so only a line the
+        // engineer has to act on carries it.
+        assert_eq!(
+            text,
+            "paused space sp1: run `heelr resume` to resume it\n\
+             stopped the turn of worker fix in t2\n\
+             left worker docs in t4, which weren't working\n\
+             warning: couldn't stop worker lint in t3: gone"
+        );
+    }
+
+    #[test]
+    fn resume_to_text_marks_no_line_when_each_agent_was_told_or_had_ended() {
+        let resuming = Resume {
+            space: "sp1".to_string(),
+            space_name: None,
+            was_paused: true,
+            resumed: vec!["worker fix in t2".to_string()],
+            waiting: Vec::new(),
+            gone: vec!["worker lint in t3".to_string()],
+            failed: Vec::new(),
+            still_paused: false,
+        };
+
+        let text = resuming.to_text();
+
+        assert_eq!(
+            text,
+            "resumed space sp1\n\
+             told worker fix in t2 to carry on\n\
+             worker lint in t3 ended while the space was paused, so got nothing"
         );
     }
 

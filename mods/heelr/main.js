@@ -659,6 +659,12 @@ export default class Heelr extends View {
               cx.notify();
             })
             .child(said.line)
+            // A line the engineer has to act on shows in full, so it isn't lost.
+            .children(
+              said.warnings.map((line) =>
+                div().text_color(t.blocked).child(line),
+              ),
+            )
             .children(
               said.more === null
                 ? []
