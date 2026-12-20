@@ -31,6 +31,7 @@ import {
   canExpand,
   changeArgs,
   changedNote,
+  focusesAfterMove,
   defaultVerdict,
   submitHint,
   agreedWarning,
@@ -568,7 +569,17 @@ export default class HeelrReview extends View {
         this.picked = null;
         this.general = false;
       }
-      if (this.place || this.submitting) this.dismiss();
+      // A render asks too, and the app refuses it the focus, so a task takes it once the
+      // frame is drawn.
+      if (this.place || this.submitting) {
+        this.closeOpen();
+        cx.spawn(async (cx) => {
+          await cx.sleep(0);
+          if (!focusesAfterMove(this.place, this.submitting)) return;
+          this.handle.focus();
+          cx.notify();
+        });
+      }
     } else if (this.loading && !again) return;
     this.loading = true;
     const call = ++this.calls;
@@ -1060,6 +1071,13 @@ export default class HeelrReview extends View {
   // Closes the composer and the submit bar, whichever is open. It isn't named `close`,
   // because the app calls a view's `close` when the copy itself closes.
   dismiss() {
+    this.closeOpen();
+    this.handle.focus();
+  }
+
+  // Closes the composer and the submit bar, and discards their text, without taking the
+  // focus. A render can call it: the app refuses a render the focus, but not plain text.
+  closeOpen() {
     this.place = null;
     this.placed = null;
     this.editing = null;
@@ -1072,7 +1090,6 @@ export default class HeelrReview extends View {
     this.notice = null;
     this.input.set_value("");
     this.body.set_value("");
-    this.handle.focus();
   }
 
   /**

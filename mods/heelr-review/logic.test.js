@@ -30,6 +30,7 @@ import {
   findingKey,
   findingOf,
   fold,
+  focusesAfterMove,
   gapLabel,
   headline,
   grammarOf,
@@ -4612,6 +4613,15 @@ test("reviewFocused says whether the focused pane shows a review, whichever revi
   assert.equal(reviewFocused([terminal, review]), true);
   assert.equal(reviewFocused([{ focused: true, mod: "heelr" }]), false);
   assert.equal(reviewFocused([]), false);
+});
+
+test("focusesAfterMove takes the keys only while nothing is open again", () => {
+  assert.equal(focusesAfterMove(null, false), true);
+  assert.equal(
+    focusesAfterMove({ file: "a.rs", line: 3, old: false }, false),
+    false,
+  );
+  assert.equal(focusesAfterMove(null, true), false);
 });
 
 test("drawnSince says a review was drawn after it asked, and not one in a hidden tab", () => {

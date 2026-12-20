@@ -3037,6 +3037,17 @@ export function reviewFocused(panes) {
 }
 
 /**
+ * Whether the task a move leaves still gives the pane the keys. A move to another space
+ * or round closes the composer and the submit bar, and the app refuses the focus in a
+ * render, so a task takes it. Something you open before it runs keeps the keys.
+ * @param {Place | null} place Where the composer is open, or null.
+ * @param {boolean | undefined} submitting Whether the submit bar is open.
+ */
+export function focusesAfterMove(place, submitting) {
+  return !place && !submitting;
+}
+
+/**
  * Whether a review was drawn since it asked to be, at `probed`. Only the review on
  * screen is drawn, so this says the review is the one the engineer sees. A review in a
  * tab that isn't shown was last drawn before it asked, or never.
