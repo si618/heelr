@@ -27,6 +27,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | [docs/leaks.md](docs/leaks.md)                   | The leak check: `just leaks`, its patterns and lists, and the hooks                   |
 | [docs/findings.md](docs/findings.md)             | Phase 0's answers, the live tests, what a Herdr release changed, and research         |
 | [docs/comparisons.md](docs/comparisons.md)       | Heelr compared with other tools and methods                                           |
+| [docs/writing.md](docs/writing.md)               | Examples for the writing rules in AGENTS.md                                           |
 
 ## Principles
 
