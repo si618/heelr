@@ -18,7 +18,7 @@ use crate::reviewing;
 use crate::status::{self, Entry, Gathered};
 use crate::unsent::Unsent;
 use crate::waiting::Waiting;
-use crate::watch::{Kind, News};
+use crate::watch::{self, Kind, News};
 
 pub mod all;
 
@@ -29,14 +29,13 @@ pub const SCHEMA: u32 = 1;
 pub const NO_DROVER_DETAIL: &str = "run `heelr up`";
 
 /// How long news waits for the drover before the inbox says it hasn't been told. An idle
-/// drover takes a line in under a second, and the watcher tries again at each heartbeat,
-/// every 15 seconds.
+/// drover takes the watcher's nudge in under a second, and the watcher tries again at each
+/// heartbeat, every 15 seconds.
 pub const UNTOLD_AFTER_MS: u64 = 60 * 1000;
 
 /// [`UNTOLD_AFTER_MS`] for a drover that runs `heelr news wait`. A wait with `--held 60`
-/// gets news `hc` couldn't send within about 77 seconds: the minute, the watcher's next
-/// heartbeat, and the wait's next look. So news that waits 2 minutes reached the drover
-/// neither way.
+/// takes news the drover didn't read within about 62 seconds: the minute, and the wait's
+/// next look. So news that waits 2 minutes reached the drover neither way.
 pub const UNTOLD_WITH_WAIT_MS: u64 = 2 * 60 * 1000;
 
 /// How recently a wait must have said it runs for the inbox to count the drover as running
@@ -456,6 +455,7 @@ pub(crate) fn of_gathered(gathered: &Gathered, at: u64) -> Vec<Item> {
         unsent,
         untold,
         waited,
+        nudged,
         paused,
         ..
     } = gathered;
@@ -463,7 +463,7 @@ pub(crate) fn of_gathered(gathered: &Gathered, at: u64) -> Vec<Item> {
     note_waiting(&mut items, waiting);
     note_unsent(&mut items, unsent, terminals, news);
     if paused.is_none() {
-        note_untold(&mut items, untold, *waited, terminals, at);
+        note_untold(&mut items, untold, *waited, nudged.as_ref(), terminals, at);
     }
     note_paused(&mut items, paused.as_ref().map(|paused| paused.at));
     note_no_drover(&mut items, terminals);
@@ -497,36 +497,41 @@ pub fn note_no_drover(items: &mut Vec<Item>, live: &[Entry]) {
     );
 }
 
-/// Says that the live drover in `live` hasn't been told the news in `untold`, once the
-/// oldest has waited [`UNTOLD_AFTER_MS`] at `at`, or [`UNTOLD_WITH_WAIT_MS`] when `waited`
-/// says a `heelr news wait` ran in the last [`WAIT_SEEN_MS`]. The drover's instructions
+/// Says that the live drover in `live` hasn't taken the news in `untold`, once the oldest
+/// has waited [`UNTOLD_AFTER_MS`] at `at`, or [`UNTOLD_WITH_WAIT_MS`] when `waited` says a
+/// `heelr news wait` ran in the last [`WAIT_SEEN_MS`]. When `nudged` says `hc` typed this
+/// drover a nudge since the oldest piece, the drover might still be in a turn, so it gets
+/// [`watch::AGAIN_MS`], after which the watcher nudges it again. The drover's instructions
 /// tell it to wait for the news and not to look, so nothing else would show it. A drover
 /// that's blocked already has an item, which gets the note.
 pub fn note_untold(
     items: &mut Vec<Item>,
     untold: &[News],
     waited: Option<u64>,
+    nudged: Option<&watch::Nudged>,
     live: &[Entry],
     at: u64,
 ) {
     let Some(oldest) = untold.first() else {
         return;
     };
-    let waits = waited.is_some_and(|waited| at.saturating_sub(waited) <= WAIT_SEEN_MS);
-    let after = if waits {
-        UNTOLD_WITH_WAIT_MS
-    } else {
-        UNTOLD_AFTER_MS
-    };
-    if at.saturating_sub(oldest.at) < after {
-        return;
-    }
     let Some(drover) = live
         .iter()
         .find(|entry| entry.role.as_ref() == Some(&Role::Drover))
     else {
         return;
     };
+    let waits = waited.is_some_and(|waited| at.saturating_sub(waited) <= WAIT_SEEN_MS);
+    let nudged =
+        nudged.is_some_and(|nudged| nudged.address == drover.address && nudged.at >= oldest.at);
+    let after = match (nudged, waits) {
+        (true, _) => watch::AGAIN_MS,
+        (false, true) => UNTOLD_WITH_WAIT_MS,
+        (false, false) => UNTOLD_AFTER_MS,
+    };
+    if at.saturating_sub(oldest.at) < after {
+        return;
+    }
     let pieces = match untold.len() {
         1 => "1 piece of news".to_string(),
         more => format!("{more} pieces of news"),
@@ -536,9 +541,15 @@ pub fn note_untold(
     } else {
         ""
     };
-    let note = format!(
-        "`hc` hasn't sent the drover {pieces}{caught}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
-    );
+    let note = if nudged {
+        format!(
+            "the drover was nudged and hasn't read {pieces}{caught}: ask it to run `heelr news read`"
+        )
+    } else {
+        format!(
+            "`hc` hasn't sent the drover its nudge for {pieces}{caught}: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+        )
+    };
     if let Some(item) = items
         .iter_mut()
         .find(|item| item.address == drover.address && item.why == Why::NeedsYou)
@@ -1450,15 +1461,15 @@ mod tests {
         let mut early = Vec::new();
         let mut late = Vec::new();
 
-        note_untold(&mut early, &untold, Some(at), &live, at);
-        note_untold(&mut late, &untold, Some(at), &live, at + 1);
+        note_untold(&mut early, &untold, Some(at), None, &live, at);
+        note_untold(&mut late, &untold, Some(at), None, &live, at + 1);
 
         assert_eq!(early, []);
         assert_eq!(whys(&late), [(Why::Untold, "t1")]);
         assert_eq!(
             late[0].detail.as_deref(),
             Some(
-                "`hc` hasn't sent the drover 1 piece of news, and its `heelr news wait` didn't take it: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+                "`hc` hasn't sent the drover its nudge for 1 piece of news, and its `heelr news wait` didn't take it: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
             )
         );
     }
@@ -1471,7 +1482,7 @@ mod tests {
         let stale = at - WAIT_SEEN_MS - 1;
         let mut items = Vec::new();
 
-        note_untold(&mut items, &untold, Some(stale), &live, at);
+        note_untold(&mut items, &untold, Some(stale), None, &live, at);
 
         assert_eq!(whys(&items), [(Why::Untold, "t1")]);
         assert!(
@@ -1491,7 +1502,14 @@ mod tests {
         let at = 5 + UNTOLD_AFTER_MS;
         let mut items = Vec::new();
 
-        note_untold(&mut items, &untold, Some(at - WAIT_SEEN_MS), &live, at);
+        note_untold(
+            &mut items,
+            &untold,
+            Some(at - WAIT_SEEN_MS),
+            None,
+            &live,
+            at,
+        );
 
         assert_eq!(items, []);
     }
@@ -1544,7 +1562,7 @@ mod tests {
         ];
         let mut items = items(&live, &[], &nowhere(), 9);
 
-        note_untold(&mut items, &untold, None, &live, 5 + UNTOLD_AFTER_MS);
+        note_untold(&mut items, &untold, None, None, &live, 5 + UNTOLD_AFTER_MS);
 
         assert_eq!(whys(&items), [(Why::Untold, "t1"), (Why::NeedsYou, "t2")]);
         assert_eq!(items[0].label, "not told");
@@ -1553,9 +1571,65 @@ mod tests {
         assert_eq!(
             items[0].detail.as_deref(),
             Some(
-                "`hc` hasn't sent the drover 2 pieces of news: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
+                "`hc` hasn't sent the drover its nudge for 2 pieces of news: anything in its prompt holds a send, even a key that answered a dialog, so send or clear it, and the watcher's log says why"
             )
         );
+    }
+
+    #[test]
+    fn note_untold_gives_a_nudged_drover_until_the_watcher_nudges_again() {
+        let live = [entry("t1", Some("working"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let nudged = watch::Nudged {
+            at: 5,
+            address: "t1".to_string(),
+        };
+        let at = 4 + watch::AGAIN_MS;
+        let mut early = Vec::new();
+        let mut late = Vec::new();
+
+        note_untold(&mut early, &untold, None, Some(&nudged), &live, at);
+        note_untold(&mut late, &untold, None, Some(&nudged), &live, at + 1);
+
+        assert_eq!(early, []);
+        assert_eq!(whys(&late), [(Why::Untold, "t1")]);
+        assert_eq!(
+            late[0].detail.as_deref(),
+            Some(
+                "the drover was nudged and hasn't read 1 piece of news: ask it to run `heelr news read`"
+            )
+        );
+    }
+
+    #[test]
+    fn note_untold_counts_no_nudge_from_before_the_news_or_to_another_drover() {
+        let live = [entry("t1", Some("idle"), Some("drover"), None)];
+        let untold = [news(5, Kind::Ready, "a", "t3", None)];
+        let nudges = [
+            watch::Nudged {
+                at: 4,
+                address: "t1".to_string(),
+            },
+            watch::Nudged {
+                at: 5,
+                address: "t9".to_string(),
+            },
+        ];
+
+        let noted = nudges.map(|nudged| {
+            let mut items = Vec::new();
+            note_untold(
+                &mut items,
+                &untold,
+                None,
+                Some(&nudged),
+                &live,
+                5 + UNTOLD_AFTER_MS,
+            );
+            whys(&items).len()
+        });
+
+        assert_eq!(noted, [1, 1]);
     }
 
     #[test]
@@ -1564,7 +1638,7 @@ mod tests {
         let untold = [news(5, Kind::Ready, "a", "t3", None)];
         let mut items = Vec::new();
 
-        note_untold(&mut items, &untold, None, &live, 4 + UNTOLD_AFTER_MS);
+        note_untold(&mut items, &untold, None, None, &live, 4 + UNTOLD_AFTER_MS);
 
         assert_eq!(items, []);
     }
@@ -1575,7 +1649,7 @@ mod tests {
         let untold = [news(5, Kind::Ready, "a", "t3", None)];
         let mut items = Vec::new();
 
-        note_untold(&mut items, &untold, None, &live, 5 + UNTOLD_AFTER_MS);
+        note_untold(&mut items, &untold, None, None, &live, 5 + UNTOLD_AFTER_MS);
 
         assert_eq!(items, []);
     }
@@ -1586,14 +1660,15 @@ mod tests {
         let untold = [news(5, Kind::Ready, "a", "t3", None)];
         let mut items = items(&live, &[], &nowhere(), 9);
 
-        note_untold(&mut items, &untold, None, &live, 5 + UNTOLD_AFTER_MS);
+        note_untold(&mut items, &untold, None, None, &live, 5 + UNTOLD_AFTER_MS);
 
         assert_eq!(whys(&items), [(Why::NeedsYou, "t1")]);
         assert!(
             items[0]
                 .detail
                 .as_deref()
-                .is_some_and(|detail| detail.contains("hasn't sent the drover 1 piece of news")),
+                .is_some_and(|detail| detail
+                    .contains("hasn't sent the drover its nudge for 1 piece of news")),
             "{items:?}"
         );
     }

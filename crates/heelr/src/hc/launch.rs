@@ -61,7 +61,7 @@ pub struct Launch {
 pub enum Parent {
     /// A child of the terminal this runs in, which keeps running when that terminal's
     /// program ends. `hc` types no notes about it into the parent, because the watcher
-    /// sends the drover the news. A drover starts workers so.
+    /// records the news and nudges the drover to read it. A drover starts workers so.
     Outliving,
     /// A child of the terminal at this address, which it outlives in the same way. The
     /// watcher starts a review's reviewers so, under the drover, because the Herdr app lists

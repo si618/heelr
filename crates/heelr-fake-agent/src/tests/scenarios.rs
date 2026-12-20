@@ -121,7 +121,7 @@ fn scenario_in_passes_a_markdown_file_whose_json_block_is_never_closed() {
 
 #[test]
 fn scenario_in_finds_nothing_in_a_message_that_names_no_scenario() {
-    let message = "heelr news: run `alpha` is ready in terminal t2";
+    let message = "heelr news waits: run `heelr news read`";
 
     let found = scenario_in(message, Path::new("."));
 

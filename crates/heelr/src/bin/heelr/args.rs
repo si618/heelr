@@ -229,7 +229,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: RunCommand,
     },
-    /// Catch the news the watcher couldn't send the drover. It runs only in a drover's terminal
+    /// Read the news the watcher recorded for the drover. It runs only in a drover's terminal
     News {
         #[command(subcommand)]
         command: NewsCommand,
@@ -796,9 +796,18 @@ pub(crate) enum ReportCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum NewsCommand {
-    /// Wait until news for the drover has gone untaken for `--held` seconds, then print it with each piece's id, record it as taken so the watcher never sends it, and end. Keep it running in the background, and start it again once it ends
+    /// Print the news the drover hasn't taken, each piece with its id, and record it as taken. Run it when the watcher's line says news waits
+    Read {
+        /// The space whose news to read. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Wait until news for the drover has gone untaken for `--held` seconds, then print it as `heelr news read` does, record it as taken, and end. Keep it running in the background, and start it again once it ends
     Wait {
-        /// How many seconds news waits for the watcher to send it before this takes it
+        /// How many seconds news waits for the drover to read it before this takes it
         #[arg(long, value_name = "SECONDS", default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..))]
         held: u64,
         /// The space whose news to wait for. Defaults to the space of the terminal this runs in

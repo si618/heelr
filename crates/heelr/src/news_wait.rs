@@ -1,8 +1,9 @@
-//! `heelr news wait`: catches the news the watcher couldn't send the drover. `hc send` stays
-//! the way news reaches the drover. A drover whose agent wakes it when a background command
-//! ends keeps a wait running, and the wait ends once news has gone untaken for as long as
-//! `--held` says. It prints that news, which it records as taken in the record the watcher
-//! keeps, so the watcher never sends it.
+//! `heelr news read` and `heelr news wait`: the two ways the drover takes its news. The
+//! watcher records the news in `news.jsonl` and types the drover a nudge that carries
+//! none of it, and the drover answers with `heelr news read`. A drover whose agent wakes it
+//! when a background command ends also keeps a wait running, which ends once news has gone
+//! untaken for as long as `--held` says, as when `hc` holds the nudge. Each prints the news
+//! it took, the same way, and records it as taken, so a piece is printed once.
 
 use std::path::Path;
 use std::time::Duration;
@@ -12,7 +13,6 @@ use serde::Serialize;
 use crate::error::Error;
 use crate::hc::{Hc, space_of};
 use crate::state::Space;
-use crate::up;
 use crate::watch::{self, Look, News};
 
 /// How long a wait leaves between two looks at the news.
@@ -21,22 +21,47 @@ pub const POLL: Duration = Duration::from_secs(2);
 /// How often a wait records that it runs, so the inbox knows the drover has one.
 pub const NOTED_EVERY: Duration = Duration::from_secs(15);
 
-/// How long news waits for the watcher before a wait takes it, unless `--held` says
-/// otherwise: a minute, so news the drover takes in the usual way never reaches the wait.
+/// How long news waits for the drover to answer its nudge before a wait takes it, unless
+/// `--held` says otherwise: a minute, so news the drover reads in the usual way doesn't
+/// wake it a second time.
 pub const HELD: Duration = Duration::from_secs(60);
 
-/// The news a wait took, the earliest first.
+/// The news a read or a wait took, the earliest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Caught {
     pub news: Vec<News>,
 }
 
 impl Caught {
-    /// A line for each piece, with its id, as the watcher would have sent it.
+    /// A line for each piece, with its id, or a line that says none waits.
     pub fn to_text(&self) -> String {
+        if self.news.is_empty() {
+            return NOTHING.to_string();
+        }
         let lines: Vec<String> = self.news.iter().map(News::to_message).collect();
         lines.join("\n")
     }
+}
+
+/// What `heelr news read` prints when no news waits.
+pub const NOTHING: &str = "no news waits for the drover";
+
+/// Takes the news that waits for the drover of `space`, or of the space this runs in, at
+/// `at`: none, when nothing waits.
+pub fn read(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Caught, Error> {
+    let space_id = space_of(hc, space)?;
+    let folder = Space::new(root, &space_id)?;
+    read_in(&folder, at)
+}
+
+/// [`read`], in the state folder `folder`.
+fn read_in(folder: &Space, at: u64) -> Result<Caught, Error> {
+    let log = folder.news().read::<News>()?.records;
+    let news = match watch::look(folder, &log, at, 0)? {
+        Look::Took(news) => news,
+        Look::Nothing => Vec::new(),
+    };
+    Ok(Caught { news })
 }
 
 /// Waits until news for the drover of `space`, or of the space this runs in, has gone
@@ -72,9 +97,7 @@ fn wait_in(
             noted = Some(at);
         }
         let log = folder.news().read::<News>()?.records;
-        // A watcher that's stuck or gone sends nothing, so what it claimed is the wait's.
-        let alive = up::watcher_beat_within(folder, at);
-        if let Look::Took(news) = watch::look(folder, &log, at, held_ms, alive)? {
+        if let Look::Took(news) = watch::look(folder, &log, at, held_ms)? {
             return Ok(Caught { news });
         }
         sleep(POLL);
@@ -108,13 +131,6 @@ mod tests {
         }
         write_whole(&space.drover_taken(), r#"{"at":1,"news":null}"#).unwrap();
         (state, space)
-    }
-
-    /// Records that the watcher claimed `news` to send.
-    fn claimed(space: &Space, news: &News) {
-        let sending = serde_json::to_string(news).unwrap();
-        let record = format!(r#"{{"at":1,"news":null,"sending":{sending}}}"#);
-        write_whole(&space.drover_taken(), &record).unwrap();
     }
 
     /// Runs a wait in `space` from the time `start`, with a clock that each sleep moves on
@@ -165,48 +181,6 @@ mod tests {
     }
 
     #[test]
-    fn wait_leaves_news_a_working_watcher_claimed_until_it_gives_it_up() {
-        let log = [news(10_000, "a")];
-        let (_state, space) = space(&log);
-        claimed(&space, &log[0]);
-        let asked = RefCell::new(Vec::new());
-
-        let (caught, sleeps) = waited(&space, 10_000, |at| {
-            write_whole(&space.watcher_heartbeat(), &at.to_string()).unwrap();
-            let record = std::fs::read_to_string(space.drover_taken()).unwrap();
-            if record.contains("wanted") {
-                asked.borrow_mut().push(at);
-            }
-            // The watcher gives the news up at its next event after the ask.
-            if asked.borrow().len() == 3 {
-                let wanted = asked.borrow()[0] - 2_000;
-                let record = format!(r#"{{"at":1,"news":null,"wanted":{wanted}}}"#);
-                write_whole(&space.drover_taken(), &record).unwrap();
-            }
-        });
-
-        assert_eq!(caught.news, log);
-        assert_eq!(sleeps, 33);
-        assert_eq!(asked.borrow()[0], 72_000);
-    }
-
-    #[test]
-    fn wait_takes_news_a_watcher_claimed_once_the_watcher_is_stuck() {
-        let log = [news(10_000, "a")];
-        let (_state, space) = space(&log);
-        claimed(&space, &log[0]);
-        write_whole(&space.watcher_heartbeat(), "10000").unwrap();
-
-        let (caught, sleeps) = waited(&space, 10_000, |_| {});
-
-        assert_eq!(caught.news, log);
-        assert_eq!(
-            sleeps, 46,
-            "a minute and a half after the watcher's last heartbeat"
-        );
-    }
-
-    #[test]
     fn wait_records_that_it_runs_at_its_first_look_and_every_15_seconds() {
         let log = [news(10_000, "a")];
         let (_state, space) = space(&log);
@@ -241,5 +215,51 @@ mod tests {
                 caught.news[1].id()
             )
         );
+    }
+
+    #[test]
+    fn read_takes_every_piece_that_waits_at_once() {
+        let log = [news(10, "a"), news(10, "b")];
+        let (_state, space) = space(&log);
+
+        let first = read_in(&space, 10).unwrap();
+        let second = read_in(&space, 11).unwrap();
+
+        assert_eq!(first.news, log);
+        assert_eq!(second.news, []);
+    }
+
+    #[test]
+    fn read_prints_what_a_wait_prints_for_the_same_news() {
+        let log = [news(10, "a"), news(20, "b")];
+        let (_state, read_space) = space(&log);
+        let (_other, wait_space) = space(&log);
+
+        let read = read_in(&read_space, 20).unwrap();
+        let (waited, _) = waited(&wait_space, 10_000, |_| {});
+
+        assert_eq!(read.to_text(), waited.to_text());
+    }
+
+    #[test]
+    fn read_leaves_nothing_for_a_wait_to_take() {
+        let log = [news(10, "a")];
+        let (_state, space) = space(&log);
+        read_in(&space, 11).unwrap();
+        let later = news(20_000, "later");
+        space.news().append(&later).unwrap();
+
+        let (caught, _) = waited(&space, 20_000, |_| {});
+
+        assert_eq!(caught.news, [later]);
+    }
+
+    #[test]
+    fn caught_says_no_news_waits_when_it_holds_none() {
+        let caught = Caught { news: Vec::new() };
+
+        let text = caught.to_text();
+
+        assert_eq!(text, "no news waits for the drover");
     }
 }

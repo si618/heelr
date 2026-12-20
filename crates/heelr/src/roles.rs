@@ -17,8 +17,9 @@ pub enum Command {
     RunDeliver,
     /// `heelr run done`, which the drover runs when the engineer says a run is finished.
     RunDone,
-    /// `heelr news wait`, which the drover keeps running to catch the news the watcher
-    /// couldn't send it.
+    /// `heelr news read`, which the drover runs when the watcher nudges it.
+    NewsRead,
+    /// `heelr news wait`, which the drover keeps running to catch the news it hasn't read.
     NewsWait,
     /// `heelr review finding`, which a round's reviewer runs for each defect.
     ReviewFinding,
@@ -82,13 +83,14 @@ const WATCH: &[Role] = &[Role::Watch];
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::UpSet,
         Self::Pause,
         Self::Resume,
         Self::RunStatus,
         Self::RunDeliver,
         Self::RunDone,
+        Self::NewsRead,
         Self::NewsWait,
         Self::ReviewFinding,
         Self::ReviewVote,
@@ -114,6 +116,7 @@ impl Command {
             Self::RunStatus => "heelr run status",
             Self::RunDeliver => "heelr run deliver",
             Self::RunDone => "heelr run done",
+            Self::NewsRead => "heelr news read",
             Self::NewsWait => "heelr news wait",
             Self::ReviewFinding => "heelr review finding",
             Self::ReviewVote => "heelr review vote",
@@ -141,7 +144,7 @@ impl Command {
     pub fn runs(self) -> Runs {
         match self {
             Self::RunStatus | Self::RunDeliver | Self::ReviewReply => Runs::In(WORKER),
-            Self::RunDone | Self::NewsWait => Runs::In(DROVER),
+            Self::RunDone | Self::NewsRead | Self::NewsWait => Runs::In(DROVER),
             Self::ReviewFinding | Self::ReviewDone => Runs::In(REVIEWER),
             Self::ReviewVote => Runs::In(VERIFIER),
             Self::ReflectSuggest | Self::ReflectDone => Runs::In(REFLECTOR),

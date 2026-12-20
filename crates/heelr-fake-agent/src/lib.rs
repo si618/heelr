@@ -4,7 +4,8 @@
 //! OSC 7501, takes each message as one bracketed paste, and runs commands. What it does
 //! comes from a scenario, a JSON file that a message names by its path, or a Markdown file
 //! that holds one in a fenced `json` block. A drover's task names its route, and a worker's
-//! names its brief, so a fake agent needs no option of its own. It also answers the engineer's question, a follow-up, and each comment of a
+//! names its brief, so a fake agent needs no option of its own. A fake drover answers the
+//! watcher's nudge with `heelr news read`, and takes what that prints as the message. It also answers the engineer's question, a follow-up, and each comment of a
 //! submission, with an apology, so a person who tries a review in a demo sees an answer
 //! arrive.
 
@@ -259,6 +260,15 @@ pub const APOLOGY_MS: u64 = 3000;
 /// What a fake agent answers to the engineer.
 pub const APOLOGY: &str = "Sorry, I'm a fake agent that stands in for a real one in this demo, so I can't give you a real answer.";
 
+/// The command a nudge names, which prints the news that waits for the drover.
+const NEWS_READ: [&str; 3] = ["heelr", "news", "read"];
+
+/// Whether `message` is the watcher's nudge, which says news waits and names
+/// `heelr news read`, and carries none of the news.
+pub fn nudges(message: &str) -> bool {
+    message.starts_with("heelr news") && message.contains("`heelr news read`")
+}
+
 /// What a message of Heelr's tells a worker to read from the engineer, by id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
@@ -419,6 +429,12 @@ pub fn play(world: &mut impl World, base: &Path) {
     );
     agent.report(&Status::of("idle"));
     while let Some(message) = agent.world.next_message() {
+        if nudges(&message) {
+            agent.report(&Status::of("working"));
+            agent.read_news();
+            agent.report(&Status::of("idle"));
+            continue;
+        }
         match scenario_in(&message, base) {
             Some(scenario) => {
                 if !agent.play(&scenario) {
@@ -515,7 +531,7 @@ impl<W: World> Agent<'_, W> {
     /// Ends the turn, waits for the next message, and starts work again. `None` when the
     /// input ended first. A question or a follow-up of the engineer's is answered and
     /// isn't the message the scenario waits for, because the engineer can send one at any
-    /// time.
+    /// time. A nudge is read, and what `heelr news read` printed is the message.
     fn wait(&mut self) -> Option<String> {
         loop {
             // A scenario that asks a question has already said it's blocked.
@@ -524,9 +540,30 @@ impl<W: World> Agent<'_, W> {
             }
             let message = self.world.next_message()?;
             self.report(&Status::of("working"));
+            if nudges(&message) {
+                return Some(self.read_news());
+            }
             match asked_in(&message) {
                 Some(asked @ (Asked::Question(_) | Asked::FollowUp(_))) => self.apologise(&asked),
                 _ => return Some(message),
+            }
+        }
+    }
+
+    /// Runs `heelr news read`, says what it printed, and returns it: nothing, when it
+    /// failed, which it says instead.
+    fn read_news(&mut self) -> String {
+        let argv = NEWS_READ.map(String::from);
+        match self.world.output(&argv, self.base) {
+            Ok(printed) => {
+                for line in printed.lines() {
+                    self.say(line);
+                }
+                printed
+            }
+            Err(why) => {
+                self.say(&format!("couldn't read the news: {why}"));
+                String::new()
             }
         }
     }

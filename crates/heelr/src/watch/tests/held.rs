@@ -54,14 +54,14 @@ fn watch_follows_the_space_while_hc_holds_the_news() {
 
     let out = written(folder.path(), &hc);
 
-    assert!(out.contains("`hc` holds the news for t1"), "{out}");
+    assert!(out.contains("`hc` holds the nudge for t1"), "{out}");
     assert!(out.contains("run `fix-anchors` needs you"), "{out}");
     assert_eq!(hc.send_starts.borrow().len(), 1, "{out}");
     assert!(hc.sent.borrow().is_empty());
 }
 
 #[test]
-fn watch_sends_held_news_once_and_the_next_after_it() {
+fn watch_types_one_held_nudge_for_news_that_came_while_hc_held_it() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 4);
     let hc = delivered_then(vec![
@@ -75,14 +75,18 @@ fn watch_sends_held_news_once_and_the_next_after_it() {
 
     let out = written(folder.path(), &hc);
 
-    let sent = hc.sent.borrow();
-    assert_eq!(sent.len(), 2, "{out}");
-    assert!(sent[0].1.contains("is ready"), "{sent:?}");
-    assert!(sent[1].1.contains("needs you"), "{sent:?}");
-    assert!(out.contains("t1 took the news `hc` held"), "{out}");
-    let space = Space::new(folder.path(), "sp1").unwrap();
-    let log = space.news().read::<News>().unwrap().records;
-    assert!(taken::not_taken(&space, &log, 9).unwrap().is_empty());
+    assert_eq!(
+        *hc.sent.borrow(),
+        [("t1".to_string(), NUDGE.to_string())],
+        "{out}"
+    );
+    assert!(out.contains("t1 took the nudge `hc` held"), "{out}");
+    let read: Vec<String> = told(&hc, folder.path())
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
+    assert!(read[0].contains("is ready"), "{read:?}");
+    assert!(read[1].contains("needs you"), "{read:?}");
 }
 
 #[test]
@@ -96,10 +100,12 @@ fn watch_records_held_news_at_the_drovers_status_change_that_follows_it() {
     let out = written(folder.path(), &hc);
 
     assert_eq!(typed_into(&hc), ["t1"], "{out}");
-    assert!(out.contains("t1 took the news `hc` held"), "{out}");
+    assert!(out.contains("t1 took the nudge `hc` held"), "{out}");
     let space = Space::new(folder.path(), "sp1").unwrap();
-    let log = space.news().read::<News>().unwrap().records;
-    assert!(taken::not_taken(&space, &log, 9).unwrap().is_empty());
+    assert_eq!(
+        taken::last_nudge(&space).map(|nudged| nudged.address),
+        Some("t1".to_string())
+    );
 }
 
 #[test]
@@ -172,7 +178,7 @@ fn settle_held_asks_again_for_a_page_that_changed_while_hc_held_the_request() {
         let ended = settle_held(
             &space,
             &mut outbox,
-            &mut VecDeque::new(),
+            &mut Waits::Nothing,
             &mut asker,
             Duration::ZERO,
             5,
@@ -363,7 +369,7 @@ fn watch_asks_again_when_publishing_is_back_on_after_a_cancelled_request() {
 }
 
 #[test]
-fn watch_sends_the_news_behind_a_cancelled_request_at_once() {
+fn watch_sends_the_nudge_behind_a_cancelled_request_at_once() {
     let folder = tempfile::tempdir().unwrap();
     publishing(folder.path());
     say_ready(folder.path(), "fix-anchors", 4);
@@ -376,9 +382,11 @@ fn watch_sends_the_news_behind_a_cancelled_request_at_once() {
         }
     });
 
-    let sent = hc.sent.borrow();
-    assert_eq!(sent.len(), 1, "{out}");
-    assert!(sent[0].1.contains("is ready"), "{sent:?}");
+    assert_eq!(
+        *hc.sent.borrow(),
+        [("t1".to_string(), NUDGE.to_string())],
+        "{out}"
+    );
 }
 
 #[test]
@@ -420,7 +428,7 @@ fn watch_leaves_a_held_request_with_hc_when_the_settings_cannot_be_read() {
 }
 
 #[test]
-fn watch_sends_the_news_behind_a_held_line_after_an_event_it_cannot_read() {
+fn watch_settles_a_held_nudge_after_an_event_it_cannot_read() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 4);
     let hc = delivered_then(vec![
@@ -434,11 +442,13 @@ fn watch_sends_the_news_behind_a_held_line_after_an_event_it_cannot_read() {
 
     let out = written(folder.path(), &hc);
 
-    assert_eq!(typed_into(&hc), ["t1", "t1"], "{out}");
+    // One nudge for both pieces of news.
+    assert_eq!(typed_into(&hc), ["t1"], "{out}");
+    assert!(out.contains("t1 took the nudge `hc` held"), "{out}");
 }
 
 #[test]
-fn watch_sends_refused_news_at_the_next_heartbeat_to_an_idle_drover() {
+fn watch_sends_a_refused_nudge_at_the_next_heartbeat_to_an_idle_drover() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 4);
     let hc = delivered_then(vec![Event::Heartbeat]);
@@ -448,8 +458,7 @@ fn watch_sends_refused_news_at_the_next_heartbeat_to_an_idle_drover() {
 
     assert_eq!(typed_into(&hc), ["t1"], "{out}");
     let space = Space::new(folder.path(), "sp1").unwrap();
-    let log = space.news().read::<News>().unwrap().records;
-    assert!(taken::not_taken(&space, &log, 9).unwrap().is_empty());
+    assert!(taken::last_nudge(&space).is_some(), "{out}");
 }
 
 #[test]

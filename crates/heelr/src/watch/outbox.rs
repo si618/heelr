@@ -17,8 +17,8 @@ pub(super) const BRIEF: Duration = Duration::from_secs(1);
 /// What a line to the drover is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Carried {
-    /// The news at the front of what waits.
-    News,
+    /// The nudge that says news waits, which the watcher asked `hc` to send at `at`.
+    Nudge { at: u64 },
     /// A request to publish the progress report. `changed` says the page was rendered again
     /// while `hc` held the request.
     Publish { request: Request, changed: bool },
@@ -74,28 +74,35 @@ impl<'h> Outbox<'h> {
     }
 
     /// Cancels a line held for any terminal but `drover`, so it can go to the space's
-    /// drover as it is now, and returns what the cancelled line carried.
-    pub(super) fn keep_for(&mut self, drover: Option<&str>) -> Option<Carried> {
+    /// drover as it is now. A nudge `hc` held was never typed, so it's still owed.
+    pub(super) fn keep_for(&mut self, drover: Option<&str>) {
         if self
             .held
             .as_ref()
             .is_some_and(|held| Some(held.drover.as_str()) != drover)
         {
-            return self.held.take().map(|held| held.carried);
+            self.held = None;
         }
-        None
     }
 
-    /// Cancels the news that `hc` holds, and returns the drover it was for. A held request
-    /// to publish stays.
-    pub(super) fn cancel_news(&mut self) -> Option<String> {
-        match &self.held {
+    /// Whether the line `hc` holds is a nudge.
+    pub(super) const fn holds_nudge(&self) -> bool {
+        matches!(
+            &self.held,
             Some(Held {
-                carried: Carried::News,
+                carried: Carried::Nudge { .. },
                 ..
-            }) => self.held.take().map(|held| held.drover),
-            _ => None,
+            })
+        )
+    }
+
+    /// Cancels the nudge that `hc` holds, and returns the drover it was for. A held request
+    /// to publish stays.
+    pub(super) fn cancel_nudge(&mut self) -> Option<String> {
+        if !self.holds_nudge() {
+            return None;
         }
+        self.held.take().map(|held| held.drover)
     }
 
     /// The request to publish that `hc` holds, if the line it holds is one.
@@ -110,7 +117,7 @@ impl<'h> Outbox<'h> {
     }
 
     /// Cancels the request to publish that `hc` holds, and returns the drover it was for.
-    /// Held news stays.
+    /// A held nudge stays.
     pub(super) fn cancel_request(&mut self) -> Option<String> {
         self.held_request()?;
         self.held.take().map(|held| held.drover)

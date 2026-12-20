@@ -52,7 +52,7 @@ fn follow(state: &TempDir, events: Vec<Event>) -> (String, Vec<(String, String)>
         |_| false,
     );
 
-    (String::from_utf8(out).unwrap(), sent_without_ids(&hc))
+    (String::from_utf8(out).unwrap(), told(&hc, state.path()))
 }
 
 fn recorded(space: &Space) -> Vec<News> {

@@ -471,7 +471,7 @@ mod tests {
         let finished = "When the news has said that both runs were approved, tell the engineer the demo is finished";
         assert!(route.contains(never), "{route}");
         assert!(route.contains(finished), "{route}");
-        // The drover reads the news in the words the watcher sends it.
+        // The drover reads the news in the words `heelr news read` prints.
         assert!(told("alpha", crate::watch::Kind::Approved).contains("was approved"));
         assert!(route.contains("News that a run was approved"), "{route}");
         assert!(
@@ -938,7 +938,7 @@ mod tests {
         );
     }
 
-    /// The news the watcher sends the drover of `run`, of `kind`.
+    /// The line `heelr news read` prints for the news of `run`, of `kind`.
     fn told(run: &str, kind: crate::watch::Kind) -> String {
         let news = crate::watch::News {
             at: 0,

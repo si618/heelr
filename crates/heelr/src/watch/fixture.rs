@@ -166,3 +166,29 @@ pub(crate) fn sent_without_ids(hc: &fake::FakeHc) -> Vec<(String, String)> {
         .map(|(address, text)| (address.clone(), without_ids(text)))
         .collect()
 }
+
+/// What the drover of space `sp1` under `root` reads after the watcher nudged it, as
+/// `heelr news read` prints it with the ids taken out, one line for each piece that waits,
+/// with the terminal `hc` typed the last nudge into. Nothing, when no nudge was typed.
+pub(crate) fn told(hc: &fake::FakeHc, root: &std::path::Path) -> Vec<(String, String)> {
+    let sent = hc.sent.borrow();
+    let Some((drover, _)) = sent.iter().rev().find(|(_, text)| text == super::NUDGE) else {
+        return Vec::new();
+    };
+    let space = Space::new(root, "sp1").unwrap();
+    let log = space.news().read::<News>().unwrap().records;
+    super::untold(&space, &log)
+        .unwrap()
+        .iter()
+        .map(|news| (drover.clone(), without_ids(&news.to_message())))
+        .collect()
+}
+
+/// How many nudges `hc` typed, to any terminal.
+pub(crate) fn nudges(hc: &fake::FakeHc) -> usize {
+    hc.sent
+        .borrow()
+        .iter()
+        .filter(|(_, text)| text == super::NUDGE)
+        .count()
+}
