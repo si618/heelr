@@ -3,16 +3,16 @@
   "private": true,
   "description": "Formatting and checks for every file in this repository, and what the mods' tests and the Prism copy need: run just check. The justfile holds the commands, and the site builds with Python: see website/pyproject.toml.",
   "devDependencies": {
-    "@cspell/dict-en-au": "1.1.31",
+    "@cspell/dict-en-au": "1.1.34",
     "@eslint/js": "10.0.1",
     "@resvg/resvg-js": "2.6.2",
     "cspell": "10.7.0",
-    "eslint": "10.15.0",
-    "globals": "17.14.0",
-    "markdownlint-cli2": "0.24.2",
-    "prettier": "3.10.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "markdownlint-cli2": "0.25.0",
+    "prettier": "3.10.3",
     "prismjs": "1.30.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "overrides": {
     "katex": "0.19.1",
