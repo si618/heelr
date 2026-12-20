@@ -64,6 +64,7 @@ import {
   popupAt,
   ranOf,
   resultLine,
+  WARNING,
   dropFor,
   timeoutOf,
   newCalls,
@@ -150,7 +151,7 @@ export default class Heelr extends View {
     // The label's item whose command runs, and what the last one said.
     /** @type {string | null} */
     this.busy = null;
-    /** @type {{ line: string, failed: boolean } | null} */
+    /** @type {ReturnType<typeof resultLine> | null} */
     this.said = null;
     // Each piece of `done` news the panel has acted on. The app's storage keeps it, so a
     // new copy of the panel doesn't close a review tab the engineer opened again.
@@ -643,21 +644,44 @@ export default class Heelr extends View {
     // message, so it's at the foot, over the items. A start that failed is a warning, and
     // shows until a start works.
     const note = watcherNote(report);
-    // What the label's last command said, until a click dismisses it.
-    const saidRow = this.said
+    // What the label's last command said, until a click dismisses it. The foot's lines
+    // take no padding of their own, so they start where the rows above and the timing do.
+    // `heelr pause` prints a warning for each agent it couldn't stop, so the lines scroll
+    // past 40% of the panel's height, as the panel's error scrolls. The cap leaves the
+    // inbox and the herd room above them, and in a panel too short for even that, the
+    // block shrinks, so the foot's icons stay on the card.
+    const said = this.said;
+    const saidRow = said
       ? [
-          div()
+          v_flex()
             .id("heelr-said")
-            .flex_none()
-            .px(8)
+            .flex_shrink(1)
+            .min_h(0)
+            .max_h("40%")
+            .overflow_y_scroll()
             .cursor_pointer()
-            .tooltip("Dismiss")
-            .text_color(this.said.failed ? t.blocked : t.muted)
+            .tooltip(said.tooltip)
+            .text_color(said.failed ? t.blocked : t.muted)
             .on_click(() => {
               this.said = null;
               cx.notify();
             })
-            .child(this.said.line),
+            .child(said.line)
+            // A line the engineer has to act on shows in full, so it isn't lost, and what
+            // to do about it is indented under it.
+            .children(
+              said.warnings.map((line) =>
+                div()
+                  .text_color(t.blocked)
+                  .pl(line.startsWith(WARNING) ? 0 : 12)
+                  .child(line.trim()),
+              ),
+            )
+            .children(
+              said.more === null
+                ? []
+                : [div().text_color(t.dim).child(said.more)],
+            ),
         ]
       : [];
     const watcherRow = note
@@ -665,7 +689,6 @@ export default class Heelr extends View {
           div()
             .id("heelr-watcher")
             .flex_none()
-            .px(8)
             .text_color(note.failed ? t.blocked : t.muted)
             .child(note.line),
         ]

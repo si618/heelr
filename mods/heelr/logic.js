@@ -805,15 +805,54 @@ export function ranOf(result) {
   };
 }
 
+/** The start of a line the CLI prints for something the engineer has to act on. */
+export const WARNING = "warning: ";
+
 /**
- * What the panel's foot says once a label item's command has run: the last line it printed,
- * or why it couldn't run, which the foot shows in the theme's `blocked` colour.
+ * What the panel's foot says once a label item's command has run. For a command that
+ * worked, that's the first line it printed, the headline that names the space, because the
+ * lines after it lean on it, as `up`'s `started its watcher in terminal t3` does. Each later
+ * line that starts with `warning: `, such as `up`'s `the task wasn't sent`, and each
+ * indented line straight after it, which says what to do, is in `warnings`, which the foot shows in the theme's `blocked` colour. `more` says how many
+ * other lines followed, and `tooltip` holds every line. For a command that failed, `line`
+ * is why, which the foot shows in the `blocked` colour.
  * @param {{ ok: true, stdout: string } | { ok: false, error: string }} ran
+ * @returns {{ line: string, warnings: string[], more: string | null, tooltip: string, failed: boolean }}
  */
 export function resultLine(ran) {
-  if (ran.ok !== true) return { line: ran.error, failed: true };
-  const lines = ran.stdout.trim().split("\n");
-  return { line: lines[lines.length - 1], failed: false };
+  if (ran.ok !== true) {
+    return {
+      line: ran.error,
+      warnings: [],
+      more: null,
+      tooltip: "Dismiss",
+      failed: true,
+    };
+  }
+  const lines = ran.stdout.split("\n").filter((line) => line.trim() !== "");
+  const later = lines.slice(1);
+  // An indented line after a warning says what to do about it, as `up`'s `fix:` does.
+  /** @type {string[]} */
+  const warnings = [];
+  let kept = false;
+  for (const line of later) {
+    kept = line.startsWith(WARNING) || (kept && /^\s/.test(line));
+    if (kept) warnings.push(line);
+  }
+  const rest = later.length - warnings.length;
+  return {
+    line: lines[0] ?? "",
+    warnings,
+    more:
+      rest === 0
+        ? null
+        : `${rest} more ${rest === 1 ? "line" : "lines"}, shown on hover`,
+    tooltip:
+      later.length === 0
+        ? "Dismiss"
+        : `${lines.join("\n")}\n\nClick to dismiss`,
+    failed: false,
+  };
 }
 
 /**

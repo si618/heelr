@@ -150,13 +150,17 @@ impl Up {
         if self.prompt.is_some() && !self.started {
             let _ = write!(
                 text,
-                "\nthe prompt wasn't sent: the drover already has its task, so type the request in terminal {}",
+                "\nwarning: the prompt wasn't sent: the drover already has its task, so type the request in terminal {}",
                 self.address
             );
         }
         if !self.task_sent {
-            text.push('\n');
-            text.push_str(&task_not_sent(&self.address, self.reason.as_deref()));
+            // What to do is indented under the warning, as the skills check's `fix:` is, so
+            // the panel shows it with the warning.
+            text.push_str("\nwarning: ");
+            text.push_str(
+                &task_not_sent(&self.address, self.reason.as_deref()).replace('\n', "\n  "),
+            );
         }
         if !self.suggestions.is_empty() {
             let (wait, them) = match self.suggestions.len() {
@@ -1793,7 +1797,7 @@ mod tests {
             result.to_text(),
             "started the drover for space sp1 in terminal t99\n\
              started its watcher in terminal t98\n\
-             the task wasn't sent: a trust dialogue is waiting\n\
+             warning: the task wasn't sent: a trust dialogue is waiting\n  \
              check its screen with `hc read t99`"
         );
     }
@@ -1945,7 +1949,7 @@ mod tests {
         assert_eq!(
             result.to_text(),
             "space sp1 already has a drover, in terminal t4\n\
-             the prompt wasn't sent: the drover already has its task, so type the request in terminal t4"
+             warning: the prompt wasn't sent: the drover already has its task, so type the request in terminal t4"
         );
     }
 

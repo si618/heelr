@@ -1867,16 +1867,117 @@ test("signalOf names each machine whose heelr answered, this one as null", () =>
   assert.deepEqual(signal.answered, ["wsl", "box"]);
 });
 
-test("resultLine is the last line a command printed, or why it couldn't run", () => {
-  const ran = resultLine({
+test("resultLine shows the first line a command printed, which stands alone", () => {
+  const said = resultLine({
     ok: true,
-    stdout: "paused space sp1\nleft worker in t3\n",
+    stdout:
+      "started the drover for space sp1 in terminal t1\nstarted its watcher in terminal t3\n",
   });
-  const failed = resultLine({ ok: false, error: "couldn't run heelr: gone" });
 
-  assert.deepEqual(ran, { line: "left worker in t3", failed: false });
-  assert.deepEqual(failed, {
+  assert.equal(said.line, "started the drover for space sp1 in terminal t1");
+  assert.equal(said.failed, false);
+});
+
+test("resultLine counts the lines after the first, and holds them all in the tooltip", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "started the drover for space sp1 in terminal t1\nits playbook is in /p\nstarted its watcher in terminal t3\n",
+  });
+
+  assert.equal(said.more, "2 more lines, shown on hover");
+  assert.equal(
+    said.tooltip,
+    "started the drover for space sp1 in terminal t1\nits playbook is in /p\nstarted its watcher in terminal t3\n\nClick to dismiss",
+  );
+});
+
+test("resultLine shows each later warning, and leaves it out of the count", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "paused space sp1: run `heelr resume` to resume it\nstopped the turn of t2\nwarning: couldn't stop t3: gone\nwarning: couldn't stop t4: gone\n",
+  });
+
+  assert.deepEqual(said.warnings, [
+    "warning: couldn't stop t3: gone",
+    "warning: couldn't stop t4: gone",
+  ]);
+  assert.equal(said.more, "1 more line, shown on hover");
+});
+
+test("resultLine keeps the indented lines after a warning with it, and counts the rest", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "started the drover for space sp1 in terminal t1\nwarning: the task wasn't sent: busy\n  check its screen with `hc read t1`\nstarted its watcher in terminal t3\n  an indented line after it\nwarning: skills\n  fix: install them\n",
+  });
+
+  assert.deepEqual(said.warnings, [
+    "warning: the task wasn't sent: busy",
+    "  check its screen with `hc read t1`",
+    "warning: skills",
+    "  fix: install them",
+  ]);
+  assert.equal(said.more, "2 more lines, shown on hover");
+});
+
+test("resultLine has no count when every later line is a warning, and still a tooltip", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "resumed space sp1\nwarning: typed the line into t2: press Enter there\n",
+  });
+
+  assert.equal(said.more, null);
+  assert.equal(
+    said.tooltip,
+    "resumed space sp1\nwarning: typed the line into t2: press Enter there\n\nClick to dismiss",
+  );
+});
+
+test("resultLine takes a warning only from the start of a later line", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "warning: the headline\nleft t4, which weren't working: no warning: here\n",
+  });
+
+  assert.equal(said.line, "warning: the headline");
+  assert.deepEqual(said.warnings, []);
+});
+
+test("resultLine says one more line in the singular, and skips blank lines", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "\npaused space sp1: run `heelr resume` to resume it\n\nleft t3, which weren't working\n",
+  });
+
+  assert.equal(said.line, "paused space sp1: run `heelr resume` to resume it");
+  assert.equal(said.more, "1 more line, shown on hover");
+});
+
+test("resultLine has nothing more to say for a command that printed one line", () => {
+  const said = resultLine({ ok: true, stdout: "space sp1 isn't paused\n" });
+
+  assert.deepEqual(said, {
+    line: "space sp1 isn't paused",
+    warnings: [],
+    more: null,
+    tooltip: "Dismiss",
+    failed: false,
+  });
+});
+
+test("resultLine shows why a command couldn't run, as failed", () => {
+  const said = resultLine({ ok: false, error: "couldn't run heelr: gone" });
+
+  assert.deepEqual(said, {
     line: "couldn't run heelr: gone",
+    warnings: [],
+    more: null,
+    tooltip: "Dismiss",
     failed: true,
   });
 });
