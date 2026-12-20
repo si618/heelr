@@ -124,10 +124,11 @@ jobs:
           # prompt tells Claude to check status with it, and it has no option that writes a file. git diff, log,
           # and show stay out, because each takes --output=<file>, which could overwrite .git/config.
           #
-          # just: only the recipes Claude needs to install the tools, format, check, and build the site, each with
-          # no arguments. That keeps out the recipes that install into the home directory or download and run a
-          # script, such as install-cli and install-hc. It's not a boundary: a recipe runs files Claude can edit,
-          # such as the justfile and eslint.config.mjs, and an edited one can run any program.
+          # just: only the recipes Claude needs to install the tools, format, check, test, and build the site, each
+          # with no arguments. That keeps out the recipes that install into the home directory or download and run a
+          # script, such as install-cli and install-hc. test-unit stands in for test, whose integration tests need hc,
+          # which this job doesn't install. It's not a boundary: a recipe runs files Claude can edit, such as the
+          # justfile and eslint.config.mjs, and an edited one can run any program.
           #
           # Read is denied in the places that hold a token, in the path syntax of code.claude.com/docs/en/permissions.
           # Read(./.git/**), relative to the working directory: .git/config holds the app's token, as above.
@@ -144,7 +145,7 @@ jobs:
           # patterns are fragile and a Bash rule isn't a security boundary. -q* and -t* also catch a value attached to
           # the flag, as in -q'$ENV'.
           claude_args: >-
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Edit(./**),Bash(git status),Bash(git status:*),Bash(just install),Bash(just format),Bash(just check),Bash(just format-check),Bash(just lint),Bash(just app-types-released),Bash(just typecheck),Bash(just spell),Bash(just leaks),Bash(just site-build),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search issues:*),Bash(gh search prs:*),Bash(gh run view:*),Bash(gh run list:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Edit(./**),Bash(git status),Bash(git status:*),Bash(just install),Bash(just format),Bash(just check),Bash(just format-check),Bash(just lint),Bash(just app-types-released),Bash(just typecheck),Bash(just spell),Bash(just leaks),Bash(just site-build),Bash(just clippy),Bash(just test-unit),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search issues:*),Bash(gh search prs:*),Bash(gh run view:*),Bash(gh run list:*)"
             --disallowedTools "Edit(./.git/**),Read(./.git/**),Read(//proc/**),Read(//dev/fd/**),Read(//dev/std*),Read(~/.claude/**),Bash(gh * --jq*),Bash(gh * -q*),Bash(gh * --template*),Bash(gh * -t*)"
             --permission-mode dontAsk
             --model claude-opus-5-5

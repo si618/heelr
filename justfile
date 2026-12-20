@@ -220,11 +220,20 @@ clippy:
     CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked
 
 # Run the Rust tests, doc tests included, and each mod's logic tests
-test:
+test: && _test-js
     # The integration tests start `heelr-fake-agent`, and `cargo test` builds only the
     # programs of the crate whose tests it runs.
     cargo build --workspace --locked
     cargo test --workspace --locked
+
+# Run the tests that need no `hc`: test without the integration tests, for a machine without `hc`
+test-unit: && _test-js
+    # cargo refuses --doc beside another target option, so the doc tests run on their own.
+    cargo test --workspace --locked --lib --bins
+    cargo test --workspace --locked --doc
+
+# The mods' and the scripts' tests, which test and test-unit both run
+_test-js:
     # A mod's decisions are all in its logic.js, so a line or a function of one that no test
     # runs fails here.
     node --test --experimental-test-coverage --test-coverage-include="mods/*/logic.js" \
