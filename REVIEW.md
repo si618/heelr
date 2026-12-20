@@ -32,7 +32,7 @@ In a Heelr round, the cap on nits counts `consider` and `note` together, and a `
 
 ## Cap the nits
 
-Report at most five Nits per review, the ones a reader would notice first. In a Heelr round a `should` doesn't count toward the five, and on a pull request it does: [Severity in a Heelr review](#severity-in-a-heelr-review) says why. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. They include a comment that breaks its Comments rules, and on a pull request a description over its limit of about 250 words. Quote the words and give the plain rewrite.
+Report at most five Nits per review, the ones a reader would notice first. In a Heelr round a `should` doesn't count toward the five, and on a pull request it does: [Severity in a Heelr review](#severity-in-a-heelr-review) says why. Writing-style findings, from [AGENTS.md: Writing style](AGENTS.md#writing-style), are Nit at most. They include a comment that breaks the Comments rules in AGENTS.md, and on a pull request a description over about 250 words. Quote the words and give the plain rewrite.
 
 ## Don't report
 

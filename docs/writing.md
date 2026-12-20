@@ -1,6 +1,6 @@
 # Writing examples
 
-This file gives a before and after for the rules in [AGENTS.md: Writing style](../AGENTS.md#writing-style) that need one. AGENTS.md states each rule, and an agent reads it at the start of every task, so its examples live here. Built on 2026-12-20.
+This file gives a before and after for the rules in [AGENTS.md: Writing style](../AGENTS.md#writing-style) that need one. AGENTS.md states each rule, and an agent reads it at the start of every task, so its examples live here.
 
 ## Sentences
 
@@ -26,8 +26,8 @@ A comment says what the line does and why, in one or two lines. The history goes
 Write:
 
 ```yaml
-# Runs on each edit of the title or description, apart from checks.yml, so an edit
-# doesn't repeat the Rust lint and the tests.
+# A workflow separate from checks.yml, so editing the title or description doesn't
+# repeat the Rust lint and the tests.
 ```
 
 Not:

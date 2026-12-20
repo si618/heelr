@@ -31,7 +31,7 @@
         "content": "The Rust code follows the Awesome Humans of Rust conventions, which https://awesome-humans.net/rust/llms.txt links. Where AGENTS.md says something different, AGENTS.md wins."
       },
       {
-        "content": "docs/ holds one file for each area as built, with its dated history. A change that alters what a heelr command or a mod does updates that area's file in the same pull request."
+        "content": "docs/ holds one file for each area as built, with its dated history, apart from docs/writing.md, which holds examples for AGENTS.md: Writing style. A change that alters what a heelr command or a mod does updates that area's file in the same pull request."
       }
     ],
     "rules": [
