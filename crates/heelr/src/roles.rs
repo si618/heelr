@@ -54,10 +54,10 @@ pub enum Command {
     SettingsUnset,
     /// `heelr up --set`, which sets the session level as the space starts.
     UpSet,
-    /// `heelr stay`, which pauses a space's agents.
-    Stay,
-    /// `heelr heel`, which resumes them.
-    Heel,
+    /// `heelr pause`, which pauses a space's agents.
+    Pause,
+    /// `heelr resume`, which resumes them.
+    Resume,
     /// `heelr watch`, which `heelr up` starts as the space's watcher.
     Watch,
 }
@@ -84,8 +84,8 @@ impl Command {
     /// Every command, in the order `heelr --help` lists them.
     pub const ALL: [Self; 23] = [
         Self::UpSet,
-        Self::Stay,
-        Self::Heel,
+        Self::Pause,
+        Self::Resume,
         Self::RunStatus,
         Self::RunDeliver,
         Self::RunDone,
@@ -131,8 +131,8 @@ impl Command {
             Self::SettingsSet => "heelr settings set",
             Self::SettingsUnset => "heelr settings unset",
             Self::UpSet => "heelr up --set",
-            Self::Stay => "heelr stay",
-            Self::Heel => "heelr heel",
+            Self::Pause => "heelr pause",
+            Self::Resume => "heelr resume",
             Self::Watch => "heelr watch",
         }
     }
@@ -155,8 +155,8 @@ impl Command {
             | Self::SettingsSet
             | Self::SettingsUnset
             | Self::UpSet
-            | Self::Stay
-            | Self::Heel => Runs::Engineer,
+            | Self::Pause
+            | Self::Resume => Runs::Engineer,
         }
     }
 }

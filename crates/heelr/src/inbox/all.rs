@@ -48,7 +48,7 @@ pub struct Summary {
     /// the app's tabs.
     pub space_name: Option<String>,
     pub state: State,
-    /// When `heelr stay` paused the space, in milliseconds since the Unix epoch.
+    /// When `heelr pause` paused the space, in milliseconds since the Unix epoch.
     pub paused_since: Option<u64>,
     /// The space's live drover. `None` when it has none.
     pub drover: Option<Drover>,

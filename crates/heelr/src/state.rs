@@ -235,7 +235,7 @@ impl Space {
         self.dir.join("watcher-down")
     }
 
-    /// The file `heelr stay` writes when it pauses the space, and `heelr heel` removes. It
+    /// The file `heelr pause` writes when it pauses the space, and `heelr resume` removes. It
     /// records when, and each of the space's agents with the status it had then.
     pub fn paused(&self) -> PathBuf {
         self.dir.join("paused.json")

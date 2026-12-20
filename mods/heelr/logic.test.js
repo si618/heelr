@@ -1697,7 +1697,7 @@ test("statusTiming is empty until the first status answers, then says how long i
   assert.equal(instant, "Status in 0 ms");
 });
 
-test("labelItems offers Up in a space with no drover or that is down", () => {
+test("labelItems offers Heelr Up in a space with no drover or that is down", () => {
   const none = labelItems(null, "web");
   const down = labelItems({ state: "down", terminals: [] }, "web");
   const watcherOnly = labelItems(
@@ -1708,7 +1708,8 @@ test("labelItems offers Up in a space with no drover or that is down", () => {
   for (const items of [none, down, watcherOnly]) {
     assert.deepEqual(items, [
       {
-        label: "Up",
+        id: "up",
+        label: "Heelr Up",
         tooltip: "Start web's drover and watcher",
         act: "run",
         args: ["up"],
@@ -1717,7 +1718,7 @@ test("labelItems offers Up in a space with no drover or that is down", () => {
   }
 });
 
-test("labelItems has Up start the drover in the space's folder, and runs Stay and Heel without it", () => {
+test("labelItems has Heelr Up start the drover in the space's folder, and runs pause and resume without it", () => {
   const down = labelItems(null, "web", "/work/web");
   const up = labelItems(
     { state: "up", terminals: [{ role: "drover" }] },
@@ -1731,11 +1732,11 @@ test("labelItems has Up start the drover in the space's folder, and runs Stay an
   );
 
   assert.deepEqual(down[0].args, ["up", "--folder", "/work/web"]);
-  assert.deepEqual(up[0].args, ["stay"]);
-  assert.deepEqual(paused[0].args, ["heel"]);
+  assert.deepEqual(up[0].args, ["pause"]);
+  assert.deepEqual(paused[0].args, ["resume"]);
 });
 
-test("labelItems offers Stay and Down in a space that is up, and Heel and Down in one that is paused with its watcher", () => {
+test("labelItems offers Heelr Pause and Heelr Down in a space that is up, and Heelr Resume and Heelr Down in one that is paused with its watcher", () => {
   const up = labelItems(
     { state: "up", terminals: [{ role: "drover" }] },
     "web",
@@ -1746,22 +1747,40 @@ test("labelItems offers Stay and Down in a space that is up, and Heel and Down i
   );
 
   assert.deepEqual(
-    up.map((item) => [item.label, item.tooltip, item.act, item.args]),
+    up.map((item) => [item.id, item.label, item.tooltip, item.act, item.args]),
     [
-      ["Stay", "Pause every Heelr agent in web", "run", ["stay"]],
-      ["Down", "End web's watcher", "down", []],
+      [
+        "pause",
+        "Heelr Pause",
+        "Pause every Heelr agent in web",
+        "run",
+        ["pause"],
+      ],
+      ["down", "Heelr Down", "End web's watcher", "down", []],
     ],
   );
   assert.deepEqual(
-    paused.map((item) => [item.label, item.tooltip, item.act, item.args]),
+    paused.map((item) => [
+      item.id,
+      item.label,
+      item.tooltip,
+      item.act,
+      item.args,
+    ]),
     [
-      ["Heel", "Resume every Heelr agent in web", "run", ["heel"]],
-      ["Down", "End web's watcher", "down", []],
+      [
+        "resume",
+        "Heelr Resume",
+        "Resume every Heelr agent in web",
+        "run",
+        ["resume"],
+      ],
+      ["down", "Heelr Down", "End web's watcher", "down", []],
     ],
   );
 });
 
-test("labelItems offers Heel alone in a paused space whose watcher heelr down ended", () => {
+test("labelItems offers Heelr Resume alone in a paused space whose watcher heelr down ended", () => {
   const paused = labelItems(
     { state: "paused", terminals: [{ role: "drover" }, { role: "worker" }] },
     "web",
@@ -1769,13 +1788,13 @@ test("labelItems offers Heel alone in a paused space whose watcher heelr down en
 
   assert.deepEqual(
     paused.map((item) => item.label),
-    ["Heel"],
+    ["Heelr Resume"],
   );
 });
 
 test("timeoutOf gives heelr up longer than the other commands", () => {
   assert.equal(timeoutOf(["up"]), 120000);
-  assert.equal(timeoutOf(["stay"]), 10000);
+  assert.equal(timeoutOf(["pause"]), 10000);
 });
 
 test("the shared keys are Heelr's own, and the panel handles no key", () => {

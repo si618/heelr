@@ -436,7 +436,7 @@ pub(crate) fn up_with(
     // that starts the watcher run wholly before or after it, and the terminals it lists
     // decide both the drover and the watcher.
     let _held = lock(&folder)?;
-    // Under the lock, as `heelr stay` lists the space's agents under it, so a pause either
+    // Under the lock, as `heelr pause` lists the space's agents under it, so a pause either
     // refuses this drover or finds it and stops it.
     crate::pause::refuse_while_paused(&folder, &space_id, "start a drover")?;
     // Everything is read before anything starts, so a failure leaves the space as it was.
@@ -663,7 +663,7 @@ mod tests {
     }
 
     #[test]
-    fn up_in_a_paused_space_starts_nothing_and_names_heel() {
+    fn up_in_a_paused_space_starts_nothing_and_names_resume() {
         let state = tempfile::tempdir().unwrap();
         let hc = shell();
         crate::pause::fixture::pause(state.path(), "sp1", 1);
@@ -673,7 +673,7 @@ mod tests {
         let refused = result.unwrap_err().to_string();
         assert_eq!(
             refused,
-            "can't start a drover: space sp1 is paused since 1970-01-01 00:00 UTC, so run `heelr heel` to resume it first"
+            "can't start a drover: space sp1 is paused since 1970-01-01 00:00 UTC, so run `heelr resume` to resume it first"
         );
         assert!(hc.launched.borrow().is_empty());
         assert!(hc.programs.borrow().is_empty());

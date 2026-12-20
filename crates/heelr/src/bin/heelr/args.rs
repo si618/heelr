@@ -46,8 +46,8 @@ pub(crate) const AUDIENCE: [(&str, Audience); 23] = [
     ("undock", Audience::Engineer),
     ("up", Audience::Engineer),
     ("down", Audience::Engineer),
-    ("stay", Audience::Engineer),
-    ("heel", Audience::Engineer),
+    ("pause", Audience::Engineer),
+    ("resume", Audience::Engineer),
     ("run", Audience::Agent),
     ("news", Audience::Agent),
     ("session", Audience::Agent),
@@ -206,8 +206,8 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Pause every Heelr agent in a space: stop each one's turn and hold the watcher's news until `heelr heel`
-    Stay {
+    /// Pause every Heelr agent in a space: stop each one's turn and hold the watcher's news until `heelr resume`
+    Pause {
         /// The space to pause. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
@@ -215,8 +215,8 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Resume a space `heelr stay` paused: tell each agent it stopped to carry on, and let the watcher send what waited
-    Heel {
+    /// Resume a space `heelr pause` paused: tell each agent it stopped to carry on, and let the watcher send what waited
+    Resume {
         /// The space to resume. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,

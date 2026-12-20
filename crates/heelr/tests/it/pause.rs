@@ -1,4 +1,4 @@
-//! `heelr stay` and `heelr heel` on a space of fake agents.
+//! `heelr pause` and `heelr resume` on a space of fake agents.
 
 use std::fs;
 use std::thread;
@@ -26,7 +26,7 @@ fn wait_for_screen(herd: &Herd, address: &str, text: &str) -> String {
 }
 
 #[test]
-fn stay_pauses_a_space_of_fake_agents_and_heel_resumes_it() {
+fn pause_pauses_a_space_of_fake_agents_and_resume_resumes_it() {
     let herd = Herd::start();
     // A drover of the test's own, which ends a turn, so the watcher counts it as having its
     // task and sends it news. `heelr up` then starts the watcher beside it.
@@ -68,7 +68,7 @@ fn stay_pauses_a_space_of_fake_agents_and_heel_resumes_it() {
         of(&busy) == Some(json!("working")) && of(&idle) == Some(json!("idle"))
     });
 
-    let stayed = herd.json(&["stay"]);
+    let pausing = herd.json(&["pause"]);
 
     let paused: Value = serde_json::from_str(
         &fs::read_to_string(herd.state().join("spaces/sp1/paused.json")).unwrap(),
@@ -85,16 +85,16 @@ fn stay_pauses_a_space_of_fake_agents_and_heel_resumes_it() {
     assert_eq!(recorded(&busy), Some(json!("working")), "{paused:#}");
     assert_eq!(recorded(&idle), Some(json!("idle")), "{paused:#}");
     assert_eq!(
-        stayed["interrupted"],
+        pausing["interrupted"],
         json!([format!("worker busy in {busy}")]),
-        "{stayed:#}"
+        "{pausing:#}"
     );
     assert!(
-        stayed["left"]
+        pausing["left"]
             .as_array()
             .unwrap()
             .contains(&json!(format!("worker idle in {idle}"))),
-        "{stayed:#}"
+        "{pausing:#}"
     );
 
     // The busy worker's turn ends while the space is paused: the watcher records it and
@@ -110,26 +110,26 @@ fn stay_pauses_a_space_of_fake_agents_and_heel_resumes_it() {
     );
     assert!(!refused.status.success());
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("run `heelr heel`"),
+        String::from_utf8_lossy(&refused.stderr).contains("run `heelr resume`"),
         "{refused:?}"
     );
     thread::sleep(Duration::from_secs(2));
     let screen = herd.hc(&["read", &drover]);
     assert!(!screen.contains("run `busy` ended its turn"), "{screen}");
 
-    let heeled = herd.json(&["heel"]);
+    let resuming = herd.json(&["resume"]);
 
     assert_eq!(
-        heeled["resumed"],
+        resuming["resumed"],
         json!([format!("worker busy in {busy}")]),
-        "{heeled:#}"
+        "{resuming:#}"
     );
     assert!(!herd.state().join("spaces/sp1/paused.json").exists());
     // A fake agent ignores the stop key, which then takes the first letter of the next line.
     wait_for_screen(
         &herd,
         &busy,
-        "engineer resumed this space with `heelr heel`",
+        "engineer resumed this space with `heelr resume`",
     );
     wait_for_screen(&herd, &drover, "run `busy` ended its turn");
     let resumed = herd.status();

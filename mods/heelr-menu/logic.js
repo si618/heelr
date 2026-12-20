@@ -341,13 +341,13 @@ export function downStart(outlook) {
 
 /**
  * What the Down dialog says ends, before it ends. In a paused space the herd is already
- * stopped, the pause stays, and `heelr up` refuses until `heelr heel`, so it says that.
+ * stopped, the pause stays, and `heelr up` refuses until `heelr resume`, so it says that.
  * @param {string} name The space's name, as the app shows it.
  * @param {string | null | undefined} state The space's state, as `heelr status` gives it.
  */
 export function downLead(name, state) {
   if (state === "paused")
-    return `Ends ${name}'s watcher. The space stays paused with its herd stopped, and heelr up starts nothing until you run heelr heel.`;
+    return `Ends ${name}'s watcher. The space stays paused with its herd stopped, and heelr up starts nothing until you run heelr resume.`;
   return `Ends ${name}'s watcher until you run heelr up. The herd keeps running.`;
 }
 

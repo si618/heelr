@@ -89,7 +89,7 @@ fn gap(ms: u64) -> String {
 const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 
 /// What the watcher writes when it finds the space paused.
-const PAUSED_LINE: &str = "the engineer paused the space with `heelr stay`, so the watcher records news and sends none, and starts no review, until `heelr heel`";
+const PAUSED_LINE: &str = "the engineer paused the space with `heelr pause`, so the watcher records news and sends none, and starts no review, until `heelr resume`";
 
 /// Sends the news that waits to the drover once it has its task, as [`deliver`] does.
 /// News sent to a drover that waits for its task would arrive in the same prompt as the
@@ -224,20 +224,20 @@ fn release(space: &Space, journal: &mut Journal<'_, impl Write>) {
     }
 }
 
-/// Cancels the line `hc` holds for the drover once the space is paused. `heelr stay` leaves an
+/// Cancels the line `hc` holds for the drover once the space is paused. `heelr pause` leaves an
 /// idle drover alone, and `hc` types a held line as soon as the engineer sends or clears
 /// their draft, which would start the drover in a paused space. Held news stays in what
-/// waits, and a held request to publish stays owed, so both go after `heelr heel`.
+/// waits, and a held request to publish stays owed, so both go after `heelr resume`.
 fn hold_for_pause(space: &Space, outbox: &mut Outbox<'_>, journal: &mut Journal<'_, impl Write>) {
     if let Some(drover) = outbox.cancel_news() {
         release(space, journal);
         journal.line(&format!(
-            "cancelled the news `hc` held for {drover}, because the space is paused: it goes after `heelr heel`"
+            "cancelled the news `hc` held for {drover}, because the space is paused: it goes after `heelr resume`"
         ));
     }
     if let Some(drover) = outbox.cancel_request() {
         journal.line(&format!(
-            "cancelled the request to publish `hc` held for {drover}, because the space is paused: it goes after `heelr heel`"
+            "cancelled the request to publish `hc` held for {drover}, because the space is paused: it goes after `heelr resume`"
         ));
     }
 }
@@ -1155,8 +1155,8 @@ pub fn watch(
     };
     let hc = &alive;
     let mut outbox = Outbox::default();
-    // While `heelr stay` has the space paused, news waits in `pending`, and each delivery
-    // that would start a review waits here, until `heelr heel` resumes it.
+    // While `heelr pause` has the space paused, news waits in `pending`, and each delivery
+    // that would start a review waits here, until `heelr resume` resumes it.
     let mut paused = false;
     let mut held_deliveries: Vec<News> = Vec::new();
     let mut attempt = 0;
@@ -1196,7 +1196,7 @@ pub fn watch(
             journal.during(at);
             record_alive(&folder, &mut beat_trouble, &mut journal);
             // A pause is a file, so the watcher reads it at each event, as the engineer's
-            // `heelr stay` and `heelr heel` make no event of their own.
+            // `heelr pause` and `heelr resume` make no event of their own.
             let resumed = paused && !folder.paused().exists();
             if !paused && folder.paused().exists() {
                 paused = true;
@@ -1206,7 +1206,7 @@ pub fn watch(
             if resumed {
                 paused = false;
                 journal.line(&format!(
-                    "the engineer resumed the space with `heelr heel`, so {} of news and {} waiting deliveries go now",
+                    "the engineer resumed the space with `heelr resume`, so {} of news and {} waiting deliveries go now",
                     pending.len(),
                     held_deliveries.len()
                 ));
