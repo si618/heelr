@@ -78,16 +78,29 @@ import {
   isFocused,
   statusColour,
   terminalsKey,
+  addressWidth,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 
+// The panel's text size.
+const TEXT_SIZE = 13;
 // How wide a terminal's address is drawn, the same in the inbox and the herd, so the two
 // line up.
-const ADDRESS = 32;
+const ADDRESS = addressWidth(TEXT_SIZE);
 // A render asks again when a status or a `heelr.*` label in the space changes. The timer
 // catches what no label carries, such as the inbox, the news, and the route.
 const REFRESH_MS = 5000;
+
+// An address in its column. It never wraps: one wider than the column, such as a fifth
+// character, is cut at the column's edge, and a click on the row still shows its terminal.
+const addressCell = (/** @type {string} */ address) =>
+  div()
+    .w(ADDRESS)
+    .flex_none()
+    .whitespace_nowrap()
+    .overflow_hidden()
+    .child(address);
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
 // string that starts with `#`. Every colour of a theme is one.
@@ -412,7 +425,7 @@ export default class Heelr extends View {
       .border_color(t.border)
       .p(12)
       .gap(6)
-      .text_size(13)
+      .text_size(TEXT_SIZE)
       .text_color(t.foreground)
       .child(this.label(t, space));
 
@@ -527,9 +540,7 @@ export default class Heelr extends View {
           )
             .gap(8)
             .items_start()
-            .child(
-              div().w(ADDRESS).flex_none().text_color(t.dim).child(row.address),
-            )
+            .child(addressCell(row.address).text_color(t.dim))
             .child(told(row))
             // A run's review opens as a tab, with its diff and findings.
             .children(
@@ -575,9 +586,7 @@ export default class Heelr extends View {
             .when(on, (el) => el.bg(t.selected))
             .hover((el) => el.bg(t.hover))
             .on_click(show(row.address))
-            .child(
-              div().w(ADDRESS).flex_none().text_color(t.dim).child(row.address),
-            )
+            .child(addressCell(row.address).text_color(t.dim))
             .child(
               div()
                 .id(`icon-${row.address}`)

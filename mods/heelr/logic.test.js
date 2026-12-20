@@ -61,6 +61,7 @@ import {
   terminalsKey,
   showTerminal,
   isFocused,
+  addressWidth,
   popupLines,
   popupAt,
   ranOf,
@@ -1840,6 +1841,19 @@ test("isFocused marks the terminal a pane shows in place of its own", () => {
 test("isFocused marks no row while the focus names no terminal", () => {
   assert.equal(isFocused("t31x", null), false);
   assert.equal(isFocused("t31x", { terminal: null }), false);
+});
+
+test("addressWidth fits tmmm, the widest four-character address, at the panel's size", () => {
+  // `tmmm` is 39.3 pixels in Geist at 13, and `t3mg`, which wrapped at 32, is 32.2.
+  const width = addressWidth(13);
+
+  assert.equal(width, 40);
+});
+
+test("addressWidth scales with the text size", () => {
+  const width = addressWidth(12.5);
+
+  assert.equal(width, 38);
 });
 
 test("signalOf names each machine whose heelr answered, this one as null", () => {

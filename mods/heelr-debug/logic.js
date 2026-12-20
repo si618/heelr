@@ -381,6 +381,21 @@ export function showTerminal(address, panes, machine) {
   return { name, args: { terminal } };
 }
 
+// The advance of `t` and of `m`, the widest letter or digit an address holds, in ems of
+// Geist, the app's interface font, as the panel's `addressWidth` has them.
+const ADDRESS_T = 0.392;
+const ADDRESS_WIDEST = 0.877;
+
+/**
+ * How wide an address's column is, in pixels, at a text size, as the panel works it out:
+ * wide enough for `tmmm` in Geist. A longer address is cut at the column's edge and doesn't
+ * wrap.
+ * @param {number} size The text size the column is drawn at.
+ */
+export function addressWidth(size) {
+  return Math.ceil(size * (ADDRESS_T + 3 * ADDRESS_WIDEST));
+}
+
 /**
  * How long ago `since` was, in words: "just now", or "5 min ago".
  * @param {number} since
