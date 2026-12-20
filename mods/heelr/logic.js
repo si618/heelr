@@ -228,6 +228,22 @@ export function isFocused(address, focused, machine) {
   return seen === (machine ? `${machine}/${address}` : address);
 }
 
+// The advance of `t` and of `m`, the widest letter or digit an address holds, in ems of
+// Geist, the app's interface font: `assets/fonts/Geist.ttf` in herdr-app at `11ca88f`.
+const ADDRESS_T = 0.392;
+const ADDRESS_WIDEST = 0.877;
+
+/**
+ * How wide an address's column is, in pixels, at a text size: wide enough for `t` and three
+ * of the widest character, `tmmm`, in Geist. The mod API can't measure text, so the width
+ * comes from the font's own advances. A longer address, or one in a wider interface font,
+ * is cut at the column's edge and doesn't wrap: main.js draws the column that way.
+ * @param {number} size The text size the column is drawn at.
+ */
+export function addressWidth(size) {
+  return Math.ceil(size * (ADDRESS_T + 3 * ADDRESS_WIDEST));
+}
+
 /**
  * The icon that stands for a row's terminal, as the app's list of agents draws one: the
  * icon the app's program table gives the terminal's program, with the program's name for

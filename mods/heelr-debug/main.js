@@ -52,6 +52,7 @@ import {
   searchDue,
   searchGroups,
   showTerminal,
+  addressWidth,
   stateGroups,
   toggled,
   treeRows,
@@ -118,8 +119,14 @@ const selectable = (
     .selectable(true)
     .text_color(colour);
 
-// How wide a terminal's address is drawn, as the panel draws it.
-const ADDRESS = 32;
+// How wide a terminal's address is drawn in a news row, at the app's text size, 13, and in
+// the watcher's line, at 12.5, as the panel draws it.
+const ADDRESS = addressWidth(13);
+const WATCHER_ADDRESS = addressWidth(12.5);
+
+// An address in its column. It never wraps: one wider than the column is cut at its edge.
+const addressCell = (/** @type {number} */ width) =>
+  div().w(width).flex_none().whitespace_nowrap().overflow_hidden();
 // How often the dialog asks again while it's open, as the panel does.
 const REFRESH_MS = 5000;
 
@@ -935,17 +942,15 @@ export default class HeelrDebug extends View {
         .items_start()
         .child(
           row.live
-            ? div()
+            ? addressCell(ADDRESS)
                 .id(`news-${index}-show`)
-                .w(ADDRESS)
-                .flex_none()
                 .text_color(t.accent)
                 .cursor_pointer()
                 .hover((el) => el.underline())
                 .tooltip(`Show terminal ${row.address}`)
                 .on_click(show(row.address))
                 .child(row.address)
-            : div().w(ADDRESS).flex_none().text_color(t.dim).child(row.address),
+            : addressCell(ADDRESS).text_color(t.dim).child(row.address),
         )
         .child(
           v_flex()
@@ -1008,9 +1013,7 @@ export default class HeelrDebug extends View {
       .bg(t.surface)
       .text_size(12.5)
       .child(
-        div()
-          .w(ADDRESS)
-          .flex_none()
+        addressCell(WATCHER_ADDRESS)
           .text_color(t.dim)
           .child(watcher?.address ?? ""),
       )

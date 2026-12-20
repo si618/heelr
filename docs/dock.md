@@ -109,6 +109,15 @@ The panel's row for the terminal the app has focused takes the theme's `selected
 
 The selected tab itself is drawn in the theme's `background`, unless its program paints its own background, and the panel's card is `background` too, so a row in the tab's exact colour wouldn't show. The engineer chose `selected` on 2026-12-19, the colour the app's `sheet-tabs` gives the chosen row of its menu of hidden tabs (`defaults/mods/sheet-tabs/main.js:210` at herdr-app `11ca88f`).
 
+## A terminal's address
+
+Each row of the inbox and the herd starts with its terminal's address, such as `t31x`, in a column 40 pixels wide, so the columns after it line up from row to row. The debug dialog's News rows and the watcher's line in Logs draw it the same way: [Debug](debug.md).
+
+- **The column holds `tmmm`,** the widest address of four characters, in Geist, the app's interface font, at the panel's text size of 13. The mod API can't measure text, so `addressWidth` in the `heelr` mod's `logic.js` works the width out from the font's advances for `t` and `m`, read from `assets/fonts/Geist.ttf` in herdr-app at `11ca88f`.
+- **An address never wraps.** One wider than the column, such as an address of five characters, or one in a wider interface font, is cut at the column's edge. A click on the row still shows its terminal. The column keeps its width, so it never takes the row's width from the role and the message.
+- **A terminal on another machine shows as heelr gives it, `t7`,** without the machine's name in front. The panel shows one space, on one machine, which its header names, so the address takes no more room.
+- **The address keeps the interface font.** The terminals' own font would draw every address of four characters at one width, but the engineer chooses that font, so the mod knows its advances no better, and the rows would mix two fonts.
+
 ## When the panel asks heelr again
 
 The left of the panel's foot says how long the last call took, such as `Status in 15 ms`, in the theme's dim colour. It's empty until the first call answers. A call that failed or timed out still shows it, under the error. The panel shows the first line of the error alone, as the tab bar's popup does, so a `heelr` older than the mods shows what's wrong without the CLI's whole usage text. Until 2026-12-20 it showed the whole error, which could push the foot off the panel. Until 2026-12-20 it was at the right of the header, as `status in 15 ms`.
@@ -132,6 +141,7 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 
 ## History
 
+- **2026-12-20:** A terminal's address never wraps, in the panel or the debug dialog, and its column is 40 pixels wide: [A terminal's address](#a-terminals-address). The column was 32 wide, so an address with wide letters, such as `t3mg`, wrapped its last letter onto a second line.
 - **2026-12-20:** The panel shows the space you switch to at once. It showed the last space's rows, under the app's `This view could not be re-rendered` banner, for up to 5 seconds.
 - **2026-12-20:** The panel's header is the mark and the shown space's name, as one button, and the word `Heelr` is gone from it. The name was a line of its own under the header. How long the last status took moved from the header's right to the foot's left, as `Status in 15 ms`.
 - **2026-12-19:** The label's items are `Heelr Up`, `Heelr Pause`, `Heelr Resume`, and `Heelr Down`, and run `heelr pause` and `heelr resume`. They were `Up`, `Stay`, `Heel`, and `Down`, which ran `heelr stay` and `heelr heel`. Neither old command is there any more.

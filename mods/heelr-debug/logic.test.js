@@ -55,6 +55,7 @@ import {
   runStatus,
   seatLine,
   showTerminal,
+  addressWidth,
   sizeText,
   stateGroups,
   timeText,
@@ -62,6 +63,7 @@ import {
   treeRows,
   watcherNote,
 } from "./logic.js";
+import { addressWidth as panelAddressWidth } from "../heelr/logic.js";
 import { KEYS as declaredKeys } from "./logic.js";
 import { undeclared } from "../handled-keys.mjs";
 
@@ -343,6 +345,15 @@ test("showTerminal focuses a terminal that has a pane, and peeks at one that has
     name: "terminal.peek",
     args: { terminal: "wsl/t3" },
   });
+});
+
+test("addressWidth draws an address as wide as the panel does, at each size the dialog uses", () => {
+  const sizes = [12.5, 13];
+
+  const widths = sizes.map(addressWidth);
+
+  assert.deepEqual(widths, [38, 40]);
+  assert.deepEqual(widths, sizes.map(panelAddressWidth));
 });
 
 const wrote = (at, text = `line ${at}`) => ({ at, text });
