@@ -36,13 +36,28 @@
     ],
     "rules": [
       {
-        "rule": "Apply the Writing style section of AGENTS.md, including its Stock phrases table and its Australian spelling. Flag prose the change adds or rewrites that breaks it, quote the words, and give the plain rewrite.",
+        "rule": "Apply the Writing style section of AGENTS.md, including its Sentences rules, its Stock phrases table, and its Australian spelling. Flag prose the change adds or rewrites that breaks it, quote the words, and give the plain rewrite.",
         "scope": [
           "**/*.md",
           "templates/**",
           "playbooks/**",
           ".agents/skills/**"
         ]
+      },
+      {
+        "rule": "Apply the Comments rules in the Writing style section of AGENTS.md to each comment the change adds or rewrites. Flag a comment longer than two lines for one setting, step, or recipe, and one that records history, a rejected alternative, or a source read, which belong in the commit message.",
+        "scope": [
+          ".github/**",
+          "justfile",
+          "crates/**",
+          "mods/**",
+          "*.toml",
+          "*.json",
+          "*.jsonc"
+        ]
+      },
+      {
+        "rule": "Check the pull request's description against the Pull request descriptions section of AGENTS.md. When it's over about 250 words before the trailers, give its count, and name what it can leave to the docs/ file, the commits, or the issue."
       },
       {
         "rule": "Check the Code and Tests sections of AGENTS.md: one topic per module, no shell called from Rust, no path built by joining strings, unit tests in the file they test, test names without a test_ prefix, and assert_eq! instead of assert!(a == b).",

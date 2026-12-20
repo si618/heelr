@@ -144,6 +144,7 @@ Both rules come from [awesome-humans/dotnet: Testing: Seeing tests fail](https:/
 
 A pull request squash-merges with its description as the commit body. GitHub renders the description as Markdown, but `git log` shows it as plain text, so write it to read well both ways.
 
+- **Keep a description to about 250 words, before the trailers.** Each change's detail is in its `docs/` file, the alternatives and the sources you read are in the commits, and the background is in the issue. Give each known risk, and each check you didn't run, one line.
 - **Start with `## What changed`.** Describe the change as a reader sees it, not file by file, and say what you ran to check it.
 - **Follow with `## Why`.** State the problem or the decision in the present tense, as the code stands without the change.
 - **Add another `##` section only for something the merged commit needs,** such as a setting to turn on before a workflow works.
@@ -154,7 +155,7 @@ A pull request squash-merges with its description as the commit body. GitHub ren
 
 Any agent or person who reviews a change here, whatever tool runs the review, judges it by [REVIEW.md](REVIEW.md): what counts as Important, what each severity means, and its cap of five Nits. Read it before you review. This file stays the source of every other rule.
 
-The agent reviewer (currently Greptile, on trial until 2026-12-20) reviews every pull request here except Renovate's and Dependabot's. Greptile reads [greptile.json](greptile.json) at the root of this repository. Claude is the second reviewer, and reviews only when you ask: comment `@claude review this pull request`, and `.github/workflows/claude.yml` posts each finding as an inline comment on its line, with its own comment as the summary. The automatic Claude review in `.github/workflows/claude-code-review.yml` stays turned off in GitHub.
+The agent reviewer (Greptile, on trial until 2026-12-20) reviews every pull request here except Renovate's and Dependabot's. Greptile reads [greptile.json](greptile.json) at the root of this repository. Claude is the second reviewer, and reviews only when you ask: comment `@claude review this pull request`, and `.github/workflows/claude.yml` posts each finding as an inline comment on its line, with its own comment as the summary. The automatic Claude review in `.github/workflows/claude-code-review.yml` stays turned off in GitHub.
 
 - **Check that the review started.** The agent reviewer reviews a new pull request when it opens, and not each push after that, because each review costs a credit. For a review of later commits, comment `@greptileai review`. For a second review, from Claude, comment `@claude review this pull request`.
 - **Its findings are advisory.** The agent reviewer never blocks a merge: the engineer decides what merges. Still, answer every finding: fix it, or reply with the reason you didn't. End the reply with the agent attribution line, and don't resolve a thread without doing one or the other.
@@ -169,7 +170,7 @@ herdr-app and herdr-core are still in development, and a change in either can br
 
 ## Writing style
 
-These rules cover all prose here: the plan, this file, the site's pages, skills, agent templates, recipes, code comments, commit messages, and pull request descriptions. Write one paragraph per line, unwrapped. Where they don't settle a question, follow the [Google developer documentation style guide](https://developers.google.com/style).
+These rules cover all prose here: the plan, this file, the site's pages, skills, agent templates, recipes, code comments, commit messages, and pull request descriptions. Make it clear, concise, and technically accurate. Write one paragraph per line, unwrapped. Where they don't settle a question, follow the [Google developer documentation style guide](https://developers.google.com/style).
 
 ### Voice
 
@@ -188,11 +189,35 @@ These rules cover all prose here: the plan, this file, the site's pages, skills,
 - **Make link text say where the link goes.** Never use _here_ or a bare URL.
 - **Make every sentence carry a fact the reader can act on or check.** Name the exact command, label, file, or version. A measured number beats an adjective.
 - **Cut what doesn't add a fact.** Delete a sentence that restates the one before it, or that comments on the text instead of the subject.
+- **Write the shortest piece that does the job.** Before you finish, cut each section to what its reader needs to act or check. Leave the rest where it lives: the code, the area's `docs/` file, the commit message, or the issue.
 - **Keep sentences and paragraphs short.** Aim for about 20 words a sentence, and split one over 35. Three or four sentences is plenty for a paragraph. A bold lead on a list item is its label, so it doesn't count as one of them.
 - **Help a reader scan.** Use a numbered list for steps in order, a bulleted list for items that aren't, and a table when the same attributes repeat across items. Use sentence-style capitalisation for headings.
 - **Write a description-list line as `**Label:** definition`.** Don't use an em dash as the separator.
 - **Use the serial comma,** and write a range with _to_, not an en dash.
 - **Write dates as ISO 8601 (`2026-11-13`), in UTC.** To get today's date, run `date -u +%F`.
+
+### Sentences
+
+A reader should understand each sentence on the first pass. [docs/writing.md](docs/writing.md) gives a before and after for each rule.
+
+- **Give every pronoun a clear referent.**
+- **Write out what an ellipsis or _either way_ leaves out,** unless the rest of the sentence supplies it.
+- **Write each clause in full,** with its own subject and verb.
+- **Attach a clause to the noun it describes.**
+- **Keep the subject next to its verb.**
+- **State the claim outright.**
+- **Give a reason with _because_.** A colon or a _which_ clause leaves the reader to find the link.
+- **Make a bold lead say what to do.** A description list keeps its `**Label:**` instead.
+- **Tie a claim to a date or a commit, never to _now_ or _currently_.** Heelr has no releases yet, so a `docs/` file dates its history and a finding about Herdr names the commit it read.
+- **Use the perfect tense with _since_.**
+
+### Comments
+
+These rules cover comments in the code, the workflows, the `justfile`, and configuration files.
+
+- **Say what the line can't.** Give a setting, a step, or a recipe one or two lines: what it does, and why when the code doesn't show it.
+- **Put history, rejected alternatives, and the sources you read in the commit message.** A comment describes the code as it stands. The dated history of what's built goes in the area's `docs/` file, and a finding about Herdr goes in [docs/findings.md](docs/findings.md).
+- **Move a reason longer than two lines to PLAN.md or a `docs/` file,** and name it in the comment.
 
 ### Rhythm
 
