@@ -6,7 +6,7 @@ Status: Phase 0 built a first version of each part, from the CLI to a mod, and [
 
 ## What's built
 
-The plan holds the design and the decisions. What each part does as built, with its dated history, is in a file under `docs/`:
+The plan holds the design and the decisions. What each part does as built, with its dated history, is in a file under `docs/`. The one exception, `docs/writing.md`, holds the examples for [AGENTS.md: Writing style](AGENTS.md#writing-style):
 
 | File                                             | What it holds                                                                         |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------- |

@@ -7,7 +7,7 @@ This file gives a before and after for the rules in [AGENTS.md: Writing style](.
 | Rule                                                  | Write                                                                                         | Not                                                                                   |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Give every pronoun a clear referent                   | The watcher holds the drover's news while the space is paused.                                | It holds them while the space is paused.                                              |
-| Write out what an ellipsis or _either way_ leaves out | `heelr up` starts no drover when the space has one.                                           | `heelr up` starts none when there's one.                                              |
+| Write out what an ellipsis or _either way_ leaves out | `heelr up` doesn't start a drover when the space already has one.                             | `heelr up` starts none when there's one already.                                      |
 | Write out what an ellipsis or _either way_ leaves out | Whether the panel or a terminal runs `heelr up`, the drover starts in the space's folder.     | Either way, the drover starts in the space's folder.                                  |
 | Write each clause in full                             | The run has ended, and the panel has nothing to show.                                         | The run has ended, and nothing for the panel.                                         |
 | Attach a clause to the noun it describes              | `heelr clean` removes the review of a run whose worktree is gone.                             | `heelr clean` removes a run's review whose worktree is gone.                          |
@@ -26,8 +26,8 @@ A comment says what the line does and why, in one or two lines. The history goes
 Write:
 
 ```yaml
-# A workflow separate from checks.yml, so editing the title or description doesn't
-# repeat the Rust lint and the tests.
+# This workflow is separate from checks.yml, so editing the title or description
+# doesn't repeat the Rust lint and the tests.
 ```
 
 Not:
