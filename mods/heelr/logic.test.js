@@ -1906,6 +1906,22 @@ test("resultLine shows each later warning, and leaves it out of the count", () =
   assert.equal(said.more, "1 more line, shown on hover");
 });
 
+test("resultLine keeps the indented lines after a warning with it, and counts the rest", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "started the drover for space sp1 in terminal t1\nwarning: the task wasn't sent: busy\n  check its screen with `hc read t1`\nstarted its watcher in terminal t3\n  an indented line after it\nwarning: skills\n  fix: install them\n",
+  });
+
+  assert.deepEqual(said.warnings, [
+    "warning: the task wasn't sent: busy",
+    "  check its screen with `hc read t1`",
+    "warning: skills",
+    "  fix: install them",
+  ]);
+  assert.equal(said.more, "2 more lines, shown on hover");
+});
+
 test("resultLine has no count when every later line is a warning, and still a tooltip", () => {
   const said = resultLine({
     ok: true,

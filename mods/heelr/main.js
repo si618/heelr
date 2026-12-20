@@ -64,6 +64,7 @@ import {
   popupAt,
   ranOf,
   resultLine,
+  WARNING,
   dropFor,
   timeoutOf,
   newCalls,
@@ -659,10 +660,14 @@ export default class Heelr extends View {
               cx.notify();
             })
             .child(said.line)
-            // A line the engineer has to act on shows in full, so it isn't lost.
+            // A line the engineer has to act on shows in full, so it isn't lost, and what
+            // to do about it is indented under it.
             .children(
               said.warnings.map((line) =>
-                div().text_color(t.blocked).child(line),
+                div()
+                  .text_color(t.blocked)
+                  .pl(line.startsWith(WARNING) ? 0 : 12)
+                  .child(line.trim()),
               ),
             )
             .children(

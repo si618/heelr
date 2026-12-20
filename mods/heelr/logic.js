@@ -812,8 +812,8 @@ export const WARNING = "warning: ";
  * What the panel's foot says once a label item's command has run. For a command that
  * worked, that's the first line it printed, the headline that names the space, because the
  * lines after it lean on it, as `up`'s `started its watcher in terminal t3` does. Each later
- * line that starts with `warning: `, such as `up`'s `the task wasn't sent`, is in
- * `warnings`, which the foot shows in the theme's `blocked` colour. `more` says how many
+ * line that starts with `warning: `, such as `up`'s `the task wasn't sent`, and each
+ * indented line straight after it, which says what to do, is in `warnings`, which the foot shows in the theme's `blocked` colour. `more` says how many
  * other lines followed, and `tooltip` holds every line. For a command that failed, `line`
  * is why, which the foot shows in the `blocked` colour.
  * @param {{ ok: true, stdout: string } | { ok: false, error: string }} ran
@@ -831,7 +831,14 @@ export function resultLine(ran) {
   }
   const lines = ran.stdout.split("\n").filter((line) => line.trim() !== "");
   const later = lines.slice(1);
-  const warnings = later.filter((line) => line.startsWith(WARNING));
+  // An indented line after a warning says what to do about it, as `up`'s `fix:` does.
+  /** @type {string[]} */
+  const warnings = [];
+  let kept = false;
+  for (const line of later) {
+    kept = line.startsWith(WARNING) || (kept && /^\s/.test(line));
+    if (kept) warnings.push(line);
+  }
   const rest = later.length - warnings.length;
   return {
     line: lines[0] ?? "",
