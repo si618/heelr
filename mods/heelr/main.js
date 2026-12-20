@@ -647,14 +647,16 @@ export default class Heelr extends View {
     // What the label's last command said, until a click dismisses it. The foot's lines
     // take no padding of their own, so they start where the rows above and the timing do.
     // `heelr pause` prints a warning for each agent it couldn't stop, so the lines scroll
-    // past 40% of the panel's height, as the panel's error scrolls, and never push the
-    // foot's icons off the card. The cap leaves the inbox and the herd room above them.
+    // past 40% of the panel's height, as the panel's error scrolls. The cap leaves the
+    // inbox and the herd room above them, and in a panel too short for even that, the
+    // block shrinks, so the foot's icons stay on the card.
     const said = this.said;
     const saidRow = said
       ? [
           v_flex()
             .id("heelr-said")
-            .flex_none()
+            .flex_shrink(1)
+            .min_h(0)
             .max_h("40%")
             .overflow_y_scroll()
             .cursor_pointer()
