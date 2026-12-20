@@ -1867,16 +1867,60 @@ test("signalOf names each machine whose heelr answered, this one as null", () =>
   assert.deepEqual(signal.answered, ["wsl", "box"]);
 });
 
-test("resultLine is the last line a command printed, or why it couldn't run", () => {
-  const ran = resultLine({
+test("resultLine shows the first line a command printed, which stands alone", () => {
+  const said = resultLine({
     ok: true,
-    stdout: "paused space sp1\nleft worker in t3\n",
+    stdout:
+      "started the drover for space sp1 in terminal t1\nstarted its watcher in terminal t3\n",
   });
-  const failed = resultLine({ ok: false, error: "couldn't run heelr: gone" });
 
-  assert.deepEqual(ran, { line: "left worker in t3", failed: false });
-  assert.deepEqual(failed, {
+  assert.equal(said.line, "started the drover for space sp1 in terminal t1");
+  assert.equal(said.failed, false);
+});
+
+test("resultLine counts the lines after the first, and holds them all in the tooltip", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "started the drover for space sp1 in terminal t1\nstarted its watcher in terminal t3\nthe task wasn't sent: busy\n",
+  });
+
+  assert.equal(said.more, "2 more lines, shown on hover");
+  assert.equal(
+    said.tooltip,
+    "started the drover for space sp1 in terminal t1\nstarted its watcher in terminal t3\nthe task wasn't sent: busy\n\nClick to dismiss",
+  );
+});
+
+test("resultLine says one more line in the singular, and skips blank lines", () => {
+  const said = resultLine({
+    ok: true,
+    stdout:
+      "\npaused space sp1: run `heelr resume` to resume it\n\nleft t3, which weren't working\n",
+  });
+
+  assert.equal(said.line, "paused space sp1: run `heelr resume` to resume it");
+  assert.equal(said.more, "1 more line, shown on hover");
+});
+
+test("resultLine has nothing more to say for a command that printed one line", () => {
+  const said = resultLine({ ok: true, stdout: "space sp1 isn't paused\n" });
+
+  assert.deepEqual(said, {
+    line: "space sp1 isn't paused",
+    more: null,
+    tooltip: "Dismiss",
+    failed: false,
+  });
+});
+
+test("resultLine shows why a command couldn't run, as failed", () => {
+  const said = resultLine({ ok: false, error: "couldn't run heelr: gone" });
+
+  assert.deepEqual(said, {
     line: "couldn't run heelr: gone",
+    more: null,
+    tooltip: "Dismiss",
     failed: true,
   });
 });

@@ -806,14 +806,35 @@ export function ranOf(result) {
 }
 
 /**
- * What the panel's foot says once a label item's command has run: the last line it printed,
- * or why it couldn't run, which the foot shows in the theme's `blocked` colour.
+ * What the panel's foot says once a label item's command has run. For a command that
+ * worked, that's the first line it printed, the headline that names the space, because the
+ * lines after it lean on it, as `up`'s `started its watcher in terminal t3` does. `more`
+ * says how many lines followed, and `tooltip` holds them all, so a later line the engineer
+ * has to act on, such as `up`'s `the task wasn't sent`, is a hover away. For a command that
+ * failed, it's why, which the foot shows in the theme's `blocked` colour.
  * @param {{ ok: true, stdout: string } | { ok: false, error: string }} ran
+ * @returns {{ line: string, more: string | null, tooltip: string, failed: boolean }}
  */
 export function resultLine(ran) {
-  if (ran.ok !== true) return { line: ran.error, failed: true };
-  const lines = ran.stdout.trim().split("\n");
-  return { line: lines[lines.length - 1], failed: false };
+  if (ran.ok !== true) {
+    return { line: ran.error, more: null, tooltip: "Dismiss", failed: true };
+  }
+  const lines = ran.stdout.split("\n").filter((line) => line.trim() !== "");
+  if (lines.length < 2) {
+    return {
+      line: lines[0] ?? "",
+      more: null,
+      tooltip: "Dismiss",
+      failed: false,
+    };
+  }
+  const rest = lines.length - 1;
+  return {
+    line: lines[0],
+    more: `${rest} more ${rest === 1 ? "line" : "lines"}, shown on hover`,
+    tooltip: `${lines.join("\n")}\n\nClick to dismiss`,
+    failed: false,
+  };
 }
 
 /**
