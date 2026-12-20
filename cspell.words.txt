@@ -9,17 +9,20 @@ backticks
 binstall
 brainmaxxing
 breadboarding
+bubblewrap
 cacheinfo
 Cantarell
 Cascadia
 chatrooms
 clike
+cmdline
 compinit
 contoso
 Deja
 Deque
 dialog
 dogfooding
+dontAsk
 expiries
 extrahead
 fabrikam
@@ -94,6 +97,7 @@ severities
 Shepherdr
 Shiki
 smol
+socat
 splitn
 subagents
 Swatinem
@@ -116,6 +120,7 @@ unstarted
 untaken
 untasked
 uptime
+userns
 USERPROFILE
 vars
 venv
