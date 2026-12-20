@@ -488,23 +488,6 @@ fn session_reads_a_line_whose_role_is_no_longer_set_as_a_role_heelr_does_not_kno
 }
 
 #[test]
-fn is_session_id_accepts_only_the_text_of_a_uuid() {
-    let refused = [
-        "",
-        "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b6",
-        "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b600",
-        "0b9f6a52 7c1e-4d38-9a41-5e2c8f7d3b60",
-        "0b9f6a527-c1e-4d38-9a41-5e2c8f7d3b60",
-        "0b9f6a5;-7c1e-4d38-9a41-5e2c8f7d3b60",
-    ];
-
-    assert!(is_session_id(SESSION));
-    for session in refused {
-        assert!(!is_session_id(session), "{session:?} was accepted");
-    }
-}
-
-#[test]
 fn last_session_is_the_latest_one_the_run_recorded() {
     let root = tempfile::tempdir().unwrap();
     let space = Space::new(root.path(), "sp1").unwrap();

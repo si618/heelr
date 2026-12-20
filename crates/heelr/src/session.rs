@@ -9,11 +9,10 @@ use serde::{Deserialize, Serialize};
 use crate::error::Error;
 use crate::findings::Reviewer;
 use crate::hc::{Hc, REVIEW_LABEL, ROUND_LABEL, RUN_LABEL, Role, SESSION_LABEL, SPACE_LABEL};
+use crate::profile::{self, Field, Placeholder, is_title_char};
 use crate::state::Space;
 
-/// The agent whose arguments [`start`] prints, by the name `hc` and `heelr status` give it.
-/// Claude Code is the one agent with templates.
-pub const AGENT: &str = "claude-code";
+pub(crate) use crate::profile::is_session_id;
 
 /// The agent session a terminal started with or took up again, and the folder it started
 /// in. An agent finds a session again only from that folder. A line written before
@@ -53,16 +52,6 @@ fn worker() -> Role {
     Role::Worker
 }
 
-/// Whether `session` has the form of a UUID's text. A session goes into a template's
-/// command line, so nothing else is let through.
-pub(crate) fn is_session_id(session: &str) -> bool {
-    session.len() == 36
-        && session.char_indices().all(|(at, c)| match at {
-            8 | 13 | 18 | 23 => c == '-',
-            _ => c.is_ascii_hexdigit(),
-        })
-}
-
 /// The title of the drover's terminal, which leads the space. A no-break space joins the
 /// words, as in [`round_title`], because the shell splits what `heelr session` prints at
 /// each space.
@@ -86,8 +75,7 @@ pub(crate) fn round_title(run: &str, part: &str) -> String {
 /// splits what `heelr session` prints into words and expands a `*` or a `?` in it, and an
 /// agent reads a word that starts with `-` as an option.
 fn is_title_word(word: &str) -> bool {
-    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
-    word.starts_with(|c: char| c.is_ascii_alphanumeric()) && word.chars().all(allowed)
+    word.starts_with(|c: char| c.is_ascii_alphanumeric()) && word.chars().all(is_title_char)
 }
 
 /// The title of a terminal: what its tab reads in the Herdr app. `role` is the terminal's
@@ -121,15 +109,17 @@ fn title(
     }
 }
 
-/// The arguments that give the Claude Code in this terminal its session, for a template's
-/// command, and the line that records it. The terminal must carry `heelr.role`. A terminal
+/// The arguments that give the agent in this terminal its session, for a template's
+/// command, and the line that records it. The agent is the one [`profile::DEFAULT`] names,
+/// and its profile gives the arguments. The terminal must carry `heelr.role`. A terminal
 /// that Heelr started again carries the session to resume in its `heelr.session` label, and
-/// gets `--resume`. Any other gets the session `new_id` makes, and `--session-id`. Both
-/// get `-n` with the terminal's [`title`], when it has one, which Claude Code sets as the
-/// terminal's title. `delivered` gives the run last delivered in the worktree a folder is
-/// in, which is the run a reviewer or a verifier that starts there reads, and only they
-/// ask it. Either way, Heelr records the session with the terminal and `folder`, the folder the agent
-/// starts in, so a worker can be started again once it has stopped.
+/// gets the profile's `session.resume`. Any other gets the session `new_id` makes, and
+/// `session.new`. Both get the profile's `title` with the terminal's [`title`], when it
+/// has one, which the agent sets as the terminal's title. `delivered` gives the run last
+/// delivered in the worktree a folder is in, which is the run a reviewer or a verifier that
+/// starts there reads, and only they ask it. Either way, Heelr records the session with the
+/// terminal and `folder`, the folder the agent starts in, so a worker can be started again
+/// once it has stopped.
 pub fn start(
     hc: &impl Hc,
     root: &Path,
@@ -138,6 +128,9 @@ pub fn start(
     at: u64,
     delivered: impl FnOnce(&Space, &Path) -> Option<String>,
 ) -> Result<String, Error> {
+    let profile = profile::named(profile::DEFAULT).ok_or_else(|| Error::UnknownAgent {
+        name: profile::DEFAULT.to_string(),
+    })?;
     let address = hc.own_address().ok_or(Error::NoRole)?;
     let mut labels = hc.terminal(address)?.labels;
     let role = Role::of(&labels).ok_or(Error::NoRole)?;
@@ -152,20 +145,25 @@ pub fn start(
         Role::Drover | Role::Worker | Role::Reflector | Role::Watch | Role::Other(_) => None,
     };
     let title = title(&role, reviewer, &labels, delivered.as_ref());
-    let (session, mut arguments) = match resumes {
-        Some(session) => {
-            let arguments = format!("--resume {session}");
-            (session, arguments)
-        }
-        None => {
-            let session = new_id();
-            let arguments = format!("--session-id {session}");
-            (session, arguments)
+    let (session, field) = match resumes {
+        Some(session) => (session, Field::SessionResume),
+        None => (new_id(), Field::SessionNew),
+    };
+    let unfilled = |field: Field| {
+        move |problem| Error::ProfileArgument {
+            agent: profile.name,
+            field: field.name(),
+            problem,
         }
     };
+    let mut arguments = profile
+        .fill(field, &[(Placeholder::Id, &session)])
+        .map_err(unfilled(field))?;
     if let Some(title) = title {
-        arguments.push_str(" -n ");
-        arguments.push_str(&title);
+        let titled = profile
+            .fill(Field::Title, &[(Placeholder::Title, &title)])
+            .map_err(unfilled(Field::Title))?;
+        arguments.extend(titled);
     }
     space.sessions().append(&Session {
         role,
@@ -176,12 +174,12 @@ pub fn start(
             .remove(ROUND_LABEL)
             .and_then(|round| round.parse().ok()),
         address: Some(address.to_string()),
-        agent: Some(AGENT.to_string()),
+        agent: Some(profile.name.to_string()),
         session,
         folder: folder.to_path_buf(),
         at,
     })?;
-    Ok(arguments)
+    Ok(arguments.join(" "))
 }
 
 /// The session the last worker of `run` started with, when it recorded one.

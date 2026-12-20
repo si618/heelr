@@ -1,7 +1,8 @@
 //! `work_folders`: where the work of each run in a space is.
 
 use super::*;
-use crate::session::{AGENT, Session};
+use crate::profile::CLAUDE_CODE;
+use crate::session::Session;
 
 const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
 const OTHER_SESSION: &str = "7d3b605e-2c8f-4a41-9d38-7c1e0b9f6a52";
@@ -15,7 +16,7 @@ fn worker_session(run: &str, session: &str, folder: &str, at: u64) -> Session {
         review: None,
         round: None,
         address: Some("t2".to_string()),
-        agent: Some(AGENT.to_string()),
+        agent: Some(CLAUDE_CODE.name.to_string()),
         session: session.to_string(),
         folder: PathBuf::from(folder),
         at,

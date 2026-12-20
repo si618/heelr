@@ -28,6 +28,7 @@ use crate::git;
 use crate::hc::DROVER_TEMPLATE;
 use crate::hc::Role;
 use crate::playbook;
+use crate::profile::CLAUDE_CODE;
 use crate::stamp;
 use crate::state::{Platform, Space};
 use crate::status::Entry;
@@ -39,9 +40,6 @@ mod plugins;
 fn drover_template_file() -> String {
     format!("{DROVER_TEMPLATE}.md")
 }
-
-/// The program Claude Code runs as.
-const CLAUDE: &str = "claude";
 
 /// The values of `skillOverrides` that hide a skill from the agent.
 const HIDDEN: [&str; 2] = ["off", "user-invocable-only"];
@@ -231,7 +229,7 @@ pub fn program(text: &str) -> Option<String> {
 fn is_claude(program: &str) -> bool {
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
     let name = name.strip_suffix(".exe").unwrap_or(name);
-    name == CLAUDE
+    name == CLAUDE_CODE.program
 }
 
 /// Checks the skills the space's copy of its playbook names, for the agent the drover's
