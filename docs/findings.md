@@ -81,6 +81,15 @@ Read on 2026-11-30 from herdr-app `9a9ae13`, which is 0.1.18, and herdr-core `6e
 - **`hc run` can fail after its program started.** While a save fails on a full disk, 0.1.22 reports an error from `hc run` even when the program runs, and says to check `hc ls --all`. `heelr run start` then records that the run didn't start. A second start is still refused while that terminal lives, because it carries the run's label. Not built yet: Heelr doesn't look for the terminal after a start that failed.
 - **Not used yet:** `checking()` lets a mod skip its work in `herdr-app check`, and `setBadge` puts a count on the macOS Dock icon, which could be the inbox's.
 
+## What a mod's render may do
+
+Read on 2026-12-20 from herdr-app `11ca88f`. The app has refused each of these since its first commit, `b975f5b`, on 2026-10-23.
+
+- **A render can't call `cx.notify()`.** `allows_notify` in `crates/herdr-shell/src/scope.rs:59` allows it only in the `event` and `task` phases, and `notify` in `crates/herdr-shell/src/engine/quickjs/mod.rs:10040` throws otherwise. The render fails, and the app shows the last frame that worked under `This view could not be re-rendered; showing the last version that worked` (`crates/herdr-shell/src/runtime.rs:557`). A render needs no notify: what it changes before it builds its elements is drawn in the same frame.
+- **A render can't take the focus or create a focus handle.** `FocusHandle.focus()` and `cx.focus_handle()` throw in a render (`crates/herdr-shell/src/engine/quickjs/entity_api.rs:1240` and `:1208`), and so do `cx.bind_keys()` and the gpui overlay calls, such as `open_dialog` (`window_api.rs:176`, `overlay.rs:310`).
+- **A render can call `cx.spawn`, `cx.timer`, and the `herdr` module's `openOverlay`, `closeOverlay`, `setShared`, and `run`.** `cx.spawn` and `cx.timer` check only that the call is live (`mod.rs:7033`). The `herdr` module's calls queue a request that the window handles later, outside any phase (`src/mods.rs:1615` to `:1659`, and `src/mods.rs:606`).
+- **`herdr-app check` can't catch a notify that a later frame makes.** It renders a mod once with the data it has, so a render that notifies only when the shown space changes passes it. The `heelr` panel did, from its first version on 2026-12-03 until 2026-12-20: [When the panel asks heelr again](dock.md#when-the-panel-asks-heelr-again).
+
 ## Token use and cost findings
 
 Read on 2026-12-04 on Linux, with Claude Code 2.1.337 and Codex 0.167.2, for [Tokens and cost](../PLAN.md#tokens-and-cost). Nothing here is built.

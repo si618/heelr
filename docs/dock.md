@@ -118,6 +118,7 @@ The panel runs `heelr status --json --space <id>` when it starts, when the shown
 - **The clean-up dialog removed something:** the dialog changes a value the app shares between mods, and the panel compares it as it does the terminals. So the broom goes at once when nothing is left to remove: [The clean-up dialog](cleaning-up.md#the-clean-up-dialog) says what it removes.
 - **Every 5 seconds:** for what no label carries, such as the inbox, the news, the route, and a review to close once its run is done.
 - **A call is still running:** the change waits for it. Its answer draws the panel again, and that draw asks once more.
+- **The shown space changes:** the panel drops the last space's rows in the same frame and shows `Asking heelr`, so no click lands on them. The new space's rows follow when its call answers. Until 2026-12-20, the switch's render called `cx.notify()`, which the app refuses in a render: [What a mod's render may do](findings.md#what-a-mods-render-may-do). The panel kept the last space's rows, under the app's `This view could not be re-rendered` banner, until its 5-second timer asked again.
 
 The app draws the panel again for every change in `terminals()`, in any space, at most twice a second while the panel shows. A panel that isn't open isn't drawn. Read from herdr-app at `97a21d5`.
 
@@ -130,6 +131,7 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 
 ## History
 
+- **2026-12-20:** The panel shows the space you switch to at once. It showed the last space's rows, under the app's `This view could not be re-rendered` banner, for up to 5 seconds.
 - **2026-12-20:** The panel's header is the mark and the shown space's name, as one button, and the word `Heelr` is gone from it. The name was a line of its own under the header. How long the last status took moved from the header's right to the foot's left, as `Status in 15 ms`.
 - **2026-12-19:** The snippet's button shares its bounds as `heelr-anchor`, and the popup opens under it. It opened at the pointer, wherever the pointer was when the signal opened it. Paste the snippet again.
 - **2026-12-19:** The snippet's button has no tooltip, and a machine whose `heelr` couldn't answer has a line of its own in the popup, where it was in the tooltip with the CLI's whole usage text. The panel's focused row follows the terminal a pane shows in place of its own.

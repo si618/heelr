@@ -50,6 +50,7 @@ import {
   inboxRows,
   isReviewTab,
   staleFor,
+  dropFor,
   newCalls,
   parseReport,
   rowIcon,
@@ -544,6 +545,24 @@ test("inboxRows give each row a key of its own, though two have no address", () 
     "beta-not-submitted",
     "beta-not-submitted-2",
   ]);
+});
+
+test("dropFor drops another space's report and asks for a draw from a task or an event", () => {
+  const step = dropFor({ asked: "sp1", shown: "sp2", rendering: false });
+
+  assert.deepEqual(step, { drop: true, notify: true });
+});
+
+test("dropFor drops another space's report in a render without asking for a draw", () => {
+  const step = dropFor({ asked: "sp1", shown: "sp2", rendering: true });
+
+  assert.deepEqual(step, { drop: true, notify: false });
+});
+
+test("dropFor keeps the shown space's report and asks for nothing", () => {
+  const step = dropFor({ asked: "sp1", shown: "sp1", rendering: false });
+
+  assert.deepEqual(step, { drop: false, notify: false });
 });
 
 test("staleFor is true once the app shows another space than heelr was asked about", () => {
