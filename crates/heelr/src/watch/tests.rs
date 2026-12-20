@@ -324,6 +324,33 @@ fn settle_held_records_a_held_nudge_by_when_it_was_asked_for_once_hc_typed_it() 
 }
 
 #[test]
+fn settle_held_types_no_second_nudge_for_news_that_came_after_the_drover_read() {
+    let log = [ready("first", 1), ready("second", 4)];
+    let (_state, space) = a_space_with(&log[..1]);
+    let hc = FakeHc::default();
+    hc.hold_sends.borrow_mut().push_back(1);
+    let mut outbox = Outbox::default();
+    let (_, mut waits) = nudged_at(&hc, &space, Some("t1"), &mut outbox, 2);
+    taken::look(&space, &log[..1], 3, 0).unwrap();
+    space.news().append(&log[1]).unwrap();
+
+    settle_held(
+        &space,
+        &mut outbox,
+        &mut waits,
+        &mut publish_artifact::Asker::default(),
+        Duration::ZERO,
+        5,
+        &mut journal(&mut Vec::new()),
+    );
+    let (_, after) = nudged_at(&hc, &space, Some("t1"), &mut outbox, 6);
+
+    assert_eq!(taken::last_nudge(&space).map(|nudged| nudged.at), Some(5));
+    assert_eq!(after, Waits::Nudged);
+    assert_eq!(hc.sent.borrow().len(), 1, "{:?}", hc.sent.borrow());
+}
+
+#[test]
 fn settle_held_records_no_nudge_hc_failed_to_send() {
     let (_state, space) = a_space_with(&[ready("first", 1)]);
     let hc = FakeHc::default();

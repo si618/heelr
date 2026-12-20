@@ -104,11 +104,15 @@ pub(super) fn nudge_due(space: &Space, log: &[News], drover: &str, at: u64) -> R
     }))
 }
 
-/// Records that `hc` typed the nudge the watcher asked it to send to `drover` at `at`.
-pub(super) fn nudged(space: &Space, drover: &str, at: u64) -> Result<(), Error> {
+/// Records that `hc` typed, at `typed`, the nudge the watcher asked it to send to `drover`
+/// at `asked`. A nudge `hc` held covers the news that waits when it's typed, so when the
+/// drover took news after it was asked, it counts from `typed`, and the news that came
+/// since gets no second nudge.
+pub(super) fn nudged(space: &Space, drover: &str, asked: u64, typed: u64) -> Result<(), Error> {
     let _lock = lock(space)?;
     match read(space)? {
         Some(mut taken) => {
+            let at = if taken.at > asked { typed } else { asked };
             taken.nudged = Some(Nudged {
                 at,
                 address: drover.to_string(),
@@ -522,7 +526,7 @@ mod tests {
         let (_state, space) = started(&log);
 
         let first = nudge_due(&space, &log, "t1", 30).unwrap();
-        nudged(&space, "t1", 30).unwrap();
+        nudged(&space, "t1", 30, 30).unwrap();
         let unanswered = nudge_due(&space, &log, "t1", 31).unwrap();
         look(&space, &log, 40, 0).unwrap();
         let read = nudge_due(&space, &log, "t1", 41).unwrap();
@@ -544,7 +548,7 @@ mod tests {
     fn nudge_due_is_so_for_news_after_what_the_drover_took_since_the_nudge() {
         let log = [news(10, Kind::Ready, "a"), news(50, Kind::Failed, "b")];
         let (_state, space) = started(&log[..1]);
-        nudged(&space, "t1", 30).unwrap();
+        nudged(&space, "t1", 30, 30).unwrap();
         look(&space, &log[..1], 40, 0).unwrap();
 
         let due = nudge_due(&space, &log, "t1", 51).unwrap();
@@ -558,17 +562,40 @@ mod tests {
         let log = [news(10, Kind::Ready, "a")];
 
         let due = nudge_due(&space, &log, "t1", 11).unwrap();
-        nudged(&space, "t1", 11).unwrap();
+        nudged(&space, "t1", 11, 11).unwrap();
 
         assert_eq!(due, Due::Nothing);
         assert!(!space.drover_taken().exists());
     }
 
     #[test]
+    fn nudged_counts_a_held_nudge_from_when_it_was_typed_once_the_drover_took_news_since() {
+        let log = [news(10, Kind::Ready, "a"), news(45, Kind::Failed, "b")];
+        let (_state, space) = started(&log[..1]);
+        look(&space, &log[..1], 40, 0).unwrap();
+
+        nudged(&space, "t1", 30, 50).unwrap();
+        let due = nudge_due(&space, &log, "t1", 51).unwrap();
+
+        assert_eq!(last_nudge(&space).map(|nudged| nudged.at), Some(50));
+        assert_eq!(due, Due::Unanswered);
+    }
+
+    #[test]
+    fn nudged_counts_a_held_nudge_from_when_it_was_asked_when_the_drover_took_nothing_since() {
+        let log = [news(10, Kind::Ready, "a")];
+        let (_state, space) = started(&log);
+
+        nudged(&space, "t1", 30, 50).unwrap();
+
+        assert_eq!(last_nudge(&space).map(|nudged| nudged.at), Some(30));
+    }
+
+    #[test]
     fn look_keeps_the_nudge_and_the_wait() {
         let log = [news(10, Kind::Ready, "a")];
         let (_state, space) = started(&log);
-        nudged(&space, "t1", 11).unwrap();
+        nudged(&space, "t1", 11, 11).unwrap();
         note_wait(&space, 12).unwrap();
 
         look(&space, &log, 13, 0).unwrap();

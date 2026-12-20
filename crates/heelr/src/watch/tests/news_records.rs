@@ -957,6 +957,79 @@ fn unwritten_keeps_news_a_log_refuses_and_writes_it_first_once_the_log_takes_it(
 }
 
 #[test]
+fn unwritten_says_whether_it_wrote_news_that_needs_the_drovers_judgement() {
+    let state = tempfile::tempdir().unwrap();
+    let log = Space::new(state.path(), "sp1").unwrap().news();
+    let mut unwritten = Unwritten::default();
+    let mut out = Vec::new();
+
+    let judged = [
+        unwritten.write(
+            &log,
+            Some(&news(Kind::WorkingAgain, None)),
+            &mut journal(&mut out),
+        ),
+        unwritten.write(&log, Some(&news(Kind::Ready, None)), &mut journal(&mut out)),
+        unwritten.write(&log, None, &mut journal(&mut out)),
+    ];
+
+    assert_eq!(judged, [false, true, false]);
+}
+
+/// Unix alone: Windows has no read-only mode that a test can set on a file and then lift.
+#[cfg(unix)]
+#[test]
+fn watch_nudges_the_drover_for_news_once_a_log_that_refused_it_takes_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let log = Space::new(folder.path(), "sp1").unwrap().news();
+    std::fs::write(log.path(), "").unwrap();
+    let mode = |bits| std::fs::set_permissions(log.path(), std::fs::Permissions::from_mode(bits));
+    // The log reads, and refuses the ready news, as a full disk would.
+    mode(0o444).unwrap();
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "fix-anchors", Some("working"), 0),
+            ]),
+            status("t2", "done"),
+            Event::Other,
+        ],
+        ..FakeHc::default()
+    };
+    let reads = std::cell::Cell::new(0);
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || {
+            // The fourth read is the last event's: the log takes the news from there, and no
+            // heartbeat comes after it to try the nudge again.
+            if reads.replace(reads.get() + 1) == 3 {
+                mode(0o644).unwrap();
+            }
+            5
+        },
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("couldn't write the news"), "{out}");
+    assert_eq!(
+        *hc.sent.borrow(),
+        [("t1".to_string(), NUDGE.to_string())],
+        "{out}"
+    );
+}
+
+#[test]
 fn watch_writes_the_news_that_waits_before_it_ends() {
     let (plain, refused) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     say_ready(plain.path(), "fix-anchors", 5);

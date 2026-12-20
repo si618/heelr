@@ -194,7 +194,7 @@ fn nudge<'h>(
     match outbox.send(hc, drover, NUDGE, Carried::Nudge { at }) {
         Ok(true) => {
             journal.detail(&format!("  sent to {drover}: {NUDGE}"));
-            record_nudge(space, drover, at, journal);
+            record_nudge(space, drover, (at, at), journal);
             *waits = Waits::Nudged;
             None
         }
@@ -206,11 +206,16 @@ fn nudge<'h>(
     }
 }
 
-/// Records that `hc` typed the nudge the watcher asked it to send `drover` at `at`, as
-/// [`taken::nudged`] does. A record that can't be written costs a second nudge, and no
-/// more.
-fn record_nudge(space: &Space, drover: &str, at: u64, journal: &mut Journal<'_, impl Write>) {
-    if let Err(error) = taken::nudged(space, drover, at) {
+/// Records that `hc` typed, at `typed`, the nudge the watcher asked it to send `drover` at
+/// `asked`, as [`taken::nudged`] does. A record that can't be written costs a second
+/// nudge, and no more.
+fn record_nudge(
+    space: &Space,
+    drover: &str,
+    (asked, typed): (u64, u64),
+    journal: &mut Journal<'_, impl Write>,
+) {
+    if let Err(error) = taken::nudged(space, drover, asked, typed) {
         journal.line(&format!(
             "couldn't record the nudge typed to {drover}: {error}"
         ));
@@ -289,7 +294,7 @@ fn settle_held(
         (Err(error), _) => journal.line(&format!("not sent to {drover} yet: {error}")),
         (Ok(()), Carried::Nudge { at: asked }) => {
             journal.line(&format!("{drover} took the nudge `hc` held"));
-            record_nudge(space, &drover, asked, journal);
+            record_nudge(space, &drover, (asked, at), journal);
             *waits = Waits::Nudged;
         }
         (Ok(()), Carried::Publish { request, changed }) => {
@@ -330,8 +335,8 @@ impl Complaint {
 /// The news the watcher couldn't write to its log yet, the earliest first. A log that
 /// can't be written doesn't stop the watcher: the news stays here, and each later event
 /// tries again, so the log gets every item in the order it was made. The watcher tries
-/// once more before it ends. What still waits then is lost to the log, though the drover
-/// was told it.
+/// once more before it ends. What still waits then is lost to the log, and the drover,
+/// which reads the log, never reads it.
 #[derive(Debug, Default)]
 struct Unwritten {
     news: VecDeque<News>,
@@ -339,26 +344,30 @@ struct Unwritten {
 }
 
 impl Unwritten {
-    /// Writes what's kept to `log`, then `item`. What can't be written is kept, and the
-    /// trouble is said once, however many items wait.
+    /// Writes what's kept to `log`, then `item`, and says whether it wrote a piece that
+    /// needs the drover's judgement, which the drover is then owed a nudge for. What can't
+    /// be written is kept, and the trouble is said once, however many items wait.
     fn write(
         &mut self,
         log: &crate::state::Log,
         item: Option<&News>,
         journal: &mut Journal<'_, impl Write>,
-    ) {
+    ) -> bool {
         self.news.extend(item.cloned());
+        let mut judged = false;
         while let Some(next) = self.news.front() {
             if let Err(error) = log.append(next) {
                 self.trouble.say(
                     journal,
                     format!("couldn't write the news, which waits to be written: {error}"),
                 );
-                return;
+                return judged;
             }
+            judged |= next.kind.needs_judgement();
             self.news.pop_front();
         }
         self.trouble.clear();
+        judged
     }
 }
 
@@ -1312,20 +1321,21 @@ pub fn watch(
             if let (true, Some(quiet)) = (news.is_empty(), quiet) {
                 journal.detail(quiet);
             }
-            // News an earlier event couldn't write goes first.
-            unwritten.write(&log, None, &mut journal);
+            // News an earlier event couldn't write goes first. The drover reads the log, so
+            // a piece it needs is nudged for once it's written.
+            let flushed = unwritten.write(&log, None, &mut journal);
             for item in &news {
-                unwritten.write(&log, Some(item), &mut journal);
-                journal.line(&item.to_text());
-                if item.kind.needs_judgement() {
+                if unwritten.write(&log, Some(item), &mut journal) {
                     waits = Waits::Owed;
                 }
+                journal.line(&item.to_text());
             }
             // The drover is nudged first, because starting a reviewer can take a while. A
             // nudge `hc` refused is tried again at each heartbeat too, because a drover that
             // sits idle at its prompt makes no other event, and so is one it hasn't answered.
             let retry = heartbeat && waits != Waits::Nothing;
-            if !paused && (!news.is_empty() || about_drover || held_ended || retry || resumed) {
+            let new = !news.is_empty() || flushed;
+            if !paused && (new || about_drover || held_ended || retry || resumed) {
                 nudge_settled(
                     hc,
                     &folder,
