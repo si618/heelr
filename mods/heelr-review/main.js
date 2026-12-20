@@ -568,7 +568,9 @@ export default class HeelrReview extends View {
         this.picked = null;
         this.general = false;
       }
-      if (this.place || this.submitting) this.dismiss();
+      // A render asks too, and the app refuses it the focus. The pane takes the keys at
+      // the focus timer's next tick, and only while it's the focused review on screen.
+      if (this.place || this.submitting) this.closeOpen();
     } else if (this.loading && !again) return;
     this.loading = true;
     const call = ++this.calls;
@@ -1060,6 +1062,13 @@ export default class HeelrReview extends View {
   // Closes the composer and the submit bar, whichever is open. It isn't named `close`,
   // because the app calls a view's `close` when the copy itself closes.
   dismiss() {
+    this.closeOpen();
+    this.handle.focus();
+  }
+
+  // Closes the composer and the submit bar, and discards their text, without taking the
+  // focus. A render can call it: the app refuses a render the focus, but not plain text.
+  closeOpen() {
     this.place = null;
     this.placed = null;
     this.editing = null;
@@ -1072,7 +1081,6 @@ export default class HeelrReview extends View {
     this.notice = null;
     this.input.set_value("");
     this.body.set_value("");
-    this.handle.focus();
   }
 
   /**
