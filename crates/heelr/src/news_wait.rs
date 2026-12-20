@@ -57,7 +57,7 @@ pub fn read(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<C
 /// [`read`], in the state folder `folder`.
 fn read_in(folder: &Space, at: u64) -> Result<Caught, Error> {
     let log = folder.news().read::<News>()?.records;
-    let news = match watch::look(folder, &log, at, 0)? {
+    let news = match watch::read_now(folder, &log, at)? {
         Look::Took(news) => news,
         Look::Nothing => Vec::new(),
     };
@@ -252,6 +252,18 @@ mod tests {
         let (caught, _) = waited(&space, 20_000, |_| {});
 
         assert_eq!(caught.news, [later]);
+    }
+
+    #[test]
+    fn read_records_that_the_drover_read_though_nothing_waits() {
+        let (_state, space) = space(&[]);
+        let before = std::fs::read_to_string(space.drover_taken()).unwrap();
+
+        read_in(&space, 11).unwrap();
+
+        let after = std::fs::read_to_string(space.drover_taken()).unwrap();
+        assert_ne!(after, before);
+        assert!(after.contains(r#""read":11"#), "{after}");
     }
 
     #[test]

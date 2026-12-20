@@ -128,7 +128,7 @@ fn nudge_types_no_second_nudge_until_the_drover_reads() {
     space.news().append(&log[1]).unwrap();
 
     let (_, unanswered) = nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 6);
-    taken::look(&space, &log[..1], 7, 0).unwrap();
+    taken::read_now(&space, &log[..1], 7).unwrap();
     let (_, read) = nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 8);
 
     assert_eq!((unanswered, read), (Waits::Nudged, Waits::Nudged));
@@ -324,7 +324,7 @@ fn settle_held_records_a_held_nudge_by_when_it_was_asked_for_once_hc_typed_it() 
 }
 
 #[test]
-fn settle_held_types_no_second_nudge_for_news_that_came_after_the_drover_read() {
+fn settle_held_types_no_second_nudge_for_news_that_came_after_a_wait_took_news() {
     let log = [ready("first", 1), ready("second", 4)];
     let (_state, space) = a_space_with(&log[..1]);
     let hc = FakeHc::default();
@@ -345,7 +345,7 @@ fn settle_held_types_no_second_nudge_for_news_that_came_after_the_drover_read() 
     );
     let (_, after) = nudged_at(&hc, &space, Some("t1"), &mut outbox, 6);
 
-    assert_eq!(taken::last_nudge(&space).map(|nudged| nudged.at), Some(5));
+    assert_eq!(taken::last_nudge(&space).map(|nudged| nudged.at), Some(2));
     assert_eq!(after, Waits::Nudged);
     assert_eq!(hc.sent.borrow().len(), 1, "{:?}", hc.sent.borrow());
 }

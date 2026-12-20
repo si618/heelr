@@ -5,8 +5,9 @@
 //! drover's judgement, is what it hasn't taken. Both take every piece that waits, under
 //! the record's lock, so each piece is printed once.
 //!
-//! The watcher records here the nudge it typed last, so it nudges once for what waits,
-//! and again only once the drover took news since, or [`AGAIN_MS`] passed.
+//! The watcher records here the nudge it typed last, and `heelr news read` when it last
+//! ran, so the watcher nudges once for what waits, and again only once the drover read
+//! since, or [`AGAIN_MS`] passed.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -35,6 +36,10 @@ struct Taken {
     /// The last nudge `hc` typed into a drover's terminal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     nudged: Option<Nudged>,
+    /// When `heelr news read` last ran, whether or not it found news. A read is the
+    /// drover's answer to a nudge, and a take by `heelr news wait` isn't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    read: Option<u64>,
     /// When a wait last said it was running, so the inbox knows the drover has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     waited: Option<u64>,
@@ -44,7 +49,8 @@ struct Taken {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Nudged {
     /// When the watcher asked `hc` to send it. `hc` can hold it for a while before it types
-    /// it, so news the drover took after this counts as its answer.
+    /// it, and doesn't say when it did, so a `heelr news read` from this time on counts as
+    /// its answer.
     pub at: u64,
     /// The drover's terminal.
     pub address: String,
@@ -63,17 +69,19 @@ pub(super) enum Due {
 
 impl Taken {
     /// Whether to nudge the drover in `drover` at `at`, when `waiting` says news waits for
-    /// it. The first nudge for news goes at once. One the drover answered by taking news
-    /// leaves the rest unanswered, so another goes. One it hasn't answered goes again after
-    /// [`AGAIN_MS`]. A nudge typed for another drover is none of this one's.
+    /// it. The first nudge for news goes at once. One the drover answered with
+    /// `heelr news read` leaves what came after the read, so another goes. One it hasn't
+    /// answered goes again after [`AGAIN_MS`]. A nudge typed for another drover is none of
+    /// this one's.
     fn due(&self, waiting: bool, drover: &str, at: u64) -> Due {
         if !waiting {
             return Due::Nothing;
         }
-        // The record starts at the watcher's first event, which can be the nudge's own
-        // millisecond, so only news taken after it answers it.
+        // A read in the nudge's own millisecond might have come first. It counts, so the
+        // doubt costs a second nudge and never a nudge missed.
+        let read_since = |nudged: &Nudged| self.read.is_some_and(|read| read >= nudged.at);
         let answered =
-            |nudged: &Nudged| self.at > nudged.at || at.saturating_sub(nudged.at) >= AGAIN_MS;
+            |nudged: &Nudged| read_since(nudged) || at.saturating_sub(nudged.at) >= AGAIN_MS;
         match &self.nudged {
             Some(nudged) if nudged.address == drover && !answered(nudged) => Due::Unanswered,
             _ => Due::Nudge,
@@ -90,6 +98,7 @@ pub(super) fn record(space: &Space, news: &News, at: u64) -> Result<(), Error> {
             at,
             news: Some(news.clone()),
             nudged: None,
+            read: None,
             waited: None,
         },
     )
@@ -104,15 +113,11 @@ pub(super) fn nudge_due(space: &Space, log: &[News], drover: &str, at: u64) -> R
     }))
 }
 
-/// Records that `hc` typed, at `typed`, the nudge the watcher asked it to send to `drover`
-/// at `asked`. A nudge `hc` held covers the news that waits when it's typed, so when the
-/// drover took news after it was asked, it counts from `typed`, and the news that came
-/// since gets no second nudge.
-pub(super) fn nudged(space: &Space, drover: &str, asked: u64, typed: u64) -> Result<(), Error> {
+/// Records that `hc` typed the nudge the watcher asked it to send to `drover` at `at`.
+pub(super) fn nudged(space: &Space, drover: &str, at: u64) -> Result<(), Error> {
     let _lock = lock(space)?;
     match read(space)? {
         Some(mut taken) => {
-            let at = if taken.at > asked { typed } else { asked };
             taken.nudged = Some(Nudged {
                 at,
                 address: drover.to_string(),
@@ -139,24 +144,46 @@ pub enum Look {
 }
 
 /// Takes the news in `log` that the drover hasn't taken, at `at`, once the earliest has
-/// waited `held_ms`. It's all taken, so what the drover took stays the last of it.
-/// `heelr news read` looks with no wait at all.
+/// waited `held_ms`, as `heelr news wait` does. It's all taken, so what the drover took
+/// stays the last of it.
 pub fn look(space: &Space, log: &[News], at: u64, held_ms: u64) -> Result<Look, Error> {
     let _lock = lock(space)?;
     let Some(mut taken) = read(space)? else {
         return Ok(Look::Nothing);
     };
-    let waiting = after(&taken, log);
-    let Some(earliest) = waiting.front() else {
+    let took = take(&mut taken, log, at, held_ms);
+    if let Look::Took(_) = took {
+        write(space, &taken)?;
+    }
+    Ok(took)
+}
+
+/// Takes all the news in `log` that the drover hasn't taken, at `at`, as `heelr news read`
+/// does, and records that the drover read, which answers the last nudge.
+pub fn read_now(space: &Space, log: &[News], at: u64) -> Result<Look, Error> {
+    let _lock = lock(space)?;
+    let Some(mut taken) = read(space)? else {
         return Ok(Look::Nothing);
     };
+    let took = take(&mut taken, log, at, 0);
+    taken.read = Some(at);
+    write(space, &taken)?;
+    Ok(took)
+}
+
+/// Takes into `taken` the news in `log` it says waits, at `at`, once the earliest has
+/// waited `held_ms`.
+fn take(taken: &mut Taken, log: &[News], at: u64, held_ms: u64) -> Look {
+    let waiting = after(taken, log);
+    let Some(earliest) = waiting.front() else {
+        return Look::Nothing;
+    };
     if at.saturating_sub(earliest.at) < held_ms {
-        return Ok(Look::Nothing);
+        return Look::Nothing;
     }
     taken.at = at;
     taken.news = waiting.back().cloned();
-    write(space, &taken)?;
-    Ok(Look::Took(waiting.into()))
+    Look::Took(waiting.into())
 }
 
 /// Records that a wait runs, at `at`. A space with no record has no watcher to share news
@@ -203,6 +230,7 @@ pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque
                     at,
                     news: None,
                     nudged: None,
+                    read: None,
                     waited: None,
                 },
             )?;
@@ -458,42 +486,48 @@ mod tests {
                 at: 3,
                 news: None,
                 nudged: None,
+                read: None,
                 waited: None
             }
         );
     }
 
-    /// A record whose drover last took news at `at`, and was last nudged at `nudged` in t1.
-    fn taken(at: u64, nudged: Option<u64>) -> Taken {
+    /// A record whose drover last read at `read`, and was last nudged at `nudged` in t1.
+    fn taken(read: Option<u64>, nudged: Option<u64>) -> Taken {
         Taken {
-            at,
+            at: 1,
             news: None,
             nudged: nudged.map(|at| Nudged {
                 at,
                 address: "t1".to_string(),
             }),
+            read,
             waited: None,
         }
     }
 
     #[test]
     fn due_is_never_so_when_no_news_waits() {
-        let due = [taken(1, None), taken(1, Some(2)), taken(5, Some(2))]
-            .map(|taken| taken.due(false, "t1", 2 + AGAIN_MS));
+        let due = [
+            taken(None, None),
+            taken(None, Some(2)),
+            taken(Some(5), Some(2)),
+        ]
+        .map(|taken| taken.due(false, "t1", 2 + AGAIN_MS));
 
         assert_eq!(due, [Due::Nothing; 3]);
     }
 
     #[test]
     fn due_is_so_for_news_no_nudge_was_typed_for() {
-        let due = taken(1, None).due(true, "t1", 2);
+        let due = taken(None, None).due(true, "t1", 2);
 
         assert_eq!(due, Due::Nudge);
     }
 
     #[test]
     fn due_waits_while_a_nudge_is_unanswered_and_younger_than_again_ms() {
-        let record = taken(1, Some(10));
+        let record = taken(None, Some(10));
 
         let due = [10, 10 + AGAIN_MS - 1, 10 + AGAIN_MS].map(|at| record.due(true, "t1", at));
 
@@ -501,16 +535,20 @@ mod tests {
     }
 
     #[test]
-    fn due_is_so_once_the_drover_took_news_after_the_nudge() {
-        let due = [taken(9, Some(10)), taken(10, Some(10)), taken(11, Some(10))]
-            .map(|record| record.due(true, "t1", 12));
+    fn due_is_so_once_the_drover_read_from_the_nudges_millisecond_on() {
+        let due = [
+            taken(Some(9), Some(10)),
+            taken(Some(10), Some(10)),
+            taken(Some(11), Some(10)),
+        ]
+        .map(|record| record.due(true, "t1", 12));
 
-        assert_eq!(due, [Due::Unanswered, Due::Unanswered, Due::Nudge]);
+        assert_eq!(due, [Due::Unanswered, Due::Nudge, Due::Nudge]);
     }
 
     #[test]
     fn due_is_so_for_a_drover_another_drovers_nudge_was_typed_for() {
-        let record = taken(1, Some(10));
+        let record = taken(None, Some(10));
 
         let due = record.due(true, "t9", 11);
 
@@ -526,9 +564,9 @@ mod tests {
         let (_state, space) = started(&log);
 
         let first = nudge_due(&space, &log, "t1", 30).unwrap();
-        nudged(&space, "t1", 30, 30).unwrap();
+        nudged(&space, "t1", 30).unwrap();
         let unanswered = nudge_due(&space, &log, "t1", 31).unwrap();
-        look(&space, &log, 40, 0).unwrap();
+        read_now(&space, &log, 40).unwrap();
         let read = nudge_due(&space, &log, "t1", 41).unwrap();
 
         assert_eq!(
@@ -545,15 +583,27 @@ mod tests {
     }
 
     #[test]
-    fn nudge_due_is_so_for_news_after_what_the_drover_took_since_the_nudge() {
-        let log = [news(10, Kind::Ready, "a"), news(50, Kind::Failed, "b")];
-        let (_state, space) = started(&log[..1]);
-        nudged(&space, "t1", 30, 30).unwrap();
-        look(&space, &log[..1], 40, 0).unwrap();
+    fn nudge_due_is_so_for_news_after_a_read_that_found_nothing() {
+        let log = [news(50, Kind::Failed, "b")];
+        let (_state, space) = started(&[]);
+        nudged(&space, "t1", 30).unwrap();
+        read_now(&space, &[], 40).unwrap();
 
         let due = nudge_due(&space, &log, "t1", 51).unwrap();
 
         assert_eq!(due, Due::Nudge);
+    }
+
+    #[test]
+    fn nudge_due_counts_no_take_by_a_wait_as_an_answer() {
+        let log = [news(10, Kind::Ready, "a"), news(50, Kind::Failed, "b")];
+        let (_state, space) = started(&log[..1]);
+        nudged(&space, "t1", 30).unwrap();
+        look(&space, &log[..1], 40, 0).unwrap();
+
+        let due = nudge_due(&space, &log, "t1", 51).unwrap();
+
+        assert_eq!(due, Due::Unanswered);
     }
 
     #[test]
@@ -562,40 +612,18 @@ mod tests {
         let log = [news(10, Kind::Ready, "a")];
 
         let due = nudge_due(&space, &log, "t1", 11).unwrap();
-        nudged(&space, "t1", 11, 11).unwrap();
+        nudged(&space, "t1", 11).unwrap();
+        read_now(&space, &log, 12).unwrap();
 
         assert_eq!(due, Due::Nothing);
         assert!(!space.drover_taken().exists());
     }
 
     #[test]
-    fn nudged_counts_a_held_nudge_from_when_it_was_typed_once_the_drover_took_news_since() {
-        let log = [news(10, Kind::Ready, "a"), news(45, Kind::Failed, "b")];
-        let (_state, space) = started(&log[..1]);
-        look(&space, &log[..1], 40, 0).unwrap();
-
-        nudged(&space, "t1", 30, 50).unwrap();
-        let due = nudge_due(&space, &log, "t1", 51).unwrap();
-
-        assert_eq!(last_nudge(&space).map(|nudged| nudged.at), Some(50));
-        assert_eq!(due, Due::Unanswered);
-    }
-
-    #[test]
-    fn nudged_counts_a_held_nudge_from_when_it_was_asked_when_the_drover_took_nothing_since() {
-        let log = [news(10, Kind::Ready, "a")];
-        let (_state, space) = started(&log);
-
-        nudged(&space, "t1", 30, 50).unwrap();
-
-        assert_eq!(last_nudge(&space).map(|nudged| nudged.at), Some(30));
-    }
-
-    #[test]
     fn look_keeps_the_nudge_and_the_wait() {
         let log = [news(10, Kind::Ready, "a")];
         let (_state, space) = started(&log);
-        nudged(&space, "t1", 11, 11).unwrap();
+        nudged(&space, "t1", 11).unwrap();
         note_wait(&space, 12).unwrap();
 
         look(&space, &log, 13, 0).unwrap();

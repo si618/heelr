@@ -46,17 +46,15 @@ fn watched(root: &Path, hc: &FakeHc, drover: Drover, step: u64) -> (String, Vec<
         let at = clock.get() + step;
         clock.set(at);
         let log = space.news().read::<News>().unwrap().records;
-        let held_ms = match drover {
-            Drover::Waits => Some(60_000),
+        let looked = match drover {
+            Drover::Waits => Some(look(&space, &log, at, 60_000).unwrap()),
             Drover::Reads if hc.sent.borrow().len() > read_for.get() => {
                 read_for.set(hc.sent.borrow().len());
-                Some(0)
+                Some(read_now(&space, &log, at).unwrap())
             }
             Drover::Reads | Drover::Ignores => None,
         };
-        if let Some(held_ms) = held_ms
-            && let Look::Took(news) = look(&space, &log, at, held_ms).unwrap()
-        {
+        if let Some(Look::Took(news)) = looked {
             taken
                 .borrow_mut()
                 .extend(news.into_iter().map(|news| news.run));

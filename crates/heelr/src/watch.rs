@@ -43,7 +43,7 @@ pub use news::{Kind, News};
 use outbox::{Carried, Outbox};
 use shown::Shown;
 use taken::Due;
-pub use taken::{AGAIN_MS, Look, Nudged, last_nudge, last_wait, look, note_wait, untold};
+pub use taken::{AGAIN_MS, Look, Nudged, last_nudge, last_wait, look, note_wait, read_now, untold};
 pub use tracker::{Latest, Tracker};
 
 /// The runs of the space a watcher follows, as its tracker asks about them.
@@ -194,7 +194,7 @@ fn nudge<'h>(
     match outbox.send(hc, drover, NUDGE, Carried::Nudge { at }) {
         Ok(true) => {
             journal.detail(&format!("  sent to {drover}: {NUDGE}"));
-            record_nudge(space, drover, (at, at), journal);
+            record_nudge(space, drover, at, journal);
             *waits = Waits::Nudged;
             None
         }
@@ -206,16 +206,11 @@ fn nudge<'h>(
     }
 }
 
-/// Records that `hc` typed, at `typed`, the nudge the watcher asked it to send `drover` at
-/// `asked`, as [`taken::nudged`] does. A record that can't be written costs a second
-/// nudge, and no more.
-fn record_nudge(
-    space: &Space,
-    drover: &str,
-    (asked, typed): (u64, u64),
-    journal: &mut Journal<'_, impl Write>,
-) {
-    if let Err(error) = taken::nudged(space, drover, asked, typed) {
+/// Records that `hc` typed the nudge the watcher asked it to send `drover` at `at`, as
+/// [`taken::nudged`] does. A record that can't be written costs a second nudge, and no
+/// more.
+fn record_nudge(space: &Space, drover: &str, at: u64, journal: &mut Journal<'_, impl Write>) {
+    if let Err(error) = taken::nudged(space, drover, at) {
         journal.line(&format!(
             "couldn't record the nudge typed to {drover}: {error}"
         ));
@@ -294,7 +289,7 @@ fn settle_held(
         (Err(error), _) => journal.line(&format!("not sent to {drover} yet: {error}")),
         (Ok(()), Carried::Nudge { at: asked }) => {
             journal.line(&format!("{drover} took the nudge `hc` held"));
-            record_nudge(space, &drover, (asked, at), journal);
+            record_nudge(space, &drover, asked, journal);
             *waits = Waits::Nudged;
         }
         (Ok(()), Carried::Publish { request, changed }) => {
