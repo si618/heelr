@@ -646,12 +646,17 @@ export default class Heelr extends View {
     const note = watcherNote(report);
     // What the label's last command said, until a click dismisses it. The foot's lines
     // take no padding of their own, so they start where the rows above and the timing do.
+    // `heelr pause` prints a warning for each agent it couldn't stop, so the lines scroll
+    // past 40% of the panel's height, as the panel's error scrolls, and never push the
+    // foot's icons off the card. The cap leaves the inbox and the herd room above them.
     const said = this.said;
     const saidRow = said
       ? [
           v_flex()
             .id("heelr-said")
             .flex_none()
+            .max_h("40%")
+            .overflow_y_scroll()
             .cursor_pointer()
             .tooltip(said.tooltip)
             .text_color(said.failed ? t.blocked : t.muted)
