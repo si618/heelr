@@ -48,12 +48,18 @@
         "rule": "Apply the Comments rules in the Writing style section of AGENTS.md to each comment the change adds or rewrites. Flag a comment longer than two lines for one setting, step, or recipe, and one that records history, a rejected alternative, or a source read, which belong in the commit message.",
         "scope": [
           ".github/**",
+          ".githooks/**",
           "justfile",
           "crates/**",
           "mods/**",
-          "*.toml",
-          "*.json",
-          "*.jsonc"
+          "scripts/**",
+          "assets/**/*.mjs",
+          "website/overrides/**",
+          "**/*.mjs",
+          "**/*.toml",
+          "**/*.json",
+          "**/*.jsonc",
+          ".editorconfig"
         ]
       },
       {
