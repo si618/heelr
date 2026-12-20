@@ -46,21 +46,7 @@
       },
       {
         "rule": "Apply the Comments rules in the Writing style section of AGENTS.md to each comment the change adds or rewrites. Flag a comment longer than two lines for one setting, step, or recipe, and one that records history, a rejected alternative, or a source read, which belong in the commit message.",
-        "scope": [
-          ".github/**",
-          ".githooks/**",
-          "justfile",
-          "crates/**",
-          "mods/**",
-          "scripts/**",
-          "assets/**/*.mjs",
-          "website/overrides/**",
-          "**/*.mjs",
-          "**/*.toml",
-          "**/*.json",
-          "**/*.jsonc",
-          ".editorconfig"
-        ]
+        "scope": ["**"]
       },
       {
         "rule": "Check the pull request's description against the Pull request descriptions section of AGENTS.md. When it's over about 250 words before the trailers, give its count, and name what it can leave to the docs/ file, the commits, or the issue."
