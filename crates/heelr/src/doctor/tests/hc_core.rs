@@ -145,6 +145,9 @@ fn report_warns_when_a_terminal_does_not_find_the_agent() {
     );
     assert!(agent.fix.as_deref().unwrap().contains("install `claude`"));
     assert!(report.ok);
+    // `just install-templates` finds this warning by its words.
+    let justfile = include_str!("../../../../../justfile");
+    assert!(justfile.contains("grep -A 1 \"a terminal doesn't find\""));
 }
 
 #[test]

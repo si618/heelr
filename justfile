@@ -387,6 +387,8 @@ install-templates dir="":
         awk -v line="$line" -v commit="$commit" '!done && /^command:/ { print line; if (commit != "") print "heelr-commit: " commit; done = 1; next } { print }' "$template" > "$dir/$(basename "$template")"
         echo "installed $(basename "$template" .md): $line"
     done
+    # `heelr start` finds the agent on the PATH a terminal gets, which `heelr doctor` asks the core about.
+    "$heelr" doctor 2>/dev/null | grep -A 1 "a terminal doesn't find" >&2 || true
 
 # Copy the playbooks Heelr ships, and the reviewers they name, into Heelr's config folder, beside your own
 install-playbooks dir="":

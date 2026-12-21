@@ -170,7 +170,7 @@ pub fn record(
     if !space.dir().exists() {
         return Err(Error::NoSpaceState { space: id }.into());
     }
-    // `heelr session` recorded the terminal's session in the terminal's own space, which
+    // `heelr start` recorded the terminal's session in the terminal's own space, which
     // `--space` can name another than.
     let session = match (address, own) {
         (Some(address), Some(own)) => last_session_of(&Space::new(root, &own)?, address)?,
@@ -248,7 +248,7 @@ fn by(learning: &Learning) -> String {
     }
 }
 
-/// The session the terminal at `address` last recorded with `heelr session`.
+/// The session the terminal at `address` last recorded when its agent started.
 fn last_session_of(space: &Space, address: &str) -> anyhow::Result<Option<String>> {
     let mut found = None;
     space.sessions().back(|session: Session| {
