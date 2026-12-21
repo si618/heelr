@@ -132,9 +132,7 @@ impl fmt::Display for Unfilled {
 }
 
 impl Profile {
-    /// The arguments `field` gives, with each placeholder replaced by its value in
-    /// `values`. Refuses a placeholder the field can't hold, one with no value, and a value
-    /// that fails the placeholder's check, so nothing unchecked reaches an argument.
+    /// Fills `field`'s arguments from `values`, checking each placeholder and its value.
     pub fn fill(
         &self,
         field: Field,

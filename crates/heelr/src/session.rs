@@ -109,17 +109,9 @@ fn title(
     }
 }
 
-/// The arguments that give the agent in this terminal its session, for a template's
-/// command, and the line that records it. The agent is the one [`profile::DEFAULT`] names,
-/// and its profile gives the arguments. The terminal must carry `heelr.role`. A terminal
-/// that Heelr started again carries the session to resume in its `heelr.session` label, and
-/// gets the profile's `session.resume`. Any other gets the session `new_id` makes, and
-/// `session.new`. Both get the profile's `title` with the terminal's [`title`], when it
-/// has one, which the agent sets as the terminal's title. `delivered` gives the run last
-/// delivered in the worktree a folder is in, which is the run a reviewer or a verifier that
-/// starts there reads, and only they ask it. Either way, Heelr records the session with the
-/// terminal and `folder`, the folder the agent starts in, so a worker can be started again
-/// once it has stopped.
+/// Records the session of the agent in this terminal, which starts in `folder`, and gives
+/// its arguments from the [`profile::DEFAULT`] profile. It resumes a `heelr.session` label's
+/// session, or else starts `new_id`'s. `delivered` names the run a reviewer or verifier reads.
 pub fn start(
     hc: &impl Hc,
     root: &Path,
