@@ -162,6 +162,10 @@ pub struct Seen {
 
 /// When the watcher of `space` last started, and last wrote anything. It reads the log
 /// from its end back to the newest start alone, so a long log costs no more.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the watcher's log is there and can't be read.
 pub fn seen(space: &Space) -> Result<Seen, Error> {
     let mut seen = Seen {
         started: None,
@@ -178,6 +182,10 @@ pub fn seen(space: &Space) -> Result<Seen, Error> {
 }
 
 /// The last `most` things the watcher of `space` wrote, the newest first.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the watcher's log is there and can't be read.
 pub fn latest(space: &Space, most: usize) -> Result<Vec<Logged>, Error> {
     let mut lines = space.watch_log().tail(most)?;
     lines.reverse();

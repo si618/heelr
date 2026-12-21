@@ -23,6 +23,11 @@ pub struct Lost {
 const HERD: [Role; 3] = [Role::Worker, Role::Reviewer, Role::Verifier];
 
 /// Every space on the machine whose herd lives and whose drover doesn't, by id.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the terminals of a role, or can't describe a
+/// terminal that's still there.
 pub fn lost(hc: &impl Hc) -> Result<Vec<Lost>, Error> {
     // The space of a live terminal, and the name the app shows for it. A terminal that `hc
     // rm` removed after the listing is gone, as a finished one is. Any other failure means

@@ -61,6 +61,12 @@ pub struct Notice {
 /// The notice for `space`, or for the space this runs in. `None` when it runs no demo.
 /// A `demo.json` that can't be read is a demo left behind, because every other command in
 /// the space fails on it until `heelr demo end` removes it.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::SpaceName`] for a space id that can't be a folder name. Returns the error `hc` reports
+/// when it can't list the space's terminals.
 pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Option<Notice>, Error> {
     let space_id = space_of(hc, space)?;
     let pointer = Space::own(root, &space_id)?.demo_pointer();
@@ -90,6 +96,10 @@ pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Option<N
 /// The notice for the demo this machine runs, whatever space this runs in. `None` when
 /// it runs none. A demo's space closes with its last terminal, so a demo left behind is
 /// found from the demo's own record.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list a demo space's terminals.
 pub fn on_machine(hc: &impl Hc, root: &Path) -> Result<Option<Notice>, Error> {
     let running = recorded(root).ok().flatten();
     // Without a record, either demo space's `demo.json` says which space runs it.
@@ -115,6 +125,10 @@ pub fn on_machine(hc: &impl Hc, root: &Path) -> Result<Option<Notice>, Error> {
 }
 
 /// The line that says a space runs a demo, or that one was left behind in it.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the demo space's terminals.
 pub fn line(hc: &impl Hc, demo: &Demo) -> Result<String, Error> {
     Ok(line_of(demo, is_left_behind(hc, demo)?))
 }
@@ -221,6 +235,14 @@ pub struct Options<'a> {
 /// The demo says so on `out`, and asks `wait` before each look at the drover, with how
 /// many times it has looked. It sends the task once the drover takes one, and gives up
 /// when `wait` says no. It never answers for the engineer.
+///
+/// # Errors
+///
+/// Returns [`Error::DemoExists`] when this machine already runs a demo, and [`Error::SpaceBusy`]
+/// when a drover, watcher, or worker is live in the demo space. Returns [`Error::NoTemplate`] when
+/// `hc` has no template a demo needs, and [`Error::DemoDroverEnded`] when the drover ends before it
+/// takes its task. Returns [`Error::State`] when the demo's folder, repository, or state can't be
+/// made, and passes on what `hc` reports when it fails.
 pub fn start(
     hc: &impl Hc,
     root: &Path,
@@ -322,7 +344,8 @@ fn claim(root: &Path, demo: &Demo) -> Result<(), Error> {
         .open(&path);
     match created {
         Ok(mut file) => {
-            let pointer = serde_json::to_string(demo).expect("a demo is always valid JSON");
+            let pointer =
+                serde_json::to_string(demo).expect("a demo should always serialise as JSON");
             file.write_all(pointer.as_bytes()).map_err(failed)
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(Error::DemoExists {
@@ -382,7 +405,7 @@ fn make(
     // space's first terminal, so the repository's folder has the space's id.
     let repo = demo.folder.join(&demo.space);
     let page = demo.folder.join("progress.html");
-    let pointer = serde_json::to_string(demo).expect("a demo is always valid JSON");
+    let pointer = serde_json::to_string(demo).expect("a demo should always serialise as JSON");
 
     init_repo(&repo).map_err(|source| Error::State {
         path: repo.clone(),
@@ -511,6 +534,11 @@ fn remove(root: &Path, own: &Space) -> Result<(), Error> {
 /// Makes the demo's repository in `repo`: one commit on `main` that holds a README, a
 /// `.heelr.json`, and the [`sample`] files as they are before a worker changes them. It has
 /// no remote. It runs `git`, so the commit carries the engineer's own name.
+///
+/// # Errors
+///
+/// Returns the I/O error when a file or folder can't be written, `git` can't start, or a `git` step
+/// exits with a failure.
 pub fn init_repo(repo: &Path) -> io::Result<()> {
     fs::create_dir_all(repo)?;
     fs::write(

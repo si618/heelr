@@ -208,6 +208,10 @@ pub(crate) fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, Error> 
 }
 
 /// The files in the state folder of `space`, whose id is `id`.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when a folder in the state folder, or an entry in it, can't be read.
 pub fn files(space: &Space, id: &str) -> Result<Files, Error> {
     Ok(Files {
         schema: SCHEMA,
@@ -286,6 +290,11 @@ pub(super) fn text_of(bytes: &[u8]) -> Option<String> {
 /// The file `asked` names in the state folder of `space`, cut to what the dialog draws. A
 /// log keeps its newest `MOST_RECORDS` records from its last `MOST_BYTES`. Any other file
 /// keeps its first `MOST_BYTES`.
+///
+/// # Errors
+///
+/// Returns [`Error::StatePath`] when `asked` isn't a relative path to a file in the state folder,
+/// or a link takes it outside. Returns [`Error::State`] when the file can't be opened or read.
 pub fn read(space: &Space, asked: &Path) -> Result<Opened, Error> {
     let path = resolve(space.dir(), asked)?;
     let mut file = File::open(&path).map_err(|source| failed(&path, source))?;

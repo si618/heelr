@@ -28,6 +28,11 @@ use worktree::Worktree;
 
 /// Checks that `run` can be a label value, an `hc` terminal name, and a file name:
 /// 1 to 32 lowercase letters, digits, `-`, and `_`.
+///
+/// # Errors
+///
+/// Returns [`Error::RunName`] when `run` is empty, longer than 32 characters, or holds another
+/// character.
 pub fn check_name(run: &str) -> Result<(), Error> {
     let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
     if run.is_empty() || run.len() > 32 || !run.chars().all(allowed) {
@@ -158,6 +163,13 @@ pub(crate) const STARTED: &str = "started";
 /// reads it there even if the original moves. With `worktree_from`, the drover's folder,
 /// it makes the run a worktree of the repository that folder is in, as
 /// [`worktree::make`] says, and starts the worker there.
+///
+/// # Errors
+///
+/// Returns [`Error::RunName`], [`Error::Paused`], [`Error::DemoRunning`], or [`Error::NoTemplate`]
+/// when the run can't start in the space. Returns [`Error::RunExists`] when a live terminal already
+/// does the run, and [`Error::Brief`] when the brief can't be read. Also passes on failures to make
+/// the worktree, write the state folder, or start the worker with `hc`.
 pub fn start(
     hc: &impl Hc,
     root: &Path,
@@ -298,6 +310,12 @@ pub(crate) fn launch(
 /// Records how far the run in this terminal has got. The run and its space come from the
 /// labels that `heelr run start` put on the terminal. It then sets the terminal's
 /// `heelr.progress` label, which tells the space's watcher that the log grew.
+///
+/// # Errors
+///
+/// Returns [`Error::NoRun`] when this terminal isn't doing a run, and [`Error::NoSpace`] when it
+/// carries no space. Returns [`Error::State`] when the progress log can't be written, and the error
+/// `hc` reports when it can't describe this terminal.
 pub fn report_progress(
     hc: &impl Hc,
     root: &Path,
@@ -314,6 +332,13 @@ pub fn report_progress(
 /// check that fails refuses the run, and nothing is recorded. A repository that declares no
 /// checks refuses nothing. `text` is the worker's one line on what the run did. `now` gives
 /// the time, and is asked once the checks have passed.
+///
+/// # Errors
+///
+/// Returns [`Error::NoRun`] when this terminal isn't doing a run, and [`Error::Checks`],
+/// [`Error::CheckFailed`], or [`Error::CheckNotStarted`] when the checks refuse the run. Returns
+/// [`Error::State`] when the progress log can't be written, and the error `hc` reports when it
+/// can't set the terminal's progress label.
 pub fn deliver(
     hc: &impl Hc,
     root: &Path,
@@ -481,6 +506,10 @@ pub(crate) fn done_times(
 }
 
 /// The last progress each run in the space reported, by run name.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's progress log can't be read.
 pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Error> {
     let records = space.progress().read::<Progress>()?.records;
     Ok(records

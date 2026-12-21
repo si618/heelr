@@ -54,6 +54,11 @@ impl Folders {
 
 /// Reads the folders of `space`. A run's folder and whether a review is of a run are what
 /// [`digest`](super::digest) says of them, so the two sections of a reflection agree.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's worktrees, sessions, progress, or reviews can't be
+/// read.
 pub fn folders(space: &Space) -> Result<Folders, Error> {
     let runs = work_folders(space)?;
     let reviews: BTreeMap<String, Vec<Round>> = review::all(space)?.into_iter().collect();

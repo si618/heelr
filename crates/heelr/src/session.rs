@@ -112,6 +112,13 @@ fn title(
 /// Records the session of the agent in this terminal, which starts in `folder`, and gives
 /// its arguments from the [`profile::DEFAULT`] profile. It resumes a `heelr.session` label's
 /// session, or else starts `new_id`'s. `delivered` names the run a reviewer or verifier reads.
+///
+/// # Errors
+///
+/// Returns [`Error::NoRole`] when this terminal has no role, and [`Error::NoSpace`] when it names
+/// no space. Returns [`Error::ProfileArgument`] when the profile can't fill its arguments,
+/// [`Error::State`] when the session can't be recorded, and the error `hc` reports when it can't
+/// describe this terminal.
 pub fn start(
     hc: &impl Hc,
     root: &Path,

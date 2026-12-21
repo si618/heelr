@@ -46,6 +46,13 @@ pub struct Worktree {
 /// The worktree a run named `run` would get from the drover's `folder`, made at `at`.
 /// Refuses a folder outside a repository, and a run whose folder or branch is taken, or
 /// whose folder git still lists as a worktree though it's gone.
+///
+/// # Errors
+///
+/// Returns [`Error::WorktreeNoRepository`] when `folder` isn't in a repository. Returns
+/// [`Error::WorktreeFolderTaken`], [`Error::WorktreeFolderListed`], or
+/// [`Error::WorktreeBranchTaken`] when the folder or the branch is in use. Returns
+/// [`Error::NoCommit`] when `HEAD` names no commit, and passes on any error from git.
 pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
     let no_repository = || Error::WorktreeNoRepository {
         folder: folder.to_path_buf(),
@@ -104,6 +111,11 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
 /// the worktree's branch to the commit `HEAD` names in `folder`, which may have moved on
 /// since, and records the worktree again at `at`. Anything else left in the way, such as
 /// the branch of a worktree that's been removed, is refused, and the engineer clears it.
+///
+/// # Errors
+///
+/// Returns the errors [`plan`] returns, and passes on any error from git when it makes or moves the
+/// worktree. Returns [`Error::State`] when the record can't be read or written.
 pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
     if let Some(unused) = left(space, folder, run)?
         && let Some(head) = git::head(folder)?
@@ -157,6 +169,10 @@ fn left(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Err
 }
 
 /// The newest worktree Heelr made in `space` whose folder is `root`.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's `worktrees.jsonl` can't be read.
 pub fn made_at(space: &Space, root: &Path) -> Result<Option<Worktree>, Error> {
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
     Ok(recorded(space)?
@@ -166,6 +182,10 @@ pub fn made_at(space: &Space, root: &Path) -> Result<Option<Worktree>, Error> {
 }
 
 /// Each worktree Heelr made in `space`, oldest first.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's `worktrees.jsonl` can't be read.
 pub fn recorded(space: &Space) -> Result<Vec<Worktree>, Error> {
     Ok(space.worktrees().read::<Worktree>()?.records)
 }

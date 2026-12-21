@@ -73,6 +73,11 @@ fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<String, Err
 }
 
 /// The top folder of the working tree that `folder` is in.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] when `folder` isn't in a repository, and [`Error::NoWorkTree`]
+/// when it's outside every working tree. Returns [`Error::GitNotStarted`] when git can't start.
 pub fn root(folder: &Path) -> Result<PathBuf, Error> {
     let printed = try_git(folder, &["rev-parse", "--show-toplevel"])?;
     match printed.as_deref().map(str::trim) {
@@ -114,6 +119,11 @@ pub fn common_dir(folder: &Path) -> Option<PathBuf> {
 
 /// The top folder of the working tree that `folder` is in, and where `folder` sits in it:
 /// a path with `/` after each folder, empty at the top. One git call gives both.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] when `folder` isn't in a repository, and [`Error::NoWorkTree`]
+/// when it's outside every working tree. Returns [`Error::GitNotStarted`] when git can't start.
 pub fn locate(folder: &Path) -> Result<(PathBuf, String), Error> {
     let printed = try_git(folder, &["rev-parse", "--show-toplevel", "--show-prefix"])?;
     let mut lines = printed.as_deref().unwrap_or_default().lines();
@@ -127,6 +137,10 @@ pub fn locate(folder: &Path) -> Result<(PathBuf, String), Error> {
 }
 
 /// The commit `revision` names in the repository at `root`, or `None` when it names none.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn commit(root: &Path, revision: &str) -> Result<Option<String>, Error> {
     let name = format!("{revision}^{{commit}}");
     let printed = try_git(root, &["rev-parse", "--verify", "--quiet", &name])?;
@@ -136,6 +150,10 @@ pub fn commit(root: &Path, revision: &str) -> Result<Option<String>, Error> {
 }
 
 /// The commit `HEAD` is at. A repository with no commit yet has none.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn head(root: &Path) -> Result<Option<String>, Error> {
     commit(root, "HEAD")
 }
@@ -148,6 +166,11 @@ pub fn head(root: &Path) -> Result<Option<String>, Error> {
 /// `git status` that fails is an error, and no answer. A folder that's in a repository but
 /// outside any working tree, such as the top folder of a bare clone with its worktrees
 /// beside it, has no change: git says so itself, and `git status` always fails there.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git status` fails in a repository, and [`Error::GitNotStarted`]
+/// when git can't start.
 pub fn uncommitted(folder: &Path) -> Result<Option<bool>, Error> {
     if !folder.ancestors().any(|above| above.join(".git").exists()) {
         return Ok(None);
@@ -167,6 +190,10 @@ pub fn uncommitted(folder: &Path) -> Result<Option<bool>, Error> {
 /// branch holds. `head` is the commit `HEAD` is at, which the caller already knows. A
 /// branch with no commit of its own gives `HEAD`, so only uncommitted work is compared,
 /// and a repository with no commit gives the empty tree.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn branch_point(root: &Path, head: Option<&str>) -> Result<String, Error> {
     let Some(head) = head else {
         return Ok(EMPTY_TREE.to_string());
@@ -200,6 +227,11 @@ pub fn branch_point(root: &Path, head: Option<&str>) -> Result<String, Error> {
 /// is `head`, the commit `HEAD` is at. It's built in the index file at `index`, which is removed afterwards, so
 /// the repository's own index, its branch, and `HEAD` stay as they were. No ref names the
 /// commit until [`name`] gives it one.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when git can't build the tree or the commit, and [`Error::GitNotStarted`]
+/// when git can't start.
 pub fn freeze(
     root: &Path,
     head: Option<&str>,
@@ -229,6 +261,11 @@ fn try_freeze(
 /// `.gitignore` doesn't leave out, as [`freeze`] holds them. Two calls give the same id
 /// while no file changes. It's built in the index file at `index`, which is removed
 /// afterwards.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when git can't build the tree, and [`Error::GitNotStarted`] when git
+/// can't start.
 pub fn tree(root: &Path, index: &Path) -> Result<String, Error> {
     let tree = head(root).and_then(|head| write_tree(root, head.as_deref(), index));
     let _ = std::fs::remove_file(index);
@@ -245,6 +282,10 @@ fn write_tree(root: &Path, head: Option<&str>, index: &Path) -> Result<String, E
 
 /// The lines of the file at `path` in `commit`, without their line endings, or `None`
 /// when the commit holds no such file. A folder isn't a file, and neither is a submodule.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn lines(root: &Path, commit: &str, path: &str) -> Result<Option<Vec<String>>, Error> {
     // `git show` prints a folder's listing as if it were text. `cat-file blob` fails for
     // anything but a file.
@@ -254,6 +295,11 @@ pub fn lines(root: &Path, commit: &str, path: &str) -> Result<Option<Vec<String>
 
 /// How many commits `to` holds that `from` doesn't, in the repository at `root`. Both
 /// are revisions that name a commit there, which the caller checks with [`commit`].
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git rev-list` fails or prints something that isn't a count, and
+/// [`Error::GitNotStarted`] when git can't start.
 pub fn commits_past(root: &Path, from: &str, to: &str) -> Result<u32, Error> {
     let range = format!("{from}..{to}");
     let printed = git(root, &["rev-list", "--count", &range], None)?;
@@ -266,6 +312,11 @@ pub fn commits_past(root: &Path, from: &str, to: &str) -> Result<u32, Error> {
 
 /// Whether the files under `path` in the working tree at `root` are as `commit` has them. A
 /// file git doesn't track isn't looked at.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git diff` fails, as it does for a `commit` the repository doesn't
+/// hold, and [`Error::GitNotStarted`] when git can't start.
 pub fn is_as_in(root: &Path, commit: &str, path: &str) -> Result<bool, Error> {
     let changed = git(root, &["diff", "--name-only", commit, "--", path], None)?;
     Ok(changed.trim().is_empty())
@@ -274,6 +325,11 @@ pub fn is_as_in(root: &Path, commit: &str, path: &str) -> Result<bool, Error> {
 /// Makes `reference` name `commit`, so `git gc` keeps the commit. Git runs no hooks for
 /// it: a review names a round's ref under the lock on its log, where a
 /// `reference-transaction` hook that ran `heelr review` would wait for that lock without end.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git update-ref` fails, and [`Error::GitNotStarted`] when git can't
+/// start.
 pub fn name(root: &Path, reference: &str, commit: &str) -> Result<(), Error> {
     let no_hooks = format!(
         "core.hooksPath={}",
@@ -288,6 +344,11 @@ pub fn name(root: &Path, reference: &str, commit: &str) -> Result<(), Error> {
 }
 
 /// Removes `reference`, so `git gc` can drop the commit it kept.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git update-ref` fails, and [`Error::GitNotStarted`] when git can't
+/// start.
 pub fn forget(root: &Path, reference: &str) -> Result<(), Error> {
     git(root, &["update-ref", "-d", reference], None).map(|_| ())
 }
@@ -299,6 +360,10 @@ pub fn forget(root: &Path, reference: &str) -> Result<(), Error> {
 const AS_STORED: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=short"];
 
 /// The files that differ between `from` and `to`, with a rename as one change.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
 pub fn changes(root: &Path, from: &str, to: &str) -> Result<Vec<Change>, Error> {
     let [no_ext_diff, no_textconv, submodule] = AS_STORED;
     let args = [
@@ -318,6 +383,10 @@ pub fn changes(root: &Path, from: &str, to: &str) -> Result<Vec<Change>, Error> 
 
 /// The patch that turns `from` into `to`, with three lines of context around each change.
 /// It lists the files [`changes`] lists, in the same order.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
 pub fn patch(root: &Path, from: &str, to: &str) -> Result<String, Error> {
     let [no_ext_diff, no_textconv, submodule] = AS_STORED;
     let args = [
@@ -339,6 +408,10 @@ pub fn patch(root: &Path, from: &str, to: &str) -> Result<String, Error> {
 /// The patch that turns `from` into `to` for the files at `paths` alone, with every line
 /// of each file as context. A path is taken as it's written, so one that holds `*` names
 /// one file. A renamed file needs both of its paths, or git reads it as a new file.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
 pub fn patch_whole(root: &Path, from: &str, to: &str, paths: &[&str]) -> Result<String, Error> {
     let [no_ext_diff, no_textconv, submodule] = AS_STORED;
     let mut args = vec![

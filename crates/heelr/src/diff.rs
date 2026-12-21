@@ -201,6 +201,13 @@ pub struct RepliesBefore {
 /// The diff of round `round` of the review of the worktree `folder` is in, or of its
 /// latest round, with every file's rows. It reads the round as it was frozen, whatever
 /// the worktree holds now.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] when `folder` isn't in a repository, [`Error::NoReview`] when
+/// its worktree has no review, and [`Error::NoRound`] when the round isn't there. Returns
+/// [`Error::Git`] when git can't read the round's commits, and [`Error::State`] when the review's
+/// logs can't be read.
 pub fn of_round(
     space: &Space,
     space_id: &str,
@@ -218,6 +225,13 @@ pub fn of_round(
 /// for have `hold_over` of their own between them, so the whole diff weighs twice
 /// `hold_over` at most. The largest of them over that are held too, and each is
 /// `too_large`.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] when `folder` isn't in a repository, [`Error::NoReview`] when
+/// its worktree has no review, and [`Error::NoRound`] when the round isn't there. Returns
+/// [`Error::Git`] when git can't read the round's commits, and [`Error::State`] when the review's
+/// logs can't be read.
 pub fn of_round_held(
     space: &Space,
     space_id: &str,

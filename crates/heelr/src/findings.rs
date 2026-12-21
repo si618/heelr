@@ -96,6 +96,11 @@ impl Reviewer {
     pub const KEPT: [&'static str; 2] = ["verifier", "fixes"];
 
     /// The reviewer a playbook calls `name`, which is one of the three or a file's name.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that says why when `name` is one a round keeps a file under, such as
+    /// `verifier`, or isn't a name a playbook's file can have.
     pub fn named(name: &str) -> Result<Self, String> {
         match name {
             kept if Self::KEPT.contains(&kept) => Err(format!(
@@ -711,11 +716,17 @@ fn round_for<'a>(rounds: &'a [Round], worktree: &str, assigned: Option<&Assigned
         .and_then(|assigned| rounds.iter().find(|round| round.n == assigned.round));
     named
         .or_else(|| rounds.last())
-        .expect("`review_of` refuses a review with no round")
+        .expect("`review_of` should refuse a review with no round")
 }
 
 /// The review of the worktree `folder` is in, and the round of it that a reviewer records
 /// against: the one `assigned` names, or the latest.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working
+/// tree, and [`Error::NoReview`] when its worktree has no review. Passes on [`Error::State`] when
+/// the review's rounds can't be read, and [`Error::Git`] when git fails.
 pub fn round_of(
     space: &Space,
     folder: &Path,
@@ -739,6 +750,14 @@ pub fn tree_path(path: &str) -> String {
 /// round `assigned` names, or the latest. The place must be in the round's snapshot, and
 /// Heelr reads the code there itself. A finding that an earlier round settled isn't
 /// recorded again.
+///
+/// # Errors
+///
+/// Returns the errors [`round_of`] does when there's no review to record against. Returns
+/// [`Error::FindingIncomplete`] for an empty summary or failure scenario, and
+/// [`Error::NoteFromBase`] for a note on a file the base branch changed. Returns
+/// [`Error::FindingPlace`] when the round's snapshot doesn't hold those lines, and [`Error::State`]
+/// when the threads can't be read or written.
 pub fn record(
     space: &Space,
     folder: &Path,
@@ -845,6 +864,12 @@ pub fn record(
 
 /// Records a verifier's vote on the finding with the id `id`, and gives the verdict the
 /// votes now come to.
+///
+/// # Errors
+///
+/// Returns the errors [`round_of`] does when there's no review to record against. Returns
+/// [`Error::NoFinding`] when no finding has the id `id`, [`Error::FindingIncomplete`] for an empty
+/// reason, and [`Error::State`] when the threads can't be read or written.
 pub fn vote(
     space: &Space,
     folder: &Path,
@@ -892,6 +917,13 @@ pub fn vote(
 /// Records a worker's reply on the finding or the comment with the id `id`: what it
 /// proposes, and a note that says what it changed or why it changed nothing. A reply
 /// closes nothing.
+///
+/// # Errors
+///
+/// Returns the errors [`round_of`] does when there's no review to record against. Returns
+/// [`Error::NoComment`] or [`Error::NoFinding`] when nothing has the id `id`,
+/// [`Error::FindingIncomplete`] for an empty note, and [`Error::State`] when the threads can't be
+/// read or written.
 pub fn reply(
     space: &Space,
     folder: &Path,
@@ -936,6 +968,11 @@ pub fn reply(
 
 /// Records that `reviewer` has finished a round: the one `assigned` names, or the latest.
 /// `not_reviewed` says why it couldn't read what it was given.
+///
+/// # Errors
+///
+/// Returns the errors [`round_of`] does when there's no review to record against, and
+/// [`Error::State`] when the threads can't be written.
 pub fn done(
     space: &Space,
     folder: &Path,
@@ -969,6 +1006,10 @@ pub fn done(
 /// among equals the one that says the most, and it holds the votes on all of them. Its
 /// verdict comes from the votes on the finding it shows, so a serious finding that joins
 /// a line a verifier already judged waits for a verdict of its own.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads can't be read.
 pub fn threads(space: &Space, worktree: &str, n: u32) -> Result<(Vec<Thread>, Vec<Done>), Error> {
     let entries = entries(space, worktree)?;
     let threads = threads_in(&entries, n);
@@ -985,6 +1026,10 @@ pub fn threads(space: &Space, worktree: &str, n: u32) -> Result<(Vec<Thread>, Ve
 /// The threads of the review of `worktree` that its worker declined, from every round: the
 /// ones whose latest reply proposes `wontfix`. They stay open for the engineer whatever a later
 /// round finds.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads can't be read.
 pub fn declined(space: &Space, worktree: &str) -> Result<Vec<Thread>, Error> {
     let entries = entries(space, worktree)?;
     Ok(every_thread(&entries).filter(Thread::declined).collect())

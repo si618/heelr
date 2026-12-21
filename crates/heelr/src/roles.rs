@@ -174,6 +174,12 @@ impl Command {
 /// has no engineer, so its fake drover runs the engineer's commands in their place. Only a
 /// drover's terminal in the demo's own space that carries that demo's `heelr.demo` label
 /// does: a terminal in a real space carries no such label.
+///
+/// # Errors
+///
+/// Returns [`Error::WrongRole`], [`Error::OlderRole`], [`Error::EngineerOrRole`], or
+/// [`Error::EngineersCommand`] when the terminal's role doesn't fit `command`. Returns the error
+/// `hc` reports when it can't describe this terminal.
 pub fn check(hc: &impl Hc, command: Command, demo: Option<&Demo>) -> Result<Option<Role>, Error> {
     let labels = match hc.own_address() {
         Some(address) => hc.terminal(address)?.labels,

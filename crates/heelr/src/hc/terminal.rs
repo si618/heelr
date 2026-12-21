@@ -243,11 +243,19 @@ struct Listing {
 }
 
 /// Reads the output of `hc ls --json`.
+///
+/// # Errors
+///
+/// Returns the [`serde_json::Error`] that says why `json` isn't a listing `hc ls --json` prints.
 pub fn parse_listing(json: &str) -> Result<Vec<Listed>, serde_json::Error> {
     serde_json::from_str::<Listing>(json).map(|listing| listing.terminals)
 }
 
 /// Reads the output of `hc get <address> --json`.
+///
+/// # Errors
+///
+/// Returns the [`serde_json::Error`] that says why `json` isn't what `hc get --json` prints.
 pub fn parse_detail(json: &str) -> Result<Detail, serde_json::Error> {
     serde_json::from_str(json)
 }

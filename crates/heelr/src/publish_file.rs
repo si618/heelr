@@ -60,6 +60,10 @@ impl Set {
 
 /// Where the space's page is copied. `None` until `heelr report file` sets a place, and
 /// after `heelr report file --off`.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's `report-file.jsonl` can't be read.
 pub fn destination(space: &Space) -> Result<Option<PathBuf>, Error> {
     let settings = space.report_file().read::<Setting>()?.records;
     Ok(settings.into_iter().next_back().and_then(|last| last.path))
@@ -68,6 +72,11 @@ pub fn destination(space: &Space) -> Result<Option<PathBuf>, Error> {
 /// Copies the space's rendered page to the place `heelr report file` set, and returns
 /// that place. It does nothing when no place is set. It calls nothing but the file
 /// system, so the watcher can publish after every render.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the setting or the rendered page can't be read, and
+/// [`Error::Publish`] when the copy can't be written.
 pub fn publish(space: &Space) -> Result<Option<PathBuf>, Error> {
     let Some(to) = destination(space)? else {
         return Ok(None);
@@ -93,6 +102,13 @@ pub(crate) fn publish_page(space: &Space, page: &str) -> Result<Option<PathBuf>,
 /// on. It renders the page and makes the first copy at once, so a place that can't be
 /// written is refused and the place set before it holds. A relative `path` starts from
 /// the current folder, and is recorded in full, because the watcher runs somewhere else.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::Publish`] when
+/// `path` can't be made absolute or the copy can't be written, and [`Error::State`] when the page
+/// or the setting can't be written.
 pub fn set(
     hc: &impl Hc,
     root: &Path,
@@ -124,6 +140,12 @@ pub fn set(
 
 /// Stops the copying for `space`, or for the space this runs in. The last copy stays
 /// where it is, as it last was.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when
+/// the setting can't be written or the report switch can't be read.
 pub fn clear(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Set, Error> {
     let space_id = space_of(hc, space)?;
     let folder = Space::new(root, &space_id)?;

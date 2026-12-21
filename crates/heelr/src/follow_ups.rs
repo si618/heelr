@@ -123,6 +123,10 @@ pub(crate) fn to_send(entries: &[Entry]) -> Vec<String> {
 
 /// The follow-ups in the threads of the comments and the findings `ids`, in that order,
 /// each thread's earliest first.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads log can't be read.
 pub fn of(space: &Space, worktree: &str, ids: &[&str]) -> Result<Vec<Listed>, Error> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(ids.iter().flat_map(|id| listed(&entries, id)).collect())
@@ -260,6 +264,13 @@ fn pending_one<'a>(entries: &'a [Entry], places: &[usize]) -> Option<&'a FollowU
 /// one pending follow-up at a time, so a second takes the place of the first. Either way
 /// it goes last in the log, after every answer the worker has given. A comment the worker
 /// hasn't answered is refused, and a finding isn't.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when `folder` isn't in a worktree under review, and
+/// [`Error::CommentEmpty`] when `body` is blank. Returns [`Error::NoComment`] or
+/// [`Error::NoFinding`] when the review has no `id`, and [`Error::NoAnswer`] for a comment the
+/// worker hasn't answered. Returns [`Error::State`] when the log can't be read or written.
 pub fn add(space: &Space, folder: &Path, id: &str, body: &str, at: u64) -> Result<Followed, Error> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let body = body.trim();
@@ -299,6 +310,12 @@ pub fn add(space: &Space, folder: &Path, id: &str, body: &str, at: u64) -> Resul
 /// Removes the pending follow-up in the thread of the comment or the finding `id` of the
 /// review of the worktree `folder` is in. One that went to the worker stays, because the worker has
 /// read it.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when `folder` isn't in a worktree under review, and
+/// [`Error::NoFollowUpPending`] when the thread `id` has no pending follow-up. Returns
+/// [`Error::State`] when the log can't be read or written.
 pub fn remove(space: &Space, folder: &Path, id: &str) -> Result<Followed, Error> {
     let (worktree, _) = findings::review_of(space, folder)?;
     space.threads(&worktree).move_then(

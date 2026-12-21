@@ -220,7 +220,7 @@ pub(crate) fn draft(space: &Space, folder: &Path, said: Said) -> Result<Draft, E
             })?,
         None => rounds
             .last()
-            .expect("`review_of` refuses a review with no round"),
+            .expect("`review_of` should refuse a review with no round"),
     };
     let body = said.body.trim().to_string();
     if body.is_empty() {
@@ -246,6 +246,13 @@ pub(crate) fn draft(space: &Space, folder: &Path, said: Said) -> Result<Draft, E
 
 /// Adds a pending comment on a round of the review of the worktree `folder` is in: the
 /// round `said` names, or the latest.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when the worktree has no review, [`Error::NoRound`] when `said`
+/// names a round it doesn't have, and [`Error::CommentEmpty`] for an empty body. Returns
+/// [`Error::CommentFile`] or [`Error::FindingPlace`] when the file or lines aren't in the round,
+/// and [`Error::State`] when the threads log can't be read or written.
 pub fn add(space: &Space, folder: &Path, said: Said, at: u64) -> Result<Commented, Error> {
     let draft = draft(space, folder, said)?;
     space
@@ -304,6 +311,12 @@ fn pending<'a>(entries: &'a [Entry], id: &str, worktree: &str) -> Result<&'a Com
 /// Gives a pending comment of the review of the worktree `folder` is in a new body. Its
 /// place, its round, and its id stay as they were. A comment that went to the worker is
 /// refused, because the worker has read what it said.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when the worktree has no review, and [`Error::CommentEmpty`] for an
+/// empty body. Returns [`Error::NoComment`] when there's no comment `id`, [`Error::CommentSent`]
+/// when it went to the worker, and [`Error::State`] when the threads log can't be read or written.
 pub fn edit(space: &Space, folder: &Path, id: &str, body: &str) -> Result<Changed, Error> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let body = body.trim();
@@ -333,6 +346,13 @@ pub fn edit(space: &Space, folder: &Path, id: &str, body: &str) -> Result<Change
 /// Removes a pending comment of the review of the worktree `folder` is in. A comment that
 /// went to the worker is refused, and so is one the worker answered: its answer, a mark,
 /// and a follow-up name its id, which a later comment could take.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when the worktree has no review, and [`Error::NoComment`] when
+/// there's no comment `id`. Returns [`Error::CommentSent`] when it went to the worker,
+/// [`Error::CommentAnswered`] when the worker answered it, and [`Error::State`] when the threads
+/// log can't be read or written.
 pub fn remove(space: &Space, folder: &Path, id: &str) -> Result<Changed, Error> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let comment = space.threads(&worktree).amend(
@@ -359,6 +379,10 @@ pub fn remove(space: &Space, folder: &Path, id: &str) -> Result<Changed, Error> 
 }
 
 /// The comments made on round `n` of the review of `worktree`, the earliest first.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads log can't be read.
 pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Comment>, Error> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(entries
@@ -371,6 +395,10 @@ pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Comment>, E
 }
 
 /// What the worker answered to `comments`, in the order it answered.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads log can't be read.
 pub fn replies(space: &Space, worktree: &str, comments: &[Comment]) -> Result<Vec<Reply>, Error> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(entries

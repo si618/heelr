@@ -145,7 +145,7 @@ const ENGINEER_BODY: &str =
 pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
     let text = |path: &Path| {
         path.to_str()
-            .expect("`start` refuses a folder that isn't Unicode")
+            .expect("`start` should refuse a folder that isn't Unicode")
             .to_string()
     };
     // A fake agent's tab reads `fake-agent` in the Herdr app until it has a title.
@@ -394,7 +394,7 @@ pub(crate) fn fake_reflecting(cited: Option<(&str, &str)>) -> String {
 
 fn scenario(steps: &[serde_json::Value]) -> String {
     serde_json::to_string_pretty(&json!({ "steps": steps }))
-        .expect("a scenario is always valid JSON")
+        .expect("a scenario should always serialise as JSON")
 }
 
 #[cfg(test)]
@@ -740,7 +740,7 @@ mod tests {
             Step::Write(file) => Some(file),
             _ => None,
         });
-        let written = written.expect("the drover writes a brief");
+        let written = written.expect("the drover should write a brief");
         assert_eq!(written.path, Path::new("/briefs").join("alpha.md"));
         let fenced = format!("\n\n```json\n{}\n```\n", fake_scenario("alpha"));
         assert!(

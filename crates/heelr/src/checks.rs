@@ -48,6 +48,11 @@ pub fn shown(command: &[String]) -> String {
 /// folder above it. The search stops at the repository's root, which is the first folder
 /// that holds `.git`, so a file outside the repository never applies. A folder outside any
 /// repository has no checks, whatever the folders above it hold.
+///
+/// # Errors
+///
+/// Returns [`Error::Checks`] when a `.heelr.json` can't be read, isn't valid JSON, or declares a
+/// check that names no program.
 pub fn find(from: &Path) -> Result<Option<Checks>, Error> {
     let Some(root) = from.ancestors().find(|folder| folder.join(".git").exists()) else {
         return Ok(None);
@@ -72,6 +77,11 @@ pub fn find(from: &Path) -> Result<Option<Checks>, Error> {
 }
 
 /// Whether the `.heelr.json` text read from `path` leaves reviews on.
+///
+/// # Errors
+///
+/// Returns [`Error::Checks`] when the text isn't valid JSON of the right shape, or declares a check
+/// that names no program.
 pub fn reviews_on(text: &str, path: &Path) -> Result<bool, Error> {
     parse(text, path, path).map(|declared| declared.review)
 }
@@ -79,6 +89,10 @@ pub fn reviews_on(text: &str, path: &Path) -> Result<bool, Error> {
 /// Whether the `.heelr.json` text read from `path` leaves on the reviewer of a review that
 /// `key` names, such as `security`, `adversary`, or a reviewer a playbook named. Only
 /// `false` at that key under `review` turns the reviewer off.
+///
+/// # Errors
+///
+/// Returns [`Error::Checks`] when the text isn't valid JSON of the right shape.
 pub fn reviewer_on(text: &str, path: &Path, key: &str) -> Result<bool, Error> {
     let declared: Declared = serde_json::from_str(text).map_err(|source| Error::Checks {
         path: path.to_path_buf(),
@@ -108,6 +122,11 @@ fn parse(text: &str, path: &Path, folder: &Path) -> Result<Checks, Error> {
 /// Runs each check in order with `run`, which returns the check's exit code, or `None`
 /// when a signal ended it. It stops at the first check that fails or can't start. It
 /// returns how many checks passed.
+///
+/// # Errors
+///
+/// Returns [`Error::CheckFailed`] for the first check that exits with a code other than 0, or that
+/// a signal ends. Returns [`Error::CheckNotStarted`] when `run` can't start a check.
 pub fn run_all(
     checks: &Checks,
     mut run: impl FnMut(&Path, &[String]) -> io::Result<Option<i32>>,
@@ -136,6 +155,10 @@ pub fn run_all(
 
 /// Runs one check in `folder` and waits for it. What the check prints goes to this
 /// command's standard error, so the worker reads it, and `--json` output stays clean.
+///
+/// # Errors
+///
+/// Returns an I/O error when the check names no program, or its program can't start.
 pub fn run_one(folder: &Path, command: &[String]) -> io::Result<Option<i32>> {
     let (program, args) = command
         .split_first()

@@ -63,6 +63,13 @@ impl Asked {
 /// the round `said` names, or the latest. It goes to the worker of the run last delivered
 /// in the worktree, and a worker that has stopped is started again. A worker that can't be
 /// reached leaves nothing recorded, and so does a worktree no run was delivered in.
+///
+/// # Errors
+///
+/// Returns the errors [`comments::add`] gives for a comment that doesn't fit the round, such as
+/// [`Error::NoRound`] or [`Error::CommentEmpty`], and [`Error::AskNobody`] when no run was
+/// delivered in the worktree. Returns [`Error::WorkerShell`] or [`Error::SubmitEarly`] when the
+/// worker can't take the line yet, and the error `hc` reports when it can't reach the worker.
 pub fn ask(
     hc: &impl Hc,
     space: &Space,
@@ -186,6 +193,13 @@ impl FollowedUp {
 /// is in, at once. The worker is found as it is for a question, and one that can't be
 /// reached leaves nothing recorded. A pending follow-up on the comment gives way to this
 /// one. A thumb down or a question mark on the answer goes with it.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when the worktree has no review, [`Error::CommentEmpty`] for an
+/// empty body, and the error that says why `id` can't be followed up. Returns [`Error::AskNobody`]
+/// when no run was delivered in the worktree, [`Error::WorkerShell`] or [`Error::SubmitEarly`] when
+/// the worker can't take the line yet, and the error `hc` reports when it can't reach the worker.
 pub fn follow_up(
     hc: &impl Hc,
     space: &Space,
@@ -348,6 +362,12 @@ fn follow_up_text(worktree: &str, round: &Round, entries: &[Entry], subject: Sub
 /// The thread of the comment or the finding `id` of the review of the worktree `folder`
 /// is in, as its worker was last sent it with a follow-up. The id must be one the review's
 /// log holds, so it names no other file, and only a follow-up that went at once has a file.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when the worktree has no review, and [`Error::NoFollowUpSent`] when
+/// no follow-up on `id` went at once. Returns [`Error::State`] when the threads log or the
+/// follow-up's file can't be read.
 pub fn read_follow_up(space: &Space, folder: &Path, id: &str) -> Result<Read, Error> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let none = || Error::NoFollowUpSent {
@@ -398,6 +418,12 @@ impl Read {
 /// The question with the comment id `id` of the review of the worktree `folder` is in, as
 /// its worker reads it. The id must be a comment the review's log holds, so it names no
 /// other file, and only a question has a file.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when the worktree has no review, and [`Error::NoQuestion`] when `id`
+/// names no question. Returns [`Error::State`] when the threads log or the question's file can't be
+/// read.
 pub fn read(space: &Space, folder: &Path, id: &str) -> Result<Read, Error> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let none = || Error::NoQuestion {

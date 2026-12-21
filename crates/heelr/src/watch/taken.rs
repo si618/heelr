@@ -146,6 +146,11 @@ pub enum Look {
 /// Takes the news in `log` that the drover hasn't taken, at `at`, once the earliest has
 /// waited `held_ms`, as `heelr news wait` does. It's all taken, so what the drover took
 /// stays the last of it.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the record of what the drover took can't be locked, read, or
+/// written.
 pub fn look(space: &Space, log: &[News], at: u64, held_ms: u64) -> Result<Look, Error> {
     let _lock = lock(space)?;
     let Some(mut taken) = read(space)? else {
@@ -160,6 +165,11 @@ pub fn look(space: &Space, log: &[News], at: u64, held_ms: u64) -> Result<Look, 
 
 /// Takes all the news in `log` that the drover hasn't taken, at `at`, as `heelr news read`
 /// does, and records that the drover read, which answers the last nudge.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the record of what the drover took can't be locked, read, or
+/// written.
 pub fn read_now(space: &Space, log: &[News], at: u64) -> Result<Look, Error> {
     let _lock = lock(space)?;
     let Some(mut taken) = read(space)? else {
@@ -188,6 +198,11 @@ fn take(taken: &mut Taken, log: &[News], at: u64, held_ms: u64) -> Look {
 
 /// Records that a wait runs, at `at`. A space with no record has no watcher to share news
 /// with, so nothing is written.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the record of what the drover took can't be locked, read, or
+/// written.
 pub fn note_wait(space: &Space, at: u64) -> Result<(), Error> {
     let _lock = lock(space)?;
     match read(space)? {
@@ -210,7 +225,7 @@ fn lock(space: &Space) -> Result<fs::File, Error> {
 }
 
 fn write(space: &Space, taken: &Taken) -> Result<(), Error> {
-    let text = serde_json::to_string(taken).expect("a record always serialises");
+    let text = serde_json::to_string(taken).expect("a record should always serialise");
     write_whole(&space.drover_taken(), &text)
 }
 
@@ -241,6 +256,10 @@ pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque
 
 /// The news in `log` that waits for the drover, as [`not_taken`] gives it, without writing
 /// anything: none, in a space with no record.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the record of what the drover took can't be read.
 pub fn untold(space: &Space, log: &[News]) -> Result<VecDeque<News>, Error> {
     Ok(read(space)?.map_or_else(VecDeque::new, |taken| after(&taken, log)))
 }

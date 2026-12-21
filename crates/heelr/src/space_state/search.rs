@@ -215,6 +215,10 @@ impl Walk {
 /// Where `text` is in the state folder of `space`, ignoring case: the names of its folders
 /// and files, and the lines of its files. Keeps the first `MOST_FOUND` matches. Text that's
 /// empty, or only spaces, matches nothing.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when a folder or a file in the space's state folder can't be read.
 pub fn search(space: &Space, text: &str) -> Result<Search, Error> {
     let mut walk = Walk {
         needle: text.trim().to_lowercase(),

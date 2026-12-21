@@ -48,6 +48,12 @@ pub const NOTHING: &str = "no news waits for the drover";
 
 /// Takes the news that waits for the drover of `space`, or of the space this runs in, at
 /// `at`: none, when nothing waits. It refuses another space than the one this runs in.
+///
+/// # Errors
+///
+/// Returns the errors [`own_space_of`] returns, such as [`Error::OtherSpace`] for another space.
+/// Returns [`Error::State`] when the space's news, or its record of what the drover took, can't
+/// be read or written.
 pub fn read(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Caught, Error> {
     let space_id = own_space_of(hc, space, "heelr news read")?;
     let folder = Space::new(root, &space_id)?;
@@ -67,6 +73,12 @@ fn read_in(folder: &Space, at: u64) -> Result<Caught, Error> {
 /// Waits until news for the drover of `space`, or of the space this runs in, has gone
 /// untaken for `held`, then takes it. `now` reads the clock, and `sleep` waits between
 /// looks. It refuses another space than the one this runs in.
+///
+/// # Errors
+///
+/// Returns the errors [`own_space_of`] returns, such as [`Error::OtherSpace`] for another space.
+/// Returns [`Error::State`] when the space's news, or its record of what the drover took, can't
+/// be read or written.
 pub fn wait(
     hc: &impl Hc,
     root: &Path,

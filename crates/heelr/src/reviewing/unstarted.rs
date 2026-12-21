@@ -75,7 +75,7 @@ pub(super) fn note(
             at,
         },
     };
-    let text = serde_json::to_string(&unstarted).expect("a record always serialises");
+    let text = serde_json::to_string(&unstarted).expect("a record should always serialise");
     write_whole(&path, &text)
 }
 

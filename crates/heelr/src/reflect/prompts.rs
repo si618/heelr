@@ -75,6 +75,10 @@ fn source(installed: &Installed) -> Option<Source> {
 }
 
 /// The prompts `space` holds, with the templates that `installed` leads to.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's reviewers, briefs, or reviews folder can't be read.
 pub fn prompts(space: &Space, installed: &Installed) -> Result<Prompts, Error> {
     let there = |path: PathBuf| path.is_file().then_some(path);
     let reviewers_folder = space.reviewers_folder();

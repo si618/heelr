@@ -13,6 +13,10 @@ use crate::error::Error;
 /// started from, when there's one, then the branch `HEAD` names in the repository's main
 /// worktree, or in its git folder when it's bare, each once. The branch `root` is on isn't
 /// one, because its merges bring in other branches' work.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start. A git step that fails reads as no branch.
 pub fn base_branches(root: &Path, recorded: Option<&str>) -> Result<Vec<String>, Error> {
     let default = match repository_of(root)? {
         Some(repository) => branch(&repository.main)?,
@@ -29,6 +33,10 @@ pub fn base_branches(root: &Path, recorded: Option<&str>) -> Result<Vec<String>,
 }
 
 /// The branch `HEAD` names in `folder`, or `None` when it's detached.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn branch(folder: &Path) -> Result<Option<String>, Error> {
     let printed = try_git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
     Ok(printed
@@ -48,6 +56,11 @@ pub fn branch(folder: &Path) -> Result<Option<String>, Error> {
 /// holds it: a branch that merged the other, or landed on it by a merge, holds the other's
 /// commits off its first-parent line. When both lines hold it, or neither does, it's the
 /// first base branch's, the one the run's worktree started from.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start. A git step that fails reads as no merge,
+/// branch, or commit.
 pub fn merged_in(
     root: &Path,
     base: &str,
@@ -120,6 +133,10 @@ fn on_first_parent_line(root: &Path, tips: &[String], commit: &str) -> Result<bo
 }
 
 /// Whether `tip` holds each of `commits`.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn holds_each(root: &Path, tip: &str, commits: &[&str]) -> Result<bool, Error> {
     let tips = [tip.to_string()];
     for commit in commits {

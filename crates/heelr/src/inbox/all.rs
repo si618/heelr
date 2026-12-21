@@ -132,6 +132,11 @@ fn spaces_with_heelr(hc: &impl Hc) -> Result<BTreeSet<String>, Error> {
 
 /// Every space on this machine with a live drover, herd, or watcher, at the time `at`. A
 /// space that can't be read is listed with why, so one space's fault hides no other.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the terminals of a role or describe one. A
+/// space whose state can't be read is listed with why, not returned as an error.
 pub fn all(hc: &impl Hc, root: &Path, at: u64) -> Result<All, Error> {
     let spaces = spaces_with_heelr(hc)?
         .into_iter()

@@ -140,6 +140,12 @@ impl Learned {
 /// from the terminal's own space, whichever space the learning goes to. A learning that
 /// repeats one the same terminal's place recorded, and that `read` doesn't name as read by
 /// a reflection, is refused.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this terminal is in none, and
+/// [`Error::NoSpaceState`] when the space has no state folder. Returns [`Error::DuplicateLearning`]
+/// for a repeat, and passes on errors from `hc`, `read`, and the space's logs.
 pub fn record(
     hc: &impl Hc,
     root: &Path,

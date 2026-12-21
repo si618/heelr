@@ -530,6 +530,12 @@ impl Fixes {
 
 /// The findings that round `round` of the review of the worktree `folder` is in handed
 /// back to fix, or those of the latest round that handed any back.
+///
+/// # Errors
+///
+/// Returns [`Error::NoFixes`] when the round, or every round, handed nothing back. Returns
+/// [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working tree, and
+/// [`Error::State`] when the findings can't be read.
 pub fn read(space: &Space, folder: &Path, round: Option<u32>) -> Result<Fixes, Error> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);

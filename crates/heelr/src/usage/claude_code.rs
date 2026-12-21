@@ -75,6 +75,11 @@ pub fn project_folder(folder: &Path) -> String {
 /// The record is looked for in the folder [`project_folder`] names first. A session id is
 /// unique, so when it isn't there, every folder under `projects/` is tried: Claude Code
 /// shortens a long folder's name in a way the records here don't show.
+///
+/// # Errors
+///
+/// Returns [`Error::Usage`] when the record, a subagent's record, or a folder that could hold one
+/// is there and can't be read.
 pub fn read(config: &Path, folder: &Path, session: &str) -> Result<Option<Usage>, Error> {
     let file_name = format!("{session}.jsonl");
     let projects = config.join("projects");

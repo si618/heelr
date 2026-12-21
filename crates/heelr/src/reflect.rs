@@ -142,6 +142,13 @@ impl Reflected {
 /// Writes the next reflection of the space `named`, else of the space of the terminal this
 /// runs in, at `at`. The drover and the engineer can run it, and an agent of any other role
 /// is refused. A space with no state folder is refused, so a mistyped `--space` makes none.
+///
+/// # Errors
+///
+/// Returns [`Error::EngineerOrRole`] when an agent other than the drover runs it, and
+/// [`Error::NoSpaceState`] when the space has no state folder. Returns [`Error::State`] when a file
+/// in the state folder can't be read or written, and the error `hc` reports when it can't describe
+/// this terminal.
 pub fn reflect(
     hc: &impl Hc,
     root: &Path,
@@ -246,6 +253,10 @@ fn write(
 
 /// The learnings in `space` that no reflection has read, the oldest first. One that a
 /// reflector still reads, or ended without finishing, has read none.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's learnings, reflections, or suggestions can't be read.
 pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
     let learnings = space.learnings().read::<Learning>()?.records;
     let reflections = space.reflections().read::<Reflection>()?.records;
@@ -258,6 +269,10 @@ pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
 
 /// The ids of the learnings in `space` that a reflection has read. `heelr learn` refuses a
 /// repeat only of a learning that isn't among them.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's reflections or suggestions can't be read.
 pub fn read_learnings(space: &Space) -> Result<BTreeSet<String>, Error> {
     let reflections = space.reflections().read::<Reflection>()?.records;
     let covered = covered(&reflections, &suggestions::finished(space)?);
@@ -265,6 +280,10 @@ pub fn read_learnings(space: &Space) -> Result<BTreeSet<String>, Error> {
 }
 
 /// The files of the reflections `space` holds, the first first.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's reflections folder can't be listed.
 pub fn written(space: &Space) -> Result<Vec<PathBuf>, Error> {
     let folder = space.reflections_folder();
     let mut written: Vec<(u32, PathBuf)> = crate::state::names(&folder)?

@@ -75,6 +75,11 @@ fn seconds(name: &str, seconds: f64) -> Result<Duration, String> {
 /// The `draft_wait` that the settings file `config` gives herdr-core. A file that isn't
 /// there, or doesn't set it, gives the default. The error says why the core can't read the
 /// file, whichever key is at fault, and it then uses its defaults.
+///
+/// # Errors
+///
+/// Returns a message when the file can't be read or isn't valid TOML, or when `draft_wait` or
+/// `notes_quiet` isn't a time the core takes.
 pub fn draft_wait(config: &Path) -> Result<Duration, String> {
     let text = match fs::read_to_string(config) {
         Ok(text) => text,

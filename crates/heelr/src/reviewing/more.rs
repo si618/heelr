@@ -78,6 +78,13 @@ pub(crate) fn handed_back(
 /// the latest round's findings were kept for the engineer, and this hands them to the run's
 /// worker as the watcher would have. The worker's next delivery opens a round, and a round
 /// after that with findings to fix stops the review again.
+///
+/// # Errors
+///
+/// Returns [`Error::NoMore`] when the latest round kept no findings for the engineer, or nobody can
+/// take them. Returns [`Error::WorkerShell`] when the worker's terminal is a shell the engineer
+/// must end. Also passes on [`Error::NotARepository`], [`Error::State`], and what `hc` reports when
+/// it fails.
 pub fn more(
     hc: &impl Hc,
     space: &Space,

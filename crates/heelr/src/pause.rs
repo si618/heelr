@@ -77,6 +77,10 @@ impl Agent {
 }
 
 /// The pause of `folder`'s space, or `None` when it isn't paused.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when `paused.json` is there and can't be read, or doesn't hold a pause.
 pub fn read(folder: &Space) -> Result<Option<Paused>, Error> {
     let path = folder.paused();
     let failed = |source| Error::State {
@@ -94,6 +98,11 @@ pub fn read(folder: &Space) -> Result<Option<Paused>, Error> {
 
 /// Fails with [`Error::Paused`] when `folder`'s space is paused, so a command that starts
 /// work refuses until `heelr resume`. `what` says what it can't do.
+///
+/// # Errors
+///
+/// Returns [`Error::Paused`] when the space is paused, and [`Error::State`] when its `paused.json`
+/// can't be read.
 pub fn refuse_while_paused(folder: &Space, space: &str, what: &'static str) -> Result<(), Error> {
     match read(folder)? {
         Some(paused) => Err(Error::Paused {
@@ -283,7 +292,8 @@ fn agents(terminals: &[Detail]) -> Vec<Agent> {
 }
 
 fn write_paused(folder: &Space, paused: &Paused) -> Result<(), Error> {
-    let text = serde_json::to_string_pretty(paused).expect("a pause is plain data");
+    let text = serde_json::to_string_pretty(paused)
+        .expect("a pause should serialise, because it's plain data");
     write_whole(&folder.paused(), &text)
 }
 
@@ -305,6 +315,13 @@ fn known(hc: &impl Hc, root: &Path, space: &str) -> Result<Space, Error> {
 /// in is never stopped. A space that's already paused keeps its time, and each of its agents
 /// that works now is stopped and recorded, as after a `heelr resume` that couldn't reach
 /// every agent.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] or [`Error::UnknownSpace`] when there's no space to pause, and a role
+/// error such as [`Error::EngineersCommand`] when an agent runs it. Returns [`Error::State`] when
+/// `paused.json` can't be read or written, and the error `hc` reports when it can't list the
+/// space's terminals. A stop key that fails is reported in the result instead.
 pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Pause, Error> {
     let space = space_of(hc, space)?;
     let folder = known(hc, root, &space)?;
@@ -372,6 +389,13 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<
 /// sends the news that waited after that line. An agent whose terminal ended gets nothing.
 /// When the line can't be sent to an agent, `paused.json` stays with that agent alone in
 /// `stopped`, so the space stays paused and the next `heelr resume` tries it again.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] or [`Error::UnknownSpace`] when there's no space to resume, and a
+/// role error such as [`Error::EngineersCommand`] when an agent runs it. Returns [`Error::State`]
+/// when `paused.json` can't be read, written, or removed, and the error `hc` reports when it can't
+/// list the space's terminals. A line that can't be sent is reported in the result instead.
 pub fn resume(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Resume, Error> {
     let space = space_of(hc, space)?;
     let folder = known(hc, root, &space)?;

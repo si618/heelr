@@ -133,6 +133,13 @@ impl fmt::Display for Unfilled {
 
 impl Profile {
     /// Fills `field`'s arguments from `values`, checking each placeholder and its value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unfilled::Unknown`] for text in braces that isn't a placeholder, and
+    /// [`Unfilled::NotAllowed`] for a placeholder `field` can't hold. Returns [`Unfilled::Missing`]
+    /// when `values` has no value for a placeholder, and [`Unfilled::Refused`] when a value fails
+    /// its check.
     pub fn fill(
         &self,
         field: Field,

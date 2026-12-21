@@ -199,6 +199,13 @@ impl Up {
 /// terminal, so closing the terminal that ran `heelr up` doesn't end them. `heelr` is the
 /// program the watcher runs, which is this one, and `debug` starts that watcher with
 /// `--debug`.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::Paused`] or [`Error::DemoRunning`] when the space can't start a drover now. Returns
+/// [`Error::NoTemplate`] when `hc` has no template for a terminal it starts, [`Error::State`] when
+/// the space's state can't be read or written, and the error `hc` reports when it fails.
 pub fn up(
     hc: &impl Hc,
     root: &Path,
@@ -238,6 +245,17 @@ pub struct Options<'a> {
 }
 
 /// [`up`], with the playbook and the first request in `options`.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::Paused`] or [`Error::DemoRunning`] when the space can't start a drover now. Returns
+/// [`Error::NoTemplate`] when `hc` has no template for a terminal it starts, [`Error::State`] when
+/// the space's state can't be read or written, and the error `hc` reports when it fails.
+///
+/// Also returns [`Error::PlaybookDrover`] when a playbook is named for a space with a live drover,
+/// [`Error::NoStartFolder`] when `options.folder` isn't there, and the error a setting in
+/// `options.set` is refused with.
 pub fn up_with_options(
     hc: &impl Hc,
     root: &Path,
@@ -302,6 +320,11 @@ fn start_folder(cwd: Option<&Path>, drover_live: bool) -> Result<Option<PathBuf>
 /// [`up`], with `playbook` as the space's playbook from now on, and `reviewers` as the
 /// reviewers it names, which [`reviewers::of_playbook`] reads. A space with a live drover
 /// refuses a playbook.
+///
+/// # Errors
+///
+/// Returns the errors [`up_with_options`] does. A playbook named for a space with a live drover
+/// returns [`Error::PlaybookDrover`].
 pub fn up_with_playbook(
     hc: &impl Hc,
     root: &Path,

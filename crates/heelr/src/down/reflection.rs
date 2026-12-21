@@ -130,6 +130,12 @@ pub struct Options {
 /// Ends the watcher of `space`, or of the space this runs in, as [`down`] does, and then
 /// starts a reflection when there's something to read and the engineer wants one. It
 /// returns once the reflector has started, and doesn't wait for it to read.
+///
+/// # Errors
+///
+/// Returns the errors [`down`] returns, such as [`Error::NoSpace`] or [`Error::UnknownSpace`], and
+/// the error `hc` reports when it can't end a terminal. A reflection that can't start isn't an
+/// error: it's an [`Outcome::NotStarted`].
 pub fn down_and_reflect(
     hc: &impl Hc,
     root: &Path,
@@ -201,6 +207,10 @@ pub struct Outlook {
 }
 
 /// What `heelr down` would do about a reflection of `space`, with the settings `levels`.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's learnings, reflections, or news can't be read.
 pub fn outlook(space: &Space, levels: &settings::Levels) -> Result<Outlook, Error> {
     Ok(Outlook {
         on_down: settings::switch(Key::ReflectOnDown, &Set::default(), levels),

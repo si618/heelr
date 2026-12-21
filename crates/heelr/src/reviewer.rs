@@ -95,6 +95,13 @@ impl Read {
 /// Starts the reviewer for the latest round of the review of the worktree `folder` is in.
 /// It writes the reviewer's brief into the space's state folder first. One reviewer reads
 /// a worktree at a time, and a round the reviewer finished isn't read again.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working
+/// tree, and [`Error::NoReview`] when it has no review. Returns [`Error::NoTemplate`],
+/// [`Error::ReviewerRunning`], or [`Error::RoundRead`] when the reviewer can't start. It passes on
+/// errors from git, `hc`, and the state folder.
 pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Result<Reading, Error> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
@@ -369,6 +376,13 @@ fn parent_in(live: &[Detail]) -> Parent {
 /// Refuses what [`start`] would refuse before a round opens: a template that isn't
 /// installed, or a reviewer that already reads the worktree `folder` is in. `heelr review
 /// start --read` checks first, so a refusal leaves no round behind.
+///
+/// # Errors
+///
+/// Returns [`Error::NoTemplate`] when the reviewer's template isn't installed, and
+/// [`Error::ReviewerRunning`] when a reviewer already reads the worktree. Returns
+/// [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working tree, and
+/// passes on errors `hc` reports.
 pub fn check_can_read(
     hc: &impl Hc,
     space: &Space,

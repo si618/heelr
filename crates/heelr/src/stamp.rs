@@ -170,6 +170,10 @@ impl Templates {
 /// it doesn't. Any other file is left out, such as a template a later commit removed or
 /// renamed, which `just install-templates` doesn't overwrite, or one of the engineer's own.
 /// A folder that isn't there holds none.
+///
+/// # Errors
+///
+/// Returns the [`std::io::Error`] when a template file is there but can't be read.
 pub fn templates_in(folder: &Path) -> std::io::Result<Templates> {
     let mut templates = Templates::default();
     for name in TEMPLATES {

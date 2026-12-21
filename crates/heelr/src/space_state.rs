@@ -279,6 +279,13 @@ fn briefs(space: &Space) -> Result<Vec<String>, Error> {
 /// The state of `space`, or of the space of the terminal this runs in when `space` is
 /// `None`. `user_settings` is the engineer's settings file, which the space reads as its
 /// user level under its own.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this runs in no space's terminal. Returns
+/// [`Error::State`] when the space's state folder can't be read, and [`Error::Settings`] when a
+/// settings file can't be read. Passes on the error `hc` reports when it can't list the space's
+/// terminals.
 pub fn show(
     hc: &impl Hc,
     root: &Path,
