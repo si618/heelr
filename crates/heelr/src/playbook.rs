@@ -252,7 +252,7 @@ fn read(name: &str, path: PathBuf) -> Result<Playbook, Error> {
 pub(crate) fn unreadable(error: &Error) -> String {
     match error {
         Error::State { source, .. } => format!("can't be read: {source:#}"),
-        other => format!("can't be read: {other}"),
+        other => format!("can't be read: {other:#}"),
     }
 }
 
