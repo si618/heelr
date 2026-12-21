@@ -40,3 +40,32 @@ pub fn off() {
 
 #[cfg(not(any(unix, windows)))]
 pub fn off() {}
+
+#[cfg(test)]
+mod tests {
+    use std::process::{Command, Stdio};
+
+    use super::off;
+
+    /// Runs `off` in a copy of this test program whose input isn't a terminal, so the
+    /// terminal that runs the tests keeps its echo. `just careful` runs it on Windows,
+    /// where `off` holds the crate's one `unsafe` block.
+    #[test]
+    fn off_leaves_an_input_that_is_not_a_terminal_alone() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["echo::tests::off_in_a_child", "--exact", "--ignored"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+
+        let printed = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{printed}");
+        assert!(printed.contains("1 passed"), "{printed}");
+    }
+
+    #[test]
+    #[ignore = "`off_leaves_an_input_that_is_not_a_terminal_alone` runs it, with no terminal for input"]
+    fn off_in_a_child() {
+        off();
+    }
+}

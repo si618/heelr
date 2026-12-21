@@ -27,6 +27,10 @@ exe := if os_family() == "windows" { ".exe" } else { "" }
 # on when a mod uses something newer.
 herdr_app_ref := "c915328fe85228197e6d1b1378db738784785f9e"
 
+# The nightly toolchain `just careful` runs cargo-careful with, which needs nightly to build
+# `std` with debug assertions. The code itself stays on the stable release rust-toolchain.toml pins.
+careful_nightly := "nightly-2026-12-14"
+
 # The `hc` version `just install-hc` installs, which is the one the integration tests are
 # run against. Move it on with herdr-core's releases.
 hc_version := "0.1.23"
@@ -207,9 +211,9 @@ audit:
 deny:
     cargo deny check
 
-# Install cargo-audit and cargo-deny into ~/.cargo/bin at the versions CI's check job uses. Renovate bumps both.
+# Install cargo-audit, cargo-deny, and cargo-careful into ~/.cargo/bin at the versions CI uses. Renovate bumps them.
 install-rust-tools:
-    cargo install --locked cargo-audit@0.23.0 cargo-deny@0.22.3
+    cargo install --locked cargo-audit@0.23.0 cargo-deny@0.22.3 cargo-careful@0.4.10
 
 # Install lychee into ~/.cargo/bin at the version CI's links job uses, since neither npm nor uv installs it. Renovate bumps both.
 install-lychee:
@@ -472,6 +476,11 @@ check-mods app="":
 
 # Run every check: `just check`, the dependency checks, the Rust lint, and the tests
 verify: check audit deny clippy test
+
+# Run heelr-fake-agent's tests, whose crate holds the one `unsafe` block, against a `std` with debug assertions, with cargo-careful, which `just install-rust-tools` installs
+careful:
+    rustup toolchain install {{ careful_nightly }} --profile minimal --component rust-src
+    cargo +{{ careful_nightly }} careful test -p heelr-fake-agent --locked
 
 # From WSL, lint the CLI for Windows and run its tests on the `hc` machine `machine`
 verify-windows machine="windows":
