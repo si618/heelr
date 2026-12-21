@@ -243,7 +243,7 @@ fn send_failed(address: &str, error: &Error) -> String {
         Error::HcOutput { source, .. } => {
             format!("couldn't read the output of `hc send {address}`: {source:#}")
         }
-        other => other.to_string(),
+        other => format!("{other:#}"),
     }
 }
 
@@ -880,6 +880,18 @@ mod tests {
         let why = send_failed("t99", &failed);
 
         assert_eq!(why, "`hc send t99` failed: t99 is blocked (permission)");
+    }
+
+    #[test]
+    fn send_failed_keeps_why_hc_could_not_start() {
+        let not_started = Error::HcNotStarted {
+            program: "hc".to_string(),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "not found"),
+        };
+
+        let why = send_failed("t99", &not_started);
+
+        assert_eq!(why, "couldn't start `hc`: not found");
     }
 
     #[test]
