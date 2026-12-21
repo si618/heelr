@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::error::Error;
-use crate::hc::{Hc, space_of};
+use crate::hc::{Hc, own_space_of};
 use crate::state::Space;
 use crate::watch::{self, Look, News};
 
@@ -47,9 +47,9 @@ impl Caught {
 pub const NOTHING: &str = "no news waits for the drover";
 
 /// Takes the news that waits for the drover of `space`, or of the space this runs in, at
-/// `at`: none, when nothing waits.
+/// `at`: none, when nothing waits. It refuses another space than the one this runs in.
 pub fn read(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Caught, Error> {
-    let space_id = space_of(hc, space)?;
+    let space_id = own_space_of(hc, space, "heelr news read")?;
     let folder = Space::new(root, &space_id)?;
     read_in(&folder, at)
 }
@@ -66,7 +66,7 @@ fn read_in(folder: &Space, at: u64) -> Result<Caught, Error> {
 
 /// Waits until news for the drover of `space`, or of the space this runs in, has gone
 /// untaken for `held`, then takes it. `now` reads the clock, and `sleep` waits between
-/// looks.
+/// looks. It refuses another space than the one this runs in.
 pub fn wait(
     hc: &impl Hc,
     root: &Path,
@@ -75,7 +75,7 @@ pub fn wait(
     now: impl Fn() -> u64,
     sleep: impl FnMut(Duration),
 ) -> Result<Caught, Error> {
-    let space_id = space_of(hc, space)?;
+    let space_id = own_space_of(hc, space, "heelr news wait")?;
     let folder = Space::new(root, &space_id)?;
     wait_in(&folder, held, now, sleep)
 }
@@ -264,6 +264,77 @@ mod tests {
         let after = std::fs::read_to_string(space.drover_taken()).unwrap();
         assert_ne!(after, before);
         assert!(after.contains(r#""read":11"#), "{after}");
+    }
+
+    /// A drover of space `sp1`, running in terminal `t1`.
+    fn drover_of_sp1() -> crate::hc::fake::FakeHc {
+        crate::hc::fake::FakeHc {
+            own_address: Some("t1".to_string()),
+            terminals: vec![crate::hc::fake::terminal(
+                "t1",
+                &[(crate::hc::SPACE_LABEL, "sp1")],
+            )],
+            ..crate::hc::fake::FakeHc::default()
+        }
+    }
+
+    /// Whether the news in `space` is still untaken: its record says nothing was taken.
+    fn untaken(space: &Space) -> bool {
+        std::fs::read_to_string(space.drover_taken())
+            .unwrap()
+            .contains(r#""news":null"#)
+    }
+
+    #[test]
+    fn read_refuses_a_space_other_than_the_drovers_own() {
+        let state = tempfile::tempdir().unwrap();
+        let sp2 = Space::new(state.path(), "sp2").unwrap();
+        sp2.news().append(&news(10, "fix-anchors")).unwrap();
+        write_whole(&sp2.drover_taken(), r#"{"at":1,"news":null}"#).unwrap();
+
+        let refused = read(&drover_of_sp1(), state.path(), Some("sp2"), 11).unwrap_err();
+
+        assert_eq!(
+            refused.to_string(),
+            "`heelr news read` acts only on the space its drover is in, which is sp1, not sp2"
+        );
+        assert!(untaken(&sp2));
+    }
+
+    #[test]
+    fn wait_refuses_a_space_other_than_the_drovers_own() {
+        let state = tempfile::tempdir().unwrap();
+        let sp2 = Space::new(state.path(), "sp2").unwrap();
+        sp2.news().append(&news(10, "fix-anchors")).unwrap();
+        write_whole(&sp2.drover_taken(), r#"{"at":1,"news":null}"#).unwrap();
+
+        let refused = wait(
+            &drover_of_sp1(),
+            state.path(),
+            Some("sp2"),
+            Duration::ZERO,
+            || 11,
+            |_| {},
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            refused.to_string(),
+            "`heelr news wait` acts only on the space its drover is in, which is sp1, not sp2"
+        );
+        assert!(untaken(&sp2));
+    }
+
+    #[test]
+    fn read_takes_the_news_of_the_drovers_own_space_named() {
+        let state = tempfile::tempdir().unwrap();
+        let sp1 = Space::new(state.path(), "sp1").unwrap();
+        sp1.news().append(&news(10, "fix-anchors")).unwrap();
+        write_whole(&sp1.drover_taken(), r#"{"at":1,"news":null}"#).unwrap();
+
+        let caught = read(&drover_of_sp1(), state.path(), Some("sp1"), 11).unwrap();
+
+        assert_eq!(caught.news, [news(10, "fix-anchors")]);
     }
 
     #[test]

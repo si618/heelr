@@ -4,10 +4,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-/// The line the watcher types into the drover's terminal when news waits for it. It
-/// carries no news, so a line that imitates it can only make the drover read the real
-/// news. It starts with `heelr news`, which a drover's template from before 2026-12-20
-/// names as the start of the watcher's line.
+/// Tells the drover to run `heelr news read`, without carrying any news.
 pub const NUDGE: &str = "heelr news waits: run `heelr news read`";
 
 /// What changed for a run.

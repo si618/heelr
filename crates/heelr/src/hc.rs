@@ -204,6 +204,28 @@ pub fn space_of(hc: &impl Hc, named: Option<&str>) -> Result<String, Error> {
     labels.remove(SPACE_LABEL).ok_or(Error::NoSpace)
 }
 
+/// The space `command` acts on, as [`space_of`] finds it, refused when this runs in a
+/// terminal of another space, so a drover acts on its own space alone.
+pub fn own_space_of(
+    hc: &impl Hc,
+    named: Option<&str>,
+    command: &'static str,
+) -> Result<String, Error> {
+    let space = space_of(hc, named)?;
+    let own = match hc.own_address() {
+        Some(address) => hc.terminal(address)?.labels.remove(SPACE_LABEL),
+        None => None,
+    };
+    match own {
+        Some(own) if own != space => Err(Error::OtherSpace {
+            command,
+            own,
+            space,
+        }),
+        _ => Ok(space),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
