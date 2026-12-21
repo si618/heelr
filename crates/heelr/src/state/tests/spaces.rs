@@ -1,5 +1,7 @@
 //! A space's folder and files, and the demo a space can point at.
 
+use std::assert_matches;
+
 use super::*;
 
 fn point_at_a_demo(root: &Path, space: &str) -> Demo {
@@ -51,10 +53,7 @@ fn new_refuses_a_demo_json_it_cannot_read() {
 
     let result = Space::new(folder.path(), "sp1");
 
-    assert!(
-        matches!(&result, Err(Error::State { path, .. }) if *path == pointer),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::State { path, .. }) if *path == pointer);
 }
 
 #[test]
@@ -95,10 +94,7 @@ fn space_refuses_an_id_that_is_not_one_folder_name() {
     for id in ["", "..", "a/b", "a\\b", "linux/sp8f", "sp 8f"] {
         let result = Space::new(Path::new("/state"), id);
 
-        assert!(
-            matches!(&result, Err(Error::SpaceName { space }) if space == id),
-            "{id:?} gave {result:?}"
-        );
+        assert_matches!(&result, Err(Error::SpaceName { space }) if space == id, "{id:?} gave {result:?}");
     }
 }
 

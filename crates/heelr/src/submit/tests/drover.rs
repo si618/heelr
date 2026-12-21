@@ -1,6 +1,8 @@
 //! The `heelr.verdict` label a submission sets on the space's drover, so the watcher tells
 //! the drover of the verdict without waiting for a heartbeat.
 
+use std::assert_matches;
+
 use super::*;
 use crate::hc::fake::terminal;
 use crate::hc::{ROLE_LABEL, SPACE_LABEL, VERDICT_LABEL};
@@ -102,11 +104,7 @@ fn submit_labels_the_drover_for_a_comment_because_it_sends_its_worker_something(
     let submitted = submit_as(&hc, &space, &repo, Verdict::Comment).unwrap();
 
     assert_eq!(verdict_labels(&hc).len(), 1);
-    assert!(
-        matches!(submitted.drover_label, Some(DroverLabel::Labelled { .. })),
-        "{:?}",
-        submitted.drover_label
-    );
+    assert_matches!(submitted.drover_label, Some(DroverLabel::Labelled { .. }));
 }
 
 #[test]

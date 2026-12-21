@@ -564,6 +564,8 @@ pub fn parse(text: &str, path: &Path) -> Result<Set, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     /// An environment with the given variables and no others.
@@ -774,10 +776,7 @@ mod tests {
         let error = read(Some(&path)).unwrap_err();
 
         assert_eq!(set.news_days, Some(2));
-        assert!(
-            matches!(&error, Error::Settings { path: named, .. } if *named == path),
-            "{error}"
-        );
+        assert_matches!(&error, Error::Settings { path: named, .. } if *named == path);
     }
 
     fn shown(file: &Path, days: (u32, bool), rounds: (u32, bool)) -> Shown {
@@ -889,7 +888,7 @@ mod tests {
     fn show_refuses_when_no_variable_names_a_config_folder() {
         let result = show(None);
 
-        assert!(matches!(result, Err(Error::NoConfigFolder)), "{result:?}");
+        assert_matches!(result, Err(Error::NoConfigFolder));
     }
 
     #[test]
@@ -989,7 +988,7 @@ mod tests {
 
         let result = changed(&file, Key::NewsDays, Some(Value::Count(2)));
 
-        assert!(matches!(result, Err(Error::Settings { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::Settings { .. }));
         assert_eq!(fs::read_to_string(&file).unwrap(), "{ half");
     }
 

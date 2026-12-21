@@ -183,6 +183,7 @@ pub fn more(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
 
     use super::super::fixture::*;
@@ -242,7 +243,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert!(matches!(result, Err(Error::NoMore { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 1, "only the watcher's line went");
     }
 
@@ -268,7 +269,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert!(matches!(result, Err(Error::NoMore { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 0);
     }
 
@@ -290,7 +291,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert!(matches!(result, Err(Error::NoMore { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 0);
     }
 
@@ -304,10 +305,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert!(
-            matches!(&result, Err(Error::WorkerShell { address, .. }) if address == "t3"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorkerShell { address, .. }) if address == "t3");
         assert_eq!(hc.killed.borrow().len(), 0);
     }
 
@@ -321,7 +319,7 @@ mod tests {
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         let after = fs::read_to_string(space.fixes(&name_of(&repo), 3)).unwrap();
-        assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::HcFailed { .. }));
         assert_eq!(after, before);
     }
 
@@ -374,7 +372,7 @@ mod tests {
 
         let result = more(&with_worker(), &space, "sp1", repo.path(), 9);
 
-        assert!(matches!(result, Err(Error::NoMore { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::NoMore { .. }));
         assert!(
             !space.handing_lock().exists(),
             "the watcher would leave handed work for a lock that guards none"

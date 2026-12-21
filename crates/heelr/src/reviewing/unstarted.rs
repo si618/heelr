@@ -125,6 +125,8 @@ pub(super) fn look(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::fixes::fixture::with_worker;
     use crate::reviewer::fixture::reviewed;
@@ -173,7 +175,7 @@ mod tests {
         note(&space, "work", 1, &handed(&["F1"], 1), 7).unwrap();
         let look = look(&hc, &space, "work", 1, 7 + GRACE_MS).unwrap();
 
-        assert!(matches!(look, Some(Look::Taken(_))), "{look:?}");
+        assert_matches!(look, Some(Look::Taken(_)));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! The security reviewer and the adversarial reviewer, each with a label and a brief of its own.
 
+use std::assert_matches;
+
 use super::*;
 
 fn read_as(
@@ -253,10 +255,7 @@ fn read_starts_the_security_reviewer_while_the_reviewer_reads() {
     let second = read_as_security(&hc, &space, &repo);
 
     assert_eq!(alone.ok(), Some(1));
-    assert!(
-        matches!(&second, Err(Error::ReviewerRunning { address, .. }) if address == "t7"),
-        "{second:?}"
-    );
+    assert_matches!(&second, Err(Error::ReviewerRunning { address, .. }) if address == "t7");
 }
 
 #[test]
@@ -286,10 +285,7 @@ fn read_refuses_a_round_its_own_reviewer_finished_and_not_one_another_did() {
     let after_its_own = read_as_security(&shell(), &space, &repo);
 
     assert!(after_the_reviewer);
-    assert!(
-        matches!(after_its_own, Err(Error::RoundRead { round: 1, .. })),
-        "{after_its_own:?}"
-    );
+    assert_matches!(after_its_own, Err(Error::RoundRead { round: 1, .. }));
 }
 
 #[test]
@@ -419,10 +415,7 @@ fn read_refuses_a_named_reviewer_the_space_has_no_copy_of() {
 
     let result = read_as(&hc, &space, &repo, Reviewer::named("gone").unwrap());
 
-    assert!(
-        matches!(&result, Err(Error::NoReviewer { name, .. }) if name == "gone"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoReviewer { name, .. }) if name == "gone");
     assert_eq!(hc.launched.borrow().len(), 0);
 }
 
@@ -445,9 +438,6 @@ fn read_takes_a_named_reviewer_and_the_reviewer_as_two_reviewers_of_one_round() 
     let again = read_as(&hc, &space, &repo, named);
     let reviewer = read_as(&hc, &space, &repo, Reviewer::Standards);
 
-    assert!(
-        matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5"),
-        "{again:?}"
-    );
+    assert_matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5");
     assert!(reviewer.is_ok(), "{reviewer:?}");
 }

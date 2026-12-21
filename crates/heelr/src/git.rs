@@ -478,6 +478,7 @@ pub use worktree::{
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
 
     use tempfile::TempDir;
@@ -540,10 +541,7 @@ mod tests {
 
         let found = uncommitted(&inside);
 
-        assert!(
-            matches!(&found, Err(Error::Git { args, .. }) if args[0] == "status"),
-            "{found:?}"
-        );
+        assert_matches!(&found, Err(Error::Git { args, .. }) if args[0] == "status");
     }
 
     #[test]
@@ -593,10 +591,7 @@ mod tests {
 
         let result = locate(folder.path());
 
-        assert!(
-            matches!(&result, Err(Error::NotARepository { .. })),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::NotARepository { .. }));
     }
 
     #[test]
@@ -606,14 +601,8 @@ mod tests {
         let located = locate(clone.path());
         let rooted = root(clone.path());
 
-        assert!(
-            matches!(&located, Err(Error::NoWorkTree { .. })),
-            "{located:?}"
-        );
-        assert!(
-            matches!(&rooted, Err(Error::NoWorkTree { .. })),
-            "{rooted:?}"
-        );
+        assert_matches!(&located, Err(Error::NoWorkTree { .. }));
+        assert_matches!(&rooted, Err(Error::NoWorkTree { .. }));
     }
 
     #[test]
@@ -669,10 +658,7 @@ mod tests {
 
         let result = root(folder.path());
 
-        assert!(
-            matches!(result, Err(Error::NotARepository { .. })),
-            "{result:?}"
-        );
+        assert_matches!(result, Err(Error::NotARepository { .. }));
     }
 
     #[test]

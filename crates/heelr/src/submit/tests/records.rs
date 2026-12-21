@@ -1,5 +1,7 @@
 //! What the log keeps of a submission, and the lines that say it.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -226,10 +228,7 @@ fn submit_passes_over_a_comment_when_it_looks_for_the_verdict_a_round_has() {
 
     let again = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap_err();
 
-    assert!(
-        matches!(&again, Error::SubmitRepeats { round: 1, submission } if submission == "S1"),
-        "{again}"
-    );
+    assert_matches!(&again, Error::SubmitRepeats { round: 1, submission } if submission == "S1");
 }
 
 #[test]

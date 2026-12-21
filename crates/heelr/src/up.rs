@@ -667,6 +667,8 @@ fn settings_lines(space: &Space) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{
@@ -721,15 +723,12 @@ mod tests {
             &Extras::default(),
         );
 
-        assert!(
-            matches!(
-                result,
-                Err(Error::Paused {
-                    what: "start a drover",
-                    ..
-                })
-            ),
-            "{result:?}"
+        assert_matches!(
+            result,
+            Err(Error::Paused {
+                what: "start a drover",
+                ..
+            })
         );
         assert!(hc.launched.borrow().is_empty());
     }
@@ -1270,7 +1269,7 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(matches!(error, Error::NoConfigFolder), "{error:?}");
+        assert_matches!(error, Error::NoConfigFolder);
         assert!(hc.launched.borrow().is_empty());
     }
 
@@ -1454,7 +1453,7 @@ mod tests {
             &[reviewer("lean")],
         );
 
-        assert!(matches!(result, Err(Error::State { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::State { .. }));
         assert_eq!(
             std::fs::read_to_string(space.playbook()).unwrap(),
             mine().text
@@ -1476,7 +1475,7 @@ mod tests {
 
         let result = up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()), &[]);
 
-        assert!(matches!(result, Err(Error::State { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::State { .. }));
         assert_eq!(hc.programs.borrow().len(), 0);
         assert_eq!(hc.launched.borrow().len(), 0);
     }
@@ -1494,10 +1493,7 @@ mod tests {
         let error =
             up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()), &[]).unwrap_err();
 
-        assert!(
-            matches!(&error, Error::PlaybookDrover { address } if address == "t5"),
-            "{error:?}"
-        );
+        assert_matches!(&error, Error::PlaybookDrover { address } if address == "t5");
         assert!(!Space::new(root.path(), "sp1").unwrap().playbook().exists());
         assert_eq!(hc.programs.borrow().len(), 0);
     }
@@ -1791,10 +1787,7 @@ mod tests {
 
         let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false);
 
-        assert!(
-            matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-drover"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-drover");
         assert!(hc.launched.borrow().is_empty());
         assert!(
             hc.programs.borrow().is_empty(),

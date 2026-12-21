@@ -1,6 +1,8 @@
 //! The tests of the findings a worker must fix. What's here covers the file a round
 //! writes and reading it.
 
+use std::assert_matches;
+
 use tempfile::TempDir;
 
 use super::fixture::*;
@@ -227,10 +229,7 @@ fn read_refuses_a_round_that_handed_nothing_back() {
 
     let result = read(&space, repo.path(), Some(1));
 
-    assert!(
-        matches!(&result, Err(Error::NoFixes { round: Some(1), .. })),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoFixes { round: Some(1), .. }));
 }
 
 #[test]
@@ -239,10 +238,7 @@ fn read_refuses_a_review_that_handed_nothing_back() {
 
     let result = read(&space, repo.path(), None);
 
-    assert!(
-        matches!(&result, Err(Error::NoFixes { round: None, .. })),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoFixes { round: None, .. }));
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! A demo with fake agents, which need no model.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -91,10 +93,7 @@ fn start_with_fake_agents_refuses_without_the_fake_reviewers_template() {
 
     let result = start_in(&hc, root.path(), fake());
 
-    assert!(
-        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-reviewer"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-reviewer");
     assert!(hc.launched.borrow().is_empty());
 }
 
@@ -106,10 +105,7 @@ fn start_with_fake_agents_refuses_without_the_fake_verifiers_template() {
 
     let result = start_in(&hc, root.path(), fake());
 
-    assert!(
-        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-verifier"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-verifier");
     assert!(hc.launched.borrow().is_empty());
 }
 
@@ -121,10 +117,7 @@ fn start_with_fake_agents_refuses_without_the_fake_reflectors_template() {
 
     let result = start_in(&hc, root.path(), fake());
 
-    assert!(
-        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-reflector"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-reflector");
     assert!(hc.launched.borrow().is_empty());
 }
 
@@ -135,10 +128,7 @@ fn start_with_fake_agents_refuses_when_their_templates_are_not_installed() {
 
     let result = start_in(&hc, root.path(), fake());
 
-    assert!(
-        matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-drover"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-drover");
     assert!(hc.launched.borrow().is_empty());
     assert!(!root.path().join("demo").exists());
 }
@@ -175,10 +165,7 @@ fn start_with_fake_agents_is_refused_while_a_demo_with_real_agents_runs() {
 
     let result = start_in(&hc_with_fake_templates(), root.path(), fake());
 
-    assert!(
-        matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo");
 }
 
 #[test]
@@ -188,10 +175,7 @@ fn start_with_real_agents_is_refused_while_a_demo_with_fake_agents_runs() {
 
     let result = start_in(&hc(), root.path(), options());
 
-    assert!(
-        matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo-fake"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo-fake");
 }
 
 #[test]
@@ -260,10 +244,7 @@ fn start_with_real_agents_is_refused_while_a_demo_with_fake_agents_is_live_witho
 
     let result = start_in(&hc, root.path(), options());
 
-    assert!(
-        matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo-fake"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo-fake");
     assert!(!record.exists());
     assert!(!root.path().join("demo").join("heelr-demo").exists());
 }
@@ -279,10 +260,7 @@ fn start_with_fake_agents_is_refused_while_a_demo_with_real_agents_is_live_witho
 
     let result = start_in(&hc, root.path(), fake());
 
-    assert!(
-        matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo");
     assert!(!record.exists());
     assert!(!root.path().join("demo").join("heelr-demo-fake").exists());
 }
@@ -339,7 +317,7 @@ fn end_finds_no_demo_when_only_the_terminal_it_runs_in_is_of_one() {
 
     let result = end(&hc, root.path());
 
-    assert!(matches!(result, Err(Error::NoDemo)), "{result:?}");
+    assert_matches!(result, Err(Error::NoDemo));
 }
 
 #[test]

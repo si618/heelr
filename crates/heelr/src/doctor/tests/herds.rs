@@ -1,5 +1,7 @@
 //! The check that every herd on the machine has a drover.
 
+use std::assert_matches;
+
 use super::*;
 use crate::hc::fake::{FakeHc, recovering, terminal};
 use crate::hc::{ROLE_LABEL, SPACE_LABEL, WHERE_LABEL};
@@ -72,7 +74,7 @@ fn lost_fails_when_hc_cannot_read_a_listed_terminal() {
 
     let lost = lost(&hc);
 
-    assert!(matches!(lost, Err(Error::HcFailed { .. })), "{lost:?}");
+    assert_matches!(lost, Err(Error::HcFailed { .. }));
 }
 
 #[test]

@@ -192,6 +192,7 @@ pub fn recorded(space: &Space) -> Result<Vec<Worktree>, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
 
     use super::*;
@@ -284,11 +285,8 @@ mod tests {
 
         let result = plan(clone.path(), "main", 1);
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeFolderTaken { run, folder })
-                if run == "main" && folder.file_name().unwrap() == "main"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorktreeFolderTaken { run, folder })
+                if run == "main" && folder.file_name().unwrap() == "main");
     }
 
     #[test]
@@ -298,11 +296,8 @@ mod tests {
 
         let result = plan(clone.path(), "fix-anchors", 1);
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeBranchTaken { run, branch })
-                if run == "fix-anchors" && branch == "fix-anchors"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorktreeBranchTaken { run, branch })
+                if run == "fix-anchors" && branch == "fix-anchors");
     }
 
     #[test]
@@ -311,11 +306,8 @@ mod tests {
 
         let result = plan(folder.path(), "fix-anchors", 1);
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeNoRepository { folder: refused })
-                if refused == folder.path()),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorktreeNoRepository { folder: refused })
+                if refused == folder.path());
     }
 
     #[test]
@@ -370,7 +362,7 @@ mod tests {
         let again = make(&space, clone.path(), "fix-anchors", 4);
 
         let expected = Worktree { at: 4, ..first };
-        assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
+        assert_matches!(&again, Ok(made) if *made == expected);
     }
 
     #[test]
@@ -383,10 +375,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeFolderTaken { .. })),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorktreeFolderTaken { .. }));
     }
 
     #[test]
@@ -429,7 +418,7 @@ mod tests {
         let again = make(&space, clone.path(), "fix-anchors", 4);
 
         let expected = Worktree { at: 4, ..first };
-        assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
+        assert_matches!(&again, Ok(made) if *made == expected);
     }
 
     /// A space and a bare clone where `make` made the worktree for `fix-anchors`.
@@ -449,10 +438,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeBranchTaken { .. })),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorktreeBranchTaken { .. }));
     }
 
     #[test]
@@ -462,11 +448,8 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeFolderListed { branch: Some(branch), .. })
-                if branch == "fix-anchors"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorktreeFolderListed { branch: Some(branch), .. })
+                if branch == "fix-anchors");
         let listed = git_run(clone.path(), &["worktree", "list", "--porcelain"]);
         assert!(listed.contains("branch refs/heads/fix-anchors"), "{listed}");
         assert!(!first.folder.exists(), "{}", first.folder.display());
@@ -481,11 +464,8 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeFolderListed { folder, branch: None, .. })
-                if *folder == first.folder),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorktreeFolderListed { folder, branch: None, .. })
+                if *folder == first.folder);
     }
 
     #[test]
@@ -514,7 +494,7 @@ mod tests {
         let again = make(&space, clone.path(), "fix-anchors", 4);
 
         let expected = Worktree { at: 4, ..first };
-        assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
+        assert_matches!(&again, Ok(made) if *made == expected);
     }
 
     #[test]
@@ -529,7 +509,7 @@ mod tests {
         let again = make(&space, clone.path(), "fix-anchors", 4);
 
         let expected = Worktree { at: 4, ..first };
-        assert!(matches!(&again, Ok(made) if *made == expected), "{again:?}");
+        assert_matches!(&again, Ok(made) if *made == expected);
     }
 
     #[test]
@@ -566,10 +546,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert!(
-            matches!(&result, Err(Error::WorktreeFolderTaken { .. })),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::WorktreeFolderTaken { .. }));
     }
 
     #[test]
@@ -588,7 +565,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 3);
 
-        assert!(matches!(&result, Err(Error::State { .. })), "{result:?}");
+        assert_matches!(&result, Err(Error::State { .. }));
         assert!(!clone.path().join("fix-anchors").exists());
         assert!(!git::has_branch(clone.path(), "fix-anchors").unwrap());
     }

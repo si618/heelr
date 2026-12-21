@@ -334,6 +334,7 @@ pub fn of(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
 
     use tempfile::TempDir;
@@ -416,10 +417,7 @@ mod tests {
         let result = give(&space, repo.path(), "C1", Some(Mark::Up), 7);
 
         let error = result.unwrap_err();
-        assert!(
-            matches!(&error, Error::NoAnswer { id, .. } if id == "C1"),
-            "{error:?}"
-        );
+        assert_matches!(&error, Error::NoAnswer { id, .. } if id == "C1");
         assert!(
             error
                 .to_string()
@@ -436,10 +434,7 @@ mod tests {
         let result = give(&space, repo.path(), "C7", Some(Mark::Up), 7);
 
         let error = result.unwrap_err();
-        assert!(
-            matches!(&error, Error::NoComment { id, .. } if id == "C7"),
-            "{error:?}"
-        );
+        assert_matches!(&error, Error::NoComment { id, .. } if id == "C7");
     }
 
     #[test]
@@ -674,10 +669,7 @@ mod tests {
         let result = give(&space, repo.path(), "F7", Some(Mark::Up), 7);
 
         let error = result.unwrap_err();
-        assert!(
-            matches!(&error, Error::NoFinding { id, .. } if id == "F7"),
-            "{error:?}"
-        );
+        assert_matches!(&error, Error::NoFinding { id, .. } if id == "F7");
     }
 
     #[test]

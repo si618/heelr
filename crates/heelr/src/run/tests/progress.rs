@@ -1,5 +1,7 @@
 //! `heelr run status`: the progress a worker reports.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -70,7 +72,7 @@ fn report_progress_refuses_a_terminal_without_a_run() {
 
     let result = report_progress(&drover(), folder.path(), "Working", None, 1);
 
-    assert!(matches!(result, Err(Error::NoRun)), "{result:?}");
+    assert_matches!(result, Err(Error::NoRun));
 }
 
 #[test]
@@ -83,5 +85,5 @@ fn report_progress_refuses_outside_a_terminal() {
 
     let result = report_progress(&hc, folder.path(), "Working", None, 1);
 
-    assert!(matches!(result, Err(Error::NoRun)), "{result:?}");
+    assert_matches!(result, Err(Error::NoRun));
 }

@@ -1,6 +1,8 @@
 //! The threads of a round: the findings on a line, the worker's replies, and what was
 //! declined.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -55,10 +57,7 @@ fn reply_refuses_a_finding_that_was_never_recorded() {
 
     let result = reply(&space, repo.path(), "F7", Proposal::Fixed, "reads it", 6);
 
-    assert!(
-        matches!(&result, Err(Error::NoFinding { id, .. }) if id == "F7"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoFinding { id, .. }) if id == "F7");
 }
 
 #[test]
@@ -69,10 +68,7 @@ fn reply_refuses_a_note_that_says_nothing() {
 
     let result = reply(&space, repo.path(), "F1", Proposal::Fixed, "  ", 6);
 
-    assert!(
-        matches!(result, Err(Error::FindingIncomplete { what: "note" })),
-        "{result:?}"
-    );
+    assert_matches!(result, Err(Error::FindingIncomplete { what: "note" }));
     assert_eq!(threads(&space, &worktree, 1).unwrap().0[0].replies, []);
 }
 

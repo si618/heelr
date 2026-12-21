@@ -1,6 +1,8 @@
 //! `heelr review show`, and a round left as the latest: the findings, comments, and
 //! submissions they list.
 
+use std::assert_matches;
+
 use super::*;
 
 fn a_finding() -> findings::Report {
@@ -394,7 +396,7 @@ fn show_refuses_a_worktree_with_no_round() {
 
     let result = show(&space(&state), "sp1", repo.path());
 
-    assert!(matches!(result, Err(Error::NoReview { .. })), "{result:?}");
+    assert_matches!(result, Err(Error::NoReview { .. }));
 }
 
 #[test]

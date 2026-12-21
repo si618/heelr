@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 use std::path::Path;
 
@@ -394,7 +395,7 @@ fn done_refuses_a_run_whose_changes_it_can_not_check() {
 
     let refused = done(&hc, state.path(), None, "fix-anchors", false, 4);
 
-    assert!(matches!(refused, Err(Error::Git { .. })), "{refused:?}");
+    assert_matches!(refused, Err(Error::Git { .. }));
     assert_eq!(news_in(state.path()), []);
     assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
 }
@@ -804,10 +805,7 @@ fn done_with_worktree_refuses_an_untracked_file_and_changes_nothing() {
 
     let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
 
-    assert!(
-        matches!(&refused, Error::RunUncommitted { folder, .. } if *folder == made.folder),
-        "{refused}"
-    );
+    assert_matches!(&refused, Error::RunUncommitted { folder, .. } if *folder == made.folder);
     assert!(made.folder.is_dir());
     assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
     assert_eq!(news_in(state.path()), []);
@@ -857,10 +855,7 @@ fn done_with_worktree_refuses_a_commit_made_after_the_squash_merge_and_changes_n
 
     let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
 
-    assert!(
-        matches!(&refused, Error::RunNotPushed { commits: 2, .. }),
-        "{refused}"
-    );
+    assert_matches!(&refused, Error::RunNotPushed { commits: 2, .. });
     assert!(made.folder.is_dir());
     assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
     assert_eq!(news_in(state.path()), []);

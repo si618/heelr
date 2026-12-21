@@ -1,5 +1,7 @@
 //! A round's diff with each finding on its row.
 
+use std::assert_matches;
+
 use super::*;
 
 /// A thread on lines `line` to `end_line` of `path`.
@@ -150,10 +152,7 @@ fn of_round_refuses_a_round_the_review_does_not_have() {
 
     let result = of_round(&space, "sp1", repo.path(), Some(7), &[]);
 
-    assert!(
-        matches!(&result, Err(Error::NoRound { round: 7, .. })),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoRound { round: 7, .. }));
 }
 
 #[test]
@@ -163,7 +162,7 @@ fn of_round_refuses_a_worktree_with_no_round() {
 
     let result = of_round(&space, "sp1", repo.path(), Some(1), &[]);
 
-    assert!(matches!(&result, Err(Error::NoReview { .. })), "{result:?}");
+    assert_matches!(&result, Err(Error::NoReview { .. }));
 }
 
 #[test]

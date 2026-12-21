@@ -458,6 +458,8 @@ pub(crate) mod fixture;
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::hc::fake::{FakeHc, reported, terminal};
     use crate::hc::{SPACE_LABEL, WATCHED_LABEL};
@@ -584,10 +586,7 @@ mod tests {
 
         let result = pause(&hc(), state.path(), Some("sp9"), 7);
 
-        assert!(
-            matches!(result, Err(Error::UnknownSpace { .. })),
-            "{result:?}"
-        );
+        assert_matches!(result, Err(Error::UnknownSpace { .. }));
     }
 
     #[test]
@@ -886,25 +885,19 @@ mod tests {
         let pausing = pause(&hc, state.path(), Some("sp1"), 9);
         let resuming = resume(&hc, state.path(), Some("sp1"));
 
-        assert!(
-            matches!(
-                pausing,
-                Err(Error::EngineersCommand {
-                    command: "heelr pause",
-                    ..
-                })
-            ),
-            "{pausing:?}"
+        assert_matches!(
+            pausing,
+            Err(Error::EngineersCommand {
+                command: "heelr pause",
+                ..
+            })
         );
-        assert!(
-            matches!(
-                resuming,
-                Err(Error::EngineersCommand {
-                    command: "heelr resume",
-                    ..
-                })
-            ),
-            "{resuming:?}"
+        assert_matches!(
+            resuming,
+            Err(Error::EngineersCommand {
+                command: "heelr resume",
+                ..
+            })
         );
         assert!(hc.sent.borrow().is_empty());
         let folder = Space::new(state.path(), "sp1").unwrap();

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::sync::mpsc;
@@ -345,7 +346,7 @@ fn record_refuses_when_no_space_is_named_and_the_terminal_is_in_none() {
             none_read,
         );
 
-        assert!(matches!(result, Err(Error::NoSpace)), "{result:?}");
+        assert_matches!(result, Err(Error::NoSpace));
     }
     assert!(
         Error::NoSpace.to_string().contains("pass --space"),
@@ -368,10 +369,7 @@ fn record_refuses_a_space_with_no_state_and_makes_no_folder() {
         none_read,
     );
 
-    assert!(
-        matches!(&result, Err(Error::NoSpaceState { space }) if space == "sp9"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoSpaceState { space }) if space == "sp9");
     assert!(!state.path().join("spaces").join("sp9").exists());
 }
 
@@ -511,10 +509,7 @@ fn record_refuses_a_repeat_that_differs_only_in_surrounding_whitespace() {
         &format!("\t{} ", NOTE.helped),
     );
 
-    assert!(
-        matches!(&again, Err(Error::DuplicateLearning { id, .. }) if id == "L1"),
-        "{again:?}"
-    );
+    assert_matches!(&again, Err(Error::DuplicateLearning { id, .. }) if id == "L1");
 }
 
 #[test]
@@ -585,10 +580,7 @@ fn record_with_no_run_keeps_a_repeat_from_another_role_or_a_run() {
     let again = noted(&engineer, state.path(), NOTE.happened, NOTE.helped);
 
     assert_eq!(theirs.id, "L3");
-    assert!(
-        matches!(&again, Err(Error::DuplicateLearning { id, by, .. }) if id == "L3" && by == "the engineer"),
-        "{again:?}"
-    );
+    assert_matches!(&again, Err(Error::DuplicateLearning { id, by, .. }) if id == "L3" && by == "the engineer");
 }
 
 #[test]

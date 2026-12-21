@@ -1,5 +1,7 @@
 //! `write_whole`, which replaces a file in one step.
 
+use std::assert_matches;
+
 use super::*;
 
 fn names_in(folder: &Path) -> Vec<String> {
@@ -44,9 +46,6 @@ fn write_whole_leaves_nothing_behind_when_the_file_cannot_be_replaced() {
 
     let result = write_whole(&path, "text");
 
-    assert!(
-        matches!(&result, Err(Error::State { path: failed, .. }) if *failed == path),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::State { path: failed, .. }) if *failed == path);
     assert_eq!(names_in(folder.path()), ["page.html"]);
 }

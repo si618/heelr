@@ -125,6 +125,7 @@ fn of_round(space: &Space, round: &Round) -> Result<Option<(String, PathBuf)>, E
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
 
     use tempfile::TempDir;
@@ -227,7 +228,7 @@ mod tests {
         let none = verifiers_in(&space, elsewhere.path());
 
         assert_eq!(asked, 3);
-        assert!(matches!(&none, Err(Error::NoReview { .. })), "{none:?}");
+        assert_matches!(&none, Err(Error::NoReview { .. }));
     }
 
     #[test]

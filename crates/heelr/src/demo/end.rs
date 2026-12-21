@@ -113,6 +113,7 @@ pub fn end(hc: &impl Hc, root: &Path) -> Result<Ended, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
 
     use super::super::fixture::*;
@@ -223,7 +224,7 @@ mod tests {
 
         let result = end(&hc, root.path());
 
-        assert!(matches!(&result, Err(Error::NoDemo)), "{result:?}");
+        assert_matches!(&result, Err(Error::NoDemo));
         assert_eq!(
             result.unwrap_err().to_string(),
             "no demo runs on this machine"
@@ -431,7 +432,7 @@ mod tests {
 
         let result = end(&hc, root.path());
 
-        assert!(matches!(&result, Err(Error::HcFailed { .. })), "{result:?}");
+        assert_matches!(&result, Err(Error::HcFailed { .. }));
         assert_eq!(*fake.killed.borrow(), ["t5", "t6"]);
         assert!(
             Space::new(root.path(), "heelr-demo")

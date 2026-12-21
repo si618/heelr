@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 
 use tempfile::TempDir;
@@ -358,10 +359,7 @@ fn write_writes_a_spaces_own_file_that_is_not_settings_afresh_and_refuses_the_en
 
     assert_eq!(made.changes[0].old, None);
     assert_eq!(session.read().unwrap(), rounds(5));
-    assert!(
-        matches!(refused, Err(Error::Settings { .. })),
-        "{refused:?}"
-    );
+    assert_matches!(refused, Err(Error::Settings { .. }));
     assert_eq!(
         fs::read_to_string(&user.file).unwrap(),
         r#"{"review": {"rounds": 0}}"#

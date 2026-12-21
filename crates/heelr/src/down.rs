@@ -128,6 +128,8 @@ pub fn down(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
@@ -170,10 +172,7 @@ mod tests {
 
         let result = down(&hc, state.path(), Some("sp3"), true, 5);
 
-        assert!(
-            matches!(&result, Err(Error::UnknownSpace { space }) if space == "sp3"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::UnknownSpace { space }) if space == "sp3");
         assert!(!Space::new(state.path(), "sp3").unwrap().dir().exists());
     }
 
@@ -282,7 +281,7 @@ mod tests {
 
         let result = down(&hc, state.path(), Some("sp1"), true, 5);
 
-        assert!(matches!(result, Err(Error::DownHeld { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::DownHeld { .. }));
         assert_eq!(
             *hc.labelled.borrow(),
             [
@@ -300,7 +299,7 @@ mod tests {
 
         let result = down(&hc, state.path(), Some("sp1"), true, 5);
 
-        assert!(matches!(result, Err(Error::DownHeld { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::DownHeld { .. }));
         assert_eq!(*hc.killed.borrow(), ["t2"]);
     }
 

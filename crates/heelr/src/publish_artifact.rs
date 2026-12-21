@@ -364,6 +364,8 @@ pub(crate) mod fixture {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::fixture::publishing;
     use super::*;
     use crate::hc::SPACE_LABEL;
@@ -520,10 +522,7 @@ mod tests {
         ] {
             let result = change(&hc(), folder.path(), None, Change::Url(url.to_string()), 1);
 
-            assert!(
-                matches!(&result, Err(Error::ArtifactUrl { url: refused }) if refused == url),
-                "{url}: {result:?}"
-            );
+            assert_matches!(&result, Err(Error::ArtifactUrl { url: refused }) if refused == url, "{url}: {result:?}");
         }
         assert_eq!(setting(&space).unwrap(), Setting::default());
     }
@@ -723,10 +722,7 @@ mod tests {
         for name in ["a\"b/report.html", "a\nb/report.html"] {
             let message = ask_message(Path::new(name), None);
 
-            assert!(
-                matches!(&message, Err(Error::PagePath { path }) if path == Path::new(name)),
-                "{name:?}: {message:?}"
-            );
+            assert_matches!(&message, Err(Error::PagePath { path }) if path == Path::new(name), "{name:?}: {message:?}");
         }
     }
 
@@ -890,7 +886,7 @@ mod tests {
         let unread = asker.due(&space, 4 + CHECK_EVERY_MS);
         let read = asker.due(&space, 5 + CHECK_EVERY_MS);
 
-        assert!(matches!(unread, Ok(None)), "{unread:?}");
+        assert_matches!(unread, Ok(None));
         assert!(read.is_err(), "{read:?}");
     }
 

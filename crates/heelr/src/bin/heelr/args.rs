@@ -62,7 +62,7 @@ pub(crate) const AUDIENCE: [(&str, Audience); 23] = [
     ("watch", Audience::Agent),
 ];
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Show the terminals in a space and what each one reports
     Status {
@@ -323,7 +323,7 @@ pub(crate) enum Command {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum DemoCommand {
     /// Stop the demo's terminals, and remove everything the demo wrote
     End {
@@ -333,7 +333,7 @@ pub(crate) enum DemoCommand {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum ReflectCommand {
     /// Print what the space's reflectors suggested. In your own terminal, `heelr up` then stops saying that it waits
     Show {
@@ -378,7 +378,7 @@ pub(crate) enum ReflectCommand {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum ReviewCommand {
     /// Open the next round for the worktree this runs in: freeze its files, uncommitted and untracked ones too
     Start {
@@ -733,7 +733,7 @@ pub(crate) enum ReviewCommand {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum ReportCommand {
     /// Write the page to the space's state folder, from what `heelr status` reports
     Render {
@@ -794,7 +794,7 @@ pub(crate) enum ReportCommand {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum NewsCommand {
     /// Print the news the drover hasn't taken, each piece with its id, and record it as taken. Run it when the watcher's line says news waits
     Read {
@@ -819,7 +819,7 @@ pub(crate) enum NewsCommand {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum RunCommand {
     /// Start a worker on a run, in a new terminal in the space
     Start {
@@ -896,8 +896,11 @@ fn playbook_names(typed: &OsStr) -> Vec<CompletionCandidate> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::assert_matches;
+
     use clap::CommandFactory;
+
+    use super::*;
 
     #[test]
     fn up_takes_a_prompt() {
@@ -926,13 +929,13 @@ mod tests {
         let cli = Cli::try_parse_from(args).unwrap();
 
         assert!(!cli.skill);
-        assert!(matches!(
+        assert_matches!(
             cli.command,
             Some(Command::Doctor {
                 watchers: false,
                 json: false
             })
-        ));
+        );
     }
 
     #[test]
@@ -962,12 +965,12 @@ mod tests {
 
         let cli = Cli::try_parse_from(args).unwrap();
 
-        assert!(matches!(
+        assert_matches!(
             cli.command,
             Some(Command::Run {
                 command: RunCommand::Session
             })
-        ));
+        );
     }
 
     #[test]
@@ -1147,7 +1150,7 @@ mod tests {
     }
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum PlaybookCommand {
     /// List each playbook in Heelr's config folder with what it's for
     List {
@@ -1165,7 +1168,7 @@ pub(crate) enum PlaybookCommand {
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum ReviewerCommand {
     /// List each reviewer a playbook can name with what it reads for
     List {
@@ -1206,7 +1209,7 @@ fn reviewer_name(name: &str) -> Result<String, String> {
     findings::Reviewer::named(name).map(|_| name.to_string())
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 pub(crate) enum SettingsCommand {
     /// List each setting with its value, and say where your settings file is
     Show {

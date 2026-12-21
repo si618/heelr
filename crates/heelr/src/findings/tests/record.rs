@@ -1,5 +1,7 @@
 //! `heelr review finding`: what a reviewer's finding holds, and when it's refused or left out.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -54,10 +56,7 @@ fn record_refuses_a_file_the_round_does_not_hold() {
 
     let result = record(&space, repo.path(), None, said, 5);
 
-    assert!(
-        matches!(&result, Err(Error::FindingPlace { file, .. }) if file == "missing.txt"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::FindingPlace { file, .. }) if file == "missing.txt");
 }
 
 #[test]
@@ -78,10 +77,7 @@ fn record_refuses_a_line_past_the_end_of_the_file() {
     );
 
     for result in [past, zero, backwards] {
-        assert!(
-            matches!(result, Err(Error::FindingPlace { .. })),
-            "{result:?}"
-        );
+        assert_matches!(result, Err(Error::FindingPlace { .. }));
     }
 }
 
@@ -95,14 +91,11 @@ fn record_refuses_a_finding_with_no_failure_scenario() {
 
     let result = record(&space, repo.path(), None, said, 5);
 
-    assert!(
-        matches!(
-            result,
-            Err(Error::FindingIncomplete {
-                what: "failure scenario"
-            })
-        ),
-        "{result:?}"
+    assert_matches!(
+        result,
+        Err(Error::FindingIncomplete {
+            what: "failure scenario"
+        })
     );
 }
 
@@ -113,7 +106,7 @@ fn record_refuses_a_worktree_with_no_round() {
 
     let result = record(&space, repo.path(), None, report(1), 5);
 
-    assert!(matches!(result, Err(Error::NoReview { .. })), "{result:?}");
+    assert_matches!(result, Err(Error::NoReview { .. }));
 }
 
 /// Opens round 2 after a change to a line the finding isn't about.
@@ -347,11 +340,8 @@ fn record_refuses_a_note_on_a_file_from_the_base_branch() {
 
     let result = record(&space, &fix, None, note, 5);
 
-    assert!(
-        matches!(&result, Err(Error::NoteFromBase { file, branch })
-            if file == "merged.txt" && branch == "main"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoteFromBase { file, branch })
+            if file == "merged.txt" && branch == "main");
 }
 
 #[test]

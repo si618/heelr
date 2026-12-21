@@ -1,5 +1,7 @@
 //! A removal that runs, and why the last one failed or was stopped.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -31,7 +33,7 @@ fn clean_holds_the_space_while_it_removes() {
         .unwrap()
         .run(taking(&[]), || under_way::find(&space));
 
-    assert!(matches!(found.unwrap(), UnderWay::Running));
+    assert_matches!(found.unwrap(), UnderWay::Running);
 }
 
 #[test]

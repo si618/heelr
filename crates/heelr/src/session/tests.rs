@@ -1,3 +1,5 @@
+use std::assert_matches;
+
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, WORKER_TEMPLATE};
@@ -408,7 +410,7 @@ fn start_refuses_a_terminal_without_a_role_and_records_nothing() {
         nothing_delivered,
     );
 
-    assert!(matches!(result, Err(Error::NoRole)), "{result:?}");
+    assert_matches!(result, Err(Error::NoRole));
     assert_eq!(sessions(root.path()), []);
 }
 
@@ -426,7 +428,7 @@ fn start_refuses_a_process_outside_a_terminal() {
         nothing_delivered,
     );
 
-    assert!(matches!(result, Err(Error::NoRole)), "{result:?}");
+    assert_matches!(result, Err(Error::NoRole));
 }
 
 #[test]

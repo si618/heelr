@@ -1,3 +1,5 @@
+use std::assert_matches;
+
 use serde_json::json;
 
 use super::*;
@@ -153,10 +155,7 @@ fn down_and_reflect_starts_one_when_asked_whatever_the_setting_says() {
 
     let ended = down_and_reflect(&hc(), state.path(), None, &options, AT).unwrap();
 
-    assert!(
-        matches!(ended.reflection, Outcome::Started { n: 1, .. }),
-        "{ended:?}"
-    );
+    assert_matches!(ended.reflection, Outcome::Started { n: 1, .. }, "{ended:?}");
 }
 
 #[test]
