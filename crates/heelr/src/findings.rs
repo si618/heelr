@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::str::FromStr;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -166,7 +166,9 @@ pub(crate) fn role_title(role: &Role, reviewer: Option<Reviewer>) -> String {
 /// `name` as text that lasts as long as the process. Each name is kept once.
 fn kept(name: &str) -> &'static str {
     static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
-    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut names = NAMES
+        .lock()
+        .expect("no thread should panic while it holds the names");
     if let Some(known) = names.get(name) {
         return known;
     }
