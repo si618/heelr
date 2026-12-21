@@ -632,8 +632,9 @@ impl Tracker {
     /// `turns` is how many turns it has ended, when the caller knows. A turn that `heelr pause`
     /// ended makes none, because `heelr resume` tells the worker to carry on, and the worker
     /// keeps the phase it had, so the turn it then takes makes news when it ends. A delivery
-    /// is news whatever ended its turn. An idle status after a stopped turn's end says nothing
-    /// new, so the end that was noted first counts, with its turns.
+    /// is news whatever ended its turn. A status that repeats the end of a stopped turn says
+    /// nothing new, so the turns and the heartbeats noted for it stay, and only
+    /// [`Tracker::settle`] makes its news.
     fn hear_status(
         &mut self,
         address: &str,
@@ -658,7 +659,7 @@ impl Tracker {
             .map(|last| (last.kind, last.at));
         if let Some(reported) = status
             && matches!(reported.state, AgentState::Done | AgentState::Idle)
-            && latest.stopped(address)
+            && (latest.stopped(address) || noted.is_some())
             && !declared_ready(
                 &tracked.run,
                 tracked.progressed,
@@ -669,7 +670,7 @@ impl Tracker {
             let stopped = Stopped {
                 status: reported.clone(),
                 turns,
-                beats: 0,
+                beats: noted.as_ref().map_or(0, |noted| noted.beats),
             };
             self.stopped.insert(address.to_string(), stopped);
             return Vec::new();
@@ -772,8 +773,13 @@ impl Tracker {
     fn take_snapshot(&mut self, terminals: Vec<Detail>, at: u64, latest: Latest<'_>) -> Vec<News> {
         let mut before = std::mem::take(&mut self.workers);
         let waiting = std::mem::take(&mut self.cleared);
-        // Each worker that's still stopped is listed, and noted again as it's seen.
-        self.stopped.clear();
+        // A worker that's still listed on its run keeps the end of its stopped turn.
+        self.stopped.retain(|address, _| {
+            let run = before.get(address).map(|tracked| &tracked.run);
+            terminals
+                .iter()
+                .any(|detail| detail.address == *address && detail.labels.get(RUN_LABEL) == run)
+        });
         let drover_before = self.drover.take();
         // How the drover's program ended, when the snapshot lists its terminal as finished.
         let drover_ended = drover_before.as_ref().and_then(|drover| {

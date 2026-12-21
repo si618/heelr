@@ -181,12 +181,25 @@ fn an_idle_status_that_repeats_while_paused_keeps_the_end_of_the_stopped_turn() 
 }
 
 #[test]
-fn an_idle_status_that_repeats_after_the_resume_makes_the_stopped_turns_news() {
-    let mut tracker = Tracker::new(&[]);
-    let listed = worker("t2", "fix-anchors", Some("idle"), 1);
-    tracker.apply(Event::Snapshot(vec![listed]), 5, &mut paused());
+fn a_stop_that_repeats_after_the_resume_makes_news_only_at_the_second_heartbeat() {
+    let listed = || worker("t2", "fix-anchors", Some("idle"), 1);
+    let repeats = [
+        status("t2", "idle"),
+        status("t2", "done"),
+        Event::Snapshot(vec![listed()]),
+    ];
+    for repeat in repeats {
+        let mut tracker = Tracker::new(&[]);
+        tracker.apply(Event::Snapshot(vec![listed()]), 5, &mut paused());
 
-    let made = tracker.hear(status("t2", "idle"), 6);
+        let before_the_second = [
+            tracker.hear(repeat.clone(), 6),
+            tracker.hear(Event::Heartbeat, 7),
+            tracker.hear(repeat.clone(), 8),
+        ];
+        let at_the_second = tracker.hear(Event::Heartbeat, 9);
 
-    assert_eq!(made, [turn_ended(6)]);
+        assert_eq!(before_the_second, [[], [], []], "{repeat:?}");
+        assert_eq!(at_the_second, [turn_ended(9)], "{repeat:?}");
+    }
 }
