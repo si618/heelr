@@ -47,9 +47,8 @@ mod tests {
 
     use super::off;
 
-    /// Runs `off` in a copy of this test program whose input isn't a terminal, so the
-    /// terminal that runs the tests keeps its echo. `just careful` runs it on Windows,
-    /// where `off` holds the crate's one `unsafe` block.
+    /// Runs `off` in a child with no terminal input, so the test runner keeps its echo.
+    /// On Windows, `just careful` exercises the `unsafe` console calls.
     #[test]
     fn off_leaves_an_input_that_is_not_a_terminal_alone() {
         let output = Command::new(std::env::current_exe().unwrap())
