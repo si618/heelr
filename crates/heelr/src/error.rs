@@ -207,12 +207,7 @@ pub enum Error {
     NoMore { worktree: String },
     /// The agent of a run's worker left its terminal for a shell, and the engineer asked
     /// for the worker to take findings.
-    WorkerShell {
-        run: String,
-        address: String,
-        /// The command to run again, such as `heelr review more`.
-        command: &'static str,
-    },
+    WorkerShell { run: String, address: String },
     /// The engineer asked for changes, or commented, with no comment pending and nothing said.
     SubmitEmpty,
     /// The engineer approved a round they had already approved, and said nothing new.
@@ -223,18 +218,9 @@ pub enum Error {
     },
     /// The worker of a run is still starting, and the engineer submitted a round to it
     /// or asked it a question.
-    SubmitEarly {
-        run: String,
-        /// The command to run again, such as `heelr review submit`.
-        command: &'static str,
-    },
+    SubmitEarly { run: String },
     /// The engineer asked a question about a worktree that no run was delivered in.
-    AskNobody {
-        worktree: String,
-        /// The command that keeps it pending for a submission instead, as the message
-        /// names it.
-        instead: &'static str,
-    },
+    AskNobody { worktree: String },
     /// A worker asked for a question the review doesn't hold, or one with no file.
     NoQuestion { id: String, worktree: String },
     /// A worker asked for a submission the review doesn't hold, or one with no file.
@@ -376,76 +362,69 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::HcNotStarted { program, source } => {
-                write!(f, "couldn't start `{program}`: {source}")
+        self.message(f)?;
+        // `{:#}` adds each cause, as `anyhow` does for its own `{:#}`.
+        if f.alternate() {
+            let mut cause = std::error::Error::source(self);
+            while let Some(error) = cause {
+                write!(f, ": {error}")?;
+                cause = error.source();
             }
+        }
+        Ok(())
+    }
+}
+
+impl Error {
+    /// This error with `advice`, the step to take, as the context a report prints before it.
+    #[must_use]
+    pub fn advise<C>(self, advice: C) -> anyhow::Error
+    where
+        C: fmt::Display + Send + Sync + 'static,
+    {
+        anyhow::Error::new(self).context(advice)
+    }
+
+    /// Writes what failed, without the cause that [`std::error::Error::source`] returns.
+    fn message(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HcNotStarted { program, .. } => write!(f, "couldn't start `{program}`"),
             Self::HcFailed { args, stderr } => {
                 write!(f, "`hc {}` failed: {}", args.join(" "), stderr.trim())
             }
-            Self::HcOutput { args, source } => {
-                write!(
-                    f,
-                    "couldn't read the output of `hc {}`: {source}",
-                    args.join(" ")
-                )
+            Self::HcOutput { args, .. } => {
+                write!(f, "couldn't read the output of `hc {}`", args.join(" "))
             }
             Self::HcVersion { output } => {
                 write!(f, "`hc --version` printed `{}`", output.trim())
             }
             Self::SpaceName { space } => write!(
                 f,
-                "`{space}` isn't a space id: use letters, digits, `-`, and `_`"
+                "`{space}` isn't a space id, which takes only letters, digits, `-`, and `_`"
             ),
-            Self::StatePath { path, why } => write!(
-                f,
-                "won't read {}: {why}. Name a file in the space's state folder, relative to it, as `heelr state --files` lists it",
-                path.display()
-            ),
-            Self::NoConfigFolder => write!(
-                f,
-                "no config folder: set HEELR_CONFIG, or HOME (APPDATA on Windows)"
-            ),
-            Self::NoStateFolder => write!(
-                f,
-                "no state folder: set HEELR_STATE, or HOME (LOCALAPPDATA on Windows)"
-            ),
-            Self::NoAppHome => write!(
-                f,
-                "no Herdr app home: pass --app-home, or set HERDR_APP_HOME, or HOME (USERPROFILE on Windows)"
-            ),
-            Self::LayoutName { name } => write!(
-                f,
-                "{name:?} can't name a layout: a layout is a file in the app home's layouts folder, named without its .json"
-            ),
+            Self::StatePath { path, why } => {
+                write!(f, "won't read {}: {why}", path.display())
+            }
+            Self::NoConfigFolder => write!(f, "no config folder"),
+            Self::NoStateFolder => write!(f, "no state folder"),
+            Self::NoAppHome => write!(f, "no Herdr app home"),
+            Self::LayoutName { name } => write!(f, "{name:?} can't name a layout"),
             Self::Layout { path, reason } => {
                 write!(f, "nothing changed in {}: {reason}", path.display())
             }
-            Self::State { path, source } => {
-                write!(
-                    f,
-                    "couldn't use the state file {}: {source}",
-                    path.display()
-                )
+            Self::State { path, .. } => {
+                write!(f, "couldn't use the state file {}", path.display())
             }
-            Self::Usage { path, source } => {
-                write!(
-                    f,
-                    "couldn't read the agent's record {}: {source}",
-                    path.display()
-                )
+            Self::Usage { path, .. } => {
+                write!(f, "couldn't read the agent's record {}", path.display())
             }
-            Self::Publish { path, source } => {
-                write!(
-                    f,
-                    "couldn't copy the progress report to {}: {source}",
-                    path.display()
-                )
+            Self::Publish { path, .. } => {
+                write!(f, "couldn't copy the progress report to {}", path.display())
             }
-            Self::Print { source } => write!(f, "couldn't print the output: {source}"),
+            Self::Print { .. } => write!(f, "couldn't print the output"),
             Self::RunName { run } => write!(
                 f,
-                "`{run}` isn't a run name: use 1 to 32 lowercase letters, digits, `-`, and `_`"
+                "`{run}` isn't a run name, which takes 1 to 32 lowercase letters, digits, `-`, and `_`"
             ),
             Self::RunExists { run, address } => {
                 write!(f, "the run `{run}` is already live in terminal {address}")
@@ -464,30 +443,29 @@ impl fmt::Display for Error {
             ),
             Self::RunUncommitted { run, folder } => write!(
                 f,
-                "the run `{run}` has changes in {} that no commit holds, so it isn't done: ask the engineer what becomes of them",
+                "the run `{run}` has changes in {} that no commit holds",
                 folder.display()
             ),
-            Self::RunNoWorktree { run } => write!(
-                f,
-                "the run `{run}` wasn't started with `--worktree`, so Heelr has no worktree of its to remove: run `heelr run done {run}` without `--worktree`"
-            ),
+            Self::RunNoWorktree { run } => {
+                write!(f, "the run `{run}` wasn't started with `--worktree`")
+            }
             Self::RunNotPushed {
                 run,
                 branch,
                 commits,
             } => write!(
                 f,
-                "the run `{run}` has {commits} {} on its branch {branch} that no remote holds, so its worktree and branch weren't removed, and it isn't done: ask the engineer whether to push them, or to keep the branch with `heelr run done {run}`",
+                "the run `{run}` has {commits} {} on its branch {branch} that no remote holds",
                 if *commits == 1 { "commit" } else { "commits" }
             ),
             Self::WorktreeNoRepository { folder } => write!(
                 f,
-                "{} isn't in a git repository, so `--worktree` has no repository to make a worktree in",
+                "`--worktree` found no git repository that holds {}",
                 folder.display()
             ),
             Self::WorktreeFolderTaken { run, folder } => write!(
                 f,
-                "can't make a worktree for the run `{run}`: {} is already there. Give the run another name, or move what's there. When it's a worktree whose work nothing needs, `git worktree remove` removes it",
+                "can't make a worktree for the run `{run}`: {} is already there",
                 folder.display()
             ),
             Self::WorktreeFolderListed {
@@ -495,32 +473,23 @@ impl fmt::Display for Error {
                 folder,
                 branch,
             } => {
-                let folder = folder.display();
                 write!(
                     f,
-                    "can't make a worktree for the run `{run}`: {folder} is gone, and git still lists a worktree there"
-                )?;
-                if let Some(branch) = branch {
-                    write!(f, ", and the branch `{branch}` is there too")?;
-                }
-                write!(
-                    f,
-                    ". Give the run another name. When nothing needs the work in it, `git worktree remove {folder}` removes the entry"
+                    "can't make a worktree for the run `{run}`: {} is gone, and git still lists a worktree there",
+                    folder.display()
                 )?;
                 match branch {
-                    Some(branch) => {
-                        write!(f, ", and then `git branch -D {branch}` removes the branch")
-                    }
+                    Some(branch) => write!(f, ", and the branch `{branch}` is there too"),
                     None => Ok(()),
                 }
             }
             Self::WorktreeBranchTaken { run, branch } => write!(
                 f,
-                "can't make a worktree for the run `{run}`: the branch `{branch}` is already there. Give the run another name. When nothing needs the work on it, `git branch -D {branch}` removes it. Git refuses while a worktree has the branch and names that worktree, and `git worktree remove` with the path it names clears one whose folder is gone"
+                "can't make a worktree for the run `{run}`: the branch `{branch}` is already there"
             ),
             Self::PlaybookName { name } => write!(
                 f,
-                "`{name}` can't name a playbook: use 1 to 64 lowercase letters, digits, `-`, and `_`"
+                "`{name}` can't name a playbook, which takes 1 to 64 lowercase letters, digits, `-`, and `_`"
             ),
             Self::NoPlaybook {
                 name,
@@ -529,9 +498,7 @@ impl fmt::Display for Error {
             } => {
                 write!(f, "no playbook `{name}` in {}: ", folder.display())?;
                 if names.is_empty() {
-                    f.write_str(
-                        "it's empty, so run `just install-playbooks` in a clone of Heelr, or add a Markdown file there",
-                    )
+                    f.write_str("it's empty")
                 } else {
                     write!(f, "it has `{}`", names.join("`, `"))
                 }
@@ -542,7 +509,7 @@ impl fmt::Display for Error {
                 names,
             } => write!(
                 f,
-                "no reviewer `{name}` in {}: a playbook can name `{}`. Run `just install-playbooks` in a clone of Heelr for the ones it ships",
+                "no reviewer `{name}` in {}: a playbook can name `{}`",
                 folder.display(),
                 names.join("`, `")
             ),
@@ -553,22 +520,20 @@ impl fmt::Display for Error {
             ),
             Self::ReviewerName { name } => write!(
                 f,
-                "`{name}` can't name a reviewer: use 1 to 64 lowercase letters, digits, `-`, and `_`, and not `verifier` or `fixes`, which name a round's own files"
+                "`{name}` can't name a reviewer, which takes 1 to 64 lowercase letters, digits, `-`, and `_`, other than `verifier` and `fixes`"
             ),
             Self::PlaybookDrover { address } => write!(
                 f,
-                "the space's drover is live in terminal {address}, and a drover reads its playbook when it starts: end it with `heelr down --drover`, then run `heelr up --playbook` again"
+                "the space's drover is live in terminal {address}, and reads its playbook only when it starts"
             ),
             Self::NoTemplate { template } => write!(
                 f,
                 "the `hc` template `{template}` isn't installed: run `just install-templates`"
             ),
-            Self::Brief { path, source } => {
-                write!(f, "couldn't read the brief {}: {source}", path.display())
+            Self::Brief { path, .. } => {
+                write!(f, "couldn't read the brief {}", path.display())
             }
-            Self::GitNotStarted { source } => {
-                write!(f, "couldn't start `git`: {source}")
-            }
+            Self::GitNotStarted { .. } => write!(f, "couldn't start `git`"),
             Self::Git {
                 args,
                 folder,
@@ -586,7 +551,7 @@ impl fmt::Display for Error {
             ),
             Self::NoWorkTree { folder } => write!(
                 f,
-                "{} is in a git repository but outside any of its working trees, so there's nothing to review",
+                "{} is outside every working tree of its git repository, so there's nothing to review",
                 folder.display()
             ),
             Self::NoCommit { revision, folder } => {
@@ -594,24 +559,19 @@ impl fmt::Display for Error {
             }
             Self::ReviewElsewhere { worktree, root } => write!(
                 f,
-                "this space already reviews a worktree named {worktree}, at {}: two worktrees with one folder name can't both be reviewed in a space",
+                "this space already reviews another worktree named {worktree}, at {}",
                 root.display()
             ),
-            Self::ReviewHasBase { worktree } => write!(
-                f,
-                "the review of {worktree} already has a base: only its first round takes `--base`"
-            ),
-            Self::NoReview { worktree } => write!(
-                f,
-                "{worktree} has no review round yet: run `heelr review start`"
-            ),
-            Self::NoRound { worktree, round } => write!(
-                f,
-                "the review of {worktree} has no round {round}: `heelr review show` gives the latest"
-            ),
+            Self::ReviewHasBase { worktree } => {
+                write!(f, "the review of {worktree} already has a base")
+            }
+            Self::NoReview { worktree } => write!(f, "{worktree} has no review round yet"),
+            Self::NoRound { worktree, round } => {
+                write!(f, "the review of {worktree} has no round {round}")
+            }
             Self::RoundOpened { worktree, round } => write!(
                 f,
-                "the review of {worktree} already has a round {round}, which the watcher or another `heelr review start` opened meanwhile: `heelr review show` gives the latest"
+                "the watcher or another `heelr review start` opened round {round} of the review of {worktree} first"
             ),
             Self::ReviewerRunning { worktree, address } => write!(
                 f,
@@ -619,7 +579,7 @@ impl fmt::Display for Error {
             ),
             Self::RoundRead { worktree, round } => write!(
                 f,
-                "the reviewer already finished round {round} of the review of {worktree}: change the work, then start the next round"
+                "the reviewer already finished round {round} of the review of {worktree}"
             ),
             Self::VerifierRunning { worktree, address } => write!(
                 f,
@@ -627,105 +587,82 @@ impl fmt::Display for Error {
             ),
             Self::NothingToVerify { worktree, round } => write!(
                 f,
-                "round {round} of the review of {worktree} has no finding that waits for a verifier: `heelr review show` lists each with its verdict"
+                "round {round} of the review of {worktree} has no finding that waits for a verifier"
             ),
             Self::WorkerStarting { run } => write!(
                 f,
-                "the worker of run `{run}` is still starting, so its findings wait: `heelr review show` lists them"
+                "the worker of run `{run}` is still starting, so its findings wait"
             ),
-            Self::WorkerLeft { run, address } => write!(
+            Self::WorkerLeft { run, address } | Self::WorkerShell { run, address } => write!(
                 f,
-                "the agent of run `{run}` left terminal {address} for a shell: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take its findings"
+                "the agent of run `{run}` left terminal {address} for a shell"
             ),
             Self::NoMore { worktree } => write!(
                 f,
-                "the review of {worktree} has no findings kept for you after its rounds ran out, so there's no round to grant: `heelr review show` lists each finding with its verdict"
+                "the review of {worktree} has no findings kept for you, so there's no round to grant"
             ),
-            Self::WorkerShell {
-                run,
-                address,
-                command,
-            } => write!(
-                f,
-                "the agent of run `{run}` left terminal {address} for a shell: end that terminal with `hc kill {address}`, then run `{command}` again, and Heelr starts the worker again"
-            ),
-            Self::SubmitEmpty => write!(
-                f,
-                "there's nothing to submit: add a comment with `heelr review comment`, or say what you want with `--body`. Only `--verdict approve` needs neither"
-            ),
+            Self::SubmitEmpty => write!(f, "there's nothing to submit"),
             Self::SubmitRepeats { round, submission } => write!(
                 f,
-                "you already approved round {round}, in submission {submission}, so nothing was submitted: say something with `--body` to send the worker more, or give another verdict"
+                "you already approved round {round}, in submission {submission}, so nothing was submitted"
             ),
-            Self::SubmitEarly { run, command } => write!(
+            Self::SubmitEarly { run } => write!(
                 f,
-                "the worker of run `{run}` is still starting, so nothing was sent: run `{command}` again once it reports"
+                "the worker of run `{run}` is still starting, so nothing was sent"
             ),
-            Self::AskNobody { worktree, instead } => write!(
+            Self::AskNobody { worktree } => write!(
                 f,
-                "no run was delivered in {worktree}, so there's nobody to ask: keep it pending with {instead}"
+                "no run was delivered in {worktree}, so there's nobody to ask"
             ),
-            Self::NoQuestion { id, worktree } => write!(
-                f,
-                "the review of {worktree} holds no question {id}: `heelr review show` lists each one the engineer asked"
-            ),
+            Self::NoQuestion { id, worktree } => {
+                write!(f, "the review of {worktree} holds no question {id}")
+            }
             Self::NoSubmission { id, worktree } => write!(
                 f,
-                "the review of {worktree} holds nothing to read for submission {id}: `heelr review show` lists each submission"
+                "the review of {worktree} holds nothing to read for submission {id}"
             ),
             Self::NoFixes {
                 worktree,
                 round: Some(round),
             } => write!(
                 f,
-                "round {round} of the review of {worktree} handed no findings back to fix: `heelr review show` lists each with its verdict"
+                "round {round} of the review of {worktree} handed no findings back to fix"
             ),
             Self::NoFixes {
                 worktree,
                 round: None,
             } => write!(
                 f,
-                "no round of the review of {worktree} handed findings back to fix: `heelr review show` lists each with its verdict"
+                "no round of the review of {worktree} handed findings back to fix"
             ),
-            Self::FindingIncomplete { what } => write!(
-                f,
-                "it has no {what}: a finding says what goes wrong and for whom, a vote says why, and a reply says what you changed or why you changed nothing"
-            ),
-            Self::FindingPlace { file, line, reason } => write!(
-                f,
-                "{file}:{line} isn't a place in the round: {reason}. Give the path from the top of the worktree, and a line of the file as the round froze it"
-            ),
+            Self::FindingIncomplete { what } => write!(f, "no {what} given"),
+            Self::FindingPlace { file, line, reason } => {
+                write!(f, "{file}:{line} isn't a place in the round: {reason}")
+            }
             Self::NoteFromBase { file, branch } => write!(
                 f,
-                "{file} is as `{branch}` had it when the branch last merged it, so the run didn't change it and can't settle a note on it: record a note only on a file the run changed"
+                "the run didn't change {file}, which is as `{branch}` had it when the branch last merged it"
             ),
-            Self::CommentEmpty => write!(
-                f,
-                "the comment has no body: say what you want changed, or what you want to know"
-            ),
+            Self::CommentEmpty => write!(f, "the comment has no body"),
             Self::CommentSent { id } => write!(
                 f,
-                "{id} already went to the worker, so it can't be changed or removed: add a new comment in its place"
+                "{id} already went to the worker, so it can't be changed or removed"
             ),
-            Self::CommentAnswered { id } => write!(
-                f,
-                "the worker has answered {id}, so it can't be removed: change it, or follow up on it"
-            ),
-            Self::CommentFile { file, round } => write!(
-                f,
-                "{file} isn't a file of round {round} or of its base: give the path from the top of the worktree"
-            ),
-            Self::NoFinding { id, worktree } => write!(
-                f,
-                "the review of {worktree} has no finding {id}: `heelr review show` lists them"
-            ),
-            Self::NoComment { id, worktree } => write!(
-                f,
-                "the review of {worktree} has no comment {id}: `heelr review read --submission <id>` prints the comments you were sent"
-            ),
+            Self::CommentAnswered { id } => {
+                write!(f, "the worker has answered {id}, so it can't be removed")
+            }
+            Self::CommentFile { file, round } => {
+                write!(f, "{file} isn't a file of round {round} or of its base")
+            }
+            Self::NoFinding { id, worktree } => {
+                write!(f, "the review of {worktree} has no finding {id}")
+            }
+            Self::NoComment { id, worktree } => {
+                write!(f, "the review of {worktree} has no comment {id}")
+            }
             Self::NoAnswer { id, nothing } => write!(
                 f,
-                "the worker hasn't answered {id}, so there's nothing to {nothing}: `heelr review show` prints each comment's latest answer"
+                "the worker hasn't answered {id}, so there's nothing to {nothing}"
             ),
             Self::NoFollowUpPending { id } => write!(
                 f,
@@ -733,19 +670,11 @@ impl fmt::Display for Error {
             ),
             Self::NoFollowUpSent { id, worktree } => write!(
                 f,
-                "the review of {worktree} holds no follow-up that was sent at once on {id}: `heelr review read --submission <id>` prints one a submission sent"
+                "the review of {worktree} holds no follow-up that was sent at once on {id}"
             ),
-            Self::NoRun => write!(
-                f,
-                "this terminal isn't doing a run: only a worker that `heelr run start` started can report on one"
-            ),
-            Self::NoRole => write!(
-                f,
-                "this terminal has no `heelr.role` label: only the command of a template Heelr starts runs `heelr session`"
-            ),
-            Self::UnknownAgent { name } => {
-                write!(f, "Heelr has no profile for the agent `{name}`")
-            }
+            Self::NoRun => write!(f, "this terminal isn't doing a run"),
+            Self::NoRole => write!(f, "this terminal has no `heelr.role` label"),
+            Self::UnknownAgent { name } => write!(f, "no profile for the agent `{name}`"),
             Self::ProfileArgument {
                 agent,
                 field,
@@ -775,7 +704,7 @@ impl fmt::Display for Error {
                 found,
             } => write!(
                 f,
-                "`{command}` runs only in a terminal whose `heelr.role` is {}, and this terminal's is `{}`, which an older heelr gave its reviewers: the space's watcher that started this terminal runs an older heelr. Ask the engineer to restart it with `heelr down`, then `heelr up`. The new watcher gives this terminal the labels this heelr reads, and asks you to record your findings again",
+                "`{command}` runs only in a terminal whose `heelr.role` is {}, and this terminal's is `{}`, from a watcher that runs an older heelr: ask the engineer to restart the watcher with `heelr down`, then `heelr up`, and record your findings again when it asks",
                 roles_named(needs),
                 found.as_str()
             ),
@@ -791,10 +720,7 @@ impl fmt::Display for Error {
                 )?;
                 match found {
                     Some(role) => write!(f, "and this terminal's is `{}`", role.as_str()),
-                    None => write!(
-                        f,
-                        "and this terminal has none: only an agent Heelr started runs it"
-                    ),
+                    None => write!(f, "and this terminal has none"),
                 }
             }
             Self::Checks { path, reason } => {
@@ -811,9 +737,9 @@ impl fmt::Display for Error {
                     path.display()
                 )
             }
-            Self::NoFolder { source } => write!(
+            Self::NoFolder { .. } => write!(
                 f,
-                "couldn't find the folder this runs in, which might have been removed: {source}"
+                "couldn't find the folder this runs in, which might have been removed"
             ),
             Self::NoStartFolder { folder } => write!(
                 f,
@@ -830,19 +756,13 @@ impl fmt::Display for Error {
                     Some(code) => write!(f, "failed with exit code {code}")?,
                     None => write!(f, "was stopped by a signal")?,
                 }
-                write!(
-                    f,
-                    " in {}: fix what it reports, then run `heelr run deliver` again",
-                    folder.display()
-                )
+                write!(f, " in {}", folder.display())
             }
             Self::CheckNotStarted {
-                command,
-                folder,
-                source,
+                command, folder, ..
             } => write!(
                 f,
-                "the run isn't ready: couldn't start the check `{command}` in {}: {source}",
+                "the run isn't ready: couldn't start the check `{command}` in {}",
                 folder.display()
             ),
             Self::WatcherExists { space, address } => write!(
@@ -855,10 +775,7 @@ impl fmt::Display for Error {
                 path.display()
             ),
             Self::DemoRunning { what, line } => write!(f, "can't {what}: {line}"),
-            Self::DemoExists { space } => write!(
-                f,
-                "a demo already runs in space {space}: run `heelr demo end` first"
-            ),
+            Self::DemoExists { space } => write!(f, "a demo already runs in space {space}"),
             Self::NoDemo => write!(f, "no demo runs on this machine"),
             Self::SpaceBusy {
                 space,
@@ -866,54 +783,52 @@ impl fmt::Display for Error {
                 address,
             } => write!(
                 f,
-                "a demo runs in space {space}, which has a live {role}, in terminal {address}, and a demo hides the space's own state: stop that terminal or close the space, then run `heelr demo` again"
+                "space {space} has a live {role}, in terminal {address}, and a demo hides a space's own state"
             ),
             Self::DemoDroverEnded { address } => write!(
                 f,
-                "the demo's drover in terminal {address} ended before it took its task, so the demo was removed: run `heelr demo` again"
+                "the demo's drover in terminal {address} ended before it took its task, so the demo was removed"
             ),
             Self::Paused { what, space, since } => write!(
                 f,
-                "can't {what}: space {space} is paused since {}, so run `heelr resume` to resume it first",
+                "can't {what}: space {space} has been paused since {}",
                 crate::report::utc(*since)
             ),
             Self::UnknownSpace { space } => write!(
                 f,
-                "space {space} has no live terminal and no state, so there's nothing to end: check the space's id"
+                "space {space} has no live terminal and no state, so there's nothing to end"
             ),
             Self::NoSpaceState { space } => write!(
                 f,
-                "space {space} has no Heelr state: check the id you passed to --space, or start the space's drover with `heelr up`"
+                "space {space} has no Heelr state: check the id, or start the space's drover with `heelr up`"
             ),
             Self::DuplicateLearning { space, id, by } => write!(
                 f,
                 "learning {id} in space {space} already records this for {by}, with the same `--helped`, so it isn't recorded again"
             ),
-            Self::NoReflection { space, n } => write!(
-                f,
-                "no reflector reads a reflection {n} of space {space}: `heelr reflect show --space {space}` lists the ones a reflector read"
-            ),
+            Self::NoReflection { space, n } => {
+                write!(f, "no reflector reads a reflection {n} of space {space}")
+            }
             Self::NoReflectionLabel => write!(
                 f,
-                "this terminal's `heelr.reflection` names no reflection of its space: only a reflector that `heelr reflect --read` or `heelr down` started runs this"
+                "this terminal's `heelr.reflection` names no reflection of its space"
             ),
             Self::ReflectorRunning { n, address } => write!(
                 f,
-                "a reflector still reads reflection {n}, in terminal {address}: wait for it, or close its tab to end it"
+                "a reflector still reads reflection {n}, in terminal {address}"
             ),
-            Self::ReflectorNotStarted { n, path, source } => write!(
+            Self::ReflectorNotStarted { n, path, .. } => write!(
                 f,
-                "wrote reflection {n} to {}, and couldn't start a reflector on it: {source}. Any learnings in it stay unread, and the next reflection covers them again",
+                "wrote reflection {n} to {}, and couldn't start a reflector on it, so its learnings stay unread until the next reflection",
                 path.display()
             ),
-            Self::ReflectionDone { n } => write!(
-                f,
-                "reflection {n} is done: `heelr reflect done` has recorded it, so it takes nothing more"
-            ),
-            Self::NothingCited => write!(
-                f,
-                "a suggestion cites what it rests on: pass --learning with a learning's id, or --digest with the id of a line of the digest"
-            ),
+            Self::ReflectionDone { n } => {
+                write!(
+                    f,
+                    "`heelr reflect done` has already recorded reflection {n}"
+                )
+            }
+            Self::NothingCited => write!(f, "the suggestion cites nothing"),
             Self::NotCitable {
                 n,
                 ids,
@@ -937,31 +852,49 @@ impl fmt::Display for Error {
                     ids.join(", ")
                 )
             }
-            Self::NotEndedNorLabelled { source, unlabelled } => {
-                write!(f, "{source}\n{unlabelled}")
+            Self::NotEndedNorLabelled { unlabelled, .. } => {
+                write!(f, "couldn't end the run's worker, and {unlabelled}")
             }
-            Self::DownHeld { space, source } => write!(
+            Self::DownHeld { space, .. } => write!(
                 f,
-                "{source}. The hold is in place, so no command starts the watcher of space {space} again until `heelr up`"
+                "couldn't end the terminals of space {space}, whose watcher stays held until `heelr up`"
             ),
             Self::SpaceClosed { space } => write!(
                 f,
                 "space {space} has closed: no terminal carries its label, so its watcher ended"
             ),
-            Self::EventsEnded { space } => write!(
-                f,
-                "`hc events` stopped, so nothing watches space {space}: run `heelr up` to start the watcher again"
-            ),
-            Self::ArtifactUrl { url } => write!(
-                f,
-                "`{url}` isn't an artifact's URL: it starts `https://claude.ai/artifact/` or `https://claude.ai/code/artifact/`, and the rest holds only letters, digits, `-`, and `_`"
-            ),
+            Self::EventsEnded { space } => {
+                write!(f, "`hc events` stopped, so nothing watches space {space}")
+            }
+            Self::ArtifactUrl { url } => write!(f, "`{url}` isn't an artifact's URL"),
             Self::NoSpace => write!(
                 f,
                 "no space given: pass --space, or run this in a terminal that belongs to a space"
             ),
         }
     }
+}
+
+/// The steps that several kinds of [`Error`] advise, as the context they're returned with.
+pub(crate) mod advice {
+    /// For [`super::Error::CommentEmpty`].
+    pub(crate) const COMMENT_EMPTY: &str = "say what you want changed, or what you want to know";
+    /// For [`super::Error::NoRound`].
+    pub(crate) const NO_ROUND: &str = "`heelr review show` gives the latest round";
+    /// For [`super::Error::NoReview`].
+    pub(crate) const NO_REVIEW: &str = "start a review with `heelr review start`";
+    /// For [`super::Error::NoComment`].
+    pub(crate) const NO_COMMENT: &str =
+        "`heelr review read --submission <id>` prints the comments you were sent";
+    /// For [`super::Error::NoAnswer`].
+    pub(crate) const NO_ANSWER: &str = "`heelr review show` prints each comment's latest answer";
+    /// For [`super::Error::NoFinding`].
+    pub(crate) const NO_FINDING: &str = "`heelr review show` lists the findings";
+    /// For [`super::Error::FindingPlace`].
+    pub(crate) const PLACE: &str =
+        "give the path from the top of the worktree, and a line of the file as the round froze it";
+    /// For an error about a finding, a comment, or a round that `heelr review show` lists.
+    pub(crate) const REVIEW_SHOW: &str = "`heelr review show` lists each finding with its verdict";
 }
 
 /// The [`Error`] that `result` failed with, wherever it sits in the chain of context.

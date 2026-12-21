@@ -258,7 +258,7 @@ pub fn revive_from(
 fn not_checked(error: &impl fmt::Display) -> Revived {
     Revived {
         address: None,
-        line: format!("couldn't check the space's watcher: {error}"),
+        line: format!("couldn't check the space's watcher: {error:#}"),
     }
 }
 
@@ -285,9 +285,9 @@ fn revived(
         Err(error) => Some(Revived {
             address: None,
             line: if replacing {
-                format!("{stopped}, and heelr couldn't start another: {error}")
+                format!("{stopped}, and heelr couldn't start another: {error:#}")
             } else {
-                format!("couldn't start the space's watcher: {error}")
+                format!("couldn't start the space's watcher: {error:#}")
             },
         }),
     }

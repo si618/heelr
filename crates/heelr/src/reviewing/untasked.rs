@@ -206,7 +206,7 @@ pub(super) fn retry(
                 if !untasked.told && at >= untasked.at.saturating_add(GRACE_MS) {
                     untasked.told = true;
                     tried.lines.push(format!(
-                        "{heading}: the {} in terminal {} still hasn't got its task, so the round needs you: {why}",
+                        "{heading}: the {} in terminal {} still hasn't got its task, so the round needs you: {why:#}",
                         untasked.agent, untasked.address
                     ));
                     // The news gives what held the task up at this try, which can differ from
@@ -241,7 +241,7 @@ fn send_failed(address: &str, error: &Error) -> String {
             format!("`hc send {address}` failed: {}", stderr.trim())
         }
         Error::HcOutput { source, .. } => {
-            format!("couldn't read the output of `hc send {address}`: {source}")
+            format!("couldn't read the output of `hc send {address}`: {source:#}")
         }
         other => other.to_string(),
     }

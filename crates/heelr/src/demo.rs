@@ -38,6 +38,9 @@ pub use end::{Ended, end};
 pub(crate) use script::{fake_reading, fake_reflecting, fake_verifying};
 use script::{fake_route, route};
 
+/// The step that frees this machine for a new demo, for [`Error::DemoExists`].
+const END_DEMO: &str = "run `heelr demo end` first";
+
 /// The version of the JSON `heelr demo --json` and `heelr demo end --json` print.
 pub const SCHEMA: u32 = 1;
 
@@ -79,7 +82,7 @@ pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::Result<
                 folder: demo_folder(root),
                 left_behind: true,
                 line: format!(
-                    "space {space_id} has a demo left behind that can't be read, because {error}: `heelr demo end` removes it"
+                    "space {space_id} has a demo left behind that can't be read, because {error:#}: `heelr demo end` removes it"
                 ),
             }));
         }
@@ -288,7 +291,7 @@ pub fn start(
         return Err(Error::DemoExists {
             space: running.space,
         }
-        .into());
+        .advise(END_DEMO));
     }
     // A demo whose record is gone still has its terminals, and both demos keep their files
     // in `demo/`.
@@ -296,7 +299,7 @@ pub fn start(
         return Err(Error::DemoExists {
             space: space.to_string(),
         }
-        .into());
+        .advise(END_DEMO));
     }
     if let Some((role, address)) = busy(hc, &space_id)? {
         return Err(Error::SpaceBusy {
@@ -304,7 +307,7 @@ pub fn start(
             role: role.as_str().to_string(),
             address,
         }
-        .into());
+        .advise("stop that terminal or close the space, then run `heelr demo` again"));
     }
     require_template(hc, drover_template(options.fake))?;
     require_template(hc, worker_template(options.fake))?;
@@ -373,7 +376,7 @@ fn claim(root: &Path, demo: &Demo) -> anyhow::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(Error::DemoExists {
             space: recorded(root)?.map_or_else(|| demo.space.clone(), |running| running.space),
         }
-        .into()),
+        .advise(END_DEMO)),
         Err(source) => Err(failed(source).into()),
     }
 }
@@ -483,7 +486,7 @@ fn make(
                 return Err(Error::DemoDroverEnded {
                     address: up.address,
                 }
-                .into());
+                .advise("run `heelr demo` again"));
             }
             // An agent reports nothing until it's ready, and `blocked` while it asks.
             let ready = drover

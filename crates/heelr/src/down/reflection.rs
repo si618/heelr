@@ -146,7 +146,7 @@ pub fn down_and_reflect(
     let down = down(hc, root, space, options.drover, at)?;
     let reflection =
         reflect(hc, root, &down.space, options, at).unwrap_or_else(|error| Outcome::NotStarted {
-            reason: error.to_string(),
+            reason: format!("{error:#}"),
         });
     Ok(Ended { down, reflection })
 }

@@ -179,15 +179,21 @@ fn own_reflection(
         Some(address) => reflection_of(&hc.terminal(address)?.labels),
         None => None,
     }
-    .ok_or(Error::NoReflectionLabel)?;
+    .ok_or_else(no_reflection_label)?;
     let reflection = space
         .reflections()
         .read::<Reflection>()?
         .records
         .into_iter()
         .find(|reflection| reflection.n == n && reflection.is_for_reflector())
-        .ok_or(Error::NoReflectionLabel)?;
+        .ok_or_else(no_reflection_label)?;
     Ok((space, id, reflection))
+}
+
+/// [`Error::NoReflectionLabel`], with the terminals that run a reflector's command.
+fn no_reflection_label() -> anyhow::Error {
+    Error::NoReflectionLabel
+        .advise("run this in a reflector that `heelr reflect --read` or `heelr down` started")
 }
 
 /// The number of the reflection that a terminal with `labels` reads.
@@ -198,7 +204,9 @@ pub(super) fn reflection_of(labels: &std::collections::BTreeMap<String, String>)
 /// Refuses `note` when it cites nothing, or an id that `reflection` doesn't hold.
 fn check_cited(reflection: &Reflection, note: &Note<'_>) -> anyhow::Result<()> {
     if note.learnings.is_empty() && note.digest.is_empty() {
-        return Err(Error::NothingCited.into());
+        return Err(Error::NothingCited.advise(
+            "pass --learning with a learning's id, or --digest with the id of a line of the digest",
+        ));
     }
     let lines = reflection.citable.unwrap_or(0);
     let digest: BTreeSet<String> = (1..=lines).map(digest_id).collect();

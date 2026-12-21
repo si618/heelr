@@ -362,6 +362,12 @@ impl Shown {
     }
 }
 
+/// [`Error::NoConfigFolder`], with the variables that give a config folder.
+#[must_use]
+pub fn no_config_folder() -> anyhow::Error {
+    Error::NoConfigFolder.advise("set HEELR_CONFIG, or HOME (APPDATA on Windows)")
+}
+
 /// The engineer's settings in `file`, each with the value it has.
 ///
 /// # Errors
@@ -369,7 +375,7 @@ impl Shown {
 /// Returns [`Error::NoConfigFolder`] when `file` is `None`, and [`Error::Settings`] when the file
 /// can't be read or holds a value Heelr refuses.
 pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
-    let file = file.ok_or(Error::NoConfigFolder)?;
+    let file = file.ok_or_else(no_config_folder)?;
     let set = read(Some(file))?;
     let settings = Key::ALL
         .into_iter()
@@ -1004,7 +1010,7 @@ mod tests {
             error
                 .to_string()
                 .ends_with("`review.rounds` takes a whole number from 1 up"),
-            "{error}"
+            "{error:#}"
         );
         assert!(!file.exists());
     }

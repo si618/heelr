@@ -110,7 +110,7 @@ pub fn refuse_while_paused(folder: &Space, space: &str, what: &'static str) -> a
             space: space.to_string(),
             since: paused.at,
         }
-        .into()),
+        .advise("run `heelr resume` first")),
         None => Ok(()),
     }
 }
@@ -195,7 +195,7 @@ impl Pause {
             ));
         }
         for (agent, error) in &self.failed {
-            lines.push(format!("warning: couldn't stop {agent}: {error}"));
+            lines.push(format!("warning: couldn't stop {agent}: {error:#}"));
         }
         lines.join("\n")
     }
@@ -260,7 +260,7 @@ impl Resume {
         }
         for (agent, error) in &self.failed {
             lines.push(format!(
-                "warning: couldn't tell {agent} to carry on: {error}"
+                "warning: couldn't tell {agent} to carry on: {error:#}"
             ));
         }
         // Last, as the line the panel shows, which sums up.
@@ -306,7 +306,7 @@ fn known(hc: &impl Hc, root: &Path, space: &str) -> anyhow::Result<Space> {
         return Err(Error::UnknownSpace {
             space: space.to_string(),
         }
-        .into());
+        .advise("check the space's id"));
     }
     Ok(folder)
 }
@@ -380,7 +380,7 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow:
                 // leaves `heelr resume` each agent it stopped.
                 write_paused(&folder, &paused)?;
             }
-            Err(error) => pausing.failed.push((agent.shown(), error.to_string())),
+            Err(error) => pausing.failed.push((agent.shown(), format!("{error:#}"))),
         }
     }
     Ok(pausing)
@@ -431,7 +431,7 @@ pub fn resume(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::Result<
             Ok(typed) if typed.not_started() => resuming.waiting.push(agent.shown()),
             Ok(_) => resuming.resumed.push(agent.shown()),
             Err(error) => {
-                resuming.failed.push((agent.shown(), error.to_string()));
+                resuming.failed.push((agent.shown(), format!("{error:#}")));
                 unsent.push(agent.address.clone());
             }
         }
@@ -930,8 +930,8 @@ mod tests {
         let refused = refuse_while_paused(&folder, "sp1", "start a run").unwrap_err();
 
         assert_eq!(
-            refused.to_string(),
-            "can't start a run: space sp1 is paused since 1970-01-01 00:00 UTC, so run `heelr resume` to resume it first"
+            format!("{refused:#}"),
+            "run `heelr resume` first: can't start a run: space sp1 has been paused since 1970-01-01 00:00 UTC"
         );
     }
 

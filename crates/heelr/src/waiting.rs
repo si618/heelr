@@ -259,7 +259,7 @@ pub(crate) fn deliver(
                 "the agent of run `{run}` left terminal {address} for a shell: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take submission {id}"
             )),
             Err(error) => Err(format!(
-                "couldn't send submission {id} to run `{}` yet: {error}",
+                "couldn't send submission {id} to run `{}` yet: {error:#}",
                 kept.run
             )),
         };

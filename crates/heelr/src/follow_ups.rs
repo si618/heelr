@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Entry};
 use crate::marks::{self, On};
 use crate::review;
@@ -145,7 +145,7 @@ pub(crate) fn followable<'a>(
             id: id.to_string(),
             nothing: "follow up on",
         }
-        .into());
+        .advise(advice::NO_ANSWER));
     }
     Ok(subject)
 }
@@ -282,7 +282,7 @@ pub fn add(
     let (worktree, _) = findings::review_of(space, folder)?;
     let body = body.trim();
     if body.is_empty() {
-        return Err(Error::CommentEmpty.into());
+        return Err(Error::CommentEmpty.advise(advice::COMMENT_EMPTY));
     }
     // The check, taking the pending one out, and adding this one are one step, so two
     // follow-ups added at once leave one pending.

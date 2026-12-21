@@ -174,10 +174,7 @@ fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
 
     assert_matches!(error_of(&second), Some(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree);
     assert!(
-        second
-            .unwrap_err()
-            .to_string()
-            .contains("already has a round 1,"),
+        format!("{:#}", second.unwrap_err()).contains("opened round 1 of the review of"),
         "the error names a round the review has"
     );
     assert_ne!(first.snapshot, head);

@@ -96,7 +96,7 @@ fn clean_listed_removes_nothing_for_a_value_no_list_gave() {
     for wrong in ["", "1", "0-0-0", &format!("{listed}-1"), "a-b-c"] {
         let cleaned = remove_listed(&state, wrong);
 
-        assert!(cleaned.changed && !cleaned.removed, "{wrong}");
+        assert!(cleaned.changed && !cleaned.removed, "{wrong:#}");
     }
     assert!(space.brief("old").exists());
 }

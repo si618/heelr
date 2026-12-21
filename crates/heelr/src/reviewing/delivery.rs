@@ -19,7 +19,7 @@ use crate::state::Space;
 /// without a word.
 pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -> Said {
     let not_started = |why: String| Said {
-        line: format!("no review of run `{run}`: {why}"),
+        line: format!("no review of run `{run}`: {why:#}"),
         owed: None,
         closed: None,
     };
@@ -42,7 +42,7 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -
             said
         }
         Ok(Err(why)) => not_started(why),
-        Err(error) => not_started(error.to_string()),
+        Err(error) => not_started(format!("{error:#}")),
     }
 }
 

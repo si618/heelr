@@ -69,7 +69,7 @@ fn seconds(name: &str, seconds: f64) -> Result<Duration, String> {
     if !seconds.is_finite() {
         return Err(format!("{name} is {seconds}, which isn't a time"));
     }
-    Duration::try_from_secs_f64(seconds.max(0.0)).map_err(|error| format!("{name}: {error}"))
+    Duration::try_from_secs_f64(seconds.max(0.0)).map_err(|error| format!("{name}: {error:#}"))
 }
 
 /// The `draft_wait` that the settings file `config` gives herdr-core. A file that isn't
@@ -84,7 +84,7 @@ pub fn draft_wait(config: &Path) -> Result<Duration, String> {
     let text = match fs::read_to_string(config) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(DRAFT_WAIT_DEFAULT),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(format!("{error:#}")),
     };
     let parsed: CoreConfig = toml::from_str(&text).map_err(|error| error.message().to_string())?;
     if let Some(quiet) = parsed.notes_quiet {

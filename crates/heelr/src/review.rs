@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::comments::{self, Comment};
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Done, Reply, Reviewer, Thread};
 use crate::fixes;
 use crate::follow_ups::{self, Listed};
@@ -550,7 +550,7 @@ pub fn start(
             return Err(Error::ReviewHasBase {
                 worktree: worktree.clone(),
             }
-            .into());
+            .advise("leave out `--base`, which only a review's first round takes"));
         }
         (Some(last), None) => (last.base.clone(), last.base_from),
         (None, Some(given)) => {
@@ -736,7 +736,7 @@ fn open(
                 worktree: worktree.to_string(),
                 round: n,
             }
-            .into());
+            .advise(advice::NO_ROUND));
         }
         git::name(root, &round.reference, &round.snapshot)?;
         Ok((Some(round.clone()), round))
@@ -816,7 +816,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
     let Some(last) = rounds.last() else {
-        return Err(Error::NoReview { worktree }.into());
+        return Err(Error::NoReview { worktree }.advise(advice::NO_REVIEW));
     };
     let before = rounds.iter().rev().nth(1);
     let (findings, reviewers) = findings::threads(space, &worktree, last.n)?;

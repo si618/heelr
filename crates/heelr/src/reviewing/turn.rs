@@ -55,7 +55,7 @@ pub fn turn_ended_among(
         Ok(log) => log.records,
         Err(error) => {
             return Said {
-                line: format!("review of {worktree}: {error}"),
+                line: format!("review of {worktree}: {error:#}"),
                 owed: Some(owed_still()),
                 closed: None,
             };
@@ -70,7 +70,7 @@ pub fn turn_ended_among(
             worktree: worktree.clone(),
         };
         return Said {
-            line: format!("review of {worktree}: {error}"),
+            line: format!("review of {worktree}: {error:#}"),
             owed: delivered.map(|_| owed_still()),
             closed: None,
         };
@@ -80,7 +80,7 @@ pub fn turn_ended_among(
         Ok(read) => read,
         Err(error) => {
             return Said {
-                line: format!("{heading}: {error}"),
+                line: format!("{heading}: {error:#}"),
                 owed: Some(owed_still()),
                 closed: None,
             };
@@ -145,14 +145,17 @@ pub fn turn_ended_among(
                 }
             } else {
                 let why = last.not_reviewed.as_deref().unwrap_or_default();
-                lines.push(format!("{heading}: the {title} couldn't read it: {why}"));
+                lines.push(format!("{heading}: the {title} couldn't read it: {why:#}"));
             }
         }
     }
     // The reviewer's record is written, so its terminal ends before anything else starts,
     // and a reviewer that fails to start doesn't keep it open.
     if let Err(error) = hc.kill(&ended.address) {
-        lines.push(format!("couldn't end terminal {}: {error}", ended.address));
+        lines.push(format!(
+            "couldn't end terminal {}: {error:#}",
+            ended.address
+        ));
     }
     let mut news = None;
     let advanced = advance(
@@ -784,7 +787,7 @@ mod tests {
         let error = Error::NoReview {
             worktree: "work".to_string(),
         };
-        assert_eq!(said.line, format!("review of work: {error}"));
+        assert_eq!(said.line, format!("review of work: {error:#}"));
         assert_eq!(said.owed, None);
         assert_eq!(hc.killed.borrow().len(), 0);
     }
@@ -956,7 +959,7 @@ mod tests {
             said.line,
             format!(
                 "review of {name}, round 1: 1 confirmed\n\
-                 review of {name}, round 1: {error}",
+                 review of {name}, round 1: {error:#}",
                 name = name_of(&repo)
             )
         );

@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::advance::ran_out;
 use super::settings::rounds as rounds_allowed;
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings;
 use crate::fixes::{self, Reached};
 use crate::git;
@@ -16,7 +16,7 @@ use crate::handed::{self, Handed, Reach, Work};
 use crate::hc::{Hc, live_terminals, task_not_sent};
 use crate::review::{self, Round};
 use crate::state::Space;
-use crate::submit::started_again;
+use crate::submit::{started_again, worker_shell};
 
 /// What `heelr review more` did: the findings it sent, and the worker that got them.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -95,20 +95,23 @@ pub fn more(
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
-    let none = || Error::NoMore {
-        worktree: worktree.clone(),
+    let none = || {
+        Error::NoMore {
+            worktree: worktree.clone(),
+        }
+        .advise(advice::REVIEW_SHOW)
     };
     let round = rounds.last().ok_or_else(none)?;
     // Only a round whose findings Heelr kept has a file and no worker that was sent it.
     if !space.fixes(&worktree, round.n).exists()
         || !ran_out(space, &worktree, round.n, rounds_allowed(space, round)?)
     {
-        return Err(none().into());
+        return Err(none());
     }
     let (threads, _) = findings::threads(space, &worktree, round.n)?;
     let fixes = fixes::to_fix(&threads);
     if fixes.is_empty() {
-        return Err(none().into());
+        return Err(none());
     }
     // The drover hears of the findings once their line went, so the record goes first,
     // and a line that doesn't go takes it back. A round with no run has nobody to hand
@@ -156,12 +159,9 @@ pub fn more(
         &BTreeSet::new(),
     )
     .map_err(|error| match error {
-        Error::WorkerLeft { run, address } => Error::WorkerShell {
-            run,
-            address,
-            command: "heelr review more",
-        },
-        other => other,
+        Error::WorkerLeft { run, address } => worker_shell(run, address, "heelr review more"),
+        error @ Error::WorkerStarting { .. } => error.advise(advice::REVIEW_SHOW),
+        other => anyhow::Error::from(other),
     });
     if let (Some(handed), Some(handing)) = (&handed, handing) {
         let went = matches!(&back, Ok(Some(back)) if back.line_sent);

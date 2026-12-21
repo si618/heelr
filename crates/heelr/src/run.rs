@@ -248,7 +248,7 @@ pub fn start(
             space.progress().append(&Progress {
                 run: run.to_string(),
                 at,
-                text: format!("didn't start: {error}"),
+                text: format!("didn't start: {error:#}"),
                 done: None,
                 ready: false,
                 folder: None,
@@ -383,11 +383,16 @@ struct Worker<'a> {
     space: String,
 }
 
+/// [`Error::NoRun`], with the terminals that can report on a run.
+fn no_run() -> anyhow::Error {
+    Error::NoRun.advise("run this in a worker that `heelr run start` started")
+}
+
 impl<'a> Worker<'a> {
     fn own(hc: &'a impl Hc) -> anyhow::Result<Self> {
-        let address = hc.own_address().ok_or(Error::NoRun)?;
+        let address = hc.own_address().ok_or_else(no_run)?;
         let mut labels = hc.terminal(address)?.labels;
-        let run = labels.remove(RUN_LABEL).ok_or(Error::NoRun)?;
+        let run = labels.remove(RUN_LABEL).ok_or_else(no_run)?;
         let space = labels.remove(SPACE_LABEL).ok_or(Error::NoSpace)?;
         Ok(Self {
             address,

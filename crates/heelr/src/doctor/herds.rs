@@ -88,7 +88,7 @@ pub fn with_herds(
             report.push(Check {
                 id,
                 outcome: Outcome::Warn,
-                summary: format!("the herds' terminals weren't read: {error}"),
+                summary: format!("the herds' terminals weren't read: {error:#}"),
                 fix: None,
             });
             return report;

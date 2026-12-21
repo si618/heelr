@@ -109,6 +109,12 @@ fn title(
     }
 }
 
+/// [`Error::NoRole`], with the terminals that run `heelr session`.
+fn no_role() -> anyhow::Error {
+    Error::NoRole
+        .advise("run `heelr session` only from the command of a template that Heelr starts")
+}
+
 /// Records the session of the agent in this terminal, which starts in `folder`, and gives
 /// its arguments from the [`profile::DEFAULT`] profile. It resumes a `heelr.session` label's
 /// session, or else starts `new_id`'s. `delivered` names the run a reviewer or verifier reads.
@@ -130,9 +136,9 @@ pub fn start(
     let profile = profile::named(profile::DEFAULT).ok_or_else(|| Error::UnknownAgent {
         name: profile::DEFAULT.to_string(),
     })?;
-    let address = hc.own_address().ok_or(Error::NoRole)?;
+    let address = hc.own_address().ok_or_else(no_role)?;
     let mut labels = hc.terminal(address)?.labels;
-    let role = Role::of(&labels).ok_or(Error::NoRole)?;
+    let role = Role::of(&labels).ok_or_else(no_role)?;
     let reviewer = Reviewer::of(&labels);
     let space = labels.remove(SPACE_LABEL).ok_or(Error::NoSpace)?;
     let resumes = labels

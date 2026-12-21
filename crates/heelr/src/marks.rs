@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Entry, Severity, Thread, Verdict};
 use crate::review;
 use crate::reviewing;
@@ -295,7 +295,7 @@ pub fn give(
                     id: id.to_string(),
                     nothing: "mark",
                 }
-                .into());
+                .advise(advice::NO_ANSWER));
             }
             let marking = Marking {
                 on: id.to_string(),
@@ -420,10 +420,8 @@ mod tests {
         let error = result.unwrap_err();
         assert_matches!(error.downcast_ref::<Error>(), Some(Error::NoAnswer { id, .. }) if id == "C1");
         assert!(
-            error
-                .to_string()
-                .starts_with("the worker hasn't answered C1"),
-            "{error}"
+            format!("{error:#}").contains("the worker hasn't answered C1"),
+            "{error:#}"
         );
         assert_eq!(marks(&space, &repo), []);
     }

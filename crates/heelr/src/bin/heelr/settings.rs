@@ -2,7 +2,6 @@
 
 use std::process::ExitCode;
 
-use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::roles::Command as Checked;
 use heelr::{run, settings, state};
@@ -36,7 +35,7 @@ pub(crate) fn command(hc: &HcCli, command: SettingsCommand) -> anyhow::Result<(S
     };
     let key = key(&name);
     let Some(id) = space else {
-        let file = file.ok_or(Error::NoConfigFolder)?;
+        let file = file.ok_or_else(settings::no_config_folder)?;
         let place = settings::Place::user(&file);
         settings::write(hc, by, &place, &[(key, value)], run::now())?;
         let shown = settings::show(Some(&file))?;

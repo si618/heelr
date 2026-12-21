@@ -11,6 +11,7 @@ use super::unstarted::{self, Look};
 use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
+use crate::error::Error;
 use crate::findings::{self, Reviewer, Thread, Verdict};
 use crate::fixes::{self, Reached};
 use crate::git;
@@ -38,7 +39,7 @@ pub(super) fn said(
         Ok(Advanced::Done { closed }) => (None, closed),
         Ok(Advanced::Waiting { delivered }) => (Some(delivered), None),
         Err((error, delivered)) => {
-            lines.push(format!("review of {worktree}: {error}"));
+            lines.push(format!("review of {worktree}: {error:#}"));
             (Some(delivered), None)
         }
     };
@@ -517,8 +518,14 @@ fn hand_back(
                 handed.any_went |= back.line_sent;
             }
             Ok(None) => {}
+            Err(error @ Error::WorkerLeft { .. }) => {
+                lines.push(format!(
+                    "{heading}: {error}: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take its findings"
+                ));
+                handed.all_went = false;
+            }
             Err(error) => {
-                lines.push(format!("{heading}: {error}"));
+                lines.push(format!("{heading}: {error:#}"));
                 handed.all_went = false;
             }
         }

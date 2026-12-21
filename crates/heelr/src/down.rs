@@ -74,7 +74,7 @@ pub fn down(
     let folder = Space::new(root, &space)?;
     // A mistyped id would otherwise get a state folder, and a hold in it.
     if !folder.dir().exists() && live_terminals(hc, &space)?.is_empty() {
-        return Err(Error::UnknownSpace { space }.into());
+        return Err(Error::UnknownSpace { space }.advise("check the space's id"));
     }
     // Held until the watcher has ended, so a command that starts the watcher either starts
     // it before this lists the terminals, or finds the hold and starts nothing.
@@ -188,8 +188,8 @@ mod tests {
 
         let error = result.unwrap_err();
         assert_eq!(
-            error.to_string(),
-            "`hc kill` failed: the core stopped. The hold is in place, so no command starts the watcher of space sp1 again until `heelr up`"
+            format!("{error:#}"),
+            "couldn't end the terminals of space sp1, whose watcher stays held until `heelr up`: `hc kill` failed: the core stopped"
         );
         assert!(
             Space::new(state.path(), "sp1")

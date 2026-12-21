@@ -73,24 +73,37 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> anyhow::Result<Worktree> {
             run: run.to_string(),
             folder: place,
         }
-        .into());
+        .advise(
+            "give the run another name, or move what's there. When it's a worktree whose work nothing needs, `git worktree remove` removes it",
+        ));
     }
     if git::listed_at(folder, &place)? {
         // Both are named at once: git refuses to delete the branch while the entry has it.
         let branch = git::has_branch(folder, run)?.then(|| run.to_string());
+        let mut advice = format!(
+            "give the run another name. When nothing needs the work in it, `git worktree remove {}` removes the entry",
+            place.display()
+        );
+        if let Some(branch) = &branch {
+            advice.push_str(&format!(
+                ", and then `git branch -D {branch}` removes the branch"
+            ));
+        }
         return Err(Error::WorktreeFolderListed {
             run: run.to_string(),
             folder: place,
             branch,
         }
-        .into());
+        .advise(advice));
     }
     if git::has_branch(folder, run)? {
         return Err(Error::WorktreeBranchTaken {
             run: run.to_string(),
             branch: run.to_string(),
         }
-        .into());
+        .advise(format!(
+            "give the run another name. When nothing needs the work on it, `git branch -D {run}` removes it. Git refuses while a worktree has the branch and names that worktree, and `git worktree remove` with the path it names clears one whose folder is gone"
+        )));
     }
     let commit = git::head(folder)?.ok_or_else(|| Error::NoCommit {
         revision: "HEAD".to_string(),

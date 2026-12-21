@@ -225,21 +225,24 @@ pub fn files(space: &Space, id: &str) -> anyhow::Result<Files> {
 /// one with `..` or `.` in it, one that a link takes outside the folder, and one that isn't
 /// a file.
 fn resolve(root: &Path, asked: &Path) -> anyhow::Result<PathBuf> {
-    let refused = |why| Error::StatePath {
-        path: asked.to_path_buf(),
-        why,
+    let refused = |why| {
+        Error::StatePath {
+            path: asked.to_path_buf(),
+            why,
+        }
+        .advise("name a file in the space's state folder, relative to it, as `heelr state --files` lists it")
     };
     let mut parts = asked.components().peekable();
     if parts.peek().is_none() {
-        return Err(refused("it names no file").into());
+        return Err(refused("it names no file"));
     }
     for part in parts {
         match part {
             Component::Normal(_) => {}
-            Component::ParentDir => return Err(refused("`..` would leave the state folder").into()),
-            Component::CurDir => return Err(refused("`.` isn't a name in the state folder").into()),
+            Component::ParentDir => return Err(refused("`..` would leave the state folder")),
+            Component::CurDir => return Err(refused("`.` isn't a name in the state folder")),
             Component::RootDir | Component::Prefix(_) => {
-                return Err(refused("it isn't relative to the state folder").into());
+                return Err(refused("it isn't relative to the state folder"));
             }
         }
     }
@@ -248,15 +251,15 @@ fn resolve(root: &Path, asked: &Path) -> anyhow::Result<PathBuf> {
     let real = match fs::canonicalize(&joined) {
         Ok(real) => real,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(refused("no such file is in the state folder").into());
+            return Err(refused("no such file is in the state folder"));
         }
         Err(source) => return Err(failed(&joined, source).into()),
     };
     if !real.starts_with(&real_root) {
-        return Err(refused("a link takes it outside the state folder").into());
+        return Err(refused("a link takes it outside the state folder"));
     }
     if !real.is_file() {
-        return Err(refused("it isn't a file").into());
+        return Err(refused("it isn't a file"));
     }
     Ok(real)
 }

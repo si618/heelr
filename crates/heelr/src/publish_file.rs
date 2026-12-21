@@ -418,11 +418,11 @@ mod tests {
         let error = publish(&space).unwrap_err();
 
         assert!(
-            error.to_string().starts_with(&format!(
+            format!("{error:#}").starts_with(&format!(
                 "couldn't copy the progress report to {}: ",
                 to.display()
             )),
-            "{error}"
+            "{error:#}"
         );
     }
 

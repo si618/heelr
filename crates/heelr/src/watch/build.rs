@@ -45,7 +45,7 @@ impl Adopted {
                 address = self.address
             ),
             Some(why) => format!(
-                "couldn't take over the {name} reviewer in terminal {address}, which a watcher of an older heelr started as `{name}`: {why}",
+                "couldn't take over the {name} reviewer in terminal {address}, which a watcher of an older heelr started as `{name}`: {why:#}",
                 name = self.name,
                 address = self.address
             ),
@@ -73,7 +73,7 @@ pub(super) fn adopt(hc: &impl Hc, terminals: &[Detail]) -> Vec<Adopted> {
             let role = Role::of(&terminal.labels)?;
             role.is_older_reviewer().then(|| {
                 let name = role.as_str().to_string();
-                let trouble = relabel(hc, terminal, &name).err().map(|e| e.to_string());
+                let trouble = relabel(hc, terminal, &name).err().map(|e| format!("{e:#}"));
                 Adopted {
                     address: terminal.address.clone(),
                     name,

@@ -196,7 +196,9 @@ fn readings(hc: &impl Hc, space: &Space, id: &str, n: Option<u32>) -> anyhow::Re
             space: id.to_string(),
             n,
         }
-        .into()),
+        .advise(format!(
+            "`heelr reflect show --space {id}` lists the reflections a reflector read"
+        ))),
         _ => Ok(readings),
     }
 }

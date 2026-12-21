@@ -243,8 +243,8 @@ fn start_refuses_a_second_demo_and_names_the_space_the_first_runs_in() {
 
     assert_matches!(error_of(&result), Some(Error::DemoExists { space }) if space == "heelr-demo");
     assert_eq!(
-        result.unwrap_err().to_string(),
-        "a demo already runs in space heelr-demo: run `heelr demo end` first"
+        format!("{:#}", result.unwrap_err()),
+        "run `heelr demo end` first: a demo already runs in space heelr-demo"
     );
 }
 
@@ -381,7 +381,7 @@ fn start_in_a_folder_whose_path_is_not_unicode_fails_and_leaves_nothing() {
     assert!(
         result
             .as_ref()
-            .is_err_and(|error| error.to_string().contains("its path isn't Unicode")),
+            .is_err_and(|error| format!("{error:#}").contains("its path isn't Unicode")),
         "{result:?}"
     );
     assert!(hc.launched.borrow().is_empty());

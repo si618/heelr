@@ -2,6 +2,7 @@
 
 use std::io;
 
+use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::reflect::{self, reflector, show, suggestions};
 use heelr::{run, state};
@@ -20,7 +21,13 @@ pub(crate) fn write(
     let installed = reflect::Installed::from_env();
     let at = run::now();
     if read {
-        let read = reflector::read(hc, &root, space, &installed, at)?;
+        let read =
+            reflector::read(hc, &root, space, &installed, at).map_err(|error| match error {
+                Error::ReflectorRunning { .. } => {
+                    error.advise("close the reflector's tab, or wait for it to finish")
+                }
+                other => other.into(),
+            })?;
         return Ok(render(&read, json, reflector::Read::to_text));
     }
     let reflected = reflect::reflect(hc, &root, space, &installed, at)?;

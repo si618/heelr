@@ -114,7 +114,7 @@ impl Rendered {
 /// `text`, with what became of the copy. `and` joins a copy that was made to the text.
 fn copy_text(text: String, and: &str, published: Option<&Path>, error: Option<&str>) -> String {
     match (published, error) {
-        (_, Some(error)) => format!("{text}\n{error}"),
+        (_, Some(error)) => format!("{text}\n{error:#}"),
         (Some(copy), None) => format!("{text}{and} copied it to {}", copy.display()),
         (None, None) => text,
     }
@@ -259,7 +259,7 @@ pub fn render(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow
             ..rendered
         }),
         Err(error @ Error::Publish { .. }) => Ok(Rendered {
-            copy_error: Some(error.to_string()),
+            copy_error: Some(format!("{error:#}")),
             ..rendered
         }),
         Err(error) => Err(error.into()),

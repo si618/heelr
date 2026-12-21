@@ -74,7 +74,7 @@ fn check_commit(own: Option<&Stamp>, program: Option<&Path>) -> Check {
         Ok(None) => return warn(format!("{built}, and {place} has no branch {MAIN}"), fix),
         Err(error) => {
             return warn(
-                format!("{built}, and {MAIN} in {place} wasn't read: {error}"),
+                format!("{built}, and {MAIN} in {place} wasn't read: {error:#}"),
                 fix,
             );
         }
@@ -94,7 +94,7 @@ fn check_commit(own: Option<&Stamp>, program: Option<&Path>) -> Check {
     let short = &main[..main.len().min(own.short().len())];
     match past {
         Err(error) => warn(
-            format!("{built}, and {MAIN} in {place} wasn't compared with it: {error}"),
+            format!("{built}, and {MAIN} in {place} wasn't compared with it: {error:#}"),
             fix,
         ),
         Ok(0) if own.dirty => warn(
@@ -147,7 +147,7 @@ fn check_templates(own: Option<&Stamp>, folder: Option<&Path>) -> Check {
         Ok(templates) => templates,
         Err(error) => {
             return warn(
-                format!("the templates in {place} weren't read: {error}"),
+                format!("the templates in {place} weren't read: {error:#}"),
                 fix,
             );
         }

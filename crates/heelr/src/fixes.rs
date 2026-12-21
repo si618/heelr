@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{Severity, Thread, Verdict};
 use crate::git;
 use crate::hc::{Detail, Hc, RUN_LABEL, Role, live_terminals, require_template};
@@ -547,9 +547,12 @@ pub fn read(space: &Space, folder: &Path, round: Option<u32>) -> anyhow::Result<
             .rev()
             .map(|round| round.n)
             .find(|n| space.fixes(&worktree, *n).exists())
-            .ok_or_else(|| Error::NoFixes {
-                worktree: worktree.clone(),
-                round: None,
+            .ok_or_else(|| {
+                Error::NoFixes {
+                    worktree: worktree.clone(),
+                    round: None,
+                }
+                .advise(advice::REVIEW_SHOW)
             })?,
     };
     let path = space.fixes(&worktree, n);
@@ -560,7 +563,7 @@ pub fn read(space: &Space, folder: &Path, round: Option<u32>) -> anyhow::Result<
                 worktree,
                 round: Some(n),
             }
-            .into());
+            .advise(advice::REVIEW_SHOW));
         }
         Err(source) => return Err(Error::State { path, source }.into()),
     };

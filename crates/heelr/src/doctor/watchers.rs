@@ -86,7 +86,7 @@ pub fn with_watchers(
             report.push(Check {
                 id,
                 outcome: Outcome::Warn,
-                summary: format!("the watchers' terminals weren't read: {error}"),
+                summary: format!("the watchers' terminals weren't read: {error:#}"),
                 fix: None,
             });
             return report;

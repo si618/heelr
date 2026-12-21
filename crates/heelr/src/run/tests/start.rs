@@ -129,7 +129,7 @@ fn start_records_that_a_run_whose_worker_did_not_start_did_not_start() {
     let Err(error) = result else {
         panic!("the start was refused, so the run can't have started");
     };
-    assert_eq!(latest.text, format!("didn't start: {error}"));
+    assert_eq!(latest.text, format!("didn't start: {error:#}"));
     assert_eq!(latest.at, 2);
     assert!(!latest.ready);
     assert_eq!(latest.folder, None);
@@ -229,7 +229,7 @@ fn start_refuses_in_a_paused_space_and_names_resume() {
     let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 2);
 
     let refused = result.unwrap_err().to_string();
-    assert!(refused.contains("run `heelr resume`"), "{refused}");
+    assert!(refused.contains("run `heelr resume`"), "{refused:#}");
     assert!(hc.launched.borrow().is_empty());
 }
 

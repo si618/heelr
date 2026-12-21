@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::comments::{self, Comment, Said, place};
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Sent};
 use crate::follow_ups::{self, FollowUp};
@@ -83,9 +83,8 @@ pub fn ask(
     let Some(run) = fixes::run_in(space, round)? else {
         return Err(Error::AskNobody {
             worktree: worktree.clone(),
-            instead: "`heelr review comment`",
         }
-        .into());
+        .advise("keep the question pending with `heelr review comment`"));
     };
 
     // The id counts the comments in the log, so they're read and the question is written
@@ -213,7 +212,7 @@ pub fn follow_up(
     let (worktree, rounds) = findings::review_of(space, folder)?;
     let body = body.trim();
     if body.is_empty() {
-        return Err(Error::CommentEmpty.into());
+        return Err(Error::CommentEmpty.advise(advice::COMMENT_EMPTY));
     }
     // The thread's round says which run's worker is asked, so it's read before the lock.
     let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
@@ -221,16 +220,18 @@ pub fn follow_up(
     let round = rounds
         .iter()
         .find(|round| round.n == made_on)
-        .ok_or_else(|| Error::NoRound {
-            worktree: worktree.clone(),
-            round: made_on,
+        .ok_or_else(|| {
+            Error::NoRound {
+                worktree: worktree.clone(),
+                round: made_on,
+            }
+            .advise(advice::NO_ROUND)
         })?;
     let Some(run) = fixes::run_in(space, round)? else {
         return Err(Error::AskNobody {
             worktree: worktree.clone(),
-            instead: "`heelr review follow-up`, without `--now`",
         }
-        .into());
+        .advise("keep the follow-up pending with `heelr review follow-up`, without `--now`"));
     };
 
     // As for a question: the follow-up is in the log before the worker is sent its line,
@@ -372,9 +373,12 @@ fn follow_up_text(worktree: &str, round: &Round, entries: &[Entry], subject: Sub
 /// follow-up's file can't be read.
 pub fn read_follow_up(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
     let (worktree, _) = findings::review_of(space, folder)?;
-    let none = || Error::NoFollowUpSent {
-        id: id.to_string(),
-        worktree: worktree.clone(),
+    let none = || {
+        Error::NoFollowUpSent {
+            id: id.to_string(),
+            worktree: worktree.clone(),
+        }
+        .advise("`heelr review read --submission <id>` prints a follow-up that a submission sent")
     };
     let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
     // The file is named after the id the worker was sent, which named the thread then.
@@ -382,7 +386,7 @@ pub fn read_follow_up(space: &Space, folder: &Path, id: &str) -> anyhow::Result<
     let path = space.follow_up(&worktree, id);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none()),
         Err(source) => return Err(Error::State { path, source }.into()),
     };
     Ok(Read {
@@ -428,9 +432,12 @@ impl Read {
 /// read.
 pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
     let (worktree, _) = findings::review_of(space, folder)?;
-    let none = || Error::NoQuestion {
-        id: id.to_string(),
-        worktree: worktree.clone(),
+    let none = || {
+        Error::NoQuestion {
+            id: id.to_string(),
+            worktree: worktree.clone(),
+        }
+        .advise("`heelr review show` lists each question the engineer asked")
     };
     let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
     let question = entries
@@ -443,7 +450,7 @@ pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
     let path = space.question(&worktree, &question.id);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none()),
         Err(source) => return Err(Error::State { path, source }.into()),
     };
     Ok(Read {
@@ -557,9 +564,9 @@ mod tests {
 
         let error = result.unwrap_err();
         assert_eq!(
-            error.to_string(),
+            format!("{error:#}"),
             format!(
-                "no run was delivered in {}, so there's nobody to ask: keep it pending with `heelr review comment`",
+                "keep the question pending with `heelr review comment`: no run was delivered in {}, so there's nobody to ask",
                 name_of(&repo)
             )
         );
@@ -614,12 +621,12 @@ mod tests {
         let shell = ask(&left, &space, "sp1", repo.path(), said(), 7).unwrap_err();
 
         assert_eq!(
-            early.to_string(),
-            "the worker of run `fix-anchors` is still starting, so nothing was sent: run `heelr review ask` again once it reports"
+            format!("{early:#}"),
+            "run `heelr review ask` again once the worker reports: the worker of run `fix-anchors` is still starting, so nothing was sent"
         );
         assert_eq!(
-            shell.to_string(),
-            "the agent of run `fix-anchors` left terminal t3 for a shell: end that terminal with `hc kill t3`, then run `heelr review ask` again, and Heelr starts the worker again"
+            format!("{shell:#}"),
+            "end that terminal with `hc kill t3`, then run `heelr review ask` again, and Heelr starts the worker again: the agent of run `fix-anchors` left terminal t3 for a shell"
         );
         assert_eq!(questions(&space, &repo), []);
         assert!(!space.question(&name_of(&repo), "C1").exists());
@@ -693,9 +700,9 @@ mod tests {
         );
         assert_matches!(error_of(&held), Some(Error::NoQuestion { id, .. }) if id == "C2");
         assert_eq!(
-            unknown.unwrap_err().to_string(),
+            format!("{:#}", unknown.unwrap_err()),
             format!(
-                "the review of {} holds no question C7: `heelr review show` lists each one the engineer asked",
+                "`heelr review show` lists each question the engineer asked: the review of {} holds no question C7",
                 name_of(&repo)
             )
         );
@@ -892,9 +899,9 @@ mod tests {
         let unknown = follow_up(&with_worker(), &space, "sp1", repo.path(), "C7", "why?", 8);
 
         assert_eq!(
-            result.unwrap_err().to_string(),
+            format!("{:#}", result.unwrap_err()),
             format!(
-                "no run was delivered in {}, so there's nobody to ask: keep it pending with `heelr review follow-up`, without `--now`",
+                "keep the follow-up pending with `heelr review follow-up`, without `--now`: no run was delivered in {}, so there's nobody to ask",
                 name_of(&repo)
             )
         );
@@ -981,8 +988,8 @@ mod tests {
         let early = follow_up(&starting, &space, "sp1", repo.path(), "C1", "why?", 9).unwrap_err();
 
         assert_eq!(
-            early.to_string(),
-            "the worker of run `fix-anchors` is still starting, so nothing was sent: run `heelr review follow-up --now` again once it reports"
+            format!("{early:#}"),
+            "run `heelr review follow-up --now` again once the worker reports: the worker of run `fix-anchors` is still starting, so nothing was sent"
         );
     }
 
@@ -1007,9 +1014,9 @@ mod tests {
             thread.to_text()
         );
         assert_eq!(
-            none.unwrap_err().to_string(),
+            format!("{:#}", none.unwrap_err()),
             format!(
-                "the review of {} holds no follow-up that was sent at once on C2: `heelr review read --submission <id>` prints one a submission sent",
+                "`heelr review read --submission <id>` prints a follow-up that a submission sent: the review of {} holds no follow-up that was sent at once on C2",
                 name_of(&repo)
             )
         );

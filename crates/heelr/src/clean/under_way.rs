@@ -121,7 +121,7 @@ impl<'a> Removing<'a> {
         let said = match &result {
             Ok(_) => self.say(None),
             Err(error) => {
-                failure.why = error.to_string();
+                failure.why = format!("{error:#}");
                 self.say(Some(&failure))
             }
         };

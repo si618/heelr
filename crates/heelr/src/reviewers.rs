@@ -17,6 +17,10 @@ use crate::findings::Reviewer;
 use crate::playbook::{self, Playbook};
 use crate::state::Space;
 
+/// The step that adds the reviewers Heelr ships, for [`Error::NoReviewer`].
+const INSTALL_REVIEWERS: &str =
+    "run `just install-playbooks` in a clone of Heelr for the reviewers it ships";
+
 /// The folder that holds the reviewers, beside the engineer's settings file.
 pub const FOLDER: &str = "reviewers";
 
@@ -126,10 +130,10 @@ impl Listed {
 ///
 /// Returns [`Error::NoConfigFolder`] when `settings` is `None` or has no parent folder.
 pub fn folder(settings: Option<&Path>) -> anyhow::Result<PathBuf> {
-    Ok(settings
+    settings
         .and_then(Path::parent)
         .map(|config| config.join(FOLDER))
-        .ok_or(Error::NoConfigFolder)?)
+        .ok_or_else(crate::settings::no_config_folder)
 }
 
 /// The reviewer Heelr builds in under `name`, when it builds one.
@@ -207,14 +211,17 @@ pub fn find(folder: &Path, name: &str) -> anyhow::Result<ReviewerFile> {
     if path.is_file() {
         return Ok(read(name, path)?);
     }
-    Ok(built_in(name).ok_or_else(|| Error::NoReviewer {
-        name: name.to_string(),
-        folder: folder.to_path_buf(),
-        names: list(folder).map_or_else(
-            |_| Vec::new(),
-            |listed| listed.reviewers.into_iter().map(|it| it.name).collect(),
-        ),
-    })?)
+    built_in(name).ok_or_else(|| {
+        Error::NoReviewer {
+            name: name.to_string(),
+            folder: folder.to_path_buf(),
+            names: list(folder).map_or_else(
+                |_| Vec::new(),
+                |listed| listed.reviewers.into_iter().map(|it| it.name).collect(),
+            ),
+        }
+        .advise(INSTALL_REVIEWERS)
+    })
 }
 
 /// The reviewers a space with `playbook` keeps a copy of, read from `folder`: each one the
@@ -404,15 +411,18 @@ pub fn of_reviewer(space: &Space, reviewer: Reviewer) -> anyhow::Result<Reviewer
     if path.is_file() {
         return Ok(read(name, path)?);
     }
-    Ok(built_in(name).ok_or_else(|| Error::NoReviewer {
-        name: name.to_string(),
-        folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
-        names: vec![
-            Reviewer::STANDARDS.to_string(),
-            "security".to_string(),
-            "adversary".to_string(),
-        ],
-    })?)
+    built_in(name).ok_or_else(|| {
+        Error::NoReviewer {
+            name: name.to_string(),
+            folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+            names: vec![
+                Reviewer::STANDARDS.to_string(),
+                "security".to_string(),
+                "adversary".to_string(),
+            ],
+        }
+        .advise(INSTALL_REVIEWERS)
+    })
 }
 
 #[cfg(test)]

@@ -91,8 +91,8 @@ fn add_refuses_a_comment_the_worker_has_not_answered() {
 
     let error = result.unwrap_err();
     assert_eq!(
-        error.to_string(),
-        "the worker hasn't answered C2, so there's nothing to follow up on: `heelr review show` prints each comment's latest answer"
+        format!("{error:#}"),
+        "`heelr review show` prints each comment's latest answer: the worker hasn't answered C2, so there's nothing to follow up on"
     );
     assert_eq!(log_lines(&space, &repo), before);
 }

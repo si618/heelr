@@ -58,9 +58,9 @@ fn read_refuses_an_id_the_log_does_not_hold_and_an_approval_with_no_file() {
         Some(Error::NoSubmission { .. })
     );
     assert_eq!(
-        unknown.to_string(),
+        format!("{unknown:#}"),
         format!(
-            "the review of {} holds nothing to read for submission S2: `heelr review show` lists each submission",
+            "`heelr review show` lists each submission: the review of {} holds nothing to read for submission S2",
             name_of(&repo)
         )
     );

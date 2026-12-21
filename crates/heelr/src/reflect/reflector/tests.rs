@@ -232,7 +232,7 @@ fn read_refuses_while_a_reflector_still_reads_and_writes_nothing() {
 
     assert_eq!(
         result.unwrap_err().to_string(),
-        "a reflector still reads reflection 1, in terminal t5: wait for it, or close its tab to end it"
+        "a reflector still reads reflection 1, in terminal t5"
     );
     assert!(!space.reflection(2).exists());
     assert!(hc.launched.borrow().is_empty());
@@ -274,14 +274,14 @@ fn read_that_cannot_start_the_reflector_says_where_the_reflection_is_and_keeps_i
 
     let result = read(&hc, state.path(), None, &Installed::default(), AT);
 
-    let error = result.unwrap_err().to_string();
+    let error = format!("{:#}", result.unwrap_err());
     let path = space.reflection(1);
     assert!(
         error.starts_with(&format!(
-            "wrote reflection 1 to {}, and couldn't start a reflector on it: ",
+            "wrote reflection 1 to {}, and couldn't start a reflector on it, so its learnings stay unread until the next reflection: ",
             path.display()
         )),
-        "{error}"
+        "{error:#}"
     );
     assert!(path.is_file());
     assert_eq!(ids(&unread(&space).unwrap()), ["L1"]);

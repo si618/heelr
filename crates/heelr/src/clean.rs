@@ -198,7 +198,7 @@ impl Cleaned {
         )];
         if let Some(failed) = &self.failed {
             lines.push(format!(
-                "  this is what's left, because the last removal failed: {failed}"
+                "  this is what's left, because the last removal failed: {failed:#}"
             ));
         }
         if !self.runs.is_empty() {

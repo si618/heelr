@@ -92,8 +92,8 @@ fn suggest_refuses_one_that_cites_nothing_and_records_nothing() {
     let result = suggest(&as_reflector("1"), state.path(), note(&[], &[]), AT);
 
     assert_eq!(
-        result.unwrap_err().to_string(),
-        "a suggestion cites what it rests on: pass --learning with a learning's id, or --digest with the id of a line of the digest"
+        format!("{:#}", result.unwrap_err()),
+        "pass --learning with a learning's id, or --digest with the id of a line of the digest: the suggestion cites nothing"
     );
     assert!(!space.suggestions().path().exists());
 }

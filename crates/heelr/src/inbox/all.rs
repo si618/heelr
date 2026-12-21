@@ -79,7 +79,7 @@ impl All {
             let space = space_shown(&summary.space, summary.space_name.as_deref());
             let mut line = format!("space {space}");
             if let Some(error) = &summary.error {
-                let _ = write!(line, ": {error}");
+                let _ = write!(line, ": {error:#}");
                 lines.push(line);
                 continue;
             }
@@ -159,7 +159,7 @@ fn summary(hc: &impl Hc, root: &Path, space: &str, at: u64) -> Summary {
                 drover: None,
                 working: 0,
                 inbox: Vec::new(),
-                error: Some(error.to_string()),
+                error: Some(format!("{error:#}")),
             };
         }
     };

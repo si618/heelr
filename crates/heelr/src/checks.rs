@@ -141,7 +141,7 @@ pub fn run_all(
                     folder: checks.folder.clone(),
                     code,
                 }
-                .into());
+                .advise("fix what the check reports, then run `heelr run deliver` again"));
             }
             Err(source) => {
                 return Err(Error::CheckNotStarted {

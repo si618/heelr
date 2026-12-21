@@ -12,7 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::comments::Comment;
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::follow_ups::FollowUp;
 use crate::git;
 use crate::hc::{Hc, REVIEW_LABEL, REVIEWER_LABEL, ROUND_LABEL, Role};
@@ -704,7 +704,7 @@ pub(crate) fn review_of(space: &Space, folder: &Path) -> anyhow::Result<(String,
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
     if rounds.is_empty() {
-        return Err(Error::NoReview { worktree }.into());
+        return Err(Error::NoReview { worktree }.advise(advice::NO_REVIEW));
     }
     Ok((worktree, rounds))
 }
@@ -806,7 +806,9 @@ pub fn record(
         ("failure scenario", &report.failure_scenario),
     ] {
         if text.trim().is_empty() {
-            return Err(Error::FindingIncomplete { what }.into());
+            return Err(
+                Error::FindingIncomplete { what }.advise("say what goes wrong, and for whom")
+            );
         }
     }
     // A note says what nobody on the run can settle, and the run didn't make a file's
@@ -818,13 +820,16 @@ pub fn record(
             file: report.file.clone(),
             branch: merged.branch.clone(),
         }
-        .into());
+        .advise("record a note only on a file the run changed"));
     }
     let end_line = report.end_line.unwrap_or(report.line);
-    let place = |reason: String| Error::FindingPlace {
-        file: report.file.clone(),
-        line: report.line,
-        reason,
+    let place = |reason: String| {
+        Error::FindingPlace {
+            file: report.file.clone(),
+            line: report.line,
+            reason,
+        }
+        .advise(advice::PLACE)
     };
     let lines = git::lines(&round.root, &round.snapshot, &report.file)?
         .ok_or_else(|| place(format!("round {} holds no such file", round.n)))?;
@@ -834,8 +839,7 @@ pub fn record(
             "the file has {} lines in round {}",
             lines.len(),
             round.n
-        ))
-        .into());
+        )));
     }
     let code = lines[first - 1..last].join("\n");
     let key = key(&report.file, &code);
@@ -922,10 +926,11 @@ pub fn vote(
             id: id.to_string(),
             worktree,
         }
-        .into());
+        .advise(advice::NO_FINDING));
     };
     if reason.trim().is_empty() {
-        return Err(Error::FindingIncomplete { what: "reason" }.into());
+        return Err(Error::FindingIncomplete { what: "reason" }
+            .advise("say why the finding is real, or why it isn't"));
     }
     let vote = Vote {
         finding: id.to_string(),
@@ -976,13 +981,14 @@ pub fn reply(
         let id = id.to_string();
         // A comment's id starts with C, so the error names what the worker meant.
         return Err(if id.starts_with('C') {
-            Error::NoComment { id, worktree }.into()
+            Error::NoComment { id, worktree }.advise(advice::NO_COMMENT)
         } else {
-            Error::NoFinding { id, worktree }.into()
+            Error::NoFinding { id, worktree }.advise(advice::NO_FINDING)
         });
     }
     if note.trim().is_empty() {
-        return Err(Error::FindingIncomplete { what: "note" }.into());
+        return Err(Error::FindingIncomplete { what: "note" }
+            .advise("say what you changed, or why you changed nothing"));
     }
     let reply = Reply {
         on: id.to_string(),

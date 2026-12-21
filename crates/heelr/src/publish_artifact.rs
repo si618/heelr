@@ -211,7 +211,9 @@ fn check_url(url: &str) -> anyhow::Result<()> {
         return Err(Error::ArtifactUrl {
             url: url.to_string(),
         }
-        .into());
+        .advise(
+            "give a URL that starts `https://claude.ai/artifact/` or `https://claude.ai/code/artifact/`, followed by only letters, digits, `-`, and `_`",
+        ));
     }
     Ok(())
 }

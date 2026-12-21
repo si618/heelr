@@ -68,9 +68,9 @@ pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> anyho
         }
         Platform::Windows => folder("LOCALAPPDATA"),
     };
-    Ok(parent
-        .map(|parent| parent.join("heelr"))
-        .ok_or(Error::NoStateFolder)?)
+    parent.map(|parent| parent.join("heelr")).ok_or_else(|| {
+        Error::NoStateFolder.advise("set HEELR_STATE, or HOME (LOCALAPPDATA on Windows)")
+    })
 }
 
 /// The state folder for this process.

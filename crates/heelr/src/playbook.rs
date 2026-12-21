@@ -163,10 +163,10 @@ impl Listed {
 ///
 /// Returns [`Error::NoConfigFolder`] when `settings` is `None` or has no parent folder.
 pub fn folder(settings: Option<&Path>) -> anyhow::Result<PathBuf> {
-    Ok(settings
+    settings
         .and_then(Path::parent)
         .map(|config| config.join(FOLDER))
-        .ok_or(Error::NoConfigFolder)?)
+        .ok_or_else(crate::settings::no_config_folder)
 }
 
 /// Checks that `name` can be a file name: 1 to 64 lowercase letters, digits, `-`, and `_`.
@@ -251,7 +251,7 @@ fn read(name: &str, path: PathBuf) -> Result<Playbook, Error> {
 /// reading.
 pub(crate) fn unreadable(error: &Error) -> String {
     match error {
-        Error::State { source, .. } => format!("can't be read: {source}"),
+        Error::State { source, .. } => format!("can't be read: {source:#}"),
         other => format!("can't be read: {other}"),
     }
 }
@@ -343,16 +343,24 @@ pub fn find(folder: &Path, name: &str) -> anyhow::Result<Playbook> {
         return Ok(built_in());
     }
     if !path.is_file() {
-        return Err(Error::NoPlaybook {
+        let names: Vec<String> = list(folder)?
+            .playbooks
+            .into_iter()
+            .map(|playbook| playbook.name)
+            .collect();
+        let empty = names.is_empty();
+        let error = Error::NoPlaybook {
             name: name.to_string(),
             folder: folder.to_path_buf(),
-            names: list(folder)?
-                .playbooks
-                .into_iter()
-                .map(|playbook| playbook.name)
-                .collect(),
-        }
-        .into());
+            names,
+        };
+        return Err(if empty {
+            error.advise(
+                "run `just install-playbooks` in a clone of Heelr, or add a Markdown file to the folder",
+            )
+        } else {
+            error.into()
+        });
     }
     Ok(read(name, path)?)
 }
@@ -633,7 +641,7 @@ mod tests {
         assert_eq!(names, &["default", "mine"]);
         assert!(
             error.to_string().contains("it has `default`, `mine`"),
-            "{error}"
+            "{error:#}"
         );
     }
 

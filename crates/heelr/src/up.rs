@@ -505,7 +505,9 @@ pub(crate) fn up_with(
             return Err(Error::PlaybookDrover {
                 address: address.clone(),
             }
-            .into());
+            .advise(
+                "end the drover with `heelr down --drover`, then run `heelr up --playbook` again",
+            ));
         }
         (Some(_), None) => {}
         (None, _) => require_template(hc, template)?,
@@ -674,7 +676,7 @@ fn settings_lines(space: &Space) -> Vec<String> {
             .iter()
             .filter_map(|news| news.detail.clone())
             .collect(),
-        Err(error) => vec![format!("couldn't read them: {error}")],
+        Err(error) => vec![format!("couldn't read them: {error:#}")],
     }
 }
 
@@ -713,10 +715,10 @@ mod tests {
 
         let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false);
 
-        let refused = result.unwrap_err().to_string();
+        let refused = format!("{:#}", result.unwrap_err());
         assert_eq!(
             refused,
-            "can't start a drover: space sp1 is paused since 1970-01-01 00:00 UTC, so run `heelr resume` to resume it first"
+            "run `heelr resume` first: can't start a drover: space sp1 has been paused since 1970-01-01 00:00 UTC"
         );
         assert!(hc.launched.borrow().is_empty());
         assert!(hc.programs.borrow().is_empty());

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::comments::{Comment, place};
 pub use crate::drover_label::DroverLabel;
 use crate::drover_label::tell_drover;
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Reached, Sent};
 use crate::follow_ups;
@@ -366,13 +366,13 @@ pub fn submit(
 ) -> anyhow::Result<Submitted> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
     let round = match said.round {
-        Some(n) => rounds
-            .iter()
-            .find(|round| round.n == n)
-            .ok_or(Error::NoRound {
+        Some(n) => rounds.iter().find(|round| round.n == n).ok_or_else(|| {
+            Error::NoRound {
                 worktree: worktree.clone(),
                 round: n,
-            })?,
+            }
+            .advise(advice::NO_ROUND)
+        })?,
         None => rounds
             .last()
             .expect("`review_of` should refuse a review with no round"),
@@ -406,7 +406,9 @@ pub fn submit(
                 && agreed.is_empty()
                 && body.is_none();
             if says_nothing && said.verdict != Verdict::Approve {
-                return Err(Error::SubmitEmpty.into());
+                return Err(Error::SubmitEmpty.advise(
+                    "add a comment with `heelr review comment`, or say what you want with `--body`. Only `--verdict approve` needs neither",
+                ));
             }
             // A verdict the round already has decides nothing new. An approval that says
             // nothing more is refused, because Enter in a review pane gave it by mistake.
@@ -419,7 +421,7 @@ pub fn submit(
                     round: round.n,
                     submission: first.clone(),
                 }
-                .into());
+                .advise("say something with `--body` to send the worker more, or give another verdict"));
             }
             let submission = Submission {
                 id: format!("S{}", submissions_in(entries).len() + 1),
@@ -629,16 +631,22 @@ fn verdict_value(worktree: &str, submission: &Submission) -> String {
 
 /// An error of [`fixes::send`] as the engineer who ran `command` reads it. The watcher
 /// tries again at its next heartbeat, and a command runs once.
-pub(crate) fn by_hand(command: &'static str) -> impl Fn(Error) -> Error {
+pub(crate) fn by_hand(command: &'static str) -> impl Fn(Error) -> anyhow::Error {
     move |error| match error {
-        Error::WorkerLeft { run, address } => Error::WorkerShell {
-            run,
-            address,
-            command,
-        },
-        Error::WorkerStarting { run } => Error::SubmitEarly { run, command },
-        other => other,
+        Error::WorkerLeft { run, address } => worker_shell(run, address, command),
+        Error::WorkerStarting { run } => Error::SubmitEarly { run }
+            .advise(format!("run `{command}` again once the worker reports")),
+        other => other.into(),
     }
+}
+
+/// [`Error::WorkerShell`] for the worker of `run` in `address`, with the steps that start it
+/// again for the engineer who ran `command`.
+pub(crate) fn worker_shell(run: String, address: String, command: &str) -> anyhow::Error {
+    let advice = format!(
+        "end that terminal with `hc kill {address}`, then run `{command}` again, and Heelr starts the worker again"
+    );
+    Error::WorkerShell { run, address }.advise(advice)
 }
 
 /// The line the worker is sent.
@@ -944,9 +952,12 @@ impl Read {
 /// the log or the submission's file can't be read.
 pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
     let (worktree, _) = findings::review_of(space, folder)?;
-    let none = || Error::NoSubmission {
-        id: id.to_string(),
-        worktree: worktree.clone(),
+    let none = || {
+        Error::NoSubmission {
+            id: id.to_string(),
+            worktree: worktree.clone(),
+        }
+        .advise("`heelr review show` lists each submission")
     };
     let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
     let submission = submissions_in(&entries)
@@ -956,7 +967,7 @@ pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
     let path = space.submission(&worktree, &submission.id);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none()),
         Err(source) => return Err(Error::State { path, source }.into()),
     };
     Ok(Read {

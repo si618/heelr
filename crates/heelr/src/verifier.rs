@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::demo;
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Finding, Thread};
 use crate::git;
 use crate::hc::{
@@ -109,7 +109,7 @@ pub fn start(
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
     let Some(round) = rounds.last() else {
-        return Err(Error::NoReview { worktree }.into());
+        return Err(Error::NoReview { worktree }.advise(advice::NO_REVIEW));
     };
     judge(hc, space, space_id, &worktree, round, verifiers)
 }
@@ -151,7 +151,7 @@ pub(crate) fn judge(
             worktree,
             round: round.n,
         }
-        .into());
+        .advise(advice::REVIEW_SHOW));
     }
 
     let ids: Vec<String> = waiting

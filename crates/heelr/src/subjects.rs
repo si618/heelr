@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 
 use crate::comments::{self, Comment};
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Entry, Finding};
 use crate::verifier::{fence, one_line};
 
@@ -28,17 +28,17 @@ impl<'a> Subject<'a> {
     pub(crate) fn find(entries: &'a [Entry], id: &str, worktree: &str) -> anyhow::Result<Self> {
         let shown = findings::thread_of(entries, id).map(|thread| thread.finding.id);
         let id = shown.as_deref().unwrap_or(id);
-        Ok(Self::all(entries)
+        Self::all(entries)
             .into_iter()
             .find(|subject| subject.id() == id)
             .ok_or_else(|| {
                 let (id, worktree) = (id.to_string(), worktree.to_string());
                 if id.starts_with('C') {
-                    Error::NoComment { id, worktree }
+                    Error::NoComment { id, worktree }.advise(advice::NO_COMMENT)
                 } else {
-                    Error::NoFinding { id, worktree }
+                    Error::NoFinding { id, worktree }.advise(advice::NO_FINDING)
                 }
-            })?)
+            })
     }
 
     /// Every thread in `entries`, in the order the log holds them: each comment, and

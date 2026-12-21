@@ -261,6 +261,12 @@ impl Undocked {
     }
 }
 
+/// [`Error::NoAppHome`], with the ways to give one.
+fn no_app_home() -> anyhow::Error {
+    Error::NoAppHome
+        .advise("pass --app-home, or set HERDR_APP_HOME, or HOME (USERPROFILE on Windows)")
+}
+
 /// Docks Heelr into the layout `name` of the app home, or into the one the app shows.
 /// A layout of the engineer's own is changed in place. One the app ships is copied to
 /// [`COPY`] first, unless that layout is already there, and the copy is docked into.
@@ -271,7 +277,7 @@ impl Undocked {
 /// can't be a layout's file name. Returns [`Error::Layout`] when the layout can't be read or
 /// written, has no place for the panel or the signal, or is the one `just install-layouts` made.
 pub fn dock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Docked> {
-    let home = home.ok_or(Error::NoAppHome)?;
+    let home = home.ok_or_else(no_app_home)?;
     let shown = shown_layout(home);
     let named = checked(name.unwrap_or(&shown))?;
     let from = is_shipped(home, named).then(|| named.to_string());
@@ -323,7 +329,7 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Docked> {
 /// can't be a layout's file name. Returns [`Error::Layout`] when the layout can't be read or
 /// written.
 pub fn undock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Undocked> {
-    let home = home.ok_or(Error::NoAppHome)?;
+    let home = home.ok_or_else(no_app_home)?;
     let shown = shown_layout(home);
     let named = checked(name.unwrap_or(&shown))?;
     let layout = if is_shipped(home, named) { COPY } else { named };
@@ -367,7 +373,7 @@ fn checked(name: &str) -> anyhow::Result<&str> {
         Err(Error::LayoutName {
             name: name.to_string(),
         }
-        .into())
+        .advise("name a file in the app home's layouts folder, without its .json"))
     }
 }
 

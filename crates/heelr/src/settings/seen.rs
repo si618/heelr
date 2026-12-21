@@ -69,7 +69,7 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
                 vec![News::setting(
                     at,
                     format!(
-                        "{error}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
+                        "{error:#}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
                         space_id(space)
                     ),
                 )]

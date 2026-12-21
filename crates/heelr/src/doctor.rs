@@ -236,7 +236,7 @@ pub fn with_space(
             report.push(Check {
                 id,
                 outcome: Outcome::Warn,
-                summary: format!("space {space}'s terminals weren't read: {error}"),
+                summary: format!("space {space}'s terminals weren't read: {error:#}"),
                 fix: Some("heelr status".to_string()),
             });
             return report;
@@ -336,7 +336,7 @@ fn check_found(
         return Check {
             id,
             outcome: Outcome::Fail,
-            summary: error.to_string(),
+            summary: format!("{error:#}"),
             fix: Some(match location.found {
                 Found::Named => "set HEELR_HC to the path of hc, or unset it".to_string(),
                 Found::Beside | Found::Path => {
@@ -442,7 +442,7 @@ fn check_machines(version: &str, machines: anyhow::Result<Vec<Machine>>) -> Chec
             return Check {
                 id,
                 outcome: Outcome::Warn,
-                summary: format!("the other machines weren't read: {error}"),
+                summary: format!("the other machines weren't read: {error:#}"),
                 fix: Some("hc machine ls".to_string()),
             };
         }
@@ -538,7 +538,7 @@ fn check_reach(own: &str, reach: Option<&[(&str, anyhow::Result<String>)]>) -> C
             ),
             Err(error) => (
                 format!(
-                    "heelr doesn't start through hc on the machine {machine}, so a space there shows no panel: {error}"
+                    "heelr doesn't start through hc on the machine {machine}, so a space there shows no panel: {error:#}"
                 ),
                 format!("run `just install-cli` on {machine}, if spaces live there"),
             ),
@@ -816,7 +816,7 @@ fn check_core(hc_version: &str, core: anyhow::Result<Core>) -> Check {
         Err(error) => Check {
             id,
             outcome: Outcome::Fail,
-            summary: format!("the core didn't answer: {error}"),
+            summary: format!("the core didn't answer: {error:#}"),
             fix: Some("hc server start".to_string()),
         },
         Ok(core)

@@ -174,9 +174,9 @@ fn done_refuses_a_run_with_uncommitted_changes_and_names_its_folder() {
     let refused = done(&hc, state.path(), None, "fix-anchors", false, 4).unwrap_err();
 
     assert_eq!(
-        refused.to_string(),
+        format!("{refused:#}"),
         format!(
-            "the run `fix-anchors` has changes in {} that no commit holds, so it isn't done: ask the engineer what becomes of them",
+            "ask the engineer what becomes of the changes, because the run isn't done: the run `fix-anchors` has changes in {} that no commit holds",
             work.path().display()
         )
     );
@@ -375,14 +375,15 @@ fn done_that_can_neither_label_nor_end_the_worker_says_both() {
     hc.refuse_label.set(true);
     hc.refuse_kill.set(true);
 
-    let error = done(&hc, state.path(), None, "fix-anchors", false, 7)
-        .unwrap_err()
-        .to_string();
+    let error = format!(
+        "{:#}",
+        done(&hc, state.path(), None, "fix-anchors", false, 7).unwrap_err()
+    );
 
-    assert!(error.contains("`hc kill` failed"), "{error}");
+    assert!(error.contains("`hc kill` failed"), "{error:#}");
     assert!(
         error.contains("couldn't label terminal t2 `heelr.done`"),
-        "{error}"
+        "{error:#}"
     );
 }
 
@@ -495,7 +496,7 @@ fn done_ends_the_worker_when_it_can_not_end_the_runs_submissions() {
     let text = ended.to_text();
     assert!(
         text.ends_with(&format!(
-            "\ncouldn't end the submissions that waited for its worker: {why}\nrun `heelr run done fix-anchors` again once the space's inbox.jsonl can be written, or a new run named fix-anchors would get them"
+            "\ncouldn't end the submissions that waited for its worker: {why:#}\nrun `heelr run done fix-anchors` again once the space's inbox.jsonl can be written, or a new run named fix-anchors would get them"
         )),
         "{text}"
     );
@@ -789,8 +790,8 @@ fn done_with_worktree_refuses_a_branch_with_a_commit_no_remote_holds_and_changes
     let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
 
     assert_eq!(
-        refused.to_string(),
-        "the run `fix-anchors` has 1 commit on its branch fix-anchors that no remote holds, so its worktree and branch weren't removed, and it isn't done: ask the engineer whether to push them, or to keep the branch with `heelr run done fix-anchors`"
+        format!("{refused:#}"),
+        "ask the engineer whether to push the commits, or to keep the branch with `heelr run done fix-anchors`. The run isn't done, and its worktree and branch stay: the run `fix-anchors` has 1 commit on its branch fix-anchors that no remote holds"
     );
     assert!(made.folder.is_dir());
     assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
@@ -824,8 +825,8 @@ fn done_with_worktree_refuses_a_run_heelr_made_no_worktree_for() {
     let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
 
     assert_eq!(
-        refused.to_string(),
-        "the run `fix-anchors` wasn't started with `--worktree`, so Heelr has no worktree of its to remove: run `heelr run done fix-anchors` without `--worktree`"
+        format!("{refused:#}"),
+        "run `heelr run done fix-anchors` without `--worktree`: the run `fix-anchors` wasn't started with `--worktree`"
     );
     assert_eq!(news_in(state.path()), []);
 }

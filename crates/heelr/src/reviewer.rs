@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::demo;
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Reviewer, Thread};
 use crate::fixes;
 use crate::git::{self, Change};
@@ -174,7 +174,7 @@ pub(crate) fn read(
 ) -> anyhow::Result<Reading> {
     let worktree = worktree.to_string();
     let Some(round) = rounds.last() else {
-        return Err(Error::NoReview { worktree }.into());
+        return Err(Error::NoReview { worktree }.advise(advice::NO_REVIEW));
     };
     let root = &round.root;
     let template = template_of(space);
@@ -201,7 +201,7 @@ pub(crate) fn read(
             worktree,
             round: round.n,
         }
-        .into());
+        .advise("change the work, then start the next round"));
     }
 
     // A round compares with the latest earlier one this reviewer read in full, so work in a

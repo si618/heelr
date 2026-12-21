@@ -130,7 +130,10 @@ impl<'a, W: Write> Journal<'a, W> {
             Ok(()) => kept.failed = false,
             Err(error) => {
                 if !kept.failed {
-                    let _ = writeln!(self.out, "couldn't keep this in the watcher's log: {error}");
+                    let _ = writeln!(
+                        self.out,
+                        "couldn't keep this in the watcher's log: {error:#}"
+                    );
                 }
                 kept.failed = true;
             }

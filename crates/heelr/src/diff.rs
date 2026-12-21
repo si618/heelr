@@ -10,7 +10,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::comments::{self, Comment, Side};
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Entry, Reply, Reviewer, Thread};
 use crate::follow_ups::{self, Listed};
 use crate::git::{self, Change};
@@ -273,8 +273,10 @@ fn read(
     };
     let Some(found) = found else {
         return Err(match round {
-            Some(round) if !rounds.is_empty() => Error::NoRound { worktree, round }.into(),
-            _ => Error::NoReview { worktree }.into(),
+            Some(round) if !rounds.is_empty() => {
+                Error::NoRound { worktree, round }.advise(advice::NO_ROUND)
+            }
+            _ => Error::NoReview { worktree }.advise(advice::NO_REVIEW),
         });
     };
     let changes = git::changes(&root, &found.base, &found.snapshot)?;
