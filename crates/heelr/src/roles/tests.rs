@@ -113,6 +113,7 @@ fn runs_follows_the_table_each_command_is_built_for() {
             ("heelr run status", vec!["worker"]),
             ("heelr run deliver", vec!["worker"]),
             ("heelr run done", vec!["drover"]),
+            ("heelr news read", vec!["drover"]),
             ("heelr news wait", vec!["drover"]),
             ("heelr review finding", vec!["reviewer"]),
             ("heelr review vote", vec!["verifier"]),

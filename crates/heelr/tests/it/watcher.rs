@@ -616,7 +616,7 @@ fn hold_news() -> HeldNews {
     thread::sleep(Duration::from_secs(2));
     herd.hc(&["keys", &engineer, "h", "a", "l", "f"]);
     herd.start_run("broken", &json!([{ "run": ["git", "not-a-git-command"] }]));
-    wait_written(&herd, &format!("`hc` holds the news for {drover}"));
+    wait_written(&herd, &format!("`hc` holds the nudge for {drover}"));
     HeldNews {
         herd,
         drover,
@@ -639,7 +639,7 @@ fn news_waits_for_the_engineers_draft_and_goes_once_when_they_clear_it() {
     thread::sleep(HC_LIMIT + Duration::from_secs(3));
     let heard_early = held.got.exists();
     herd.hc(&["keys", &held.engineer, "ctrl+u"]);
-    wait_written(herd, &format!("{} took the news `hc` held", held.drover));
+    wait_written(herd, &format!("{} took the nudge `hc` held", held.drover));
     // Long enough for a second send, which a watcher makes at its next event.
     thread::sleep(Duration::from_secs(3));
 
@@ -659,12 +659,12 @@ fn news_held_for_a_watcher_that_was_killed_goes_once_from_the_next() {
 
     let status = herd.status();
     let held_again = Instant::now();
-    while watch_log(herd).matches("`hc` holds the news").count() < 2 {
+    while watch_log(herd).matches("`hc` holds the nudge").count() < 2 {
         assert!(held_again.elapsed() < PATIENCE, "{}", watch_log(herd));
         thread::sleep(Duration::from_millis(100));
     }
     herd.hc(&["keys", &held.engineer, "ctrl+u"]);
-    wait_written(herd, &format!("{} took the news `hc` held", held.drover));
+    wait_written(herd, &format!("{} took the nudge `hc` held", held.drover));
     // Long enough for the killed watcher's line, if `hc` still held it.
     thread::sleep(Duration::from_secs(3));
 

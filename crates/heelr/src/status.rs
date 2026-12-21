@@ -246,6 +246,8 @@ pub(crate) struct Gathered {
     pub untold: Vec<News>,
     /// When a `heelr news wait` last said it was running for the drover.
     pub waited: Option<u64>,
+    /// The last nudge the watcher typed into a drover's terminal.
+    pub nudged: Option<watch::Nudged>,
     pub demo: Option<Notice>,
     /// The space's pause, while `heelr pause` has it paused.
     pub paused: Option<Paused>,
@@ -313,6 +315,7 @@ fn gather_from(hc: &impl Hc, root: &Path, space: &str, seen: Vec<Seen>) -> Resul
         held_down: folder.watcher_down().exists(),
         untold,
         waited: watch::last_wait(&folder),
+        nudged: watch::last_nudge(&folder),
         demo: demo::notice(hc, root, Some(&space))?,
         space_name: terminals.iter().find_map(|entry| entry.space_name.clone()),
         space,

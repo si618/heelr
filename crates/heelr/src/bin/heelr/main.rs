@@ -584,17 +584,29 @@ fn session_command(hc: &HcCli) -> Result<(String, ExitCode), Error> {
 }
 
 fn news_command(hc: &HcCli, command: NewsCommand) -> Result<(String, ExitCode), Error> {
-    let NewsCommand::Wait { held, space, json } = command;
-    roles::check(hc, Checked::NewsWait, None)?;
-    let root = state::root_from_env()?;
-    let caught = news_wait::wait(
-        hc,
-        &root,
-        space.as_deref(),
-        Duration::from_secs(held),
-        run::now,
-        thread::sleep,
-    )?;
+    let (caught, json) = match command {
+        NewsCommand::Read { space, json } => {
+            roles::check(hc, Checked::NewsRead, None)?;
+            let root = state::root_from_env()?;
+            (
+                news_wait::read(hc, &root, space.as_deref(), run::now())?,
+                json,
+            )
+        }
+        NewsCommand::Wait { held, space, json } => {
+            roles::check(hc, Checked::NewsWait, None)?;
+            let root = state::root_from_env()?;
+            let caught = news_wait::wait(
+                hc,
+                &root,
+                space.as_deref(),
+                Duration::from_secs(held),
+                run::now,
+                thread::sleep,
+            )?;
+            (caught, json)
+        }
+    };
     Ok((
         render(&caught, json, news_wait::Caught::to_text),
         ExitCode::SUCCESS,

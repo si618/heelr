@@ -4,6 +4,9 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
+/// Tells the drover to run `heelr news read`, without carrying any news.
+pub const NUDGE: &str = "heelr news waits: run `heelr news read`";
+
 /// What changed for a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -56,7 +59,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Whether the drover is sent this news. The rest only updates the log.
+    /// Whether the drover is nudged for this news, and reads it. The rest only updates the
+    /// log.
     pub const fn needs_judgement(self) -> bool {
         !matches!(
             self,
@@ -152,8 +156,8 @@ impl News {
     }
 
     /// The id that names this piece of news to the drover: eight hexadecimal digits of the
-    /// FNV-1a hash of its line in `news.jsonl`. The watcher's line and `heelr news wait` both
-    /// carry it, so a drover that gets one piece both ways can tell.
+    /// FNV-1a hash of its line in `news.jsonl`. `heelr news read` and `heelr news wait` both
+    /// print it, so a drover can tell a piece it has handled.
     pub fn id(&self) -> String {
         let line = serde_json::to_string(self).expect("news always serialises");
         let hash = line.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
@@ -162,7 +166,7 @@ impl News {
         format!("{hash:08x}")
     }
 
-    /// The line that tells the drover of it, with its id.
+    /// The line `heelr news read` and `heelr news wait` print for it, with its id.
     pub fn to_message(&self) -> String {
         format!("heelr news {}: {}", self.id(), self.to_text())
     }

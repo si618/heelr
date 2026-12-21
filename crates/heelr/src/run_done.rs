@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::error::Error;
 use crate::git;
-use crate::hc::{DONE_LABEL, Hc, RUN_LABEL, SPACE_LABEL, find_labelled, space_of};
+use crate::hc::{DONE_LABEL, Hc, RUN_LABEL, SPACE_LABEL, find_labelled, own_space_of};
 use crate::run::worktree::{self, Worktree};
 use crate::run::{check_name, latest_progress, work_folders};
 use crate::state::Space;
@@ -118,20 +118,7 @@ pub fn done(
     at: u64,
 ) -> Result<Done, Error> {
     check_name(run)?;
-    let space_id = space_of(hc, space)?;
-    let own = match hc.own_address() {
-        Some(address) => hc.terminal(address)?.labels.remove(SPACE_LABEL),
-        None => None,
-    };
-    if let Some(own) = own
-        && own != space_id
-    {
-        return Err(Error::OtherSpace {
-            command: "heelr run done",
-            own,
-            space: space_id,
-        });
-    }
+    let space_id = own_space_of(hc, space, "heelr run done")?;
     let space = Space::new(root, &space_id)?;
     let live = find_labelled(hc, &space_id, RUN_LABEL, run)?;
     let last = space

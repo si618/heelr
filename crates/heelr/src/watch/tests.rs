@@ -56,11 +56,6 @@ fn ready(run: &str, at: u64) -> News {
     }
 }
 
-/// The runs of `pending`, in order.
-fn runs_of(pending: &VecDeque<News>) -> Vec<&str> {
-    pending.iter().map(|news| news.run.as_str()).collect()
-}
-
 /// A space of its own.
 fn a_space() -> (tempfile::TempDir, Space) {
     let state = tempfile::tempdir().unwrap();
@@ -68,113 +63,136 @@ fn a_space() -> (tempfile::TempDir, Space) {
     (state, space)
 }
 
-#[test]
-fn deliver_sends_the_oldest_message_first() {
-    let (_state, space) = a_space();
-    let hc = FakeHc::default();
-    let mut pending = VecDeque::from([ready("first", 1), ready("second", 2)]);
+/// A space whose watcher started at 0, with `log` in its news log.
+fn a_space_with(log: &[News]) -> (tempfile::TempDir, Space) {
+    let (state, space) = a_space();
+    taken::not_taken(&space, &[], 0).unwrap();
+    for item in log {
+        space.news().append(item).unwrap();
+    }
+    (state, space)
+}
 
-    deliver(
-        &hc,
-        &space,
-        Some("t1"),
-        &mut Outbox::default(),
-        &mut pending,
-        5,
+/// Calls `nudge` for drover `drover` at `at`, and returns what it said and found.
+fn nudged_at<'h>(
+    hc: &'h FakeHc,
+    space: &Space,
+    drover: Option<&str>,
+    outbox: &mut Outbox<'h>,
+    at: u64,
+) -> (Option<String>, Waits) {
+    let mut waits = Waits::Owed;
+    let why = nudge(
+        hc,
+        space,
+        drover,
+        outbox,
+        &mut waits,
+        at,
         &mut journal(&mut Vec::new()),
     );
+    (why, waits)
+}
 
+#[test]
+fn nudge_types_one_nudge_for_every_piece_that_waits() {
+    let (_state, space) = a_space_with(&[ready("first", 1), ready("second", 2)]);
+    let hc = FakeHc::default();
+
+    let (why, waits) = nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 5);
+
+    assert_eq!(why, None);
+    assert_eq!(waits, Waits::Nudged);
     assert_eq!(
         *hc.sent.borrow(),
-        [
-            ("t1".to_string(), ready("first", 1).to_message()),
-            ("t1".to_string(), ready("second", 2).to_message()),
-        ]
+        [(
+            "t1".to_string(),
+            "heelr news waits: run `heelr news read`".to_string()
+        )]
     );
-    assert!(pending.is_empty());
+    assert_eq!(
+        taken::last_nudge(&space),
+        Some(Nudged {
+            at: 5,
+            address: "t1".to_string()
+        })
+    );
 }
 
 #[test]
-fn deliver_records_the_last_news_the_drover_took() {
-    let (_state, space) = a_space();
-    let hc = FakeHc::default();
+fn nudge_types_no_second_nudge_until_the_drover_reads() {
     let log = [ready("first", 1), ready("second", 2)];
-    let mut pending = VecDeque::from([log[0].clone()]);
+    let (_state, space) = a_space_with(&log[..1]);
+    let hc = FakeHc::default();
+    nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 5);
+    space.news().append(&log[1]).unwrap();
 
-    deliver(
-        &hc,
-        &space,
-        Some("t1"),
-        &mut Outbox::default(),
-        &mut pending,
-        5,
-        &mut journal(&mut Vec::new()),
-    );
+    let (_, unanswered) = nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 6);
+    taken::read_now(&space, &log[..1], 7).unwrap();
+    let (_, read) = nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 8);
 
-    let left = taken::not_taken(&space, &log, 9).unwrap();
-    assert_eq!(runs_of(&left), ["second"]);
+    assert_eq!((unanswered, read), (Waits::Nudged, Waits::Nudged));
+    assert_eq!(hc.sent.borrow().len(), 2, "{:?}", hc.sent.borrow());
 }
 
 #[test]
-fn deliver_keeps_what_hc_refuses_and_says_why() {
-    let (_state, space) = a_space();
+fn nudge_types_nothing_when_no_news_waits() {
+    let (_state, space) = a_space_with(&[]);
+    let hc = FakeHc::default();
+
+    let (why, waits) = nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 5);
+
+    assert_eq!(why, None);
+    assert_eq!(waits, Waits::Nothing);
+    assert!(hc.sent.borrow().is_empty());
+}
+
+#[test]
+fn nudge_says_why_hc_refused_and_records_no_nudge() {
+    let (_state, space) = a_space_with(&[ready("first", 1)]);
     let hc = FakeHc::default();
     hc.refuse_send.set(true);
-    let log = [ready("before", 0), ready("first", 1), ready("second", 2)];
-    taken::record(&space, &log[0], 0).unwrap();
-    let mut pending = VecDeque::from([log[1].clone(), log[2].clone()]);
 
-    let why = deliver(
-        &hc,
-        &space,
-        Some("t1"),
-        &mut Outbox::default(),
-        &mut pending,
-        5,
-        &mut journal(&mut Vec::new()),
-    );
-    let refused = pending.clone();
-    let not_taken = taken::not_taken(&space, &log, 0).unwrap();
+    let (why, waits) = nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 5);
     hc.refuse_send.set(false);
-    let why_not_after = deliver(
-        &hc,
-        &space,
-        Some("t1"),
-        &mut Outbox::default(),
-        &mut pending,
-        6,
-        &mut journal(&mut Vec::new()),
-    );
+    let (why_not_after, _) = nudged_at(&hc, &space, Some("t1"), &mut Outbox::default(), 6);
 
-    assert_eq!(runs_of(&refused), ["first", "second"]);
-    assert_eq!(runs_of(&not_taken), ["first", "second"]);
     assert_eq!(
         why.as_deref(),
         Some("not sent to t1 yet: `hc send t1` failed: blocked")
     );
+    assert_eq!(waits, Waits::Owed);
     assert_eq!(why_not_after, None);
-    assert_eq!(hc.sent.borrow().len(), 2);
-    assert!(pending.is_empty());
+    assert_eq!(taken::last_nudge(&space).map(|nudged| nudged.at), Some(6));
 }
 
 #[test]
-fn deliver_waits_while_the_space_has_no_drover() {
-    let (_state, space) = a_space();
+fn nudge_waits_while_the_space_has_no_drover() {
+    let (_state, space) = a_space_with(&[ready("first", 1)]);
     let hc = FakeHc::default();
-    let mut pending = VecDeque::from([ready("first", 1)]);
 
-    deliver(
-        &hc,
-        &space,
-        None,
-        &mut Outbox::default(),
-        &mut pending,
-        5,
-        &mut journal(&mut Vec::new()),
-    );
+    let (_, waits) = nudged_at(&hc, &space, None, &mut Outbox::default(), 5);
 
     assert!(hc.sent.borrow().is_empty());
-    assert_eq!(runs_of(&pending), ["first"]);
+    assert_eq!(waits, Waits::Owed);
+    assert_eq!(taken::last_nudge(&space), None);
+}
+
+#[test]
+fn cancel_answered_cancels_a_held_nudge_once_the_drover_took_the_news() {
+    let log = [ready("first", 1)];
+    let (_state, space) = a_space_with(&log);
+    let hc = FakeHc::default();
+    hc.hold_sends.borrow_mut().push_back(10);
+    let mut outbox = Outbox::default();
+    nudged_at(&hc, &space, Some("t1"), &mut outbox, 5);
+
+    let before = cancel_answered(&space, &mut outbox, &mut journal(&mut Vec::new()));
+    taken::look(&space, &log, 6, 0).unwrap();
+    let after = cancel_answered(&space, &mut outbox, &mut journal(&mut Vec::new()));
+
+    assert_eq!((before, after), (false, true));
+    assert!(!outbox.is_holding());
 }
 
 /// Records what `heelr run deliver` records for `run` in space `sp1`, at `at`.
@@ -281,31 +299,77 @@ fn clock(times: &[u64]) -> impl Fn() -> u64 + use<> {
 }
 
 #[test]
-fn settle_held_drops_the_claim_on_news_hc_failed_to_send() {
-    let (_state, space) = a_space();
+fn settle_held_records_a_held_nudge_by_when_it_was_asked_for_once_hc_typed_it() {
+    let (_state, space) = a_space_with(&[ready("first", 1)]);
     let hc = FakeHc::default();
-    let log = [ready("first", 1)];
-    taken::not_taken(&space, &log, 0).unwrap();
-    taken::claim(&space, &log, &log[0], 2).unwrap();
-    // Held at the send's own look, then refused.
+    // Held at the send's own look, then typed.
     hc.hold_sends.borrow_mut().push_back(1);
-    hc.refuse_send.set(true);
     let mut outbox = Outbox::default();
-    let went = outbox.send(&hc, "t1", &log[0].to_message(), Carried::News);
-    let mut pending = VecDeque::from([log[0].clone()]);
+    let (_, before) = nudged_at(&hc, &space, Some("t1"), &mut outbox, 2);
+    let mut waits = before;
 
     let ended = settle_held(
         &space,
         &mut outbox,
-        &mut pending,
+        &mut waits,
         &mut publish_artifact::Asker::default(),
         Duration::ZERO,
         5,
         &mut journal(&mut Vec::new()),
     );
 
-    assert!(!went.unwrap());
     assert!(ended);
-    let look = taken::look(&space, &log, 60_001, 60_000, true).unwrap();
-    assert_eq!(look, Look::Took(log.to_vec()), "the claim was dropped");
+    assert_eq!((before, waits), (Waits::Owed, Waits::Nudged));
+    assert_eq!(taken::last_nudge(&space).map(|nudged| nudged.at), Some(2));
+}
+
+#[test]
+fn settle_held_types_no_second_nudge_for_news_that_came_after_a_wait_took_news() {
+    let log = [ready("first", 1), ready("second", 4)];
+    let (_state, space) = a_space_with(&log[..1]);
+    let hc = FakeHc::default();
+    hc.hold_sends.borrow_mut().push_back(1);
+    let mut outbox = Outbox::default();
+    let (_, mut waits) = nudged_at(&hc, &space, Some("t1"), &mut outbox, 2);
+    taken::look(&space, &log[..1], 3, 0).unwrap();
+    space.news().append(&log[1]).unwrap();
+
+    settle_held(
+        &space,
+        &mut outbox,
+        &mut waits,
+        &mut publish_artifact::Asker::default(),
+        Duration::ZERO,
+        5,
+        &mut journal(&mut Vec::new()),
+    );
+    let (_, after) = nudged_at(&hc, &space, Some("t1"), &mut outbox, 6);
+
+    assert_eq!(taken::last_nudge(&space).map(|nudged| nudged.at), Some(2));
+    assert_eq!(after, Waits::Nudged);
+    assert_eq!(hc.sent.borrow().len(), 1, "{:?}", hc.sent.borrow());
+}
+
+#[test]
+fn settle_held_records_no_nudge_hc_failed_to_send() {
+    let (_state, space) = a_space_with(&[ready("first", 1)]);
+    let hc = FakeHc::default();
+    hc.hold_sends.borrow_mut().push_back(1);
+    let mut outbox = Outbox::default();
+    let (_, mut waits) = nudged_at(&hc, &space, Some("t1"), &mut outbox, 2);
+    hc.refuse_send.set(true);
+
+    let ended = settle_held(
+        &space,
+        &mut outbox,
+        &mut waits,
+        &mut publish_artifact::Asker::default(),
+        Duration::ZERO,
+        5,
+        &mut journal(&mut Vec::new()),
+    );
+
+    assert!(ended);
+    assert_eq!(waits, Waits::Owed);
+    assert_eq!(taken::last_nudge(&space), None);
 }

@@ -104,7 +104,7 @@ fn play_writes_and_appends_in_the_folder_it_started_in() {
 fn play_ends_its_turn_to_wait_for_a_message_and_works_again_when_one_comes() {
     let steps = r#"[{"say":"before"},"wait_for_message",{"say":"after"}]"#;
 
-    let (world, _folder) = play_steps(steps, &["heelr news: run `alpha` is ready"], None);
+    let (world, _folder) = play_steps(steps, &["run `alpha` is ready"], None);
 
     assert_eq!(
         world.states(),
@@ -170,9 +170,9 @@ fn play_stops_the_scenario_at_a_status_hc_cannot_read() {
 fn play_waits_for_every_text_in_any_order_and_passes_over_other_messages() {
     let steps = r#"[{"wait_for_all":["`alpha` is ready","`beta` is ready"]},{"say":"both"}]"#;
     let later = [
-        "heelr news: run `beta` is ready in terminal t3",
-        "heelr news: run `alpha` failed in terminal t2",
-        "heelr news: run `alpha` is ready in terminal t2",
+        "run `beta` is ready in terminal t3",
+        "run `alpha` failed in terminal t2",
+        "run `alpha` is ready in terminal t2",
     ];
 
     let (world, _folder) = play_steps(steps, &later, None);

@@ -64,9 +64,8 @@ fn watch_records_news_while_paused_and_sends_it_once_resumed() {
         .map(|news| news.kind)
         .collect();
     assert_eq!(kinds, [Kind::TurnEnded]);
-    let sent = sent_without_ids(&hc);
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].0, "t1");
+    let sent = hc.sent.borrow();
+    assert_eq!(*sent, [("t1".to_string(), NUDGE.to_string())]);
 }
 
 #[test]
@@ -78,13 +77,13 @@ fn watch_says_when_the_space_is_paused_and_when_it_resumes() {
     let out = String::from_utf8(out).unwrap();
     assert!(out.contains(PAUSED_LINE), "{out}");
     assert!(
-        out.contains("the engineer resumed the space with `heelr resume`, so 1 of news and 0 waiting deliveries go now"),
+        out.contains("the engineer resumed the space with `heelr resume`, so the drover is nudged for any news that waits, and 0 waiting deliveries go now"),
         "{out}"
     );
 }
 
 #[test]
-fn watch_cancels_the_news_hc_holds_once_the_space_is_paused_and_sends_it_after_resume() {
+fn watch_cancels_the_nudge_hc_holds_once_the_space_is_paused_and_sends_it_after_resume() {
     let folder = tempfile::tempdir().unwrap();
     let space = Space::new(folder.path(), "sp1").unwrap();
     let hc = FakeHc {
@@ -124,7 +123,7 @@ fn watch_cancels_the_news_hc_holds_once_the_space_is_paused_and_sends_it_after_r
                     while_paused.replace(Some((
                         hc.cancelled.borrow().len(),
                         hc.sent.borrow().len(),
-                        taken.contains("\"sending\""),
+                        taken.contains("\"nudged\""),
                     )));
                     std::fs::remove_file(space.paused()).unwrap();
                 }
@@ -138,9 +137,8 @@ fn watch_cancels_the_news_hc_holds_once_the_space_is_paused_and_sends_it_after_r
     assert_eq!(
         while_paused.into_inner(),
         Some((1, 0, false)),
-        "the held news wasn't cancelled, or is still claimed, while the space was paused: {out}"
+        "the held nudge wasn't cancelled while the space was paused: {out}"
     );
-    let sent = sent_without_ids(&hc);
-    assert_eq!(sent.len(), 1, "{out}");
-    assert_eq!(sent[0].0, "t1");
+    let sent = hc.sent.borrow();
+    assert_eq!(*sent, [("t1".to_string(), NUDGE.to_string())], "{out}");
 }

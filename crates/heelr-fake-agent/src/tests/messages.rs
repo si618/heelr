@@ -75,9 +75,9 @@ fn next_message_replaces_a_byte_that_is_not_utf8_and_keeps_reading() {
 
 #[test]
 fn shown_puts_each_line_of_a_message_after_a_mark() {
-    let message = "heelr news:\nrun `alpha` is ready";
+    let message = "run `alpha`:\nis ready";
 
     let text = shown(message);
 
-    assert_eq!(text, "> heelr news:\r\n> run `alpha` is ready\r\n");
+    assert_eq!(text, "> run `alpha`:\r\n> is ready\r\n");
 }

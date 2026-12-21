@@ -1,5 +1,5 @@
-//! News that `heelr news wait` catches when the watcher couldn't send it, and the race
-//! where both reach one piece.
+//! The nudge, and the news the drover takes with `heelr news read` or `heelr news wait`
+//! while the watcher runs.
 
 use std::cell::{Cell, RefCell};
 
@@ -22,114 +22,119 @@ fn delivered_then_heartbeats(heartbeats: usize) -> FakeHc {
     }
 }
 
-/// What the watcher of space `sp1` under `root` writes while it follows `hc`, and what
-/// came of each look a wait with `--held 60` made in the meantime. The clock moves on 10
-/// seconds at each read, and the wait looks before each read, so it looks between the
-/// watcher's steps.
-fn watched_with_a_wait(root: &Path, hc: &FakeHc) -> (String, Vec<Look>) {
+/// How the drover takes its news while the watcher runs.
+#[derive(Clone, Copy)]
+enum Drover {
+    /// It keeps a wait with `--held 60` running, and never reads.
+    Waits,
+    /// It runs `heelr news read` once each nudge was typed.
+    Reads,
+    /// It does neither.
+    Ignores,
+}
+
+/// What the watcher of space `sp1` under `root` writes while it follows `hc`, and the news
+/// the drover took, by run, while `drover` says how it takes it. The clock moves on `step`
+/// milliseconds at each read, and the drover looks before each read, so it looks between
+/// the watcher's steps.
+fn watched(root: &Path, hc: &FakeHc, drover: Drover, step: u64) -> (String, Vec<String>) {
     let space = Space::new(root, "sp1").unwrap();
     let clock = Cell::new(1_000_000);
-    let looks = RefCell::new(Vec::new());
+    let taken = RefCell::new(Vec::new());
+    let read_for = Cell::new(0);
     let now = || {
-        let at = clock.get() + 10_000;
+        let at = clock.get() + step;
         clock.set(at);
         let log = space.news().read::<News>().unwrap().records;
-        match look(&space, &log, at, 60_000, true).unwrap() {
-            Look::Nothing => {}
-            other => looks.borrow_mut().push(other),
+        let looked = match drover {
+            Drover::Waits => Some(look(&space, &log, at, 60_000).unwrap()),
+            Drover::Reads if hc.sent.borrow().len() > read_for.get() => {
+                read_for.set(hc.sent.borrow().len());
+                Some(read_now(&space, &log, at).unwrap())
+            }
+            Drover::Reads | Drover::Ignores => None,
+        };
+        if let Some(Look::Took(news)) = looked {
+            taken
+                .borrow_mut()
+                .extend(news.into_iter().map(|news| news.run));
         }
         at
     };
     let mut out = Vec::new();
     let _ = watch(hc, root, None, Some("sp1"), now, &mut out, false, |_| false);
-    (String::from_utf8(out).unwrap(), looks.into_inner())
-}
-
-fn runs_taken(looks: &[Look]) -> Vec<String> {
-    looks
-        .iter()
-        .filter_map(|look| match look {
-            Look::Took(news) => Some(news.iter().map(|news| news.run.clone())),
-            _ => None,
-        })
-        .flatten()
-        .collect()
+    (String::from_utf8(out).unwrap(), taken.into_inner())
 }
 
 #[test]
-fn watch_gives_held_news_to_a_wait_that_asks_and_never_sends_it() {
+fn watch_cancels_a_held_nudge_once_a_wait_took_the_news() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 4);
     let hc = delivered_then_heartbeats(12);
     hc.hold_sends.borrow_mut().push_back(u32::MAX);
 
-    let (out, looks) = watched_with_a_wait(folder.path(), &hc);
+    let (out, taken) = watched(folder.path(), &hc, Drover::Waits, 10_000);
 
-    assert_eq!(looks.first(), Some(&Look::Asked), "{out}");
-    assert_eq!(runs_taken(&looks), ["fix-anchors"], "{out}");
+    assert_eq!(taken, ["fix-anchors"], "{out}");
     assert!(hc.sent.borrow().is_empty(), "{out}");
     assert_eq!(hc.cancelled.borrow().len(), 1, "{out}");
     assert!(
-        out.contains("cancelled the news `hc` held for t1, because `heelr news wait` asked for it"),
-        "{out}"
-    );
-    assert!(
-        out.contains("t1 took this news from `heelr news wait`: run `fix-anchors` is ready"),
+        out.contains("cancelled the nudge `hc` held for t1: it took the news with `heelr news read` or `heelr news wait`"),
         "{out}"
     );
 }
 
 #[test]
-fn watch_sends_no_news_a_wait_took_while_the_drover_refused_it() {
+fn watch_nudges_nobody_once_a_wait_took_what_a_blocked_drover_refused() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 4);
     let hc = delivered_then_heartbeats(12);
-    hc.refuse_send.set(true);
+    hc.refuse_sends.set(8);
 
-    let (out, looks) = watched_with_a_wait(folder.path(), &hc);
+    let (out, taken) = watched(folder.path(), &hc, Drover::Waits, 10_000);
 
-    assert_eq!(runs_taken(&looks), ["fix-anchors"], "{out}");
-    assert!(!looks.contains(&Look::Asked), "{looks:?}");
+    assert_eq!(taken, ["fix-anchors"], "{out}");
     assert!(hc.sent.borrow().is_empty(), "{out}");
-    assert!(
-        out.contains("t1 took this news from `heelr news wait`"),
+}
+
+#[test]
+fn watch_leaves_a_wait_nothing_once_the_drover_read_on_its_nudge() {
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let hc = delivered_then_heartbeats(12);
+
+    let (out, taken) = watched(folder.path(), &hc, Drover::Reads, 10_000);
+
+    assert_eq!(taken, ["fix-anchors"], "{out}");
+    assert_eq!(
+        sent_without_ids(&hc),
+        [(
+            "t1".to_string(),
+            "heelr news waits: run `heelr news read`".to_string()
+        )],
         "{out}"
     );
 }
 
 #[test]
-fn watch_leaves_a_wait_nothing_of_news_it_sent() {
+fn watch_nudges_again_once_a_nudge_went_unanswered_for_ten_minutes() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 4);
     let hc = delivered_then_heartbeats(12);
 
-    let (out, looks) = watched_with_a_wait(folder.path(), &hc);
+    let (out, taken) = watched(folder.path(), &hc, Drover::Ignores, 60_000);
 
-    assert_eq!(looks, [], "{out}");
-    assert_eq!(hc.sent.borrow().len(), 1, "{out}");
+    assert_eq!(taken, [""; 0], "{out}");
+    // Nudged at the delivery, then at the tenth heartbeat a minute apart.
+    assert_eq!(hc.sent.borrow().len(), 2, "{out}");
 }
 
 #[test]
-fn watch_sends_news_held_and_typed_before_a_wait_asked_once() {
-    let folder = tempfile::tempdir().unwrap();
-    say_ready(folder.path(), "fix-anchors", 4);
-    let hc = delivered_then_heartbeats(12);
-    // Held when it's sent and at the next event, then typed: well before the minute.
-    hc.hold_sends.borrow_mut().push_back(2);
-
-    let (out, looks) = watched_with_a_wait(folder.path(), &hc);
-
-    assert_eq!(looks, [], "{out}");
-    assert_eq!(hc.sent.borrow().len(), 1, "{out}");
-    assert!(hc.cancelled.borrow().is_empty(), "{out}");
-}
-
-#[test]
-fn watch_drops_its_claim_when_the_drover_it_held_news_for_goes() {
+fn watch_cancels_the_nudge_held_for_a_drover_that_goes() {
     let folder = tempfile::tempdir().unwrap();
     say_ready(folder.path(), "fix-anchors", 4);
     let mut hc = delivered_then_heartbeats(0);
-    // A new drover that never gets its task, so nothing claims the news again.
+    // A new drover that never gets its task, so nothing nudges it.
     hc.events.extend([
         Event::Removed {
             address: "t1".to_string(),
@@ -139,10 +144,10 @@ fn watch_drops_its_claim_when_the_drover_it_held_news_for_goes() {
     hc.events.extend(std::iter::repeat_n(Event::Heartbeat, 12));
     hc.hold_sends.borrow_mut().push_back(u32::MAX);
 
-    let (out, looks) = watched_with_a_wait(folder.path(), &hc);
+    let (out, taken) = watched(folder.path(), &hc, Drover::Waits, 10_000);
 
     assert_eq!(hc.cancelled.borrow().len(), 1, "{out}");
-    assert!(!looks.contains(&Look::Asked), "{looks:?}");
+    assert!(hc.sent.borrow().is_empty(), "{out}");
     // The run's news, then the news that the drover ended, which names no run.
-    assert_eq!(runs_taken(&looks), ["fix-anchors", ""], "{out}");
+    assert_eq!(taken, ["fix-anchors", ""], "{out}");
 }

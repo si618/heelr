@@ -26,7 +26,7 @@ fn watch_calls_a_turn_that_ends_without_run_deliver_a_turn_ended() {
 
     assert_eq!(kinds, [Kind::TurnEnded]);
     assert_eq!(
-        sent_without_ids(&hc),
+        told(&hc, folder.path()),
         [(
             "t1".to_string(),
             "heelr news: run `fix-anchors` ended its turn in terminal t2 \
@@ -154,7 +154,7 @@ fn watch_sends_the_drover_only_the_news_that_needs_judgement() {
     );
 
     assert_eq!(
-        sent_without_ids(&hc),
+        told(&hc, folder.path()),
         [
             (
                 "t1".to_string(),
@@ -232,11 +232,11 @@ fn watch_with_debug_writes_each_event_and_what_came_of_it() {
            no news: Heelr doesn't act on this\n\
          event: line 4\n\
          run `fix-anchors` is ready in terminal t2\n  \
-           holding 1 for a drover: the space has none\n\
+           holding the nudge for a drover: the space has none\n\
          no review of run `fix-anchors`: its delivery doesn't say where the work is\n\
          event: line 5\n  \
            no news: nothing changed for a run\n  \
-           sent to t1: heelr news: run `fix-anchors` is ready in terminal t2\n"
+           sent to t1: heelr news waits: run `heelr news read`\n"
     );
 }
 
@@ -292,7 +292,7 @@ fn watch_holds_the_news_until_a_drover_starts() {
     );
 
     assert_eq!(
-        sent_without_ids(&hc),
+        told(&hc, folder.path()),
         [(
             "t9".to_string(),
             "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
@@ -336,7 +336,7 @@ fn watch_holds_the_news_while_a_new_drover_waits_for_its_task() {
     assert!(hc.sent.borrow().is_empty(), "{:?}", hc.sent);
     let out = String::from_utf8(out).unwrap();
     assert!(
-        out.contains("holding 1 for drover t9: it doesn't have its task yet\n"),
+        out.contains("holding the nudge for drover t9: it doesn't have its task yet\n"),
         "{out}"
     );
 }
@@ -360,7 +360,7 @@ fn watch_sends_the_held_news_once_a_new_drover_has_its_task() {
     );
 
     assert_eq!(
-        sent_without_ids(&hc),
+        told(&hc, folder.path()),
         [(
             "t9".to_string(),
             "heelr news: run `fix-anchors` is ready in terminal t2".to_string()
@@ -393,7 +393,7 @@ fn watch_says_once_without_debug_that_it_holds_the_news_for_a_drover() {
     );
 
     let out = String::from_utf8(out).unwrap();
-    let said = out.matches("holding the news for drover t9 until it has its task\n");
+    let said = out.matches("holding the nudge for drover t9 until it has its task\n");
     assert_eq!(said.count(), 1, "{out}");
 }
 
@@ -547,7 +547,7 @@ fn watch_settles_a_cleared_status_on_the_second_heartbeat() {
         out.ends_with(
             "event: line 2\n  no news: nothing changed for a run\n\
              run `fix-anchors` failed in terminal t2: its agent stopped reporting\n  \
-               holding 1 for a drover: the space has none\n"
+               holding the nudge for a drover: the space has none\n"
         ),
         "{out}"
     );
@@ -957,6 +957,79 @@ fn unwritten_keeps_news_a_log_refuses_and_writes_it_first_once_the_log_takes_it(
 }
 
 #[test]
+fn unwritten_says_whether_it_wrote_news_that_needs_the_drovers_judgement() {
+    let state = tempfile::tempdir().unwrap();
+    let log = Space::new(state.path(), "sp1").unwrap().news();
+    let mut unwritten = Unwritten::default();
+    let mut out = Vec::new();
+
+    let judged = [
+        unwritten.write(
+            &log,
+            Some(&news(Kind::WorkingAgain, None)),
+            &mut journal(&mut out),
+        ),
+        unwritten.write(&log, Some(&news(Kind::Ready, None)), &mut journal(&mut out)),
+        unwritten.write(&log, None, &mut journal(&mut out)),
+    ];
+
+    assert_eq!(judged, [false, true, false]);
+}
+
+/// Unix alone: Windows has no read-only mode that a test can set on a file and then lift.
+#[cfg(unix)]
+#[test]
+fn watch_nudges_the_drover_for_news_once_a_log_that_refused_it_takes_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    say_ready(folder.path(), "fix-anchors", 4);
+    let log = Space::new(folder.path(), "sp1").unwrap().news();
+    std::fs::write(log.path(), "").unwrap();
+    let mode = |bits| std::fs::set_permissions(log.path(), std::fs::Permissions::from_mode(bits));
+    // The log reads, and refuses the ready news, as a full disk would.
+    mode(0o444).unwrap();
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "fix-anchors", Some("working"), 0),
+            ]),
+            status("t2", "done"),
+            Event::Other,
+        ],
+        ..FakeHc::default()
+    };
+    let reads = std::cell::Cell::new(0);
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || {
+            // The fourth read is the last event's: the log takes the news from there, and no
+            // heartbeat comes after it to try the nudge again.
+            if reads.replace(reads.get() + 1) == 3 {
+                mode(0o644).unwrap();
+            }
+            5
+        },
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("couldn't write the news"), "{out}");
+    assert_eq!(
+        *hc.sent.borrow(),
+        [("t1".to_string(), NUDGE.to_string())],
+        "{out}"
+    );
+}
+
+#[test]
 fn watch_writes_the_news_that_waits_before_it_ends() {
     let (plain, refused) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     say_ready(plain.path(), "fix-anchors", 5);
@@ -1218,9 +1291,14 @@ fn watch_sends_once_the_news_an_earlier_watcher_made_that_the_drover_did_not_tak
 
     assert_eq!(
         *first.sent.borrow(),
-        [("t1".to_string(), made.to_message())]
+        [("t1".to_string(), NUDGE.to_string())]
     );
+    // The first watcher's nudge is unanswered, so the second sends none.
     assert!(second.sent.borrow().is_empty(), "{:?}", second.sent);
+    assert_eq!(
+        told(&first, folder.path())[0].1,
+        without_ids(&made.to_message())
+    );
     assert_eq!(
         wrote,
         "watching space sp1\n\
@@ -1374,7 +1452,7 @@ fn watch_writes_the_drovers_end_and_sends_it_to_the_next_drover() {
         )]
     );
     assert_eq!(
-        sent_without_ids(&hc),
+        told(&hc, folder.path()),
         [(
             "t9".to_string(),
             "heelr news: the drover in terminal t1 ended: exited with code 0".to_string()

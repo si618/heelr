@@ -1,5 +1,5 @@
-//! `heelr watch`: follows a space's terminals, records each run's news, and sends the
-//! drover the news that needs its judgement. No model turn is spent on any of it.
+//! `heelr watch`: follows a space's terminals, records each run's news, and nudges the
+//! drover to read the news that needs its judgement. No model turn is spent on any of it.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
@@ -38,11 +38,12 @@ mod tracker;
 use journal::Journal;
 pub use journal::{LINES_KEPT, Logged, STARTED, Seen, latest, seen};
 pub(crate) use journal::{OldLines, old_lines, space_called, trim};
+pub use news::NUDGE;
 pub use news::{Kind, News};
 use outbox::{Carried, Outbox};
 use shown::Shown;
-use taken::Claim;
-pub use taken::{Look, WANTED_FOR_MS, last_wait, look, note_wait, untold};
+use taken::Due;
+pub use taken::{AGAIN_MS, Look, Nudged, last_nudge, last_wait, look, note_wait, read_now, untold};
 pub use tracker::{Latest, Tracker};
 
 /// The runs of the space a watcher follows, as its tracker asks about them.
@@ -89,150 +90,142 @@ fn gap(ms: u64) -> String {
 const CLEAN_EVERY_MS: u64 = 5 * 60 * 1000;
 
 /// What the watcher writes when it finds the space paused.
-const PAUSED_LINE: &str = "the engineer paused the space with `heelr pause`, so the watcher records news and sends none, and starts no review, until `heelr resume`";
+const PAUSED_LINE: &str = "the engineer paused the space with `heelr pause`, so the watcher records news and nudges the drover for none, and starts no review, until `heelr resume`";
 
-/// Sends the news that waits to the drover once it has its task, as [`deliver`] does.
-/// News sent to a drover that waits for its task would arrive in the same prompt as the
-/// task, so it waits until the drover settles, and the event that settles it sends it.
-/// The first hold for each drover goes in the log through `trouble`, so a drover that never
-/// gets its task shows without `--debug`, and so does each new reason a send failed. A
-/// heartbeat tries again, so the same reason is said once.
+/// Nudges the drover once it has its task, as [`nudge`] does. A nudge typed to a drover
+/// that waits for its task would arrive in the same prompt as the task, so it waits until
+/// the drover settles, and the event that settles it nudges it. The first hold for each
+/// drover goes in the log through `trouble`, so a drover that never gets its task shows
+/// without `--debug`, and so does each new reason a send failed. A heartbeat tries again,
+/// so the same reason is said once.
 #[expect(
     clippy::too_many_arguments,
-    reason = "what `deliver` takes, and the trouble"
+    reason = "what `nudge` takes, and the trouble"
 )]
-fn deliver_to_settled<'h>(
+fn nudge_settled<'h>(
     hc: &'h impl Hc,
     space: &Space,
     tracker: &Tracker,
     outbox: &mut Outbox<'h>,
-    pending: &mut VecDeque<News>,
+    waits: &mut Waits,
     at: u64,
     trouble: &mut DroverTrouble,
     journal: &mut Journal<'_, impl Write>,
 ) {
     match (tracker.settled_drover(), tracker.drover()) {
-        (None, Some(drover)) if !pending.is_empty() => {
+        (None, Some(drover)) if *waits != Waits::Nothing => {
             trouble.held.say(
                 journal,
-                format!("holding the news for drover {drover} until it has its task"),
+                format!("holding the nudge for drover {drover} until it has its task"),
             );
             journal.detail(&format!(
-                "  holding {} for drover {drover}: it doesn't have its task yet",
-                pending.len()
+                "  holding the nudge for drover {drover}: it doesn't have its task yet"
             ));
         }
         (None, Some(_)) => {}
-        (settled, _) => match deliver(hc, space, settled, outbox, pending, at, journal) {
+        (settled, _) => match nudge(hc, space, settled, outbox, waits, at, journal) {
             Some(refused) => trouble.refused.say(journal, refused),
             None => trouble.refused.clear(),
         },
     }
 }
 
-/// What went wrong with the news for the drover, each said once.
+/// What went wrong with the nudge for the drover, each said once.
 #[derive(Debug, Default)]
 struct DroverTrouble {
-    /// That the news waits for the drover to have its task.
+    /// That the nudge waits for the drover to have its task.
     held: Complaint,
-    /// Why `hc` didn't send the news.
+    /// Why `hc` didn't send the nudge.
     refused: Complaint,
 }
 
-/// Sends the drover the news that waits for it, oldest first, and records each piece it
-/// takes, at `at`, so a watcher that starts later sends only what it didn't. `hc` refuses a
-/// blocked drover, so what it refuses stays in `pending` for the next try, and the line
-/// that says why comes back. What `hc` holds while the engineer has an unfinished draft
-/// stays there too, until [`settle_held`] hears that it went.
-fn deliver<'h>(
+/// What the watcher knows of the news that waits for the drover to take it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Waits {
+    /// None waits, as far as the watcher knows.
+    Nothing,
+    /// News waits, and the drover was nudged for it.
+    Nudged,
+    /// News waits that the drover is owed a nudge for. A request to publish waits behind it.
+    Owed,
+}
+
+/// Types the drover the nudge, [`NUDGE`], when news waits that it's owed one for, as
+/// [`taken::nudge_due`] says, and records it once `hc` typed it, so the drover is nudged
+/// once for what waits. It says in `waits` what it found. `hc` refuses a blocked drover, so
+/// the line that says why comes back, and the next try nudges it. What `hc` holds while the
+/// engineer has an unfinished draft stays there, until [`settle_held`] hears that it went.
+fn nudge<'h>(
     hc: &'h impl Hc,
     space: &Space,
     drover: Option<&str>,
     outbox: &mut Outbox<'h>,
-    pending: &mut VecDeque<News>,
+    waits: &mut Waits,
     at: u64,
     journal: &mut Journal<'_, impl Write>,
 ) -> Option<String> {
     let Some(drover) = drover else {
-        if !pending.is_empty() {
-            journal.detail(&format!(
-                "  holding {} for a drover: the space has none",
-                pending.len()
-            ));
+        if *waits != Waits::Nothing {
+            journal.detail("  holding the nudge for a drover: the space has none");
         }
         return None;
     };
-    while !outbox.is_holding()
-        && let Some(news) = pending.front()
-    {
-        match claim(space, news, at, journal) {
-            Claim::Send => {}
-            Claim::Taken => {
-                journal.line(&format!(
-                    "{drover} took this news from `heelr news wait`: {}",
-                    news.to_text()
-                ));
-                pending.pop_front();
-                continue;
-            }
-            Claim::Wanted => {
-                journal.detail(&format!(
-                    "  leaving {} for `heelr news wait`, which asked for it",
-                    pending.len()
-                ));
-                return None;
-            }
-        }
-        let message = news.to_message();
-        match outbox.send(hc, drover, &message, Carried::News) {
-            Ok(true) => {
-                journal.detail(&format!("  sent to {drover}: {message}"));
-                took(space, drover, pending, at, journal);
-            }
-            Ok(false) => journal.line(&holds("the news", drover)),
-            Err(error) => {
-                release(space, journal);
-                return Some(format!("not sent to {drover} yet: {error}"));
-            }
-        }
+    if outbox.is_holding() {
+        return None;
     }
-    None
+    let log = match space.news().read::<News>() {
+        Ok(log) => log.records,
+        Err(error) => return Some(format!("couldn't read the news to nudge {drover}: {error}")),
+    };
+    let due = taken::nudge_due(space, &log, drover, at);
+    *waits = match due {
+        Ok(Due::Nothing) => Waits::Nothing,
+        Ok(Due::Unanswered) => Waits::Nudged,
+        Ok(Due::Nudge) => Waits::Owed,
+        Err(error) => {
+            return Some(format!(
+                "couldn't read what news {drover} took, so it isn't nudged yet: {error}"
+            ));
+        }
+    };
+    if *waits != Waits::Owed {
+        return None;
+    }
+    match outbox.send(hc, drover, NUDGE, Carried::Nudge { at }) {
+        Ok(true) => {
+            journal.detail(&format!("  sent to {drover}: {NUDGE}"));
+            record_nudge(space, drover, at, journal);
+            *waits = Waits::Nudged;
+            None
+        }
+        Ok(false) => {
+            journal.line(&holds("the nudge", drover));
+            None
+        }
+        Err(error) => Some(format!("not sent to {drover} yet: {error}")),
+    }
 }
 
-/// Claims `news` for the watcher to send, as [`taken::claim`] does. A record that can't be
-/// read or written doesn't stop the news, which `hc send` still carries: a wait might then
-/// take it too, and the drover drops the second by its id.
-fn claim(space: &Space, news: &News, at: u64, journal: &mut Journal<'_, impl Write>) -> Claim {
-    let claimed = space
-        .news()
-        .read::<News>()
-        .and_then(|log| taken::claim(space, &log.records, news, at));
-    claimed.unwrap_or_else(|error| {
+/// Records that `hc` typed the nudge the watcher asked it to send `drover` at `at`, as
+/// [`taken::nudged`] does. A record that can't be written costs a second nudge, and no
+/// more.
+fn record_nudge(space: &Space, drover: &str, at: u64, journal: &mut Journal<'_, impl Write>) {
+    if let Err(error) = taken::nudged(space, drover, at) {
         journal.line(&format!(
-            "couldn't claim the news for the watcher, so it's sent anyway: {error}"
-        ));
-        Claim::Send
-    })
-}
-
-/// Records that the watcher sends the drover nothing now, as [`taken::release`] does.
-fn release(space: &Space, journal: &mut Journal<'_, impl Write>) {
-    if let Err(error) = taken::release(space) {
-        journal.line(&format!(
-            "couldn't record that the watcher sends nothing now: {error}"
+            "couldn't record the nudge typed to {drover}: {error}"
         ));
     }
 }
 
 /// Cancels the line `hc` holds for the drover once the space is paused. `heelr pause` leaves an
 /// idle drover alone, and `hc` types a held line as soon as the engineer sends or clears
-/// their draft, which would start the drover in a paused space. Held news stays in what
-/// waits, and a held request to publish stays owed, so both go after `heelr resume`.
-fn hold_for_pause(space: &Space, outbox: &mut Outbox<'_>, journal: &mut Journal<'_, impl Write>) {
-    if let Some(drover) = outbox.cancel_news() {
-        release(space, journal);
+/// their draft, which would start the drover in a paused space. The news stays in the log,
+/// and a held request to publish stays owed, so a nudge and the request go after
+/// `heelr resume`.
+fn hold_for_pause(outbox: &mut Outbox<'_>, journal: &mut Journal<'_, impl Write>) {
+    if let Some(drover) = outbox.cancel_nudge() {
         journal.line(&format!(
-            "cancelled the news `hc` held for {drover}, because the space is paused: it goes after `heelr resume`"
+            "cancelled the nudge `hc` held for {drover}, because the space is paused: it goes after `heelr resume`"
         ));
     }
     if let Some(drover) = outbox.cancel_request() {
@@ -242,22 +235,32 @@ fn hold_for_pause(space: &Space, outbox: &mut Outbox<'_>, journal: &mut Journal<
     }
 }
 
-/// Gives the news the watcher claimed to `heelr news wait` when it asks for it, cancelling
-/// the send `hc` holds, as [`taken::give_up`] does.
-fn give_up(space: &Space, outbox: &mut Outbox<'_>, at: u64, journal: &mut Journal<'_, impl Write>) {
-    let mut drover = None;
-    match taken::give_up(space, at, || drover = outbox.cancel_news()) {
-        Ok(true) => journal.line(&match drover {
-            Some(drover) => format!(
-                "cancelled the news `hc` held for {drover}, because `heelr news wait` asked for it"
-            ),
-            None => "left the news for `heelr news wait`, which asked for it".to_string(),
-        }),
-        Ok(false) => {}
-        Err(error) => journal.line(&format!(
-            "couldn't read whether `heelr news wait` asked for the news: {error}"
-        )),
+/// Cancels the nudge `hc` holds once no news waits, because `heelr news read` or
+/// `heelr news wait` took it, and says whether it did. A nudge then would start the
+/// drover's turn on nothing.
+fn cancel_answered(
+    space: &Space,
+    outbox: &mut Outbox<'_>,
+    journal: &mut Journal<'_, impl Write>,
+) -> bool {
+    if !outbox.holds_nudge() {
+        return false;
     }
+    let waiting = space
+        .news()
+        .read::<News>()
+        .and_then(|log| untold(space, &log.records));
+    // News that can't be read might still wait, so the nudge stays.
+    if !waiting.is_ok_and(|waiting| waiting.is_empty()) {
+        return false;
+    }
+    let Some(drover) = outbox.cancel_nudge() else {
+        return false;
+    };
+    journal.line(&format!(
+        "cancelled the nudge `hc` held for {drover}: it took the news with `heelr news read` or `heelr news wait`"
+    ));
+    true
 }
 
 /// The line that says `hc` holds `what` for `drover`.
@@ -267,35 +270,13 @@ fn holds(what: &str, drover: &str) -> String {
     )
 }
 
-/// Records that `drover` took the first of the news that waits, at `at`, and takes it off
-/// what waits.
-fn took(
-    space: &Space,
-    drover: &str,
-    pending: &mut VecDeque<News>,
-    at: u64,
-    journal: &mut Journal<'_, impl Write>,
-) {
-    let Some(news) = pending.pop_front() else {
-        return;
-    };
-    // A record that can't be written costs a second send after a restart, and no more.
-    let recorded = space
-        .news()
-        .read::<News>()
-        .and_then(|log| taken::sent(space, &log.records, &news, at));
-    if let Err(error) = recorded {
-        journal.line(&format!("couldn't record what {drover} took: {error}"));
-    }
-}
-
 /// Acts on what came of the line `hc` held for the drover, waiting up to `wait` for it, and
 /// returns whether it ended. The drover can then be sent the next line, or the same one
 /// again when it didn't go.
 fn settle_held(
     space: &Space,
     outbox: &mut Outbox<'_>,
-    pending: &mut VecDeque<News>,
+    waits: &mut Waits,
     asker: &mut Asker,
     wait: Duration,
     at: u64,
@@ -305,15 +286,11 @@ fn settle_held(
         return false;
     };
     match (ended, carried) {
-        (Err(error), carried) => {
-            if carried == Carried::News {
-                release(space, journal);
-            }
-            journal.line(&format!("not sent to {drover} yet: {error}"));
-        }
-        (Ok(()), Carried::News) => {
-            journal.line(&format!("{drover} took the news `hc` held"));
-            took(space, &drover, pending, at, journal);
+        (Err(error), _) => journal.line(&format!("not sent to {drover} yet: {error}")),
+        (Ok(()), Carried::Nudge { at: asked }) => {
+            journal.line(&format!("{drover} took the nudge `hc` held"));
+            record_nudge(space, &drover, asked, journal);
+            *waits = Waits::Nudged;
         }
         (Ok(()), Carried::Publish { request, changed }) => {
             journal.line(&format!("{drover} took the request to publish `hc` held"));
@@ -353,8 +330,8 @@ impl Complaint {
 /// The news the watcher couldn't write to its log yet, the earliest first. A log that
 /// can't be written doesn't stop the watcher: the news stays here, and each later event
 /// tries again, so the log gets every item in the order it was made. The watcher tries
-/// once more before it ends. What still waits then is lost to the log, though the drover
-/// was told it.
+/// once more before it ends. What still waits then is lost to the log, and the drover,
+/// which reads the log, never reads it.
 #[derive(Debug, Default)]
 struct Unwritten {
     news: VecDeque<News>,
@@ -362,26 +339,30 @@ struct Unwritten {
 }
 
 impl Unwritten {
-    /// Writes what's kept to `log`, then `item`. What can't be written is kept, and the
-    /// trouble is said once, however many items wait.
+    /// Writes what's kept to `log`, then `item`, and says whether it wrote a piece that
+    /// needs the drover's judgement, which the drover is then owed a nudge for. What can't
+    /// be written is kept, and the trouble is said once, however many items wait.
     fn write(
         &mut self,
         log: &crate::state::Log,
         item: Option<&News>,
         journal: &mut Journal<'_, impl Write>,
-    ) {
+    ) -> bool {
         self.news.extend(item.cloned());
+        let mut judged = false;
         while let Some(next) = self.news.front() {
             if let Err(error) = log.append(next) {
                 self.trouble.say(
                     journal,
                     format!("couldn't write the news, which waits to be written: {error}"),
                 );
-                return;
+                return judged;
             }
+            judged |= next.kind.needs_judgement();
             self.news.pop_front();
         }
         self.trouble.clear();
+        judged
     }
 }
 
@@ -976,9 +957,9 @@ fn ask_to_publish<'h>(
 /// the space has closed: two heartbeats in a row find it with no live terminal, and `hc`
 /// then lists none with its `herdr.space` label. A space has one watcher, so one that `hc`
 /// started after another live one refuses to start. Each piece of news is added to the space's
-/// news log and written to `out`, and the drover is sent the news that needs its
+/// news log and written to `out`, and the drover is nudged to read the news that needs its
 /// judgement. Each piece the drover takes is recorded, so a watcher that starts after
-/// another ended first sends the drover what it didn't take, says when the last watcher
+/// another ended first nudges the drover for what it didn't take, says when the last watcher
 /// last wrote, and tries again at its first heartbeat what each review still open owes. Each line written to `out` is also added to the space's `watch.jsonl`, with
 /// the time: `now` is read once for each event, and once for each line written outside
 /// one. A run that's delivered gets a review round and its reviewer, and a reviewer
@@ -1036,7 +1017,8 @@ pub fn watch(
             "couldn't read where the work sent each run found its worker, so a turn on it that ended while no watcher ran waits for the worker's next turn: {error}"
         )),
     };
-    let mut pending = VecDeque::new();
+    // A watcher that starts knows of no news yet, so it reads the record at its first event.
+    let mut waits = Waits::Nothing;
     let mut shown = Shown::default();
     let mut agents = Agents::default();
     // What each review still owes, by worktree, with the last trouble it reported. Each is
@@ -1116,7 +1098,7 @@ pub fn watch(
                 "{} of the news an earlier watcher made waits for the drover, which hasn't taken it",
                 not_taken.len()
             ));
-            pending.append(not_taken);
+            waits = Waits::Owed;
         }
         Ok(_) => {}
         Err(error) => journal.line(&format!(
@@ -1155,7 +1137,7 @@ pub fn watch(
     };
     let hc = &alive;
     let mut outbox = Outbox::default();
-    // While `heelr pause` has the space paused, news waits in `pending`, and each delivery
+    // While `heelr pause` has the space paused, news waits in the log, and each delivery
     // that would start a review waits here, until `heelr resume` resumes it.
     let mut paused = false;
     let mut held_deliveries: Vec<News> = Vec::new();
@@ -1201,13 +1183,12 @@ pub fn watch(
             if !paused && folder.paused().exists() {
                 paused = true;
                 journal.line(PAUSED_LINE);
-                hold_for_pause(&folder, &mut outbox, &mut journal);
+                hold_for_pause(&mut outbox, &mut journal);
             }
             if resumed {
                 paused = false;
                 journal.line(&format!(
-                    "the engineer resumed the space with `heelr resume`, so {} of news and {} waiting deliveries go now",
-                    pending.len(),
+                    "the engineer resumed the space with `heelr resume`, so the drover is nudged for any news that waits, and {} waiting deliveries go now",
                     held_deliveries.len()
                 ));
             }
@@ -1238,7 +1219,7 @@ pub fn watch(
             let mut held_ended = settle_held(
                 &folder,
                 &mut outbox,
-                &mut pending,
+                &mut waits,
                 &mut asker,
                 if drovers_status {
                     outbox::BRIEF
@@ -1248,11 +1229,8 @@ pub fn watch(
                 at,
                 &mut journal,
             );
-            // `heelr news wait` asks for news the watcher couldn't send, and takes it once the
-            // watcher gives it up.
-            if !pending.is_empty() {
-                give_up(&folder, &mut outbox, at, &mut journal);
-            }
+            // A nudge `hc` holds is for nothing once the drover took the news.
+            held_ended |= cancel_answered(&folder, &mut outbox, &mut journal);
             // The news behind a cancelled request goes now, as it does behind a line that went.
             held_ended |=
                 cancel_unwanted_request(&folder, &mut outbox, &mut journal, &mut ask_trouble);
@@ -1323,9 +1301,8 @@ pub fn watch(
             if tracker.take_new_drover() {
                 asker.new_drover();
             }
-            if outbox.keep_for(tracker.drover()) == Some(Carried::News) {
-                release(&folder, &mut journal);
-            }
+            // A line held for a drover that went is owed to the one there now.
+            outbox.keep_for(tracker.drover());
             // `heelr review submit` labels the drover when it records a verdict, so the
             // drover hears of it now and not at the next heartbeat.
             let verdict_given = tracker.take_new_verdict();
@@ -1339,26 +1316,27 @@ pub fn watch(
             if let (true, Some(quiet)) = (news.is_empty(), quiet) {
                 journal.detail(quiet);
             }
-            // News an earlier event couldn't write goes first.
-            unwritten.write(&log, None, &mut journal);
+            // News an earlier event couldn't write goes first. The drover reads the log, so
+            // a piece it needs is nudged for once it's written.
+            let flushed = unwritten.write(&log, None, &mut journal);
             for item in &news {
-                unwritten.write(&log, Some(item), &mut journal);
-                journal.line(&item.to_text());
-                if item.kind.needs_judgement() {
-                    pending.push_back(item.clone());
+                if unwritten.write(&log, Some(item), &mut journal) {
+                    waits = Waits::Owed;
                 }
+                journal.line(&item.to_text());
             }
-            // The drover hears its news first, because starting a reviewer can take a while.
-            // News that `hc` refused is tried again at each heartbeat too, because a drover
-            // that sits idle at its prompt makes no other event.
-            let retry = heartbeat && !pending.is_empty();
-            if !paused && (!news.is_empty() || about_drover || held_ended || retry || resumed) {
-                deliver_to_settled(
+            // The drover is nudged first, because starting a reviewer can take a while. A
+            // nudge `hc` refused is tried again at each heartbeat too, because a drover that
+            // sits idle at its prompt makes no other event, and so is one it hasn't answered.
+            let retry = heartbeat && waits != Waits::Nothing;
+            let new = !news.is_empty() || flushed;
+            if !paused && (new || about_drover || held_ended || retry || resumed) {
+                nudge_settled(
                     hc,
                     &folder,
                     &tracker,
                     &mut outbox,
-                    &mut pending,
+                    &mut waits,
                     at,
                     &mut drover_trouble,
                     &mut journal,
@@ -1453,7 +1431,7 @@ pub fn watch(
             for item in decided {
                 unwritten.write(&log, Some(&item), &mut journal);
                 journal.line(&item.to_text());
-                pending.push_back(item);
+                waits = Waits::Owed;
             }
             for Closed { run, close, detail } in closed {
                 let kind = match close {
@@ -1471,17 +1449,17 @@ pub fn watch(
                 if let Some(item) = reviewed {
                     unwritten.write(&log, Some(&item), &mut journal);
                     journal.line(&item.to_text());
-                    pending.push_back(item);
+                    waits = Waits::Owed;
                     ended_reviews = true;
                 }
             }
             if ended_reviews && !paused {
-                deliver_to_settled(
+                nudge_settled(
                     hc,
                     &folder,
                     &tracker,
                     &mut outbox,
-                    &mut pending,
+                    &mut waits,
                     at,
                     &mut drover_trouble,
                     &mut journal,
@@ -1524,7 +1502,7 @@ pub fn watch(
             }
             // Every event is a chance to ask, heartbeats included, so a change that came
             // too soon after the last request is published once the time has passed.
-            if pending.is_empty() && !ask_refused && !paused {
+            if waits != Waits::Owed && !ask_refused && !paused {
                 ask_refused = ask_to_publish(
                     hc,
                     tracker.settled_drover(),

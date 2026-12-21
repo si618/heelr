@@ -4,10 +4,10 @@
 //! of the Herdr app. `heelr pause` writes it, then presses the stop key of each agent that
 //! reports `working`, so the agent ends its turn and keeps its session. An idle agent has
 //! nothing to stop, and a blocked one waits on a question the stop key would dismiss, so
-//! both are left. While the file is there, the watcher records news and sends none, and
+//! both are left. While the file is there, the watcher records news and nudges nobody, and
 //! starts no review. Both are the engineer's commands, so an agent can't lift a pause.
 //! `heelr resume` sends each agent the stop key stopped one line to carry on, then
-//! removes the file, so the watcher sends what waited after that line. When the line
+//! removes the file, so the watcher nudges the drover for what waited after that line. When the line
 //! can't be sent to one, the file stays with that agent alone, so the space stays paused
 //! and the next `heelr resume` tries it again.
 

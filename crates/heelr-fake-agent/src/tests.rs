@@ -7,6 +7,7 @@ use super::*;
 
 mod apology;
 mod messages;
+mod news;
 mod playing;
 mod scenarios;
 mod status;
@@ -24,6 +25,8 @@ struct FakeWorld {
     failing: Option<String>,
     /// What a program prints when the agent asks for its output.
     prints: String,
+    /// What each `heelr news read` prints, in turn. Once it's empty, it prints `prints`.
+    news: VecDeque<String>,
 }
 
 impl World for FakeWorld {
@@ -49,7 +52,13 @@ impl World for FakeWorld {
     }
 
     fn output(&mut self, argv: &[String], folder: &Path) -> Result<String, String> {
-        self.run(argv, folder).map(|()| self.prints.clone())
+        self.run(argv, folder)?;
+        if argv == ["heelr", "news", "read"]
+            && let Some(news) = self.news.pop_front()
+        {
+            return Ok(news);
+        }
+        Ok(self.prints.clone())
     }
 }
 
