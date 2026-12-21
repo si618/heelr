@@ -2,7 +2,6 @@
 
 use std::process::ExitCode;
 
-use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::publish_artifact::{self, Change};
 use heelr::{demo, publish_file, report, run, state};
@@ -11,7 +10,7 @@ use crate::args::ReportCommand;
 use crate::support::render;
 
 /// Runs a `heelr report` command.
-pub(crate) fn command(hc: &HcCli, command: ReportCommand) -> Result<(String, ExitCode), Error> {
+pub(crate) fn command(hc: &HcCli, command: ReportCommand) -> anyhow::Result<(String, ExitCode)> {
     let root = state::root_from_env()?;
     let at = run::now();
     let mut exit = ExitCode::SUCCESS;

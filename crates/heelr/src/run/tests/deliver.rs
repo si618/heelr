@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 /// Makes `folder` a repository's root that declares `checks`.
 fn declare(folder: &Path, checks: &str) {
@@ -172,7 +173,7 @@ fn ready_records_nothing_when_a_check_fails() {
     );
 
     let space = Space::new(folder.path(), "sp1").unwrap();
-    assert_matches!(&result, Err(Error::CheckFailed { command, code: Some(2), .. }) if command == "just check");
+    assert_matches!(error_of(&result), Some(Error::CheckFailed { command, code: Some(2), .. }) if command == "just check");
     assert_eq!(space.progress().read::<Progress>().unwrap().records, []);
     assert!(hc.labelled.borrow().is_empty());
 }
@@ -254,7 +255,7 @@ fn ready_refuses_a_terminal_without_a_run_before_it_runs_a_check() {
         },
     );
 
-    assert_matches!(result, Err(Error::NoRun));
+    assert_matches!(error_of(&result), Some(Error::NoRun));
     assert_eq!(ran, 0);
 }
 

@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use super::*;
+use crate::error::error_of;
 use crate::git::fixture::{bare_clone, repository};
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{ROLE_LABEL, Role, SPACE_LABEL};
@@ -226,10 +227,10 @@ impl Hc for ReadsNewsAtKill<'_> {
     fn app_terminals(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
         self.hc.app_terminals(space)
     }
-    fn run_terminals(&self, run: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+    fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<crate::hc::Listed>> {
         self.hc.run_terminals(run)
     }
-    fn role_terminals(&self, role: &crate::hc::Role) -> Result<Vec<crate::hc::Listed>, Error> {
+    fn role_terminals(&self, role: &crate::hc::Role) -> anyhow::Result<Vec<crate::hc::Listed>> {
         self.hc.role_terminals(role)
     }
     fn terminal(&self, address: &str) -> Result<crate::hc::Detail, Error> {
@@ -257,20 +258,20 @@ impl Hc for ReadsNewsAtKill<'_> {
         &self,
         address: &str,
         text: &str,
-    ) -> Result<Box<dyn crate::hc::Sending + '_>, Error> {
+    ) -> anyhow::Result<Box<dyn crate::hc::Sending + '_>> {
         self.hc.start_send(address, text)
     }
-    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+    fn label(&self, address: &str, key: &str, value: &str) -> anyhow::Result<()> {
         self.hc.label(address, key, value)
     }
-    fn interrupt(&self, address: &str) -> Result<(), Error> {
+    fn interrupt(&self, address: &str) -> anyhow::Result<()> {
         self.hc.interrupt(address)
     }
     fn kill(&self, address: &str) -> Result<(), Error> {
         self.seen.replace(news_in(self.root));
         self.hc.kill(address)
     }
-    fn events(&self, space: &str) -> Result<crate::hc::Events, Error> {
+    fn events(&self, space: &str) -> anyhow::Result<crate::hc::Events> {
         self.hc.events(space)
     }
 }
@@ -395,7 +396,7 @@ fn done_refuses_a_run_whose_changes_it_can_not_check() {
 
     let refused = done(&hc, state.path(), None, "fix-anchors", false, 4);
 
-    assert_matches!(refused, Err(Error::Git { .. }));
+    assert_matches!(error_of(&refused), Some(Error::Git { .. }));
     assert_eq!(news_in(state.path()), []);
     assert_eq!(*hc.killed.borrow(), [] as [&str; 0]);
 }
@@ -532,16 +533,17 @@ impl Hc for Troubled {
     fn app_terminals(&self, space: &str) -> Result<Vec<crate::hc::Listed>, Error> {
         self.hc.app_terminals(space)
     }
-    fn run_terminals(&self, run: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+    fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<crate::hc::Listed>> {
         if self.unlisted {
             return Err(Error::HcFailed {
                 args: vec!["ls".to_string(), "--all".to_string()],
                 stderr: "the core isn't running".to_string(),
-            });
+            }
+            .into());
         }
         self.hc.run_terminals(run)
     }
-    fn role_terminals(&self, role: &crate::hc::Role) -> Result<Vec<crate::hc::Listed>, Error> {
+    fn role_terminals(&self, role: &crate::hc::Role) -> anyhow::Result<Vec<crate::hc::Listed>> {
         self.hc.role_terminals(role)
     }
     fn terminal(&self, address: &str) -> Result<crate::hc::Detail, Error> {
@@ -579,25 +581,26 @@ impl Hc for Troubled {
         &self,
         address: &str,
         text: &str,
-    ) -> Result<Box<dyn crate::hc::Sending + '_>, Error> {
+    ) -> anyhow::Result<Box<dyn crate::hc::Sending + '_>> {
         self.hc.start_send(address, text)
     }
-    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+    fn label(&self, address: &str, key: &str, value: &str) -> anyhow::Result<()> {
         if self.refused == Some(address) {
             return Err(Error::HcFailed {
                 args: vec!["label".to_string(), address.to_string()],
                 stderr: "no such terminal".to_string(),
-            });
+            }
+            .into());
         }
         self.hc.label(address, key, value)
     }
     fn kill(&self, address: &str) -> Result<(), Error> {
         self.hc.kill(address)
     }
-    fn interrupt(&self, address: &str) -> Result<(), Error> {
+    fn interrupt(&self, address: &str) -> anyhow::Result<()> {
         self.hc.interrupt(address)
     }
-    fn events(&self, space: &str) -> Result<crate::hc::Events, Error> {
+    fn events(&self, space: &str) -> anyhow::Result<crate::hc::Events> {
         self.hc.events(space)
     }
 }
@@ -805,7 +808,7 @@ fn done_with_worktree_refuses_an_untracked_file_and_changes_nothing() {
 
     let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
 
-    assert_matches!(&refused, Error::RunUncommitted { folder, .. } if *folder == made.folder);
+    assert_matches!(refused.downcast_ref::<Error>(), Some(Error::RunUncommitted { folder, .. }) if *folder == made.folder);
     assert!(made.folder.is_dir());
     assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
     assert_eq!(news_in(state.path()), []);
@@ -855,7 +858,10 @@ fn done_with_worktree_refuses_a_commit_made_after_the_squash_merge_and_changes_n
 
     let refused = done(&hc, state.path(), None, "fix-anchors", true, 7).unwrap_err();
 
-    assert_matches!(&refused, Error::RunNotPushed { commits: 2, .. });
+    assert_matches!(
+        refused.downcast_ref::<Error>(),
+        Some(Error::RunNotPushed { commits: 2, .. })
+    );
     assert!(made.folder.is_dir());
     assert!(crate::git::has_branch(&made.repository, "fix-anchors").unwrap());
     assert_eq!(news_in(state.path()), []);

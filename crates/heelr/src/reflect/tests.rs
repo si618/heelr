@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::fixture::{AT, finished, for_reflector, in_terminal, learned, sp1, state};
 use super::*;
+use crate::error::error_of;
 use crate::hc::fake::FakeHc;
 
 /// Runs `heelr reflect` as the drover of `sp1`.
@@ -281,7 +282,7 @@ fn reflect_refuses_a_worker_a_reviewer_and_a_verifier_and_writes_nothing() {
 
         let result = reflect(&hc, state.path(), None, &Installed::default(), AT);
 
-        assert_matches!(&result, Err(Error::EngineerOrRole { found, .. }) if found.as_str() == role, "{role}: {result:?}");
+        assert_matches!(error_of(&result), Some(Error::EngineerOrRole { found, .. }) if found.as_str() == role, "{role}: {result:?}");
         assert!(!sp1(state.path()).reflections().path().exists(), "{role}");
     }
 }
@@ -325,7 +326,7 @@ fn reflect_refuses_a_space_with_no_state_and_makes_no_folder() {
 
     let result = reflect(&hc, state.path(), Some("sp9"), &Installed::default(), AT);
 
-    assert_matches!(&result, Err(Error::NoSpaceState { space }) if space == "sp9");
+    assert_matches!(error_of(&result), Some(Error::NoSpaceState { space }) if space == "sp9");
     assert!(!state.path().join("spaces").join("sp9").exists());
 }
 

@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(doc)]
 use crate::error::Error;
 use crate::findings::Entry;
 use crate::handed::Reach;
@@ -66,7 +67,7 @@ pub(crate) fn keep(
     run: &str,
     repeats: bool,
     reach: Option<Reach>,
-) -> Result<bool, Error> {
+) -> anyhow::Result<bool> {
     let decides = submission.verdict != Verdict::Comment && !repeats;
     if !decides && sent(submission).is_none() {
         return Ok(false);
@@ -88,7 +89,7 @@ pub(crate) fn keep(
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's inbox log can't be read.
-pub fn untold(space: &Space) -> Result<Vec<Decided>, Error> {
+pub fn untold(space: &Space) -> anyhow::Result<Vec<Decided>> {
     let mut untold: Vec<Decided> = Vec::new();
     for record in space.inbox().read::<Record>()?.records {
         match record {
@@ -107,7 +108,7 @@ pub fn untold(space: &Space) -> Result<Vec<Decided>, Error> {
 /// Records that the watcher is done with `decided`, so it's news once. A verdict whose
 /// work the watcher tells as news of its run, as `sends` says, ends the run's earlier
 /// reach, as [`crate::handed::told`] does.
-pub(crate) fn told(space: &Space, decided: &Decided, at: u64, sends: bool) -> Result<(), Error> {
+pub(crate) fn told(space: &Space, decided: &Decided, at: u64, sends: bool) -> anyhow::Result<()> {
     space.inbox().append(&Record::Told {
         worktree: decided.worktree.clone(),
         submission: decided.submission.clone(),
@@ -174,7 +175,7 @@ fn joined(items: &[String]) -> String {
 /// taken out again when its worker couldn't be reached, so it's no news. The next
 /// submission takes the same id, so the log's one has to be of the same moment and give
 /// the same verdict.
-pub(crate) fn announce(space: &Space, decided: &Decided) -> Result<Vec<Announced>, Error> {
+pub(crate) fn announce(space: &Space, decided: &Decided) -> anyhow::Result<Vec<Announced>> {
     let Decided {
         worktree,
         submission,

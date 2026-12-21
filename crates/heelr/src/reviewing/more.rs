@@ -64,7 +64,7 @@ pub(crate) fn handed_back(
     space: &Space,
     worktree: &str,
     rounds: &[Round],
-) -> Result<BTreeSet<String>, Error> {
+) -> anyhow::Result<BTreeSet<String>> {
     let mut handed = BTreeSet::new();
     for round in rounds {
         if !ran_out(space, worktree, round.n, rounds_allowed(space, round)?) {
@@ -91,7 +91,7 @@ pub fn more(
     space_id: &str,
     folder: &Path,
     at: u64,
-) -> Result<More, Error> {
+) -> anyhow::Result<More> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
@@ -103,12 +103,12 @@ pub fn more(
     if !space.fixes(&worktree, round.n).exists()
         || !ran_out(space, &worktree, round.n, rounds_allowed(space, round)?)
     {
-        return Err(none());
+        return Err(none().into());
     }
     let (threads, _) = findings::threads(space, &worktree, round.n)?;
     let fixes = fixes::to_fix(&threads);
     if fixes.is_empty() {
-        return Err(none());
+        return Err(none().into());
     }
     // The drover hears of the findings once their line went, so the record goes first,
     // and a line that doesn't go takes it back. A round with no run has nobody to hand
@@ -189,6 +189,7 @@ mod tests {
     use super::super::fixture::*;
     use super::super::turn_ended;
     use super::*;
+    use crate::error::error_of;
     use crate::hc::WORKER_TEMPLATE;
     use crate::reviewer::fixture::name_of;
 
@@ -243,7 +244,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert_matches!(result, Err(Error::NoMore { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 1, "only the watcher's line went");
     }
 
@@ -269,7 +270,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert_matches!(result, Err(Error::NoMore { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 0);
     }
 
@@ -291,7 +292,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert_matches!(result, Err(Error::NoMore { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 0);
     }
 
@@ -305,7 +306,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert_matches!(&result, Err(Error::WorkerShell { address, .. }) if address == "t3");
+        assert_matches!(error_of(&result), Some(Error::WorkerShell { address, .. }) if address == "t3");
         assert_eq!(hc.killed.borrow().len(), 0);
     }
 
@@ -319,7 +320,7 @@ mod tests {
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         let after = fs::read_to_string(space.fixes(&name_of(&repo), 3)).unwrap();
-        assert_matches!(result, Err(Error::HcFailed { .. }));
+        assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
         assert_eq!(after, before);
     }
 
@@ -372,7 +373,7 @@ mod tests {
 
         let result = more(&with_worker(), &space, "sp1", repo.path(), 9);
 
-        assert_matches!(result, Err(Error::NoMore { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoMore { .. }));
         assert!(
             !space.handing_lock().exists(),
             "the watcher would leave handed work for a lock that guards none"

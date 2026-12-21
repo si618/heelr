@@ -346,7 +346,7 @@ pub enum Error {
     ReflectorNotStarted {
         n: u32,
         path: PathBuf,
-        source: Box<Error>,
+        source: anyhow::Error,
     },
     /// The reflector already said it's done with the reflection.
     ReflectionDone { n: u32 },
@@ -360,11 +360,14 @@ pub enum Error {
         digest: usize,
     },
     /// `heelr down` recorded that the engineer ended the space's watcher, and then failed.
-    DownHeld { space: String, source: Box<Error> },
+    DownHeld {
+        space: String,
+        source: anyhow::Error,
+    },
     /// `heelr run done` couldn't end the run's worker, whose `heelr.done` label `hc` had
     /// refused too: `unlabelled` says why.
     NotEndedNorLabelled {
-        source: Box<Error>,
+        source: anyhow::Error,
         unlabelled: String,
     },
     /// A URL isn't one an artifact has.
@@ -959,6 +962,13 @@ impl fmt::Display for Error {
             ),
         }
     }
+}
+
+/// The [`Error`] that `result` failed with, wherever it sits in the chain of context.
+/// `None` when `result` is `Ok`, or failed with another type of error.
+#[cfg(test)]
+pub(crate) fn error_of<T>(result: &anyhow::Result<T>) -> Option<&Error> {
+    result.as_ref().err()?.downcast_ref::<Error>()
 }
 
 /// `roles` as a sentence names them: each in backticks, joined with commas and a last `or`.

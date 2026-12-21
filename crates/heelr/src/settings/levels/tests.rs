@@ -4,6 +4,7 @@ use std::fs;
 use tempfile::TempDir;
 
 use super::*;
+use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{ROLE_LABEL, SPACE_LABEL};
 use crate::state::{Demo, demo_folder, write_whole};
@@ -359,7 +360,7 @@ fn write_writes_a_spaces_own_file_that_is_not_settings_afresh_and_refuses_the_en
 
     assert_eq!(made.changes[0].old, None);
     assert_eq!(session.read().unwrap(), rounds(5));
-    assert_matches!(refused, Err(Error::Settings { .. }));
+    assert_matches!(error_of(&refused), Some(Error::Settings { .. }));
     assert_eq!(
         fs::read_to_string(&user.file).unwrap(),
         r#"{"review": {"rounds": 0}}"#

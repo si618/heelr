@@ -363,7 +363,7 @@ pub fn submit(
     folder: &Path,
     said: Said,
     at: u64,
-) -> Result<Submitted, Error> {
+) -> anyhow::Result<Submitted> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
     let round = match said.round {
         Some(n) => rounds
@@ -406,7 +406,7 @@ pub fn submit(
                 && agreed.is_empty()
                 && body.is_none();
             if says_nothing && said.verdict != Verdict::Approve {
-                return Err(Error::SubmitEmpty);
+                return Err(Error::SubmitEmpty.into());
             }
             // A verdict the round already has decides nothing new. An approval that says
             // nothing more is refused, because Enter in a review pane gave it by mistake.
@@ -418,7 +418,8 @@ pub fn submit(
                 return Err(Error::SubmitRepeats {
                     round: round.n,
                     submission: first.clone(),
-                });
+                }
+                .into());
             }
             let submission = Submission {
                 id: format!("S{}", submissions_in(entries).len() + 1),
@@ -868,7 +869,7 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sent: &Contents)
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Submission>, Error> {
+pub fn of_round(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Submission>> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     let made_on_round = |id: &String| {
         Subject::all(&entries)
@@ -896,7 +897,7 @@ pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Submission>
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn pending_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Comment>, Error> {
+pub fn pending_before(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Comment>> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(pending(&entries, n)
         .into_iter()
@@ -941,7 +942,7 @@ impl Read {
 /// Returns [`Error::NoReview`] when `folder` isn't in a worktree under review, and
 /// [`Error::NoSubmission`] when the review has no submission `id`. Returns [`Error::State`] when
 /// the log or the submission's file can't be read.
-pub fn read(space: &Space, folder: &Path, id: &str) -> Result<Read, Error> {
+pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let none = || Error::NoSubmission {
         id: id.to_string(),
@@ -955,8 +956,8 @@ pub fn read(space: &Space, folder: &Path, id: &str) -> Result<Read, Error> {
     let path = space.submission(&worktree, &submission.id);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none()),
-        Err(source) => return Err(Error::State { path, source }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(source) => return Err(Error::State { path, source }.into()),
     };
     Ok(Read {
         schema: review::SCHEMA,

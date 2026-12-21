@@ -125,11 +125,11 @@ impl Listed {
 /// # Errors
 ///
 /// Returns [`Error::NoConfigFolder`] when `settings` is `None` or has no parent folder.
-pub fn folder(settings: Option<&Path>) -> Result<PathBuf, Error> {
-    settings
+pub fn folder(settings: Option<&Path>) -> anyhow::Result<PathBuf> {
+    Ok(settings
         .and_then(Path::parent)
         .map(|config| config.join(FOLDER))
-        .ok_or(Error::NoConfigFolder)
+        .ok_or(Error::NoConfigFolder)?)
 }
 
 /// The reviewer Heelr builds in under `name`, when it builds one.
@@ -161,7 +161,7 @@ fn read(name: &str, path: PathBuf) -> Result<ReviewerFile, Error> {
 ///
 /// Returns [`Error::State`] when `folder` is there and can't be read. A reviewer file that can't be
 /// read is listed, not returned as an error.
-pub fn list(folder: &Path) -> Result<Listed, Error> {
+pub fn list(folder: &Path) -> anyhow::Result<Listed> {
     let mut reviewers: Vec<ReviewerFile> = playbook::files(folder)?
         .into_iter()
         // Neither a name that can be no reviewer's, nor one that `standards` had.
@@ -197,7 +197,7 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
 /// Returns [`Error::ReviewerName`] when `name` can't be a reviewer's name, and
 /// [`Error::NoReviewer`] when no file or built-in reviewer has it. Returns [`Error::State`] when
 /// its file can't be read.
-pub fn find(folder: &Path, name: &str) -> Result<ReviewerFile, Error> {
+pub fn find(folder: &Path, name: &str) -> anyhow::Result<ReviewerFile> {
     let reviewer = Reviewer::named(name).map_err(|_| Error::ReviewerName {
         name: name.to_string(),
     })?;
@@ -205,16 +205,16 @@ pub fn find(folder: &Path, name: &str) -> Result<ReviewerFile, Error> {
     let name = reviewer.name();
     let path = folder.join(format!("{name}.md"));
     if path.is_file() {
-        return read(name, path);
+        return Ok(read(name, path)?);
     }
-    built_in(name).ok_or_else(|| Error::NoReviewer {
+    Ok(built_in(name).ok_or_else(|| Error::NoReviewer {
         name: name.to_string(),
         folder: folder.to_path_buf(),
         names: list(folder).map_or_else(
             |_| Vec::new(),
             |listed| listed.reviewers.into_iter().map(|it| it.name).collect(),
         ),
-    })
+    })?)
 }
 
 /// The reviewers a space with `playbook` keeps a copy of, read from `folder`: each one the
@@ -225,7 +225,7 @@ pub fn find(folder: &Path, name: &str) -> Result<ReviewerFile, Error> {
 ///
 /// Returns the error [`find`] reports for a name the playbook gives: [`Error::ReviewerName`],
 /// [`Error::NoReviewer`], or [`Error::State`].
-pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<ReviewerFile>, Error> {
+pub fn of_playbook(folder: &Path, playbook: &Playbook) -> anyhow::Result<Vec<ReviewerFile>> {
     let mut found: Vec<ReviewerFile> = Vec::new();
     let Some(named) = playbook.reviewers() else {
         return Ok(found);
@@ -248,12 +248,12 @@ pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<ReviewerFil
 ///
 /// Returns [`Error::State`] when the space's playbook is there and can't be read, and
 /// [`Error::ReviewerName`] when it names something that can't be a reviewer.
-pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
+pub fn of_space(space: &Space) -> anyhow::Result<Vec<Reviewer>> {
     let path = space.playbook();
     let named = match fs::read_to_string(&path) {
         Ok(text) => playbook::reviewers(&text),
         Err(source) if source.kind() == std::io::ErrorKind::NotFound => None,
-        Err(source) => return Err(Error::State { path, source }),
+        Err(source) => return Err(Error::State { path, source }.into()),
     };
     let mut reviewers = Vec::new();
     // A space with no playbook, or with one that names none, has the default playbook's.
@@ -276,23 +276,24 @@ pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
 ///
 /// Returns [`Error::State`] when the round's list of reviewers, or the space's playbook, can't be
 /// read. Returns [`Error::ReviewerName`] when either names something that can't be a reviewer.
-pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
+pub fn of_round(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Reviewer>> {
     let path = space.reviewers(worktree, n);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
             return unkept(space);
         }
-        Err(source) => return Err(Error::State { path, source }),
+        Err(source) => return Err(Error::State { path, source }.into()),
     };
-    text.lines()
+    Ok(text
+        .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
             Reviewer::named(line.trim()).map_err(|_| Error::ReviewerName {
                 name: line.trim().to_string(),
             })
         })
-        .collect()
+        .collect::<Result<_, Error>>()?)
 }
 
 /// The reviewers of a round that kept none: the ones the space's reviews have now, and the
@@ -300,7 +301,7 @@ pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, 
 /// before a round kept its own. A round counts a reviewer only once it's started, so the
 /// three cost a round that never started them nothing, and a round from before can't close
 /// without one that it did.
-fn unkept(space: &Space) -> Result<Vec<Reviewer>, Error> {
+fn unkept(space: &Space) -> anyhow::Result<Vec<Reviewer>> {
     let mut reviewers = of_space(space)?;
     for reviewer in [Reviewer::Adversary, Reviewer::Security] {
         if !reviewers.contains(&reviewer) {
@@ -323,7 +324,7 @@ fn unkept(space: &Space) -> Result<Vec<Reviewer>, Error> {
 /// Returns [`Error::State`] when the round's list, the review's threads, or the space's playbook
 /// can't be read, or the list can't be written. Returns [`Error::ReviewerName`] when a list names
 /// something that can't be a reviewer.
-pub fn starting(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
+pub fn starting(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Reviewer>> {
     let path = space.reviewers(worktree, n);
     if !path.is_file() {
         let began = unkept(space)?
@@ -348,7 +349,7 @@ pub fn starting(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, 
 ///
 /// Returns [`Error::State`] when the round's list of reviewers can't be read or written, and
 /// [`Error::ReviewerName`] when it names something that can't be a reviewer.
-pub fn add(space: &Space, worktree: &str, n: u32, reviewer: Reviewer) -> Result<(), Error> {
+pub fn add(space: &Space, worktree: &str, n: u32, reviewer: Reviewer) -> anyhow::Result<()> {
     let path = space.reviewers(worktree, n);
     if !path.is_file() {
         return Ok(());
@@ -359,7 +360,10 @@ pub fn add(space: &Space, worktree: &str, n: u32, reviewer: Reviewer) -> Result<
     }
     kept.push(reviewer);
     let names: Vec<&str> = kept.into_iter().map(Reviewer::name).collect();
-    crate::state::write_whole(&path, &format!("{}\n", names.join("\n")))
+    Ok(crate::state::write_whole(
+        &path,
+        &format!("{}\n", names.join("\n")),
+    )?)
 }
 
 /// The reviewer that `name` is in round `n` of the review of `worktree`, or in the space's
@@ -370,12 +374,12 @@ pub fn add(space: &Space, worktree: &str, n: u32, reviewer: Reviewer) -> Result<
 ///
 /// Returns [`Error::NotAReviewer`] when the round, or the space's reviews, don't have the reviewer
 /// `name`. Passes on the error from reading the reviewers, such as [`Error::State`].
-pub fn named_in(space: &Space, round: Option<(&str, u32)>, name: &str) -> Result<Reviewer, Error> {
+pub fn named_in(space: &Space, round: Option<(&str, u32)>, name: &str) -> anyhow::Result<Reviewer> {
     let reviewers = match round {
         Some((worktree, n)) => of_round(space, worktree, n)?,
         None => of_space(space)?,
     };
-    Reviewer::named(name)
+    Ok(Reviewer::named(name)
         .ok()
         .filter(|reviewer| reviewers.contains(reviewer))
         .ok_or_else(|| Error::NotAReviewer {
@@ -384,7 +388,7 @@ pub fn named_in(space: &Space, round: Option<(&str, u32)>, name: &str) -> Result
                 .iter()
                 .map(|reviewer| reviewer.name().to_string())
                 .collect(),
-        })
+        })?)
 }
 
 /// What `reviewer` reads for in a review in `space`: the space's copy of its file, else the
@@ -394,13 +398,13 @@ pub fn named_in(space: &Space, round: Option<(&str, u32)>, name: &str) -> Result
 ///
 /// Returns [`Error::State`] when the space's copy of the file can't be read, and
 /// [`Error::NoReviewer`] when the space has no copy and Heelr builds none in under that name.
-pub fn of_reviewer(space: &Space, reviewer: Reviewer) -> Result<ReviewerFile, Error> {
+pub fn of_reviewer(space: &Space, reviewer: Reviewer) -> anyhow::Result<ReviewerFile> {
     let name = reviewer.name();
     let path = space.reviewer_file(name);
     if path.is_file() {
-        return read(name, path);
+        return Ok(read(name, path)?);
     }
-    built_in(name).ok_or_else(|| Error::NoReviewer {
+    Ok(built_in(name).ok_or_else(|| Error::NoReviewer {
         name: name.to_string(),
         folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
         names: vec![
@@ -408,7 +412,7 @@ pub fn of_reviewer(space: &Space, reviewer: Reviewer) -> Result<ReviewerFile, Er
             "security".to_string(),
             "adversary".to_string(),
         ],
-    })
+    })?)
 }
 
 #[cfg(test)]

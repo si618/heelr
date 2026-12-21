@@ -4,6 +4,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{FirstMessage, WORKER_TEMPLATE};
 
@@ -63,7 +64,7 @@ fn check_name_refuses_what_a_terminal_name_refuses() {
     for run in ["", "Fix", "a b", "a/b", "..", "a.md", &"x".repeat(33)] {
         let result = check_name(run);
 
-        assert_matches!(&result, Err(Error::RunName { run: name }) if name == run, "{run:?} gave {result:?}");
+        assert_matches!(error_of(&result), Some(Error::RunName { run: name }) if name == run, "{run:?} gave {result:?}");
     }
 }
 

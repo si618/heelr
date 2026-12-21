@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn report_progress_appends_to_the_log_of_the_workers_space() {
@@ -72,7 +73,7 @@ fn report_progress_refuses_a_terminal_without_a_run() {
 
     let result = report_progress(&drover(), folder.path(), "Working", None, 1);
 
-    assert_matches!(result, Err(Error::NoRun));
+    assert_matches!(error_of(&result), Some(Error::NoRun));
 }
 
 #[test]
@@ -85,5 +86,5 @@ fn report_progress_refuses_outside_a_terminal() {
 
     let result = report_progress(&hc, folder.path(), "Working", None, 1);
 
-    assert_matches!(result, Err(Error::NoRun));
+    assert_matches!(error_of(&result), Some(Error::NoRun));
 }

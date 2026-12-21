@@ -53,7 +53,7 @@ pub struct Worktree {
 /// [`Error::WorktreeFolderTaken`], [`Error::WorktreeFolderListed`], or
 /// [`Error::WorktreeBranchTaken`] when the folder or the branch is in use. Returns
 /// [`Error::NoCommit`] when `HEAD` names no commit, and passes on any error from git.
-pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
+pub fn plan(folder: &Path, run: &str, at: u64) -> anyhow::Result<Worktree> {
     let no_repository = || Error::WorktreeNoRepository {
         folder: folder.to_path_buf(),
     };
@@ -72,7 +72,8 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
         return Err(Error::WorktreeFolderTaken {
             run: run.to_string(),
             folder: place,
-        });
+        }
+        .into());
     }
     if git::listed_at(folder, &place)? {
         // Both are named at once: git refuses to delete the branch while the entry has it.
@@ -81,13 +82,15 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
             run: run.to_string(),
             folder: place,
             branch,
-        });
+        }
+        .into());
     }
     if git::has_branch(folder, run)? {
         return Err(Error::WorktreeBranchTaken {
             run: run.to_string(),
             branch: run.to_string(),
-        });
+        }
+        .into());
     }
     let commit = git::head(folder)?.ok_or_else(|| Error::NoCommit {
         revision: "HEAD".to_string(),
@@ -116,7 +119,7 @@ pub fn plan(folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
 ///
 /// Returns the errors [`plan`] returns, and passes on any error from git when it makes or moves the
 /// worktree. Returns [`Error::State`] when the record can't be read or written.
-pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree, Error> {
+pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> anyhow::Result<Worktree> {
     if let Some(unused) = left(space, folder, run)?
         && let Some(head) = git::head(folder)?
     {
@@ -147,7 +150,7 @@ pub fn make(space: &Space, folder: &Path, run: &str, at: u64) -> Result<Worktree
 /// commit it started at with nothing changed, and both it and `folder` are in the
 /// repository it records. A clone put in its folder since is someone else's, whatever
 /// branch it's on.
-fn left(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Error> {
+fn left(space: &Space, folder: &Path, run: &str) -> anyhow::Result<Option<Worktree>> {
     let Some(last) = recorded(space)?
         .into_iter()
         .rev()
@@ -160,7 +163,7 @@ fn left(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Err
         return Ok(None);
     }
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
-    let ours = |at: &Path| -> Result<bool, Error> {
+    let ours = |at: &Path| -> anyhow::Result<bool> {
         Ok(git::repository_of(at)?
             .is_some_and(|repository| same(&repository.main, &last.repository)))
     };
@@ -173,7 +176,7 @@ fn left(space: &Space, folder: &Path, run: &str) -> Result<Option<Worktree>, Err
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's `worktrees.jsonl` can't be read.
-pub fn made_at(space: &Space, root: &Path) -> Result<Option<Worktree>, Error> {
+pub fn made_at(space: &Space, root: &Path) -> anyhow::Result<Option<Worktree>> {
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
     Ok(recorded(space)?
         .into_iter()
@@ -196,6 +199,7 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::error::error_of;
     use crate::git::fixture::{bare_clone, repository, run as git_run};
 
     fn canonical(path: &Path) -> PathBuf {
@@ -285,7 +289,7 @@ mod tests {
 
         let result = plan(clone.path(), "main", 1);
 
-        assert_matches!(&result, Err(Error::WorktreeFolderTaken { run, folder })
+        assert_matches!(error_of(&result), Some(Error::WorktreeFolderTaken { run, folder })
                 if run == "main" && folder.file_name().unwrap() == "main");
     }
 
@@ -296,7 +300,7 @@ mod tests {
 
         let result = plan(clone.path(), "fix-anchors", 1);
 
-        assert_matches!(&result, Err(Error::WorktreeBranchTaken { run, branch })
+        assert_matches!(error_of(&result), Some(Error::WorktreeBranchTaken { run, branch })
                 if run == "fix-anchors" && branch == "fix-anchors");
     }
 
@@ -306,7 +310,7 @@ mod tests {
 
         let result = plan(folder.path(), "fix-anchors", 1);
 
-        assert_matches!(&result, Err(Error::WorktreeNoRepository { folder: refused })
+        assert_matches!(error_of(&result), Some(Error::WorktreeNoRepository { folder: refused })
                 if refused == folder.path());
     }
 
@@ -375,7 +379,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert_matches!(&result, Err(Error::WorktreeFolderTaken { .. }));
+        assert_matches!(error_of(&result), Some(Error::WorktreeFolderTaken { .. }));
     }
 
     #[test]
@@ -438,7 +442,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert_matches!(&result, Err(Error::WorktreeBranchTaken { .. }));
+        assert_matches!(error_of(&result), Some(Error::WorktreeBranchTaken { .. }));
     }
 
     #[test]
@@ -448,7 +452,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert_matches!(&result, Err(Error::WorktreeFolderListed { branch: Some(branch), .. })
+        assert_matches!(error_of(&result), Some(Error::WorktreeFolderListed { branch: Some(branch), .. })
                 if branch == "fix-anchors");
         let listed = git_run(clone.path(), &["worktree", "list", "--porcelain"]);
         assert!(listed.contains("branch refs/heads/fix-anchors"), "{listed}");
@@ -464,7 +468,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert_matches!(&result, Err(Error::WorktreeFolderListed { folder, branch: None, .. })
+        assert_matches!(error_of(&result), Some(Error::WorktreeFolderListed { folder, branch: None, .. })
                 if *folder == first.folder);
     }
 
@@ -546,7 +550,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 4);
 
-        assert_matches!(&result, Err(Error::WorktreeFolderTaken { .. }));
+        assert_matches!(error_of(&result), Some(Error::WorktreeFolderTaken { .. }));
     }
 
     #[test]
@@ -565,7 +569,7 @@ mod tests {
 
         let result = make(&space, clone.path(), "fix-anchors", 3);
 
-        assert_matches!(&result, Err(Error::State { .. }));
+        assert_matches!(error_of(&result), Some(Error::State { .. }));
         assert!(!clone.path().join("fix-anchors").exists());
         assert!(!git::has_branch(clone.path(), "fix-anchors").unwrap());
     }

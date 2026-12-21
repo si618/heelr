@@ -214,7 +214,7 @@ pub fn of_round(
     folder: &Path,
     round: Option<u32>,
     expand: &[String],
-) -> Result<Diff, Error> {
+) -> anyhow::Result<Diff> {
     read(space, space_id, folder, round, expand, None)
 }
 
@@ -240,7 +240,7 @@ pub fn of_round_held(
     expand: &[String],
     rows: &[String],
     hold_over: usize,
-) -> Result<Diff, Error> {
+) -> anyhow::Result<Diff> {
     let keep: Vec<String> = expand
         .iter()
         .chain(rows)
@@ -263,7 +263,7 @@ fn read(
     round: Option<u32>,
     expand: &[String],
     hold: Option<(&[String], usize)>,
-) -> Result<Diff, Error> {
+) -> anyhow::Result<Diff> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
@@ -273,8 +273,8 @@ fn read(
     };
     let Some(found) = found else {
         return Err(match round {
-            Some(round) if !rounds.is_empty() => Error::NoRound { worktree, round },
-            _ => Error::NoReview { worktree },
+            Some(round) if !rounds.is_empty() => Error::NoRound { worktree, round }.into(),
+            _ => Error::NoReview { worktree }.into(),
         });
     };
     let changes = git::changes(&root, &found.base, &found.snapshot)?;
@@ -291,7 +291,8 @@ fn read(
                 sections.len(),
                 changes.len()
             ),
-        });
+        }
+        .into());
     }
     let mut files: Vec<File> = changes
         .into_iter()
@@ -522,7 +523,7 @@ fn expand_files(
     round: &review::Round,
     files: &mut [File],
     expand: &[String],
-) -> Result<(), Error> {
+) -> anyhow::Result<()> {
     let named: Vec<String> = expand
         .iter()
         .map(|path| findings::tree_path(path))
@@ -554,7 +555,8 @@ fn expand_files(
                 wanted.len(),
                 sections.len()
             ),
-        });
+        }
+        .into());
     }
     for (file, section) in wanted.into_iter().zip(sections) {
         file.rows = section.rows;

@@ -102,7 +102,12 @@ impl Read {
 /// tree, and [`Error::NoReview`] when it has no review. Returns [`Error::NoTemplate`],
 /// [`Error::ReviewerRunning`], or [`Error::RoundRead`] when the reviewer can't start. It passes on
 /// errors from git, `hc`, and the state folder.
-pub fn start(hc: &impl Hc, space: &Space, space_id: &str, folder: &Path) -> Result<Reading, Error> {
+pub fn start(
+    hc: &impl Hc,
+    space: &Space,
+    space_id: &str,
+    folder: &Path,
+) -> anyhow::Result<Reading> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
@@ -135,7 +140,7 @@ fn readers_of(
     n: u32,
     before: &[Reviewer],
     live: &[Detail],
-) -> Result<Vec<Reviewer>, Error> {
+) -> anyhow::Result<Vec<Reviewer>> {
     let (_, done) = findings::threads(space, worktree, n)?;
     Ok(reviewers::of_round(space, worktree, n)?
         .into_iter()
@@ -166,10 +171,10 @@ pub(crate) fn read(
     rounds: &[Round],
     reviewer: Reviewer,
     before: &[Reviewer],
-) -> Result<Reading, Error> {
+) -> anyhow::Result<Reading> {
     let worktree = worktree.to_string();
     let Some(round) = rounds.last() else {
-        return Err(Error::NoReview { worktree });
+        return Err(Error::NoReview { worktree }.into());
     };
     let root = &round.root;
     let template = template_of(space);
@@ -187,7 +192,7 @@ pub(crate) fn read(
     if left.is_none()
         && let Some(address) = reading_in(&live, reviewer, &worktree)
     {
-        return Err(Error::ReviewerRunning { worktree, address });
+        return Err(Error::ReviewerRunning { worktree, address }.into());
     }
     let (_, reviewers) = findings::threads(space, &worktree, round.n)?;
     let finished = |done: &findings::Done| done.reviewer == reviewer && done.not_reviewed.is_none();
@@ -195,7 +200,8 @@ pub(crate) fn read(
         return Err(Error::RoundRead {
             worktree,
             round: round.n,
-        });
+        }
+        .into());
     }
 
     // A round compares with the latest earlier one this reviewer read in full, so work in a
@@ -388,11 +394,11 @@ pub fn check_can_read(
     space: &Space,
     space_id: &str,
     folder: &Path,
-) -> Result<(), Error> {
+) -> anyhow::Result<()> {
     require_template(hc, template_of(space))?;
     let worktree = review::worktree_name(&git::root(folder)?);
     match reading(hc, space_id, Reviewer::Standards, &worktree)? {
-        Some(address) => Err(Error::ReviewerRunning { worktree, address }),
+        Some(address) => Err(Error::ReviewerRunning { worktree, address }.into()),
         None => Ok(()),
     }
 }
@@ -403,7 +409,7 @@ pub(crate) fn reading(
     space_id: &str,
     reviewer: Reviewer,
     worktree: &str,
-) -> Result<Option<String>, Error> {
+) -> anyhow::Result<Option<String>> {
     Ok(reading_in(
         &live_terminals(hc, space_id)?,
         reviewer,
@@ -439,7 +445,7 @@ pub(crate) fn verifying(
     hc: &impl Hc,
     space_id: &str,
     worktree: &str,
-) -> Result<Option<String>, Error> {
+) -> anyhow::Result<Option<String>> {
     let verifying = live_terminals(hc, space_id)?.into_iter().find(|terminal| {
         terminal.has_role(&Role::Verifier) && terminal.has_label(REVIEW_LABEL, worktree)
     });
@@ -481,7 +487,7 @@ struct Slice<'a> {
 /// The newest commit `round` holds from a base branch, when it holds every other one the
 /// run's branch merged in. A branch's name on a commit doesn't say that: once the base
 /// branches merge each other, two commits named alike can come from different lines.
-fn own_from<'a>(root: &Path, round: &'a Round) -> Result<Option<&'a review::Merged>, Error> {
+fn own_from<'a>(root: &Path, round: &'a Round) -> anyhow::Result<Option<&'a review::Merged>> {
     let Some((newest, older)) = round.merges.split_first() else {
         return Ok(None);
     };

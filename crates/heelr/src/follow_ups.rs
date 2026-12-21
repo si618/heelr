@@ -127,7 +127,7 @@ pub(crate) fn to_send(entries: &[Entry]) -> Vec<String> {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn of(space: &Space, worktree: &str, ids: &[&str]) -> Result<Vec<Listed>, Error> {
+pub fn of(space: &Space, worktree: &str, ids: &[&str]) -> anyhow::Result<Vec<Listed>> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(ids.iter().flat_map(|id| listed(&entries, id)).collect())
 }
@@ -138,13 +138,14 @@ pub(crate) fn followable<'a>(
     entries: &'a [Entry],
     id: &str,
     worktree: &str,
-) -> Result<Subject<'a>, Error> {
+) -> anyhow::Result<Subject<'a>> {
     let subject = Subject::find(entries, id, worktree)?;
     if !subject.opens_its_thread() && !subjects::answered(entries, id) {
         return Err(Error::NoAnswer {
             id: id.to_string(),
             nothing: "follow up on",
-        });
+        }
+        .into());
     }
     Ok(subject)
 }
@@ -271,11 +272,17 @@ fn pending_one<'a>(entries: &'a [Entry], places: &[usize]) -> Option<&'a FollowU
 /// [`Error::CommentEmpty`] when `body` is blank. Returns [`Error::NoComment`] or
 /// [`Error::NoFinding`] when the review has no `id`, and [`Error::NoAnswer`] for a comment the
 /// worker hasn't answered. Returns [`Error::State`] when the log can't be read or written.
-pub fn add(space: &Space, folder: &Path, id: &str, body: &str, at: u64) -> Result<Followed, Error> {
+pub fn add(
+    space: &Space,
+    folder: &Path,
+    id: &str,
+    body: &str,
+    at: u64,
+) -> anyhow::Result<Followed> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let body = body.trim();
     if body.is_empty() {
-        return Err(Error::CommentEmpty);
+        return Err(Error::CommentEmpty.into());
     }
     // The check, taking the pending one out, and adding this one are one step, so two
     // follow-ups added at once leave one pending.
@@ -316,7 +323,7 @@ pub fn add(space: &Space, folder: &Path, id: &str, body: &str, at: u64) -> Resul
 /// Returns [`Error::NoReview`] when `folder` isn't in a worktree under review, and
 /// [`Error::NoFollowUpPending`] when the thread `id` has no pending follow-up. Returns
 /// [`Error::State`] when the log can't be read or written.
-pub fn remove(space: &Space, folder: &Path, id: &str) -> Result<Followed, Error> {
+pub fn remove(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Followed> {
     let (worktree, _) = findings::review_of(space, folder)?;
     space.threads(&worktree).move_then(
         |entries: &[Entry]| {

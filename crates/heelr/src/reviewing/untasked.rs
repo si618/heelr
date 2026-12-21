@@ -79,7 +79,7 @@ pub(super) fn note(
     message: Option<String>,
     reason: Option<&str>,
     at: u64,
-) -> Result<(), Error> {
+) -> anyhow::Result<()> {
     let mut waiting = read(space, worktree, n)?;
     waiting.retain(|untasked| untasked.address != address);
     waiting.push(Untasked {
@@ -116,7 +116,7 @@ pub(super) fn retry(
     worktree: &str,
     round: &Round,
     at: u64,
-) -> Result<Tried, Error> {
+) -> anyhow::Result<Tried> {
     let mut tried = Tried::default();
     let waiting = read(space, worktree, round.n)?;
     if waiting.is_empty() {
@@ -289,30 +289,31 @@ fn detail(n: u32, untasked: &[Untasked]) -> Option<String> {
 
 /// What waits for round `n` of the review of `worktree`. A record this can't read says
 /// nothing the watcher can act on, so it counts as none.
-fn read(space: &Space, worktree: &str, n: u32) -> Result<Vec<Untasked>, Error> {
+fn read(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Untasked>> {
     let path = space.untasked(worktree, n);
     match fs::read_to_string(&path) {
         Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(source) => Err(Error::State { path, source }),
+        Err(source) => Err(Error::State { path, source }.into()),
     }
 }
 
 /// Writes what waits for round `n` of the review of `worktree`, and removes the record when
 /// nothing does.
-fn write(space: &Space, worktree: &str, n: u32, waiting: &[Untasked]) -> Result<(), Error> {
+fn write(space: &Space, worktree: &str, n: u32, waiting: &[Untasked]) -> anyhow::Result<()> {
     let path = space.untasked(worktree, n);
     if waiting.is_empty() {
         return match fs::remove_file(&path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::State {
                 path,
                 source: error,
-            }),
+            }
+            .into()),
             _ => Ok(()),
         };
     }
     let text = serde_json::to_string(waiting).expect("a record should always serialise");
-    write_whole(&path, &text)
+    Ok(write_whole(&path, &text)?)
 }
 
 #[cfg(test)]

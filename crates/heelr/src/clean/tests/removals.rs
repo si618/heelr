@@ -81,7 +81,7 @@ fn stopped(space: &Space, taking: Taking) {
     let run = std::panic::AssertUnwindSafe(|| {
         Removing::hold(space)
             .unwrap()
-            .run(taking, || -> Result<(), Error> { panic!("stopped") })
+            .run(taking, || -> anyhow::Result<()> { panic!("stopped") })
     });
     std::panic::catch_unwind(run).unwrap_err();
 }

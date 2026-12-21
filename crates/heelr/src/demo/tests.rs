@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 use super::fixture::*;
 use super::*;
+use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{
     DROVER_TEMPLATE, Detail, FAKE_DROVER_TEMPLATE, FAKE_REFLECTOR_TEMPLATE, FAKE_REVIEWER_TEMPLATE,
@@ -134,7 +135,7 @@ fn claim_refuses_a_second_demo_and_names_the_space_of_the_first() {
 
     let result = claim(root.path(), &demo("sp2"));
 
-    assert_matches!(&result, Err(Error::DemoExists { space }) if space == "sp1");
+    assert_matches!(error_of(&result), Some(Error::DemoExists { space }) if space == "sp1");
     assert_eq!(recorded(root.path()).unwrap(), Some(demo("sp1")));
 }
 

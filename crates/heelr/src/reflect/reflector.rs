@@ -136,7 +136,7 @@ fn start(
         .map_err(|source| Error::ReflectorNotStarted {
             n,
             path: reflected.path.clone(),
-            source: Box::new(source),
+            source: source.into(),
         })?;
     let (address, task_sent, reason) = started.into_parts();
     Ok(Read {
@@ -163,7 +163,7 @@ pub(super) fn reading(space: &Space, live: &[Detail]) -> Result<Option<(u32, Str
 /// Whether a reflection of `space` would have something to read: a learning none has read,
 /// or a run that failed or whose review stopped after the last one that was read was
 /// written. Older news was in that one.
-pub(crate) fn something_to_read(space: &Space) -> Result<bool, Error> {
+pub(crate) fn something_to_read(space: &Space) -> anyhow::Result<bool> {
     if !unread(space)?.is_empty() {
         return Ok(true);
     }
@@ -194,7 +194,7 @@ pub struct Unfinished {
 
 /// The last reflection written for a reflector in `space`, when it isn't done and none of
 /// the `live` terminals reads it.
-pub(crate) fn unfinished(space: &Space, live: &[Detail]) -> Result<Option<Unfinished>, Error> {
+pub(crate) fn unfinished(space: &Space, live: &[Detail]) -> anyhow::Result<Option<Unfinished>> {
     let reflections = space.reflections().read::<Reflection>()?.records;
     let Some(last) = reflections
         .iter()

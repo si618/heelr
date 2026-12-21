@@ -6,6 +6,7 @@
 
 use super::Owed;
 use super::delivery::reviewed_in;
+#[cfg(doc)]
 use crate::error::Error;
 use crate::review::Round;
 use crate::run::last_delivery;
@@ -19,7 +20,7 @@ use crate::state::Space;
 /// Returns [`Error::State`] when the space's progress, news, or review logs can't be read. Passes
 /// on the error `git` reports for the delivery's folder, and [`Error::Checks`] when the base's
 /// `.heelr.json` can't be read.
-pub fn owed_at_start(space: &Space, run: &str) -> Result<Option<Owed>, Error> {
+pub fn owed_at_start(space: &Space, run: &str) -> anyhow::Result<Option<Owed>> {
     let Ok((folder, worktree)) = reviewed_in(space, run)? else {
         return Ok(None);
     };

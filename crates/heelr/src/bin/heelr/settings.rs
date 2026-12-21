@@ -12,7 +12,7 @@ use crate::support::render;
 
 /// `heelr settings`: shows the engineer's settings, or sets or removes one at the user level,
 /// or at a space's own level with `--space`, through the one refusal and change log.
-pub(crate) fn command(hc: &HcCli, command: SettingsCommand) -> Result<(String, ExitCode), Error> {
+pub(crate) fn command(hc: &HcCli, command: SettingsCommand) -> anyhow::Result<(String, ExitCode)> {
     let file = settings::file_from_env();
     let named = "clap should offer only the names the library reads";
     let key = |name: &str| settings::Key::from_name(name).expect(named);

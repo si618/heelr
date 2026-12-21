@@ -126,7 +126,7 @@ pub fn start(
     new_id: impl FnOnce() -> String,
     at: u64,
     delivered: impl FnOnce(&Space, &Path) -> Option<String>,
-) -> Result<String, Error> {
+) -> anyhow::Result<String> {
     let profile = profile::named(profile::DEFAULT).ok_or_else(|| Error::UnknownAgent {
         name: profile::DEFAULT.to_string(),
     })?;

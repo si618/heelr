@@ -53,7 +53,7 @@ pub fn shown(command: &[String]) -> String {
 ///
 /// Returns [`Error::Checks`] when a `.heelr.json` can't be read, isn't valid JSON, or declares a
 /// check that names no program.
-pub fn find(from: &Path) -> Result<Option<Checks>, Error> {
+pub fn find(from: &Path) -> anyhow::Result<Option<Checks>> {
     let Some(root) = from.ancestors().find(|folder| folder.join(".git").exists()) else {
         return Ok(None);
     };
@@ -66,7 +66,8 @@ pub fn find(from: &Path) -> Result<Option<Checks>, Error> {
                 return Err(Error::Checks {
                     path,
                     reason: source.to_string(),
-                });
+                }
+                .into());
             }
         }
         if folder == root {
@@ -82,7 +83,7 @@ pub fn find(from: &Path) -> Result<Option<Checks>, Error> {
 ///
 /// Returns [`Error::Checks`] when the text isn't valid JSON of the right shape, or declares a check
 /// that names no program.
-pub fn reviews_on(text: &str, path: &Path) -> Result<bool, Error> {
+pub fn reviews_on(text: &str, path: &Path) -> anyhow::Result<bool> {
     parse(text, path, path).map(|declared| declared.review)
 }
 
@@ -93,7 +94,7 @@ pub fn reviews_on(text: &str, path: &Path) -> Result<bool, Error> {
 /// # Errors
 ///
 /// Returns [`Error::Checks`] when the text isn't valid JSON of the right shape.
-pub fn reviewer_on(text: &str, path: &Path, key: &str) -> Result<bool, Error> {
+pub fn reviewer_on(text: &str, path: &Path, key: &str) -> anyhow::Result<bool> {
     let declared: Declared = serde_json::from_str(text).map_err(|source| Error::Checks {
         path: path.to_path_buf(),
         reason: source.to_string(),
@@ -102,7 +103,7 @@ pub fn reviewer_on(text: &str, path: &Path, key: &str) -> Result<bool, Error> {
     Ok(setting != Some(&serde_json::Value::Bool(false)))
 }
 
-fn parse(text: &str, path: &Path, folder: &Path) -> Result<Checks, Error> {
+fn parse(text: &str, path: &Path, folder: &Path) -> anyhow::Result<Checks> {
     let refused = |reason: String| Error::Checks {
         path: path.to_path_buf(),
         reason,
@@ -110,7 +111,7 @@ fn parse(text: &str, path: &Path, folder: &Path) -> Result<Checks, Error> {
     let declared: Declared =
         serde_json::from_str(text).map_err(|source| refused(source.to_string()))?;
     if let Some(at) = declared.checks.iter().position(Vec::is_empty) {
-        return Err(refused(format!("check {} names no program", at + 1)));
+        return Err(refused(format!("check {} names no program", at + 1)).into());
     }
     Ok(Checks {
         folder: folder.to_path_buf(),
@@ -130,7 +131,7 @@ fn parse(text: &str, path: &Path, folder: &Path) -> Result<Checks, Error> {
 pub fn run_all(
     checks: &Checks,
     mut run: impl FnMut(&Path, &[String]) -> io::Result<Option<i32>>,
-) -> Result<usize, Error> {
+) -> anyhow::Result<usize> {
     for command in &checks.commands {
         match run(&checks.folder, command) {
             Ok(Some(0)) => {}
@@ -139,14 +140,16 @@ pub fn run_all(
                     command: shown(command),
                     folder: checks.folder.clone(),
                     code,
-                });
+                }
+                .into());
             }
             Err(source) => {
                 return Err(Error::CheckNotStarted {
                     command: shown(command),
                     folder: checks.folder.clone(),
                     source,
-                });
+                }
+                .into());
             }
         }
     }
@@ -209,6 +212,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
 
     #[test]
     fn in_folder_runs_in_the_folder_without_the_variables_that_name_a_repository() {
@@ -402,7 +406,7 @@ mod tests {
     fn reviewer_on_refuses_a_file_that_is_not_json() {
         let result = reviewer_on("{", Path::new("base:.heelr.json"), "security");
 
-        assert_matches!(&result, Err(Error::Checks { path, .. }) if path == Path::new("base:.heelr.json"));
+        assert_matches!(error_of(&result), Some(Error::Checks { path, .. }) if path == Path::new("base:.heelr.json"));
     }
 
     #[test]
@@ -413,7 +417,7 @@ mod tests {
 
         let result = find(folder.path());
 
-        assert_matches!(&result, Err(Error::Checks { path: refused, .. }) if *refused == path);
+        assert_matches!(error_of(&result), Some(Error::Checks { path: refused, .. }) if *refused == path);
     }
 
     #[test]
@@ -427,7 +431,7 @@ mod tests {
 
         let result = find(folder.path());
 
-        assert_matches!(&result, Err(Error::Checks { reason, .. }) if reason == "check 2 names no program");
+        assert_matches!(error_of(&result), Some(Error::Checks { reason, .. }) if reason == "check 2 names no program");
     }
 
     #[test]
@@ -462,8 +466,7 @@ mod tests {
         });
 
         assert_eq!(ran, ["a", "b --all"]);
-        assert_matches!(&result,
-                Err(Error::CheckFailed { command, folder, code: Some(3) })
+        assert_matches!(error_of(&result), Some(Error::CheckFailed { command, folder, code: Some(3) })
                     if command == "b --all" && folder == Path::new("repo"));
     }
 
@@ -473,7 +476,10 @@ mod tests {
 
         let result = run_all(&checks, |_, _| Ok(None));
 
-        assert_matches!(&result, Err(Error::CheckFailed { code: None, .. }));
+        assert_matches!(
+            error_of(&result),
+            Some(Error::CheckFailed { code: None, .. })
+        );
     }
 
     #[test]
@@ -487,7 +493,7 @@ mod tests {
         });
 
         assert_eq!(ran, 1);
-        assert_matches!(&result, Err(Error::CheckNotStarted { command, .. }) if command == "missing");
+        assert_matches!(error_of(&result), Some(Error::CheckNotStarted { command, .. }) if command == "missing");
     }
 
     #[test]

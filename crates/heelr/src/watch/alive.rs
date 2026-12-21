@@ -9,8 +9,11 @@ use crate::state::{Space, write_whole};
 
 /// Records in `folder`'s `watcher-heartbeat` that the watcher works now. It reads the
 /// system's clock, which is the one a command compares the record with.
-pub(super) fn record(folder: &Space) -> Result<(), Error> {
-    write_whole(&folder.watcher_heartbeat(), &run::now().to_string())
+pub(super) fn record(folder: &Space) -> anyhow::Result<()> {
+    Ok(write_whole(
+        &folder.watcher_heartbeat(),
+        &run::now().to_string(),
+    )?)
 }
 
 /// `hc`, recording that the watcher of `folder` works after each call. A record that fails
@@ -21,7 +24,7 @@ pub(super) struct Alive<'a, H> {
 }
 
 impl<H: Hc> Alive<'_, H> {
-    fn after<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+    fn after<T, E>(&self, result: Result<T, E>) -> Result<T, E> {
         let _ = record(self.folder);
         result
     }
@@ -40,11 +43,11 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.terminal(address))
     }
 
-    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
+    fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<Listed>> {
         self.after(self.hc.run_terminals(run))
     }
 
-    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error> {
+    fn role_terminals(&self, role: &Role) -> anyhow::Result<Vec<Listed>> {
         self.after(self.hc.role_terminals(role))
     }
 
@@ -72,11 +75,11 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.send(address, text))
     }
 
-    fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error> {
+    fn start_send(&self, address: &str, text: &str) -> anyhow::Result<Box<dyn Sending + '_>> {
         self.after(self.hc.start_send(address, text))
     }
 
-    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+    fn label(&self, address: &str, key: &str, value: &str) -> anyhow::Result<()> {
         self.after(self.hc.label(address, key, value))
     }
 
@@ -84,11 +87,11 @@ impl<H: Hc> Hc for Alive<'_, H> {
         self.after(self.hc.kill(address))
     }
 
-    fn interrupt(&self, address: &str) -> Result<(), Error> {
+    fn interrupt(&self, address: &str) -> anyhow::Result<()> {
         self.after(self.hc.interrupt(address))
     }
 
-    fn events(&self, space: &str) -> Result<Events, Error> {
+    fn events(&self, space: &str) -> anyhow::Result<Events> {
         self.after(self.hc.events(space))
     }
 }

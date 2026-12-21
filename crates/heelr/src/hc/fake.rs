@@ -229,7 +229,7 @@ struct HeldSend<'a> {
 }
 
 impl Sending for HeldSend<'_> {
-    fn ended(&mut self, wait: Duration) -> Option<Result<Typed, Error>> {
+    fn ended(&mut self, wait: Duration) -> Option<anyhow::Result<Typed>> {
         let waited = self.looked && !wait.is_zero();
         self.looked = true;
         if self.looks > 0 && !(self.typed_while_waited && waited) {
@@ -237,7 +237,11 @@ impl Sending for HeldSend<'_> {
             return None;
         }
         self.over = true;
-        Some(self.hc.send(&self.address, &self.text))
+        Some(
+            self.hc
+                .send(&self.address, &self.text)
+                .map_err(anyhow::Error::from),
+        )
     }
 }
 
@@ -269,16 +273,17 @@ impl Hc for FakeHc {
         Ok(self.listed(|detail| detail.has_label(SPACE_LABEL, space)))
     }
 
-    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
+    fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<Listed>> {
         Ok(self.listed(|detail| detail.has_label(RUN_LABEL, run)))
     }
 
-    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error> {
+    fn role_terminals(&self, role: &Role) -> anyhow::Result<Vec<Listed>> {
         if self.refuse_list.get() {
             return Err(Error::HcFailed {
                 args: vec!["ls".to_string()],
                 stderr: "no answer in 4 seconds".to_string(),
-            });
+            }
+            .into());
         }
         Ok(self.listed(|detail| detail.has_role(role)))
     }
@@ -424,7 +429,7 @@ impl Hc for FakeHc {
         })
     }
 
-    fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error> {
+    fn start_send(&self, address: &str, text: &str) -> anyhow::Result<Box<dyn Sending + '_>> {
         self.send_starts.borrow_mut().push(text.to_string());
         Ok(Box::new(HeldSend {
             hc: self,
@@ -437,12 +442,13 @@ impl Hc for FakeHc {
         }))
     }
 
-    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+    fn label(&self, address: &str, key: &str, value: &str) -> anyhow::Result<()> {
         if self.refuse_label.get() {
             return Err(Error::HcFailed {
                 args: vec!["label".to_string(), address.to_string()],
                 stderr: "no such terminal".to_string(),
-            });
+            }
+            .into());
         }
         self.labelled
             .borrow_mut()
@@ -462,7 +468,7 @@ impl Hc for FakeHc {
         Ok(())
     }
 
-    fn interrupt(&self, address: &str) -> Result<(), Error> {
+    fn interrupt(&self, address: &str) -> anyhow::Result<()> {
         if let Some(path) = &self.read_on_interrupt {
             self.read_at_interrupt
                 .borrow_mut()
@@ -472,20 +478,22 @@ impl Hc for FakeHc {
             return Err(Error::HcFailed {
                 args: vec!["interrupt".to_string(), address.to_string()],
                 stderr: "no such terminal".to_string(),
-            });
+            }
+            .into());
         }
         self.interrupted.borrow_mut().push(address.to_string());
         Ok(())
     }
 
-    fn events(&self, _space: &str) -> Result<Events, Error> {
+    fn events(&self, _space: &str) -> anyhow::Result<Events> {
         let times = self.followed.get();
         self.followed.set(times + 1);
         if self.refuse_events.get() {
             return Err(Error::HcFailed {
                 args: vec!["events".to_string()],
                 stderr: "the core stopped".to_string(),
-            });
+            }
+            .into());
         }
         let events = if times == 0 {
             self.events.clone()

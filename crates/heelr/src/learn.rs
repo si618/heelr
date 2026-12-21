@@ -153,8 +153,8 @@ pub fn record(
     folder: &Path,
     note: Note<'_>,
     at: u64,
-    read: fn(&Space) -> Result<BTreeSet<String>, Error>,
-) -> Result<Learned, Error> {
+    read: fn(&Space) -> anyhow::Result<BTreeSet<String>>,
+) -> anyhow::Result<Learned> {
     let address = hc.own_address();
     let mut labels = match address {
         Some(address) => hc.terminal(address)?.labels,
@@ -168,7 +168,7 @@ pub fn record(
     };
     let space = Space::new(root, &id)?;
     if !space.dir().exists() {
-        return Err(Error::NoSpaceState { space: id });
+        return Err(Error::NoSpaceState { space: id }.into());
     }
     // `heelr session` recorded the terminal's session in the terminal's own space, which
     // `--space` can name another than.
@@ -206,7 +206,8 @@ pub fn record(
                 space: id.clone(),
                 id: same.id.clone(),
                 by: by(&learning),
-            });
+            }
+            .into());
         }
         Ok((Some(learning.clone()), learning))
     })?;
@@ -248,7 +249,7 @@ fn by(learning: &Learning) -> String {
 }
 
 /// The session the terminal at `address` last recorded with `heelr session`.
-fn last_session_of(space: &Space, address: &str) -> Result<Option<String>, Error> {
+fn last_session_of(space: &Space, address: &str) -> anyhow::Result<Option<String>> {
     let mut found = None;
     space.sessions().back(|session: Session| {
         if session.address.as_deref() == Some(address) {

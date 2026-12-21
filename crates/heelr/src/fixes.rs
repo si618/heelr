@@ -70,12 +70,12 @@ pub enum Reached {
 /// The ids of the findings that the file of round `n` of the review of `worktree` holds:
 /// the ones that went back to a worker, or were kept for the engineer. It's empty when
 /// the round has no file.
-pub(crate) fn written(space: &Space, worktree: &str, n: u32) -> Result<BTreeSet<String>, Error> {
+pub(crate) fn written(space: &Space, worktree: &str, n: u32) -> anyhow::Result<BTreeSet<String>> {
     let path = space.fixes(worktree, n);
     match fs::read_to_string(&path) {
         Ok(text) => Ok(ids_in(&text)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
-        Err(source) => Err(Error::State { path, source }),
+        Err(source) => Err(Error::State { path, source }.into()),
     }
 }
 
@@ -303,7 +303,7 @@ pub(crate) fn keep(
     worktree: &str,
     round: &Round,
     fixes: &[&Thread],
-) -> Result<Option<String>, Error> {
+) -> anyhow::Result<Option<String>> {
     let Some(run) = run_in(space, round)? else {
         return Ok(None);
     };
@@ -401,7 +401,7 @@ pub(crate) fn run_in(space: &Space, round: &Round) -> Result<Option<String>, Err
 }
 
 /// The run last delivered in the worktree whose top folder is `root`.
-pub(crate) fn last_delivered(space: &Space, root: &Path) -> Result<Option<String>, Error> {
+pub(crate) fn last_delivered(space: &Space, root: &Path) -> anyhow::Result<Option<String>> {
     Ok(delivered_in(space, root)?
         .into_iter()
         .next()
@@ -417,7 +417,7 @@ pub fn last_delivered_from(space: &Space, folder: &Path) -> Option<String> {
 }
 
 /// The folder the last delivery in the worktree whose top folder is `root` was made in.
-pub(crate) fn last_folder(space: &Space, root: &Path) -> Result<Option<PathBuf>, Error> {
+pub(crate) fn last_folder(space: &Space, root: &Path) -> anyhow::Result<Option<PathBuf>> {
     Ok(delivered_in(space, root)?
         .into_iter()
         .next()
@@ -536,7 +536,7 @@ impl Fixes {
 /// Returns [`Error::NoFixes`] when the round, or every round, handed nothing back. Returns
 /// [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working tree, and
 /// [`Error::State`] when the findings can't be read.
-pub fn read(space: &Space, folder: &Path, round: Option<u32>) -> Result<Fixes, Error> {
+pub fn read(space: &Space, folder: &Path, round: Option<u32>) -> anyhow::Result<Fixes> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
@@ -559,9 +559,10 @@ pub fn read(space: &Space, folder: &Path, round: Option<u32>) -> Result<Fixes, E
             return Err(Error::NoFixes {
                 worktree,
                 round: Some(n),
-            });
+            }
+            .into());
         }
-        Err(source) => return Err(Error::State { path, source }),
+        Err(source) => return Err(Error::State { path, source }.into()),
     };
     Ok(Fixes {
         schema: review::SCHEMA,

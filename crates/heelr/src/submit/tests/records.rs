@@ -228,7 +228,7 @@ fn submit_passes_over_a_comment_when_it_looks_for_the_verdict_a_round_has() {
 
     let again = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap_err();
 
-    assert_matches!(&again, Error::SubmitRepeats { round: 1, submission } if submission == "S1");
+    assert_matches!(again.downcast_ref::<Error>(), Some(Error::SubmitRepeats { round: 1, submission }) if submission == "S1");
 }
 
 #[test]

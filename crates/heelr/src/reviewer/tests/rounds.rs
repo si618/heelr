@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn start_refuses_while_a_reviewer_reads_the_worktree() {
@@ -20,7 +21,7 @@ fn start_refuses_while_a_reviewer_reads_the_worktree() {
 
     let result = start(&hc, &space, "sp1", repo.path());
 
-    assert_matches!(&result, Err(Error::ReviewerRunning { worktree, address })
+    assert_matches!(error_of(&result), Some(Error::ReviewerRunning { worktree, address })
             if *worktree == name && address == "t5");
     assert_eq!(hc.launched.borrow().len(), 0);
 }
@@ -121,7 +122,7 @@ fn start_refuses_while_a_reviewer_of_the_round_with_its_brief_reads_it() {
     let again = start(&hc, &space, "sp1", repo.path());
 
     assert!(started.brief.is_file());
-    assert_matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5");
+    assert_matches!(error_of(&again), Some(Error::ReviewerRunning { address, .. }) if address == "t5");
     assert!(hc.sent.borrow().is_empty());
 }
 
@@ -192,7 +193,7 @@ fn start_refuses_a_round_the_reviewer_finished() {
 
     let result = start(&hc, &space, "sp1", repo.path());
 
-    assert_matches!(&result, Err(Error::RoundRead { round: 1, .. }));
+    assert_matches!(error_of(&result), Some(Error::RoundRead { round: 1, .. }));
     assert_eq!(hc.launched.borrow().len(), 0);
 }
 

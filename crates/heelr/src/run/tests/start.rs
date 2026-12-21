@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn start_launches_the_worker_template_with_the_run_labels() {
@@ -107,7 +108,7 @@ fn start_records_the_start_before_the_worker_can_report() {
     // could follow the worker's first report. One that's there when `hc` fails was
     // written before the worker started.
     let records = space.progress().read::<Progress>().unwrap().records;
-    assert_matches!(result, Err(Error::HcFailed { .. }));
+    assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
     assert_eq!(records[0].text, "started");
 }
 
@@ -214,7 +215,7 @@ fn start_refuses_when_the_template_is_not_installed() {
 
     let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1);
 
-    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-worker");
+    assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == "heelr-worker");
     assert!(hc.launched.borrow().is_empty());
 }
 
@@ -259,7 +260,7 @@ fn start_refuses_a_run_that_is_already_live_in_the_space() {
 
     let result = start(&hc, folder.path(), None, "fix-anchors", &brief, None, 1);
 
-    assert_matches!(&result, Err(Error::RunExists { run, address }) if run == "fix-anchors" && address == "t5");
+    assert_matches!(error_of(&result), Some(Error::RunExists { run, address }) if run == "fix-anchors" && address == "t5");
     assert!(hc.launched.borrow().is_empty());
 }
 
@@ -286,7 +287,7 @@ fn start_refuses_a_brief_it_cant_read() {
 
     let result = start(&hc, folder.path(), None, "fix-anchors", &missing, None, 1);
 
-    assert_matches!(&result, Err(Error::Brief { path, .. }) if *path == missing);
+    assert_matches!(error_of(&result), Some(Error::Brief { path, .. }) if *path == missing);
     assert!(hc.launched.borrow().is_empty());
 }
 
@@ -298,7 +299,7 @@ fn start_refuses_a_bad_name_before_it_calls_hc() {
 
     let result = start(&hc, folder.path(), None, "Fix Anchors", &brief, None, 1);
 
-    assert_matches!(result, Err(Error::RunName { .. }));
+    assert_matches!(error_of(&result), Some(Error::RunName { .. }));
     assert!(hc.launched.borrow().is_empty());
 }
 
@@ -381,7 +382,7 @@ fn start_refuses_a_worktree_that_is_taken_before_it_starts_a_worker() {
     );
 
     let space = Space::new(state.path(), "sp1").unwrap();
-    assert_matches!(&result, Err(Error::WorktreeFolderTaken { .. }));
+    assert_matches!(error_of(&result), Some(Error::WorktreeFolderTaken { .. }));
     assert!(hc.launched.borrow().is_empty());
     assert_eq!(latest_progress(&space).unwrap(), BTreeMap::new());
 }
@@ -414,7 +415,7 @@ fn start_with_a_worktree_starts_again_in_the_worktree_a_failed_start_left() {
         2,
     );
 
-    assert_matches!(failed, Err(Error::HcFailed { .. }));
+    assert_matches!(error_of(&failed), Some(Error::HcFailed { .. }));
     let made = started.unwrap().worktree.unwrap();
     assert_eq!(made.at, 2);
     assert_eq!(hc.launched.borrow().last().unwrap().cwd, Some(made.folder));

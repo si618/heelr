@@ -1,6 +1,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 use crate::usage::{ModelUsage, NotPriced};
 
 /// The session the fixtures record. They're trimmed copies of a real Claude Code 2.1.341
@@ -387,7 +388,7 @@ fn read_reports_a_subagents_folder_it_cant_read() {
 
     let result = read(config.path(), &folder(), SESSION);
 
-    assert_matches!(&result, Err(Error::Usage { path, .. }) if path == &session.join("subagents"));
+    assert_matches!(error_of(&result), Some(Error::Usage { path, .. }) if path == &session.join("subagents"));
 }
 
 #[test]
@@ -419,7 +420,7 @@ fn read_reports_a_project_folder_it_cant_search() {
     if searchable {
         return;
     }
-    assert_matches!(&result, Err(Error::Usage { path, .. }) if path == &project.join(format!("{SESSION}.jsonl")));
+    assert_matches!(error_of(&result), Some(Error::Usage { path, .. }) if path == &project.join(format!("{SESSION}.jsonl")));
 }
 
 #[test]
@@ -675,7 +676,7 @@ fn read_reports_a_subagents_file_it_cant_look_at() {
     if searchable {
         return;
     }
-    assert_matches!(&result, Err(Error::Usage { path, .. }) if path == &file);
+    assert_matches!(error_of(&result), Some(Error::Usage { path, .. }) if path == &file);
 }
 
 #[test]

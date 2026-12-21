@@ -4,6 +4,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 fn a_finding() -> findings::Report {
     findings::Report {
@@ -396,7 +397,7 @@ fn show_refuses_a_worktree_with_no_round() {
 
     let result = show(&space(&state), "sp1", repo.path());
 
-    assert_matches!(result, Err(Error::NoReview { .. }));
+    assert_matches!(error_of(&result), Some(Error::NoReview { .. }));
 }
 
 #[test]

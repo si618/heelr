@@ -52,7 +52,7 @@ pub(super) fn note(
     n: u32,
     back: &HandedBack,
     at: u64,
-) -> Result<(), Error> {
+) -> anyhow::Result<()> {
     let path = space.unstarted(worktree, n);
     let waiting = fs::read_to_string(&path)
         .ok()
@@ -76,7 +76,7 @@ pub(super) fn note(
         },
     };
     let text = serde_json::to_string(&unstarted).expect("a record should always serialise");
-    write_whole(&path, &text)
+    Ok(write_whole(&path, &text)?)
 }
 
 /// Looks at the worker that round `n` of the review of `worktree` handed findings to, when
@@ -88,12 +88,12 @@ pub(super) fn look(
     worktree: &str,
     n: u32,
     at: u64,
-) -> Result<Option<Look>, Error> {
+) -> anyhow::Result<Option<Look>> {
     let path = space.unstarted(worktree, n);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(Error::State { path, source }),
+        Err(source) => return Err(Error::State { path, source }.into()),
     };
     // A record this can't read says nothing the watcher can act on.
     let Ok(unstarted) = serde_json::from_str::<Unstarted>(&text) else {

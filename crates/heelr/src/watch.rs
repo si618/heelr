@@ -49,7 +49,7 @@ pub use tracker::{Latest, Tracker};
 struct Runs<'a> {
     space: &'a Space,
     /// Why the progress log couldn't be read, when it couldn't.
-    unread: Option<Error>,
+    unread: Option<anyhow::Error>,
 }
 
 impl tracker::Runs for Runs<'_> {
@@ -66,7 +66,7 @@ impl tracker::Runs for Runs<'_> {
 
     fn done(&mut self, run: &str) -> Option<u64> {
         run::done_at(self.space, run)
-            .map_err(|error| self.unread = Some(error))
+            .map_err(|error| self.unread = Some(error.into()))
             .ok()
             .flatten()
     }
@@ -248,6 +248,7 @@ fn cancel_answered(
     let waiting = space
         .news()
         .read::<News>()
+        .map_err(anyhow::Error::from)
         .and_then(|log| untold(space, &log.records));
     // News that can't be read might still wait, so the nudge stays.
     if !waiting.is_ok_and(|waiting| waiting.is_empty()) {
@@ -441,7 +442,7 @@ fn tell_verdicts(
     reached: Reached,
 ) -> Vec<News> {
     let mut news = Vec::new();
-    let mut tell = || -> Result<(), Error> {
+    let mut tell = || -> anyhow::Result<()> {
         for decided in verdicts::untold(space)? {
             let announced = verdicts::announce(space, &decided)?;
             // `heelr run done` is the engineer's last word on a run, so a verdict the
@@ -523,14 +524,14 @@ fn tell_verdicts(
 
 /// What records where work the watcher told the drover of found the run's worker:
 /// [`handed::reached`], unless a test says otherwise.
-type Reached = fn(&Space, &str, &Reach) -> Result<(), Error>;
+type Reached = fn(&Space, &str, &Reach) -> anyhow::Result<()>;
 
 /// Says what came of recording where work the watcher just told the drover of found the
 /// worker of `run`. The news is made and the work told already, and its told line ended the
 /// run's earlier reach, so a record that can't be written writes a line and fails nothing:
 /// a watcher that starts again finds no reach for the run, and waits for the worker's next
 /// turn.
-fn keep_reach(written: Result<(), Error>, run: &str, journal: &mut Journal<'_, impl Write>) {
+fn keep_reach(written: anyhow::Result<()>, run: &str, journal: &mut Journal<'_, impl Write>) {
     if let Err(error) = written {
         journal.line(&format!(
             "couldn't record where the work sent run `{run}` found its worker: {error}"
@@ -551,7 +552,7 @@ fn tell_handed(
     reached: Reached,
 ) -> Vec<News> {
     let mut news = Vec::new();
-    let mut tell = || -> Result<(), Error> {
+    let mut tell = || -> anyhow::Result<()> {
         // While a command hands a worker work, its outcome isn't known yet, so the work
         // waits for the label the command sets once it is, or for the next heartbeat.
         let Some(untold) = handed::untold(space)? else {
@@ -708,6 +709,7 @@ fn render_report(
     complaint: &mut Complaint,
 ) -> Render {
     let rendered = Space::new(root, space_id)
+        .map_err(anyhow::Error::from)
         .and_then(|space| report::is_on(&space))
         .and_then(|on| {
             if on {
@@ -744,7 +746,10 @@ fn copy_report(
     journal: &mut Journal<'_, impl Write>,
     complaint: &mut Complaint,
 ) -> bool {
-    match Space::new(root, space_id).and_then(|space| publish_file::publish(&space)) {
+    match Space::new(root, space_id)
+        .map_err(anyhow::Error::from)
+        .and_then(|space| publish_file::publish(&space))
+    {
         Ok(to) => {
             complaint.clear();
             if let Some(to) = to {
@@ -990,7 +995,7 @@ pub fn watch(
     out: &mut impl Write,
     debug: bool,
     mut again: impl FnMut(u32) -> bool,
-) -> Result<!, Error> {
+) -> anyhow::Result<!> {
     let space_id = space_of(hc, space)?;
     let folder = Space::new(root, &space_id)?.with_settings(settings.map(Path::to_path_buf));
     let log = folder.news();
@@ -999,7 +1004,8 @@ pub fn watch(
         return Err(Error::WatcherExists {
             space: space_id,
             address,
-        });
+        }
+        .into());
     }
     // The build goes on the watcher's own terminal, for `heelr doctor`, and the reviewers a
     // watcher of an older build started get the labels this one reads, before the events
@@ -1280,7 +1286,7 @@ pub fn watch(
                         let closed = Error::SpaceClosed { space: space_id };
                         journal.line(&closed.to_string());
                         unwritten.write(&log, None, &mut journal);
-                        return Err(closed);
+                        return Err(closed.into());
                     }
                     empty = 0;
                 }
@@ -1535,7 +1541,7 @@ pub fn watch(
             ));
         }
     }
-    Err(Error::EventsEnded { space: space_id })
+    Err(Error::EventsEnded { space: space_id }.into())
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::clean;
 use crate::demo::{self, Notice};
 use crate::down::reflection::Outlook;
+#[cfg(doc)]
 use crate::error::Error;
 use crate::findings::{Reviewer, role_title};
 use crate::hc::{
@@ -190,7 +191,7 @@ impl Report {
 /// # Errors
 ///
 /// Returns the error `hc` reports when it can't list the space's terminals or describe one of them.
-pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
+pub fn live(hc: &impl Hc, space: &str) -> anyhow::Result<Vec<Entry>> {
     Ok(entries(seen_in_space(hc, space)?))
 }
 
@@ -273,14 +274,19 @@ impl Gathered {
 
 /// Reads `space`, or the space of the terminal this runs in when `space` is `None`. Each
 /// worker's progress and the space's news come from its folder under `root`.
-pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Gathered, Error> {
+pub(crate) fn gather(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::Result<Gathered> {
     let space = space_of(hc, space)?;
     let seen = seen_in_space(hc, &space)?;
     gather_from(hc, root, &space, seen)
 }
 
 /// [`gather`] for the space with the id `space`, whose terminals are `seen`.
-fn gather_from(hc: &impl Hc, root: &Path, space: &str, seen: Vec<Seen>) -> Result<Gathered, Error> {
+fn gather_from(
+    hc: &impl Hc,
+    root: &Path,
+    space: &str,
+    seen: Vec<Seen>,
+) -> anyhow::Result<Gathered> {
     let space = space.to_string();
     let folder = Space::new(root, &space)?;
     // Each log is read once, for every run.
@@ -347,7 +353,7 @@ pub fn report(
     space: Option<&str>,
     news_days: u32,
     at: u64,
-) -> Result<Report, Error> {
+) -> anyhow::Result<Report> {
     let gathered = gather(hc, root, space)?;
     report_of(hc, root, gathered, news_days, at)
 }
@@ -369,7 +375,7 @@ pub fn report_reviving(
     heelr: &Path,
     news_days: u32,
     at: u64,
-) -> Result<Report, Error> {
+) -> anyhow::Result<Report> {
     let space = space_of(hc, space)?;
     let mut seen = seen_in_space(hc, &space)?;
     let revival = up::revive_from(hc, root, &space, &live_of(&seen), heelr, at);
@@ -390,7 +396,7 @@ fn report_of(
     gathered: Gathered,
     news_days: u32,
     at: u64,
-) -> Result<Report, Error> {
+) -> anyhow::Result<Report> {
     let inbox = inbox::of_gathered(&gathered, at);
     let state = gathered.state();
     let Gathered {
@@ -444,6 +450,8 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::Error;
+    use crate::error::error_of;
     use crate::hc::fake::{FakeHc, reporting, terminal};
     use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
 
@@ -1034,7 +1042,7 @@ mod tests {
 
         let result = report(&hc, &root(), None, 7, 9);
 
-        assert_matches!(result, Err(Error::NoSpace));
+        assert_matches!(error_of(&result), Some(Error::NoSpace));
     }
 
     #[test]

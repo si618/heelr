@@ -319,7 +319,7 @@ fn closed_spaces(
     hc: &impl Hc,
     root: &Path,
     since: Option<u64>,
-) -> Result<Vec<(String, Space, Learnings)>, Error> {
+) -> anyhow::Result<Vec<(String, Space, Learnings)>> {
     let mut closed = Vec::new();
     for name in names(&root.join("spaces"))? {
         // A folder that Heelr wouldn't name a space's isn't one.
@@ -365,7 +365,7 @@ fn closed_spaces(
 
 /// Removes everything the closed `space` left: its rounds' refs, where a repository can
 /// still be found, and then its folder.
-fn remove_space(space: &Space) -> Result<(), Error> {
+fn remove_space(space: &Space) -> anyhow::Result<()> {
     for name in names(&space.reviews())? {
         let Some(worktree) = name.strip_suffix(".jsonl") else {
             continue;
@@ -382,7 +382,7 @@ fn remove_space(space: &Space) -> Result<(), Error> {
         Ok(()) => Ok(()),
         // Another space's watcher removed it first.
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(failed(space.dir(), error)),
+        Err(error) => Err(failed(space.dir(), error).into()),
     }
 }
 
@@ -424,7 +424,7 @@ fn failed(path: &Path, source: io::Error) -> Error {
 
 /// The runs each line of `log` names. A line that names no run, such as the news that the
 /// drover ended, is no run's, so nothing here removes it.
-fn runs_in(log: &crate::state::Log) -> Result<Vec<String>, Error> {
+fn runs_in(log: &crate::state::Log) -> anyhow::Result<Vec<String>> {
     Ok(log
         .read::<OfRun>()?
         .records
@@ -453,7 +453,7 @@ fn nearest(root: &Path) -> Option<&Path> {
 }
 
 /// The reviews in `space` whose worktree is gone, each with its rounds.
-fn gone_reviews(space: &Space) -> Result<Vec<(String, Vec<Round>)>, Error> {
+fn gone_reviews(space: &Space) -> anyhow::Result<Vec<(String, Vec<Round>)>> {
     Ok(review::all(space)?
         .into_iter()
         .filter(|(_, rounds)| rounds.first().is_some_and(|first| !first.root.is_dir()))
@@ -515,7 +515,7 @@ pub(crate) fn lately_done(news: &[News], at: u64) -> BTreeSet<String> {
 
 /// What `space` holds about every run that isn't in `kept`, and each review whose
 /// worktree is gone. It reads the logs and the folders, and asks git nothing.
-fn find(space: &Space, kept: &BTreeSet<String>) -> Result<Found, Error> {
+fn find(space: &Space, kept: &BTreeSet<String>) -> anyhow::Result<Found> {
     let over = |run: &String| !kept.contains(run);
     let told = runs_in(&space.news())?;
     let reported = runs_in(&space.progress())?;
@@ -544,7 +544,7 @@ fn find(space: &Space, kept: &BTreeSet<String>) -> Result<Found, Error> {
 /// How many things `heelr clean` would list for `space`: the runs that are over, and the
 /// reviews whose worktree is gone. `heelr status` carries it, so a panel offers to clean
 /// up only when there's something to remove.
-pub(crate) fn leftovers(space: &Space, kept: &BTreeSet<String>) -> Result<usize, Error> {
+pub(crate) fn leftovers(space: &Space, kept: &BTreeSet<String>) -> anyhow::Result<usize> {
     let found = find(space, kept)?;
     Ok(found.runs.len() + found.gone.len())
 }
@@ -552,7 +552,7 @@ pub(crate) fn leftovers(space: &Space, kept: &BTreeSet<String>) -> Result<usize,
 /// The runs in `space` that left something at `since` or later: a piece of news, a line of
 /// progress, a session, or a brief written then. A brief whose time can't be read counts
 /// as new, so it's kept.
-fn recent(space: &Space, since: u64) -> Result<BTreeSet<String>, Error> {
+fn recent(space: &Space, since: u64) -> anyhow::Result<BTreeSet<String>> {
     let mut runs = BTreeSet::new();
     for log in [space.news(), space.progress(), space.sessions()] {
         let lines = log.read::<OfRun>()?.records;
@@ -601,7 +601,7 @@ pub fn clean_hidden(
     space: &str,
     days: u32,
     at: u64,
-) -> Result<Cleaned, Error> {
+) -> anyhow::Result<Cleaned> {
     let since = at.saturating_sub(u64::from(days) * DAY_MS);
     sweep(hc, root, Some(space), Removal::Hidden { since }, at)
 }
@@ -627,7 +627,7 @@ pub fn clean(
     space: Option<&str>,
     remove: bool,
     at: u64,
-) -> Result<Cleaned, Error> {
+) -> anyhow::Result<Cleaned> {
     let removal = if remove {
         Removal::All
     } else {
@@ -651,7 +651,7 @@ pub fn clean_listed(
     space: Option<&str>,
     listed: &str,
     at: u64,
-) -> Result<Cleaned, Error> {
+) -> anyhow::Result<Cleaned> {
     sweep(hc, root, space, Removal::Listed(listed), at)
 }
 
@@ -675,7 +675,7 @@ fn sweep(
     space: Option<&str>,
     removal: Removal,
     at: u64,
-) -> Result<Cleaned, Error> {
+) -> anyhow::Result<Cleaned> {
     let since = match removal {
         Removal::Hidden { since } => Some(since),
         Removal::Nothing | Removal::All | Removal::Listed(_) => None,
@@ -854,7 +854,7 @@ fn sweep(
             .last()
             .map(Logged::digest),
     };
-    let remove = || -> Result<usize, Error> {
+    let remove = || -> anyhow::Result<usize> {
         forget_runs(&space, &cleaned.runs, &found.briefs, at)?;
         space
             .sessions()
@@ -897,7 +897,7 @@ fn sweep(
 /// the runs the sweep found go: a run started since it listed them keeps its lines,
 /// though it isn't among the runs the sweep keeps. A run started since under the name of
 /// one that's over keeps the lines it wrote from `at` on, and its brief, which is new.
-fn forget_runs(space: &Space, runs: &[String], briefs: &[String], at: u64) -> Result<(), Error> {
+fn forget_runs(space: &Space, runs: &[String], briefs: &[String], at: u64) -> anyhow::Result<()> {
     let mut restarted = BTreeSet::new();
     for log in [space.news(), space.progress(), space.sessions()] {
         log.retain(|line: &OfRun| {
@@ -915,11 +915,11 @@ fn forget_runs(space: &Space, runs: &[String], briefs: &[String], at: u64) -> Re
 }
 
 /// Removes a file. One that's already gone is no error.
-fn remove_file(path: &Path) -> Result<(), Error> {
+fn remove_file(path: &Path) -> anyhow::Result<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(failed(path, error)),
+        Err(error) => Err(failed(path, error).into()),
     }
 }
 

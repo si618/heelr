@@ -124,7 +124,7 @@ pub fn done(
     run: &str,
     remove_worktree: bool,
     at: u64,
-) -> Result<Done, Error> {
+) -> anyhow::Result<Done> {
     check_name(run)?;
     let space_id = own_space_of(hc, space, "heelr run done")?;
     let space = Space::new(root, &space_id)?;
@@ -140,7 +140,8 @@ pub fn done(
         return Err(Error::UnknownRun {
             run: run.to_string(),
             space: space_id,
-        });
+        }
+        .into());
     }
 
     let folder = work_folders(&space)?
@@ -152,7 +153,8 @@ pub fn done(
         return Err(Error::RunUncommitted {
             run: run.to_string(),
             folder: folder.clone(),
-        });
+        }
+        .into());
     }
 
     let made = if remove_worktree {
@@ -199,11 +201,12 @@ pub fn done(
             // The label's failure is said too, so running this again isn't the first sign.
             return Err(match unlabelled.pop() {
                 Some(unlabelled) => Error::NotEndedNorLabelled {
-                    source: Box::new(error),
+                    source: error.into(),
                     unlabelled,
                 },
                 None => error,
-            });
+            }
+            .into());
         }
     }
     // A worker's terminal that had already ended gets the label too: `hc` lists it for a
@@ -239,7 +242,7 @@ pub fn done(
 /// The last worktree Heelr made for `run` in `space`, once deleting its branch loses no
 /// commit: each is on a remote. [`done`] has already refused a worktree with changes that
 /// no commit holds, because the run's work folder is its worktree.
-fn removable(space: &Space, run: &str) -> Result<Worktree, Error> {
+fn removable(space: &Space, run: &str) -> anyhow::Result<Worktree> {
     let made = worktree::recorded(space)?
         .into_iter()
         .rfind(|made| made.run == run)
@@ -252,7 +255,8 @@ fn removable(space: &Space, run: &str) -> Result<Worktree, Error> {
             run: run.to_string(),
             branch: made.branch,
             commits,
-        });
+        }
+        .into());
     }
     Ok(made)
 }
@@ -269,7 +273,7 @@ fn label_ended(
     run: &str,
     ended: Option<&str>,
     at: u64,
-) -> Result<(), Error> {
+) -> anyhow::Result<()> {
     for listed in hc.run_terminals(run)? {
         if ended == Some(listed.address.as_str()) {
             continue;

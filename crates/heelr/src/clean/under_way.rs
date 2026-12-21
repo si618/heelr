@@ -90,7 +90,7 @@ pub(super) struct Removing<'a> {
 
 impl<'a> Removing<'a> {
     /// Waits until no other removal and no list runs in `space`, and keeps them out.
-    pub(super) fn hold(space: &'a Space) -> Result<Self, Error> {
+    pub(super) fn hold(space: &'a Space) -> anyhow::Result<Self> {
         let held = || -> io::Result<File> {
             fs::create_dir_all(space.dir())?;
             let file = File::options()
@@ -110,8 +110,8 @@ impl<'a> Removing<'a> {
     pub(super) fn run<T>(
         mut self,
         taking: Taking,
-        remove: impl FnOnce() -> Result<T, Error>,
-    ) -> Result<T, Error> {
+        remove: impl FnOnce() -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
         let mut failure = Failure {
             why: STOPPED.to_string(),
             taking,
@@ -131,7 +131,7 @@ impl<'a> Removing<'a> {
         Ok(value)
     }
 
-    fn say(&mut self, failure: Option<&Failure>) -> Result<(), Error> {
+    fn say(&mut self, failure: Option<&Failure>) -> anyhow::Result<()> {
         let file = &mut self.file;
         let mut write = || -> io::Result<()> {
             let text = failure.map(serde_json::to_vec).transpose()?;
@@ -139,7 +139,7 @@ impl<'a> Removing<'a> {
             file.rewind()?;
             file.write_all(&text.unwrap_or_default())
         };
-        write().map_err(|source| failed(self.space, source))
+        Ok(write().map_err(|source| failed(self.space, source))?)
     }
 }
 
@@ -158,7 +158,7 @@ pub(super) enum UnderWay {
 }
 
 /// Looks for a removal in `space`, without waiting for one to end.
-pub(super) fn find(space: &Space) -> Result<UnderWay, Error> {
+pub(super) fn find(space: &Space) -> anyhow::Result<UnderWay> {
     let mut file = match File::open(space.clean_lock()) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -167,7 +167,7 @@ pub(super) fn find(space: &Space) -> Result<UnderWay, Error> {
                 _hold: None,
             });
         }
-        Err(source) => return Err(failed(space, source)),
+        Err(source) => return Err(failed(space, source).into()),
     };
     let tried = Instant::now();
     loop {
@@ -177,7 +177,7 @@ pub(super) fn find(space: &Space) -> Result<UnderWay, Error> {
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(TryLockError::WouldBlock) => return Ok(UnderWay::Running),
-            Err(TryLockError::Error(source)) => return Err(failed(space, source)),
+            Err(TryLockError::Error(source)) => return Err(failed(space, source).into()),
         }
     }
     let mut text = String::new();

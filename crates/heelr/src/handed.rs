@@ -78,7 +78,7 @@ impl Reach {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's `inbox.jsonl` can't be written.
-pub fn reached(space: &Space, run: &str, reach: &Reach) -> Result<(), Error> {
+pub fn reached(space: &Space, run: &str, reach: &Reach) -> anyhow::Result<()> {
     space.inbox().append(&Record::Reached {
         run: run.to_string(),
         reach: reach.clone(),
@@ -103,7 +103,7 @@ struct Line {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's `inbox.jsonl` can't be read.
-pub fn reaches(space: &Space) -> Result<std::collections::BTreeMap<String, Reach>, Error> {
+pub fn reaches(space: &Space) -> anyhow::Result<std::collections::BTreeMap<String, Reach>> {
     let mut reaches = std::collections::BTreeMap::new();
     for line in space.inbox().read::<Line>()?.records {
         match line {
@@ -175,7 +175,7 @@ enum Record {
 
 /// Records `handed` for the watcher. The caller takes [`handing`] before this, sends the
 /// worker its line, and calls [`sent`] with whether it went and the lock.
-pub(crate) fn keep(space: &Space, handed: &Handed) -> Result<(), Error> {
+pub(crate) fn keep(space: &Space, handed: &Handed) -> anyhow::Result<()> {
     space.inbox().append(&Record::Handed(handed.clone()))
 }
 
@@ -192,7 +192,7 @@ pub(crate) fn sent(
     handed: &Handed,
     went: bool,
     handing: File,
-) -> Result<(), Error> {
+) -> anyhow::Result<()> {
     if !went {
         return told(space, handed, false);
     }
@@ -216,21 +216,21 @@ pub(crate) fn sent(
 /// The space's handing lock, held while a command hands a worker work, until the returned
 /// file is dropped. It waits while another command holds it, and creates the space's
 /// folder when it has none.
-pub(crate) fn handing(space: &Space) -> Result<File, Error> {
+pub(crate) fn handing(space: &Space) -> anyhow::Result<File> {
     let file = handing_file(space)?;
     file.lock()
         .map_err(|source| handing_failed(space, source))?;
     Ok(file)
 }
 
-fn handing_file(space: &Space) -> Result<File, Error> {
+fn handing_file(space: &Space) -> anyhow::Result<File> {
     std::fs::create_dir_all(space.dir()).map_err(|source| handing_failed(space, source))?;
-    File::options()
+    Ok(File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(space.handing_lock())
-        .map_err(|source| handing_failed(space, source))
+        .map_err(|source| handing_failed(space, source))?)
 }
 
 fn handing_failed(space: &Space, source: std::io::Error) -> Error {
@@ -265,7 +265,7 @@ const HANDING_TRIED: Duration = Duration::from_millis(250);
 ///
 /// Returns [`Error::State`] when the handing lock can't be opened or taken, or the space's
 /// `inbox.jsonl` can't be read.
-pub fn untold(space: &Space) -> Result<Option<Vec<Untold>>, Error> {
+pub fn untold(space: &Space) -> anyhow::Result<Option<Vec<Untold>>> {
     let lock = handing_file(space)?;
     let tried = Instant::now();
     loop {
@@ -275,7 +275,7 @@ pub fn untold(space: &Space) -> Result<Option<Vec<Untold>>, Error> {
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(TryLockError::WouldBlock) => return Ok(None),
-            Err(TryLockError::Error(source)) => return Err(handing_failed(space, source)),
+            Err(TryLockError::Error(source)) => return Err(handing_failed(space, source).into()),
         }
     }
     let records = space.inbox().read::<Record>()?.records;
@@ -321,7 +321,7 @@ pub(crate) fn went(space: &Space) -> Vec<Handed> {
 /// Records that `handed` needs no more news, so it's news once. Work told as `news` of its
 /// run ends the run's earlier reach, in the same line, so a reach that [`reached`] can't
 /// write next leaves the run with none rather than a stale one.
-pub(crate) fn told(space: &Space, handed: &Handed, news: bool) -> Result<(), Error> {
+pub(crate) fn told(space: &Space, handed: &Handed, news: bool) -> anyhow::Result<()> {
     space.inbox().append(&Record::HandedTold {
         worktree: handed.worktree.clone(),
         at: handed.at,

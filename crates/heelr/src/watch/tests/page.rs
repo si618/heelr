@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn watch_renders_once_for_a_status_word_that_repeats() {
@@ -383,7 +384,7 @@ fn watch_keeps_going_and_says_so_when_the_report_cannot_be_written() {
         out.contains("couldn't render the progress report: couldn't use the state file"),
         "{out}"
     );
-    assert_matches!(result, Err(Error::EventsEnded { .. }));
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { .. }));
     assert_eq!(space.news().read::<News>().unwrap().records.len(), 3);
 }
 

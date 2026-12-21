@@ -2,7 +2,6 @@
 
 use std::io;
 
-use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::reflect::{self, reflector, show, suggestions};
 use heelr::{run, state};
@@ -16,7 +15,7 @@ pub(crate) fn write(
     space: Option<&str>,
     read: bool,
     json: bool,
-) -> Result<String, Error> {
+) -> anyhow::Result<String> {
     let root = state::root_from_env()?;
     let installed = reflect::Installed::from_env();
     let at = run::now();
@@ -30,7 +29,7 @@ pub(crate) fn write(
 
 /// Runs a command on a reflection a reflector reads. `None` is a command that has printed its
 /// own output, because what it records depends on the output being written.
-pub(crate) fn command(hc: &HcCli, command: ReflectCommand) -> Result<Option<String>, Error> {
+pub(crate) fn command(hc: &HcCli, command: ReflectCommand) -> anyhow::Result<Option<String>> {
     let root = state::root_from_env()?;
     let at = run::now();
     match command {

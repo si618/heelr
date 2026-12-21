@@ -249,7 +249,7 @@ fn recorded_seat(session: &Session) -> Seat {
 }
 
 /// The run names in the briefs folder, sorted.
-fn briefs(space: &Space) -> Result<Vec<String>, Error> {
+fn briefs(space: &Space) -> anyhow::Result<Vec<String>> {
     let folder = space.briefs();
     let entries = match fs::read_dir(&folder) {
         Ok(entries) => entries,
@@ -258,7 +258,8 @@ fn briefs(space: &Space) -> Result<Vec<String>, Error> {
             return Err(Error::State {
                 path: folder,
                 source,
-            });
+            }
+            .into());
         }
     };
     let mut names = Vec::new();
@@ -291,7 +292,7 @@ pub fn show(
     root: &Path,
     space: Option<&str>,
     user_settings: Option<&Path>,
-) -> Result<Shown, Error> {
+) -> anyhow::Result<Shown> {
     let Gathered {
         space: id,
         space_name,
@@ -380,7 +381,8 @@ pub fn show(
             return Err(Error::State {
                 path: playbook_path,
                 source,
-            });
+            }
+            .into());
         }
     };
 

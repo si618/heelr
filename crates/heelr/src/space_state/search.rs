@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+#[cfg(doc)]
 use crate::error::Error;
 use crate::state::Space;
 
@@ -151,7 +152,7 @@ impl Walk {
     }
 
     /// Searches `list`, whose folder is `folder`. Says whether the walk goes on.
-    fn entries(&mut self, folder: &Path, list: &[Entry]) -> Result<bool, Error> {
+    fn entries(&mut self, folder: &Path, list: &[Entry]) -> anyhow::Result<bool> {
         for entry in list {
             // A link isn't followed, so nothing outside the state folder is read.
             if entry.kind == EntryKind::Link {
@@ -183,7 +184,7 @@ impl Walk {
     /// Searches the lines of the file `entry`, at `place`. A binary file has none, and nor
     /// does one that went after the folder was listed, such as a `.partial` file a write
     /// renamed away. Says whether the walk goes on.
-    fn lines(&mut self, place: &PathBuf, entry: &Entry) -> Result<bool, Error> {
+    fn lines(&mut self, place: &PathBuf, entry: &Entry) -> anyhow::Result<bool> {
         if entry.size > MOST_SEARCHED {
             self.unread.push(entry.path.clone());
             return Ok(true);
@@ -191,7 +192,7 @@ impl Walk {
         let bytes = match fs::read(place) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
-            Err(source) => return Err(failed(place, source)),
+            Err(source) => return Err(failed(place, source).into()),
         };
         let Some(text) = text_of(&bytes) else {
             return Ok(true);
@@ -219,7 +220,7 @@ impl Walk {
 /// # Errors
 ///
 /// Returns [`Error::State`] when a folder or a file in the space's state folder can't be read.
-pub fn search(space: &Space, text: &str) -> Result<Search, Error> {
+pub fn search(space: &Space, text: &str) -> anyhow::Result<Search> {
     let mut walk = Walk {
         needle: text.trim().to_lowercase(),
         matches: Vec::new(),

@@ -270,7 +270,7 @@ impl Undocked {
 /// Returns [`Error::NoAppHome`] when no app home is known, and [`Error::LayoutName`] when the name
 /// can't be a layout's file name. Returns [`Error::Layout`] when the layout can't be read or
 /// written, has no place for the panel or the signal, or is the one `just install-layouts` made.
-pub fn dock(home: Option<&Path>, name: Option<&str>) -> Result<Docked, Error> {
+pub fn dock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Docked> {
     let home = home.ok_or(Error::NoAppHome)?;
     let shown = shown_layout(home);
     let named = checked(name.unwrap_or(&shown))?;
@@ -293,7 +293,7 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> Result<Docked, Error> {
             reason: format!(
                 "it's the layout `just install-layouts` made, with the tab bar {OLD_TABS}: delete it and the folder mods/{OLD_TABS} beside it, then run `heelr dock` again"
             ),
-        });
+        }.into());
     }
 
     let added = add(&mut tree).map_err(|missing| Error::Layout {
@@ -322,7 +322,7 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> Result<Docked, Error> {
 /// Returns [`Error::NoAppHome`] when no app home is known, and [`Error::LayoutName`] when the name
 /// can't be a layout's file name. Returns [`Error::Layout`] when the layout can't be read or
 /// written.
-pub fn undock(home: Option<&Path>, name: Option<&str>) -> Result<Undocked, Error> {
+pub fn undock(home: Option<&Path>, name: Option<&str>) -> anyhow::Result<Undocked> {
     let home = home.ok_or(Error::NoAppHome)?;
     let shown = shown_layout(home);
     let named = checked(name.unwrap_or(&shown))?;
@@ -355,7 +355,7 @@ fn layout_file(home: &Path, name: &str) -> PathBuf {
 }
 
 /// A layout's name as the app takes one: a file name with no folder in it.
-fn checked(name: &str) -> Result<&str, Error> {
+fn checked(name: &str) -> anyhow::Result<&str> {
     let plain = !name.is_empty()
         && name != "."
         && name != ".."
@@ -366,7 +366,8 @@ fn checked(name: &str) -> Result<&str, Error> {
     } else {
         Err(Error::LayoutName {
             name: name.to_string(),
-        })
+        }
+        .into())
     }
 }
 
@@ -424,7 +425,7 @@ fn is_shipped(home: &Path, name: &str) -> bool {
     }
 }
 
-fn read(file: &Path) -> Result<(String, Value), Error> {
+fn read(file: &Path) -> anyhow::Result<(String, Value)> {
     let refused = |reason: String| Error::Layout {
         path: file.to_path_buf(),
         reason,
@@ -444,7 +445,7 @@ fn read(file: &Path) -> Result<(String, Value), Error> {
 /// break when `before`, the text it was read from, did. So a layout the app wrote changes
 /// only where a block goes in or comes out, and one formatted by hand takes the app's
 /// format, as it does when the app writes it.
-fn write(file: &Path, tree: &Value, before: &str) -> Result<(), Error> {
+fn write(file: &Path, tree: &Value, before: &str) -> anyhow::Result<()> {
     let refused = |reason: String| Error::Layout {
         path: file.to_path_buf(),
         reason,
@@ -454,7 +455,7 @@ fn write(file: &Path, tree: &Value, before: &str) -> Result<(), Error> {
     if before.ends_with('\n') {
         text.push('\n');
     }
-    try_write_whole(file, &text).map_err(|source| refused(source.to_string()))
+    Ok(try_write_whole(file, &text).map_err(|source| refused(source.to_string()))?)
 }
 
 #[cfg(test)]
@@ -462,6 +463,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
 
     /// The parts of the app's `main` that Heelr docks into, as herdr-app 0.1.18 ships it.
     fn main_layout() -> Value {
@@ -782,7 +784,7 @@ mod tests {
 
         let result = dock(Some(home.path()), None);
 
-        let Err(Error::Layout { path, reason }) = &result else {
+        let Some(Error::Layout { path, reason }) = error_of(&result) else {
             panic!("{result:?}");
         };
         assert_eq!(path, &copy);
@@ -813,7 +815,7 @@ mod tests {
 
         let result = dock(Some(home.path()), Some("mine"));
 
-        let Err(Error::Layout { path, reason }) = &result else {
+        let Some(Error::Layout { path, reason }) = error_of(&result) else {
             panic!("{result:?}");
         };
         assert_eq!(path, &layout_file(home.path(), "mine"));
@@ -826,7 +828,7 @@ mod tests {
 
         let result = dock(Some(home.path()), Some("other"));
 
-        let Err(Error::Layout { reason, .. }) = &result else {
+        let Some(Error::Layout { reason, .. }) = error_of(&result) else {
             panic!("{result:?}");
         };
         assert_eq!(reason, "no such layout");
@@ -838,14 +840,14 @@ mod tests {
 
         let result = dock(Some(home.path()), Some("../mine"));
 
-        assert_matches!(&result, Err(Error::LayoutName { name }) if name == "../mine");
+        assert_matches!(error_of(&result), Some(Error::LayoutName { name }) if name == "../mine");
     }
 
     #[test]
     fn dock_refuses_when_no_variable_names_an_app_home() {
         let result = dock(None, None);
 
-        assert_matches!(result, Err(Error::NoAppHome));
+        assert_matches!(error_of(&result), Some(Error::NoAppHome));
     }
 
     #[test]

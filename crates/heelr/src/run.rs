@@ -33,12 +33,13 @@ use worktree::Worktree;
 ///
 /// Returns [`Error::RunName`] when `run` is empty, longer than 32 characters, or holds another
 /// character.
-pub fn check_name(run: &str) -> Result<(), Error> {
+pub fn check_name(run: &str) -> anyhow::Result<()> {
     let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
     if run.is_empty() || run.len() > 32 || !run.chars().all(allowed) {
         return Err(Error::RunName {
             run: run.to_string(),
-        });
+        }
+        .into());
     }
     Ok(())
 }
@@ -178,7 +179,7 @@ pub fn start(
     brief: &Path,
     worktree_from: Option<&Path>,
     at: u64,
-) -> Result<Started, Error> {
+) -> anyhow::Result<Started> {
     check_name(run)?;
     let space_id = space_of(hc, space)?;
     let space = Space::new(root, &space_id)?;
@@ -193,7 +194,8 @@ pub fn start(
             return Err(Error::DemoRunning {
                 what: "start a run",
                 line: demo::line(hc, demo)?,
-            });
+            }
+            .into());
         }
     }
     let opening = if space.demo().is_some() {
@@ -206,7 +208,8 @@ pub fn start(
         return Err(Error::RunExists {
             run: run.to_string(),
             address,
-        });
+        }
+        .into());
     }
 
     let text = fs::read_to_string(brief).map_err(|source| Error::Brief {
@@ -251,7 +254,7 @@ pub fn start(
                 folder: None,
                 tree: None,
             })?;
-            return Err(error);
+            return Err(error.into());
         }
     };
 
@@ -322,7 +325,7 @@ pub fn report_progress(
     text: &str,
     done: Option<u8>,
     at: u64,
-) -> Result<Progress, Error> {
+) -> anyhow::Result<Progress> {
     let worker = Worker::own(hc)?;
     worker.record(hc, root, text, done, None, at)
 }
@@ -346,7 +349,7 @@ pub fn deliver(
     text: Option<&str>,
     now: impl FnOnce() -> u64,
     run_check: impl FnMut(&Path, &[String]) -> io::Result<Option<i32>>,
-) -> Result<Delivered, Error> {
+) -> anyhow::Result<Delivered> {
     // A terminal without a run is refused before anything runs.
     let worker = Worker::own(hc)?;
     let declared = checks::find(folder)?;
@@ -381,7 +384,7 @@ struct Worker<'a> {
 }
 
 impl<'a> Worker<'a> {
-    fn own(hc: &'a impl Hc) -> Result<Self, Error> {
+    fn own(hc: &'a impl Hc) -> anyhow::Result<Self> {
         let address = hc.own_address().ok_or(Error::NoRun)?;
         let mut labels = hc.terminal(address)?.labels;
         let run = labels.remove(RUN_LABEL).ok_or(Error::NoRun)?;
@@ -401,7 +404,7 @@ impl<'a> Worker<'a> {
         done: Option<u8>,
         delivered_in: Option<&Path>,
         at: u64,
-    ) -> Result<Progress, Error> {
+    ) -> anyhow::Result<Progress> {
         let ready = delivered_in.is_some();
         let space = Space::new(root, &self.space)?;
         let progress = Progress {
@@ -491,7 +494,7 @@ fn last_news(space: &Space) -> Result<BTreeMap<String, Told>, Error> {
 pub(crate) fn done_times(
     space: &Space,
     progress: &BTreeMap<String, Progress>,
-) -> Result<BTreeMap<String, u64>, Error> {
+) -> anyhow::Result<BTreeMap<String, u64>> {
     let mut last = last_news(space)?;
     last.retain(|_, told| told.kind == "done");
     Ok(last
@@ -523,7 +526,7 @@ pub fn latest_progress(space: &Space) -> Result<BTreeMap<String, Progress>, Erro
 /// leaves it standing when the work's tree is still the one the delivery recorded, and no
 /// news of the run came between the delivery and the last status, such as `changes-requested`.
 /// A delivery that recorded no tree can't say, so a status after it ends it.
-pub(crate) fn last_delivery(space: &Space, run: &str) -> Result<Option<Progress>, Error> {
+pub(crate) fn last_delivery(space: &Space, run: &str) -> anyhow::Result<Option<Progress>> {
     Ok(last_delivery_compared(space, run)?.map(|delivery| delivery.progress))
 }
 
@@ -539,7 +542,7 @@ pub struct Delivery {
 
 /// The last delivery of `run`, as [`last_delivery`] gives it, with whether finding it
 /// compared the work.
-pub(crate) fn last_delivery_compared(space: &Space, run: &str) -> Result<Option<Delivery>, Error> {
+pub(crate) fn last_delivery_compared(space: &Space, run: &str) -> anyhow::Result<Option<Delivery>> {
     let records = space.progress().read::<Progress>()?.records;
     let reported: Vec<&Progress> = records
         .iter()
@@ -595,8 +598,8 @@ pub(crate) fn last_deliveries<'a>(
 fn standing(
     space: &Space,
     reported: &[&Progress],
-    told_between: impl FnOnce(u64, u64) -> Result<bool, Error>,
-) -> Result<Option<Delivery>, Error> {
+    told_between: impl FnOnce(u64, u64) -> anyhow::Result<bool>,
+) -> anyhow::Result<Option<Delivery>> {
     let Some(index) = reported.iter().rposition(|progress| progress.ready) else {
         return Ok(None);
     };

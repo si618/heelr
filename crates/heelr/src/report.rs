@@ -172,7 +172,7 @@ impl Switched {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's report switch log can't be read.
-pub fn is_on(space: &Space) -> Result<bool, Error> {
+pub fn is_on(space: &Space) -> anyhow::Result<bool> {
     let turns = space.report_switch().read::<Switch>()?.records;
     Ok(turns.last().is_some_and(|turn| turn.on))
 }
@@ -186,7 +186,12 @@ pub fn is_on(space: &Space) -> Result<bool, Error> {
 /// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when
 /// the page or the switch can't be written, and the error `hc` reports when it can't list the
 /// space's terminals.
-pub fn turn_on(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Switched, Error> {
+pub fn turn_on(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    at: u64,
+) -> anyhow::Result<Switched> {
     let space_id = space_of(hc, space)?;
     let rendered = render(hc, root, Some(&space_id), at)?;
 
@@ -217,7 +222,7 @@ pub fn turn_off(
     root: &Path,
     space: Option<&str>,
     at: u64,
-) -> Result<Switched, Error> {
+) -> anyhow::Result<Switched> {
     let space_id = space_of(hc, space)?;
 
     Space::new(root, &space_id)?
@@ -245,7 +250,7 @@ pub fn turn_off(
 /// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when
 /// the space's logs can't be read or the page can't be written, and the error `hc` reports when it
 /// can't list the space's terminals. A copy that fails isn't an error.
-pub fn render(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Rendered, Error> {
+pub fn render(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow::Result<Rendered> {
     let space_id = space_of(hc, space)?;
     let (rendered, html) = render_unpublished(hc, root, &space_id, at)?;
     match publish_file::publish_page(&Space::new(root, &space_id)?, &html) {
@@ -257,7 +262,7 @@ pub fn render(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result
             copy_error: Some(error.to_string()),
             ..rendered
         }),
-        Err(error) => Err(error),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -268,7 +273,7 @@ pub(crate) fn render_unpublished(
     root: &Path,
     space_id: &str,
     at: u64,
-) -> Result<(Rendered, String), Error> {
+) -> anyhow::Result<(Rendered, String)> {
     write_page(root, space_id, live(hc, root, space_id)?, at)
 }
 
@@ -285,7 +290,7 @@ pub fn render_live(
     space_id: &str,
     live: Vec<Live>,
     at: u64,
-) -> Result<Rendered, Error> {
+) -> anyhow::Result<Rendered> {
     write_page(root, space_id, live, at).map(|(rendered, _)| rendered)
 }
 
@@ -294,7 +299,7 @@ fn write_page(
     space_id: &str,
     live: Vec<Live>,
     at: u64,
-) -> Result<(Rendered, String), Error> {
+) -> anyhow::Result<(Rendered, String)> {
     let page = page_of(root, space_id, live, at)?;
     let path = Space::new(root, space_id)?.report();
     let html = page.to_html();
@@ -316,7 +321,7 @@ fn write_page(
 
 /// Gathers what the page shows for `space`, or for the space this runs in.
 #[cfg(test)]
-fn page(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Page, Error> {
+fn page(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow::Result<Page> {
     let space_id = space_of(hc, space)?;
     page_of(root, &space_id, live(hc, root, &space_id)?, at)
 }
@@ -324,7 +329,7 @@ fn page(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Page,
 /// The space's live terminals, as `hc` lists them. While the space runs a demo, they're
 /// the terminals that demo started and no others, which is what the demo's watcher
 /// renders the page from.
-fn live(hc: &impl Hc, root: &Path, space_id: &str) -> Result<Vec<Live>, Error> {
+fn live(hc: &impl Hc, root: &Path, space_id: &str) -> anyhow::Result<Vec<Live>> {
     let demo = Space::new(root, space_id)?.demo().map(Demo::label);
     let mut live = Vec::new();
     for listed in hc.terminals_in_space(space_id)? {
@@ -356,7 +361,7 @@ fn live(hc: &impl Hc, root: &Path, space_id: &str) -> Result<Vec<Live>, Error> {
 ///
 /// Returns [`Error::SpaceName`] when `space_id` can't be a folder name, and [`Error::State`] when
 /// the space's progress or news can't be read.
-pub fn page_of(root: &Path, space_id: &str, live: Vec<Live>, at: u64) -> Result<Page, Error> {
+pub fn page_of(root: &Path, space_id: &str, live: Vec<Live>, at: u64) -> anyhow::Result<Page> {
     let folder = Space::new(root, space_id)?;
 
     let mut drover = None;

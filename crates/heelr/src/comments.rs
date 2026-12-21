@@ -124,7 +124,7 @@ impl Commented {
 /// The file a comment names, checked against the round, and the code at its lines. A
 /// line is read from the commit of its side. A comment on a whole file can name one the
 /// change removed, so either commit can hold it.
-fn placed(round: &Round, said: &Said, file: &str) -> Result<Option<String>, Error> {
+fn placed(round: &Round, said: &Said, file: &str) -> anyhow::Result<Option<String>> {
     let commit = match said.side {
         Side::Old => &round.base,
         Side::New => &round.snapshot,
@@ -138,7 +138,8 @@ fn placed(round: &Round, said: &Said, file: &str) -> Result<Option<String>, Erro
             Err(Error::CommentFile {
                 file: file.to_string(),
                 round: round.n,
-            })
+            }
+            .into())
         };
     };
     let place = |reason: String| Error::FindingPlace {
@@ -154,10 +155,7 @@ fn placed(round: &Round, said: &Said, file: &str) -> Result<Option<String>, Erro
         .ok_or_else(|| place(format!("{holder} holds no such file")))?;
     let (first, last) = (line as usize, said.end_line.unwrap_or(line) as usize);
     if first == 0 || last < first || last > lines.len() {
-        return Err(place(format!(
-            "the file has {} lines in {holder}",
-            lines.len()
-        )));
+        return Err(place(format!("the file has {} lines in {holder}", lines.len())).into());
     }
     Ok(Some(lines[first - 1..last].join("\n")))
 }
@@ -208,7 +206,7 @@ impl Draft {
 /// Checks what the engineer says against a round of the review of the worktree `folder`
 /// is in: the round `said` names, or the latest. A line must be in the commit of its side,
 /// and Heelr reads the code there itself, as it does for a finding.
-pub(crate) fn draft(space: &Space, folder: &Path, said: Said) -> Result<Draft, Error> {
+pub(crate) fn draft(space: &Space, folder: &Path, said: Said) -> anyhow::Result<Draft> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
     let round = match said.round {
         Some(n) => rounds
@@ -224,7 +222,7 @@ pub(crate) fn draft(space: &Space, folder: &Path, said: Said) -> Result<Draft, E
     };
     let body = said.body.trim().to_string();
     if body.is_empty() {
-        return Err(Error::CommentEmpty);
+        return Err(Error::CommentEmpty.into());
     }
     let file = said.file.as_deref().map(findings::tree_path);
     let code = match &file {
@@ -253,7 +251,7 @@ pub(crate) fn draft(space: &Space, folder: &Path, said: Said) -> Result<Draft, E
 /// names a round it doesn't have, and [`Error::CommentEmpty`] for an empty body. Returns
 /// [`Error::CommentFile`] or [`Error::FindingPlace`] when the file or lines aren't in the round,
 /// and [`Error::State`] when the threads log can't be read or written.
-pub fn add(space: &Space, folder: &Path, said: Said, at: u64) -> Result<Commented, Error> {
+pub fn add(space: &Space, folder: &Path, said: Said, at: u64) -> anyhow::Result<Commented> {
     let draft = draft(space, folder, said)?;
     space
         .threads(&draft.worktree)
@@ -288,7 +286,7 @@ impl Changed {
 
 /// The comment `id` in `entries`, when it's pending: it isn't a question, and no
 /// submission sent it.
-fn pending<'a>(entries: &'a [Entry], id: &str, worktree: &str) -> Result<&'a Comment, Error> {
+fn pending<'a>(entries: &'a [Entry], id: &str, worktree: &str) -> anyhow::Result<&'a Comment> {
     let comment = entries
         .iter()
         .find_map(|entry| match entry {
@@ -303,7 +301,7 @@ fn pending<'a>(entries: &'a [Entry], id: &str, worktree: &str) -> Result<&'a Com
         matches!(entry, Entry::Submission(submission) if submission.comments.iter().any(|sent| sent == id))
     });
     if comment.asked || sent {
-        return Err(Error::CommentSent { id: id.to_string() });
+        return Err(Error::CommentSent { id: id.to_string() }.into());
     }
     Ok(comment)
 }
@@ -317,11 +315,11 @@ fn pending<'a>(entries: &'a [Entry], id: &str, worktree: &str) -> Result<&'a Com
 /// Returns [`Error::NoReview`] when the worktree has no review, and [`Error::CommentEmpty`] for an
 /// empty body. Returns [`Error::NoComment`] when there's no comment `id`, [`Error::CommentSent`]
 /// when it went to the worker, and [`Error::State`] when the threads log can't be read or written.
-pub fn edit(space: &Space, folder: &Path, id: &str, body: &str) -> Result<Changed, Error> {
+pub fn edit(space: &Space, folder: &Path, id: &str, body: &str) -> anyhow::Result<Changed> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let body = body.trim();
     if body.is_empty() {
-        return Err(Error::CommentEmpty);
+        return Err(Error::CommentEmpty.into());
     }
     let rewritten = |comment: &Comment| Comment {
         body: body.to_string(),
@@ -353,7 +351,7 @@ pub fn edit(space: &Space, folder: &Path, id: &str, body: &str) -> Result<Change
 /// there's no comment `id`. Returns [`Error::CommentSent`] when it went to the worker,
 /// [`Error::CommentAnswered`] when the worker answered it, and [`Error::State`] when the threads
 /// log can't be read or written.
-pub fn remove(space: &Space, folder: &Path, id: &str) -> Result<Changed, Error> {
+pub fn remove(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Changed> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let comment = space.threads(&worktree).amend(
         |entries: &[Entry]| {
@@ -362,7 +360,7 @@ pub fn remove(space: &Space, folder: &Path, id: &str) -> Result<Changed, Error> 
                 .iter()
                 .any(|entry| matches!(entry, Entry::Reply(reply) if reply.on == id));
             if answered {
-                return Err(Error::CommentAnswered { id: id.to_string() });
+                return Err(Error::CommentAnswered { id: id.to_string() }.into());
             }
             Ok(comment)
         },
@@ -383,7 +381,7 @@ pub fn remove(space: &Space, folder: &Path, id: &str) -> Result<Changed, Error> 
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Comment>, Error> {
+pub fn of_round(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Comment>> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(entries
         .into_iter()
@@ -399,7 +397,7 @@ pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Comment>, E
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn replies(space: &Space, worktree: &str, comments: &[Comment]) -> Result<Vec<Reply>, Error> {
+pub fn replies(space: &Space, worktree: &str, comments: &[Comment]) -> anyhow::Result<Vec<Reply>> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(entries
         .into_iter()
@@ -495,7 +493,7 @@ mod tests {
         );
 
         let error = result.unwrap_err();
-        assert_matches!(&error, Error::NoComment { id, .. } if id == "C7");
+        assert_matches!(error.downcast_ref::<Error>(), Some(Error::NoComment { id, .. }) if id == "C7");
         assert!(error.to_string().contains("has no comment C7: "), "{error}");
     }
 
@@ -580,7 +578,10 @@ mod tests {
             "work.txt:3 isn't a place in the round: the file has 2 lines in the base of round 1. Give the path from the top of the worktree, and a line of the file as the round froze it"
         );
         assert!(new.to_string().contains("3 lines in round 1"), "{new}");
-        assert_matches!(zero, Error::FindingPlace { line: 0, .. });
+        assert_matches!(
+            zero.downcast_ref::<Error>(),
+            Some(Error::FindingPlace { line: 0, .. })
+        );
         assert!(
             missing.to_string().contains("round 1 holds no such file"),
             "{missing}"
@@ -609,7 +610,7 @@ mod tests {
             with_line.to_string(),
             "src:1 isn't a place in the round: round 1 holds no such file. Give the path from the top of the worktree, and a line of the file as the round froze it"
         );
-        assert_matches!(&whole, Error::CommentFile { file, round: 1 } if file == "src");
+        assert_matches!(whole.downcast_ref::<Error>(), Some(Error::CommentFile { file, round: 1 }) if file == "src");
     }
 
     #[test]
@@ -622,7 +623,10 @@ mod tests {
 
         let refused = add(&space, repo.path(), said, 7).unwrap_err();
 
-        assert_matches!(refused, Error::FindingPlace { .. });
+        assert_matches!(
+            refused.downcast_ref::<Error>(),
+            Some(Error::FindingPlace { .. })
+        );
     }
 
     #[test]
@@ -676,7 +680,7 @@ mod tests {
 
         let refused = add(&space, repo.path(), said, 7).unwrap_err();
 
-        assert_matches!(refused, Error::CommentEmpty);
+        assert_matches!(refused.downcast_ref::<Error>(), Some(Error::CommentEmpty));
         assert_eq!(of_round(&space, &worktree(&repo), 1).unwrap(), []);
     }
 
@@ -736,7 +740,10 @@ mod tests {
                 .contains("round 1 holds no such file"),
             "{before_it_existed}"
         );
-        assert_matches!(no_round, Error::NoRound { round: 3, .. });
+        assert_matches!(
+            no_round.downcast_ref::<Error>(),
+            Some(Error::NoRound { round: 3, .. })
+        );
     }
 
     #[test]
@@ -763,7 +770,10 @@ mod tests {
 
         let refused = add(&space, repo.path(), on_line(1), 7).unwrap_err();
 
-        assert_matches!(refused, Error::NoReview { .. });
+        assert_matches!(
+            refused.downcast_ref::<Error>(),
+            Some(Error::NoReview { .. })
+        );
     }
 
     #[test]
@@ -841,7 +851,7 @@ mod tests {
 
         let refused = edit(&space, repo.path(), "C1", " \n").unwrap_err();
 
-        assert_matches!(refused, Error::CommentEmpty);
+        assert_matches!(refused.downcast_ref::<Error>(), Some(Error::CommentEmpty));
         let made = of_round(&space, &worktree(&repo), 1).unwrap();
         assert_eq!(made[0].body, "name this");
     }
@@ -875,7 +885,7 @@ mod tests {
         let refused = remove(&space, repo.path(), "C1");
 
         let error = refused.unwrap_err();
-        assert_matches!(&error, Error::CommentAnswered { id } if id == "C1");
+        assert_matches!(error.downcast_ref::<Error>(), Some(Error::CommentAnswered { id }) if id == "C1");
         assert_eq!(
             error.to_string(),
             "the worker has answered C1, so it can't be removed: change it, or follow up on it"
@@ -903,8 +913,8 @@ mod tests {
         let edited = edit(&space, repo.path(), "C9", "more").unwrap_err();
         let removed = remove(&space, repo.path(), "C9").unwrap_err();
 
-        assert_matches!(&edited, Error::NoComment { id, .. } if id == "C9");
-        assert_matches!(&removed, Error::NoComment { id, .. } if id == "C9");
+        assert_matches!(edited.downcast_ref::<Error>(), Some(Error::NoComment { id, .. }) if id == "C9");
+        assert_matches!(removed.downcast_ref::<Error>(), Some(Error::NoComment { id, .. }) if id == "C9");
     }
 
     #[test]
@@ -924,7 +934,10 @@ mod tests {
             edited.to_string(),
             "C1 already went to the worker, so it can't be changed or removed: add a new comment in its place"
         );
-        assert_matches!(removed, Error::CommentSent { .. });
+        assert_matches!(
+            removed.downcast_ref::<Error>(),
+            Some(Error::CommentSent { .. })
+        );
         let made = of_round(&space, &worktree(&repo), 1).unwrap();
         assert_eq!(made[0].body, "name this");
     }
@@ -943,8 +956,14 @@ mod tests {
         let edited = edit(&space, repo.path(), "C2", "more").unwrap_err();
         let removed = remove(&space, repo.path(), "C2").unwrap_err();
 
-        assert_matches!(edited, Error::CommentSent { .. });
-        assert_matches!(removed, Error::CommentSent { .. });
+        assert_matches!(
+            edited.downcast_ref::<Error>(),
+            Some(Error::CommentSent { .. })
+        );
+        assert_matches!(
+            removed.downcast_ref::<Error>(),
+            Some(Error::CommentSent { .. })
+        );
     }
 
     #[test]

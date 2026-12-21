@@ -9,7 +9,6 @@
 //! labels the new CLI reads, and asks it to record its findings again, so the round finishes
 //! where it was.
 
-use crate::error::Error;
 use crate::hc::{BUILD_LABEL, Detail, Hc, REVIEW_LABEL, REVIEWER_LABEL, ROLE_LABEL, Role};
 use crate::stamp::Stamp;
 
@@ -18,7 +17,7 @@ pub const NO_STAMP: &str = "none";
 
 /// Labels the terminal this runs in `heelr.build`, to `own`, the stamp this `heelr` was
 /// built with, or [`NO_STAMP`]. A watcher that runs outside an `hc` terminal labels nothing.
-pub(super) fn record(hc: &impl Hc, own: Option<&Stamp>) -> Result<(), Error> {
+pub(super) fn record(hc: &impl Hc, own: Option<&Stamp>) -> anyhow::Result<()> {
     let Some(address) = hc.own_address() else {
         return Ok(());
     };
@@ -85,13 +84,13 @@ pub(super) fn adopt(hc: &impl Hc, terminals: &[Detail]) -> Vec<Adopted> {
         .collect()
 }
 
-fn relabel(hc: &impl Hc, terminal: &Detail, name: &str) -> Result<(), Error> {
+fn relabel(hc: &impl Hc, terminal: &Detail, name: &str) -> anyhow::Result<()> {
     let address = &terminal.address;
     if !terminal.labels.contains_key(REVIEWER_LABEL) {
         hc.label(address, REVIEWER_LABEL, name)?;
     }
     hc.label(address, ROLE_LABEL, Role::Reviewer.as_str())?;
-    hc.send(address, &told(name)).map(drop)
+    Ok(hc.send(address, &told(name)).map(drop)?)
 }
 
 #[cfg(test)]

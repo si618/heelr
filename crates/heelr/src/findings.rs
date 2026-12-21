@@ -676,7 +676,7 @@ fn asked_in(entries: &[Entry], n: u32) -> usize {
 
 /// Records that `verifiers` were asked to judge the findings of round `n` of the review of
 /// `worktree`, unless the round's latest record already says so.
-pub(crate) fn ask(space: &Space, worktree: &str, n: u32, verifiers: u32) -> Result<(), Error> {
+pub(crate) fn ask(space: &Space, worktree: &str, n: u32, verifiers: u32) -> anyhow::Result<()> {
     space.threads(worktree).append_after(|entries: Vec<Entry>| {
         let asked = Asked {
             round: n,
@@ -699,12 +699,12 @@ fn replies_on(entries: &[Entry], id: &str) -> Vec<Reply> {
 
 /// The worktree `folder` is in, its review's name, and its rounds. A worktree with no
 /// round has nothing to record against.
-pub(crate) fn review_of(space: &Space, folder: &Path) -> Result<(String, Vec<Round>), Error> {
+pub(crate) fn review_of(space: &Space, folder: &Path) -> anyhow::Result<(String, Vec<Round>)> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
     if rounds.is_empty() {
-        return Err(Error::NoReview { worktree });
+        return Err(Error::NoReview { worktree }.into());
     }
     Ok((worktree, rounds))
 }
@@ -732,7 +732,7 @@ pub fn round_of(
     space: &Space,
     folder: &Path,
     assigned: Option<&Assigned>,
-) -> Result<(String, u32), Error> {
+) -> anyhow::Result<(String, u32)> {
     let (worktree, rounds) = review_of(space, folder)?;
     let n = round_for(&rounds, &worktree, assigned).n;
     Ok((worktree, n))
@@ -754,7 +754,7 @@ pub fn reviewer_of(
     folder: &Path,
     named: Option<&str>,
     assigned: Option<&Assigned>,
-) -> Result<Reviewer, Error> {
+) -> anyhow::Result<Reviewer> {
     let in_round = |name: &str| {
         let round = round_of(space, folder, assigned).ok();
         let round = round.as_ref().map(|(worktree, n)| (worktree.as_str(), *n));
@@ -794,7 +794,7 @@ pub fn record(
     assigned: Option<&Assigned>,
     report: Report,
     at: u64,
-) -> Result<Recorded, Error> {
+) -> anyhow::Result<Recorded> {
     let (worktree, rounds) = review_of(space, folder)?;
     let round = round_for(&rounds, &worktree, assigned);
     let report = Report {
@@ -806,7 +806,7 @@ pub fn record(
         ("failure scenario", &report.failure_scenario),
     ] {
         if text.trim().is_empty() {
-            return Err(Error::FindingIncomplete { what });
+            return Err(Error::FindingIncomplete { what }.into());
         }
     }
     // A note says what nobody on the run can settle, and the run didn't make a file's
@@ -817,7 +817,8 @@ pub fn record(
         return Err(Error::NoteFromBase {
             file: report.file.clone(),
             branch: merged.branch.clone(),
-        });
+        }
+        .into());
     }
     let end_line = report.end_line.unwrap_or(report.line);
     let place = |reason: String| Error::FindingPlace {
@@ -833,7 +834,8 @@ pub fn record(
             "the file has {} lines in round {}",
             lines.len(),
             round.n
-        )));
+        ))
+        .into());
     }
     let code = lines[first - 1..last].join("\n");
     let key = key(&report.file, &code);
@@ -908,7 +910,7 @@ pub fn vote(
     reason: &str,
     pre_existing: bool,
     at: u64,
-) -> Result<Voted, Error> {
+) -> anyhow::Result<Voted> {
     let (worktree, _) = review_of(space, folder)?;
     let entries = entries(space, &worktree)?;
     let Some(round) = findings_of(&entries)
@@ -919,10 +921,11 @@ pub fn vote(
         return Err(Error::NoFinding {
             id: id.to_string(),
             worktree,
-        });
+        }
+        .into());
     };
     if reason.trim().is_empty() {
-        return Err(Error::FindingIncomplete { what: "reason" });
+        return Err(Error::FindingIncomplete { what: "reason" }.into());
     }
     let vote = Vote {
         finding: id.to_string(),
@@ -961,7 +964,7 @@ pub fn reply(
     proposes: Proposal,
     note: &str,
     at: u64,
-) -> Result<Replied, Error> {
+) -> anyhow::Result<Replied> {
     let (worktree, _) = review_of(space, folder)?;
     let entries = entries(space, &worktree)?;
     let known = entries.iter().any(|entry| match entry {
@@ -973,13 +976,13 @@ pub fn reply(
         let id = id.to_string();
         // A comment's id starts with C, so the error names what the worker meant.
         return Err(if id.starts_with('C') {
-            Error::NoComment { id, worktree }
+            Error::NoComment { id, worktree }.into()
         } else {
-            Error::NoFinding { id, worktree }
+            Error::NoFinding { id, worktree }.into()
         });
     }
     if note.trim().is_empty() {
-        return Err(Error::FindingIncomplete { what: "note" });
+        return Err(Error::FindingIncomplete { what: "note" }.into());
     }
     let reply = Reply {
         on: id.to_string(),
@@ -1010,7 +1013,7 @@ pub fn done(
     reviewer: Reviewer,
     not_reviewed: Option<&str>,
     at: u64,
-) -> Result<Finished, Error> {
+) -> anyhow::Result<Finished> {
     let (worktree, rounds) = review_of(space, folder)?;
     let round = round_for(&rounds, &worktree, assigned);
     let done = Done {
@@ -1040,7 +1043,7 @@ pub fn done(
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads can't be read.
-pub fn threads(space: &Space, worktree: &str, n: u32) -> Result<(Vec<Thread>, Vec<Done>), Error> {
+pub fn threads(space: &Space, worktree: &str, n: u32) -> anyhow::Result<(Vec<Thread>, Vec<Done>)> {
     let entries = entries(space, worktree)?;
     let threads = threads_in(&entries, n);
     let done = entries
@@ -1060,7 +1063,7 @@ pub fn threads(space: &Space, worktree: &str, n: u32) -> Result<(Vec<Thread>, Ve
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads can't be read.
-pub fn declined(space: &Space, worktree: &str) -> Result<Vec<Thread>, Error> {
+pub fn declined(space: &Space, worktree: &str) -> anyhow::Result<Vec<Thread>> {
     let entries = entries(space, worktree)?;
     Ok(every_thread(&entries).filter(Thread::declined).collect())
 }

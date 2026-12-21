@@ -115,7 +115,7 @@ impl Finished {
 /// [`Error::NoReflectionLabel`] when it reads no known reflection. Returns [`Error::NothingCited`]
 /// or [`Error::NotCitable`] for a note's citations, [`Error::ReflectionDone`] after `heelr reflect
 /// done`, and [`Error::State`] when the space's logs can't be read or written.
-pub fn suggest(hc: &impl Hc, root: &Path, note: Note<'_>, at: u64) -> Result<Suggested, Error> {
+pub fn suggest(hc: &impl Hc, root: &Path, note: Note<'_>, at: u64) -> anyhow::Result<Suggested> {
     let (space, id, reflection) = own_reflection(hc, root, Command::ReflectSuggest)?;
     check_cited(&reflection, &note)?;
     let n = reflection.n;
@@ -150,7 +150,7 @@ pub fn suggest(hc: &impl Hc, root: &Path, note: Note<'_>, at: u64) -> Result<Sug
 /// [`Error::NoReflectionLabel`] when it reads no known reflection. Returns
 /// [`Error::ReflectionDone`] when it's already done, and [`Error::State`] when the space's logs
 /// can't be read or written.
-pub fn done(hc: &impl Hc, root: &Path, at: u64) -> Result<Finished, Error> {
+pub fn done(hc: &impl Hc, root: &Path, at: u64) -> anyhow::Result<Finished> {
     let (space, id, reflection) = own_reflection(hc, root, Command::ReflectDone)?;
     let n = reflection.n;
     let suggestions = space.suggestions().append_after(|records: Vec<Record>| {
@@ -171,7 +171,7 @@ fn own_reflection(
     hc: &impl Hc,
     root: &Path,
     command: Command,
-) -> Result<(Space, String, Reflection), Error> {
+) -> anyhow::Result<(Space, String, Reflection)> {
     roles::check(hc, command, None)?;
     let id = space_of(hc, None)?;
     let space = Space::new(root, &id)?;
@@ -196,9 +196,9 @@ pub(super) fn reflection_of(labels: &std::collections::BTreeMap<String, String>)
 }
 
 /// Refuses `note` when it cites nothing, or an id that `reflection` doesn't hold.
-fn check_cited(reflection: &Reflection, note: &Note<'_>) -> Result<(), Error> {
+fn check_cited(reflection: &Reflection, note: &Note<'_>) -> anyhow::Result<()> {
     if note.learnings.is_empty() && note.digest.is_empty() {
-        return Err(Error::NothingCited);
+        return Err(Error::NothingCited.into());
     }
     let lines = reflection.citable.unwrap_or(0);
     let digest: BTreeSet<String> = (1..=lines).map(digest_id).collect();
@@ -217,15 +217,16 @@ fn check_cited(reflection: &Reflection, note: &Note<'_>) -> Result<(), Error> {
         ids: unknown,
         learnings: reflection.learnings.clone(),
         digest: lines,
-    })
+    }
+    .into())
 }
 
 /// How many suggestions `records` hold of reflection `n`, which is refused when it's done.
-fn suggestions_before_done(records: &[Record], n: u32) -> Result<usize, Error> {
+fn suggestions_before_done(records: &[Record], n: u32) -> anyhow::Result<usize> {
     let is_done =
         |record: &Record| matches!(record, Record::Done { reflection, .. } if *reflection == n);
     if records.iter().any(is_done) {
-        return Err(Error::ReflectionDone { n });
+        return Err(Error::ReflectionDone { n }.into());
     }
     let of_it = |record: &&Record| matches!(record, Record::Suggestion(suggestion) if suggestion.reflection == n);
     Ok(records.iter().filter(of_it).count())
@@ -250,7 +251,7 @@ pub(super) fn finished(space: &Space) -> Result<BTreeSet<u32>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's `suggestions.jsonl` can't be read.
-pub fn waiting(space: &Space) -> Result<Vec<Suggestion>, Error> {
+pub fn waiting(space: &Space) -> anyhow::Result<Vec<Suggestion>> {
     let mut waiting = Vec::new();
     let mut shown = BTreeSet::new();
     for record in records(space)? {

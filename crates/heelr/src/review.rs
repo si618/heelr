@@ -65,7 +65,7 @@ impl Round {
     ///
     /// Returns [`Error::State`] when the space's record of the worktree, its fixes, or its progress
     /// can't be read.
-    pub fn rules_from(&self, space: &Space) -> Result<String, Error> {
+    pub fn rules_from(&self, space: &Space) -> anyhow::Result<String> {
         Ok(rules_commit(space, &self.root)?.unwrap_or_else(|| self.base.clone()))
     }
 }
@@ -537,7 +537,7 @@ pub fn start(
     folder: &Path,
     base: Option<&str>,
     at: u64,
-) -> Result<Review, Error> {
+) -> anyhow::Result<Review> {
     let root = git::root(folder)?;
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
@@ -549,7 +549,8 @@ pub fn start(
         (Some(_), Some(_)) => {
             return Err(Error::ReviewHasBase {
                 worktree: worktree.clone(),
-            });
+            }
+            .into());
         }
         (Some(last), None) => (last.base.clone(), last.base_from),
         (None, Some(given)) => {
@@ -672,7 +673,7 @@ pub(crate) fn again(
     space_id: &str,
     root: &Path,
     at: u64,
-) -> Result<Option<Round>, Error> {
+) -> anyhow::Result<Option<Round>> {
     let worktree = worktree_name(root);
     let rounds = rounds(space, &worktree, root)?;
     let Some(last) = rounds.last() else {
@@ -716,7 +717,7 @@ fn open(
     at: u64,
     (base, base_from): (String, BaseFrom),
     (snapshot, head): (String, Option<String>),
-) -> Result<Round, Error> {
+) -> anyhow::Result<Round> {
     let merges = merged::of(space, root, &base, head.as_deref(), &snapshot)?;
     let round = Round {
         n,
@@ -734,7 +735,8 @@ fn open(
             return Err(Error::RoundOpened {
                 worktree: worktree.to_string(),
                 round: n,
-            });
+            }
+            .into());
         }
         git::name(root, &round.reference, &round.snapshot)?;
         Ok((Some(round.clone()), round))
@@ -756,7 +758,7 @@ fn open(
 /// where an earlier run's worktree was, or a run started there again without
 /// `--worktree`, has no such record. `None` for those and for a worktree Heelr didn't make,
 /// whose review falls back to its base.
-pub(crate) fn rules_commit(space: &Space, root: &Path) -> Result<Option<String>, Error> {
+pub(crate) fn rules_commit(space: &Space, root: &Path) -> anyhow::Result<Option<String>> {
     let Some(made) = worktree::made_at(space, root)? else {
         return Ok(None);
     };
@@ -777,14 +779,14 @@ pub(crate) fn rules_commit(space: &Space, root: &Path) -> Result<Option<String>,
 
 /// The commit the next round of the review of the worktree at `root` compares with: the
 /// base its `rounds` share, or where the branch started when it has none.
-pub(crate) fn next_base(root: &Path, rounds: &[Round]) -> Result<String, Error> {
+pub(crate) fn next_base(root: &Path, rounds: &[Round]) -> anyhow::Result<String> {
     match rounds.last() {
         Some(last) => Ok(last.base.clone()),
         None => Ok(guessed_base(root, git::head(root)?.as_deref())?.0),
     }
 }
 
-fn guessed_base(root: &Path, head: Option<&str>) -> Result<(String, BaseFrom), Error> {
+fn guessed_base(root: &Path, head: Option<&str>) -> anyhow::Result<(String, BaseFrom)> {
     let point = git::branch_point(root, head)?;
     let from = match head {
         None => BaseFrom::Empty,
@@ -795,7 +797,7 @@ fn guessed_base(root: &Path, head: Option<&str>) -> Result<(String, BaseFrom), E
 }
 
 /// The findings the worker declined in the rounds before round `n`. Round `n` lists its own.
-fn declined_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Thread>, Error> {
+fn declined_before(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Thread>> {
     let mut declined = findings::declined(space, worktree)?;
     declined.retain(|thread| thread.finding.round < n);
     Ok(declined)
@@ -809,12 +811,12 @@ fn declined_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Thread>,
 /// Returns [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working
 /// tree, and [`Error::NoReview`] when its worktree has no round. Returns [`Error::State`] when the
 /// review's state can't be read, and [`Error::Git`] when git can't compare the round with its base.
-pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Error> {
+pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Review> {
     let root = git::root(folder)?;
     let worktree = worktree_name(&root);
     let rounds = rounds(space, &worktree, &root)?;
     let Some(last) = rounds.last() else {
-        return Err(Error::NoReview { worktree });
+        return Err(Error::NoReview { worktree }.into());
     };
     let before = rounds.iter().rev().nth(1);
     let (findings, reviewers) = findings::threads(space, &worktree, last.n)?;

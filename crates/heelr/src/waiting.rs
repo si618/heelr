@@ -63,7 +63,7 @@ enum Record {
 }
 
 /// Records that a submission waits for its run's worker.
-pub(crate) fn keep(space: &Space, waiting: &Waiting) -> Result<(), Error> {
+pub(crate) fn keep(space: &Space, waiting: &Waiting) -> anyhow::Result<()> {
     space.inbox().append(&Record::Waiting(waiting.clone()))
 }
 
@@ -73,7 +73,7 @@ pub(crate) fn keep(space: &Space, waiting: &Waiting) -> Result<(), Error> {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's inbox log can't be read.
-pub fn waiting(space: &Space) -> Result<Vec<Waiting>, Error> {
+pub fn waiting(space: &Space) -> anyhow::Result<Vec<Waiting>> {
     let mut waiting: Vec<Waiting> = Vec::new();
     for record in space.inbox().read::<Record>()?.records {
         match record {
@@ -97,7 +97,7 @@ pub fn waiting(space: &Space) -> Result<Vec<Waiting>, Error> {
 /// Records that each submission waiting for the worker of `run` waits no longer, because
 /// `heelr run done` ended the run at `at`. A new run that takes the name doesn't get them.
 /// Returns their ids.
-pub(crate) fn end(space: &Space, run: &str, at: u64) -> Result<Vec<String>, Error> {
+pub(crate) fn end(space: &Space, run: &str, at: u64) -> anyhow::Result<Vec<String>> {
     let mut ended = Vec::new();
     for kept in waiting(space)? {
         if kept.run != run {
@@ -134,7 +134,7 @@ pub struct Waited {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's inbox log can't be read.
-pub fn waited(space: &Space, worktree: &str) -> Result<Vec<Waited>, Error> {
+pub fn waited(space: &Space, worktree: &str) -> anyhow::Result<Vec<Waited>> {
     // A new review under the same name counts its submissions from S1 again, so a
     // submission that starts to wait forgets what became of an earlier one with its id.
     let mut waited: Vec<Waited> = Vec::new();
@@ -174,7 +174,7 @@ pub fn waited(space: &Space, worktree: &str) -> Result<Vec<Waited>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's inbox log can't be read.
-pub fn of_worktree(space: &Space, worktree: &str) -> Result<Vec<Waiting>, Error> {
+pub fn of_worktree(space: &Space, worktree: &str) -> anyhow::Result<Vec<Waiting>> {
     let mut waiting = waiting(space)?;
     waiting.retain(|kept| kept.worktree == worktree);
     Ok(waiting)
@@ -211,7 +211,7 @@ pub(crate) fn deliver(
     space: &Space,
     space_id: &str,
     at: u64,
-) -> Result<Vec<Tried>, Error> {
+) -> anyhow::Result<Vec<Tried>> {
     let waiting = waiting(space)?;
     if waiting.is_empty() {
         return Ok(Vec::new());

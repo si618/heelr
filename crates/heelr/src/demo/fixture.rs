@@ -5,7 +5,6 @@ use std::io;
 use std::path::Path;
 
 use super::{Options, Started, start};
-use crate::error::Error;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{DEMO_LABEL, DEMO_SPACE, ROLE_LABEL, Role, SPACE_LABEL};
 use crate::hc::{
@@ -76,7 +75,7 @@ pub(crate) fn fake_repo(repo: &Path) -> io::Result<()> {
     fs::write(repo.join("README.md"), "demo")
 }
 
-pub(crate) fn start_in(hc: &FakeHc, root: &Path, options: Options<'_>) -> Result<Started, Error> {
+pub(crate) fn start_in(hc: &FakeHc, root: &Path, options: Options<'_>) -> anyhow::Result<Started> {
     start(
         hc,
         root,

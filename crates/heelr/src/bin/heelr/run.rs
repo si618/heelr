@@ -13,7 +13,7 @@ use crate::args::RunCommand;
 use crate::support::{heelr_program, render};
 
 /// Runs a `heelr run` command.
-pub(crate) fn command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Error> {
+pub(crate) fn command(hc: &HcCli, command: RunCommand) -> anyhow::Result<(String, ExitCode)> {
     let agent = match &command {
         RunCommand::Status { .. } => Some(Checked::RunStatus),
         RunCommand::Deliver { .. } => Some(Checked::RunDeliver),

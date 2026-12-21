@@ -212,7 +212,7 @@ pub fn up(
     space: Option<&str>,
     heelr: &Path,
     debug: bool,
-) -> Result<Up, Error> {
+) -> anyhow::Result<Up> {
     up_with_options(hc, root, space, heelr, debug, &Options::default())
 }
 
@@ -231,7 +231,7 @@ pub type Named<'a> = (&'a Playbook, &'a [ReviewerFile]);
 
 /// Reads the default playbook and the reviewers it names. `up` calls it only for a space
 /// that gets the default, so a default that can't be read stops no other space.
-pub type ReadDefault<'a> = &'a dyn Fn() -> Result<(Playbook, Vec<ReviewerFile>), Error>;
+pub type ReadDefault<'a> = &'a dyn Fn() -> anyhow::Result<(Playbook, Vec<ReviewerFile>)>;
 
 /// What the engineer gave `heelr up` beyond the space.
 #[derive(Default)]
@@ -273,7 +273,7 @@ pub fn up_with_options(
     heelr: &Path,
     debug: bool,
     options: &Options<'_>,
-) -> Result<Up, Error> {
+) -> anyhow::Result<Up> {
     let named = options.named;
     let space_id = space_of(hc, space)?;
     let own = Space::new(root, &space_id)?;
@@ -283,7 +283,8 @@ pub fn up_with_options(
         return Err(Error::DemoRunning {
             what: "start a drover",
             line: demo::line(hc, demo)?,
-        });
+        }
+        .into());
     }
     // Only the engineer seeds a space's settings, so a refusal starts nothing.
     if !options.set.is_empty() {
@@ -317,12 +318,13 @@ pub fn up_with_options(
 /// isn't there refuses a drover about to start, so its agent never starts in a folder the
 /// engineer didn't name. Beside a live drover only the watcher can start, so it starts in
 /// the folder this runs in, and the space isn't held down by a folder it doesn't need.
-fn start_folder(cwd: Option<&Path>, drover_live: bool) -> Result<Option<PathBuf>, Error> {
+fn start_folder(cwd: Option<&Path>, drover_live: bool) -> anyhow::Result<Option<PathBuf>> {
     match cwd {
         Some(folder) if !folder.is_dir() && drover_live => Ok(None),
         Some(folder) if !folder.is_dir() => Err(Error::NoStartFolder {
             folder: folder.to_path_buf(),
-        }),
+        }
+        .into()),
         cwd => Ok(cwd.map(Path::to_path_buf)),
     }
 }
@@ -343,7 +345,7 @@ pub fn up_with_playbook(
     debug: bool,
     playbook: Option<&Playbook>,
     reviewers: &[ReviewerFile],
-) -> Result<Up, Error> {
+) -> anyhow::Result<Up> {
     let options = Options {
         named: playbook.map(|playbook| (playbook, reviewers)),
         ..Options::default()
@@ -465,7 +467,7 @@ pub(crate) fn up_with(
     heelr: &Path,
     debug: bool,
     extras: &Extras<'_>,
-) -> Result<Up, Error> {
+) -> anyhow::Result<Up> {
     let space_id = space_id.to_string();
     let folder = Space::new(root, &space_id)?;
     let route = folder.route();
@@ -502,7 +504,8 @@ pub(crate) fn up_with(
         (Some(address), Some(_)) => {
             return Err(Error::PlaybookDrover {
                 address: address.clone(),
-            });
+            }
+            .into());
         }
         (Some(_), None) => {}
         (None, _) => require_template(hc, template)?,
@@ -680,6 +683,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{
         DROVER_TEMPLATE, Detail, FirstMessage, Program, RUN_LABEL, WATCHED_LABEL, WHERE_LABEL,
@@ -734,8 +738,8 @@ mod tests {
         );
 
         assert_matches!(
-            result,
-            Err(Error::Paused {
+            error_of(&result),
+            Some(Error::Paused {
                 what: "start a drover",
                 ..
             })
@@ -1273,13 +1277,13 @@ mod tests {
             heelr,
             false,
             &Options {
-                default: Some(&|| Err(Error::NoConfigFolder)),
+                default: Some(&|| Err(Error::NoConfigFolder.into())),
                 ..Options::default()
             },
         )
         .unwrap_err();
 
-        assert_matches!(error, Error::NoConfigFolder);
+        assert_matches!(error.downcast_ref::<Error>(), Some(Error::NoConfigFolder));
         assert!(hc.launched.borrow().is_empty());
     }
 
@@ -1387,7 +1391,7 @@ mod tests {
             false,
             &Options {
                 // One that can't be read, which this space never reads.
-                default: Some(&|| Err(Error::NoConfigFolder)),
+                default: Some(&|| Err(Error::NoConfigFolder.into())),
                 ..Options::default()
             },
         )
@@ -1420,7 +1424,7 @@ mod tests {
             false,
             &Options {
                 // One that can't be read, which this space never reads.
-                default: Some(&|| Err(Error::NoConfigFolder)),
+                default: Some(&|| Err(Error::NoConfigFolder.into())),
                 ..Options::default()
             },
         )
@@ -1463,7 +1467,7 @@ mod tests {
             &[reviewer("lean")],
         );
 
-        assert_matches!(result, Err(Error::State { .. }));
+        assert_matches!(error_of(&result), Some(Error::State { .. }));
         assert_eq!(
             std::fs::read_to_string(space.playbook()).unwrap(),
             mine().text
@@ -1485,7 +1489,7 @@ mod tests {
 
         let result = up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()), &[]);
 
-        assert_matches!(result, Err(Error::State { .. }));
+        assert_matches!(error_of(&result), Some(Error::State { .. }));
         assert_eq!(hc.programs.borrow().len(), 0);
         assert_eq!(hc.launched.borrow().len(), 0);
     }
@@ -1503,7 +1507,7 @@ mod tests {
         let error =
             up_with_playbook(&hc, root.path(), None, heelr, false, Some(&mine()), &[]).unwrap_err();
 
-        assert_matches!(&error, Error::PlaybookDrover { address } if address == "t5");
+        assert_matches!(error.downcast_ref::<Error>(), Some(Error::PlaybookDrover { address }) if address == "t5");
         assert!(!Space::new(root.path(), "sp1").unwrap().playbook().exists());
         assert_eq!(hc.programs.borrow().len(), 0);
     }
@@ -1797,7 +1801,7 @@ mod tests {
 
         let result = up(&hc, state.path(), None, Path::new("/bin/heelr"), false);
 
-        assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-drover");
+        assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == "heelr-drover");
         assert!(hc.launched.borrow().is_empty());
         assert!(
             hc.programs.borrow().is_empty(),
@@ -2028,7 +2032,7 @@ mod tests {
         );
     }
 
-    fn up_setting(hc: &FakeHc, root: &Path, set: &[(Key, Value)]) -> Result<Up, Error> {
+    fn up_setting(hc: &FakeHc, root: &Path, set: &[(Key, Value)]) -> anyhow::Result<Up> {
         let options = Options {
             set,
             ..Options::default()

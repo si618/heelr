@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn start_launches_the_reviewer_template_in_the_worktree() {
@@ -180,7 +181,7 @@ fn start_in_a_demo_with_fake_agents_refuses_without_the_fake_reviewers_template(
 
     let result = start(&shell(), &space, "sp1", repo.path());
 
-    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-reviewer");
+    assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == "heelr-fake-reviewer");
 }
 
 #[test]
@@ -191,7 +192,7 @@ fn start_leaves_no_brief_when_the_reviewer_does_not_start() {
 
     let result = start(&hc, &space, "sp1", repo.path());
 
-    assert_matches!(result, Err(Error::HcFailed { .. }));
+    assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
     assert!(!space.standards_brief(&name_of(&repo), 1).exists());
 }
 
@@ -385,7 +386,7 @@ fn check_can_read_refuses_a_template_that_is_not_installed() {
 
     let result = check_can_read(&hc, &space, "sp1", repo.path());
 
-    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-reviewer");
+    assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == "heelr-reviewer");
 }
 
 #[test]
@@ -402,7 +403,7 @@ fn check_can_read_asks_for_the_fake_reviewers_template_in_a_demo_with_fake_agent
         repo.path(),
     );
 
-    assert_matches!(&without, Err(Error::NoTemplate { template }) if template == "heelr-fake-reviewer");
+    assert_matches!(error_of(&without), Some(Error::NoTemplate { template }) if template == "heelr-fake-reviewer");
     assert!(with.is_ok(), "{with:?}");
 }
 
@@ -424,7 +425,7 @@ fn check_can_read_refuses_while_a_reviewer_reads_the_worktree() {
 
     let result = check_can_read(&hc, &space, "sp1", repo.path());
 
-    assert_matches!(&result, Err(Error::ReviewerRunning { address, .. }) if address == "t5");
+    assert_matches!(error_of(&result), Some(Error::ReviewerRunning { address, .. }) if address == "t5");
     assert!(check_can_read(&shell(), &space, "sp1", repo.path()).is_ok());
 }
 
@@ -711,7 +712,7 @@ fn start_refuses_a_worktree_with_no_round() {
 
     let result = start(&hc, &space, "sp1", repo.path());
 
-    assert_matches!(&result, Err(Error::NoReview { .. }));
+    assert_matches!(error_of(&result), Some(Error::NoReview { .. }));
     assert_eq!(hc.launched.borrow().len(), 0);
 }
 
@@ -725,7 +726,7 @@ fn start_refuses_when_the_template_is_not_installed() {
 
     let result = start(&hc, &space, "sp1", repo.path());
 
-    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-reviewer");
+    assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == "heelr-reviewer");
     assert!(!space.standards_brief(&name_of(&repo), 1).exists());
 }
 

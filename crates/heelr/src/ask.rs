@@ -77,14 +77,15 @@ pub fn ask(
     folder: &Path,
     said: Said,
     at: u64,
-) -> Result<Asked, Error> {
+) -> anyhow::Result<Asked> {
     let draft = comments::draft(space, folder, said)?;
     let (worktree, round) = (&draft.worktree, &draft.round);
     let Some(run) = fixes::run_in(space, round)? else {
         return Err(Error::AskNobody {
             worktree: worktree.clone(),
             instead: "`heelr review comment`",
-        });
+        }
+        .into());
     };
 
     // The id counts the comments in the log, so they're read and the question is written
@@ -208,11 +209,11 @@ pub fn follow_up(
     id: &str,
     body: &str,
     at: u64,
-) -> Result<FollowedUp, Error> {
+) -> anyhow::Result<FollowedUp> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
     let body = body.trim();
     if body.is_empty() {
-        return Err(Error::CommentEmpty);
+        return Err(Error::CommentEmpty.into());
     }
     // The thread's round says which run's worker is asked, so it's read before the lock.
     let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
@@ -228,7 +229,8 @@ pub fn follow_up(
         return Err(Error::AskNobody {
             worktree: worktree.clone(),
             instead: "`heelr review follow-up`, without `--now`",
-        });
+        }
+        .into());
     };
 
     // As for a question: the follow-up is in the log before the worker is sent its line,
@@ -368,7 +370,7 @@ fn follow_up_text(worktree: &str, round: &Round, entries: &[Entry], subject: Sub
 /// Returns [`Error::NoReview`] when the worktree has no review, and [`Error::NoFollowUpSent`] when
 /// no follow-up on `id` went at once. Returns [`Error::State`] when the threads log or the
 /// follow-up's file can't be read.
-pub fn read_follow_up(space: &Space, folder: &Path, id: &str) -> Result<Read, Error> {
+pub fn read_follow_up(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let none = || Error::NoFollowUpSent {
         id: id.to_string(),
@@ -380,8 +382,8 @@ pub fn read_follow_up(space: &Space, folder: &Path, id: &str) -> Result<Read, Er
     let path = space.follow_up(&worktree, id);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none()),
-        Err(source) => return Err(Error::State { path, source }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(source) => return Err(Error::State { path, source }.into()),
     };
     Ok(Read {
         schema: review::SCHEMA,
@@ -424,7 +426,7 @@ impl Read {
 /// Returns [`Error::NoReview`] when the worktree has no review, and [`Error::NoQuestion`] when `id`
 /// names no question. Returns [`Error::State`] when the threads log or the question's file can't be
 /// read.
-pub fn read(space: &Space, folder: &Path, id: &str) -> Result<Read, Error> {
+pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let none = || Error::NoQuestion {
         id: id.to_string(),
@@ -441,8 +443,8 @@ pub fn read(space: &Space, folder: &Path, id: &str) -> Result<Read, Error> {
     let path = space.question(&worktree, &question.id);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none()),
-        Err(source) => return Err(Error::State { path, source }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(source) => return Err(Error::State { path, source }.into()),
     };
     Ok(Read {
         schema: review::SCHEMA,
@@ -461,6 +463,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::error::error_of;
     use crate::fixes::Reached;
     use crate::fixes::fixture::{deliver, stopped, with_worker, without_worker};
     use crate::hc::Detail;
@@ -571,8 +574,8 @@ mod tests {
         let off = ask(&hc, &space, "sp1", repo.path(), on_line(9, "why?"), 7);
         let empty = ask(&hc, &space, "sp1", repo.path(), on_line(2, "  "), 7);
 
-        assert_matches!(off, Err(Error::FindingPlace { .. }));
-        assert_matches!(empty, Err(Error::CommentEmpty));
+        assert_matches!(error_of(&off), Some(Error::FindingPlace { .. }));
+        assert_matches!(error_of(&empty), Some(Error::CommentEmpty));
         assert_eq!(*hc.sent.borrow(), []);
     }
 
@@ -586,7 +589,10 @@ mod tests {
 
         let refused = ask(&hc, &space, "sp1", repo.path(), on_line(2, "why?"), 7).unwrap_err();
 
-        assert_matches!(refused, Error::HcFailed { .. });
+        assert_matches!(
+            refused.downcast_ref::<Error>(),
+            Some(Error::HcFailed { .. })
+        );
         let after = fs::read_to_string(space.threads(&name_of(&repo)).path()).unwrap();
         assert_eq!(after, before);
         assert!(!space.question(&name_of(&repo), "C2").exists());
@@ -637,7 +643,7 @@ mod tests {
         comments::add(&space, repo.path(), on_line(1, "name this"), 8).unwrap();
         let with_comment = submit(Verdict::Comment).unwrap();
 
-        assert_matches!(alone, Err(Error::SubmitEmpty));
+        assert_matches!(error_of(&alone), Some(Error::SubmitEmpty));
         assert_eq!(with_comment.submission.comments, ["C2"]);
     }
 
@@ -685,7 +691,7 @@ mod tests {
                 .to_text()
                 .ends_with("and make the change when the submission tells you to.")
         );
-        assert_matches!(&held, Err(Error::NoQuestion { id, .. }) if id == "C2");
+        assert_matches!(error_of(&held), Some(Error::NoQuestion { id, .. }) if id == "C2");
         assert_eq!(
             unknown.unwrap_err().to_string(),
             format!(
@@ -867,9 +873,9 @@ mod tests {
         let unknown = follow_up(&hc, &space, "sp1", repo.path(), "C7", "why?", 9);
         let empty = follow_up(&hc, &space, "sp1", repo.path(), "C1", " ", 9);
 
-        assert_matches!(&unanswered, Err(Error::NoAnswer { id, .. }) if id == "C2");
-        assert_matches!(&unknown, Err(Error::NoComment { id, .. }) if id == "C7");
-        assert_matches!(empty, Err(Error::CommentEmpty));
+        assert_matches!(error_of(&unanswered), Some(Error::NoAnswer { id, .. }) if id == "C2");
+        assert_matches!(error_of(&unknown), Some(Error::NoComment { id, .. }) if id == "C7");
+        assert_matches!(error_of(&empty), Some(Error::CommentEmpty));
         assert_eq!(log(&space, &repo), before);
         assert_eq!(*hc.sent.borrow(), []);
     }
@@ -892,7 +898,7 @@ mod tests {
                 name_of(&repo)
             )
         );
-        assert_matches!(&unknown, Err(Error::NoComment { id, .. }) if id == "C7");
+        assert_matches!(error_of(&unknown), Some(Error::NoComment { id, .. }) if id == "C7");
         assert_eq!(log(&space, &repo), before);
     }
 
@@ -906,7 +912,10 @@ mod tests {
 
         let refused = follow_up(&hc, &space, "sp1", repo.path(), "C1", "of rows?", 9).unwrap_err();
 
-        assert_matches!(refused, Error::HcFailed { .. });
+        assert_matches!(
+            refused.downcast_ref::<Error>(),
+            Some(Error::HcFailed { .. })
+        );
         assert_eq!(log(&space, &repo), before);
         assert!(!space.follow_up(&name_of(&repo), "C1").exists());
     }
@@ -1004,7 +1013,7 @@ mod tests {
                 name_of(&repo)
             )
         );
-        assert_matches!(&unknown, Err(Error::NoFollowUpSent { id, .. }) if id == "C7");
+        assert_matches!(error_of(&unknown), Some(Error::NoFollowUpSent { id, .. }) if id == "C7");
     }
 
     /// The review of `answered`, with the finding F1 on line 2 of `work.txt`, which the

@@ -4,6 +4,7 @@ use std::assert_matches;
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn read_finds_no_records_in_a_missing_log() {
@@ -215,10 +216,11 @@ fn append_after_appends_nothing_when_next_gives_none_or_fails() {
     log.append(&Note { n: 1 }).unwrap();
 
     log.append_after(|_: Vec<Note>| Ok((None, ()))).unwrap();
-    let failed =
-        log.append_after(|_: Vec<Note>| -> Result<(Option<Note>, ()), Error> { Err(Error::NoRun) });
+    let failed = log.append_after(|_: Vec<Note>| -> anyhow::Result<(Option<Note>, ())> {
+        Err(Error::NoRun.into())
+    });
 
-    assert_matches!(failed, Err(Error::NoRun));
+    assert_matches!(error_of(&failed), Some(Error::NoRun));
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }
 
@@ -269,7 +271,9 @@ fn append_after_or_undo_undoes_what_next_did_when_the_record_cannot_be_appended(
 
     // JSON has no key that is a pair, so the record can't be written.
     let failed = log.append_after_or_undo(
-        |_: Vec<BTreeMap<(u32, u32), u32>>| Ok((Some(BTreeMap::from([((1, 2), 3)])), 7)),
+        |_: Vec<BTreeMap<(u32, u32), u32>>| {
+            Ok::<_, Error>((Some(BTreeMap::from([((1, 2), 3)])), 7))
+        },
         |result| undone = Some(*result),
     );
 
@@ -286,7 +290,7 @@ fn append_after_or_undo_skips_undo_when_the_record_is_appended() {
 
     let result = log
         .append_after_or_undo(
-            |_: Vec<Note>| Ok((Some(Note { n: 1 }), 7)),
+            |_: Vec<Note>| Ok::<_, Error>((Some(Note { n: 1 }), 7)),
             |_| undone = true,
         )
         .unwrap();
@@ -325,10 +329,10 @@ fn append_then_takes_the_record_out_again_when_then_fails() {
 
     let failed = log.append_then(
         |_: Vec<Note>| Ok((Note { n: 10 }, ())),
-        |()| -> Result<(), Error> { Err(Error::NoRun) },
+        |()| -> anyhow::Result<()> { Err(Error::NoRun.into()) },
     );
 
-    assert_matches!(failed, Err(Error::NoRun));
+    assert_matches!(error_of(&failed), Some(Error::NoRun));
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}");
 }
 
@@ -340,14 +344,14 @@ fn append_then_appends_nothing_and_skips_then_when_next_fails() {
     let mut ran = false;
 
     let failed = log.append_then(
-        |_: Vec<Note>| -> Result<(Note, ()), Error> { Err(Error::NoRun) },
+        |_: Vec<Note>| -> anyhow::Result<(Note, ())> { Err(Error::NoRun.into()) },
         |()| {
             ran = true;
             Ok(())
         },
     );
 
-    assert_matches!(failed, Err(Error::NoRun));
+    assert_matches!(error_of(&failed), Some(Error::NoRun));
     assert!(!ran);
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }
@@ -363,7 +367,7 @@ fn append_then_has_the_record_in_the_log_before_then_runs() {
     let stopped = std::panic::catch_unwind(|| {
         log.append_then(
             |_: Vec<Note>| Ok((Note { n: 10 }, ())),
-            |()| -> Result<(), Error> { panic!("stopped part way") },
+            |()| -> anyhow::Result<()> { panic!("stopped part way") },
         )
     });
 
@@ -470,11 +474,11 @@ fn amend_changes_nothing_when_its_plan_refuses() {
     fs::write(log.path(), "{\"n\":1}\n").unwrap();
 
     let refused = log.amend(
-        |_: &[Note]| Err::<(), _>(Error::CommentEmpty),
+        |_: &[Note]| Err::<(), _>(Error::CommentEmpty.into()),
         |_| Amend::Remove,
     );
 
-    assert_matches!(refused, Err(Error::CommentEmpty));
+    assert_matches!(error_of(&refused), Some(Error::CommentEmpty));
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }
 
@@ -561,10 +565,10 @@ fn move_then_writes_the_log_back_as_it_was_when_then_fails() {
             };
             Ok((moves, ()))
         },
-        |()| -> Result<(), Error> { Err(Error::NoRun) },
+        |()| -> anyhow::Result<()> { Err(Error::NoRun.into()) },
     );
 
-    assert_matches!(failed, Err(Error::NoRun));
+    assert_matches!(error_of(&failed), Some(Error::NoRun));
     assert_eq!(fs::read_to_string(log.path()).unwrap(), before);
 }
 
@@ -576,14 +580,14 @@ fn move_then_changes_nothing_and_skips_then_when_its_plan_refuses() {
     let mut ran = false;
 
     let failed = log.move_then(
-        |_: &[Note]| -> Result<(Moves<Note>, ()), Error> { Err(Error::NoRun) },
+        |_: &[Note]| -> anyhow::Result<(Moves<Note>, ())> { Err(Error::NoRun.into()) },
         |()| {
             ran = true;
             Ok(())
         },
     );
 
-    assert_matches!(failed, Err(Error::NoRun));
+    assert_matches!(error_of(&failed), Some(Error::NoRun));
     assert!(!ran);
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }

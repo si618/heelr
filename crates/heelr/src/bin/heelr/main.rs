@@ -29,7 +29,7 @@ const COMPLETE_VAR: &str = "HEELR_COMPLETE";
 /// The manual `heelr --skill` prints for an agent, as `hc --skill` prints `hc`'s.
 const SKILL: &str = include_str!("skill.md");
 
-fn main() -> ExitCode {
+fn main() -> anyhow::Result<ExitCode> {
     // The variable is heelr's own. Under clap's default, `COMPLETE`, a variable that another
     // program's set-up exported would make every command print a script and do nothing.
     CompleteEnv::with_factory(Cli::command)
@@ -47,19 +47,16 @@ fn main() -> ExitCode {
         } else {
             print!("{SKILL}");
         }
-        return ExitCode::SUCCESS;
+        return Ok(ExitCode::SUCCESS);
     };
 
-    match dispatch::run(command) {
-        Ok(Some((output, code))) => {
+    // An error goes back to `std`, which prints it with each cause and exits with 1.
+    Ok(match dispatch::run(command)? {
+        Some((output, code)) => {
             println!("{output}");
             code
         }
         // The command printed its own output.
-        Ok(None) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("heelr: {error}");
-            ExitCode::FAILURE
-        }
-    }
+        None => ExitCode::SUCCESS,
+    })
 }

@@ -5,7 +5,6 @@
 //! all.
 
 use super::{Check, Outcome, Report};
-use crate::error::Error;
 use crate::hc::{
     BUILD_LABEL, Hc, Role, WATCHED_LABEL, is_not_found, live_terminals, space_name, space_shown,
 };
@@ -31,7 +30,7 @@ pub struct Watching {
 ///
 /// Returns the error `hc` reports when it can't list the watchers or describe one. A watcher that's
 /// gone by then is skipped.
-pub fn watchers(hc: &impl Hc) -> Result<Vec<Watching>, Error> {
+pub fn watchers(hc: &impl Hc) -> anyhow::Result<Vec<Watching>> {
     let mut found = Vec::new();
     for listed in hc.role_terminals(&Role::Watch)? {
         // A watcher that `hc rm` removed after the listing is gone, as a finished one is.
@@ -72,7 +71,7 @@ fn restart(space: &str) -> String {
 pub fn with_watchers(
     mut report: Report,
     own: Option<&Stamp>,
-    watching: Result<&[Watching], &Error>,
+    watching: Result<&[Watching], &anyhow::Error>,
 ) -> Report {
     let id = "watchers";
     let ok = |summary: String| Check {
@@ -149,6 +148,7 @@ pub fn with_watchers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::Error;
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{ROLE_LABEL, SPACE_LABEL, WHERE_LABEL};
 
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn with_watchers_warns_when_the_watchers_were_not_read() {
-        let error = Error::NoRun;
+        let error = Error::NoRun.into();
 
         let report = with_watchers(Report::empty(), Some(&own()), Err(&error));
 

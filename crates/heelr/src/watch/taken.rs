@@ -91,7 +91,7 @@ impl Taken {
 
 /// Records that the drover took `news`, at `at`.
 #[cfg(test)]
-pub(super) fn record(space: &Space, news: &News, at: u64) -> Result<(), Error> {
+pub(super) fn record(space: &Space, news: &News, at: u64) -> anyhow::Result<()> {
     write(
         space,
         &Taken {
@@ -106,7 +106,7 @@ pub(super) fn record(space: &Space, news: &News, at: u64) -> Result<(), Error> {
 
 /// Whether the watcher nudges the drover in `drover` at `at`, as the record and `log` say.
 /// A space with no record has no news that waits.
-pub(super) fn nudge_due(space: &Space, log: &[News], drover: &str, at: u64) -> Result<Due, Error> {
+pub(super) fn nudge_due(space: &Space, log: &[News], drover: &str, at: u64) -> anyhow::Result<Due> {
     let _lock = lock(space)?;
     Ok(read(space)?.map_or(Due::Nothing, |taken| {
         taken.due(!after(&taken, log).is_empty(), drover, at)
@@ -114,7 +114,7 @@ pub(super) fn nudge_due(space: &Space, log: &[News], drover: &str, at: u64) -> R
 }
 
 /// Records that `hc` typed the nudge the watcher asked it to send to `drover` at `at`.
-pub(super) fn nudged(space: &Space, drover: &str, at: u64) -> Result<(), Error> {
+pub(super) fn nudged(space: &Space, drover: &str, at: u64) -> anyhow::Result<()> {
     let _lock = lock(space)?;
     match read(space)? {
         Some(mut taken) => {
@@ -151,7 +151,7 @@ pub enum Look {
 ///
 /// Returns [`Error::State`] when the record of what the drover took can't be locked, read, or
 /// written.
-pub fn look(space: &Space, log: &[News], at: u64, held_ms: u64) -> Result<Look, Error> {
+pub fn look(space: &Space, log: &[News], at: u64, held_ms: u64) -> anyhow::Result<Look> {
     let _lock = lock(space)?;
     let Some(mut taken) = read(space)? else {
         return Ok(Look::Nothing);
@@ -170,7 +170,7 @@ pub fn look(space: &Space, log: &[News], at: u64, held_ms: u64) -> Result<Look, 
 ///
 /// Returns [`Error::State`] when the record of what the drover took can't be locked, read, or
 /// written.
-pub fn read_now(space: &Space, log: &[News], at: u64) -> Result<Look, Error> {
+pub fn read_now(space: &Space, log: &[News], at: u64) -> anyhow::Result<Look> {
     let _lock = lock(space)?;
     let Some(mut taken) = read(space)? else {
         return Ok(Look::Nothing);
@@ -203,7 +203,7 @@ fn take(taken: &mut Taken, log: &[News], at: u64, held_ms: u64) -> Look {
 ///
 /// Returns [`Error::State`] when the record of what the drover took can't be locked, read, or
 /// written.
-pub fn note_wait(space: &Space, at: u64) -> Result<(), Error> {
+pub fn note_wait(space: &Space, at: u64) -> anyhow::Result<()> {
     let _lock = lock(space)?;
     match read(space)? {
         Some(mut taken) => {
@@ -220,13 +220,13 @@ pub fn last_wait(space: &Space) -> Option<u64> {
 }
 
 /// Locks the record until the returned file is dropped.
-fn lock(space: &Space) -> Result<fs::File, Error> {
-    lock_file(&space.drover_taken_lock())
+fn lock(space: &Space) -> anyhow::Result<fs::File> {
+    Ok(lock_file(&space.drover_taken_lock())?)
 }
 
-fn write(space: &Space, taken: &Taken) -> Result<(), Error> {
+fn write(space: &Space, taken: &Taken) -> anyhow::Result<()> {
     let text = serde_json::to_string(taken).expect("a record should always serialise");
-    write_whole(&space.drover_taken(), &text)
+    Ok(write_whole(&space.drover_taken(), &text)?)
 }
 
 /// The news in `log` that needs the drover's judgement and that it hasn't taken, the
@@ -234,7 +234,7 @@ fn write(space: &Space, taken: &Taken) -> Result<(), Error> {
 /// record, has none: its record starts now, at `at`, so a space's old news isn't sent
 /// again. When `heelr clean` removed the last news the drover took from the log, the news
 /// after its time is what it hasn't taken.
-pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque<News>, Error> {
+pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> anyhow::Result<VecDeque<News>> {
     let _lock = lock(space)?;
     match read(space)? {
         Some(taken) => Ok(after(&taken, log)),
@@ -260,22 +260,22 @@ pub(super) fn not_taken(space: &Space, log: &[News], at: u64) -> Result<VecDeque
 /// # Errors
 ///
 /// Returns [`Error::State`] when the record of what the drover took can't be read.
-pub fn untold(space: &Space, log: &[News]) -> Result<VecDeque<News>, Error> {
+pub fn untold(space: &Space, log: &[News]) -> anyhow::Result<VecDeque<News>> {
     Ok(read(space)?.map_or_else(VecDeque::new, |taken| after(&taken, log)))
 }
 
 /// What `drover-taken.json` holds. `None` when there's no file.
-fn read(space: &Space) -> Result<Option<Taken>, Error> {
+fn read(space: &Space) -> anyhow::Result<Option<Taken>> {
     let path = space.drover_taken();
     match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str::<Taken>(&text)
+        Ok(text) => Ok(serde_json::from_str::<Taken>(&text)
             .map(Some)
             .map_err(|source| Error::State {
                 path,
                 source: io::Error::new(io::ErrorKind::InvalidData, source),
-            }),
+            })?),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(Error::State { path, source }),
+        Err(source) => Err(Error::State { path, source }.into()),
     }
 }
 
