@@ -16,6 +16,7 @@ Cascadia
 chatrooms
 clike
 cmdline
+codegen
 compinit
 contoso
 Deja

@@ -1,0 +1,44 @@
+# Configures `just deny`, which runs `cargo deny check` in CI beside `just audit`.
+[advisories]
+# Ignore an advisory only with its ID and a reason, as in
+# `ignore = [{ id = "<advisory ID>", reason = "..." }]`.
+# The defaults, `workspace`, fail only on a direct dependency. `unmaintained` was `all` until
+# 0.22.0.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+
+[bans]
+# With `wildcards = "deny"`, exempts path and git dependencies in a private crate, and path and
+# git dev-dependencies in any crate.
+allow-wildcard-paths = true
+# Duplicates cost build time, but denying them blocks too many routine updates.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[licenses]
+# `allow` is empty by default, so `cargo deny check licenses` fails until you set it. When a
+# dependency needs another licence, add it here, or allow it for that crate alone in `exceptions`.
+allow = [
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+
+[licenses.private]
+# Skips workspace crates that aren't published, as templates/Cargo.toml's aren't by default, so
+# they need no `license`.
+ignore = true
+
+[sources]
+# Only crates.io. List any other registry in `allow-registry`, and each git dependency in
+# `allow-git`.
+unknown-git = "deny"
+unknown-registry = "deny"

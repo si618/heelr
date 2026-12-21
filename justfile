@@ -199,6 +199,18 @@ app-types-released:
 install-hc:
     curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION={{ hc_version }} sh
 
+# Check Cargo.lock against the RustSec Advisory Database, with cargo-audit, which `just install-rust-tools` installs
+audit:
+    cargo audit
+
+# Check Cargo.lock's advisories, licences, bans, and sources against deny.toml, with cargo-deny, which `just install-rust-tools` installs
+deny:
+    cargo deny check
+
+# Install cargo-audit and cargo-deny into ~/.cargo/bin at the versions CI's check job uses. Renovate bumps both.
+install-rust-tools:
+    cargo install --locked cargo-audit@0.23.0 cargo-deny@0.22.3
+
 # Install lychee into ~/.cargo/bin at the version CI's links job uses, since neither npm nor uv installs it. Renovate bumps both.
 install-lychee:
     cargo install lychee@0.24.2 --locked
@@ -217,7 +229,8 @@ diagrams:
 
 # Lint the Rust workspace, denying every warning
 clippy:
-    CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked
+    # --keep-going reports every crate's warnings, not only the first crate's.
+    CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --all-features --locked --keep-going
 
 # Run the Rust tests, doc tests included, and each mod's logic tests
 test: && _test-js

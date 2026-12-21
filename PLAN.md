@@ -23,6 +23,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 | [docs/settings.md](docs/settings.md)             | The engineer's settings and the `heelr-settings` mod                                  |
 | [docs/debug.md](docs/debug.md)                   | The `heelr-debug` dialog, and `heelr state`                                           |
 | [docs/testing.md](docs/testing.md)               | Each layer of tests, the fake agent, and the mods' checks                             |
+| [docs/dependencies.md](docs/dependencies.md)     | The Rust dependencies' cooldown, advisory checks, and licences                        |
 | [docs/hosts.md](docs/hosts.md)                   | What a terminal host must give Heelr, and what Heelr waits on from Herdr              |
 | [docs/leaks.md](docs/leaks.md)                   | The leak check: `just leaks`, its patterns and lists, and the hooks                   |
 | [docs/findings.md](docs/findings.md)             | Phase 0's answers, the live tests, what a Herdr release changed, and research         |

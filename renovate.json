@@ -30,7 +30,7 @@
     {
       "description": "Hold the custom managers' tools to releases at least two weeks old, so a release gets time to show problems before CI installs it. strict keeps a younger release from being offered at all.",
       "matchManagers": ["custom.regex"],
-      "matchDepNames": ["uv", "just", "lychee"],
+      "matchDepNames": ["uv", "just", "lychee", "cargo-audit", "cargo-deny"],
       "minimumReleaseAge": "14 days",
       "internalChecksFilter": "strict"
     }
@@ -60,6 +60,18 @@
       "datasourceTemplate": "github-releases"
     },
     {
+      "description": "cargo-audit and cargo-deny, which install-action installs in CI and the justfile's install-rust-tools recipe installs locally.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^justfile$/"
+      ],
+      "matchStrings": [
+        "\\b(?<depName>cargo-audit|cargo-deny)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "crate"
+    },
+    {
       "description": "lychee, which install-action installs in CI and the justfile's install-lychee recipe installs locally. Its release tags carry a lychee-v prefix.",
       "customType": "regex",
       "managerFilePatterns": [
@@ -73,6 +85,10 @@
       "extractVersionTemplate": "^lychee-v(?<version>.+)$"
     }
   ],
+  "lockFileMaintenance": {
+    "description": "Refresh the whole of Cargo.lock and package-lock.json once a week, transitive dependencies included, which the update pull requests leave alone.",
+    "enabled": true
+  },
   "vulnerabilityAlerts": {
     "enabled": true,
     "schedule": ["at any time"]

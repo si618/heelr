@@ -8,10 +8,12 @@ name: Pull request text
 # with the other jobs skipped either: its skipped `check` would replace a failed one.
 #
 # It runs on every push to a pull request too, so the main ruleset can require `pr-text`
-# for each head commit.
+# for each head commit. The merge queue requires it again on the commit it would merge,
+# where the text was already checked on the pull request.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
+  merge_group:
 
 permissions:
   contents: read
@@ -19,24 +21,31 @@ permissions:
 # One group for each pull request, apart from checks.yml's. A newer edit or push cancels
 # the check of the text before it, and the newest run reports `pr-text` again.
 concurrency:
-  group: pr-text-${{ github.event.pull_request.number }}
+  group: pr-text-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   pr-text:
     runs-on: ubuntu-latest
     steps:
+      - name: Say why the steps skip
+        if: github.event_name == 'merge_group'
+        run: echo "The pull request's own run checked its title and description."
+
       # The justfile, the script, and the allow lists. The text check reads no history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
 
       # The script has no dependencies, so it needs Node and no npm install.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name == 'pull_request'
         with:
           node-version-file: .node-version
 
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        if: github.event_name == 'pull_request'
         with:
           tool: just@1.59.0
 
@@ -45,4 +54,5 @@ jobs:
       # environment, which GitHub prints in its public log (#126). It prints what matched
       # and never the text, and fails on an event file it can't parse.
       - name: Check the title and description for work data
+        if: github.event_name == 'pull_request'
         run: just leaks-event "$GITHUB_EVENT_PATH"

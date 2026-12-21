@@ -15,6 +15,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The merge queue builds the commit it would merge, and never deploys it.
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -52,7 +54,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
+          if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
             just changes HEAD^1 | tee -a "$GITHUB_OUTPUT"
           else
             printf 'site=true\n' | tee -a "$GITHUB_OUTPUT"
