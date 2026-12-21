@@ -9,6 +9,11 @@ use std::time::Duration;
 
 use heelr_fake_agent::{Messages, World, play, shown};
 
+// Windows turns the console's echo off through `windows-sys`, which has no safe call for it.
+#[cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "the Windows console API is FFI")
+)]
 mod echo;
 
 struct Terminal<I> {
