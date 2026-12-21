@@ -961,4 +961,49 @@ mod tests {
 
         assert_eq!(point, EMPTY_TREE);
     }
+
+    /// What `git diff --numstat -z` prints for `changes`: a renamed file's two paths each
+    /// end with a NUL, after an empty path field.
+    fn numstat(changes: &[Change]) -> String {
+        let count = |lines: Option<u32>| lines.map_or("-".to_string(), |n| n.to_string());
+        changes
+            .iter()
+            .map(|change| {
+                let (added, deleted) = (count(change.added), count(change.deleted));
+                match &change.old_path {
+                    Some(old) => format!("{added}\t{deleted}\t\0{old}\0{}\0", change.path),
+                    None => format!("{added}\t{deleted}\t{}\0", change.path),
+                }
+            })
+            .collect()
+    }
+
+    fn a_change() -> impl proptest::strategy::Strategy<Value = Change> {
+        use proptest::prelude::*;
+
+        // A path holds any character but NUL, and git prints none empty.
+        let path = "[^\\x00]{1,20}";
+        (
+            path,
+            proptest::option::of(path),
+            proptest::option::of((0..10_000_u32, 0..10_000_u32)),
+        )
+            .prop_map(|(path, old_path, lines)| Change {
+                path,
+                old_path,
+                added: lines.map(|(added, _)| added),
+                deleted: lines.map(|(_, deleted)| deleted),
+            })
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn parse_changes_reads_back_what_numstat_prints(
+            changes in proptest::collection::vec(a_change(), 0..8),
+        ) {
+            let read = parse_changes(&numstat(&changes));
+
+            proptest::prop_assert_eq!(read, changes);
+        }
+    }
 }

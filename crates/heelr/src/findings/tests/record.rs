@@ -231,6 +231,8 @@ fn record_gives_findings_recorded_at_once_an_id_each() {
             })
         })
         .collect();
+    // No event says a thread is waiting on the lock, so give each time to reach it. A thread
+    // that comes later still records, and the test still checks the ids.
     std::thread::sleep(std::time::Duration::from_millis(500));
     holder.unlock().unwrap();
 
