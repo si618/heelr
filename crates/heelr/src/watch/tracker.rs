@@ -134,7 +134,8 @@ impl Recorded {
 
 /// What the tracker asks about a space's runs. It asks only when a turn ends, or when a
 /// worker on a ready run starts a turn, so the progress log, the news log, and the work are
-/// read then and at no other time.
+/// read then and at no other time. It asks about a pause then too, and at each heartbeat
+/// while a turn the pause ended waits.
 pub trait Runs {
     /// The last delivery of `run`, while it stands, as [`crate::run::last_delivery`] says.
     /// Finding it reads the progress log, and when a status follows the delivery, the news
@@ -149,6 +150,10 @@ pub trait Runs {
     /// and its worker reported nothing after it. A run that reuses the name starts with a
     /// progress record, so an earlier run's `done` doesn't count for it.
     fn done(&mut self, run: &str) -> Option<u64>;
+
+    /// Whether the space is paused and `heelr pause` stopped the agent in `address`, so
+    /// `heelr resume` still has to tell it to carry on.
+    fn stopped(&mut self, address: &str) -> bool;
 }
 
 /// The runs a tracker asks about.
@@ -182,10 +187,23 @@ pub struct Tracker {
     /// The workers whose status went while they had work in hand, with how many
     /// heartbeats have passed since.
     cleared: BTreeMap<String, u8>,
+    /// The workers whose turn `heelr pause` ended, by terminal address, until they report
+    /// something else or [`Tracker::settle`] takes the end of that turn as their own.
+    stopped: BTreeMap<String, Stopped>,
     /// The last `heelr.verdict` label of each terminal that carries one.
     verdicts: BTreeMap<String, String>,
     /// Whether a terminal's `heelr.verdict` label changed since this was last asked.
     new_verdict: bool,
+}
+
+/// The end of a turn that `heelr pause` stopped, which makes no news while the worker waits
+/// for `heelr resume`.
+struct Stopped {
+    status: Reported,
+    /// How many turns the worker had ended, as [`report`] takes them.
+    turns: u64,
+    /// How many heartbeats have passed since the worker stopped waiting for the resume.
+    beats: u8,
 }
 
 /// Whether a terminal's `heelr.verdict` label says `heelr review submit` recorded a verdict
@@ -213,6 +231,11 @@ const TERMINAL_GONE: &str = "its terminal is gone";
 /// a status just before a terminal ends, and a heartbeat's timer can fire between the
 /// two, so one heartbeat isn't enough. Two are 15 to 30 seconds.
 const CLEARED_HEARTBEATS: u8 = 2;
+
+/// How many heartbeats a worker `heelr pause` stopped has to start a turn once `heelr resume`
+/// told it to carry on. After that, the end of its last turn is news. The status that says it
+/// works can arrive after the first heartbeat, so one isn't enough.
+const RESUMED_HEARTBEATS: u8 = 2;
 
 /// How a terminal's program ended, for a failed run's news.
 fn ended(exit_code: Option<i32>, reason: Option<String>) -> String {
@@ -517,6 +540,7 @@ impl Tracker {
         let reach = self.reaches.get(run);
         if let Some(tracked) = self.workers.get_mut(&address)
             && tracked.phase == Some(Phase::Ready)
+            && !self.stopped.contains_key(&address)
             && ended_unseen(tracked, &address, reach)
         {
             let ended = turn_ended_unseen(tracked, &address, before.as_ref(), at, latest);
@@ -554,7 +578,11 @@ impl Tracker {
     /// straight after its status goes, and an agent that's still there reports again.
     /// When neither comes, the agent left its terminal for the shell, which no event
     /// reports.
-    fn settle(&mut self, at: u64) -> Vec<News> {
+    ///
+    /// It also counts one for each worker that `heelr pause` stopped, once `heelr resume` has
+    /// told it to carry on. One that has started no turn after [`RESUMED_HEARTBEATS`] makes
+    /// the news its stopped turn didn't, so it isn't lost.
+    fn settle(&mut self, at: u64, latest: Latest<'_>) -> Vec<News> {
         for beats in self.cleared.values_mut() {
             *beats = beats.saturating_add(1);
         }
@@ -564,7 +592,7 @@ impl Tracker {
             .filter(|(_, beats)| **beats >= CLEARED_HEARTBEATS)
             .map(|(address, _)| address.clone())
             .collect();
-        waited
+        let mut news: Vec<News> = waited
             .into_iter()
             .filter_map(|address| {
                 self.cleared.remove(&address);
@@ -578,7 +606,73 @@ impl Tracker {
                     detail: Some(STOPPED_REPORTING.to_string()),
                 })
             })
-            .collect()
+            .collect();
+        for (address, mut stopped) in std::mem::take(&mut self.stopped) {
+            stopped.beats = if latest.stopped(&address) {
+                0
+            } else {
+                stopped.beats.saturating_add(1)
+            };
+            if stopped.beats < RESUMED_HEARTBEATS {
+                self.stopped.insert(address, stopped);
+            } else {
+                news.extend(self.hear_status(
+                    &address,
+                    Some(&stopped.status),
+                    stopped.turns,
+                    at,
+                    &mut *latest,
+                ));
+            }
+        }
+        news
+    }
+
+    /// Takes what the followed worker in `address` reports, and returns the news it makes.
+    /// `turns` is how many turns it has ended, when the caller knows. A turn that `heelr pause`
+    /// ended makes none, because `heelr resume` tells the worker to carry on, and the worker
+    /// keeps the phase it had, so the turn it then takes makes news when it ends. A delivery
+    /// is news whatever ended its turn.
+    fn hear_status(
+        &mut self,
+        address: &str,
+        status: Option<&Reported>,
+        turns: u64,
+        at: u64,
+        latest: Latest<'_>,
+    ) -> Vec<News> {
+        self.stopped.remove(address);
+        let Some(tracked) = self.workers.get_mut(address) else {
+            return Vec::new();
+        };
+        let last = self
+            .recorded
+            .get(&tracked.run)
+            .map(|last| (last.kind, last.at));
+        if let Some(reported) = status
+            && matches!(reported.state, AgentState::Done | AgentState::Idle)
+            && latest.stopped(address)
+            && !declared_ready(
+                &tracked.run,
+                tracked.progressed,
+                last.map(|(_, at)| at),
+                &mut *latest,
+            )
+        {
+            let stopped = Stopped {
+                status: reported.clone(),
+                turns,
+                beats: 0,
+            };
+            self.stopped.insert(address.to_string(), stopped);
+            return Vec::new();
+        }
+        let runs = Before {
+            last,
+            before: self.sent_over.get(&tracked.run),
+            reach: self.reaches.get(&tracked.run),
+        };
+        report(tracked, address, status, turns, at, runs, latest)
     }
 
     fn take(&mut self, event: Event, at: u64, latest: Latest<'_>) -> Vec<News> {
@@ -597,24 +691,14 @@ impl Tracker {
                 };
                 count_turn(tracked, status.as_ref());
                 if status.is_none() {
+                    self.stopped.remove(&address);
                     if tracked.phase.is_some_and(Phase::is_busy) {
                         self.cleared.entry(address).or_insert(0);
                     }
                     return Vec::new();
                 }
                 self.cleared.remove(&address);
-                let last = self
-                    .recorded
-                    .get(&tracked.run)
-                    .map(|last| (last.kind, last.at));
-                let before = self.sent_over.get(&tracked.run);
-                let reach = self.reaches.get(&tracked.run);
-                let runs = Before {
-                    last,
-                    before,
-                    reach,
-                };
-                report(tracked, &address, status.as_ref(), 0, at, runs, latest)
+                self.hear_status(&address, status.as_ref(), 0, at, latest)
             }
             Event::Finished {
                 address,
@@ -671,7 +755,7 @@ impl Tracker {
                 self.relabel(address, &labels);
                 Vec::new()
             }
-            Event::Heartbeat => self.settle(at),
+            Event::Heartbeat => self.settle(at, latest),
             Event::Other | Event::Unreadable | Event::Silent => Vec::new(),
         }
     }
@@ -681,6 +765,8 @@ impl Tracker {
     fn take_snapshot(&mut self, terminals: Vec<Detail>, at: u64, latest: Latest<'_>) -> Vec<News> {
         let mut before = std::mem::take(&mut self.workers);
         let waiting = std::mem::take(&mut self.cleared);
+        // Each worker that's still stopped is listed, and noted again as it's seen.
+        self.stopped.clear();
         let drover_before = self.drover.take();
         // How the drover's program ended, when the snapshot lists its terminal as finished.
         let drover_ended = drover_before.as_ref().and_then(|drover| {
@@ -789,6 +875,7 @@ impl Tracker {
             self.drover = None;
         }
         self.cleared.remove(address);
+        self.stopped.remove(address);
         self.workers.remove(address)
     }
 
@@ -820,6 +907,7 @@ impl Tracker {
             .filter(|_| !labels.contains_key(DONE_LABEL));
         let Some(run) = run else {
             self.cleared.remove(&address);
+            self.stopped.remove(&address);
             self.workers.remove(&address);
             return;
         };
@@ -832,6 +920,7 @@ impl Tracker {
             }
             _ => {
                 self.cleared.remove(&address);
+                self.stopped.remove(&address);
                 self.workers.insert(
                     address,
                     Tracked {
@@ -1006,16 +1095,8 @@ impl Tracker {
                 working: is_working(status.as_ref()),
             },
         };
-        let last = last.map(|last| (last.kind, last.at));
-        let before = self.sent_over.get(&tracked.run);
-        let reach = self.reaches.get(&tracked.run);
-        let runs = Before {
-            last,
-            before,
-            reach,
-        };
-        let tracked = self.workers.entry(address.clone()).or_insert(tracked);
-        report(tracked, &address, status.as_ref(), turn, at, runs, latest)
+        self.workers.entry(address.clone()).or_insert(tracked);
+        self.hear_status(&address, status.as_ref(), turn, at, latest)
     }
 }
 

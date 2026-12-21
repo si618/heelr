@@ -1,0 +1,163 @@
+//! A turn that `heelr pause` ended, which is no news until the space resumes.
+
+use super::*;
+
+/// A paused space whose agents `heelr pause` stopped.
+fn paused() -> Space {
+    Space {
+        stopped: true,
+        ..nothing_done()
+    }
+}
+
+/// A tracker whose worker `t2` was working when `heelr pause` ended its turn.
+fn stopped() -> Tracker {
+    let mut tracker = working();
+    tracker.apply(status("t2", "idle"), 4, &mut paused());
+    tracker
+}
+
+fn turn_ended(at: u64) -> News {
+    News {
+        at,
+        ..news(Kind::TurnEnded, None)
+    }
+}
+
+#[test]
+fn a_turn_the_pause_ended_makes_no_news_while_the_space_is_paused() {
+    let mut tracker = working();
+
+    let when_idle = tracker.apply(status("t2", "idle"), 4, &mut paused());
+    let later: Vec<News> = (5..9)
+        .flat_map(|at| tracker.apply(Event::Heartbeat, at, &mut paused()))
+        .collect();
+
+    assert_eq!(when_idle, []);
+    assert_eq!(later, []);
+}
+
+#[test]
+fn a_turn_on_the_resume_line_that_ends_without_a_delivery_makes_news() {
+    let mut tracker = stopped();
+
+    let when_working = tracker.hear(status("t2", "working"), 5);
+    let at_heartbeats = [
+        tracker.hear(Event::Heartbeat, 6),
+        tracker.hear(Event::Heartbeat, 7),
+    ];
+    let when_ended = tracker.hear(status("t2", "idle"), 8);
+
+    assert_eq!(when_working, []);
+    assert_eq!(at_heartbeats, [[], []]);
+    assert_eq!(when_ended, [turn_ended(8)]);
+}
+
+#[test]
+fn a_worker_that_starts_no_turn_after_the_resume_makes_news_at_the_second_heartbeat() {
+    let mut tracker = stopped();
+    // A heartbeat while the space is paused doesn't count.
+    tracker.apply(Event::Heartbeat, 4, &mut paused());
+
+    let at_one_heartbeat = tracker.hear(Event::Heartbeat, 5);
+    let at_two = tracker.hear(Event::Heartbeat, 6);
+    let after_that = tracker.hear(Event::Heartbeat, 7);
+
+    assert_eq!(at_one_heartbeat, []);
+    assert_eq!(at_two, [turn_ended(6)]);
+    assert_eq!(after_that, []);
+}
+
+#[test]
+fn a_stop_the_watcher_sees_only_after_the_resume_makes_news_that_the_next_turn_answers() {
+    let mut tracker = working();
+
+    let made = kinds(&mut tracker, &["idle", "working"]);
+
+    assert_eq!(made, [Kind::TurnEnded, Kind::WorkingAgain]);
+}
+
+#[test]
+fn a_delivery_just_before_the_pause_is_news_while_paused() {
+    let mut tracker = working();
+    tracker.hear(relabelled("t2", "fix-anchors", &[(PROGRESS_LABEL, "4")]), 4);
+    let mut space = Space {
+        ready_at: Some(4),
+        ..paused()
+    };
+
+    let made = tracker.apply(status("t2", "idle"), 5, &mut space);
+
+    assert_eq!(
+        made,
+        [News {
+            at: 5,
+            ..news(Kind::Ready, None)
+        }]
+    );
+}
+
+#[test]
+fn a_question_a_worker_asks_while_paused_is_news() {
+    let mut tracker = stopped();
+
+    let made = tracker.apply(status("t2", "blocked"), 5, &mut paused());
+
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].kind, Kind::NeedsYou);
+}
+
+#[test]
+fn a_watcher_that_starts_while_paused_holds_the_stopped_turn_until_the_resume() {
+    let mut tracker = Tracker::new(&[]);
+    let listed = worker("t2", "fix-anchors", Some("idle"), 1);
+
+    let when_listed = tracker.apply(Event::Snapshot(vec![listed]), 5, &mut paused());
+    let after_resume = [
+        tracker.hear(Event::Heartbeat, 6),
+        tracker.hear(Event::Heartbeat, 7),
+    ];
+
+    assert_eq!(when_listed, []);
+    assert_eq!(after_resume, [vec![], vec![turn_ended(7)]]);
+}
+
+#[test]
+fn a_stopped_worker_whose_terminal_ends_failed_and_makes_no_more_news() {
+    let mut tracker = stopped();
+
+    let when_finished = tracker.apply(finished("t2", Some(1)), 5, &mut paused());
+    let after_resume = [
+        tracker.hear(Event::Heartbeat, 6),
+        tracker.hear(Event::Heartbeat, 7),
+    ];
+
+    assert_eq!(when_finished, [failed(5, "exited with code 1")]);
+    assert_eq!(after_resume, [[], []]);
+}
+
+#[test]
+fn work_the_engineer_sent_waits_for_the_resume_when_the_pause_ended_its_turn() {
+    let mut tracker = Tracker::new(&[news(Kind::Ready, None)]);
+    let listed = worker("t2", "fix-anchors", Some("idle"), 3);
+    let mut while_paused = Space {
+        ready_at: Some(0),
+        unchanged: Some(true),
+        ..paused()
+    };
+    tracker.apply(Event::Snapshot(vec![listed]), 5, &mut while_paused);
+
+    let made = tracker.handed(
+        "fix-anchors",
+        "sent".to_string(),
+        6,
+        Some(Reach {
+            address: "t2".to_string(),
+            turn: 2,
+        }),
+        &mut while_paused,
+    );
+
+    let kinds: Vec<Kind> = made.iter().map(|news| news.kind).collect();
+    assert_eq!(kinds, [Kind::WorkSent]);
+}

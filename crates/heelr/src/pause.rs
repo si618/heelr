@@ -40,12 +40,21 @@ pub struct Paused {
     /// Each of the space's agents, with the status it had then.
     pub agents: Vec<Agent>,
     /// The address of each agent whose stop key `heelr pause` pressed, which `heelr resume`
-    /// tells to carry on. `heelr pause` records each as its key is pressed, so a pause that
-    /// stops partway still names the agents it stopped. An agent whose key failed, and the
-    /// terminal that ran `heelr pause`, kept working, so neither is here. After a
-    /// `heelr resume` that couldn't tell some of them to carry on, it names those alone.
+    /// tells to carry on. `heelr pause` records each just before it presses the key, so the
+    /// watcher finds it here when the turn ends, and a pause that stops partway still names
+    /// the agents it stopped. An agent whose key failed, and the terminal that ran `heelr
+    /// pause`, kept working, so neither is here. After a `heelr resume` that couldn't tell
+    /// some of them to carry on, it names those alone.
     #[serde(default)]
     pub stopped: Vec<String>,
+}
+
+impl Paused {
+    /// Whether `heelr pause` stopped the agent in `address`, and `heelr resume` still has to
+    /// tell it to carry on.
+    pub fn has_stopped(&self, address: &str) -> bool {
+        self.stopped.iter().any(|stopped| stopped == address)
+    }
 }
 
 /// One of the space's agents when it was paused.
@@ -363,24 +372,28 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow:
         // In a space that's already paused, an agent works because a `heelr resume` that
         // couldn't reach every agent told it to carry on, or because its stop key failed.
         // It's stopped again, and recorded, so the next `heelr resume` tells it to carry on.
+        // Written before each key, so the watcher that sees the turn end knows the pause ended
+        // it, and a `heelr pause` that ends before the last key still leaves `heelr resume`
+        // each agent it stopped.
+        let before = paused.clone();
+        if !paused
+            .agents
+            .iter()
+            .any(|known| known.address == agent.address)
+        {
+            paused.agents.push(agent.clone());
+        }
+        if !paused.has_stopped(&agent.address) {
+            paused.stopped.push(agent.address.clone());
+        }
+        write_paused(&folder, &paused)?;
         match hc.interrupt(&agent.address) {
-            Ok(()) => {
-                pausing.interrupted.push(agent.shown());
-                if !paused
-                    .agents
-                    .iter()
-                    .any(|known| known.address == agent.address)
-                {
-                    paused.agents.push(agent.clone());
-                }
-                if !paused.stopped.contains(&agent.address) {
-                    paused.stopped.push(agent.address.clone());
-                }
-                // Written at each key, so a `heelr pause` that ends before the last still
-                // leaves `heelr resume` each agent it stopped.
+            Ok(()) => pausing.interrupted.push(agent.shown()),
+            Err(error) => {
+                pausing.failed.push((agent.shown(), format!("{error:#}")));
+                paused = before;
                 write_paused(&folder, &paused)?;
             }
-            Err(error) => pausing.failed.push((agent.shown(), format!("{error:#}"))),
         }
     }
     Ok(pausing)
@@ -581,7 +594,10 @@ mod tests {
 
         assert_eq!(pausing.failed.len(), 2);
         let folder = Space::new(state.path(), "sp1").unwrap();
-        assert!(read(&folder).unwrap().is_some());
+        assert_eq!(
+            read(&folder).unwrap().map(|paused| paused.stopped),
+            Some(Vec::new())
+        );
     }
 
     #[test]
@@ -854,7 +870,7 @@ mod tests {
     }
 
     #[test]
-    fn pause_records_each_stopped_agent_before_it_presses_the_next_key() {
+    fn pause_records_each_agent_before_it_presses_its_key() {
         let state = tempfile::tempdir().unwrap();
         let folder = Space::new(state.path(), "sp1").unwrap();
         let hc = FakeHc {
@@ -865,8 +881,12 @@ mod tests {
         pause(&hc, state.path(), Some("sp1"), 7).unwrap();
 
         let seen = hc.read_at_interrupt.borrow();
-        let at_second: Paused = serde_json::from_str(seen[1].as_deref().unwrap()).unwrap();
-        assert_eq!(at_second.stopped, ["t1"]);
+        let stopped_at = |key: usize| {
+            let paused: Paused = serde_json::from_str(seen[key].as_deref().unwrap()).unwrap();
+            paused.stopped
+        };
+        assert_eq!(stopped_at(0), ["t1"]);
+        assert_eq!(stopped_at(1), ["t1", "t2"]);
     }
 
     #[test]

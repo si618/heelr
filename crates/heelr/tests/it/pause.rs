@@ -97,11 +97,21 @@ fn pause_pauses_a_space_of_fake_agents_and_resume_resumes_it() {
         "{pausing:#}"
     );
 
-    // The busy worker's turn ends while the space is paused: the watcher records it and
-    // tells the drover nothing.
-    let held = herd.wait_for("the news that the busy worker ended its turn", |status| {
-        news_of(status, "busy") == ["turn-ended"]
+    // The busy worker's turn ends while the space is paused. The pause stopped it, so that's
+    // no news, and the inbox lists only the pause and the worker that was idle already.
+    let held = herd.wait_for("the busy worker idle", |status| {
+        with_role(status, "worker")
+            .iter()
+            .any(|entry| entry["address"] == busy && entry["status"] == "idle")
     });
+    assert!(news_of(&held, "busy").is_empty(), "{held:#}");
+    let listed: Vec<&Value> = held["inbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| &item["run"])
+        .collect();
+    assert_eq!(listed, [&Value::Null, &json!("idle")], "{held:#}");
     assert_eq!(held["state"], "paused", "{held:#}");
     assert_eq!(held["inbox"][0]["why"], "paused", "{held:#}");
     let refused = herd.output(
@@ -116,6 +126,8 @@ fn pause_pauses_a_space_of_fake_agents_and_resume_resumes_it() {
     thread::sleep(Duration::from_secs(2));
     let screen = herd.hc(&["read", &drover]);
     assert!(!screen.contains("run `busy` ended its turn"), "{screen}");
+    let paused = herd.status();
+    assert!(news_of(&paused, "busy").is_empty(), "{paused:#}");
 
     let resuming = herd.json(&["resume"]);
 
@@ -131,6 +143,7 @@ fn pause_pauses_a_space_of_fake_agents_and_resume_resumes_it() {
         &busy,
         "engineer resumed this space with `heelr resume`",
     );
+    // The turn it takes on the line ends without a delivery, which is news.
     wait_for_screen(&herd, &drover, "run `busy` ended its turn");
     let resumed = herd.status();
     assert_eq!(resumed["state"], "up", "{resumed:#}");

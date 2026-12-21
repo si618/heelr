@@ -70,6 +70,15 @@ impl tracker::Runs for Runs<'_> {
             .ok()
             .flatten()
     }
+
+    fn stopped(&mut self, address: &str) -> bool {
+        // A pause that can't be read stops nobody, so a turn's end is news and isn't lost.
+        crate::pause::read(self.space)
+            .map_err(|error| self.unread = Some(error))
+            .ok()
+            .flatten()
+            .is_some_and(|paused| paused.has_stopped(address))
+    }
 }
 
 /// `ms` milliseconds as a person reads a gap: in seconds under two minutes, in minutes
