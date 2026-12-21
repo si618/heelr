@@ -11,8 +11,9 @@ use crate::hc::Launch;
 use crate::hc::ROLE_LABEL;
 use crate::hc::fake::FakeHc;
 use crate::hc::{Detail, FirstMessage, SESSION_LABEL, SPACE_LABEL, WORKER_TEMPLATE};
+use crate::profile::CLAUDE_CODE;
 use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
-use crate::session::{AGENT, Session};
+use crate::session::Session;
 
 mod hand_back;
 
@@ -27,7 +28,7 @@ fn record_session(space: &Space, folder: &Path) {
         review: None,
         round: None,
         address: Some("t2".to_string()),
-        agent: Some(AGENT.to_string()),
+        agent: Some(CLAUDE_CODE.name.to_string()),
         session: SESSION.to_string(),
         folder: folder.to_path_buf(),
         at: 1,

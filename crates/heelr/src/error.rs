@@ -126,6 +126,14 @@ pub enum Error {
     NoRun,
     /// `heelr session` ran in a terminal that Heelr didn't start.
     NoRole,
+    /// No profile names the agent a terminal runs.
+    UnknownAgent { name: String },
+    /// A field of an agent's profile couldn't give its arguments.
+    ProfileArgument {
+        agent: &'static str,
+        field: &'static str,
+        problem: crate::profile::Unfilled,
+    },
     /// An agent's command ran in a terminal whose `heelr.role` isn't one of `needs`.
     /// `found` is the role it has, and `None` when it has none.
     WrongRole {
@@ -732,6 +740,17 @@ impl fmt::Display for Error {
                 f,
                 "this terminal has no `heelr.role` label: only the command of a template Heelr starts runs `heelr session`"
             ),
+            Self::UnknownAgent { name } => {
+                write!(f, "Heelr has no profile for the agent `{name}`")
+            }
+            Self::ProfileArgument {
+                agent,
+                field,
+                problem,
+            } => write!(
+                f,
+                "the `{field}` of the `{agent}` profile gives no arguments: {problem}"
+            ),
             Self::EngineersCommand { command, found } => write!(
                 f,
                 "`{command}` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `{}`",
@@ -1014,6 +1033,8 @@ impl std::error::Error for Error {
             | Self::NotAReviewer { .. }
             | Self::NoRun
             | Self::NoRole
+            | Self::UnknownAgent { .. }
+            | Self::ProfileArgument { .. }
             | Self::WrongRole { .. }
             | Self::OlderRole { .. }
             | Self::EngineersCommand { .. }

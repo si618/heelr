@@ -9,7 +9,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{REVIEWER_LABEL, ROLE_LABEL};
-use crate::session::AGENT;
+use crate::profile::CLAUDE_CODE;
 
 const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
 const OTHER_SESSION: &str = "7d3b605e-2c8f-4a41-9d38-7c1e0b9f6a52";
@@ -65,7 +65,7 @@ fn started(space: &Space, address: &str, session: &str) {
             review: None,
             round: None,
             address: Some(address.to_string()),
-            agent: Some(AGENT.to_string()),
+            agent: Some(CLAUDE_CODE.name.to_string()),
             session: session.to_string(),
             folder: PathBuf::from("/work"),
             at: 1,

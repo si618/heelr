@@ -27,6 +27,7 @@ mod mod_types;
 pub mod news_wait;
 pub mod pause;
 pub mod playbook;
+pub mod profile;
 pub mod publish_artifact;
 pub mod publish_file;
 pub mod reflect;

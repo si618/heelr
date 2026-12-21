@@ -9,10 +9,11 @@ use crate::hc::Role;
 use crate::hc::fake::{FakeHc, reporting};
 use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
 use crate::learn::Learning;
+use crate::profile::CLAUDE_CODE;
 use crate::reflect::fixture::suggested;
 use crate::review::{BaseFrom, reference};
 use crate::run::Progress;
-use crate::session::{AGENT, Session};
+use crate::session::Session;
 use crate::waiting;
 use crate::watch::fixture::logged;
 use crate::watch::{Kind, News};
@@ -90,7 +91,7 @@ fn left(space: &Space, run: &str, kind: Kind, at: u64) {
             review: None,
             round: None,
             address: Some("t9".to_string()),
-            agent: Some(AGENT.to_string()),
+            agent: Some(CLAUDE_CODE.name.to_string()),
             session: "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60".to_string(),
             folder: PathBuf::from("/work"),
             at,
@@ -178,7 +179,7 @@ fn session_of(space: &Space, role: Role, review: Option<&str>, at: u64) {
             review: review.map(str::to_string),
             round: review.map(|_| 1),
             address: Some("t5".to_string()),
-            agent: Some(AGENT.to_string()),
+            agent: Some(CLAUDE_CODE.name.to_string()),
             session: "7d3b605e-2c8f-4a41-9d38-7c1e0b9f6a52".to_string(),
             folder: PathBuf::from("/work"),
             at,
