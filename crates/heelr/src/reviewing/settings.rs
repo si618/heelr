@@ -85,11 +85,22 @@ pub(super) fn verifiers(space: &Space, round: &Round) -> Result<u32, Error> {
 /// How many verifiers `heelr review verify` starts for the latest round of the review of
 /// the worktree `folder` is in: what [`verifiers`] gives for that round. The watcher
 /// starts as many, so the two agree.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when the worktree has no review, and [`Error::Settings`] when a
+/// settings file or `.heelr.json` isn't valid. Returns [`Error::Git`] when git can't read the
+/// round's `.heelr.json`, and [`Error::State`] when the space's logs can't be read.
+///
+/// # Panics
+///
+/// Panics if `findings::review_of` gives a review with no round. It never does, because it
+/// refuses such a review.
 pub fn verifiers_in(space: &Space, folder: &Path) -> Result<u32, Error> {
     let (_, rounds) = findings::review_of(space, folder)?;
     let latest = rounds
         .last()
-        .expect("`review_of` refuses a review with no round");
+        .expect("`review_of` should refuse a review with no round");
     verifiers(space, latest)
 }
 

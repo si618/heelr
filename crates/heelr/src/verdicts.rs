@@ -84,6 +84,10 @@ pub(crate) fn keep(
 }
 
 /// The verdicts in the space that the watcher hasn't made news of, the earliest first.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's inbox log can't be read.
 pub fn untold(space: &Space) -> Result<Vec<Decided>, Error> {
     let mut untold: Vec<Decided> = Vec::new();
     for record in space.inbox().read::<Record>()?.records {

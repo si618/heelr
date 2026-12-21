@@ -32,7 +32,7 @@ struct EventStream {
 
 impl EventStream {
     fn new(mut child: Child, silence: Duration) -> Self {
-        let stdout = child.stdout.take().expect("stdout was piped");
+        let stdout = child.stdout.take().expect("stdout should be piped");
         let (sender, lines) = mpsc::channel();
         // The thread ends when the program does, which dropping the stream sees to.
         thread::spawn(move || {

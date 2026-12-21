@@ -79,6 +79,11 @@ impl Missing {
 /// Adds the panel and the signal to a layout's tree, each only when the layout has no node
 /// of its id. So a block the engineer moved or resized stays as they left it. Returns
 /// whether the tree changed. A layout that lacks a place for either is left as it was.
+///
+/// # Errors
+///
+/// Returns [`Missing::Spaces`] when the signal is missing and no node holds the list of spaces.
+/// Returns [`Missing::TabRow`] when the panel is missing and no row holds the shown tab.
 pub fn add(layout: &mut Value) -> Result<bool, Missing> {
     let signal = find(layout, SIGNAL).is_none();
     let panel = find(layout, PANEL).is_none();
@@ -259,6 +264,12 @@ impl Undocked {
 /// Docks Heelr into the layout `name` of the app home, or into the one the app shows.
 /// A layout of the engineer's own is changed in place. One the app ships is copied to
 /// [`COPY`] first, unless that layout is already there, and the copy is docked into.
+///
+/// # Errors
+///
+/// Returns [`Error::NoAppHome`] when no app home is known, and [`Error::LayoutName`] when the name
+/// can't be a layout's file name. Returns [`Error::Layout`] when the layout can't be read or
+/// written, has no place for the panel or the signal, or is the one `just install-layouts` made.
 pub fn dock(home: Option<&Path>, name: Option<&str>) -> Result<Docked, Error> {
     let home = home.ok_or(Error::NoAppHome)?;
     let shown = shown_layout(home);
@@ -305,6 +316,12 @@ pub fn dock(home: Option<&Path>, name: Option<&str>) -> Result<Docked, Error> {
 
 /// Takes Heelr out of the layout `name` of the app home, or out of the one the app shows.
 /// The app's own layouts never hold it, so there the layout is [`COPY`], when there is one.
+///
+/// # Errors
+///
+/// Returns [`Error::NoAppHome`] when no app home is known, and [`Error::LayoutName`] when the name
+/// can't be a layout's file name. Returns [`Error::Layout`] when the layout can't be read or
+/// written.
 pub fn undock(home: Option<&Path>, name: Option<&str>) -> Result<Undocked, Error> {
     let home = home.ok_or(Error::NoAppHome)?;
     let shown = shown_layout(home);

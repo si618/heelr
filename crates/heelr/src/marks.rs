@@ -227,6 +227,10 @@ pub(crate) fn given(entries: &[Entry], id: &str, handed: &BTreeSet<String>) -> O
 /// mark on them isn't a thumb up, which settles a note. A later round doesn't record a note
 /// again, so a round's view lists these beside its own findings, and the ready news counts
 /// them. A declined one is listed with the declined.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads log can't be read.
 pub fn notes_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Thread>, Error> {
     let entries = findings::entries(space, worktree)?;
     Ok(findings::every_thread(&entries)
@@ -262,6 +266,13 @@ pub(crate) fn to_send(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Lates
 /// review of the worktree `folder` is in, or takes the mark off when `mark` is none. A
 /// comment the worker hasn't answered is refused, because there's nothing of the
 /// worker's to mark. A finding takes a mark at once.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when `folder` isn't in a worktree under review, and
+/// [`Error::NoComment`] or [`Error::NoFinding`] when the review has no `id`. Returns
+/// [`Error::NoAnswer`] for a comment the worker hasn't answered, and [`Error::State`] when the log
+/// can't be read or written.
 pub fn give(
     space: &Space,
     folder: &Path,
@@ -304,6 +315,10 @@ pub fn give(
 
 /// The latest marks in the threads of the comments and the findings `ids`, in that order.
 /// `handed` are the findings Heelr handed to the worker to fix.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads log can't be read.
 pub fn of(
     space: &Space,
     worktree: &str,

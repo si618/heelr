@@ -26,6 +26,11 @@ pub struct Watching {
 }
 
 /// Every live watcher on the machine, with the space it watches and the build it recorded.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the watchers or describe one. A watcher that's
+/// gone by then is skipped.
 pub fn watchers(hc: &impl Hc) -> Result<Vec<Watching>, Error> {
     let mut found = Vec::new();
     for listed in hc.role_terminals(&Role::Watch)? {

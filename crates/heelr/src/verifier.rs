@@ -91,6 +91,13 @@ impl Verifying {
 /// `folder` is in. Each judges every thread of the round that isn't verified yet, and
 /// Heelr writes their brief into the space's state folder first. One round's verifiers
 /// judge a worktree's findings at a time.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working
+/// tree, and [`Error::NoReview`] when it has no review. Returns [`Error::NoTemplate`],
+/// [`Error::VerifierRunning`], or [`Error::NothingToVerify`] when no verifier can start. It passes
+/// on errors from git, `hc`, and the state folder.
 pub fn start(
     hc: &impl Hc,
     space: &Space,

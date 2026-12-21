@@ -375,7 +375,7 @@ fn main() -> ExitCode {
         } => state::root_from_env()
             .and_then(|root| {
                 let folder = env::current_dir().map_err(|source| Error::NoFolder { source })?;
-                let named = "clap offers only the names the library reads";
+                let named = "clap should offer only the names the library reads";
                 let note = learn::Note {
                     happened: &happened,
                     helped: &helped,
@@ -697,7 +697,7 @@ fn run_command(hc: &HcCli, command: RunCommand) -> Result<(String, ExitCode), Er
 /// or at a space's own level with `--space`, through the one refusal and change log.
 fn settings_command(hc: &HcCli, command: SettingsCommand) -> Result<(String, ExitCode), Error> {
     let file = settings::file_from_env();
-    let named = "clap offers only the names the library reads";
+    let named = "clap should offer only the names the library reads";
     let key = |name: &str| settings::Key::from_name(name).expect(named);
     let (name, value, space, json, by) = match command {
         SettingsCommand::Show { json } => {
@@ -735,9 +735,9 @@ fn settings_command(hc: &HcCli, command: SettingsCommand) -> Result<(String, Exi
     let change = written
         .changes
         .pop()
-        .expect("`write` makes one change for each it's given");
+        .expect("`write` should make one change for each it's given");
     let text = if json {
-        serde_json::to_string_pretty(&change).expect("a change serialises")
+        serde_json::to_string_pretty(&change).expect("a change should serialise")
     } else {
         match value {
             Some(value) => format!(
@@ -816,7 +816,7 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
     if let Some(engineers) = engineers {
         roles::check(hc, engineers, space.demo())?;
     }
-    let named = "clap offers only the names the library reads";
+    let named = "clap should offer only the names the library reads";
     let reviewed = match command {
         ReviewCommand::Start { base, read, .. } => {
             // A reviewer that can't start is refused before the round opens.
@@ -1072,7 +1072,7 @@ fn review_command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCod
                 let output = render(&changed, json, comments::Changed::to_text);
                 return Ok((output, ExitCode::SUCCESS));
             }
-            let body = body.expect("clap asks for a body unless a comment is removed");
+            let body = body.expect("clap should ask for a body unless a comment is removed");
             if let Some(id) = edit {
                 let changed = comments::edit(&space, &folder, &id, &body)?;
                 let output = render(&changed, json, comments::Changed::to_text);
@@ -1253,7 +1253,7 @@ fn reflection_command(hc: &HcCli, command: ReflectCommand) -> Result<Option<Stri
             json,
         } => {
             let note = suggestions::Note {
-                target: target.parse().expect("clap checked the name"),
+                target: target.parse().expect("clap should have checked the name"),
                 place: &place,
                 summary: &summary,
                 change: &change,
@@ -1311,7 +1311,7 @@ fn engineers_commands() -> commands::Commands {
 
 fn render<T: Serialize>(value: &T, json: bool, to_text: impl Fn(&T) -> String) -> String {
     if json {
-        serde_json::to_string(value).expect("a report is always valid JSON")
+        serde_json::to_string(value).expect("a report should always serialise as JSON")
     } else {
         to_text(value)
     }

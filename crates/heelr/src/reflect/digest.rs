@@ -70,6 +70,11 @@ pub struct NotReviewed {
 /// The digest of each run in `space`, by name, then of each review no run's folder leads to.
 /// A run counts when any of the space's logs or briefs names it. `learnings` are the
 /// space's learnings, which can name a run nothing else does.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when one of the space's logs, its briefs folder, or a review's state
+/// can't be read.
 pub fn digest(space: &Space, learnings: &[Learning]) -> Result<Vec<Digest>, Error> {
     let news: Vec<News> = space.news().read()?.records;
     let mut runs: BTreeSet<String> = names(&space.briefs())?
@@ -193,7 +198,7 @@ fn of_review(space: &Space, worktree: String, rounds: &[Round]) -> Result<Digest
         let column = VERDICTS
             .iter()
             .position(|known| *known == verdict)
-            .expect("VERDICTS holds every verdict");
+            .expect("`VERDICTS` should hold every verdict");
         counts
             .entry(finding.reviewer.name().to_string())
             .or_default()[column] += 1;

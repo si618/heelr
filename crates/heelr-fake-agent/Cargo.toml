@@ -16,7 +16,13 @@ unsafe_code = "deny"
 [lints.clippy]
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
+# A test says why it's ignored, and which panic it expects.
+ignore_without_reason = "warn"
 manual_let_else = "warn"
+# A public function documents its `# Errors` and `# Panics`.
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+should_panic_without_expect = "warn"
 
 [dependencies]
 serde = { workspace = true, features = ["derive"] }

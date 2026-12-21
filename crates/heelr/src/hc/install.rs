@@ -12,15 +12,40 @@ pub trait Install {
     /// The `hc` program Heelr runs, and how Heelr chose it.
     fn location(&self) -> Location;
     /// The version `hc --version` prints, such as `0.1.21`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start or fails, and
+    /// [`Error::HcVersion`] when it prints no version.
     fn version(&self) -> Result<String, Error>;
     /// The running core, as `hc server status --json` describes it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start or fails, and
+    /// [`Error::HcOutput`] when its JSON can't be read.
     fn core(&self) -> Result<Core, Error>;
     /// The other machines `hc` knows, as `hc machine ls --json` lists them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start or fails, and
+    /// [`Error::HcOutput`] when its JSON can't be read.
     fn machines(&self) -> Result<Vec<Machine>, Error>;
     /// What `hc --version` prints when the core on this machine starts `hc` by name. A
     /// `heelr` that a mod starts finds `hc` the same way when none is beside it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start, fails, or
+    /// gives no answer in time.
     fn hc_from_core(&self) -> Result<String, Error>;
     /// What `heelr --version` prints on `machine`, started through `hc` as a mod starts it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start, `heelr`
+    /// fails on `machine`, or no answer comes in time.
     fn heelr_on(&self, machine: &str) -> Result<String, Error>;
     /// The text of the mod `name`'s `logic.js` in the Herdr app home on `machine`, or on
     /// this machine for `None`. `None` when the mod isn't installed there.
@@ -60,6 +85,10 @@ impl Machine {
 }
 
 /// Reads the output of `hc machine ls --json`.
+///
+/// # Errors
+///
+/// Returns the `serde_json` error when `json` isn't a listing of machines.
 pub fn parse_machines(json: &str) -> Result<Vec<Machine>, serde_json::Error> {
     #[derive(Deserialize)]
     struct Listing {
@@ -114,6 +143,10 @@ pub fn parse_version(output: &str) -> Option<String> {
 }
 
 /// Reads the output of `hc server status --json`.
+///
+/// # Errors
+///
+/// Returns the `serde_json` error when `json` isn't a core's status with a version and a pid.
 pub fn parse_core(json: &str) -> Result<Core, serde_json::Error> {
     serde_json::from_str(json)
 }

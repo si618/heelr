@@ -158,8 +158,13 @@ impl News {
     /// The id that names this piece of news to the drover: eight hexadecimal digits of the
     /// FNV-1a hash of its line in `news.jsonl`. `heelr news read` and `heelr news wait` both
     /// print it, so a drover can tell a piece it has handled.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the news can't be serialised to JSON, which can't happen: every field is a plain
+    /// string, number, or enum.
     pub fn id(&self) -> String {
-        let line = serde_json::to_string(self).expect("news always serialises");
+        let line = serde_json::to_string(self).expect("news should always serialise");
         let hash = line.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
             (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
         });

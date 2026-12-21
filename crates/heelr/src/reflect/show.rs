@@ -108,6 +108,12 @@ impl Reading {
 /// What the reflectors of the space `named` suggested, else of the space of the terminal this
 /// runs in: of reflection `n` alone, or of each one. The drover and the engineer can run it.
 /// It records nothing, so JSON for a program doesn't count as the engineer reading.
+///
+/// # Errors
+///
+/// Returns [`Error::EngineerOrRole`] when an agent other than the drover runs it, and
+/// [`Error::NoSpaceState`] when the space has no state folder. Returns [`Error::NoReflection`] when
+/// `n` names no reflection for a reflector, and [`Error::State`] when a log can't be read.
 pub fn show(
     hc: &impl Hc,
     root: &Path,
@@ -125,6 +131,12 @@ pub fn show(
 /// Writes what [`show`] finds to `out` as text. In the engineer's terminal, it then records
 /// at `at` that they've been shown the suggestions, so `heelr up` stops saying that they wait.
 /// When the text can't be written, such as to a pager that has closed, they still wait.
+///
+/// # Errors
+///
+/// Returns what [`show`] returns, and [`Error::Print`] when the text can't be written to `out`.
+/// Returns [`Error::State`] when the record that the engineer was shown the suggestions can't be
+/// written.
 pub fn print(
     hc: &impl Hc,
     root: &Path,

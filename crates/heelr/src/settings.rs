@@ -363,6 +363,11 @@ impl Shown {
 }
 
 /// The engineer's settings in `file`, each with the value it has.
+///
+/// # Errors
+///
+/// Returns [`Error::NoConfigFolder`] when `file` is `None`, and [`Error::Settings`] when the file
+/// can't be read or holds a value Heelr refuses.
 pub fn show(file: Option<&Path>) -> Result<Shown, Error> {
     let file = file.ok_or(Error::NoConfigFolder)?;
     let set = read(Some(file))?;
@@ -497,6 +502,11 @@ pub fn file_from_env() -> Option<PathBuf> {
 
 /// What the settings file at `path` sets. A file that isn't there sets nothing, and so
 /// does no path.
+///
+/// # Errors
+///
+/// Returns [`Error::Settings`] when the file is there and can't be read, or holds settings that
+/// [`parse`] refuses.
 pub fn read(path: Option<&Path>) -> Result<Set, Error> {
     let Some(path) = path else {
         return Ok(Set::default());
@@ -515,6 +525,11 @@ pub fn read(path: Option<&Path>) -> Result<Set, Error> {
 /// error. A key this version doesn't know is ignored, so a later version can add one. A
 /// setting it does know is refused unless its value is one it takes: a whole number from 1
 /// up, or `true` or `false` for a switch.
+///
+/// # Errors
+///
+/// Returns [`Error::Settings`] when `text` isn't a JSON object, or a setting it knows has a value
+/// it doesn't take.
 pub fn parse(text: &str, path: &Path) -> Result<Set, Error> {
     let refused = |reason: String| Error::Settings {
         path: path.to_path_buf(),

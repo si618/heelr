@@ -46,6 +46,11 @@ impl Platform {
 
 /// The state folder: the one `HEELR_STATE` names, else the platform's own. `var` reads an
 /// environment variable. A variable set to nothing counts as unset.
+///
+/// # Errors
+///
+/// Returns [`Error::NoStateFolder`] when neither `HEELR_STATE` nor the platform's own variables
+/// name a folder.
 pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, Error> {
     let folder = |name: &str| {
         var(name)
@@ -69,6 +74,10 @@ pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Resul
 }
 
 /// The state folder for this process.
+///
+/// # Errors
+///
+/// Returns [`Error::NoStateFolder`] when no environment variable names a state folder.
 pub fn root_from_env() -> Result<PathBuf, Error> {
     root(Platform::current(), |name| env::var_os(name))
 }
@@ -96,6 +105,10 @@ impl Demo {
 }
 
 /// The demo that the `demo.json` at `path` holds. `None` when no file is there.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the file can't be read, or doesn't hold a demo.
 pub fn read_demo(path: &Path) -> Result<Option<Demo>, Error> {
     let failed = |source| Error::State {
         path: path.to_path_buf(),
@@ -132,6 +145,11 @@ impl Space {
     /// letters, digits, `-`, and `_` is refused. While the space runs a demo, this is the
     /// demo's state, so every command shows the demo and the space's own logs stay as
     /// they were.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SpaceName`] when `space` can't be a folder name, and [`Error::State`] when
+    /// the space's `demo.json` can't be read.
     pub fn new(root: &Path, space: &str) -> Result<Self, Error> {
         let own = Self::own(root, space)?;
         let Some(demo) = read_demo(&own.demo_pointer())? else {
@@ -146,6 +164,11 @@ impl Space {
     }
 
     /// The space's own folder under `root`, whether or not it runs a demo.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SpaceName`] when `space` is empty or holds anything but letters, digits,
+    /// `-`, and `_`.
     pub fn own(root: &Path, space: &str) -> Result<Self, Error> {
         let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
         if space.is_empty() || !space.chars().all(plain) {
@@ -527,6 +550,10 @@ impl Log {
 
     /// Adds one record as the last line, and creates the file and its folder when they
     /// don't exist. It waits while another process reads or writes the log.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log or its folder can't be created, locked, or written.
     pub fn append<T: Serialize>(&self, record: &T) -> Result<(), Error> {
         self.try_append(record)
             .map_err(|source| self.failed(source))
@@ -536,6 +563,11 @@ impl Log {
     /// no other process adds a line in between. `next` gives the record to append, or
     /// `None` to append nothing, and a result for the caller. An error from `next` appends
     /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log can't be opened, locked, read, or written. Passes on
+    /// any error from `next`.
     pub fn append_after<T, R>(
         &self,
         next: impl FnOnce(Vec<T>) -> Result<(Option<T>, R), Error>,
@@ -550,6 +582,11 @@ impl Log {
     /// the record goes in, such as the file the record names. When the record can't be
     /// appended, `undo` runs before the lock ends, with the result `next` gave, so it can
     /// take that write back. An error from `next` appends nothing and skips `undo`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log can't be opened, locked, read, or written. Passes on
+    /// any error from `next`.
     pub fn append_after_or_undo<T, R>(
         &self,
         next: impl FnOnce(Vec<T>) -> Result<(Option<T>, R), Error>,
@@ -566,6 +603,11 @@ impl Log {
 
     /// Does what [`Log::append_after_or_undo`] does, for a `next` that gives any number of
     /// records, which go in together as one write.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log can't be opened, locked, read, or written. Passes on
+    /// any error from `next`.
     pub fn append_all_after_or_undo<T, R>(
         &self,
         next: impl FnOnce(Vec<T>) -> Result<(Vec<T>, R), Error>,
@@ -616,6 +658,11 @@ impl Log {
     /// `then` tells about the record finds it there. When `then` fails, the record is
     /// taken out again, and the log is as it was. An error from `next` appends nothing.
     /// `next` passes `then` what it needs as the second value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log can't be opened, locked, read, or written. Passes on
+    /// any error from `next` or `then`.
     pub fn append_then<T, P, R>(
         &self,
         next: impl FnOnce(Vec<T>) -> Result<(T, P), Error>,
@@ -661,6 +708,11 @@ impl Log {
     /// Takes out every record that `keep` refuses, under one lock, and says how many went.
     /// Each line that stays is left byte for byte as it was, and so is a line that isn't a
     /// record. A log that doesn't exist yet stays that way.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log is there and can't be opened, locked, read, or
+    /// written.
     pub fn retain<T: DeserializeOwned>(
         &self,
         mut keep: impl FnMut(&T) -> bool,
@@ -703,6 +755,11 @@ impl Log {
     /// refuses the change with an error, which leaves the log as it was. `each` then says
     /// what becomes of each record. A line that stays is left byte for byte as it was, and
     /// so is a line that isn't a record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log is there and can't be opened, locked, read, or
+    /// written. Passes on any error from `plan`.
     pub fn amend<T, R>(
         &self,
         plan: impl FnOnce(&[T]) -> Result<R, Error>,
@@ -736,6 +793,11 @@ impl Log {
     /// leaves the log as it was. It passes `then` what it needs as the second value. When
     /// `then` fails, the log is written back as it was. A line that stays is left byte for
     /// byte as it was, and so is a line that isn't a record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log can't be opened, locked, read, or written. Passes on
+    /// any error from `plan` or `then`.
     pub fn move_then<T, P, R>(
         &self,
         plan: impl FnOnce(&[T]) -> Result<(Moves<T>, P), Error>,
@@ -830,6 +892,10 @@ impl Log {
     }
 
     /// Every record in the log. A log that doesn't exist yet holds none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log is there and can't be opened, locked, or read.
     pub fn read<T: DeserializeOwned>(&self) -> Result<Records<T>, Error> {
         self.try_read().map_err(|source| self.failed(source))
     }
@@ -837,6 +903,10 @@ impl Log {
     /// The last `most` records, oldest first, read from the log's last [`TAIL_BYTES`]
     /// bytes alone, so a long log costs no more to read than a short one. Fewer come back
     /// when those bytes hold fewer. A log that doesn't exist yet holds none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log is there and can't be opened, locked, or read.
     pub fn tail<T: DeserializeOwned>(&self, most: usize) -> Result<Vec<T>, Error> {
         self.try_tail(most).map_err(|source| self.failed(source))
     }
@@ -845,6 +915,10 @@ impl Log {
     /// the log from its end, [`BACK_BYTES`] at a time, so a caller that stops early reads no
     /// more of a long log than of a short one. A line that isn't a record is skipped, and a
     /// log that doesn't exist yet holds none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the log is there and can't be opened, locked, or read.
     pub fn back<T: DeserializeOwned>(&self, mut each: impl FnMut(T) -> bool) -> Result<(), Error> {
         self.try_back(BACK_BYTES, &mut each)
             .map_err(|source| self.failed(source))
@@ -1031,6 +1105,11 @@ pub(crate) fn lock_file(path: &Path) -> Result<File, Error> {
 /// when it doesn't exist. Nothing that reads the file while it's written again gets half
 /// of it. The file beside it carries this process's id, so two programs that write the
 /// same file at once don't share one.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the folder can't be created, or the file can't be written or moved
+/// into place.
 pub fn write_whole(path: &Path, text: &str) -> Result<(), Error> {
     try_write_whole(path, text).map_err(|source| Error::State {
         path: path.to_path_buf(),
@@ -1039,6 +1118,11 @@ pub fn write_whole(path: &Path, text: &str) -> Result<(), Error> {
 }
 
 /// [`write_whole`] for a file outside the state folder, so the caller names the failure.
+///
+/// # Errors
+///
+/// Returns the I/O error when the folder can't be created, or the file can't be written or moved
+/// into place.
 pub fn try_write_whole(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;

@@ -972,6 +972,14 @@ fn ask_to_publish<'h>(
 /// With `debug`, `out` also gets each line of `hc events` and what came of it. `settings`
 /// is the engineer's settings file, which a review reads `review.rounds` from, and the
 /// watcher `clean.auto`.
+///
+/// # Errors
+///
+/// Returns [`Error::SpaceClosed`] once the space has no terminal left but this one, and
+/// [`Error::EventsEnded`] when `again` stops following `hc events` after it ends. Returns
+/// [`Error::WatcherExists`] when the space already has a watcher, and the error `hc` reports when
+/// `again` gives up on starting `hc events`. Returns [`Error::State`] when the news log can't be
+/// read at the start.
 #[expect(clippy::too_many_arguments, reason = "the arguments of `heelr watch`")]
 pub fn watch(
     hc: &impl Hc,

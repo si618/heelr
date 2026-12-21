@@ -69,6 +69,14 @@ pub(crate) fn show_command(space: &str) -> String {
 /// Writes the next reflection of the space `named`, else of the space of the terminal this
 /// runs in, and starts a reflector on it. One reflector reads in a space at a time. The
 /// drover and the engineer can run it.
+///
+/// # Errors
+///
+/// Returns the error [`crate::roles::check`] gives when this terminal can't run `heelr reflect`,
+/// and [`Error::NoSpaceState`] for a space with no state folder. Returns [`Error::NoTemplate`] when
+/// `hc` has no reflector template, [`Error::ReflectorRunning`] when a reflector already reads, and
+/// [`Error::ReflectorNotStarted`] when `hc` can't start one. Returns [`Error::State`] when the
+/// space's state can't be read or written.
 pub fn read(
     hc: &impl Hc,
     root: &Path,

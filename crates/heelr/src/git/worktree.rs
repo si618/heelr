@@ -19,6 +19,10 @@ pub struct Repository {
 /// The repository `folder` is in, or `None` when it's in none. A bare repository's own
 /// folder counts, though it has no work tree, and so does a folder whose `.git` file
 /// points at one.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn repository_of(folder: &Path) -> Result<Option<Repository>, Error> {
     // `-z` would keep a path with a line break whole, and needs git 2.36. An older git
     // refuses it, which would read as no repository at all.
@@ -41,6 +45,11 @@ fn parse_main(printed: &str) -> Option<Repository> {
 /// may be gone: git lists a worktree whose folder was deleted until it's pruned, and
 /// refuses a new one there. Git names a worktree with `/` on Windows, where a path Heelr
 /// joins has `\`, so a listed path matches by its name and its parent's canonical path.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git worktree list` fails, as it does outside a repository, and
+/// [`Error::GitNotStarted`] when git can't start.
 pub fn listed_at(folder: &Path, path: &Path) -> Result<bool, Error> {
     let printed = git(folder, &["worktree", "list", "--porcelain"], None)?;
     let parent = |at: &Path| at.parent().and_then(|parent| parent.canonicalize().ok());
@@ -54,12 +63,20 @@ pub fn listed_at(folder: &Path, path: &Path) -> Result<bool, Error> {
 }
 
 /// Whether the repository `folder` is in has a branch called `branch`.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn has_branch(folder: &Path, branch: &str) -> Result<bool, Error> {
     Ok(commit(folder, &format!("refs/heads/{branch}"))?.is_some())
 }
 
 /// Whether `folder` is the top of a work tree on `branch`, at `commit`, with nothing
 /// changed and no file git doesn't know of: a worktree that holds no work yet.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
 pub fn untouched(folder: &Path, branch: &str, commit: &str) -> Result<bool, Error> {
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
     if !root(folder).is_ok_and(|top| same(&top, folder)) {
@@ -76,6 +93,11 @@ pub fn untouched(folder: &Path, branch: &str, commit: &str) -> Result<bool, Erro
 /// Moves the branch the worktree at `folder` is on to `commit`, and its files with it.
 /// Git refuses when a change in the worktree would be lost, so it's for a worktree that
 /// [`untouched`] says holds no work.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git reset` fails, as it does when a change would be lost, and
+/// [`Error::GitNotStarted`] when git can't start.
 pub fn move_to(folder: &Path, commit: &str) -> Result<(), Error> {
     git(folder, &["reset", "--quiet", "--keep", commit], None).map(drop)
 }
@@ -84,6 +106,11 @@ pub fn move_to(folder: &Path, commit: &str) -> Result<(), Error> {
 /// in. Git refuses a worktree with changes in it, and removes one whose folder is gone as
 /// it removes its listing. A branch that's gone is left as it is. The branch goes even when
 /// no other branch holds its commits, so the caller checks first, as [`local_commits`] does.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when git refuses to remove the worktree or delete the branch, and
+/// [`Error::GitNotStarted`] when git can't start.
 pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
     let path = path.to_string_lossy();
     git(folder, &["worktree", "remove", &path], None)?;
@@ -99,6 +126,11 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
 /// merge makes does, though no remote holds the branch's commits. A branch that isn't
 /// there has none either. A commit made after the merge changes the branch's whole change,
 /// so it counts, and so does every commit of a branch whose pull request closed unmerged.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when git can't count the branch's commits or compare them with a
+/// remote-tracking branch, and [`Error::GitNotStarted`] when git can't start.
 pub fn local_commits(folder: &Path, branch: &str) -> Result<u32, Error> {
     if !has_branch(folder, branch)? {
         return Ok(0);
@@ -227,6 +259,11 @@ fn change(folder: &Path, from: &str, to: &str) -> Result<String, Error> {
 /// Adds a worktree at `path` on a new branch called `branch`, which starts at `start`, to
 /// the repository `folder` is in. Git refuses a branch that exists, and a `path` that
 /// holds anything.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `path` isn't valid UTF-8 or `git worktree add` fails, and
+/// [`Error::GitNotStarted`] when git can't start.
 pub fn add_worktree(folder: &Path, path: &Path, branch: &str, start: &str) -> Result<(), Error> {
     let Some(path) = path.to_str() else {
         return Err(Error::Git {

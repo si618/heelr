@@ -69,6 +69,10 @@ pub(crate) fn keep(space: &Space, waiting: &Waiting) -> Result<(), Error> {
 
 /// The submissions in the space that still wait for a worker, the earliest first. One
 /// that was sent, or whose run `heelr run done` ended, waits no longer.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's inbox log can't be read.
 pub fn waiting(space: &Space) -> Result<Vec<Waiting>, Error> {
     let mut waiting: Vec<Waiting> = Vec::new();
     for record in space.inbox().read::<Record>()?.records {
@@ -126,6 +130,10 @@ pub struct Waited {
 
 /// What became of each submission of the review of `worktree` that waited for a worker
 /// and waits no longer, the earliest first.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's inbox log can't be read.
 pub fn waited(space: &Space, worktree: &str) -> Result<Vec<Waited>, Error> {
     // A new review under the same name counts its submissions from S1 again, so a
     // submission that starts to wait forgets what became of an earlier one with its id.
@@ -162,6 +170,10 @@ pub fn waited(space: &Space, worktree: &str) -> Result<Vec<Waited>, Error> {
 }
 
 /// The submissions of the review of `worktree` that still wait for a worker.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's inbox log can't be read.
 pub fn of_worktree(space: &Space, worktree: &str) -> Result<Vec<Waiting>, Error> {
     let mut waiting = waiting(space)?;
     waiting.retain(|kept| kept.worktree == worktree);
@@ -578,7 +590,7 @@ mod tests {
         let sent = waited[0]
             .sent
             .as_ref()
-            .expect("the watcher recorded the worker");
+            .expect("the watcher should have recorded the worker");
         assert_eq!(sent.run, "fix-anchors");
         assert_eq!(sent.address, "t3");
         assert_eq!(sent.reached, crate::fixes::Reached::Live);
@@ -597,7 +609,7 @@ mod tests {
         let sent = waited[0]
             .sent
             .as_ref()
-            .expect("the watcher recorded the worker");
+            .expect("the watcher should have recorded the worker");
         assert_eq!(sent.address, "t99");
         assert_eq!(sent.reached, crate::fixes::Reached::Fresh);
     }

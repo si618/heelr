@@ -13,6 +13,12 @@ use crate::state::Space;
 
 /// What the review of `run` owes, for a run whose last news says its review started.
 /// `None` when the run's delivery gets no review.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's progress, news, or review logs can't be read. Passes
+/// on the error `git` reports for the delivery's folder, and [`Error::Checks`] when the base's
+/// `.heelr.json` can't be read.
 pub fn owed_at_start(space: &Space, run: &str) -> Result<Option<Owed>, Error> {
     let Ok((folder, worktree)) = reviewed_in(space, run)? else {
         return Ok(None);

@@ -164,6 +164,10 @@ pub struct FirstMessage {
 }
 
 /// Reads the output of `hc run --json`.
+///
+/// # Errors
+///
+/// Returns the `serde_json` error when the text isn't the JSON of a started terminal.
 pub fn parse_started(json: &str) -> Result<Started, serde_json::Error> {
     serde_json::from_str(json)
 }
@@ -188,6 +192,10 @@ impl Typed {
 }
 
 /// Reads the output of `hc send --json`.
+///
+/// # Errors
+///
+/// Returns the `serde_json` error when the text isn't the JSON of a typed line.
 pub fn parse_typed(json: &str) -> Result<Typed, serde_json::Error> {
     serde_json::from_str(json)
 }
@@ -222,6 +230,10 @@ pub fn first_message(template: &str, task: &str) -> Option<String> {
 }
 
 /// Reads the output of `hc templates --json`.
+///
+/// # Errors
+///
+/// Returns the `serde_json` error when the text isn't a JSON listing of templates.
 pub fn parse_templates(json: &str) -> Result<Vec<String>, serde_json::Error> {
     serde_json::from_str::<Templates>(json)
         .map(|listing| listing.templates.into_iter().map(|t| t.name).collect())

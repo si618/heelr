@@ -589,6 +589,12 @@ fn brief_time(space: &Space, run: &str) -> Option<u64> {
 /// `days` days stays, and so does a review with a round that new, and a closed space that
 /// wrote a file in those days, and a line of the watcher's log from them. A space's watcher runs
 /// this when `clean.auto` is on, so nothing goes that the engineer can still see.
+///
+/// # Errors
+///
+/// Returns [`Error::SpaceName`] when `space` can't be a folder name, and [`Error::State`] when a
+/// state file can't be read or removed. Passes on the error `hc` reports when it can't list the
+/// terminals, and [`Error::Git`] when a round's ref can't be removed.
 pub fn clean_hidden(
     hc: &impl Hc,
     root: &Path,
@@ -609,6 +615,12 @@ pub fn clean_hidden(
 /// when its worktree's folder is gone, with its rounds' refs. The review of a worktree
 /// that's still there stays, whatever became of its run. The watcher's log keeps its newest
 /// [`watch::LINES_KEPT`] lines. Every other space on the machine that has closed goes whole.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when a
+/// state file can't be read or removed, and passes on what `hc` and git report when they fail.
 pub fn clean(
     hc: &impl Hc,
     root: &Path,
@@ -627,6 +639,12 @@ pub fn clean(
 /// Removes what [`clean`] listed when it gave out `listed`, which is [`Items::listed`].
 /// When something changed since, it removes nothing, and gives the new list with `changed`
 /// set. A line of the watcher's log that became old since stays, and is no such change.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when a
+/// state file can't be read or removed, and passes on what `hc` and git report when they fail.
 pub fn clean_listed(
     hc: &impl Hc,
     root: &Path,

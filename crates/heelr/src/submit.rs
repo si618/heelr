@@ -344,6 +344,18 @@ fn marked(entries: &[Entry], to_send: &[marks::LatestMark]) -> Vec<MarkedAnswer>
 /// earlier one goes with it, to the worker of the run last delivered in the worktree. A
 /// worker that can't be reached leaves nothing submitted, so the comments stay pending. With
 /// no run delivered there, the submission is recorded and nobody is sent it.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when `folder` isn't in a worktree under review, and
+/// [`Error::NoRound`] when `said` names a round the review lacks. Returns [`Error::SubmitEmpty`] or
+/// [`Error::SubmitRepeats`] when the submission says nothing new. It passes on failures to read or
+/// write the state folder, list the space, or reach the worker.
+///
+/// # Panics
+///
+/// Panics when the review has no round. That can't happen, because `findings::review_of` refuses
+/// such a review first.
 pub fn submit(
     hc: &impl Hc,
     space: &Space,
@@ -363,7 +375,7 @@ pub fn submit(
             })?,
         None => rounds
             .last()
-            .expect("`review_of` refuses a review with no round"),
+            .expect("`review_of` should refuse a review with no round"),
     };
     let body = said
         .body
@@ -852,6 +864,10 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sent: &Contents)
 /// The submissions that say something of round `n` of the review of `worktree`, the
 /// earliest first: each one whose verdict is on the round, and each later one that sent
 /// a comment made on it, or a mark or a follow-up on one of its comments or findings.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads log can't be read.
 pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Submission>, Error> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     let made_on_round = |id: &String| {
@@ -876,6 +892,10 @@ pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Submission>
 /// The comments pending on a round before round `n` of the review of `worktree`, which no
 /// submission has sent, the earliest first. A submission of round `n` sends them with
 /// the round's own.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the review's threads log can't be read.
 pub fn pending_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Comment>, Error> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(pending(&entries, n)
@@ -915,6 +935,12 @@ impl Read {
 
 /// The submission with the id `id` of the review of the worktree `folder` is in, as its
 /// worker reads it. The id must be one the review's log holds, so it names no other file.
+///
+/// # Errors
+///
+/// Returns [`Error::NoReview`] when `folder` isn't in a worktree under review, and
+/// [`Error::NoSubmission`] when the review has no submission `id`. Returns [`Error::State`] when
+/// the log or the submission's file can't be read.
 pub fn read(space: &Space, folder: &Path, id: &str) -> Result<Read, Error> {
     let (worktree, _) = findings::review_of(space, folder)?;
     let none = || Error::NoSubmission {

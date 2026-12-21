@@ -88,6 +88,11 @@ impl Place {
     /// not. A space's own file that isn't settings is ignored whole, because it's in the
     /// state folder, where an agent's tools can write: it sets nothing, and its news says
     /// why. The engineer's file is refused, naming the key, as before the levels.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Settings`] when the engineer's file can't be read, isn't settings, or gives
+    /// a key a value it doesn't take. A space's own file never fails this way.
     pub fn read(&self) -> Result<Set, Error> {
         match read(Some(&self.file)) {
             Ok(set) => Ok(set),
@@ -129,6 +134,12 @@ pub struct Levels {
 
 /// The levels `space` reads. A space that reads no settings, as a demo's, gets none. Each level's file is compared with
 /// the space's last-seen copy of it, and a difference is news in the space: [`seen`].
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when a last-seen copy or the space's news can't be read or written.
+/// Returns [`Error::Settings`] when a level's file can't be read, or the engineer's file isn't
+/// settings.
 pub fn levels(space: &Space, at: u64) -> Result<Levels, Error> {
     if !space.reads_settings() {
         return Ok(Levels::default());
@@ -188,6 +199,13 @@ pub fn switch(key: Key, project: &Set, levels: &Levels) -> bool {
 /// log still names: each is recorded as removed, so the log says what the file holds, and
 /// the space's news names it and how to set it again. A key that `changes`
 /// sets is never one of them, because the same call writes it.
+///
+/// # Errors
+///
+/// Returns a role error such as [`Error::EngineersCommand`] when an agent's terminal runs it.
+/// Returns [`Error::Settings`] when the engineer's file isn't settings or a key doesn't take its
+/// value. Returns [`Error::State`] when the file, its change log, or the space's news can't be
+/// written.
 pub fn write(
     hc: &impl Hc,
     by: Command,

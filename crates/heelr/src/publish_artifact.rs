@@ -124,6 +124,10 @@ impl Changed {
 
 /// The publisher's setting for the space. It's off, with no URL, until
 /// `heelr report artifact` runs.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the publisher's settings log can't be read.
 pub fn setting(space: &Space) -> Result<Setting, Error> {
     let mut changes = space.report_artifact().read::<Setting>()?.records;
     Ok(changes.pop().unwrap_or_default())
@@ -139,6 +143,11 @@ fn setting_when_on(space: &Space) -> Result<Option<Setting>, Error> {
 /// Why `request` no longer asks for what's recorded, or `None` while it still does. It's
 /// unwanted once the publisher or the report is off, and once it names an artifact other
 /// than the one recorded now, as a request for a new artifact does after a URL is recorded.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the publisher's or the report's settings can't be read, and
+/// [`Error::PagePath`] when the page's path can't go in quotes.
 pub fn unwanted(space: &Space, request: &Request) -> Result<Option<&'static str>, Error> {
     let Some(setting) = setting_when_on(space)? else {
         return Ok(Some("publishing is off"));
@@ -148,6 +157,13 @@ pub fn unwanted(space: &Space, request: &Request) -> Result<Option<&'static str>
 }
 
 /// Makes one change to the publisher's setting for `space`, or for the space this runs in.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] or [`Error::SpaceName`] when there's no usable space, and
+/// [`Error::ArtifactUrl`] for a URL that isn't an artifact's. Returns [`Error::State`] when the
+/// space's settings can't be read or written, and the error `hc` reports when it can't describe
+/// this terminal.
 pub fn change(
     hc: &impl Hc,
     root: &Path,
@@ -284,6 +300,11 @@ impl Asker {
     /// the page exists, and the settings are then left unread for [`CHECK_EVERY_MS`].
     /// Call [`Asker::sent`] once the request has reached the drover. Until then the
     /// request stays due.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the publisher's or the report's settings can't be read, and
+    /// [`Error::PagePath`] when the page's path can't go in quotes.
     pub fn due(&mut self, space: &Space, at: u64) -> Result<Option<Request>, Error> {
         let within = |since: u64, time: u64| at.saturating_sub(since) < time;
         let too_soon = self.sent.is_some_and(|sent| within(sent.at, ASK_EVERY_MS));

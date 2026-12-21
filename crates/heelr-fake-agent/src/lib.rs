@@ -410,8 +410,18 @@ pub trait World {
     fn sleep(&mut self, ms: u64);
     /// Runs a program in `folder`, and waits for it. The program gets no input, so it
     /// can't take a message meant for the agent. The error says why it failed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that says why when `argv` names no program, the program doesn't start, or
+    /// it exits with a failure.
     fn run(&mut self, argv: &[String], folder: &Path) -> Result<(), String>;
     /// Runs a program in `folder` as [`World::run`] does, and gives what it printed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that says why, as [`World::run`] does, when the program can't start or
+    /// fails.
     fn output(&mut self, argv: &[String], folder: &Path) -> Result<String, String>;
 }
 

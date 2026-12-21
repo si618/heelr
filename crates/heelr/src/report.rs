@@ -168,6 +168,10 @@ impl Switched {
 
 /// Whether the space's watcher keeps the page up to date. It doesn't until
 /// `heelr report on` runs for the space.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's report switch log can't be read.
 pub fn is_on(space: &Space) -> Result<bool, Error> {
     let turns = space.report_switch().read::<Switch>()?.records;
     Ok(turns.last().is_some_and(|turn| turn.on))
@@ -175,6 +179,13 @@ pub fn is_on(space: &Space) -> Result<bool, Error> {
 
 /// Turns the report on for `space`, or for the space this runs in, and renders the page.
 /// A copy that can't be made doesn't keep the report off.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when
+/// the page or the switch can't be written, and the error `hc` reports when it can't list the
+/// space's terminals.
 pub fn turn_on(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Switched, Error> {
     let space_id = space_of(hc, space)?;
     let rendered = render(hc, root, Some(&space_id), at)?;
@@ -195,6 +206,12 @@ pub fn turn_on(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Resul
 
 /// Turns the report off for `space`, or for the space this runs in. The page stays where
 /// it is, as it last was.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when
+/// the switch can't be written, and the error `hc` reports when it can't describe this terminal.
 pub fn turn_off(
     hc: &impl Hc,
     root: &Path,
@@ -221,6 +238,13 @@ pub fn turn_off(
 /// space's folder under `root`. The live terminals come from `hc`. The page is then
 /// copied to the place `heelr report file` set, when it set one. A copy that can't be
 /// made is reported in what this returns, because the page itself is rendered.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
+/// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when
+/// the space's logs can't be read or the page can't be written, and the error `hc` reports when it
+/// can't list the space's terminals. A copy that fails isn't an error.
 pub fn render(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Rendered, Error> {
     let space_id = space_of(hc, space)?;
     let (rendered, html) = render_unpublished(hc, root, &space_id, at)?;
@@ -251,6 +275,11 @@ pub(crate) fn render_unpublished(
 /// Builds the page for the space with the id `space_id` from the live terminals in
 /// `live`, and writes it to the space's folder under `root`. It calls nothing but the
 /// file system, so the watcher can render on every change. It publishes nothing.
+///
+/// # Errors
+///
+/// Returns [`Error::SpaceName`] when `space_id` can't be a folder name, and [`Error::State`] when
+/// the space's logs can't be read or the page can't be written.
 pub fn render_live(
     root: &Path,
     space_id: &str,
@@ -322,6 +351,11 @@ fn live(hc: &impl Hc, root: &Path, space_id: &str) -> Result<Vec<Live>, Error> {
 /// Gathers what the page shows for the space with the id `space_id`: the terminals in
 /// `live`, and what the space's logs hold. A run with no live terminal is shown for a
 /// day after its last progress or news, whichever it made.
+///
+/// # Errors
+///
+/// Returns [`Error::SpaceName`] when `space_id` can't be a folder name, and [`Error::State`] when
+/// the space's progress or news can't be read.
 pub fn page_of(root: &Path, space_id: &str, live: Vec<Live>, at: u64) -> Result<Page, Error> {
     let folder = Space::new(root, space_id)?;
 

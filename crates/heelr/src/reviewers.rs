@@ -121,6 +121,10 @@ impl Listed {
 
 /// The reviewers folder that goes with the settings file `settings`. `None` when no
 /// variable names a config folder.
+///
+/// # Errors
+///
+/// Returns [`Error::NoConfigFolder`] when `settings` is `None` or has no parent folder.
 pub fn folder(settings: Option<&Path>) -> Result<PathBuf, Error> {
     settings
         .and_then(Path::parent)
@@ -152,6 +156,11 @@ fn read(name: &str, path: PathBuf) -> Result<ReviewerFile, Error> {
 /// a name `standards` had. Neither is one named `verifier` or `fixes`, because a round keeps
 /// a file of its own under each. A file that can't be read is listed with that as its
 /// description, so one bad file doesn't hide the rest.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when `folder` is there and can't be read. A reviewer file that can't be
+/// read is listed, not returned as an error.
 pub fn list(folder: &Path) -> Result<Listed, Error> {
     let mut reviewers: Vec<ReviewerFile> = playbook::files(folder)?
         .into_iter()
@@ -182,6 +191,12 @@ pub fn list(folder: &Path) -> Result<Listed, Error> {
 
 /// The reviewer named `name`: the file in `folder`, else the one Heelr builds in. The
 /// error for one that's neither names those a playbook can name.
+///
+/// # Errors
+///
+/// Returns [`Error::ReviewerName`] when `name` can't be a reviewer's name, and
+/// [`Error::NoReviewer`] when no file or built-in reviewer has it. Returns [`Error::State`] when
+/// its file can't be read.
 pub fn find(folder: &Path, name: &str) -> Result<ReviewerFile, Error> {
     let reviewer = Reviewer::named(name).map_err(|_| Error::ReviewerName {
         name: name.to_string(),
@@ -205,6 +220,11 @@ pub fn find(folder: &Path, name: &str) -> Result<ReviewerFile, Error> {
 /// The reviewers a space with `playbook` keeps a copy of, read from `folder`: each one the
 /// playbook names, once, in its order, and no other. None when the playbook names none, so
 /// its review reads the ones Heelr builds in. Refuses a name that's no reviewer.
+///
+/// # Errors
+///
+/// Returns the error [`find`] reports for a name the playbook gives: [`Error::ReviewerName`],
+/// [`Error::NoReviewer`], or [`Error::State`].
 pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<ReviewerFile>, Error> {
     let mut found: Vec<ReviewerFile> = Vec::new();
     let Some(named) = playbook.reviewers() else {
@@ -223,6 +243,11 @@ pub fn of_playbook(folder: &Path, playbook: &Playbook) -> Result<Vec<ReviewerFil
 /// The reviewers a round of a review in `space` starts, in the order it starts them: the
 /// ones the space's playbook names, each once, and no other. A space with no playbook, or
 /// with one that names none, has the ones the default playbook names.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's playbook is there and can't be read, and
+/// [`Error::ReviewerName`] when it names something that can't be a reviewer.
 pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
     let path = space.playbook();
     let named = match fs::read_to_string(&path) {
@@ -246,6 +271,11 @@ pub fn of_space(space: &Space) -> Result<Vec<Reviewer>, Error> {
 /// with. A round that kept none, because it started none yet or is from before a round
 /// kept them, has the ones the space's reviews have now and the three every round had. So a
 /// playbook that changes while a round is read doesn't change who the round waits for.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the round's list of reviewers, or the space's playbook, can't be
+/// read. Returns [`Error::ReviewerName`] when either names something that can't be a reviewer.
 pub fn of_round(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
     let path = space.reviewers(worktree, n);
     let text = match fs::read_to_string(&path) {
@@ -287,6 +317,12 @@ fn unkept(space: &Space) -> Result<Vec<Reviewer>, Error> {
 /// the round the first time it's asked. None for a round that started a reviewer and kept
 /// no list: it's from before a round kept one, or `heelr review start --read` started its
 /// reviewer by hand, and either way it gets no more.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the round's list, the review's threads, or the space's playbook
+/// can't be read, or the list can't be written. Returns [`Error::ReviewerName`] when a list names
+/// something that can't be a reviewer.
 pub fn starting(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, Error> {
     let path = space.reviewers(worktree, n);
     if !path.is_file() {
@@ -307,6 +343,11 @@ pub fn starting(space: &Space, worktree: &str, n: u32) -> Result<Vec<Reviewer>, 
 /// kept a list that leaves it out. `heelr review start --read` starts `standards` in a
 /// round whose playbook might not name it, and a round waits only for the reviewers it
 /// kept. A round that kept none already counts `standards`.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the round's list of reviewers can't be read or written, and
+/// [`Error::ReviewerName`] when it names something that can't be a reviewer.
 pub fn add(space: &Space, worktree: &str, n: u32, reviewer: Reviewer) -> Result<(), Error> {
     let path = space.reviewers(worktree, n);
     if !path.is_file() {
@@ -324,6 +365,11 @@ pub fn add(space: &Space, worktree: &str, n: u32, reviewer: Reviewer) -> Result<
 /// The reviewer that `name` is in round `n` of the review of `worktree`, or in the space's
 /// reviews when `round` is `None`. Refuses one the round doesn't have, so a name that's
 /// typed wrong records nothing.
+///
+/// # Errors
+///
+/// Returns [`Error::NotAReviewer`] when the round, or the space's reviews, don't have the reviewer
+/// `name`. Passes on the error from reading the reviewers, such as [`Error::State`].
 pub fn named_in(space: &Space, round: Option<(&str, u32)>, name: &str) -> Result<Reviewer, Error> {
     let reviewers = match round {
         Some((worktree, n)) => of_round(space, worktree, n)?,
@@ -343,6 +389,11 @@ pub fn named_in(space: &Space, round: Option<(&str, u32)>, name: &str) -> Result
 
 /// What `reviewer` reads for in a review in `space`: the space's copy of its file, else the
 /// one Heelr builds in.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's copy of the file can't be read, and
+/// [`Error::NoReviewer`] when the space has no copy and Heelr builds none in under that name.
 pub fn of_reviewer(space: &Space, reviewer: Reviewer) -> Result<ReviewerFile, Error> {
     let name = reviewer.name();
     let path = space.reviewer_file(name);

@@ -109,6 +109,14 @@ impl Done {
 /// its branch. Before it records anything, it refuses a run Heelr made no worktree for, a
 /// worktree with changes no commit holds, and a branch with commits no remote holds, as
 /// [`git::local_commits`] counts them.
+///
+/// # Errors
+///
+/// Returns [`Error::RunName`] for a bad run name, [`Error::OtherSpace`] for another space, and
+/// [`Error::UnknownRun`] when nothing in the space names the run. Returns [`Error::RunUncommitted`]
+/// when its work has uncommitted changes, and with `remove_worktree`, [`Error::RunNoWorktree`] or
+/// [`Error::RunNotPushed`]. Returns [`Error::State`] when the space's logs can't be read or
+/// written, and the error `hc` reports when it can't end the worker's terminal.
 pub fn done(
     hc: &impl Hc,
     root: &std::path::Path,

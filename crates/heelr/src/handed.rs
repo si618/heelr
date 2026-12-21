@@ -74,6 +74,10 @@ impl Reach {
 /// Records that the watcher told the drover of work that found the worker of `run` at
 /// `reach`, so a watcher that starts again knows where the work the run waits on found it.
 /// Work taken back, or told as no news, records nothing, so it can't hide that work.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's `inbox.jsonl` can't be written.
 pub fn reached(space: &Space, run: &str, reach: &Reach) -> Result<(), Error> {
     space.inbox().append(&Record::Reached {
         run: run.to_string(),
@@ -95,6 +99,10 @@ struct Line {
 /// [`reached`] recorded it. Work told as news of a run since ends the run's earlier reach,
 /// so a reach that couldn't be written leaves the run with none. A watcher that starts
 /// reads it, because the news log doesn't hold it.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's `inbox.jsonl` can't be read.
 pub fn reaches(space: &Space) -> Result<std::collections::BTreeMap<String, Reach>, Error> {
     let mut reaches = std::collections::BTreeMap::new();
     for line in space.inbox().read::<Line>()?.records {
@@ -252,6 +260,11 @@ const HANDING_TRIED: Duration = Duration::from_millis(250);
 /// while a command holds [`handing`], because the outcome of the work it's handing isn't
 /// known yet. The watcher doesn't wait for it: the command labels the drover once it
 /// knows, and the watcher reads again then, or at its next heartbeat.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the handing lock can't be opened or taken, or the space's
+/// `inbox.jsonl` can't be read.
 pub fn untold(space: &Space) -> Result<Option<Vec<Untold>>, Error> {
     let lock = handing_file(space)?;
     let tried = Instant::now();

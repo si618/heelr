@@ -186,6 +186,10 @@ impl Report {
 }
 
 /// The live terminals in the space with the id `space`, with no progress attached.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the space's terminals or describe one of them.
 pub fn live(hc: &impl Hc, space: &str) -> Result<Vec<Entry>, Error> {
     Ok(entries(seen_in_space(hc, space)?))
 }
@@ -331,6 +335,12 @@ fn gather_from(hc: &impl Hc, root: &Path, space: &str, seen: Vec<Seen>) -> Resul
 /// `at` is the time now, which decides how long a failed run stays in the inbox. A piece of
 /// news stays in the report for `news_days` days, which `news.days` sets. Older news is
 /// still in the log, and still decides the inbox, until `heelr clean` removes it.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this terminal carries no space label.
+/// Returns the error `hc` reports when it can't list the space's terminals, and [`Error::State`]
+/// when the space's state folder can't be read.
 pub fn report(
     hc: &impl Hc,
     root: &Path,
@@ -346,6 +356,12 @@ pub fn report(
 /// [`up::revive`] says, and with what that did. `heelr` is the program the watcher runs.
 /// The check and the report share one listing of the space, which is read again only when
 /// the check changed the space.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this terminal carries no space label.
+/// Returns the error `hc` reports when it can't list the space's terminals, and [`Error::State`]
+/// when the space's state folder can't be read.
 pub fn report_reviving(
     hc: &impl Hc,
     root: &Path,

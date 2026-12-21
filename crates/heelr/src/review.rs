@@ -60,6 +60,11 @@ impl Round {
     /// The commit the round's rules come from: `REVIEW.md`, the `review` section of
     /// `.heelr.json`, and the instruction files the standards reviewer falls back to. It's
     /// [`rules_commit`] for the round's worktree, else the review's base.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::State`] when the space's record of the worktree, its fixes, or its progress
+    /// can't be read.
     pub fn rules_from(&self, space: &Space) -> Result<String, Error> {
         Ok(rules_commit(space, &self.root)?.unwrap_or_else(|| self.base.clone()))
     }
@@ -519,6 +524,13 @@ pub(crate) fn all(space: &Space) -> Result<Vec<(String, Vec<Round>)>, Error> {
 /// commit to compare with, and only the first round takes one: without it the base is
 /// where the branch started. A worktree that hasn't changed since its last round opens
 /// none, and neither does one that doesn't differ from the base.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working
+/// tree. Returns [`Error::ReviewHasBase`] when `base` is given after the first round, and
+/// [`Error::NoCommit`] when it names no commit. Returns [`Error::State`] when the review's state
+/// can't be read or written, and [`Error::Git`] when git fails to freeze or compare the worktree.
 pub fn start(
     space: &Space,
     space_id: &str,
@@ -791,6 +803,12 @@ fn declined_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Thread>,
 
 /// The latest round of the review of the worktree `folder` is in, with its files. It
 /// reads the round as it was frozen, whatever the worktree holds now.
+///
+/// # Errors
+///
+/// Returns [`Error::NotARepository`] or [`Error::NoWorkTree`] when `folder` isn't in a working
+/// tree, and [`Error::NoReview`] when its worktree has no round. Returns [`Error::State`] when the
+/// review's state can't be read, and [`Error::Git`] when git can't compare the round with its base.
 pub fn show(space: &Space, space_id: &str, folder: &Path) -> Result<Review, Error> {
     let root = git::root(folder)?;
     let worktree = worktree_name(&root);

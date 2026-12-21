@@ -311,7 +311,7 @@ fn write(space: &Space, worktree: &str, n: u32, waiting: &[Untasked]) -> Result<
             _ => Ok(()),
         };
     }
-    let text = serde_json::to_string(waiting).expect("a record always serialises");
+    let text = serde_json::to_string(waiting).expect("a record should always serialise");
     write_whole(&path, &text)
 }
 
@@ -368,7 +368,7 @@ mod tests {
         )
         .unwrap();
         let said = super::super::of_run(&unsent(), &space, "sp1", "fix-anchors", 5);
-        let owed = said.owed.expect("the review stays owed");
+        let owed = said.owed.expect("the review should stay owed");
         (state, repo, space, owed)
     }
 

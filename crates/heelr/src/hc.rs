@@ -45,47 +45,119 @@ pub use terminal::{
 pub trait Hc {
     /// The terminals Heelr counts as the space's: those that carry `herdr.space=<space>`,
     /// and the space's watcher, which carries `heelr.space=<space>` in its place.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
     fn terminals_in_space(&self, space: &str) -> Result<Vec<Listed>, Error>;
     /// The terminals the Herdr app shows in the space: those that carry
     /// `herdr.space=<space>`. A space with none has closed, whatever watches it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
     fn app_terminals(&self, space: &str) -> Result<Vec<Listed>, Error>;
     /// One terminal, with its labels and what its agent reports.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure, such as for an address no terminal has. Returns [`Error::HcOutput`] when
+    /// its answer can't be read.
     fn terminal(&self, address: &str) -> Result<Detail, Error>;
     /// Every terminal that carries `heelr.run=<run>`, in any space, finished ones included,
     /// as `hc ls --all` lists them. `hc` keeps a finished terminal for a day.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
     fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error>;
     /// Every live terminal that carries `heelr.role=<role>`, in any space.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
     fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error>;
     /// The address of the terminal this process runs in, if it runs in one.
     fn own_address(&self) -> Option<&str>;
     /// The names of the templates `hc run` can start.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure. Returns [`Error::HcOutput`] when its list can't be read.
     fn templates(&self) -> Result<Vec<String>, Error>;
     /// Starts a template in a new terminal, a child of this one that outlives it, and
     /// comes back once the task is sent or `hc` gives up waiting to send it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it fails
+    /// or gives no answer in time. Returns [`Error::HcOutput`] when its answer can't be read.
     fn start(&self, launch: &Launch) -> Result<Started, Error>;
     /// The message [`Hc::start`] types first for the template `template` and the task
     /// `task`, the template's instructions with the task, to type again when `hc` didn't.
     /// `None` when the template's file can't be read.
     fn first_message(&self, template: &str, task: &str) -> Option<String>;
     /// Starts a program in a new terminal with no parent, and comes back at once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure. Returns [`Error::HcOutput`] when its answer can't be read.
     fn run_program(&self, program: &Program) -> Result<Started, Error>;
     /// Types `text` into a terminal and submits it, and says whether the agent started a
     /// turn on it. `hc` refuses a blocked program.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// refuses or fails to type the text. Returns [`Error::HcOutput`] when its answer can't be
+    /// read.
     fn send(&self, address: &str, text: &str) -> Result<Typed, Error>;
     /// Starts to send `text` as [`Hc::send`] does, and comes back without waiting for it to
     /// be typed. `hc` holds a send while a person has an unfinished draft in the terminal,
     /// for as long as herdr-core's `draft_wait`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start. What came of the send itself comes
+    /// later, from [`Sending::ended`].
     fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error>;
     /// Sets one label on a terminal, or removes it when `value` is empty. Everything that
     /// follows `hc events` hears of it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// refuses the label or finds no terminal at the address.
     fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error>;
     /// Ends the program in a terminal, and comes back once it has ended.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure, such as for an address no terminal has.
     fn kill(&self, address: &str) -> Result<(), Error>;
     /// Presses the agent's stop key in a terminal, as `hc interrupt` does. The agent ends
     /// its turn and keeps its session.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
+    /// reports a failure, such as for an address no terminal has.
     fn interrupt(&self, address: &str) -> Result<(), Error>;
     /// The space's terminals as they are now, then each change as it happens. The stream
     /// ends when `hc events` does.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] when `hc events` can't start. A failure after it starts ends
+    /// the stream instead.
     fn events(&self, space: &str) -> Result<Events, Error>;
 }
 
@@ -111,6 +183,11 @@ pub fn task_not_sent(address: &str, reason: Option<&str>) -> String {
 
 /// Fails unless `hc run` can start the template `name`. `hc` runs an unknown template
 /// name as a program, which would fail with a less useful message.
+///
+/// # Errors
+///
+/// Returns [`Error::NoTemplate`] when `hc` lists no template named `name`. Passes on the error `hc`
+/// reports when it can't list its templates.
 pub fn require_template(hc: &impl Hc, name: &str) -> Result<(), Error> {
     if hc.templates()?.iter().any(|template| template == name) {
         return Ok(());
@@ -129,6 +206,10 @@ pub struct Seen {
 
 /// Each terminal in the space with the id `space`, from one listing and one `hc get` for
 /// each terminal. A command that asks several questions of the space passes this to each.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the space's terminals or describe one of them.
 pub fn seen_in_space(hc: &impl Hc, space: &str) -> Result<Vec<Seen>, Error> {
     hc.terminals_in_space(space)?
         .into_iter()
@@ -150,11 +231,19 @@ pub fn live_of(seen: &[Seen]) -> Vec<Detail> {
 
 /// The terminals in the space with the id `space` whose program hasn't ended, each with
 /// its labels. One listing answers every question a command asks of the space.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the space's terminals or describe one of them.
 pub fn live_terminals(hc: &impl Hc, space: &str) -> Result<Vec<Detail>, Error> {
     Ok(live_of(&seen_in_space(hc, space)?))
 }
 
 /// The address of the first live terminal in the space that carries `key=value`.
+///
+/// # Errors
+///
+/// Returns the error `hc` reports when it can't list the space's terminals or describe one of them.
 pub fn find_labelled(
     hc: &impl Hc,
     space: &str,
@@ -195,6 +284,11 @@ pub fn space_id(named: &str) -> &str {
 
 /// The space to act on: the one named, as [`space_id`] reads it, else the space of the
 /// terminal this runs in.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] when no space is named and this terminal carries no space label, or
+/// this runs in no terminal. Passes on the error `hc` reports when it can't describe this terminal.
 pub fn space_of(hc: &impl Hc, named: Option<&str>) -> Result<String, Error> {
     if let Some(space) = named {
         return Ok(space_id(space).to_string());
@@ -206,6 +300,12 @@ pub fn space_of(hc: &impl Hc, named: Option<&str>) -> Result<String, Error> {
 
 /// The space `command` acts on, as [`space_of`] finds it, refused when this runs in a
 /// terminal of another space, so a drover acts on its own space alone.
+///
+/// # Errors
+///
+/// Returns [`Error::OtherSpace`] when this runs in a terminal of a space other than the one named.
+/// Also returns the errors [`space_of`] returns, and the error `hc` reports when it can't describe
+/// this terminal.
 pub fn own_space_of(
     hc: &impl Hc,
     named: Option<&str>,

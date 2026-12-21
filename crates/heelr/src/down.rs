@@ -57,6 +57,12 @@ impl Down {
 /// records under `root`, at `at`, that the engineer ended the watcher, before it ends it,
 /// so no command starts another on its own until `heelr up` does. A drover it ends gets
 /// `heelr.done` first, so the next watcher makes no news of its end.
+///
+/// # Errors
+///
+/// Returns [`Error::NoSpace`] or [`Error::UnknownSpace`] when there's no space to end, and
+/// [`Error::State`] when the hold can't be recorded. Returns [`Error::DownHeld`] when `hc` fails to
+/// list, label, or end a terminal after the hold is recorded.
 pub fn down(
     hc: &impl Hc,
     root: &Path,

@@ -158,6 +158,10 @@ impl Listed {
 
 /// The playbooks folder that goes with the settings file `settings`. `None` when no variable
 /// names a config folder.
+///
+/// # Errors
+///
+/// Returns [`Error::NoConfigFolder`] when `settings` is `None` or has no parent folder.
 pub fn folder(settings: Option<&Path>) -> Result<PathBuf, Error> {
     settings
         .and_then(Path::parent)
@@ -167,6 +171,11 @@ pub fn folder(settings: Option<&Path>) -> Result<PathBuf, Error> {
 
 /// Checks that `name` can be a file name: 1 to 64 lowercase letters, digits, `-`, and `_`.
 /// A name with a `.` or a separator in it could name a file outside the folder.
+///
+/// # Errors
+///
+/// Returns [`Error::PlaybookName`] when `name` is empty, longer than 64 characters, or holds any
+/// other character.
 pub fn check_name(name: &str) -> Result<(), Error> {
     let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
     if name.is_empty() || name.len() > 64 || !name.chars().all(allowed) {
@@ -279,6 +288,10 @@ pub(crate) fn files(folder: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
 /// name `--playbook` couldn't take isn't a playbook, and neither is one that isn't Markdown.
 /// A file that can't be read, such as one that isn't UTF-8, is listed with that as its
 /// description and no text, so one bad file doesn't hide the rest.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when `folder` is there and can't be read.
 pub fn list(folder: &Path) -> Result<Listed, Error> {
     let mut playbooks: Vec<Playbook> = files(folder)?
         .into_iter()
@@ -316,6 +329,12 @@ pub fn starting_with(folder: &Path, typed: &str) -> Vec<Playbook> {
 
 /// The playbook named `name` in `folder`. The error for one that isn't there names those
 /// that are.
+///
+/// # Errors
+///
+/// Returns [`Error::PlaybookName`] when `name` can't be a file name, and [`Error::NoPlaybook`] when
+/// no such playbook is there. Returns [`Error::State`] when the folder or the playbook's file can't
+/// be read.
 pub fn find(folder: &Path, name: &str) -> Result<Playbook, Error> {
     check_name(name)?;
     let path = folder.join(format!("{name}.md"));

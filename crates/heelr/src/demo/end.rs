@@ -53,6 +53,12 @@ impl Ended {
 /// terminal this runs in is left alone, even when the demo started it. A terminal that
 /// can't be stopped leaves the demo's state where it is, so `heelr demo end` can run
 /// again.
+///
+/// # Errors
+///
+/// Returns [`Error::NoDemo`] when no demo runs and none left a trace. Returns the error `hc`
+/// reports when it can't list or stop a demo's terminal, and [`Error::State`] when the demo's files
+/// can't be removed.
 pub fn end(hc: &impl Hc, root: &Path) -> Result<Ended, Error> {
     let pointed: Vec<&str> = DEMO_SPACES
         .into_iter()

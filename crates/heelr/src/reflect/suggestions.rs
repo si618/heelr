@@ -108,6 +108,13 @@ impl Finished {
 /// Records a change that the reflector in this terminal suggests, at `at`. It's refused
 /// when it cites nothing, cites an id that the reflection doesn't hold, or comes after
 /// `heelr reflect done`.
+///
+/// # Errors
+///
+/// Returns the error [`roles::check`] gives when this terminal isn't a reflector, and
+/// [`Error::NoReflectionLabel`] when it reads no known reflection. Returns [`Error::NothingCited`]
+/// or [`Error::NotCitable`] for a note's citations, [`Error::ReflectionDone`] after `heelr reflect
+/// done`, and [`Error::State`] when the space's logs can't be read or written.
 pub fn suggest(hc: &impl Hc, root: &Path, note: Note<'_>, at: u64) -> Result<Suggested, Error> {
     let (space, id, reflection) = own_reflection(hc, root, Command::ReflectSuggest)?;
     check_cited(&reflection, &note)?;
@@ -136,6 +143,13 @@ pub fn suggest(hc: &impl Hc, root: &Path, note: Note<'_>, at: u64) -> Result<Sug
 
 /// Records at `at` that the reflector in this terminal has read all of its reflection, so
 /// the learnings in it are read, and no later reflection covers them.
+///
+/// # Errors
+///
+/// Returns the error [`roles::check`] gives when this terminal isn't a reflector, and
+/// [`Error::NoReflectionLabel`] when it reads no known reflection. Returns
+/// [`Error::ReflectionDone`] when it's already done, and [`Error::State`] when the space's logs
+/// can't be read or written.
 pub fn done(hc: &impl Hc, root: &Path, at: u64) -> Result<Finished, Error> {
     let (space, id, reflection) = own_reflection(hc, root, Command::ReflectDone)?;
     let n = reflection.n;
@@ -232,6 +246,10 @@ pub(super) fn finished(space: &Space) -> Result<BTreeSet<u32>, Error> {
 }
 
 /// The suggestions in `space` that the engineer hasn't been shown, the oldest first.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when the space's `suggestions.jsonl` can't be read.
 pub fn waiting(space: &Space) -> Result<Vec<Suggestion>, Error> {
     let mut waiting = Vec::new();
     let mut shown = BTreeSet::new();
