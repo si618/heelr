@@ -348,7 +348,7 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow:
         agents: agents.clone(),
         stopped: Vec::new(),
     });
-    // Written first, so the watcher holds the news of a turn the stop key ends.
+    // Written here too, because the file is what pauses a space where no agent works.
     if !already {
         write_paused(&folder, &paused)?;
     }

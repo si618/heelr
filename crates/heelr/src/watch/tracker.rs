@@ -632,7 +632,8 @@ impl Tracker {
     /// `turns` is how many turns it has ended, when the caller knows. A turn that `heelr pause`
     /// ended makes none, because `heelr resume` tells the worker to carry on, and the worker
     /// keeps the phase it had, so the turn it then takes makes news when it ends. A delivery
-    /// is news whatever ended its turn.
+    /// is news whatever ended its turn. An idle status after a stopped turn's end says nothing
+    /// new, so the end that was noted first counts, with its turns.
     fn hear_status(
         &mut self,
         address: &str,
@@ -641,9 +642,15 @@ impl Tracker {
         at: u64,
         latest: Latest<'_>,
     ) -> Vec<News> {
-        self.stopped.remove(address);
+        let noted = self.stopped.remove(address);
         let Some(tracked) = self.workers.get_mut(address) else {
             return Vec::new();
+        };
+        let (status, turns) = match &noted {
+            Some(noted) if status.is_some_and(|status| status.state == AgentState::Idle) => {
+                (Some(&noted.status), noted.turns.max(turns))
+            }
+            _ => (status, turns),
         };
         let last = self
             .recorded

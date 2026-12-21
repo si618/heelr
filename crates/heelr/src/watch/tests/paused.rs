@@ -196,3 +196,40 @@ fn watch_makes_no_news_of_a_turn_the_pause_ended_until_the_agent_is_resumed() {
     assert_eq!(while_paused.into_inner(), Some(vec!["asked".to_string()]));
     assert_eq!(runs(), ["asked", "reached"]);
 }
+
+#[test]
+fn watch_says_a_pause_it_could_not_read_and_makes_the_news() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    write_whole(&space.paused(), "not a pause").unwrap();
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![worker("t2", "fix-anchors", Some("working"), 0)]),
+            status("t2", "idle"),
+        ],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("couldn't read which agents `heelr pause` stopped"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("couldn't read what the runs reported"),
+        "{out}"
+    );
+    assert_eq!(space.news().read::<News>().unwrap().records.len(), 1);
+}

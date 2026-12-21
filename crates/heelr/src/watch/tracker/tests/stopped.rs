@@ -161,3 +161,32 @@ fn work_the_engineer_sent_waits_for_the_resume_when_the_pause_ended_its_turn() {
     let kinds: Vec<Kind> = made.iter().map(|news| news.kind).collect();
     assert_eq!(kinds, [Kind::WorkSent]);
 }
+
+#[test]
+fn an_idle_status_that_repeats_while_paused_keeps_the_end_of_the_stopped_turn() {
+    for (listed, turns) in [("idle", 1), ("done", 0)] {
+        let mut tracker = Tracker::new(&[]);
+        let listed = worker("t2", "fix-anchors", Some(listed), turns);
+        tracker.apply(Event::Snapshot(vec![listed]), 5, &mut paused());
+
+        let when_repeated = tracker.apply(status("t2", "idle"), 6, &mut paused());
+        let after_resume = [
+            tracker.hear(Event::Heartbeat, 7),
+            tracker.hear(Event::Heartbeat, 8),
+        ];
+
+        assert_eq!(when_repeated, []);
+        assert_eq!(after_resume, [vec![], vec![turn_ended(8)]]);
+    }
+}
+
+#[test]
+fn an_idle_status_that_repeats_after_the_resume_makes_the_stopped_turns_news() {
+    let mut tracker = Tracker::new(&[]);
+    let listed = worker("t2", "fix-anchors", Some("idle"), 1);
+    tracker.apply(Event::Snapshot(vec![listed]), 5, &mut paused());
+
+    let made = tracker.hear(status("t2", "idle"), 6);
+
+    assert_eq!(made, [turn_ended(6)]);
+}
