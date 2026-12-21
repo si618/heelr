@@ -1,0 +1,61 @@
+# Architecture
+
+This file maps Heelr's code: where each part lives, and what must hold between the parts. For the design, its phases, and the decisions, see [PLAN.md](PLAN.md). For what each part does as built, see the files under [docs/](docs/).
+
+## Bird's-eye view
+
+Heelr gives a Herdr space one lead agent, the drover, that moves a herd of coding agents along a planned route. The `heelr` CLI is the single writer of Heelr's state. The drover, its workers, a review's reviewers and verifiers, and the Herdr app mods all call `heelr`, and none of them writes a state file. `hc` (herdr-core) runs every agent. One watcher for each space, `heelr watch`, follows the space's `hc` events, records each run's news, and moves each review on with no model turn. A mod is a view: it runs `heelr … --json` and draws what that prints.
+
+## Code map
+
+### The workspace
+
+- **`crates/heelr/`:** The `heelr` CLI. Every file under `src/` belongs to the library, apart from `src/bin/heelr/`, so a test can call a command's behaviour without starting a process.
+- **`crates/heelr-fake-agent/`:** A program that stands in for a coding agent. It plays a scenario for the tests and `heelr demo --fake`. Start at `src/lib.rs`.
+- **`crates/reavr/`:** The place of Reavr, the pull request reviewer that will sit beside Heelr. It has no code yet.
+
+### The binary
+
+`crates/heelr/src/bin/heelr/main.rs` parses the arguments with clap and prints. The `Command` enum in `args.rs` lists the top-level commands in the order `heelr --help` gives them. `skill.md` is the manual `heelr --skill` prints for an agent.
+
+### The library
+
+Start at `crates/heelr/src/lib.rs`, which declares every module. Each module's `//!` comment says what it holds, and a file's second topic lives in a folder of the same name, such as `hc/event.rs`.
+
+- **State:** `state.rs` finds the state folder and holds `Space`, which names each file in a space's folder, and `Log`, the append-only JSON lines log that every write goes through under a file lock. `space_state.rs` reads the folder for `heelr state` and the debug dialog, and never writes.
+- **herdr-core:** `hc.rs` defines the `Hc` trait, and every call to `hc` goes through it. `hc/cli.rs` runs the real `hc`, and `hc/fake.rs` gives tests a fixed set of terminals. `hc/event.rs` parses `hc events`, `hc/terminal.rs` reads a terminal's labels and status, and `hc/launch.rs` starts a template in a new terminal.
+- **git and checks:** `git.rs` makes every call to `git`, including the commit a round freezes with a temporary index. `git/worktree.rs` adds and removes a run's worktree, and `git/merges.rs` finds what a branch merged in. `checks.rs` runs the checks in a repository's `.heelr.json`, and its `in_folder` starts `git` and each check with git's repository variables cleared.
+- **A space's life:** `up.rs` starts the drover and the watcher, and `up/watcher.rs` starts the watcher again with `revive` when it ends while the drover or the herd lives. `down.rs` ends them and starts the reflector. `pause.rs` holds `heelr pause` and `heelr resume`, and `clean.rs` lists and removes what finished runs left.
+- **Runs:** `run.rs` starts a worker, records its progress, and delivers its run, which runs the checks. `run_done.rs` ends a run once the engineer says its work was accepted, merged, or dropped.
+- **The watcher, news, and the inbox:** `watch.rs` holds `heelr watch`. `watch/tracker.rs` turns events into news and `watch/outbox.rs` holds the line on its way to the drover. `news_wait.rs` holds `heelr news read` and `heelr news wait`. `inbox.rs` works out what waits on the engineer from the live terminals and the news, and stores nothing. `status.rs` lists a space's terminals and what each reports.
+- **The review engine:** Start at `review.rs`, which freezes a worktree's work as a round. `reviewing.rs` and its folder hold what the watcher does for a review: `reviewing/delivery.rs` opens a round, and `reviewing/advance.rs` picks the next step. `reviewer.rs` and `verifier.rs` start a round's agents. `findings.rs` records findings and votes, and works out each verdict when it's read. `fixes.rs` hands the confirmed findings back to the worker.
+- **The engineer's side of a review:** `diff.rs` gives the review pane its rows. `comments.rs`, `ask.rs`, `marks.rs`, and `follow_ups.rs` record what the engineer says, and `subjects.rs` names the thread each belongs to. `unsent.rs` lists what no submission has sent. `submit.rs` sends a submission, `verdicts.rs` turns it into news, `waiting.rs` holds one for a blocked worker, and `handed.rs` records work handed outside a submission.
+- **Playbooks and reviewers:** `playbook.rs` and `reviewers.rs` find, list, and copy the Markdown files in Heelr's config folder. `skills.rs` warns when the drover's agent can't load the skills a playbook names.
+- **Agents:** `profile.rs` holds what Heelr knows of each agent it starts. Claude Code's is the one profile. `roles.rs` holds the role check.
+- **Learnings:** `learn.rs` records a learning. `reflect.rs` gathers a reflection with no model, `reflect/reflector.rs` starts the reflector, and `reflect/suggestions.rs` and `reflect/show.rs` record and print what it suggests.
+- **Settings:** `settings.rs` reads each level's `settings.json` and a repository's `.heelr.json`. `settings/levels.rs` resolves a setting from every place that sets it, and `settings/seen.rs` makes a change written by hand into news.
+- **The progress report:** `report.rs` renders the page. `publish_file.rs` and `publish_artifact.rs` are its two publishers.
+- **The install and the app:** `doctor.rs` checks the install, with a module for each check under `doctor/`. `stamp.rs` holds the commit `heelr` was built from, which the doctor compares. `dock.rs` edits the app's layout for `heelr dock` and `heelr undock`. `mod_types.rs` is test-only and writes `mods/types/heelr.d.ts`.
+- **The demo:** `demo.rs` runs the demo in a space of its own. `demo/script.rs` holds what its agents are told.
+
+### Outside the crate
+
+- **`crates/heelr/tests/it/`:** The one integration test program, with a module for each area declared in `main.rs`. `common.rs` starts a real `hc` core for each test, with `heelr-fake-agent` in place of each agent. It runs on Unix alone.
+- **`mods/`:** The Herdr app mods: the `heelr` panel, `heelr-review`, `heelr-settings`, `heelr-debug`, `heelr-clean`, and `heelr-menu`. In each, `main.js` draws, `logic.js` decides, and `logic.test.js` tests `logic.js`. `mods/types/heelr.d.ts` types the CLI's JSON.
+- **`templates/`:** The `hc` templates for the drover, the worker, the reviewer, the verifier, and the reflector, and a `heelr-fake-` copy of each for `heelr demo --fake`.
+- **`playbooks/` and `reviewers/`:** The playbooks and reviewers Heelr ships. `just install-playbooks` copies them to the config folder.
+- **`website/`:** The heelr.dev site: the Zensical configuration, the pages under `website/pages/`, and `wrangler.jsonc` for Cloudflare.
+- **`scripts/`:** `leaks.mjs` is the leak check, and `install-hooks.mjs` installs the git hooks that run it.
+- **`docs/`:** One file for each area as built, with its dated history. [PLAN.md: What's built](PLAN.md#whats-built) lists them.
+- **`assets/`:** The architecture, review, and playbook diagrams, and `render-diagrams.mjs`, which `just diagrams` runs.
+
+## Invariants and boundaries
+
+[AGENTS.md: Design rules](AGENTS.md#design-rules) and [PLAN.md: Principles](PLAN.md#principles) give the reasons. This section says where each rule is enforced.
+
+- **The CLI owns state:** Every write to a space's state goes through `state::Log`, under a file lock. A mod reads `heelr … --json` through the app's `exec`, and no mod writes a file. `settings/seen.rs` makes a settings file changed by hand into news in each space. The drover's template denies its agent edits to the `settings.json` files.
+- **Status is reported, never guessed:** An agent's status comes from `hc` alone, as `hc/terminal.rs` reads it. The one limit on a wait is the 30 seconds that `reviewing/unstarted.rs` gives a live worker to start a turn on a hand-back.
+- **The engineer sets the pace:** The library calls `git push` and `git merge` only in its tests. `heelr run done` removes a worktree only with `--worktree`, and refuses a worktree with uncommitted changes or a branch with commits no remote holds. `heelr clean` removes nothing without `--yes`, and the watcher cleans only while the engineer's `clean.auto` is on.
+- **A command checks its terminal's role:** `roles::check` refuses an agent's command in the engineer's terminal or another role's, and the engineer's command in any agent's terminal. `crates/heelr/tests/it/roles.rs` runs each command in the wrong terminal. The check catches a mistake and proves nothing, because the caller sets `HC_TERMINAL_ID`.
+- **No shell, no path built from strings, one module for each platform difference:** `git.rs`, `hc/cli.rs`, and `checks.rs` start each program directly, and a check is a program and its arguments that no shell reads. `state.rs` owns the state folder and file locking, and `crates/heelr-fake-agent/src/echo.rs` owns the fake agent's echo. No lint enforces these rules: [REVIEW.md](REVIEW.md) has a reviewer read for them.
+- **Work data never enters the repository:** `scripts/leaks.mjs` fails on work data in a file or a commit. `just check` runs it as `just leaks`. The hooks in `.githooks/` run it on each commit and push, and CI runs it on a pull request's text. A test takes every name from `leaks.allow.txt`.
