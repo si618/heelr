@@ -228,7 +228,7 @@ pub fn program(text: &str) -> Option<String> {
 /// Whether `program` is Claude Code, by its name or by a path that ends in it.
 fn is_claude(program: &str) -> bool {
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    let name = name.strip_suffix(".exe").unwrap_or(name);
+    let name = name.trim_suffix(".exe");
     name == CLAUDE_CODE.program
 }
 

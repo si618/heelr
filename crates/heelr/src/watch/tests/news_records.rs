@@ -645,7 +645,7 @@ fn watch_refuses_to_start_beside_a_watcher_that_has_no_tab() {
 
 /// The watcher in `t8` of [`a_run_from_start_to_ready`], started at `own`, beside one in `t7`
 /// started at `other`, and how the one in `t8` ended.
-fn beside_a_watcher_started_at(own: u64, other: u64) -> Result<Infallible, Error> {
+fn beside_a_watcher_started_at(own: u64, other: u64) -> Result<!, Error> {
     let folder = tempfile::tempdir().unwrap();
     let mut hc = a_run_from_start_to_ready();
     hc.terminals[0].created_ms = Some(own);
@@ -736,7 +736,7 @@ fn watch_starts_beside_a_watcher_whose_program_has_ended() {
 
 /// What a watcher of space `sp1` writes, and how it ends, when it follows `events` beside
 /// the terminals `hc` lists.
-fn ending(events: Vec<Event>, terminals: Vec<Detail>) -> (String, Result<Infallible, Error>) {
+fn ending(events: Vec<Event>, terminals: Vec<Detail>) -> (String, Result<!, Error>) {
     let folder = tempfile::tempdir().unwrap();
     let hc = FakeHc {
         own_address: Some("t8".to_string()),

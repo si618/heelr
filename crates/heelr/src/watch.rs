@@ -2,7 +2,6 @@
 //! drover to read the news that needs its judgement. No model turn is spent on any of it.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::convert::Infallible;
 use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
@@ -983,7 +982,7 @@ pub fn watch(
     out: &mut impl Write,
     debug: bool,
     mut again: impl FnMut(u32) -> bool,
-) -> Result<Infallible, Error> {
+) -> Result<!, Error> {
     let space_id = space_of(hc, space)?;
     let folder = Space::new(root, &space_id)?.with_settings(settings.map(Path::to_path_buf));
     let log = folder.news();

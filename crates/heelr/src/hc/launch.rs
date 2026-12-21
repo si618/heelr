@@ -211,7 +211,7 @@ pub fn first_message(template: &str, task: &str) -> Option<String> {
     let rest = text.strip_prefix("---\n")?;
     let end = rest.find("\n---")?;
     let body = &rest[end + 4..];
-    let body = body.strip_prefix('\n').unwrap_or(body).trim();
+    let body = body.trim_prefix('\n').trim();
     Some(
         [body, task.trim()]
             .into_iter()
