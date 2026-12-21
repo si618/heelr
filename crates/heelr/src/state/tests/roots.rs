@@ -1,5 +1,7 @@
 //! Where the state is on each platform.
 
+use std::assert_matches;
+
 use super::*;
 
 /// An environment with the given variables and no others.
@@ -69,5 +71,5 @@ fn root_fails_when_the_platforms_variable_is_unset() {
 
     let result = root(Platform::Windows, var);
 
-    assert!(matches!(result, Err(Error::NoStateFolder)), "{result:?}");
+    assert_matches!(result, Err(Error::NoStateFolder));
 }

@@ -145,6 +145,8 @@ pub(crate) fn answered(entries: &[Entry], id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::comments::Said;
     use crate::findings;
@@ -169,14 +171,8 @@ mod tests {
         assert_eq!((finding.id(), finding.opens_its_thread()), ("F1", true));
         assert_eq!((comment.id(), comment.opens_its_thread()), ("C1", false));
         assert_eq!((finding.round(), comment.round()), (1, 1));
-        assert!(
-            matches!(&no_comment, Err(Error::NoComment { id, .. }) if id == "C7"),
-            "{no_comment:?}"
-        );
-        assert!(
-            matches!(&no_finding, Err(Error::NoFinding { id, .. }) if id == "F7"),
-            "{no_finding:?}"
-        );
+        assert_matches!(&no_comment, Err(Error::NoComment { id, .. }) if id == "C7");
+        assert_matches!(&no_finding, Err(Error::NoFinding { id, .. }) if id == "F7");
         let ids: Vec<&str> = Subject::all(&entries)
             .into_iter()
             .map(Subject::id)

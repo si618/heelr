@@ -206,6 +206,8 @@ pub(crate) fn in_folder(program: impl AsRef<OsStr>, folder: &Path) -> Command {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
@@ -400,10 +402,7 @@ mod tests {
     fn reviewer_on_refuses_a_file_that_is_not_json() {
         let result = reviewer_on("{", Path::new("base:.heelr.json"), "security");
 
-        assert!(
-            matches!(&result, Err(Error::Checks { path, .. }) if path == Path::new("base:.heelr.json")),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::Checks { path, .. }) if path == Path::new("base:.heelr.json"));
     }
 
     #[test]
@@ -414,10 +413,7 @@ mod tests {
 
         let result = find(folder.path());
 
-        assert!(
-            matches!(&result, Err(Error::Checks { path: refused, .. }) if *refused == path),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::Checks { path: refused, .. }) if *refused == path);
     }
 
     #[test]
@@ -431,10 +427,7 @@ mod tests {
 
         let result = find(folder.path());
 
-        assert!(
-            matches!(&result, Err(Error::Checks { reason, .. }) if reason == "check 2 names no program"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::Checks { reason, .. }) if reason == "check 2 names no program");
     }
 
     #[test]
@@ -469,14 +462,9 @@ mod tests {
         });
 
         assert_eq!(ran, ["a", "b --all"]);
-        assert!(
-            matches!(
-                &result,
+        assert_matches!(&result,
                 Err(Error::CheckFailed { command, folder, code: Some(3) })
-                    if command == "b --all" && folder == Path::new("repo")
-            ),
-            "{result:?}"
-        );
+                    if command == "b --all" && folder == Path::new("repo"));
     }
 
     #[test]
@@ -485,10 +473,7 @@ mod tests {
 
         let result = run_all(&checks, |_, _| Ok(None));
 
-        assert!(
-            matches!(&result, Err(Error::CheckFailed { code: None, .. })),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::CheckFailed { code: None, .. }));
     }
 
     #[test]
@@ -502,10 +487,7 @@ mod tests {
         });
 
         assert_eq!(ran, 1);
-        assert!(
-            matches!(&result, Err(Error::CheckNotStarted { command, .. }) if command == "missing"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::CheckNotStarted { command, .. }) if command == "missing");
     }
 
     #[test]

@@ -225,3 +225,17 @@ fn label_of_a_clean_stamp_is_its_full_commit() {
 
     assert_eq!(clean.label(), clean.commit);
 }
+
+proptest::proptest! {
+    #[test]
+    fn parse_reads_back_the_label_of_any_stamp(
+        commit in "[0-9a-f]{7,40}",
+        dirty: bool,
+    ) {
+        let stamp = Stamp { commit, dirty };
+
+        let read = Stamp::parse(&stamp.label());
+
+        proptest::prop_assert_eq!(read, Some(stamp));
+    }
+}

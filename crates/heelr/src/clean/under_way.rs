@@ -144,6 +144,7 @@ impl<'a> Removing<'a> {
 }
 
 /// What a list finds of the removals in its space.
+#[derive(Debug)]
 pub(super) enum UnderWay {
     /// One runs now.
     Running,

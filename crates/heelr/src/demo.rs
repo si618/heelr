@@ -133,6 +133,24 @@ pub fn line(hc: &impl Hc, demo: &Demo) -> Result<String, Error> {
     Ok(line_of(demo, is_left_behind(hc, demo)?))
 }
 
+/// `output` with the line that says the space runs a demo before it, when it runs one.
+/// JSON is left as it is, because a program reads it.
+pub fn with_notice(
+    hc: &impl Hc,
+    root: &Path,
+    space: Option<&str>,
+    json: bool,
+    output: String,
+) -> String {
+    if json {
+        return output;
+    }
+    match notice(hc, root, space) {
+        Ok(Some(notice)) => format!("{}\n{output}", notice.line),
+        _ => output,
+    }
+}
+
 fn is_left_behind(hc: &impl Hc, demo: &Demo) -> Result<bool, Error> {
     Ok(find_labelled(hc, &demo.space, DEMO_LABEL, &demo.label())?.is_none())
 }

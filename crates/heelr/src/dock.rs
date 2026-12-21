@@ -459,6 +459,8 @@ fn write(file: &Path, tree: &Value, before: &str) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     /// The parts of the app's `main` that Heelr docks into, as herdr-app 0.1.18 ships it.
@@ -836,17 +838,14 @@ mod tests {
 
         let result = dock(Some(home.path()), Some("../mine"));
 
-        assert!(
-            matches!(&result, Err(Error::LayoutName { name }) if name == "../mine"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::LayoutName { name }) if name == "../mine");
     }
 
     #[test]
     fn dock_refuses_when_no_variable_names_an_app_home() {
         let result = dock(None, None);
 
-        assert!(matches!(result, Err(Error::NoAppHome)), "{result:?}");
+        assert_matches!(result, Err(Error::NoAppHome));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! `heelr review read --submission`: the file a submission's id names.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -38,7 +40,7 @@ fn read_refuses_a_file_whose_id_the_log_does_not_hold() {
 
     let refused = read(&space, repo.path(), "S9").unwrap_err();
 
-    assert!(matches!(refused, Error::NoSubmission { .. }), "{refused}");
+    assert_matches!(refused, Error::NoSubmission { .. });
 }
 
 #[test]
@@ -48,7 +50,7 @@ fn read_refuses_an_id_the_log_does_not_hold_and_an_approval_with_no_file() {
     let approval = read(&space, repo.path(), "S1").unwrap_err();
     let unknown = read(&space, repo.path(), "S2").unwrap_err();
 
-    assert!(matches!(approval, Error::NoSubmission { .. }), "{approval}");
+    assert_matches!(approval, Error::NoSubmission { .. });
     assert_eq!(
         unknown.to_string(),
         format!(

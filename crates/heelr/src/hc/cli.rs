@@ -630,6 +630,8 @@ impl Hc for HcCli {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     /// A home folder with an empty file at `.local/bin/heelr`, and that file's path.
@@ -880,10 +882,7 @@ mod tests {
         let late = call.ended(Duration::from_millis(700));
 
         assert!(early.is_none(), "{early:?}");
-        assert!(
-            matches!(&late, Some(Err(Error::HcFailed { stderr, .. })) if stderr.starts_with("no answer")),
-            "{late:?}"
-        );
+        assert_matches!(&late, Some(Err(Error::HcFailed { stderr, .. })) if stderr.starts_with("no answer"));
     }
 
     #[test]
@@ -893,10 +892,7 @@ mod tests {
         let ended = call.ended(Duration::from_secs(20));
 
         // The test program's list of tests isn't the JSON a send prints.
-        assert!(
-            matches!(&ended, Some(Err(Error::HcOutput { .. }))),
-            "{ended:?}"
-        );
+        assert_matches!(&ended, Some(Err(Error::HcOutput { .. })));
     }
 
     #[test]
@@ -981,10 +977,7 @@ mod tests {
 
         let result = hc.run(&["--ignored", "--exact", &sleeper]);
 
-        assert!(
-            matches!(&result, Err(Error::HcFailed { stderr, .. }) if stderr.starts_with("no answer")),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::HcFailed { stderr, .. }) if stderr.starts_with("no answer"));
         assert!(
             started.elapsed() < Duration::from_secs(10),
             "waited {:?}",

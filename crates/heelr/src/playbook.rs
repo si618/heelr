@@ -360,6 +360,8 @@ pub(crate) mod fixture;
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     /// A folder of its own that holds `files`.
@@ -384,7 +386,7 @@ mod tests {
     fn folder_needs_a_config_folder() {
         let result = folder(None);
 
-        assert!(matches!(result, Err(Error::NoConfigFolder)));
+        assert_matches!(result, Err(Error::NoConfigFolder));
     }
 
     #[test]
@@ -512,7 +514,7 @@ mod tests {
             panic!("{missing:?}");
         };
         assert_eq!(names, &["default", "latin", "mine"]);
-        assert!(matches!(unread, Error::State { .. }), "{unread:?}");
+        assert_matches!(unread, Error::State { .. });
     }
 
     #[test]
@@ -653,7 +655,7 @@ mod tests {
     fn find_refuses_a_bad_name_before_it_reads_a_file() {
         let error = find(Path::new("/nowhere"), "../settings").unwrap_err();
 
-        assert!(matches!(error, Error::PlaybookName { .. }));
+        assert_matches!(error, Error::PlaybookName { .. });
     }
 
     #[test]

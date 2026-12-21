@@ -1,5 +1,7 @@
 //! The progress report: when the watcher renders the page, and when it copies it.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -381,10 +383,7 @@ fn watch_keeps_going_and_says_so_when_the_report_cannot_be_written() {
         out.contains("couldn't render the progress report: couldn't use the state file"),
         "{out}"
     );
-    assert!(
-        matches!(result, Err(Error::EventsEnded { .. })),
-        "{result:?}"
-    );
+    assert_matches!(result, Err(Error::EventsEnded { .. }));
     assert_eq!(space.news().read::<News>().unwrap().records.len(), 3);
 }
 

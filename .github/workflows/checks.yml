@@ -207,6 +207,24 @@ jobs:
         if: env.RUST_AFFECTED == 'true'
         run: just test
 
+  # heelr-fake-agent's one `unsafe` block calls the Windows console API, which Miri can't
+  # run, so its tests run with cargo-careful on Windows instead.
+  careful:
+    needs: changes
+    if: github.event_name != 'schedule' && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0,cargo-careful@0.4.10
+
+      - name: Run the fake agent's tests with cargo-careful
+        run: just careful
+
   links:
     runs-on: ubuntu-latest
     # Blocking on pull requests too. A third-party host being down fails an otherwise

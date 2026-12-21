@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 
 use serde_json::json;
@@ -186,7 +187,7 @@ fn read_takes_the_shipped_file_when_the_engineer_has_none_and_refuses_one_it_can
 
     let text = fs::read_to_string(&without.reflected.path).unwrap();
     assert!(text.contains(body(READS_FOR).trim()), "{text}");
-    assert!(matches!(refused, Err(Error::State { .. })), "{refused:?}");
+    assert_matches!(refused, Err(Error::State { .. }));
     assert_eq!(hc.launched.borrow().len(), 1);
 }
 
@@ -259,10 +260,7 @@ fn read_refuses_without_the_template_and_writes_nothing() {
 
     let result = read(&hc, state.path(), None, &Installed::default(), AT);
 
-    assert!(
-        matches!(&result, Err(Error::NoTemplate { template }) if template == REFLECTOR_TEMPLATE),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == REFLECTOR_TEMPLATE);
     assert!(!space.reflection(1).exists());
 }
 
@@ -297,10 +295,7 @@ fn read_refuses_every_role_but_the_drover_and_starts_nothing() {
 
         let result = read(&hc, state.path(), None, &Installed::default(), AT);
 
-        assert!(
-            matches!(&result, Err(Error::EngineerOrRole { found, .. }) if found.as_str() == role),
-            "{role}: {result:?}"
-        );
+        assert_matches!(&result, Err(Error::EngineerOrRole { found, .. }) if found.as_str() == role, "{role}: {result:?}");
         assert!(hc.launched.borrow().is_empty(), "{role}");
     }
 }

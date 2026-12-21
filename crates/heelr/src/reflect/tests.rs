@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs::{self, File};
 use std::sync::mpsc;
 use std::thread;
@@ -280,10 +281,7 @@ fn reflect_refuses_a_worker_a_reviewer_and_a_verifier_and_writes_nothing() {
 
         let result = reflect(&hc, state.path(), None, &Installed::default(), AT);
 
-        assert!(
-            matches!(&result, Err(Error::EngineerOrRole { found, .. }) if found.as_str() == role),
-            "{role}: {result:?}"
-        );
+        assert_matches!(&result, Err(Error::EngineerOrRole { found, .. }) if found.as_str() == role, "{role}: {result:?}");
         assert!(!sp1(state.path()).reflections().path().exists(), "{role}");
     }
 }
@@ -327,10 +325,7 @@ fn reflect_refuses_a_space_with_no_state_and_makes_no_folder() {
 
     let result = reflect(&hc, state.path(), Some("sp9"), &Installed::default(), AT);
 
-    assert!(
-        matches!(&result, Err(Error::NoSpaceState { space }) if space == "sp9"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoSpaceState { space }) if space == "sp9");
     assert!(!state.path().join("spaces").join("sp9").exists());
 }
 

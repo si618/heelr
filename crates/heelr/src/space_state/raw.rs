@@ -371,6 +371,8 @@ pub fn read(space: &Space, asked: &Path) -> Result<Opened, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::space_state::fixture::space_with;
 
@@ -461,15 +463,12 @@ mod tests {
 
         let refused = read(&space, &absolute);
 
-        assert!(
-            matches!(
-                refused,
-                Err(Error::StatePath {
-                    why: "it isn't relative to the state folder",
-                    ..
-                })
-            ),
-            "{refused:?}"
+        assert_matches!(
+            refused,
+            Err(Error::StatePath {
+                why: "it isn't relative to the state folder",
+                ..
+            })
         );
     }
 

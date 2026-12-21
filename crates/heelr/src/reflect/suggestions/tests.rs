@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 
 use serde_json::json;
@@ -154,14 +155,8 @@ fn suggest_and_done_refuse_a_reflection_that_is_done() {
     let late = suggest(&hc, state.path(), note(&cited, &[]), AT);
     let again = done(&hc, state.path(), AT);
 
-    assert!(
-        matches!(late, Err(Error::ReflectionDone { n: 1 })),
-        "{late:?}"
-    );
-    assert!(
-        matches!(again, Err(Error::ReflectionDone { n: 1 })),
-        "{again:?}"
-    );
+    assert_matches!(late, Err(Error::ReflectionDone { n: 1 }));
+    assert_matches!(again, Err(Error::ReflectionDone { n: 1 }));
     assert_eq!(records(&space).unwrap().len(), 1);
 }
 
@@ -177,14 +172,12 @@ fn suggest_and_done_refuse_every_role_but_a_reflector() {
         let suggested = suggest(&hc, state.path(), note(&cited, &[]), AT);
         let done = done(&hc, state.path(), AT);
 
-        assert!(
-            matches!(suggested, Err(Error::WrongRole { .. })),
+        assert_matches!(
+            suggested,
+            Err(Error::WrongRole { .. }),
             "{role:?}: {suggested:?}"
         );
-        assert!(
-            matches!(done, Err(Error::WrongRole { .. })),
-            "{role:?}: {done:?}"
-        );
+        assert_matches!(done, Err(Error::WrongRole { .. }), "{role:?}: {done:?}");
         assert!(!space.suggestions().path().exists(), "{role:?}");
     }
 }
@@ -202,10 +195,7 @@ fn done_refuses_a_terminal_whose_label_names_no_reflection_for_a_reflector() {
     for label in ["1", "2", "one"] {
         let result = done(&as_reflector(label), state.path(), AT);
 
-        assert!(
-            matches!(result, Err(Error::NoReflectionLabel)),
-            "{label}: {result:?}"
-        );
+        assert_matches!(result, Err(Error::NoReflectionLabel), "{label}: {result:?}");
     }
 }
 

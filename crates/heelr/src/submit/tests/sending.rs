@@ -1,6 +1,8 @@
 //! Who a submission reaches: the worker's line, a worker started again, and a round kept
 //! for a blocked worker.
 
+use std::assert_matches;
+
 use super::*;
 
 fn entries_of(space: &Space, repo: &TempDir) -> Vec<Entry> {
@@ -150,7 +152,7 @@ fn submit_leaves_nothing_submitted_when_the_line_cannot_be_sent() {
 
     let refused = submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap_err();
 
-    assert!(matches!(refused, Error::HcFailed { .. }), "{refused}");
+    assert_matches!(refused, Error::HcFailed { .. });
     let after = fs::read_to_string(space.threads(&name_of(&repo)).path()).unwrap();
     assert_eq!(after, before);
     assert!(!space.submission(&name_of(&repo), "S1").exists());

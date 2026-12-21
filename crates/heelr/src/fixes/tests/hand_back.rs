@@ -1,6 +1,8 @@
 //! Handing a round's findings back: the file, the line the worker is sent, and a worker
 //! that has to be started again first.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -102,10 +104,7 @@ fn hand_back_waits_for_a_worker_that_is_still_starting() {
 
     let result = hand_round_one_back(&hc, &space, &repo);
 
-    assert!(
-        matches!(&result, Err(Error::WorkerStarting { run }) if run == "fix-anchors"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::WorkerStarting { run }) if run == "fix-anchors");
     assert!(!space.fixes(&name_of(&repo), 1).exists());
     assert_eq!(hc.killed.borrow().len(), 0);
     assert_eq!(hc.launched.borrow().len(), 0);
@@ -154,10 +153,7 @@ fn hand_back_waits_a_heartbeat_before_it_ends_the_shell_a_stopped_worker_left() 
 
     let result = hand_round_one_back(&hc, &space, &repo);
 
-    assert!(
-        matches!(&result, Err(Error::WorkerLeft { run, address }) if run == "fix-anchors" && address == "t3"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::WorkerLeft { run, address }) if run == "fix-anchors" && address == "t3");
     assert_eq!(hc.killed.borrow().len(), 0);
     assert_eq!(hc.launched.borrow().len(), 0);
     assert!(!space.fixes(&name_of(&repo), 1).exists());
@@ -189,10 +185,7 @@ fn hand_back_waits_again_for_a_shell_in_another_terminal() {
 
     let result = hand_round_one_back(&hc, &space, &repo);
 
-    assert!(
-        matches!(&result, Err(Error::WorkerLeft { address, .. }) if address == "t4"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::WorkerLeft { address, .. }) if address == "t4");
     assert_eq!(hc.killed.borrow().len(), 0);
 }
 
@@ -324,7 +317,7 @@ fn hand_back_removes_the_file_when_the_worker_does_not_start_again() {
 
     let result = hand_round_one_back(&hc, &space, &repo);
 
-    assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
+    assert_matches!(result, Err(Error::HcFailed { .. }));
     assert!(!space.fixes(&name_of(&repo), 1).exists());
 }
 
@@ -335,10 +328,7 @@ fn hand_back_refuses_to_start_a_worker_again_without_its_template() {
 
     let result = hand_round_one_back(&hc, &space, &repo);
 
-    assert!(
-        matches!(&result, Err(Error::NoTemplate { template }) if template == WORKER_TEMPLATE),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == WORKER_TEMPLATE);
     assert!(!space.fixes(&name_of(&repo), 1).exists());
 }
 
@@ -359,7 +349,7 @@ fn hand_back_removes_the_file_when_the_line_is_not_sent() {
         &BTreeSet::new(),
     );
 
-    assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
+    assert_matches!(result, Err(Error::HcFailed { .. }));
     assert!(!space.fixes(&name_of(&repo), 1).exists());
 }
 
@@ -428,7 +418,7 @@ fn hand_back_leaves_the_file_as_it_was_when_a_later_line_is_not_sent() {
     let result = hand_back_since(&hc, &space, &repo);
 
     let after = fs::read_to_string(space.fixes(&name_of(&repo), 1)).unwrap();
-    assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
+    assert_matches!(result, Err(Error::HcFailed { .. }));
     assert_eq!(after, before);
 }
 

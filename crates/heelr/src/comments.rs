@@ -414,6 +414,7 @@ pub fn replies(space: &Space, worktree: &str, comments: &[Comment]) -> Result<Ve
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
 
     use tempfile::TempDir;
@@ -494,10 +495,7 @@ mod tests {
         );
 
         let error = result.unwrap_err();
-        assert!(
-            matches!(&error, Error::NoComment { id, .. } if id == "C7"),
-            "{error:?}"
-        );
+        assert_matches!(&error, Error::NoComment { id, .. } if id == "C7");
         assert!(error.to_string().contains("has no comment C7: "), "{error}");
     }
 
@@ -582,10 +580,7 @@ mod tests {
             "work.txt:3 isn't a place in the round: the file has 2 lines in the base of round 1. Give the path from the top of the worktree, and a line of the file as the round froze it"
         );
         assert!(new.to_string().contains("3 lines in round 1"), "{new}");
-        assert!(
-            matches!(zero, Error::FindingPlace { line: 0, .. }),
-            "{zero}"
-        );
+        assert_matches!(zero, Error::FindingPlace { line: 0, .. });
         assert!(
             missing.to_string().contains("round 1 holds no such file"),
             "{missing}"
@@ -614,10 +609,7 @@ mod tests {
             with_line.to_string(),
             "src:1 isn't a place in the round: round 1 holds no such file. Give the path from the top of the worktree, and a line of the file as the round froze it"
         );
-        assert!(
-            matches!(&whole, Error::CommentFile { file, round: 1 } if file == "src"),
-            "{whole}"
-        );
+        assert_matches!(&whole, Error::CommentFile { file, round: 1 } if file == "src");
     }
 
     #[test]
@@ -630,7 +622,7 @@ mod tests {
 
         let refused = add(&space, repo.path(), said, 7).unwrap_err();
 
-        assert!(matches!(refused, Error::FindingPlace { .. }), "{refused}");
+        assert_matches!(refused, Error::FindingPlace { .. });
     }
 
     #[test]
@@ -684,7 +676,7 @@ mod tests {
 
         let refused = add(&space, repo.path(), said, 7).unwrap_err();
 
-        assert!(matches!(refused, Error::CommentEmpty), "{refused}");
+        assert_matches!(refused, Error::CommentEmpty);
         assert_eq!(of_round(&space, &worktree(&repo), 1).unwrap(), []);
     }
 
@@ -744,10 +736,7 @@ mod tests {
                 .contains("round 1 holds no such file"),
             "{before_it_existed}"
         );
-        assert!(
-            matches!(no_round, Error::NoRound { round: 3, .. }),
-            "{no_round}"
-        );
+        assert_matches!(no_round, Error::NoRound { round: 3, .. });
     }
 
     #[test]
@@ -774,7 +763,7 @@ mod tests {
 
         let refused = add(&space, repo.path(), on_line(1), 7).unwrap_err();
 
-        assert!(matches!(refused, Error::NoReview { .. }), "{refused}");
+        assert_matches!(refused, Error::NoReview { .. });
     }
 
     #[test]
@@ -852,7 +841,7 @@ mod tests {
 
         let refused = edit(&space, repo.path(), "C1", " \n").unwrap_err();
 
-        assert!(matches!(refused, Error::CommentEmpty), "{refused}");
+        assert_matches!(refused, Error::CommentEmpty);
         let made = of_round(&space, &worktree(&repo), 1).unwrap();
         assert_eq!(made[0].body, "name this");
     }
@@ -886,10 +875,7 @@ mod tests {
         let refused = remove(&space, repo.path(), "C1");
 
         let error = refused.unwrap_err();
-        assert!(
-            matches!(&error, Error::CommentAnswered { id } if id == "C1"),
-            "{error:?}"
-        );
+        assert_matches!(&error, Error::CommentAnswered { id } if id == "C1");
         assert_eq!(
             error.to_string(),
             "the worker has answered C1, so it can't be removed: change it, or follow up on it"
@@ -917,14 +903,8 @@ mod tests {
         let edited = edit(&space, repo.path(), "C9", "more").unwrap_err();
         let removed = remove(&space, repo.path(), "C9").unwrap_err();
 
-        assert!(
-            matches!(&edited, Error::NoComment { id, .. } if id == "C9"),
-            "{edited}"
-        );
-        assert!(
-            matches!(&removed, Error::NoComment { id, .. } if id == "C9"),
-            "{removed}"
-        );
+        assert_matches!(&edited, Error::NoComment { id, .. } if id == "C9");
+        assert_matches!(&removed, Error::NoComment { id, .. } if id == "C9");
     }
 
     #[test]
@@ -944,7 +924,7 @@ mod tests {
             edited.to_string(),
             "C1 already went to the worker, so it can't be changed or removed: add a new comment in its place"
         );
-        assert!(matches!(removed, Error::CommentSent { .. }), "{removed}");
+        assert_matches!(removed, Error::CommentSent { .. });
         let made = of_round(&space, &worktree(&repo), 1).unwrap();
         assert_eq!(made[0].body, "name this");
     }
@@ -963,8 +943,8 @@ mod tests {
         let edited = edit(&space, repo.path(), "C2", "more").unwrap_err();
         let removed = remove(&space, repo.path(), "C2").unwrap_err();
 
-        assert!(matches!(edited, Error::CommentSent { .. }), "{edited}");
-        assert!(matches!(removed, Error::CommentSent { .. }), "{removed}");
+        assert_matches!(edited, Error::CommentSent { .. });
+        assert_matches!(removed, Error::CommentSent { .. });
     }
 
     #[test]

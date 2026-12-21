@@ -441,6 +441,8 @@ fn report_of(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::hc::fake::{FakeHc, reporting, terminal};
     use crate::hc::{REVIEWER_LABEL, ROLE_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
@@ -1032,7 +1034,7 @@ mod tests {
 
         let result = report(&hc, &root(), None, 7, 9);
 
-        assert!(matches!(result, Err(Error::NoSpace)));
+        assert_matches!(result, Err(Error::NoSpace));
     }
 
     #[test]

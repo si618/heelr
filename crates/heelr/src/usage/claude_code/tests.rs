@@ -1,3 +1,5 @@
+use std::assert_matches;
+
 use super::*;
 use crate::usage::{ModelUsage, NotPriced};
 
@@ -385,10 +387,7 @@ fn read_reports_a_subagents_folder_it_cant_read() {
 
     let result = read(config.path(), &folder(), SESSION);
 
-    assert!(
-        matches!(&result, Err(Error::Usage { path, .. }) if path == &session.join("subagents")),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::Usage { path, .. }) if path == &session.join("subagents"));
 }
 
 #[test]
@@ -420,10 +419,7 @@ fn read_reports_a_project_folder_it_cant_search() {
     if searchable {
         return;
     }
-    assert!(
-        matches!(&result, Err(Error::Usage { path, .. }) if path == &project.join(format!("{SESSION}.jsonl"))),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::Usage { path, .. }) if path == &project.join(format!("{SESSION}.jsonl")));
 }
 
 #[test]
@@ -679,10 +675,7 @@ fn read_reports_a_subagents_file_it_cant_look_at() {
     if searchable {
         return;
     }
-    assert!(
-        matches!(&result, Err(Error::Usage { path, .. }) if path == &file),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::Usage { path, .. }) if path == &file);
 }
 
 #[test]

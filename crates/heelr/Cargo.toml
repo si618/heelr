@@ -27,5 +27,7 @@ uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 heelr-fake-agent.workspace = true
+# Only `std`: the tests need no forking or timeouts.
+proptest = { workspace = true, default-features = false, features = ["std"] }
 tempfile.workspace = true
 ts-rs = { workspace = true, features = ["no-serde-warnings"] }

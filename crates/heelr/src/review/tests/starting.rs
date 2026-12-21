@@ -1,5 +1,7 @@
 //! `heelr review start`: the round it opens and the base it compares with.
 
+use std::assert_matches;
+
 use super::*;
 use crate::run::fixture::{delivered, started, started_with_worktree};
 
@@ -69,10 +71,7 @@ fn start_refuses_a_base_that_names_no_commit() {
 
     let result = start(&space(&state), "sp1", repo.path(), Some("no-such"), 7);
 
-    assert!(
-        matches!(&result, Err(Error::NoCommit { revision, .. }) if revision == "no-such"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoCommit { revision, .. }) if revision == "no-such");
 }
 
 #[test]
@@ -125,10 +124,7 @@ fn start_refuses_a_base_once_the_review_has_a_round() {
 
     let result = start(&space, "sp1", repo.path(), Some("HEAD"), 9);
 
-    assert!(
-        matches!(result, Err(Error::ReviewHasBase { .. })),
-        "{result:?}"
-    );
+    assert_matches!(result, Err(Error::ReviewHasBase { .. }));
 }
 
 #[test]
@@ -148,10 +144,7 @@ fn start_refuses_a_second_worktree_with_the_same_folder_name() {
 
     let result = start(&space, "sp1", &roots[1], None, 9);
 
-    assert!(
-        matches!(&result, Err(Error::ReviewElsewhere { worktree, .. }) if worktree == "same"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::ReviewElsewhere { worktree, .. }) if worktree == "same");
 }
 
 #[test]
@@ -178,10 +171,7 @@ fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
         (head.clone(), Some(head.clone())),
     );
 
-    assert!(
-        matches!(&second, Err(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree),
-        "{second:?}"
-    );
+    assert_matches!(&second, Err(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree);
     assert!(
         second
             .unwrap_err()

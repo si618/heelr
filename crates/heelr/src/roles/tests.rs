@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::path::PathBuf;
 
 use super::*;
@@ -352,8 +353,9 @@ fn check_refuses_a_reviewers_command_in_an_older_reviewers_terminal_naming_the_o
             let checked = check(&hc, command, None);
 
             let error = checked.expect_err(command.name());
-            assert!(
-                matches!(error, Error::OlderRole { .. }),
+            assert_matches!(
+                error,
+                Error::OlderRole { .. },
                 "{command:?} as {older}: {error}"
             );
             let error = error.to_string();
@@ -385,7 +387,7 @@ fn check_refuses_an_unknown_role_without_naming_an_older_watcher() {
 
     let checked = check(&hc, Command::ReviewDone, None);
 
-    assert!(matches!(checked, Err(Error::WrongRole { .. })));
+    assert_matches!(checked, Err(Error::WrongRole { .. }));
 }
 
 #[test]

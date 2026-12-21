@@ -1,3 +1,5 @@
+use std::assert_matches;
+
 use tempfile::TempDir;
 
 use super::*;
@@ -238,5 +240,5 @@ fn compare_refuses_an_engineers_file_that_is_not_settings() {
 
     let result = levels(&space, 9);
 
-    assert!(matches!(result, Err(Error::Settings { .. })), "{result:?}");
+    assert_matches!(result, Err(Error::Settings { .. }));
 }

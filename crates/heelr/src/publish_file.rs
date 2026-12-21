@@ -170,6 +170,8 @@ fn copy(page: &str, to: &Path) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::hc::fake::FakeHc;
     use crate::hc::{Detail, SPACE_LABEL};
@@ -272,10 +274,7 @@ mod tests {
 
         let result = set(&hc(), state.path(), None, &blocked, 2);
 
-        assert!(
-            matches!(&result, Err(Error::Publish { path, .. }) if *path == blocked),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::Publish { path, .. }) if *path == blocked);
         assert_eq!(destination(&space).unwrap(), Some(first));
         assert_eq!(names_in(shared.path()), ["blocked.html", "first.html"]);
     }
@@ -441,10 +440,7 @@ mod tests {
 
         let result = publish(&space);
 
-        assert!(
-            matches!(&result, Err(Error::State { path, .. }) if *path == space.report()),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::State { path, .. }) if *path == space.report());
         assert_eq!(names_in(shared.path()), [""; 0]);
     }
 

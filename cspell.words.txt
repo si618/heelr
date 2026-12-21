@@ -63,6 +63,7 @@ lycheeverse
 Macroscope
 McKenna
 Menlo
+Miri
 msvc
 MSYS
 nameof
@@ -78,6 +79,7 @@ pathspecs
 peekable
 Pocock
 prolog
+proptest
 pullrequest
 pypi
 pyproject

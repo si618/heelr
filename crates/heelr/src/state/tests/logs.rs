@@ -1,5 +1,6 @@
 //! A log: appending a record, reading the records, and the lock both take.
 
+use std::assert_matches;
 use std::collections::BTreeMap;
 
 use super::*;
@@ -217,7 +218,7 @@ fn append_after_appends_nothing_when_next_gives_none_or_fails() {
     let failed =
         log.append_after(|_: Vec<Note>| -> Result<(Option<Note>, ()), Error> { Err(Error::NoRun) });
 
-    assert!(matches!(failed, Err(Error::NoRun)), "{failed:?}");
+    assert_matches!(failed, Err(Error::NoRun));
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }
 
@@ -327,7 +328,7 @@ fn append_then_takes_the_record_out_again_when_then_fails() {
         |()| -> Result<(), Error> { Err(Error::NoRun) },
     );
 
-    assert!(matches!(failed, Err(Error::NoRun)), "{failed:?}");
+    assert_matches!(failed, Err(Error::NoRun));
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}");
 }
 
@@ -346,7 +347,7 @@ fn append_then_appends_nothing_and_skips_then_when_next_fails() {
         },
     );
 
-    assert!(matches!(failed, Err(Error::NoRun)), "{failed:?}");
+    assert_matches!(failed, Err(Error::NoRun));
     assert!(!ran);
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }
@@ -473,7 +474,7 @@ fn amend_changes_nothing_when_its_plan_refuses() {
         |_| Amend::Remove,
     );
 
-    assert!(matches!(refused, Err(Error::CommentEmpty)));
+    assert_matches!(refused, Err(Error::CommentEmpty));
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }
 
@@ -563,7 +564,7 @@ fn move_then_writes_the_log_back_as_it_was_when_then_fails() {
         |()| -> Result<(), Error> { Err(Error::NoRun) },
     );
 
-    assert!(matches!(failed, Err(Error::NoRun)), "{failed:?}");
+    assert_matches!(failed, Err(Error::NoRun));
     assert_eq!(fs::read_to_string(log.path()).unwrap(), before);
 }
 
@@ -582,7 +583,7 @@ fn move_then_changes_nothing_and_skips_then_when_its_plan_refuses() {
         },
     );
 
-    assert!(matches!(failed, Err(Error::NoRun)), "{failed:?}");
+    assert_matches!(failed, Err(Error::NoRun));
     assert!(!ran);
     assert_eq!(fs::read_to_string(log.path()).unwrap(), "{\"n\":1}\n");
 }

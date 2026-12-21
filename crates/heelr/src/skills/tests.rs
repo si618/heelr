@@ -1,3 +1,5 @@
+use std::assert_matches;
+
 use super::*;
 
 use tempfile::TempDir;
@@ -154,10 +156,7 @@ fn check_skips_without_the_drovers_template() {
 
     let skills = check(&names(&["tdd"]), None, &home.places());
 
-    assert!(
-        matches!(&skills, Skills::Skipped { reason } if reason.contains("isn't installed")),
-        "{skills:?}"
-    );
+    assert_matches!(&skills, Skills::Skipped { reason } if reason.contains("isn't installed"));
 }
 
 #[test]

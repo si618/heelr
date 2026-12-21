@@ -30,7 +30,14 @@
     {
       "description": "Hold the custom managers' tools to releases at least two weeks old, so a release gets time to show problems before CI installs it. strict keeps a younger release from being offered at all.",
       "matchManagers": ["custom.regex"],
-      "matchDepNames": ["uv", "just", "lychee", "cargo-audit", "cargo-deny"],
+      "matchDepNames": [
+        "uv",
+        "just",
+        "lychee",
+        "cargo-audit",
+        "cargo-deny",
+        "cargo-careful"
+      ],
       "minimumReleaseAge": "14 days",
       "internalChecksFilter": "strict"
     }
@@ -60,14 +67,14 @@
       "datasourceTemplate": "github-releases"
     },
     {
-      "description": "cargo-audit and cargo-deny, which install-action installs in CI and the justfile's install-rust-tools recipe installs locally.",
+      "description": "cargo-audit, cargo-deny, and cargo-careful, which install-action installs in CI and the justfile's install-rust-tools recipe installs locally.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^\\.github/workflows/[^/]+\\.ya?ml$/",
         "/^justfile$/"
       ],
       "matchStrings": [
-        "\\b(?<depName>cargo-audit|cargo-deny)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+        "\\b(?<depName>cargo-audit|cargo-deny|cargo-careful)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "datasourceTemplate": "crate"
     },

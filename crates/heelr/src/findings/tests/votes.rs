@@ -1,5 +1,7 @@
 //! `heelr review vote`, and the verdict the votes on a finding come to.
 
+use std::assert_matches;
+
 use super::*;
 use crate::reviewer::fixture::name_of;
 
@@ -21,10 +23,7 @@ fn vote_refuses_a_finding_that_was_never_recorded() {
 
     let result = vote(&space, repo.path(), "F7", true, "traced it", false, 6);
 
-    assert!(
-        matches!(&result, Err(Error::NoFinding { id, .. }) if id == "F7"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::NoFinding { id, .. }) if id == "F7");
 }
 
 #[test]

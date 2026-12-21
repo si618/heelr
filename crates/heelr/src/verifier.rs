@@ -331,6 +331,7 @@ pub(crate) fn fence(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
 
     use tempfile::TempDir;
@@ -506,10 +507,7 @@ mod tests {
 
         let result = start(&shell(), &space, "sp1", repo.path(), 1);
 
-        assert!(
-            matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-verifier"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-verifier");
     }
 
     #[test]
@@ -520,7 +518,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::HcFailed { .. }));
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
     }
 
@@ -740,10 +738,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert!(
-            matches!(&result, Err(Error::NothingToVerify { round: 1, .. })),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::NothingToVerify { round: 1, .. }));
         assert_eq!(hc.launched.borrow().len(), 0);
     }
 
@@ -797,7 +792,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert!(matches!(&result, Err(Error::NoReview { .. })), "{result:?}");
+        assert_matches!(&result, Err(Error::NoReview { .. }));
         assert_eq!(hc.launched.borrow().len(), 0);
     }
 
@@ -808,11 +803,8 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert!(
-            matches!(&result, Err(Error::NothingToVerify { worktree, round: 1 })
-                if *worktree == name_of(&repo)),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::NothingToVerify { worktree, round: 1 })
+                if *worktree == name_of(&repo));
         assert_eq!(hc.launched.borrow().len(), 0);
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
     }
@@ -825,10 +817,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert!(
-            matches!(&result, Err(Error::NothingToVerify { round: 1, .. })),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::NothingToVerify { round: 1, .. }));
         assert_eq!(hc.launched.borrow().len(), 0);
     }
 
@@ -842,10 +831,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert!(
-            matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-verifier"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-verifier");
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
     }
 
@@ -869,11 +855,8 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert!(
-            matches!(&result, Err(Error::VerifierRunning { worktree, address })
-                if *worktree == name && address == "t5"),
-            "{result:?}"
-        );
+        assert_matches!(&result, Err(Error::VerifierRunning { worktree, address })
+                if *worktree == name && address == "t5");
         assert_eq!(hc.launched.borrow().len(), 0);
     }
 
@@ -976,7 +959,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 3);
 
-        assert!(matches!(result, Err(Error::HcFailed { .. })), "{result:?}");
+        assert_matches!(result, Err(Error::HcFailed { .. }));
         assert_eq!(hc.launched.borrow().len(), 2);
         assert_eq!(*hc.killed.borrow(), ["t99", "t99"]);
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
@@ -991,10 +974,7 @@ mod tests {
         let refused = start(&hc, &space, "sp1", repo.path(), 1);
         let verifying = start(&hc, &space, "sp1", repo.path(), 3).unwrap();
 
-        assert!(
-            matches!(&refused, Err(Error::NothingToVerify { round: 1, .. })),
-            "{refused:?}"
-        );
+        assert_matches!(&refused, Err(Error::NothingToVerify { round: 1, .. }));
         assert_eq!(verifying.findings, ["F1"]);
         assert_eq!(hc.launched.borrow().len(), 3);
     }

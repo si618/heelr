@@ -1,3 +1,5 @@
+use std::assert_matches;
+
 use super::*;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{REFLECTION_LABEL, ROLE_LABEL, SPACE_LABEL};
@@ -142,10 +144,7 @@ fn show_of_one_reflection_leaves_out_the_others_and_refuses_one_no_reflector_rea
 
     let numbers: Vec<u32> = second.reflections.iter().map(|it| it.n).collect();
     assert_eq!(numbers, [2]);
-    assert!(
-        matches!(&for_a_person, Err(Error::NoReflection { n: 3, .. })),
-        "{for_a_person:?}"
-    );
+    assert_matches!(&for_a_person, Err(Error::NoReflection { n: 3, .. }));
 }
 
 #[test]
@@ -188,8 +187,9 @@ fn print_marks_nothing_when_its_output_cannot_be_written() {
 
         let result = print(&in_terminal(None), state.path(), None, None, AT, &mut out);
 
-        assert!(
-            matches!(&result, Err(Error::Print { .. })),
+        assert_matches!(
+            &result,
+            Err(Error::Print { .. }),
             "takes writes: {takes_writes}: {result:?}"
         );
         assert_eq!(waiting_ids(&space), ["1.1"], "takes writes: {takes_writes}");
@@ -232,9 +232,6 @@ fn show_refuses_every_role_but_the_drover() {
 
         let result = show(&in_terminal(Some(role)), state.path(), None, None);
 
-        assert!(
-            matches!(&result, Err(Error::EngineerOrRole { command, .. }) if *command == "heelr reflect show"),
-            "{role}: {result:?}"
-        );
+        assert_matches!(&result, Err(Error::EngineerOrRole { command, .. }) if *command == "heelr reflect show", "{role}: {result:?}");
     }
 }

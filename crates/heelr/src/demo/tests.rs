@@ -1,6 +1,7 @@
 //! The tests of a demo, sorted by what they cover. What's here covers the notice a space
 //! in a demo carries.
 
+use std::assert_matches;
 use std::collections::VecDeque;
 
 use super::fixture::*;
@@ -133,10 +134,7 @@ fn claim_refuses_a_second_demo_and_names_the_space_of_the_first() {
 
     let result = claim(root.path(), &demo("sp2"));
 
-    assert!(
-        matches!(&result, Err(Error::DemoExists { space }) if space == "sp1"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::DemoExists { space }) if space == "sp1");
     assert_eq!(recorded(root.path()).unwrap(), Some(demo("sp1")));
 }
 

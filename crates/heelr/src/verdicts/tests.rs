@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 
 use tempfile::TempDir;
@@ -234,14 +235,12 @@ fn announce_makes_an_approval_that_says_nothing_news_of_the_approval_alone() {
     let announced = announced(&space);
 
     assert_eq!(announced.len(), 1, "{announced:?}");
-    assert!(
-        matches!(
-            announced[0],
-            Announced::News {
-                kind: Kind::Approved,
-                ..
-            }
-        ),
+    assert_matches!(
+        announced[0],
+        Announced::News {
+            kind: Kind::Approved,
+            ..
+        },
         "{announced:?}"
     );
 }
@@ -308,10 +307,7 @@ fn announce_makes_news_of_a_request_for_changes_on_an_earlier_round() {
 
     let announced = announced(&space);
 
-    assert!(
-        matches!(&announced[..], [Announced::News { kind: Kind::ChangesRequested, detail }] if detail.contains("round 1")),
-        "{announced:?}"
-    );
+    assert_matches!(&announced[..], [Announced::News { kind: Kind::ChangesRequested, detail }] if detail.contains("round 1"));
 }
 
 #[test]

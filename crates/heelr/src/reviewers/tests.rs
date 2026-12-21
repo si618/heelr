@@ -1,3 +1,5 @@
+use std::assert_matches;
+
 use super::*;
 
 /// A folder of its own that holds `files`.
@@ -37,7 +39,7 @@ fn folder_is_beside_the_settings_file() {
     let folder = folder(Some(Path::new("/config/heelr/settings.json"))).unwrap();
 
     assert_eq!(folder, Path::new("/config/heelr").join("reviewers"));
-    assert!(matches!(super::folder(None), Err(Error::NoConfigFolder)));
+    assert_matches!(super::folder(None), Err(Error::NoConfigFolder));
 }
 
 #[test]
@@ -103,10 +105,7 @@ fn find_names_the_reviewers_there_are_when_one_is_missing() {
     };
     assert_eq!(name, "tests");
     assert_eq!(names, &["adversary", "lean", "security", "standards"]);
-    assert!(
-        matches!(&unnamed, Error::ReviewerName { name } if name == "../lean"),
-        "{unnamed:?}"
-    );
+    assert_matches!(&unnamed, Error::ReviewerName { name } if name == "../lean");
 }
 
 #[test]
@@ -175,10 +174,7 @@ fn of_playbook_refuses_a_reviewer_that_is_not_there() {
 
     let error = of_playbook(folder.path(), &named).unwrap_err();
 
-    assert!(
-        matches!(&error, Error::NoReviewer { name, .. } if name == "lean"),
-        "{error:?}"
-    );
+    assert_matches!(&error, Error::NoReviewer { name, .. } if name == "lean");
 }
 
 #[test]
@@ -246,10 +242,7 @@ fn of_space_refuses_a_playbook_that_names_what_can_be_no_reviewer() {
 
     let error = of_space(&space).unwrap_err();
 
-    assert!(
-        matches!(&error, Error::ReviewerName { name } if name == "Not A Name"),
-        "{error:?}"
-    );
+    assert_matches!(&error, Error::ReviewerName { name } if name == "Not A Name");
 }
 
 #[test]
@@ -272,10 +265,7 @@ fn of_reviewer_reads_the_spaces_copy_then_the_one_heelr_builds_in() {
         ("standards", &None)
     );
     assert!(standards.reads_for().contains("in `REVIEW.md` at its root"));
-    assert!(
-        matches!(&missing, Error::NoReviewer { name, .. } if name == "gone"),
-        "{missing:?}"
-    );
+    assert_matches!(&missing, Error::NoReviewer { name, .. } if name == "gone");
 }
 
 #[test]
@@ -458,7 +448,7 @@ fn a_file_named_for_a_rounds_own_file_is_no_reviewer() {
 
     assert_eq!(names, ["adversary", "lean", "security", "standards"]);
     assert_eq!(refused, [true; 2]);
-    assert!(matches!(of_space(&space), Err(Error::ReviewerName { name }) if name == "fixes"));
+    assert_matches!(of_space(&space), Err(Error::ReviewerName { name }) if name == "fixes");
 }
 
 #[test]

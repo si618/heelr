@@ -18,6 +18,7 @@ clap = "4.6.7"
 # Pinned, because `unstable-dynamic` can change in any release. Bump it on purpose.
 clap_complete = "=4.6.12"
 heelr-fake-agent = { path = "crates/heelr-fake-agent" }
+proptest = "1"
 rustix = "1.1.6"
 serde = "1"
 serde_json = "1.0.154"

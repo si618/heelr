@@ -120,6 +120,61 @@ fn reviewer_of_reads_the_label_only_of_a_terminal_with_the_role_reviewer() {
 }
 
 #[test]
+fn reviewer_of_takes_the_flag_then_the_terminal_then_the_reviewer() {
+    let root = tempfile::tempdir().unwrap();
+    let space = Space::new(root.path(), "sp1").unwrap();
+    let assigned = Assigned {
+        review: "work".to_string(),
+        round: 1,
+        reviewer: Reviewer::Security,
+    };
+
+    let reviewers = [
+        reviewer_of(&space, root.path(), Some("adversary"), Some(&assigned)).unwrap(),
+        reviewer_of(&space, root.path(), Some("standards"), Some(&assigned)).unwrap(),
+        reviewer_of(&space, root.path(), None, Some(&assigned)).unwrap(),
+        reviewer_of(&space, root.path(), None, None).unwrap(),
+    ];
+
+    assert_eq!(
+        reviewers,
+        [
+            Reviewer::Adversary,
+            Reviewer::Standards,
+            Reviewer::Security,
+            Reviewer::Standards
+        ]
+    );
+}
+
+#[test]
+fn reviewer_of_refuses_standards_in_a_plain_terminal_when_the_reviews_have_none() {
+    let root = tempfile::tempdir().unwrap();
+    let space = Space::new(root.path(), "sp1").unwrap();
+    crate::state::write_whole(&space.playbook(), "---\nreviewers: spec\n---\n").unwrap();
+
+    let error = reviewer_of(&space, root.path(), None, None).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "`standards` isn't a reviewer of this space's reviews: they have `spec`"
+    );
+}
+
+#[test]
+fn reviewer_of_refuses_a_name_the_spaces_reviews_do_not_have() {
+    let root = tempfile::tempdir().unwrap();
+    let space = Space::new(root.path(), "sp1").unwrap();
+
+    let error = reviewer_of(&space, root.path(), Some("performance"), None).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "`performance` isn't a reviewer of this space's reviews: they have `security`, `adversary`, `standards`"
+    );
+}
+
+#[test]
 fn reviewer_is_so_only_for_the_one_its_label_names() {
     let labels = labelled("reviewer", Some("ponytail"));
 

@@ -1,5 +1,7 @@
 //! Which round a reviewer may read: one that's being read, one that's finished, and the next.
 
+use std::assert_matches;
+
 use super::*;
 
 #[test]
@@ -18,11 +20,8 @@ fn start_refuses_while_a_reviewer_reads_the_worktree() {
 
     let result = start(&hc, &space, "sp1", repo.path());
 
-    assert!(
-        matches!(&result, Err(Error::ReviewerRunning { worktree, address })
-            if *worktree == name && address == "t5"),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::ReviewerRunning { worktree, address })
+            if *worktree == name && address == "t5");
     assert_eq!(hc.launched.borrow().len(), 0);
 }
 
@@ -122,10 +121,7 @@ fn start_refuses_while_a_reviewer_of_the_round_with_its_brief_reads_it() {
     let again = start(&hc, &space, "sp1", repo.path());
 
     assert!(started.brief.is_file());
-    assert!(
-        matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5"),
-        "{again:?}"
-    );
+    assert_matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5");
     assert!(hc.sent.borrow().is_empty());
 }
 
@@ -196,10 +192,7 @@ fn start_refuses_a_round_the_reviewer_finished() {
 
     let result = start(&hc, &space, "sp1", repo.path());
 
-    assert!(
-        matches!(&result, Err(Error::RoundRead { round: 1, .. })),
-        "{result:?}"
-    );
+    assert_matches!(&result, Err(Error::RoundRead { round: 1, .. }));
     assert_eq!(hc.launched.borrow().len(), 0);
 }
 
