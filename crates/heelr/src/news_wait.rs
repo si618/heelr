@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+#[cfg(doc)]
 use crate::error::Error;
 use crate::hc::{Hc, own_space_of};
 use crate::state::Space;
@@ -54,14 +55,14 @@ pub const NOTHING: &str = "no news waits for the drover";
 /// Returns the errors [`own_space_of`] returns, such as [`Error::OtherSpace`] for another space.
 /// Returns [`Error::State`] when the space's news, or its record of what the drover took, can't
 /// be read or written.
-pub fn read(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Caught, Error> {
+pub fn read(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow::Result<Caught> {
     let space_id = own_space_of(hc, space, "heelr news read")?;
     let folder = Space::new(root, &space_id)?;
     read_in(&folder, at)
 }
 
 /// [`read`], in the state folder `folder`.
-fn read_in(folder: &Space, at: u64) -> Result<Caught, Error> {
+fn read_in(folder: &Space, at: u64) -> anyhow::Result<Caught> {
     let log = folder.news().read::<News>()?.records;
     let news = match watch::read_now(folder, &log, at)? {
         Look::Took(news) => news,
@@ -86,7 +87,7 @@ pub fn wait(
     held: Duration,
     now: impl Fn() -> u64,
     sleep: impl FnMut(Duration),
-) -> Result<Caught, Error> {
+) -> anyhow::Result<Caught> {
     let space_id = own_space_of(hc, space, "heelr news wait")?;
     let folder = Space::new(root, &space_id)?;
     wait_in(&folder, held, now, sleep)
@@ -98,7 +99,7 @@ fn wait_in(
     held: Duration,
     now: impl Fn() -> u64,
     mut sleep: impl FnMut(Duration),
-) -> Result<Caught, Error> {
+) -> anyhow::Result<Caught> {
     let held_ms = u64::try_from(held.as_millis()).unwrap_or(u64::MAX);
     let noted_every_ms = u64::try_from(NOTED_EVERY.as_millis()).unwrap_or(u64::MAX);
     let mut noted: Option<u64> = None;

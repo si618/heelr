@@ -23,7 +23,7 @@ pub struct Repository {
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn repository_of(folder: &Path) -> Result<Option<Repository>, Error> {
+pub fn repository_of(folder: &Path) -> anyhow::Result<Option<Repository>> {
     // `-z` would keep a path with a line break whole, and needs git 2.36. An older git
     // refuses it, which would read as no repository at all.
     let printed = try_git(folder, &["worktree", "list", "--porcelain"])?;
@@ -50,7 +50,7 @@ fn parse_main(printed: &str) -> Option<Repository> {
 ///
 /// Returns [`Error::Git`] when `git worktree list` fails, as it does outside a repository, and
 /// [`Error::GitNotStarted`] when git can't start.
-pub fn listed_at(folder: &Path, path: &Path) -> Result<bool, Error> {
+pub fn listed_at(folder: &Path, path: &Path) -> anyhow::Result<bool> {
     let printed = git(folder, &["worktree", "list", "--porcelain"], None)?;
     let parent = |at: &Path| at.parent().and_then(|parent| parent.canonicalize().ok());
     let wanted = parent(path);
@@ -67,7 +67,7 @@ pub fn listed_at(folder: &Path, path: &Path) -> Result<bool, Error> {
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn has_branch(folder: &Path, branch: &str) -> Result<bool, Error> {
+pub fn has_branch(folder: &Path, branch: &str) -> anyhow::Result<bool> {
     Ok(commit(folder, &format!("refs/heads/{branch}"))?.is_some())
 }
 
@@ -77,7 +77,7 @@ pub fn has_branch(folder: &Path, branch: &str) -> Result<bool, Error> {
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn untouched(folder: &Path, branch: &str, commit: &str) -> Result<bool, Error> {
+pub fn untouched(folder: &Path, branch: &str, commit: &str) -> anyhow::Result<bool> {
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
     if !root(folder).is_ok_and(|top| same(&top, folder)) {
         return Ok(false);
@@ -98,7 +98,7 @@ pub fn untouched(folder: &Path, branch: &str, commit: &str) -> Result<bool, Erro
 ///
 /// Returns [`Error::Git`] when `git reset` fails, as it does when a change would be lost, and
 /// [`Error::GitNotStarted`] when git can't start.
-pub fn move_to(folder: &Path, commit: &str) -> Result<(), Error> {
+pub fn move_to(folder: &Path, commit: &str) -> anyhow::Result<()> {
     git(folder, &["reset", "--quiet", "--keep", commit], None).map(drop)
 }
 
@@ -111,7 +111,7 @@ pub fn move_to(folder: &Path, commit: &str) -> Result<(), Error> {
 ///
 /// Returns [`Error::Git`] when git refuses to remove the worktree or delete the branch, and
 /// [`Error::GitNotStarted`] when git can't start.
-pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), Error> {
+pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> anyhow::Result<()> {
     let path = path.to_string_lossy();
     git(folder, &["worktree", "remove", &path], None)?;
     if !has_branch(folder, branch)? {
@@ -131,7 +131,7 @@ pub fn remove_worktree(folder: &Path, path: &Path, branch: &str) -> Result<(), E
 ///
 /// Returns [`Error::Git`] when git can't count the branch's commits or compare them with a
 /// remote-tracking branch, and [`Error::GitNotStarted`] when git can't start.
-pub fn local_commits(folder: &Path, branch: &str) -> Result<u32, Error> {
+pub fn local_commits(folder: &Path, branch: &str) -> anyhow::Result<u32> {
     if !has_branch(folder, branch)? {
         return Ok(0);
     }
@@ -155,7 +155,7 @@ pub fn local_commits(folder: &Path, branch: &str) -> Result<u32, Error> {
 /// merge. `git cherry` ignores whitespace, so a match counts only once a commit of the
 /// remote-tracking branch makes the same change exactly, as [`exactly_in`] checks. A change
 /// that adds nothing is held by any branch it left.
-fn held_whole(folder: &Path, reference: &str) -> Result<bool, Error> {
+fn held_whole(folder: &Path, reference: &str) -> anyhow::Result<bool> {
     let remotes = git(
         folder,
         &["for-each-ref", "--format=%(refname)", "refs/remotes"],
@@ -206,7 +206,7 @@ fn held_whole(folder: &Path, reference: &str) -> Result<bool, Error> {
 /// Whether a commit of `remote` since `base` changes exactly what `base..tip` changes,
 /// whitespace included. A merge is left out, as `git cherry` leaves it out. A root commit,
 /// as `remote` has when it took in an unrelated history, is read against the empty tree.
-fn exactly_in(folder: &Path, base: &str, tip: &str, remote: &str) -> Result<bool, Error> {
+fn exactly_in(folder: &Path, base: &str, tip: &str, remote: &str) -> anyhow::Result<bool> {
     let wanted = change(folder, base, tip)?;
     let listed = git(
         folder,
@@ -233,7 +233,7 @@ fn exactly_in(folder: &Path, base: &str, tip: &str, remote: &str) -> Result<bool
 
 /// What `from..to` changes, with no context and with the lines that say where a change is
 /// left out, so the same change made on another base reads the same. Whitespace is kept.
-fn change(folder: &Path, from: &str, to: &str) -> Result<String, Error> {
+fn change(folder: &Path, from: &str, to: &str) -> anyhow::Result<String> {
     let diff = git(
         folder,
         &[
@@ -264,13 +264,14 @@ fn change(folder: &Path, from: &str, to: &str) -> Result<String, Error> {
 ///
 /// Returns [`Error::Git`] when `path` isn't valid UTF-8 or `git worktree add` fails, and
 /// [`Error::GitNotStarted`] when git can't start.
-pub fn add_worktree(folder: &Path, path: &Path, branch: &str, start: &str) -> Result<(), Error> {
+pub fn add_worktree(folder: &Path, path: &Path, branch: &str, start: &str) -> anyhow::Result<()> {
     let Some(path) = path.to_str() else {
         return Err(Error::Git {
             args: vec!["worktree".to_string(), "add".to_string()],
             folder: folder.to_path_buf(),
             stderr: format!("{} isn't valid UTF-8", path.display()),
-        });
+        }
+        .into());
     };
     let args = ["worktree", "add", "--quiet", "-b", branch, path, start];
     git(folder, &args, None).map(drop)

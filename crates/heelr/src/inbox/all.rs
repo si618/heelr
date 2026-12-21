@@ -10,7 +10,6 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::{Item, of_gathered};
-use crate::error::Error;
 use crate::hc::{AgentState, Hc, Role, SPACE_LABEL, WATCHED_LABEL, is_not_found, space_shown};
 use crate::pause::State;
 use crate::status;
@@ -80,7 +79,7 @@ impl All {
             let space = space_shown(&summary.space, summary.space_name.as_deref());
             let mut line = format!("space {space}");
             if let Some(error) = &summary.error {
-                let _ = write!(line, ": {error}");
+                let _ = write!(line, ": {error:#}");
                 lines.push(line);
                 continue;
             }
@@ -106,7 +105,7 @@ impl All {
 
 /// The ids of the spaces with a live terminal of one of [`ROLES`]. A terminal that ended or
 /// that `hc rm` removed after the listing doesn't count.
-fn spaces_with_heelr(hc: &impl Hc) -> Result<BTreeSet<String>, Error> {
+fn spaces_with_heelr(hc: &impl Hc) -> anyhow::Result<BTreeSet<String>> {
     let mut spaces = BTreeSet::new();
     for role in &ROLES {
         for listed in hc.role_terminals(role)? {
@@ -137,7 +136,7 @@ fn spaces_with_heelr(hc: &impl Hc) -> Result<BTreeSet<String>, Error> {
 ///
 /// Returns the error `hc` reports when it can't list the terminals of a role or describe one. A
 /// space whose state can't be read is listed with why, not returned as an error.
-pub fn all(hc: &impl Hc, root: &Path, at: u64) -> Result<All, Error> {
+pub fn all(hc: &impl Hc, root: &Path, at: u64) -> anyhow::Result<All> {
     let spaces = spaces_with_heelr(hc)?
         .into_iter()
         .map(|space| summary(hc, root, &space, at))
@@ -160,7 +159,7 @@ fn summary(hc: &impl Hc, root: &Path, space: &str, at: u64) -> Summary {
                 drover: None,
                 working: 0,
                 inbox: Vec::new(),
-                error: Some(error.to_string()),
+                error: Some(format!("{error:#}")),
             };
         }
     };

@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 /// An environment with the given variables and no others.
 fn env_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
@@ -71,5 +72,5 @@ fn root_fails_when_the_platforms_variable_is_unset() {
 
     let result = root(Platform::Windows, var);
 
-    assert_matches!(result, Err(Error::NoStateFolder));
+    assert_matches!(error_of(&result), Some(Error::NoStateFolder));
 }

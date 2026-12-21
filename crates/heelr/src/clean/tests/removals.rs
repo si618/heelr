@@ -54,8 +54,8 @@ fn clean_says_why_the_last_removal_failed_until_one_succeeds() {
     left(&space, "later", Kind::Ready, 8);
     let next = list();
 
-    assert_eq!(after.failed, Some(error.to_string()));
-    assert!(after.to_text().contains(&error.to_string()));
+    assert_eq!(after.failed, Some(format!("{error:#}")));
+    assert!(after.to_text().contains(&format!("{error:#}")));
     assert!(refused.changed);
     assert_eq!(still.failed, after.failed);
     assert!(removed.removed);
@@ -81,7 +81,7 @@ fn stopped(space: &Space, taking: Taking) {
     let run = std::panic::AssertUnwindSafe(|| {
         Removing::hold(space)
             .unwrap()
-            .run(taking, || -> Result<(), Error> { panic!("stopped") })
+            .run(taking, || -> anyhow::Result<()> { panic!("stopped") })
     });
     std::panic::catch_unwind(run).unwrap_err();
 }
@@ -298,7 +298,7 @@ fn clean_says_a_removal_failed_partway_through_a_reviews_files_until_a_later_one
     let removed = clean(&hc(), state.path(), Some("sp1"), true, NOW).unwrap();
 
     assert_eq!(after.reviews, ["gone"]);
-    assert_eq!(after.failed, Some(error.to_string()));
+    assert_eq!(after.failed, Some(format!("{error:#}")));
     assert_eq!(removed.reviews, ["gone"]);
     assert_eq!(names(&space.reviews()).unwrap(), Vec::<String>::new());
 }

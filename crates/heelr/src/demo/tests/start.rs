@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn start_makes_the_demo_in_one_folder_and_points_its_own_space_at_it() {
@@ -88,7 +89,7 @@ fn start_refuses_without_the_reviewers_or_the_verifiers_template() {
 
         let result = start_in(&hc, root.path(), options());
 
-        assert_matches!(&result, Err(Error::NoTemplate { template }) if template == missing);
+        assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == missing);
         assert!(hc.launched.borrow().is_empty());
         assert!(!root.path().join("demo").exists());
     }
@@ -226,7 +227,7 @@ fn start_refuses_while_its_space_has_a_live_drover_or_watcher_and_makes_nothing(
 
         let result = start_in(&hc, root.path(), options());
 
-        assert_matches!(&result, Err(Error::SpaceBusy { role: busy, address, .. })
+        assert_matches!(error_of(&result), Some(Error::SpaceBusy { role: busy, address, .. })
                 if busy == role && address == "t4");
         assert!(!root.path().join("demo").exists());
         assert!(!root.path().join("spaces").exists());
@@ -240,10 +241,10 @@ fn start_refuses_a_second_demo_and_names_the_space_the_first_runs_in() {
 
     let result = start_in(&hc(), root.path(), options());
 
-    assert_matches!(&result, Err(Error::DemoExists { space }) if space == "heelr-demo");
+    assert_matches!(error_of(&result), Some(Error::DemoExists { space }) if space == "heelr-demo");
     assert_eq!(
-        result.unwrap_err().to_string(),
-        "a demo already runs in space heelr-demo: run `heelr demo end` first"
+        format!("{:#}", result.unwrap_err()),
+        "run `heelr demo end` first: a demo already runs in space heelr-demo"
     );
 }
 
@@ -255,7 +256,7 @@ fn start_asks_for_the_templates_before_it_makes_anything() {
 
     let result = start_in(&hc, root.path(), options());
 
-    assert_matches!(&result, Err(Error::NoTemplate { template }) if template == WORKER_TEMPLATE);
+    assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == WORKER_TEMPLATE);
     assert!(!root.path().join("demo").exists());
 }
 
@@ -277,7 +278,7 @@ fn start_removes_what_it_made_when_a_step_fails() {
         &mut Vec::new(),
     );
 
-    assert_matches!(&result, Err(Error::State { path, .. })
+    assert_matches!(error_of(&result), Some(Error::State { path, .. })
             if *path == root.path().join("demo").join("heelr-demo"));
     assert!(!root.path().join("demo").exists());
     assert_eq!(Space::new(root.path(), "heelr-demo").unwrap().demo(), None);
@@ -380,7 +381,7 @@ fn start_in_a_folder_whose_path_is_not_unicode_fails_and_leaves_nothing() {
     assert!(
         result
             .as_ref()
-            .is_err_and(|error| error.to_string().contains("its path isn't Unicode")),
+            .is_err_and(|error| format!("{error:#}").contains("its path isn't Unicode")),
         "{result:?}"
     );
     assert!(hc.launched.borrow().is_empty());
@@ -398,7 +399,7 @@ fn start_refuses_while_its_space_has_a_live_worker_and_makes_nothing() {
 
     let result = start_in(&hc, root.path(), options());
 
-    assert_matches!(&result, Err(Error::SpaceBusy { role, address, .. })
+    assert_matches!(error_of(&result), Some(Error::SpaceBusy { role, address, .. })
             if role == "worker" && address == "t4");
     assert!(!root.path().join("demo").exists());
     assert!(!root.path().join("spaces").exists());
@@ -429,7 +430,7 @@ fn start_stops_the_terminals_it_started_when_a_later_step_fails() {
         &mut Vec::new(),
     );
 
-    assert_matches!(&result, Err(Error::HcFailed { .. }));
+    assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
     assert_eq!(*hc.killed.borrow(), ["t98"]);
     assert!(!root.path().join("demo").exists());
 }
@@ -459,7 +460,7 @@ fn start_fails_and_removes_the_demo_when_its_drover_ended_before_its_task() {
         &mut Vec::new(),
     );
 
-    assert_matches!(&result, Err(Error::DemoDroverEnded { address }) if address == "t99");
+    assert_matches!(error_of(&result), Some(Error::DemoDroverEnded { address }) if address == "t99");
     assert!(!root.path().join("demo").exists());
     assert_eq!(Space::new(root.path(), "heelr-demo").unwrap().demo(), None);
 }

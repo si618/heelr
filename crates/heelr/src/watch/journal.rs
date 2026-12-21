@@ -7,6 +7,7 @@ use std::io::Write;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(doc)]
 use crate::error::Error;
 use crate::state::{Amend, Log, Space};
 
@@ -129,7 +130,10 @@ impl<'a, W: Write> Journal<'a, W> {
             Ok(()) => kept.failed = false,
             Err(error) => {
                 if !kept.failed {
-                    let _ = writeln!(self.out, "couldn't keep this in the watcher's log: {error}");
+                    let _ = writeln!(
+                        self.out,
+                        "couldn't keep this in the watcher's log: {error:#}"
+                    );
                 }
                 kept.failed = true;
             }
@@ -166,7 +170,7 @@ pub struct Seen {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the watcher's log is there and can't be read.
-pub fn seen(space: &Space) -> Result<Seen, Error> {
+pub fn seen(space: &Space) -> anyhow::Result<Seen> {
     let mut seen = Seen {
         started: None,
         last: None,
@@ -186,7 +190,7 @@ pub fn seen(space: &Space) -> Result<Seen, Error> {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the watcher's log is there and can't be read.
-pub fn latest(space: &Space, most: usize) -> Result<Vec<Logged>, Error> {
+pub fn latest(space: &Space, most: usize) -> anyhow::Result<Vec<Logged>> {
     let mut lines = space.watch_log().tail(most)?;
     lines.reverse();
     Ok(lines)
@@ -200,7 +204,7 @@ fn goes(line: &Logged, newer: usize, since: Option<u64>) -> bool {
 
 /// The name the space `id` had when its watcher last started under one, from the line the
 /// watcher writes then: `watching space Heelr (sp1)`. `None` when the log holds no such line.
-pub(crate) fn space_called(space: &Space, id: &str) -> Result<Option<String>, Error> {
+pub(crate) fn space_called(space: &Space, id: &str) -> anyhow::Result<Option<String>> {
     let mut called = None;
     space.watch_log().back(|line: Logged| {
         called = line
@@ -214,7 +218,7 @@ pub(crate) fn space_called(space: &Space, id: &str) -> Result<Option<String>, Er
 }
 
 /// The lines of the log of `space` that [`trim`] would remove, the oldest first.
-pub(crate) fn old_lines(space: &Space, since: Option<u64>) -> Result<Vec<Logged>, Error> {
+pub(crate) fn old_lines(space: &Space, since: Option<u64>) -> anyhow::Result<Vec<Logged>> {
     let lines = space.watch_log().read::<Logged>()?.records;
     let count = lines.len();
     Ok(lines
@@ -233,7 +237,7 @@ pub(crate) fn trim(
     space: &Space,
     since: Option<u64>,
     listed: Option<OldLines>,
-) -> Result<usize, Error> {
+) -> anyhow::Result<usize> {
     let count = Cell::new(0);
     // How many of the first lines can go.
     let most = Cell::new(0);

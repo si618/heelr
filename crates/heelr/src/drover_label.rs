@@ -37,7 +37,7 @@ pub(crate) fn tell_drover(
             Ok(found) => found,
             Err(error) => {
                 return DroverLabel::Failed {
-                    reason: error.to_string(),
+                    reason: format!("{error:#}"),
                 };
             }
         },
@@ -48,7 +48,7 @@ pub(crate) fn tell_drover(
     match hc.label(&address, VERDICT_LABEL, value) {
         Ok(()) => DroverLabel::Labelled { address },
         Err(error) => DroverLabel::Failed {
-            reason: error.to_string(),
+            reason: format!("{error:#}"),
         },
     }
 }

@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::comments::{self, Said};
+use crate::error::error_of;
 use crate::findings::Proposal;
 use crate::marks::{self, Mark};
 use crate::reviewer::fixture::{a_finding, name_of, reviewed};
@@ -90,8 +91,8 @@ fn add_refuses_a_comment_the_worker_has_not_answered() {
 
     let error = result.unwrap_err();
     assert_eq!(
-        error.to_string(),
-        "the worker hasn't answered C2, so there's nothing to follow up on: `heelr review show` prints each comment's latest answer"
+        format!("{error:#}"),
+        "`heelr review show` prints each comment's latest answer: the worker hasn't answered C2, so there's nothing to follow up on"
     );
     assert_eq!(log_lines(&space, &repo), before);
 }
@@ -104,8 +105,8 @@ fn add_refuses_a_comment_the_review_does_not_hold_and_an_empty_body() {
     let unknown = add(&space, repo.path(), "C7", "which rows?", 8);
     let empty = add(&space, repo.path(), "C1", "  ", 8);
 
-    assert_matches!(&unknown, Err(Error::NoComment { id, .. }) if id == "C7");
-    assert_matches!(empty, Err(Error::CommentEmpty));
+    assert_matches!(error_of(&unknown), Some(Error::NoComment { id, .. }) if id == "C7");
+    assert_matches!(error_of(&empty), Some(Error::CommentEmpty));
     assert_eq!(log_lines(&space, &repo), before);
 }
 
@@ -328,7 +329,7 @@ fn add_records_a_follow_up_on_a_finding_the_worker_has_not_answered() {
         r#"{"record":"follow-up","on":"F1","at":8,"body":"beta is read in main"}"#
     );
     assert_eq!(to_send(&log(&space, &repo)), ["F1"]);
-    assert_matches!(&unknown, Err(Error::NoFinding { id, .. }) if id == "F7");
+    assert_matches!(error_of(&unknown), Some(Error::NoFinding { id, .. }) if id == "F7");
 }
 
 #[test]

@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 use super::fixture::*;
 use super::*;
+use crate::error::error_of;
 use crate::findings::{self, Report};
 use crate::git::fixture::repository;
 use crate::hc::Launch;
@@ -229,7 +230,10 @@ fn read_refuses_a_round_that_handed_nothing_back() {
 
     let result = read(&space, repo.path(), Some(1));
 
-    assert_matches!(&result, Err(Error::NoFixes { round: Some(1), .. }));
+    assert_matches!(
+        error_of(&result),
+        Some(Error::NoFixes { round: Some(1), .. })
+    );
 }
 
 #[test]
@@ -238,7 +242,7 @@ fn read_refuses_a_review_that_handed_nothing_back() {
 
     let result = read(&space, repo.path(), None);
 
-    assert_matches!(&result, Err(Error::NoFixes { round: None, .. }));
+    assert_matches!(error_of(&result), Some(Error::NoFixes { round: None, .. }));
 }
 
 #[test]

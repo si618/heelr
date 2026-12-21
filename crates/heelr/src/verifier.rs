@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::demo;
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Finding, Thread};
 use crate::git;
 use crate::hc::{
@@ -104,12 +104,12 @@ pub fn start(
     space_id: &str,
     folder: &Path,
     verifiers: u32,
-) -> Result<Verifying, Error> {
+) -> anyhow::Result<Verifying> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
     let Some(round) = rounds.last() else {
-        return Err(Error::NoReview { worktree });
+        return Err(Error::NoReview { worktree }.advise(advice::NO_REVIEW));
     };
     judge(hc, space, space_id, &worktree, round, verifiers)
 }
@@ -131,13 +131,13 @@ pub(crate) fn judge(
     worktree: &str,
     round: &Round,
     verifiers: u32,
-) -> Result<Verifying, Error> {
+) -> anyhow::Result<Verifying> {
     let worktree = worktree.to_string();
     let fake = reviewer::is_fake(space);
     let template = verifier_template(fake);
     require_template(hc, template)?;
     if let Some(address) = reviewer::verifying(hc, space_id, &worktree)? {
-        return Err(Error::VerifierRunning { worktree, address });
+        return Err(Error::VerifierRunning { worktree, address }.into());
     }
     let verifiers = verifiers.max(1);
     findings::ask(space, &worktree, round.n, verifiers)?;
@@ -150,7 +150,8 @@ pub(crate) fn judge(
         return Err(Error::NothingToVerify {
             worktree,
             round: round.n,
-        });
+        }
+        .advise(advice::REVIEW_SHOW));
     }
 
     let ids: Vec<String> = waiting
@@ -211,7 +212,7 @@ pub(crate) fn judge(
                     let _ = hc.kill(&verifier.address);
                 }
                 let _ = std::fs::remove_file(&path);
-                return Err(error);
+                return Err(error.into());
             }
         }
     }
@@ -337,6 +338,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::error::error_of;
     use crate::findings::{Report, Verdict};
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{Detail, FAKE_VERIFIER_TEMPLATE, FirstMessage, Parent, VERIFIER_TEMPLATE};
@@ -507,7 +509,7 @@ mod tests {
 
         let result = start(&shell(), &space, "sp1", repo.path(), 1);
 
-        assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-fake-verifier");
+        assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == "heelr-fake-verifier");
     }
 
     #[test]
@@ -518,7 +520,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert_matches!(result, Err(Error::HcFailed { .. }));
+        assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
     }
 
@@ -738,7 +740,10 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert_matches!(&result, Err(Error::NothingToVerify { round: 1, .. }));
+        assert_matches!(
+            error_of(&result),
+            Some(Error::NothingToVerify { round: 1, .. })
+        );
         assert_eq!(hc.launched.borrow().len(), 0);
     }
 
@@ -792,7 +797,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert_matches!(&result, Err(Error::NoReview { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoReview { .. }));
         assert_eq!(hc.launched.borrow().len(), 0);
     }
 
@@ -803,7 +808,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert_matches!(&result, Err(Error::NothingToVerify { worktree, round: 1 })
+        assert_matches!(error_of(&result), Some(Error::NothingToVerify { worktree, round: 1 })
                 if *worktree == name_of(&repo));
         assert_eq!(hc.launched.borrow().len(), 0);
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
@@ -817,7 +822,10 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert_matches!(&result, Err(Error::NothingToVerify { round: 1, .. }));
+        assert_matches!(
+            error_of(&result),
+            Some(Error::NothingToVerify { round: 1, .. })
+        );
         assert_eq!(hc.launched.borrow().len(), 0);
     }
 
@@ -831,7 +839,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert_matches!(&result, Err(Error::NoTemplate { template }) if template == "heelr-verifier");
+        assert_matches!(error_of(&result), Some(Error::NoTemplate { template }) if template == "heelr-verifier");
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
     }
 
@@ -855,7 +863,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 1);
 
-        assert_matches!(&result, Err(Error::VerifierRunning { worktree, address })
+        assert_matches!(error_of(&result), Some(Error::VerifierRunning { worktree, address })
                 if *worktree == name && address == "t5");
         assert_eq!(hc.launched.borrow().len(), 0);
     }
@@ -959,7 +967,7 @@ mod tests {
 
         let result = start(&hc, &space, "sp1", repo.path(), 3);
 
-        assert_matches!(result, Err(Error::HcFailed { .. }));
+        assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
         assert_eq!(hc.launched.borrow().len(), 2);
         assert_eq!(*hc.killed.borrow(), ["t99", "t99"]);
         assert!(!space.verifier_brief(&name_of(&repo), 1).exists());
@@ -974,7 +982,10 @@ mod tests {
         let refused = start(&hc, &space, "sp1", repo.path(), 1);
         let verifying = start(&hc, &space, "sp1", repo.path(), 3).unwrap();
 
-        assert_matches!(&refused, Err(Error::NothingToVerify { round: 1, .. }));
+        assert_matches!(
+            error_of(&refused),
+            Some(Error::NothingToVerify { round: 1, .. })
+        );
         assert_eq!(verifying.findings, ["F1"]);
         assert_eq!(hc.launched.borrow().len(), 3);
     }

@@ -16,12 +16,18 @@ pub(crate) fn write(
     space: Option<&str>,
     read: bool,
     json: bool,
-) -> Result<String, Error> {
+) -> anyhow::Result<String> {
     let root = state::root_from_env()?;
     let installed = reflect::Installed::from_env();
     let at = run::now();
     if read {
-        let read = reflector::read(hc, &root, space, &installed, at)?;
+        let read =
+            reflector::read(hc, &root, space, &installed, at).map_err(|error| match error {
+                Error::ReflectorRunning { .. } => {
+                    error.advise("close the reflector's tab, or wait for it to finish")
+                }
+                other => other.into(),
+            })?;
         return Ok(render(&read, json, reflector::Read::to_text));
     }
     let reflected = reflect::reflect(hc, &root, space, &installed, at)?;
@@ -30,7 +36,7 @@ pub(crate) fn write(
 
 /// Runs a command on a reflection a reflector reads. `None` is a command that has printed its
 /// own output, because what it records depends on the output being written.
-pub(crate) fn command(hc: &HcCli, command: ReflectCommand) -> Result<Option<String>, Error> {
+pub(crate) fn command(hc: &HcCli, command: ReflectCommand) -> anyhow::Result<Option<String>> {
     let root = state::root_from_env()?;
     let at = run::now();
     match command {

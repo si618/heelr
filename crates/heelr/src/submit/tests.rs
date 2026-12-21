@@ -50,7 +50,7 @@ fn submit_as(
     space: &Space,
     repo: &TempDir,
     verdict: Verdict,
-) -> Result<Submitted, Error> {
+) -> anyhow::Result<Submitted> {
     submit(hc, space, "sp1", repo.path(), saying(verdict), 9)
 }
 

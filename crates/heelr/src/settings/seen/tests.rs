@@ -3,6 +3,7 @@ use std::assert_matches;
 use tempfile::TempDir;
 
 use super::*;
+use crate::error::error_of;
 use crate::hc::fake::FakeHc;
 use crate::roles::Command;
 use crate::settings::{FILE, levels, write};
@@ -240,5 +241,5 @@ fn compare_refuses_an_engineers_file_that_is_not_settings() {
 
     let result = levels(&space, 9);
 
-    assert_matches!(result, Err(Error::Settings { .. }));
+    assert_matches!(error_of(&result), Some(Error::Settings { .. }));
 }

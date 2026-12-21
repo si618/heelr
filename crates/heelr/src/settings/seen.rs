@@ -23,7 +23,7 @@ pub const USER_SEEN: &str = "user-settings.seen.json";
 /// space. A space with no folder yet has nothing to compare.
 /// The copy is locked while it's read and written, so two readers at once post a change
 /// once. Returns the news it posted.
-pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> Result<Vec<News>, Error> {
+pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<Vec<News>> {
     if !space.dir().is_dir() {
         return Ok(Vec::new());
     }
@@ -53,7 +53,8 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> Result<Vec<News>
             return Err(Error::Settings {
                 path: place.file.clone(),
                 reason: source.to_string(),
-            });
+            }
+            .into());
         }
     };
     let now = match parse(&text, &place.file) {
@@ -68,7 +69,7 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> Result<Vec<News>
                 vec![News::setting(
                     at,
                     format!(
-                        "{error}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
+                        "{error:#}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
                         space_id(space)
                     ),
                 )]
@@ -78,7 +79,7 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> Result<Vec<News>
             }
             return Ok(news);
         }
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     let changes = place.log().read::<Change>()?.records;
     // A copy that isn't settings, as one cut short, counts as none.

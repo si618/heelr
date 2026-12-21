@@ -59,14 +59,14 @@ impl Ended {
 /// Returns [`Error::NoDemo`] when no demo runs and none left a trace. Returns the error `hc`
 /// reports when it can't list or stop a demo's terminal, and [`Error::State`] when the demo's files
 /// can't be removed.
-pub fn end(hc: &impl Hc, root: &Path) -> Result<Ended, Error> {
+pub fn end(hc: &impl Hc, root: &Path) -> anyhow::Result<Ended> {
     let pointed: Vec<&str> = DEMO_SPACES
         .into_iter()
         .filter(|space| Space::own(root, space).is_ok_and(|own| own.demo_pointer().is_file()))
         .collect();
     let live = live_demo_terminal(hc)?;
     if pointed.is_empty() && live.is_none() && !demo_folder(root).exists() {
-        return Err(Error::NoDemo);
+        return Err(Error::NoDemo.into());
     }
     // The demo's record names its space. One that can't be read is removed with the rest.
     let space_id = recorded(root)
@@ -118,6 +118,7 @@ mod tests {
 
     use super::super::fixture::*;
     use super::*;
+    use crate::error::error_of;
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{Detail, ROLE_LABEL, SPACE_LABEL};
     use crate::publish_artifact::Setting;
@@ -224,7 +225,7 @@ mod tests {
 
         let result = end(&hc, root.path());
 
-        assert_matches!(&result, Err(Error::NoDemo));
+        assert_matches!(error_of(&result), Some(Error::NoDemo));
         assert_eq!(
             result.unwrap_err().to_string(),
             "no demo runs on this machine"
@@ -344,11 +345,11 @@ mod tests {
             self.hc.app_terminals(space)
         }
 
-        fn run_terminals(&self, run: &str) -> Result<Vec<crate::hc::Listed>, Error> {
+        fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<crate::hc::Listed>> {
             self.hc.run_terminals(run)
         }
 
-        fn role_terminals(&self, role: &crate::hc::Role) -> Result<Vec<crate::hc::Listed>, Error> {
+        fn role_terminals(&self, role: &crate::hc::Role) -> anyhow::Result<Vec<crate::hc::Listed>> {
             self.hc.role_terminals(role)
         }
 
@@ -392,15 +393,15 @@ mod tests {
             &self,
             address: &str,
             text: &str,
-        ) -> Result<Box<dyn crate::hc::Sending + '_>, Error> {
+        ) -> anyhow::Result<Box<dyn crate::hc::Sending + '_>> {
             self.hc.start_send(address, text)
         }
 
-        fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
+        fn label(&self, address: &str, key: &str, value: &str) -> anyhow::Result<()> {
             self.hc.label(address, key, value)
         }
 
-        fn interrupt(&self, address: &str) -> Result<(), Error> {
+        fn interrupt(&self, address: &str) -> anyhow::Result<()> {
             self.hc.interrupt(address)
         }
         fn kill(&self, address: &str) -> Result<(), Error> {
@@ -414,7 +415,7 @@ mod tests {
             Ok(())
         }
 
-        fn events(&self, space: &str) -> Result<crate::hc::Events, Error> {
+        fn events(&self, space: &str) -> anyhow::Result<crate::hc::Events> {
             self.hc.events(space)
         }
     }
@@ -432,7 +433,7 @@ mod tests {
 
         let result = end(&hc, root.path());
 
-        assert_matches!(&result, Err(Error::HcFailed { .. }));
+        assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
         assert_eq!(*fake.killed.borrow(), ["t5", "t6"]);
         assert!(
             Space::new(root.path(), "heelr-demo")

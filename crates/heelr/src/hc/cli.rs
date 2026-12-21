@@ -334,16 +334,20 @@ impl Drop for Call {
 }
 
 impl Sending for Call {
-    fn ended(&mut self, wait: Duration) -> Option<Result<Typed, Error>> {
+    fn ended(&mut self, wait: Duration) -> Option<anyhow::Result<Typed>> {
         let Some(status) = self.exit_within(wait) else {
-            return (self.started.elapsed() >= self.limit).then(|| Err(self.no_answer()));
+            return (self.started.elapsed() >= self.limit).then(|| Err(self.no_answer().into()));
         };
-        Some(self.answer(status).and_then(|json| {
-            parse_typed(&json).map_err(|source| Error::HcOutput {
-                args: self.args.clone(),
-                source,
-            })
-        }))
+        Some(
+            self.answer(status)
+                .and_then(|json| {
+                    parse_typed(&json).map_err(|source| Error::HcOutput {
+                        args: self.args.clone(),
+                        source,
+                    })
+                })
+                .map_err(anyhow::Error::from),
+        )
     }
 }
 
@@ -411,35 +415,35 @@ impl Install for HcCli {
         }
     }
 
-    fn version(&self) -> Result<String, Error> {
+    fn version(&self) -> anyhow::Result<String> {
         let output = self.run(&["--version"])?;
-        parse_version(&output).ok_or(Error::HcVersion { output })
+        Ok(parse_version(&output).ok_or(Error::HcVersion { output })?)
     }
 
-    fn core(&self) -> Result<Core, Error> {
+    fn core(&self) -> anyhow::Result<Core> {
         let args = ["server", "status", "--json"];
         let json = self.run(&args)?;
-        parse_core(&json).map_err(|source| Error::HcOutput {
+        Ok(parse_core(&json).map_err(|source| Error::HcOutput {
             args: args.iter().map(ToString::to_string).collect(),
             source,
-        })
+        })?)
     }
 
-    fn machines(&self) -> Result<Vec<Machine>, Error> {
+    fn machines(&self) -> anyhow::Result<Vec<Machine>> {
         let args = ["machine", "ls", "--json"];
         let json = self.run(&args)?;
-        parse_machines(&json).map_err(|source| Error::HcOutput {
+        Ok(parse_machines(&json).map_err(|source| Error::HcOutput {
             args: args.iter().map(ToString::to_string).collect(),
             source,
-        })
+        })?)
     }
 
-    fn hc_from_core(&self) -> Result<String, Error> {
+    fn hc_from_core(&self) -> anyhow::Result<String> {
         let args = ["exec", "--timeout", EXEC_TIMEOUT_SECS, "hc", "--version"];
-        self.run_within(&args, REMOTE_LIMIT)
+        Ok(self.run_within(&args, REMOTE_LIMIT)?)
     }
 
-    fn heelr_on(&self, machine: &str) -> Result<String, Error> {
+    fn heelr_on(&self, machine: &str) -> anyhow::Result<String> {
         let args = [
             "exec",
             "--on",
@@ -449,7 +453,7 @@ impl Install for HcCli {
             "heelr",
             "--version",
         ];
-        self.run_within(&args, REMOTE_LIMIT)
+        Ok(self.run_within(&args, REMOTE_LIMIT)?)
     }
 
     fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String> {
@@ -492,14 +496,14 @@ impl HcCli {
 
 impl HcCli {
     /// The terminals that carry `key=value`, finished ones included.
-    fn labelled_all(&self, key: &str, value: &str) -> Result<Vec<Listed>, Error> {
+    fn labelled_all(&self, key: &str, value: &str) -> anyhow::Result<Vec<Listed>> {
         let label = format!("{key}={value}");
         let args = ["ls", "--json", "--all", "--label", &label];
         let json = self.run(&args)?;
-        parse_listing(&json).map_err(|source| Error::HcOutput {
+        Ok(parse_listing(&json).map_err(|source| Error::HcOutput {
             args: args.iter().map(ToString::to_string).collect(),
             source,
-        })
+        })?)
     }
 }
 
@@ -522,12 +526,12 @@ impl Hc for HcCli {
         self.labelled(SPACE_LABEL, space)
     }
 
-    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error> {
+    fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<Listed>> {
         self.labelled_all(RUN_LABEL, run)
     }
 
-    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error> {
-        self.labelled(ROLE_LABEL, role.as_str())
+    fn role_terminals(&self, role: &Role) -> anyhow::Result<Vec<Listed>> {
+        Ok(self.labelled(ROLE_LABEL, role.as_str())?)
     }
 
     fn terminal(&self, address: &str) -> Result<Detail, Error> {
@@ -594,26 +598,27 @@ impl Hc for HcCli {
         })
     }
 
-    fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error> {
+    fn start_send(&self, address: &str, text: &str) -> anyhow::Result<Box<dyn Sending + '_>> {
         let args = ["send", "--json", address, text];
         let limit = send_limit(self.core_config.as_deref());
         Ok(Box::new(Call::start(&self.program, &args, limit)?))
     }
 
-    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error> {
-        self.run(&["label", address, &format!("{key}={value}")])
-            .map(|_| ())
+    fn label(&self, address: &str, key: &str, value: &str) -> anyhow::Result<()> {
+        Ok(self
+            .run(&["label", address, &format!("{key}={value}")])
+            .map(|_| ())?)
     }
 
     fn kill(&self, address: &str) -> Result<(), Error> {
         self.run(&["kill", address]).map(|_| ())
     }
 
-    fn interrupt(&self, address: &str) -> Result<(), Error> {
-        self.run(&["interrupt", address]).map(|_| ())
+    fn interrupt(&self, address: &str) -> anyhow::Result<()> {
+        Ok(self.run(&["interrupt", address]).map(|_| ())?)
     }
 
-    fn events(&self, space: &str) -> Result<Events, Error> {
+    fn events(&self, space: &str) -> anyhow::Result<Events> {
         let child = Command::new(&self.program)
             .args(["events", "--json", "--label"])
             .arg(format!("{SPACE_LABEL}={space}"))
@@ -633,6 +638,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
 
     /// A home folder with an empty file at `.local/bin/heelr`, and that file's path.
     fn home_with_heelr() -> (tempfile::TempDir, PathBuf) {
@@ -882,7 +888,10 @@ mod tests {
         let late = call.ended(Duration::from_millis(700));
 
         assert!(early.is_none(), "{early:?}");
-        assert_matches!(&late, Some(Err(Error::HcFailed { stderr, .. })) if stderr.starts_with("no answer"));
+        assert_matches!(
+            late.as_ref().and_then(error_of),
+            Some(Error::HcFailed { stderr, .. }) if stderr.starts_with("no answer")
+        );
     }
 
     #[test]
@@ -892,7 +901,10 @@ mod tests {
         let ended = call.ended(Duration::from_secs(20));
 
         // The test program's list of tests isn't the JSON a send prints.
-        assert_matches!(&ended, Some(Err(Error::HcOutput { .. })));
+        assert_matches!(
+            ended.as_ref().and_then(error_of),
+            Some(Error::HcOutput { .. })
+        );
     }
 
     #[test]

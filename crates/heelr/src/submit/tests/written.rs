@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn submit_records_the_verdict_with_the_round_s_pending_comments() {
@@ -77,8 +78,8 @@ fn submit_sends_a_mark_once_and_never_a_thumb_up() {
     let again = submit_as(&hc, &space, &repo, Verdict::Comment);
     let up = submit_as(&worker, &liking, &liked, Verdict::Comment);
 
-    assert_matches!(again, Err(Error::SubmitEmpty));
-    assert_matches!(up, Err(Error::SubmitEmpty));
+    assert_matches!(error_of(&again), Some(Error::SubmitEmpty));
+    assert_matches!(error_of(&up), Some(Error::SubmitEmpty));
 }
 
 #[test]
@@ -233,7 +234,10 @@ fn submit_refuses_a_round_the_review_does_not_have() {
 
     let refused = submit(&with_worker(), &space, "sp1", repo.path(), said, 9).unwrap_err();
 
-    assert_matches!(refused, Error::NoRound { round: 2, .. });
+    assert_matches!(
+        refused.downcast_ref::<Error>(),
+        Some(Error::NoRound { round: 2, .. })
+    );
 }
 
 #[test]
@@ -325,8 +329,8 @@ fn submit_refuses_changes_or_a_comment_with_nothing_said() {
     let changes = submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap_err();
     let comment = submit(&hc, &space, "sp1", repo.path(), blank, 9).unwrap_err();
 
-    assert_matches!(changes, Error::SubmitEmpty);
-    assert_matches!(comment, Error::SubmitEmpty);
+    assert_matches!(changes.downcast_ref::<Error>(), Some(Error::SubmitEmpty));
+    assert_matches!(comment.downcast_ref::<Error>(), Some(Error::SubmitEmpty));
     assert_eq!(logged(&space, &repo), []);
     assert_eq!(hc.sent.borrow().len(), 0);
 }
@@ -380,7 +384,7 @@ fn submit_sends_a_follow_up_once() {
     submit_as(&hc, &space, &repo, Verdict::Comment).unwrap();
     let again = submit_as(&hc, &space, &repo, Verdict::Comment);
 
-    assert_matches!(again, Err(Error::SubmitEmpty));
+    assert_matches!(error_of(&again), Some(Error::SubmitEmpty));
 }
 
 #[test]
@@ -549,7 +553,7 @@ fn submit_tells_the_worker_to_fix_a_finding_the_engineer_agrees_with_and_it_was_
         ),
         "{file}"
     );
-    assert_matches!(again, Err(Error::SubmitEmpty));
+    assert_matches!(error_of(&again), Some(Error::SubmitEmpty));
 }
 
 #[test]
@@ -562,7 +566,7 @@ fn submit_sends_no_thumb_up_on_a_finding_the_worker_already_has_to_fix() {
     marks::give(&space, repo.path(), "F1", Some(marks::Mark::Question), 12).unwrap();
     let question = submit_as(&hc, &space, &repo, Verdict::Comment);
 
-    assert_matches!(up, Err(Error::SubmitEmpty));
+    assert_matches!(error_of(&up), Some(Error::SubmitEmpty));
     assert_eq!(question.unwrap().submission.marks, ["F1"]);
 }
 

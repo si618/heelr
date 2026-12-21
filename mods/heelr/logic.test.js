@@ -1651,6 +1651,21 @@ test("errorLine keeps the first line that isn't blank, and says no answer when t
   assert.equal(missing, "no answer");
 });
 
+test("errorLine puts each cause that heelr lists after the line that says what failed", () => {
+  const one = errorLine(
+    "Error: couldn't use the state file\n\nCaused by:\n    permission denied\n",
+  );
+  const several = errorLine(
+    "Error: close the tab first\n\nCaused by:\n    0: couldn't end the run\n    1: not found\n",
+  );
+
+  assert.equal(one, "Error: couldn't use the state file: permission denied");
+  assert.equal(
+    several,
+    "Error: close the tab first: couldn't end the run: not found",
+  );
+});
+
 test("spaceName keeps a space's name, and calls an empty or blank one Unnamed space", () => {
   const named = spaceName({ name: "web" });
   const empty = spaceName({ name: "" });

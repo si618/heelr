@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 use crate::run::fixture::{delivered, started, started_with_worktree};
 
 #[test]
@@ -71,7 +72,7 @@ fn start_refuses_a_base_that_names_no_commit() {
 
     let result = start(&space(&state), "sp1", repo.path(), Some("no-such"), 7);
 
-    assert_matches!(&result, Err(Error::NoCommit { revision, .. }) if revision == "no-such");
+    assert_matches!(error_of(&result), Some(Error::NoCommit { revision, .. }) if revision == "no-such");
 }
 
 #[test]
@@ -124,7 +125,7 @@ fn start_refuses_a_base_once_the_review_has_a_round() {
 
     let result = start(&space, "sp1", repo.path(), Some("HEAD"), 9);
 
-    assert_matches!(result, Err(Error::ReviewHasBase { .. }));
+    assert_matches!(error_of(&result), Some(Error::ReviewHasBase { .. }));
 }
 
 #[test]
@@ -144,7 +145,7 @@ fn start_refuses_a_second_worktree_with_the_same_folder_name() {
 
     let result = start(&space, "sp1", &roots[1], None, 9);
 
-    assert_matches!(&result, Err(Error::ReviewElsewhere { worktree, .. }) if worktree == "same");
+    assert_matches!(error_of(&result), Some(Error::ReviewElsewhere { worktree, .. }) if worktree == "same");
 }
 
 #[test]
@@ -171,12 +172,9 @@ fn open_refuses_a_round_the_log_already_holds_and_leaves_its_ref() {
         (head.clone(), Some(head.clone())),
     );
 
-    assert_matches!(&second, Err(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree);
+    assert_matches!(error_of(&second), Some(Error::RoundOpened { worktree: named, round: 1 }) if *named == worktree);
     assert!(
-        second
-            .unwrap_err()
-            .to_string()
-            .contains("already has a round 1,"),
+        format!("{:#}", second.unwrap_err()).contains("opened round 1 of the review of"),
         "the error names a round the review has"
     );
     assert_ne!(first.snapshot, head);

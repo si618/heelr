@@ -37,21 +37,21 @@ pub struct Change {
 
 /// Runs `git <args>` in `folder`. `index` is the index file it works on in place of the
 /// repository's own.
-fn output(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<Output, Error> {
+fn output(folder: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<Output> {
     let mut command = in_folder("git", folder);
     // Paths are printed as they are, so a name outside ASCII isn't quoted and escaped.
     command.args(["-c", "core.quotepath=false"]).args(args);
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index).envs(IDENTITY);
     }
-    command
+    Ok(command
         .output()
-        .map_err(|source| Error::GitNotStarted { source })
+        .map_err(|source| Error::GitNotStarted { source })?)
 }
 
 /// What `git <args>` printed in `folder`, or `None` when git ran and failed, as it does
 /// to say that a name isn't there.
-fn try_git(folder: &Path, args: &[&str]) -> Result<Option<String>, Error> {
+fn try_git(folder: &Path, args: &[&str]) -> anyhow::Result<Option<String>> {
     let output = output(folder, args, None)?;
     Ok(output
         .status
@@ -60,14 +60,15 @@ fn try_git(folder: &Path, args: &[&str]) -> Result<Option<String>, Error> {
 }
 
 /// What `git <args>` printed in `folder`. A git that fails is an error that says why.
-fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<String, Error> {
+fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<String> {
     let output = output(folder, args, index)?;
     if !output.status.success() {
         return Err(Error::Git {
             args: args.iter().map(ToString::to_string).collect(),
             folder: folder.to_path_buf(),
             stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        });
+        }
+        .into());
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -78,23 +79,23 @@ fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<String, Err
 ///
 /// Returns [`Error::NotARepository`] when `folder` isn't in a repository, and [`Error::NoWorkTree`]
 /// when it's outside every working tree. Returns [`Error::GitNotStarted`] when git can't start.
-pub fn root(folder: &Path) -> Result<PathBuf, Error> {
+pub fn root(folder: &Path) -> anyhow::Result<PathBuf> {
     let printed = try_git(folder, &["rev-parse", "--show-toplevel"])?;
     match printed.as_deref().map(str::trim) {
         Some(top) if !top.is_empty() => Ok(PathBuf::from(top)),
-        _ => Err(no_work_tree(folder)?),
+        _ => Err(no_work_tree(folder)?.into()),
     }
 }
 
 /// Whether `folder` is in a repository but outside any of its working trees, as the top
 /// folder of a bare clone with its worktrees beside it is. Git says so itself, and exits 0.
-fn outside_work_tree(folder: &Path) -> Result<bool, Error> {
+fn outside_work_tree(folder: &Path) -> anyhow::Result<bool> {
     let printed = try_git(folder, &["rev-parse", "--is-inside-work-tree"])?;
     Ok(printed.as_deref().map(str::trim) == Some("false"))
 }
 
 /// Why `folder` has no top folder of a working tree.
-fn no_work_tree(folder: &Path) -> Result<Error, Error> {
+fn no_work_tree(folder: &Path) -> anyhow::Result<Error> {
     let folder = folder.to_path_buf();
     Ok(if outside_work_tree(&folder)? {
         Error::NoWorkTree { folder }
@@ -124,7 +125,7 @@ pub fn common_dir(folder: &Path) -> Option<PathBuf> {
 ///
 /// Returns [`Error::NotARepository`] when `folder` isn't in a repository, and [`Error::NoWorkTree`]
 /// when it's outside every working tree. Returns [`Error::GitNotStarted`] when git can't start.
-pub fn locate(folder: &Path) -> Result<(PathBuf, String), Error> {
+pub fn locate(folder: &Path) -> anyhow::Result<(PathBuf, String)> {
     let printed = try_git(folder, &["rev-parse", "--show-toplevel", "--show-prefix"])?;
     let mut lines = printed.as_deref().unwrap_or_default().lines();
     match (lines.next().map(str::trim), lines.next()) {
@@ -132,7 +133,7 @@ pub fn locate(folder: &Path) -> Result<(PathBuf, String), Error> {
             PathBuf::from(top),
             prefix.unwrap_or_default().trim().to_string(),
         )),
-        _ => Err(no_work_tree(folder)?),
+        _ => Err(no_work_tree(folder)?.into()),
     }
 }
 
@@ -141,7 +142,7 @@ pub fn locate(folder: &Path) -> Result<(PathBuf, String), Error> {
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn commit(root: &Path, revision: &str) -> Result<Option<String>, Error> {
+pub fn commit(root: &Path, revision: &str) -> anyhow::Result<Option<String>> {
     let name = format!("{revision}^{{commit}}");
     let printed = try_git(root, &["rev-parse", "--verify", "--quiet", &name])?;
     Ok(printed
@@ -154,7 +155,7 @@ pub fn commit(root: &Path, revision: &str) -> Result<Option<String>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn head(root: &Path) -> Result<Option<String>, Error> {
+pub fn head(root: &Path) -> anyhow::Result<Option<String>> {
     commit(root, "HEAD")
 }
 
@@ -171,7 +172,7 @@ pub fn head(root: &Path) -> Result<Option<String>, Error> {
 ///
 /// Returns [`Error::Git`] when `git status` fails in a repository, and [`Error::GitNotStarted`]
 /// when git can't start.
-pub fn uncommitted(folder: &Path) -> Result<Option<bool>, Error> {
+pub fn uncommitted(folder: &Path) -> anyhow::Result<Option<bool>> {
     if !folder.ancestors().any(|above| above.join(".git").exists()) {
         return Ok(None);
     }
@@ -194,7 +195,7 @@ pub fn uncommitted(folder: &Path) -> Result<Option<bool>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn branch_point(root: &Path, head: Option<&str>) -> Result<String, Error> {
+pub fn branch_point(root: &Path, head: Option<&str>) -> anyhow::Result<String> {
     let Some(head) = head else {
         return Ok(EMPTY_TREE.to_string());
     };
@@ -237,7 +238,7 @@ pub fn freeze(
     head: Option<&str>,
     index: &Path,
     message: &str,
-) -> Result<String, Error> {
+) -> anyhow::Result<String> {
     let frozen = try_freeze(root, head, index, message);
     let _ = std::fs::remove_file(index);
     frozen
@@ -248,7 +249,7 @@ fn try_freeze(
     head: Option<&str>,
     index: &Path,
     message: &str,
-) -> Result<String, Error> {
+) -> anyhow::Result<String> {
     let tree = write_tree(root, head, index)?;
     let mut args = vec!["commit-tree", &tree, "-m", message];
     if let Some(head) = head {
@@ -266,13 +267,13 @@ fn try_freeze(
 ///
 /// Returns [`Error::Git`] when git can't build the tree, and [`Error::GitNotStarted`] when git
 /// can't start.
-pub fn tree(root: &Path, index: &Path) -> Result<String, Error> {
+pub fn tree(root: &Path, index: &Path) -> anyhow::Result<String> {
     let tree = head(root).and_then(|head| write_tree(root, head.as_deref(), index));
     let _ = std::fs::remove_file(index);
     tree
 }
 
-fn write_tree(root: &Path, head: Option<&str>, index: &Path) -> Result<String, Error> {
+fn write_tree(root: &Path, head: Option<&str>, index: &Path) -> anyhow::Result<String> {
     if let Some(head) = head {
         git(root, &["read-tree", head], Some(index))?;
     }
@@ -286,7 +287,7 @@ fn write_tree(root: &Path, head: Option<&str>, index: &Path) -> Result<String, E
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn lines(root: &Path, commit: &str, path: &str) -> Result<Option<Vec<String>>, Error> {
+pub fn lines(root: &Path, commit: &str, path: &str) -> anyhow::Result<Option<Vec<String>>> {
     // `git show` prints a folder's listing as if it were text. `cat-file blob` fails for
     // anything but a file.
     let printed = try_git(root, &["cat-file", "blob", &format!("{commit}:{path}")])?;
@@ -300,14 +301,14 @@ pub fn lines(root: &Path, commit: &str, path: &str) -> Result<Option<Vec<String>
 ///
 /// Returns [`Error::Git`] when `git rev-list` fails or prints something that isn't a count, and
 /// [`Error::GitNotStarted`] when git can't start.
-pub fn commits_past(root: &Path, from: &str, to: &str) -> Result<u32, Error> {
+pub fn commits_past(root: &Path, from: &str, to: &str) -> anyhow::Result<u32> {
     let range = format!("{from}..{to}");
     let printed = git(root, &["rev-list", "--count", &range], None)?;
-    printed.trim().parse().map_err(|_| Error::Git {
+    Ok(printed.trim().parse().map_err(|_| Error::Git {
         args: vec!["rev-list".to_string(), "--count".to_string(), range],
         folder: root.to_path_buf(),
         stderr: format!("printed `{}`, which isn't a count", printed.trim()),
-    })
+    })?)
 }
 
 /// Whether the files under `path` in the working tree at `root` are as `commit` has them. A
@@ -317,7 +318,7 @@ pub fn commits_past(root: &Path, from: &str, to: &str) -> Result<u32, Error> {
 ///
 /// Returns [`Error::Git`] when `git diff` fails, as it does for a `commit` the repository doesn't
 /// hold, and [`Error::GitNotStarted`] when git can't start.
-pub fn is_as_in(root: &Path, commit: &str, path: &str) -> Result<bool, Error> {
+pub fn is_as_in(root: &Path, commit: &str, path: &str) -> anyhow::Result<bool> {
     let changed = git(root, &["diff", "--name-only", commit, "--", path], None)?;
     Ok(changed.trim().is_empty())
 }
@@ -330,7 +331,7 @@ pub fn is_as_in(root: &Path, commit: &str, path: &str) -> Result<bool, Error> {
 ///
 /// Returns [`Error::Git`] when `git update-ref` fails, and [`Error::GitNotStarted`] when git can't
 /// start.
-pub fn name(root: &Path, reference: &str, commit: &str) -> Result<(), Error> {
+pub fn name(root: &Path, reference: &str, commit: &str) -> anyhow::Result<()> {
     let no_hooks = format!(
         "core.hooksPath={}",
         root.join(".git/heelr-no-hooks").display()
@@ -349,7 +350,7 @@ pub fn name(root: &Path, reference: &str, commit: &str) -> Result<(), Error> {
 ///
 /// Returns [`Error::Git`] when `git update-ref` fails, and [`Error::GitNotStarted`] when git can't
 /// start.
-pub fn forget(root: &Path, reference: &str) -> Result<(), Error> {
+pub fn forget(root: &Path, reference: &str) -> anyhow::Result<()> {
     git(root, &["update-ref", "-d", reference], None).map(|_| ())
 }
 
@@ -364,7 +365,7 @@ const AS_STORED: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=sho
 /// # Errors
 ///
 /// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
-pub fn changes(root: &Path, from: &str, to: &str) -> Result<Vec<Change>, Error> {
+pub fn changes(root: &Path, from: &str, to: &str) -> anyhow::Result<Vec<Change>> {
     let [no_ext_diff, no_textconv, submodule] = AS_STORED;
     let args = [
         "diff",
@@ -387,7 +388,7 @@ pub fn changes(root: &Path, from: &str, to: &str) -> Result<Vec<Change>, Error> 
 /// # Errors
 ///
 /// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
-pub fn patch(root: &Path, from: &str, to: &str) -> Result<String, Error> {
+pub fn patch(root: &Path, from: &str, to: &str) -> anyhow::Result<String> {
     let [no_ext_diff, no_textconv, submodule] = AS_STORED;
     let args = [
         "diff",
@@ -412,7 +413,7 @@ pub fn patch(root: &Path, from: &str, to: &str) -> Result<String, Error> {
 /// # Errors
 ///
 /// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
-pub fn patch_whole(root: &Path, from: &str, to: &str, paths: &[&str]) -> Result<String, Error> {
+pub fn patch_whole(root: &Path, from: &str, to: &str, paths: &[&str]) -> anyhow::Result<String> {
     let [no_ext_diff, no_textconv, submodule] = AS_STORED;
     let mut args = vec![
         "--literal-pathspecs",
@@ -485,6 +486,7 @@ mod tests {
 
     use super::fixture::*;
     use super::*;
+    use crate::error::error_of;
 
     fn index_in(folder: &TempDir) -> PathBuf {
         folder.path().join(".git").join("heelr-test-index")
@@ -541,7 +543,7 @@ mod tests {
 
         let found = uncommitted(&inside);
 
-        assert_matches!(&found, Err(Error::Git { args, .. }) if args[0] == "status");
+        assert_matches!(error_of(&found), Some(Error::Git { args, .. }) if args[0] == "status");
     }
 
     #[test]
@@ -591,7 +593,7 @@ mod tests {
 
         let result = locate(folder.path());
 
-        assert_matches!(&result, Err(Error::NotARepository { .. }));
+        assert_matches!(error_of(&result), Some(Error::NotARepository { .. }));
     }
 
     #[test]
@@ -601,8 +603,8 @@ mod tests {
         let located = locate(clone.path());
         let rooted = root(clone.path());
 
-        assert_matches!(&located, Err(Error::NoWorkTree { .. }));
-        assert_matches!(&rooted, Err(Error::NoWorkTree { .. }));
+        assert_matches!(error_of(&located), Some(Error::NoWorkTree { .. }));
+        assert_matches!(error_of(&rooted), Some(Error::NoWorkTree { .. }));
     }
 
     #[test]
@@ -658,7 +660,7 @@ mod tests {
 
         let result = root(folder.path());
 
-        assert_matches!(result, Err(Error::NotARepository { .. }));
+        assert_matches!(error_of(&result), Some(Error::NotARepository { .. }));
     }
 
     #[test]

@@ -9,7 +9,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::Error;
 use crate::git;
 use crate::run::worktree;
 use crate::state::Space;
@@ -44,7 +43,7 @@ pub(crate) fn of(
     base: &str,
     head: Option<&str>,
     snapshot: &str,
-) -> Result<Vec<Merged>, Error> {
+) -> anyhow::Result<Vec<Merged>> {
     let Some(head) = head else {
         return Ok(Vec::new());
     };
@@ -78,6 +77,6 @@ pub(crate) fn of(
 }
 
 /// The branch the newest worktree Heelr made at `root` started from, when it recorded one.
-fn recorded_branch(space: &Space, root: &Path) -> Result<Option<String>, Error> {
+fn recorded_branch(space: &Space, root: &Path) -> anyhow::Result<Option<String>> {
     Ok(worktree::made_at(space, root)?.and_then(|made| made.from_branch))
 }

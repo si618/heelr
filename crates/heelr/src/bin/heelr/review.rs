@@ -15,7 +15,7 @@ use crate::args::ReviewCommand;
 use crate::support::render;
 
 /// Runs a `heelr review` command.
-pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> Result<(String, ExitCode), Error> {
+pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(String, ExitCode)> {
     let agent = match &command {
         ReviewCommand::Finding { .. } => Some(Checked::ReviewFinding),
         ReviewCommand::Vote { .. } => Some(Checked::ReviewVote),

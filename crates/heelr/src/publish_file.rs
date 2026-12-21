@@ -77,7 +77,7 @@ pub fn destination(space: &Space) -> Result<Option<PathBuf>, Error> {
 ///
 /// Returns [`Error::State`] when the setting or the rendered page can't be read, and
 /// [`Error::Publish`] when the copy can't be written.
-pub fn publish(space: &Space) -> Result<Option<PathBuf>, Error> {
+pub fn publish(space: &Space) -> anyhow::Result<Option<PathBuf>> {
     let Some(to) = destination(space)? else {
         return Ok(None);
     };
@@ -115,7 +115,7 @@ pub fn set(
     space: Option<&str>,
     path: &Path,
     at: u64,
-) -> Result<Set, Error> {
+) -> anyhow::Result<Set> {
     let space_id = space_of(hc, space)?;
     let folder = Space::new(root, &space_id)?;
     let to = path::absolute(path).map_err(|source| Error::Publish {
@@ -146,7 +146,7 @@ pub fn set(
 /// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
 /// [`Error::SpaceName`] for a space id that can't be a folder name. Returns [`Error::State`] when
 /// the setting can't be written or the report switch can't be read.
-pub fn clear(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Set, Error> {
+pub fn clear(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow::Result<Set> {
     let space_id = space_of(hc, space)?;
     let folder = Space::new(root, &space_id)?;
 
@@ -173,6 +173,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
     use crate::hc::fake::FakeHc;
     use crate::hc::{Detail, SPACE_LABEL};
 
@@ -274,7 +275,7 @@ mod tests {
 
         let result = set(&hc(), state.path(), None, &blocked, 2);
 
-        assert_matches!(&result, Err(Error::Publish { path, .. }) if *path == blocked);
+        assert_matches!(error_of(&result), Some(Error::Publish { path, .. }) if *path == blocked);
         assert_eq!(destination(&space).unwrap(), Some(first));
         assert_eq!(names_in(shared.path()), ["blocked.html", "first.html"]);
     }
@@ -417,11 +418,11 @@ mod tests {
         let error = publish(&space).unwrap_err();
 
         assert!(
-            error.to_string().starts_with(&format!(
+            format!("{error:#}").starts_with(&format!(
                 "couldn't copy the progress report to {}: ",
                 to.display()
             )),
-            "{error}"
+            "{error:#}"
         );
     }
 
@@ -440,7 +441,7 @@ mod tests {
 
         let result = publish(&space);
 
-        assert_matches!(&result, Err(Error::State { path, .. }) if *path == space.report());
+        assert_matches!(error_of(&result), Some(Error::State { path, .. }) if *path == space.report());
         assert_eq!(names_in(shared.path()), [""; 0]);
     }
 

@@ -7,7 +7,6 @@ use super::Said;
 use super::advance::{advance, said};
 use super::settings::reviews_on;
 use crate::checks;
-use crate::error::Error;
 use crate::git;
 use crate::hc::Hc;
 use crate::review;
@@ -20,7 +19,7 @@ use crate::state::Space;
 /// without a word.
 pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -> Said {
     let not_started = |why: String| Said {
-        line: format!("no review of run `{run}`: {why}"),
+        line: format!("no review of run `{run}`: {why:#}"),
         owed: None,
         closed: None,
     };
@@ -43,7 +42,7 @@ pub fn of_run(hc: &impl Hc, space: &Space, space_id: &str, run: &str, at: u64) -
             said
         }
         Ok(Err(why)) => not_started(why),
-        Err(error) => not_started(error.to_string()),
+        Err(error) => not_started(format!("{error:#}")),
     }
 }
 
@@ -59,7 +58,7 @@ pub fn expected(space: &Space, run: &str) -> bool {
 pub(super) fn reviewed_in(
     space: &Space,
     run: &str,
-) -> Result<Result<(PathBuf, String), String>, Error> {
+) -> anyhow::Result<Result<(PathBuf, String), String>> {
     let delivered = last_delivery(space, run)?;
     let Some(folder) = delivered.and_then(|progress| progress.folder) else {
         return Ok(Err("its delivery doesn't say where the work is".to_string()));
@@ -90,6 +89,7 @@ mod tests {
     use super::super::fixture::*;
     use super::super::{Close, Owed, turn_ended};
     use super::*;
+    use crate::error::Error;
     use crate::findings::{self, Proposal, Reviewer};
     use crate::git::fixture::{repository, run};
     use crate::hc::fake::FakeHc;

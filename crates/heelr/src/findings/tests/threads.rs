@@ -4,6 +4,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 #[test]
 fn reply_records_what_the_worker_proposes_with_its_note() {
@@ -57,7 +58,7 @@ fn reply_refuses_a_finding_that_was_never_recorded() {
 
     let result = reply(&space, repo.path(), "F7", Proposal::Fixed, "reads it", 6);
 
-    assert_matches!(&result, Err(Error::NoFinding { id, .. }) if id == "F7");
+    assert_matches!(error_of(&result), Some(Error::NoFinding { id, .. }) if id == "F7");
 }
 
 #[test]
@@ -68,7 +69,10 @@ fn reply_refuses_a_note_that_says_nothing() {
 
     let result = reply(&space, repo.path(), "F1", Proposal::Fixed, "  ", 6);
 
-    assert_matches!(result, Err(Error::FindingIncomplete { what: "note" }));
+    assert_matches!(
+        error_of(&result),
+        Some(Error::FindingIncomplete { what: "note" })
+    );
     assert_eq!(threads(&space, &worktree, 1).unwrap().0[0].replies, []);
 }
 

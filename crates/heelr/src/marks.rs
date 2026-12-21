@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Entry, Severity, Thread, Verdict};
 use crate::review;
 use crate::reviewing;
@@ -231,7 +231,7 @@ pub(crate) fn given(entries: &[Entry], id: &str, handed: &BTreeSet<String>) -> O
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn notes_before(space: &Space, worktree: &str, n: u32) -> Result<Vec<Thread>, Error> {
+pub fn notes_before(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Thread>> {
     let entries = findings::entries(space, worktree)?;
     Ok(findings::every_thread(&entries)
         .filter(|thread| {
@@ -279,7 +279,7 @@ pub fn give(
     id: &str,
     mark: Option<Mark>,
     at: u64,
-) -> Result<Marked, Error> {
+) -> anyhow::Result<Marked> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
     let handed = reviewing::handed_back(space, &worktree, &rounds)?;
     space
@@ -294,7 +294,8 @@ pub fn give(
                 return Err(Error::NoAnswer {
                     id: id.to_string(),
                     nothing: "mark",
-                });
+                }
+                .advise(advice::NO_ANSWER));
             }
             let marking = Marking {
                 on: id.to_string(),
@@ -324,7 +325,7 @@ pub fn of(
     worktree: &str,
     ids: &[&str],
     handed: &BTreeSet<String>,
-) -> Result<Vec<LatestMark>, Error> {
+) -> anyhow::Result<Vec<LatestMark>> {
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
     Ok(ids
         .iter()
@@ -417,12 +418,10 @@ mod tests {
         let result = give(&space, repo.path(), "C1", Some(Mark::Up), 7);
 
         let error = result.unwrap_err();
-        assert_matches!(&error, Error::NoAnswer { id, .. } if id == "C1");
+        assert_matches!(error.downcast_ref::<Error>(), Some(Error::NoAnswer { id, .. }) if id == "C1");
         assert!(
-            error
-                .to_string()
-                .starts_with("the worker hasn't answered C1"),
-            "{error}"
+            format!("{error:#}").contains("the worker hasn't answered C1"),
+            "{error:#}"
         );
         assert_eq!(marks(&space, &repo), []);
     }
@@ -434,7 +433,7 @@ mod tests {
         let result = give(&space, repo.path(), "C7", Some(Mark::Up), 7);
 
         let error = result.unwrap_err();
-        assert_matches!(&error, Error::NoComment { id, .. } if id == "C7");
+        assert_matches!(error.downcast_ref::<Error>(), Some(Error::NoComment { id, .. }) if id == "C7");
     }
 
     #[test]
@@ -669,7 +668,7 @@ mod tests {
         let result = give(&space, repo.path(), "F7", Some(Mark::Up), 7);
 
         let error = result.unwrap_err();
-        assert_matches!(&error, Error::NoFinding { id, .. } if id == "F7");
+        assert_matches!(error.downcast_ref::<Error>(), Some(Error::NoFinding { id, .. }) if id == "F7");
     }
 
     #[test]

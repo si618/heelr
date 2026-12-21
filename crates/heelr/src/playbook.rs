@@ -162,11 +162,11 @@ impl Listed {
 /// # Errors
 ///
 /// Returns [`Error::NoConfigFolder`] when `settings` is `None` or has no parent folder.
-pub fn folder(settings: Option<&Path>) -> Result<PathBuf, Error> {
+pub fn folder(settings: Option<&Path>) -> anyhow::Result<PathBuf> {
     settings
         .and_then(Path::parent)
         .map(|config| config.join(FOLDER))
-        .ok_or(Error::NoConfigFolder)
+        .ok_or_else(crate::settings::no_config_folder)
 }
 
 /// Checks that `name` can be a file name: 1 to 64 lowercase letters, digits, `-`, and `_`.
@@ -176,12 +176,13 @@ pub fn folder(settings: Option<&Path>) -> Result<PathBuf, Error> {
 ///
 /// Returns [`Error::PlaybookName`] when `name` is empty, longer than 64 characters, or holds any
 /// other character.
-pub fn check_name(name: &str) -> Result<(), Error> {
+pub fn check_name(name: &str) -> anyhow::Result<()> {
     let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
     if name.is_empty() || name.len() > 64 || !name.chars().all(allowed) {
         return Err(Error::PlaybookName {
             name: name.to_string(),
-        });
+        }
+        .into());
     }
     Ok(())
 }
@@ -250,14 +251,14 @@ fn read(name: &str, path: PathBuf) -> Result<Playbook, Error> {
 /// reading.
 pub(crate) fn unreadable(error: &Error) -> String {
     match error {
-        Error::State { source, .. } => format!("can't be read: {source}"),
-        other => format!("can't be read: {other}"),
+        Error::State { source, .. } => format!("can't be read: {source:#}"),
+        other => format!("can't be read: {other:#}"),
     }
 }
 
 /// The Markdown files in `folder` that `check_name` allows, as each one's name and path, by
 /// name. A folder that isn't there holds none.
-pub(crate) fn files(folder: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
+pub(crate) fn files(folder: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
     let state = |source| Error::State {
         path: folder.to_path_buf(),
         source,
@@ -265,7 +266,7 @@ pub(crate) fn files(folder: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => return Err(state(source)),
+        Err(source) => return Err(state(source).into()),
     };
     let mut files = Vec::new();
     for entry in entries {
@@ -292,7 +293,7 @@ pub(crate) fn files(folder: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::State`] when `folder` is there and can't be read.
-pub fn list(folder: &Path) -> Result<Listed, Error> {
+pub fn list(folder: &Path) -> anyhow::Result<Listed> {
     let mut playbooks: Vec<Playbook> = files(folder)?
         .into_iter()
         .map(|(name, path)| {
@@ -335,24 +336,33 @@ pub fn starting_with(folder: &Path, typed: &str) -> Vec<Playbook> {
 /// Returns [`Error::PlaybookName`] when `name` can't be a file name, and [`Error::NoPlaybook`] when
 /// no such playbook is there. Returns [`Error::State`] when the folder or the playbook's file can't
 /// be read.
-pub fn find(folder: &Path, name: &str) -> Result<Playbook, Error> {
+pub fn find(folder: &Path, name: &str) -> anyhow::Result<Playbook> {
     check_name(name)?;
     let path = folder.join(format!("{name}.md"));
     if !path.is_file() && name == DEFAULT {
         return Ok(built_in());
     }
     if !path.is_file() {
-        return Err(Error::NoPlaybook {
+        let names: Vec<String> = list(folder)?
+            .playbooks
+            .into_iter()
+            .map(|playbook| playbook.name)
+            .collect();
+        let empty = names.is_empty();
+        let error = Error::NoPlaybook {
             name: name.to_string(),
             folder: folder.to_path_buf(),
-            names: list(folder)?
-                .playbooks
-                .into_iter()
-                .map(|playbook| playbook.name)
-                .collect(),
+            names,
+        };
+        return Err(if empty {
+            error.advise(
+                "run `just install-playbooks` in a clone of Heelr, or add a Markdown file to the folder",
+            )
+        } else {
+            error.into()
         });
     }
-    read(name, path)
+    Ok(read(name, path)?)
 }
 
 #[cfg(test)]
@@ -363,6 +373,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
 
     /// A folder of its own that holds `files`.
     fn folder_with(files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -386,14 +397,19 @@ mod tests {
     fn folder_needs_a_config_folder() {
         let result = folder(None);
 
-        assert_matches!(result, Err(Error::NoConfigFolder));
+        assert_matches!(error_of(&result), Some(Error::NoConfigFolder));
     }
 
     #[test]
     fn check_name_refuses_a_name_that_leaves_the_folder() {
         let refused: Vec<bool> = ["../secret", "a/b", "a.b", "", "Upper"]
             .iter()
-            .map(|name| matches!(check_name(name), Err(Error::PlaybookName { .. })))
+            .map(|name| {
+                matches!(
+                    error_of(&check_name(name)),
+                    Some(Error::PlaybookName { .. })
+                )
+            })
             .collect();
 
         assert_eq!(refused, [true; 5]);
@@ -510,11 +526,11 @@ mod tests {
         let missing = find(folder.path(), "theirs").unwrap_err();
         let unread = find(folder.path(), "latin").unwrap_err();
 
-        let Error::NoPlaybook { names, .. } = &missing else {
+        let Some(Error::NoPlaybook { names, .. }) = missing.downcast_ref::<Error>() else {
             panic!("{missing:?}");
         };
         assert_eq!(names, &["default", "latin", "mine"]);
-        assert_matches!(unread, Error::State { .. });
+        assert_matches!(unread.downcast_ref::<Error>(), Some(Error::State { .. }));
     }
 
     #[test]
@@ -618,14 +634,14 @@ mod tests {
 
         let error = find(folder.path(), "theirs").unwrap_err();
 
-        let Error::NoPlaybook { name, names, .. } = &error else {
+        let Some(Error::NoPlaybook { name, names, .. }) = error.downcast_ref::<Error>() else {
             panic!("{error:?}");
         };
         assert_eq!(name, "theirs");
         assert_eq!(names, &["default", "mine"]);
         assert!(
             error.to_string().contains("it has `default`, `mine`"),
-            "{error}"
+            "{error:#}"
         );
     }
 
@@ -655,7 +671,10 @@ mod tests {
     fn find_refuses_a_bad_name_before_it_reads_a_file() {
         let error = find(Path::new("/nowhere"), "../settings").unwrap_err();
 
-        assert_matches!(error, Error::PlaybookName { .. });
+        assert_matches!(
+            error.downcast_ref::<Error>(),
+            Some(Error::PlaybookName { .. })
+        );
     }
 
     #[test]

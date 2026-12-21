@@ -66,7 +66,7 @@ impl Done {
         };
         if let Some(why) = &self.still_waiting {
             text.push_str(&format!(
-                "\ncouldn't end the submissions that waited for its worker: {why}\nrun `heelr run done {run}` again once the space's inbox.jsonl can be written, or a new run named {run} would get them",
+                "\ncouldn't end the submissions that waited for its worker: {why:#}\nrun `heelr run done {run}` again once the space's inbox.jsonl can be written, or a new run named {run} would get them",
                 run = self.run
             ));
         }
@@ -79,13 +79,13 @@ impl Done {
         }
         if let Some(why) = &self.not_removed {
             text.push_str(&format!(
-                "\ncouldn't remove its worktree and branch: {why}\nrun `heelr run done {run} --worktree` again once that's fixed",
+                "\ncouldn't remove its worktree and branch: {why:#}\nrun `heelr run done {run} --worktree` again once that's fixed",
                 run = self.run
             ));
         }
         if let Some(why) = &self.unlabelled {
             text.push_str(&format!(
-                "\n{why}\nrun `heelr run done {run}` again, or a watcher that starts after `heelr clean` removes the run reports that worker as failed",
+                "\n{why:#}\nrun `heelr run done {run}` again, or a watcher that starts after `heelr clean` removes the run reports that worker as failed",
                 run = self.run
             ));
         }
@@ -124,7 +124,7 @@ pub fn done(
     run: &str,
     remove_worktree: bool,
     at: u64,
-) -> Result<Done, Error> {
+) -> anyhow::Result<Done> {
     check_name(run)?;
     let space_id = own_space_of(hc, space, "heelr run done")?;
     let space = Space::new(root, &space_id)?;
@@ -140,7 +140,8 @@ pub fn done(
         return Err(Error::UnknownRun {
             run: run.to_string(),
             space: space_id,
-        });
+        }
+        .into());
     }
 
     let folder = work_folders(&space)?
@@ -152,7 +153,8 @@ pub fn done(
         return Err(Error::RunUncommitted {
             run: run.to_string(),
             folder: folder.clone(),
-        });
+        }
+        .advise("ask the engineer what becomes of the changes, because the run isn't done"));
     }
 
     let made = if remove_worktree {
@@ -181,7 +183,7 @@ pub fn done(
     // so the result says so, and running this again ends them.
     let still_waiting = crate::waiting::end(&space, run, at)
         .err()
-        .map(|error| error.to_string());
+        .map(|error| format!("{error:#}"));
     let mut unlabelled = Vec::new();
     if let Some(address) = &live {
         // The label outlasts the news, which `heelr clean` removes while `hc` still lists
@@ -192,18 +194,19 @@ pub fn done(
         // that can't be written would leave running and unwatched.
         if let Err(error) = hc.label(address, DONE_LABEL, &at.to_string()) {
             unlabelled.push(format!(
-                "couldn't label terminal {address} `heelr.done`: {error}"
+                "couldn't label terminal {address} `heelr.done`: {error:#}"
             ));
         }
         if let Err(error) = hc.kill(address) {
             // The label's failure is said too, so running this again isn't the first sign.
             return Err(match unlabelled.pop() {
                 Some(unlabelled) => Error::NotEndedNorLabelled {
-                    source: Box::new(error),
+                    source: error.into(),
                     unlabelled,
                 },
                 None => error,
-            });
+            }
+            .into());
         }
     }
     // A worker's terminal that had already ended gets the label too: `hc` lists it for a
@@ -211,7 +214,7 @@ pub fn done(
     // It comes after the live worker has ended, so nothing here keeps that worker running.
     if let Err(error) = label_ended(hc, &space_id, run, live.as_deref(), at) {
         unlabelled.push(format!(
-            "couldn't label a terminal of its worker's that had already ended: {error}"
+            "couldn't label a terminal of its worker's that had already ended: {error:#}"
         ));
     }
     let unlabelled = (!unlabelled.is_empty()).then(|| unlabelled.join("\n"));
@@ -219,7 +222,7 @@ pub fn done(
     let (removed, not_removed) = match made {
         Some(made) => match git::remove_worktree(&made.repository, &made.folder, &made.branch) {
             Ok(()) => (Some(made), None),
-            Err(error) => (None, Some(error.to_string())),
+            Err(error) => (None, Some(format!("{error:#}"))),
         },
         None => (None, None),
     };
@@ -239,12 +242,15 @@ pub fn done(
 /// The last worktree Heelr made for `run` in `space`, once deleting its branch loses no
 /// commit: each is on a remote. [`done`] has already refused a worktree with changes that
 /// no commit holds, because the run's work folder is its worktree.
-fn removable(space: &Space, run: &str) -> Result<Worktree, Error> {
+fn removable(space: &Space, run: &str) -> anyhow::Result<Worktree> {
     let made = worktree::recorded(space)?
         .into_iter()
         .rfind(|made| made.run == run)
-        .ok_or_else(|| Error::RunNoWorktree {
-            run: run.to_string(),
+        .ok_or_else(|| {
+            Error::RunNoWorktree {
+                run: run.to_string(),
+            }
+            .advise(format!("run `heelr run done {run}` without `--worktree`"))
         })?;
     let commits = git::local_commits(&made.repository, &made.branch)?;
     if commits > 0 {
@@ -252,7 +258,10 @@ fn removable(space: &Space, run: &str) -> Result<Worktree, Error> {
             run: run.to_string(),
             branch: made.branch,
             commits,
-        });
+        }
+        .advise(format!(
+            "ask the engineer whether to push the commits, or to keep the branch with `heelr run done {run}`. The run isn't done, and its worktree and branch stay"
+        )));
     }
     Ok(made)
 }
@@ -269,7 +278,7 @@ fn label_ended(
     run: &str,
     ended: Option<&str>,
     at: u64,
-) -> Result<(), Error> {
+) -> anyhow::Result<()> {
     for listed in hc.run_terminals(run)? {
         if ended == Some(listed.address.as_str()) {
             continue;

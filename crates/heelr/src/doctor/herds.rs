@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Check, Outcome, Report};
-use crate::error::Error;
 use crate::hc::{Hc, Role, SPACE_LABEL, is_not_found, space_shown};
 
 /// A space whose herd lives and whose drover doesn't.
@@ -28,11 +27,11 @@ const HERD: [Role; 3] = [Role::Worker, Role::Reviewer, Role::Verifier];
 ///
 /// Returns the error `hc` reports when it can't list the terminals of a role, or can't describe a
 /// terminal that's still there.
-pub fn lost(hc: &impl Hc) -> Result<Vec<Lost>, Error> {
+pub fn lost(hc: &impl Hc) -> anyhow::Result<Vec<Lost>> {
     // The space of a live terminal, and the name the app shows for it. A terminal that `hc
     // rm` removed after the listing is gone, as a finished one is. Any other failure means
     // the terminal wasn't read, and the check says so.
-    let space_of = |address: &str| -> Result<Option<(String, Option<String>)>, Error> {
+    let space_of = |address: &str| -> anyhow::Result<Option<(String, Option<String>)>> {
         let detail = match hc.terminal(address) {
             Err(error) if is_not_found(&error) => return Ok(None),
             read => read?,
@@ -77,7 +76,11 @@ pub fn lost(hc: &impl Hc) -> Result<Vec<Lost>, Error> {
 /// for a drover. `here` is the space the `space` check already covers, which this leaves
 /// out. With no other space in `lost`, one check passes. A failure to list the terminals is
 /// a warning, because the check then knows nothing about the herds.
-pub fn with_herds(mut report: Report, here: Option<&str>, lost: Result<&[Lost], &Error>) -> Report {
+pub fn with_herds(
+    mut report: Report,
+    here: Option<&str>,
+    lost: Result<&[Lost], &anyhow::Error>,
+) -> Report {
     let id = "herds";
     let lost = match lost {
         Ok(lost) => lost,
@@ -85,7 +88,7 @@ pub fn with_herds(mut report: Report, here: Option<&str>, lost: Result<&[Lost], 
             report.push(Check {
                 id,
                 outcome: Outcome::Warn,
-                summary: format!("the herds' terminals weren't read: {error}"),
+                summary: format!("the herds' terminals weren't read: {error:#}"),
                 fix: None,
             });
             return report;

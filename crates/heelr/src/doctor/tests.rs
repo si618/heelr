@@ -2,6 +2,7 @@
 //! them by the check they cover.
 
 use super::*;
+use crate::error::Error;
 
 mod commit;
 mod draft;
@@ -48,17 +49,19 @@ impl Install for FakeInstall {
         }
     }
 
-    fn version(&self) -> Result<String, Error> {
-        self.version
+    fn version(&self) -> anyhow::Result<String> {
+        Ok(self
+            .version
             .map(str::to_string)
             .ok_or_else(|| Error::HcNotStarted {
                 program: "/opt/hc".to_string(),
                 source: std::io::ErrorKind::NotFound.into(),
-            })
+            })?)
     }
 
-    fn core(&self) -> Result<Core, Error> {
-        self.core_version
+    fn core(&self) -> anyhow::Result<Core> {
+        Ok(self
+            .core_version
             .map(|version| Core {
                 version: version.to_string(),
                 pid: 42,
@@ -67,15 +70,16 @@ impl Install for FakeInstall {
             .ok_or_else(|| Error::HcFailed {
                 args: vec!["server".to_string(), "status".to_string()],
                 stderr: "the core is stopped".to_string(),
-            })
+            })?)
     }
 
-    fn machines(&self) -> Result<Vec<Machine>, Error> {
+    fn machines(&self) -> anyhow::Result<Vec<Machine>> {
         if self.unlisted {
             return Err(Error::HcFailed {
                 args: vec!["machine".to_string(), "ls".to_string()],
                 stderr: "no answer".to_string(),
-            });
+            }
+            .into());
         }
         Ok(self
             .machines
@@ -88,25 +92,27 @@ impl Install for FakeInstall {
             .collect())
     }
 
-    fn hc_from_core(&self) -> Result<String, Error> {
+    fn hc_from_core(&self) -> anyhow::Result<String> {
         if self.core_starts_hc {
             return Ok("hc 0.1.21\n".to_string());
         }
         Err(Error::HcFailed {
             args: vec!["exec".to_string()],
             stderr: "cannot start hc".to_string(),
-        })
+        }
+        .into())
     }
 
-    fn heelr_on(&self, machine: &str) -> Result<String, Error> {
-        self.heelr
+    fn heelr_on(&self, machine: &str) -> anyhow::Result<String> {
+        Ok(self
+            .heelr
             .iter()
             .find(|(name, _)| *name == machine)
             .map(|(_, answer)| answer.clone())
             .ok_or_else(|| Error::HcFailed {
                 args: vec!["exec".to_string()],
                 stderr: "cannot start heelr".to_string(),
-            })
+            })?)
     }
 
     fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String> {

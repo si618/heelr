@@ -856,18 +856,26 @@ export function resultLine(ran) {
 }
 
 /**
- * The first line of an error that isn't blank, or `no answer` when none is. A heelr older
- * than the mod prints clap's whole usage text after the line that says what's wrong, and
- * the popup and the panel show that line alone.
+ * The first line of an error that isn't blank, with each cause that heelr lists under
+ * `Caused by:` after it, or `no answer` when no line is. A heelr older than the mod prints
+ * clap's whole usage text after the line that says what's wrong, and the popup and the
+ * panel show one line.
  * @param {string | null | undefined} error
  */
 export function errorLine(error) {
-  return (
-    (error ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .find(Boolean) ?? "no answer"
-  );
+  const lines = (error ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) {
+    return "no answer";
+  }
+  const causedBy = lines.indexOf("Caused by:");
+  const causes =
+    causedBy === -1
+      ? []
+      : lines.slice(causedBy + 1).map((line) => line.replace(/^\d+: /, ""));
+  return [lines[0], ...causes].join(": ");
 }
 
 /**

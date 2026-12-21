@@ -38,6 +38,9 @@ pub use end::{Ended, end};
 pub(crate) use script::{fake_reading, fake_reflecting, fake_verifying};
 use script::{fake_route, route};
 
+/// The step that frees this machine for a new demo, for [`Error::DemoExists`].
+const END_DEMO: &str = "run `heelr demo end` first";
+
 /// The version of the JSON `heelr demo --json` and `heelr demo end --json` print.
 pub const SCHEMA: u32 = 1;
 
@@ -67,7 +70,7 @@ pub struct Notice {
 /// Returns [`Error::NoSpace`] when no space is named and this doesn't run in one, and
 /// [`Error::SpaceName`] for a space id that can't be a folder name. Returns the error `hc` reports
 /// when it can't list the space's terminals.
-pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Option<Notice>, Error> {
+pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::Result<Option<Notice>> {
     let space_id = space_of(hc, space)?;
     let pointer = Space::own(root, &space_id)?.demo_pointer();
     let demo = match read_demo(&pointer) {
@@ -79,7 +82,7 @@ pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Option<N
                 folder: demo_folder(root),
                 left_behind: true,
                 line: format!(
-                    "space {space_id} has a demo left behind that can't be read, because {error}: `heelr demo end` removes it"
+                    "space {space_id} has a demo left behind that can't be read, because {error:#}: `heelr demo end` removes it"
                 ),
             }));
         }
@@ -100,7 +103,7 @@ pub fn notice(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Option<N
 /// # Errors
 ///
 /// Returns the error `hc` reports when it can't list a demo space's terminals.
-pub fn on_machine(hc: &impl Hc, root: &Path) -> Result<Option<Notice>, Error> {
+pub fn on_machine(hc: &impl Hc, root: &Path) -> anyhow::Result<Option<Notice>> {
     let running = recorded(root).ok().flatten();
     // Without a record, either demo space's `demo.json` says which space runs it.
     let spaces = running
@@ -129,7 +132,7 @@ pub fn on_machine(hc: &impl Hc, root: &Path) -> Result<Option<Notice>, Error> {
 /// # Errors
 ///
 /// Returns the error `hc` reports when it can't list the demo space's terminals.
-pub fn line(hc: &impl Hc, demo: &Demo) -> Result<String, Error> {
+pub fn line(hc: &impl Hc, demo: &Demo) -> anyhow::Result<String> {
     Ok(line_of(demo, is_left_behind(hc, demo)?))
 }
 
@@ -151,7 +154,7 @@ pub fn with_notice(
     }
 }
 
-fn is_left_behind(hc: &impl Hc, demo: &Demo) -> Result<bool, Error> {
+fn is_left_behind(hc: &impl Hc, demo: &Demo) -> anyhow::Result<bool> {
     Ok(find_labelled(hc, &demo.space, DEMO_LABEL, &demo.label())?.is_none())
 }
 
@@ -269,7 +272,7 @@ pub fn start(
     init_repo: impl Fn(&Path) -> io::Result<()>,
     wait: impl FnMut(u32) -> bool,
     out: &mut impl Write,
-) -> Result<Started, Error> {
+) -> anyhow::Result<Started> {
     let space_id = demo_space(options.fake).to_string();
     let own = Space::own(root, &space_id)?;
     let folder = demo_folder(root);
@@ -281,26 +284,30 @@ pub fn start(
                 "its path isn't Unicode, and a demo records it as text",
             ),
             path: folder,
-        });
+        }
+        .into());
     }
     if let Some(running) = recorded(root)? {
         return Err(Error::DemoExists {
             space: running.space,
-        });
+        }
+        .advise(END_DEMO));
     }
     // A demo whose record is gone still has its terminals, and both demos keep their files
     // in `demo/`.
     if let Some((space, _)) = live_demo_terminal(hc)? {
         return Err(Error::DemoExists {
             space: space.to_string(),
-        });
+        }
+        .advise(END_DEMO));
     }
     if let Some((role, address)) = busy(hc, &space_id)? {
         return Err(Error::SpaceBusy {
             space: space_id,
             role: role.as_str().to_string(),
             address,
-        });
+        }
+        .advise("stop that terminal or close the space, then run `heelr demo` again"));
     }
     require_template(hc, drover_template(options.fake))?;
     require_template(hc, worker_template(options.fake))?;
@@ -330,7 +337,7 @@ pub fn start(
 }
 
 /// A live drover, watcher, or worker in `space`, with its terminal. `None` when it has none.
-fn busy(hc: &impl Hc, space: &str) -> Result<Option<(Role, String)>, Error> {
+fn busy(hc: &impl Hc, space: &str) -> anyhow::Result<Option<(Role, String)>> {
     let terminals = live_terminals(hc, space)?;
     Ok([Role::Drover, Role::Watch]
         .into_iter()
@@ -349,7 +356,7 @@ fn busy(hc: &impl Hc, space: &str) -> Result<Option<(Role, String)>, Error> {
 
 /// Records `demo` as the one this machine runs. Only one of two commands that start at
 /// the same moment creates the file, and the other is refused.
-fn claim(root: &Path, demo: &Demo) -> Result<(), Error> {
+fn claim(root: &Path, demo: &Demo) -> anyhow::Result<()> {
     let path = record(root);
     let failed = |source| Error::State {
         path: path.clone(),
@@ -364,12 +371,13 @@ fn claim(root: &Path, demo: &Demo) -> Result<(), Error> {
         Ok(mut file) => {
             let pointer =
                 serde_json::to_string(demo).expect("a demo should always serialise as JSON");
-            file.write_all(pointer.as_bytes()).map_err(failed)
+            Ok(file.write_all(pointer.as_bytes()).map_err(failed)?)
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(Error::DemoExists {
             space: recorded(root)?.map_or_else(|| demo.space.clone(), |running| running.space),
-        }),
-        Err(source) => Err(failed(source)),
+        }
+        .advise(END_DEMO)),
+        Err(source) => Err(failed(source).into()),
     }
 }
 
@@ -377,7 +385,7 @@ fn claim(root: &Path, demo: &Demo) -> Result<(), Error> {
 /// label value of one demo, and `None` stops the terminals of any. The terminal this runs
 /// in is left alone. A terminal that ended on its own counts as stopped, and one that
 /// can't be stopped doesn't keep the rest running.
-fn stop(hc: &impl Hc, space: &str, only: Option<&str>) -> Result<Vec<String>, Error> {
+fn stop(hc: &impl Hc, space: &str, only: Option<&str>) -> anyhow::Result<Vec<String>> {
     let ended = |address: &str| {
         hc.terminal(address)
             .map_or(true, |detail| detail.is_finished())
@@ -404,7 +412,7 @@ fn stop(hc: &impl Hc, space: &str, only: Option<&str>) -> Result<Vec<String>, Er
             }
         }
     }
-    failed.map_or(Ok(stopped), Err)
+    failed.map_or(Ok(stopped), |error| Err(error.into()))
 }
 
 /// Everything `start` does once it knows the demo can run.
@@ -418,7 +426,7 @@ fn make(
     init_repo: impl Fn(&Path) -> io::Result<()>,
     mut wait: impl FnMut(u32) -> bool,
     out: &mut impl Write,
-) -> Result<Started, Error> {
+) -> anyhow::Result<Started> {
     // The Herdr app calls a space it wasn't given a name for after the folder of the
     // space's first terminal, so the repository's folder has the space's id.
     let repo = demo.folder.join(&demo.space);
@@ -477,7 +485,8 @@ fn make(
             if drover.is_finished() {
                 return Err(Error::DemoDroverEnded {
                     address: up.address,
-                });
+                }
+                .advise("run `heelr demo` again"));
             }
             // An agent reports nothing until it's ready, and `blocked` while it asks.
             let ready = drover
@@ -512,7 +521,7 @@ fn record(root: &Path) -> PathBuf {
 
 /// The first live terminal a demo started in either demo space, with its space. The
 /// terminal this runs in doesn't count, because `heelr demo end` leaves it alone.
-fn live_demo_terminal(hc: &impl Hc) -> Result<Option<(&'static str, String)>, Error> {
+fn live_demo_terminal(hc: &impl Hc) -> anyhow::Result<Option<(&'static str, String)>> {
     for space in DEMO_SPACES {
         let found = live_terminals(hc, space)?.into_iter().find(|detail| {
             detail.labels.contains_key(DEMO_LABEL)
@@ -526,14 +535,14 @@ fn live_demo_terminal(hc: &impl Hc) -> Result<Option<(&'static str, String)>, Er
 }
 
 /// The demo this machine runs. `None` when it runs none.
-fn recorded(root: &Path) -> Result<Option<Demo>, Error> {
-    read_demo(&record(root))
+fn recorded(root: &Path) -> anyhow::Result<Option<Demo>> {
+    Ok(read_demo(&record(root))?)
 }
 
 /// Removes the file that points the space at the demo, the space's own state folder when
 /// that leaves it empty, and the demo's folder. The demo's folder is always `demo/` in the
 /// state folder, whatever a `demo.json` says.
-fn remove(root: &Path, own: &Space) -> Result<(), Error> {
+fn remove(root: &Path, own: &Space) -> anyhow::Result<()> {
     let gone = |result: io::Result<()>, path: PathBuf| match result {
         Err(source) if source.kind() != io::ErrorKind::NotFound => {
             Err(Error::State { path, source })
@@ -546,7 +555,7 @@ fn remove(root: &Path, own: &Space) -> Result<(), Error> {
     // since kept state of their own there.
     let _ = fs::remove_dir(own.dir());
     let folder = demo_folder(root);
-    gone(fs::remove_dir_all(&folder), folder)
+    Ok(gone(fs::remove_dir_all(&folder), folder)?)
 }
 
 /// Makes the demo's repository in `repo`: one commit on `main` that holds a README, a

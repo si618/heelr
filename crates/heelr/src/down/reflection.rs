@@ -142,11 +142,11 @@ pub fn down_and_reflect(
     space: Option<&str>,
     options: &Options,
     at: u64,
-) -> Result<Ended, Error> {
+) -> anyhow::Result<Ended> {
     let down = down(hc, root, space, options.drover, at)?;
     let reflection =
         reflect(hc, root, &down.space, options, at).unwrap_or_else(|error| Outcome::NotStarted {
-            reason: error.to_string(),
+            reason: format!("{error:#}"),
         });
     Ok(Ended { down, reflection })
 }
@@ -158,7 +158,7 @@ fn reflect(
     id: &str,
     options: &Options,
     at: u64,
-) -> Result<Outcome, Error> {
+) -> anyhow::Result<Outcome> {
     if options.no_reflect {
         return Ok(Outcome::Skipped { why: Why::NotAsked });
     }
@@ -211,7 +211,7 @@ pub struct Outlook {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's learnings, reflections, or news can't be read.
-pub fn outlook(space: &Space, levels: &settings::Levels) -> Result<Outlook, Error> {
+pub fn outlook(space: &Space, levels: &settings::Levels) -> anyhow::Result<Outlook> {
     Ok(Outlook {
         on_down: settings::switch(Key::ReflectOnDown, &Set::default(), levels),
         to_read: reflector::something_to_read(space)?,

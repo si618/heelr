@@ -5,7 +5,6 @@ use std::env;
 use std::path::PathBuf;
 
 use clap::CommandFactory;
-use heelr::error::Error;
 use heelr::{commands, playbook, reviewers, settings};
 use serde::Serialize;
 
@@ -18,12 +17,12 @@ pub(crate) fn heelr_program() -> PathBuf {
 }
 
 /// The reviewers folder in Heelr's config folder.
-pub(crate) fn reviewer_files() -> Result<PathBuf, Error> {
+pub(crate) fn reviewer_files() -> anyhow::Result<PathBuf> {
     reviewers::folder(settings::file_from_env().as_deref())
 }
 
 /// The playbooks folder in Heelr's config folder.
-pub(crate) fn playbooks() -> Result<PathBuf, Error> {
+pub(crate) fn playbooks() -> anyhow::Result<PathBuf> {
     playbook::folder(settings::file_from_env().as_deref())
 }
 

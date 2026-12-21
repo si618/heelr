@@ -156,22 +156,22 @@ pub(super) fn failed(path: &Path, source: io::Error) -> Error {
 
 /// What `place` is, without following a link. `None` when it's gone, such as a `.partial`
 /// file a write renamed away after the folder was listed.
-fn stat(place: &Path) -> Result<Option<fs::Metadata>, Error> {
+fn stat(place: &Path) -> anyhow::Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(place) {
         Ok(meta) => Ok(Some(meta)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(failed(place, source)),
+        Err(source) => Err(failed(place, source).into()),
     }
 }
 
 /// The entries in `folder`, whose path from the state folder is `prefix`: folders first,
 /// then files and links, each by name. A link isn't followed, so nothing outside the
 /// state folder is listed.
-pub(crate) fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, Error> {
+pub(crate) fn entries(folder: &Path, prefix: &str) -> anyhow::Result<Vec<Entry>> {
     let listing = match fs::read_dir(folder) {
         Ok(listing) => listing,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => return Err(failed(folder, source)),
+        Err(source) => return Err(failed(folder, source).into()),
     };
     let mut found = Vec::new();
     for item in listing {
@@ -212,7 +212,7 @@ pub(crate) fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, Error> 
 /// # Errors
 ///
 /// Returns [`Error::State`] when a folder in the state folder, or an entry in it, can't be read.
-pub fn files(space: &Space, id: &str) -> Result<Files, Error> {
+pub fn files(space: &Space, id: &str) -> anyhow::Result<Files> {
     Ok(Files {
         schema: SCHEMA,
         space: id.to_string(),
@@ -224,10 +224,13 @@ pub fn files(space: &Space, id: &str) -> Result<Files, Error> {
 /// The file `asked` names in the state folder `root`. Refuses a path that isn't relative,
 /// one with `..` or `.` in it, one that a link takes outside the folder, and one that isn't
 /// a file.
-fn resolve(root: &Path, asked: &Path) -> Result<PathBuf, Error> {
-    let refused = |why| Error::StatePath {
-        path: asked.to_path_buf(),
-        why,
+fn resolve(root: &Path, asked: &Path) -> anyhow::Result<PathBuf> {
+    let refused = |why| {
+        Error::StatePath {
+            path: asked.to_path_buf(),
+            why,
+        }
+        .advise("name a file in the space's state folder, relative to it, as `heelr state --files` lists it")
     };
     let mut parts = asked.components().peekable();
     if parts.peek().is_none() {
@@ -250,7 +253,7 @@ fn resolve(root: &Path, asked: &Path) -> Result<PathBuf, Error> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Err(refused("no such file is in the state folder"));
         }
-        Err(source) => return Err(failed(&joined, source)),
+        Err(source) => return Err(failed(&joined, source).into()),
     };
     if !real.starts_with(&real_root) {
         return Err(refused("a link takes it outside the state folder"));
@@ -295,7 +298,7 @@ pub(super) fn text_of(bytes: &[u8]) -> Option<String> {
 ///
 /// Returns [`Error::StatePath`] when `asked` isn't a relative path to a file in the state folder,
 /// or a link takes it outside. Returns [`Error::State`] when the file can't be opened or read.
-pub fn read(space: &Space, asked: &Path) -> Result<Opened, Error> {
+pub fn read(space: &Space, asked: &Path) -> anyhow::Result<Opened> {
     let path = resolve(space.dir(), asked)?;
     let mut file = File::open(&path).map_err(|source| failed(&path, source))?;
     let size = file
@@ -374,12 +377,14 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
     use crate::space_state::fixture::space_with;
 
     fn refusal(space: &Space, asked: &str) -> &'static str {
-        match read(space, Path::new(asked)) {
-            Err(Error::StatePath { why, .. }) => why,
-            other => panic!("{asked} wasn't refused: {other:?}"),
+        let result = read(space, Path::new(asked));
+        match error_of(&result) {
+            Some(Error::StatePath { why, .. }) => why,
+            _ => panic!("{asked} wasn't refused: {result:?}"),
         }
     }
 
@@ -464,8 +469,8 @@ mod tests {
         let refused = read(&space, &absolute);
 
         assert_matches!(
-            refused,
-            Err(Error::StatePath {
+            error_of(&refused),
+            Some(Error::StatePath {
                 why: "it isn't relative to the state folder",
                 ..
             })

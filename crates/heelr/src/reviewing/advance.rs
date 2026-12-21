@@ -31,7 +31,7 @@ use crate::verifier;
 pub(super) fn said(
     lines: Vec<String>,
     news: Option<Closed>,
-    advanced: Result<Advanced, (Error, Option<PathBuf>)>,
+    advanced: Result<Advanced, (anyhow::Error, Option<PathBuf>)>,
     worktree: String,
 ) -> Said {
     let mut lines = lines;
@@ -39,7 +39,7 @@ pub(super) fn said(
         Ok(Advanced::Done { closed }) => (None, closed),
         Ok(Advanced::Waiting { delivered }) => (Some(delivered), None),
         Err((error, delivered)) => {
-            lines.push(format!("review of {worktree}: {error}"));
+            lines.push(format!("review of {worktree}: {error:#}"));
             (Some(delivered), None)
         }
     };
@@ -90,11 +90,11 @@ pub(super) fn advance(
     at: u64,
     lines: &mut Vec<String>,
     news: &mut Option<Closed>,
-) -> Result<Advanced, (Error, Option<PathBuf>)> {
+) -> Result<Advanced, (anyhow::Error, Option<PathBuf>)> {
     let owed = || delivered.map(Path::to_path_buf);
     // Whether a task that `hc` didn't send still waits, so the review is tried again.
     let mut untasked_wait = false;
-    let mut step = || -> Result<Advanced, Error> {
+    let mut step = || -> anyhow::Result<Advanced> {
         let running = reviewers_of(hc, space_id, worktree)?;
         let mut rounds: Vec<Round> = space.review(worktree).read()?.records;
 
@@ -147,7 +147,7 @@ pub(super) fn advance(
         };
         let handing_back = !judging && !handed.all_went;
         // A reviewer that runs, or findings a worker hasn't got yet, mean the review goes on.
-        let finished = |closed: &dyn Fn() -> Result<Option<Closed>, Error>| {
+        let finished = |closed: &dyn Fn() -> anyhow::Result<Option<Closed>>| {
             if handing_back {
                 return Ok(Advanced::Waiting { delivered: None });
             }
@@ -326,7 +326,7 @@ pub(super) fn advance(
 
 /// Whether round `n` of the review of `worktree` is clean: a reviewer read it, every reviewer
 /// that was started read it, and it has nothing for a worker to fix.
-fn is_clean(space: &Space, worktree: &str, n: u32) -> Result<bool, Error> {
+fn is_clean(space: &Space, worktree: &str, n: u32) -> anyhow::Result<bool> {
     let (threads, reviewers) = findings::threads(space, worktree, n)?;
     let mut any_read = false;
     for reviewer in reviewers::of_round(space, worktree, n)? {
@@ -357,7 +357,7 @@ fn read_again(
     space: &Space,
     worktree: &str,
     rounds: &[Round],
-) -> Result<Option<(u32, Round)>, Error> {
+) -> anyhow::Result<Option<(u32, Round)>> {
     let Some(last) = rounds.last() else {
         return Ok(None);
     };
@@ -420,7 +420,7 @@ fn hand_back(
     at: u64,
     lines: &mut Vec<String>,
     news: &mut Option<Closed>,
-) -> Result<Handed, Error> {
+) -> anyhow::Result<Handed> {
     let mut handed = Handed {
         all_went: true,
         ..Handed::default()
@@ -518,8 +518,14 @@ fn hand_back(
                 handed.any_went |= back.line_sent;
             }
             Ok(None) => {}
+            Err(error @ Error::WorkerLeft { .. }) => {
+                lines.push(format!(
+                    "{heading}: {error}: unless an agent reports there first, Heelr ends that terminal at the next heartbeat and starts the worker again to take its findings"
+                ));
+                handed.all_went = false;
+            }
             Err(error) => {
-                lines.push(format!("{heading}: {error}"));
+                lines.push(format!("{heading}: {error:#}"));
                 handed.all_went = false;
             }
         }
@@ -557,7 +563,7 @@ fn ids(threads: &[&Thread]) -> String {
 /// reviewer finished the round, or its worker has the round's findings to fix. Its caller
 /// has checked that no reviewer runs. `None` too when no run was delivered in the worktree,
 /// so the review is nobody's news.
-fn close(space: &Space, worktree: &str, rounds: &[Round]) -> Result<Option<Closed>, Error> {
+fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Option<Closed>> {
     let Some(round) = rounds.last() else {
         return Ok(None);
     };
@@ -671,7 +677,7 @@ fn reviewers_of(
     hc: &impl Hc,
     space_id: &str,
     worktree: &str,
-) -> Result<BTreeMap<ReviewRole, String>, Error> {
+) -> anyhow::Result<BTreeMap<ReviewRole, String>> {
     let mut running = BTreeMap::new();
     for terminal in live_terminals(hc, space_id)? {
         if let Some((role, of, _)) = named(&terminal.labels)
@@ -689,7 +695,7 @@ fn reviewer_said_done(
     worktree: &str,
     n: u32,
     reviewer: Reviewer,
-) -> Result<bool, Error> {
+) -> anyhow::Result<bool> {
     let (_, reviewers) = findings::threads(space, worktree, n)?;
     Ok(reviewers.iter().any(|done| done.reviewer == reviewer))
 }
@@ -700,7 +706,7 @@ fn to_verify<'a>(
     space: &Space,
     worktree: &str,
     rounds: &'a [Round],
-) -> Result<Option<&'a Round>, Error> {
+) -> anyhow::Result<Option<&'a Round>> {
     for round in rounds.iter().rev() {
         let (threads, reviewers) = findings::threads(space, worktree, round.n)?;
         let read = reviewers.iter().any(|done| done.not_reviewed.is_none());

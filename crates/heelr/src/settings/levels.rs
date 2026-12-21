@@ -93,11 +93,11 @@ impl Place {
     ///
     /// Returns [`Error::Settings`] when the engineer's file can't be read, isn't settings, or gives
     /// a key a value it doesn't take. A space's own file never fails this way.
-    pub fn read(&self) -> Result<Set, Error> {
+    pub fn read(&self) -> anyhow::Result<Set> {
         match read(Some(&self.file)) {
             Ok(set) => Ok(set),
             Err(Error::Settings { .. }) if self.level == Level::Session => Ok(Set::default()),
-            Err(error) => Err(error),
+            Err(error) => Err(error.into()),
         }
     }
 }
@@ -140,7 +140,7 @@ pub struct Levels {
 /// Returns [`Error::State`] when a last-seen copy or the space's news can't be read or written.
 /// Returns [`Error::Settings`] when a level's file can't be read, or the engineer's file isn't
 /// settings.
-pub fn levels(space: &Space, at: u64) -> Result<Levels, Error> {
+pub fn levels(space: &Space, at: u64) -> anyhow::Result<Levels> {
     if !space.reads_settings() {
         return Ok(Levels::default());
     }
@@ -212,7 +212,7 @@ pub fn write(
     place: &Place,
     changes: &[(Key, Option<Value>)],
     at: u64,
-) -> Result<Written, Error> {
+) -> anyhow::Result<Written> {
     roles::check(hc, by, None)?;
     let log = place.log();
     let set: Vec<Key> = changes.iter().map(|&(key, _)| key).collect();
@@ -221,7 +221,7 @@ pub fn write(
     // file, and one that can't take the record has the file taken back.
     for &(key, value) in changes {
         let (change, _, dropped) = log.append_all_after_or_undo(
-            |records: Vec<Change>| {
+            |records: Vec<Change>| -> anyhow::Result<_> {
                 // Readers ignore a space's own file that isn't settings, so the engineer can
                 // write it afresh. The engineer's file is refused, as readers refuse it.
                 let afresh = place.level == Level::Session;
@@ -292,7 +292,7 @@ fn dropped(records: &[Change], set: &[Key], level: Level, at: u64) -> Vec<Change
 
 /// Posts news in the space whose own file `place` is, naming each `dropped` value and the
 /// command that sets it again.
-fn post_dropped(place: &Place, dropped: &[Change], at: u64) -> Result<(), Error> {
+fn post_dropped(place: &Place, dropped: &[Change], at: u64) -> anyhow::Result<()> {
     let Some(folder) = place.file.parent() else {
         return Ok(());
     };

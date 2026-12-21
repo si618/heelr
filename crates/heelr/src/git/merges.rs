@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use super::{commit, repository_of, try_git};
+#[cfg(doc)]
 use crate::error::Error;
 
 /// The base branches of the worktree at `root`: `recorded`, the branch its run's worktree
@@ -17,7 +18,7 @@ use crate::error::Error;
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start. A git step that fails reads as no branch.
-pub fn base_branches(root: &Path, recorded: Option<&str>) -> Result<Vec<String>, Error> {
+pub fn base_branches(root: &Path, recorded: Option<&str>) -> anyhow::Result<Vec<String>> {
     let default = match repository_of(root)? {
         Some(repository) => branch(&repository.main)?,
         None => None,
@@ -37,7 +38,7 @@ pub fn base_branches(root: &Path, recorded: Option<&str>) -> Result<Vec<String>,
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn branch(folder: &Path) -> Result<Option<String>, Error> {
+pub fn branch(folder: &Path) -> anyhow::Result<Option<String>> {
     let printed = try_git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
     Ok(printed
         .map(|name| name.trim().to_string())
@@ -66,7 +67,7 @@ pub fn merged_in(
     base: &str,
     head: &str,
     recorded: Option<&str>,
-) -> Result<Vec<(String, String)>, Error> {
+) -> anyhow::Result<Vec<(String, String)>> {
     let range = format!("{base}..{head}");
     let args = [
         "rev-list",
@@ -120,7 +121,7 @@ pub fn merged_in(
 
 /// Whether the first-parent line of one of `tips` passes through `commit`. The walk stops
 /// at `commit`'s parents, so it reads no further back than `commit`.
-fn on_first_parent_line(root: &Path, tips: &[String], commit: &str) -> Result<bool, Error> {
+fn on_first_parent_line(root: &Path, tips: &[String], commit: &str) -> anyhow::Result<bool> {
     let before = format!("^{commit}^@");
     for tip in tips {
         let args = ["rev-list", "--first-parent", tip.as_str(), before.as_str()];
@@ -137,7 +138,7 @@ fn on_first_parent_line(root: &Path, tips: &[String], commit: &str) -> Result<bo
 /// # Errors
 ///
 /// Returns [`Error::GitNotStarted`] when git can't start.
-pub fn holds_each(root: &Path, tip: &str, commits: &[&str]) -> Result<bool, Error> {
+pub fn holds_each(root: &Path, tip: &str, commits: &[&str]) -> anyhow::Result<bool> {
     let tips = [tip.to_string()];
     for commit in commits {
         if !holds(root, &tips, commit)? {
@@ -148,7 +149,7 @@ pub fn holds_each(root: &Path, tip: &str, commits: &[&str]) -> Result<bool, Erro
 }
 
 /// Whether one of `tips` holds `commit`.
-fn holds(root: &Path, tips: &[String], commit: &str) -> Result<bool, Error> {
+fn holds(root: &Path, tips: &[String], commit: &str) -> anyhow::Result<bool> {
     for tip in tips {
         let within = ["merge-base", "--is-ancestor", commit, tip.as_str()];
         if try_git(root, &within)?.is_some() {

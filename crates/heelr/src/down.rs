@@ -69,12 +69,12 @@ pub fn down(
     space: Option<&str>,
     drover: bool,
     at: u64,
-) -> Result<Down, Error> {
+) -> anyhow::Result<Down> {
     let space = space_of(hc, space)?;
     let folder = Space::new(root, &space)?;
     // A mistyped id would otherwise get a state folder, and a hold in it.
     if !folder.dir().exists() && live_terminals(hc, &space)?.is_empty() {
-        return Err(Error::UnknownSpace { space });
+        return Err(Error::UnknownSpace { space }.advise("check the space's id"));
     }
     // Held until the watcher has ended, so a command that starts the watcher either starts
     // it before this lists the terminals, or finds the hold and starts nothing.
@@ -82,7 +82,7 @@ pub fn down(
     up::hold(&folder, at)?;
     let ended = (|| {
         let terminals = live_terminals(hc, &space)?;
-        let end = |role: Role| -> Result<Vec<String>, Error> {
+        let end = |role: Role| -> anyhow::Result<Vec<String>> {
             let mut ended = Vec::new();
             let with_role = |detail: &&Detail| {
                 detail.has_role(&role) && hc.own_address() != Some(detail.address.as_str())
@@ -100,7 +100,7 @@ pub fn down(
                     if drover {
                         let _ = hc.label(&detail.address, DONE_LABEL, "");
                     }
-                    return Err(error);
+                    return Err(error.into());
                 }
                 ended.push(detail.address.clone());
             }
@@ -114,10 +114,11 @@ pub fn down(
         };
         Ok((terminals, watchers, drovers))
     })();
-    let (terminals, watchers, drovers) = ended.map_err(|source| Error::DownHeld {
-        space: space.clone(),
-        source: Box::new(source),
-    })?;
+    let (terminals, watchers, drovers) =
+        ended.map_err(|source: anyhow::Error| Error::DownHeld {
+            space: space.clone(),
+            source,
+        })?;
     Ok(Down {
         space_name: space_name(&terminals),
         space,
@@ -131,6 +132,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{ROLE_LABEL, RUN_LABEL, SPACE_LABEL, WATCHED_LABEL, WHERE_LABEL};
 
@@ -172,7 +174,7 @@ mod tests {
 
         let result = down(&hc, state.path(), Some("sp3"), true, 5);
 
-        assert_matches!(&result, Err(Error::UnknownSpace { space }) if space == "sp3");
+        assert_matches!(error_of(&result), Some(Error::UnknownSpace { space }) if space == "sp3");
         assert!(!Space::new(state.path(), "sp3").unwrap().dir().exists());
     }
 
@@ -186,8 +188,8 @@ mod tests {
 
         let error = result.unwrap_err();
         assert_eq!(
-            error.to_string(),
-            "`hc kill` failed: the core stopped. The hold is in place, so no command starts the watcher of space sp1 again until `heelr up`"
+            format!("{error:#}"),
+            "couldn't end the terminals of space sp1, whose watcher stays held until `heelr up`: `hc kill` failed: the core stopped"
         );
         assert!(
             Space::new(state.path(), "sp1")
@@ -281,7 +283,7 @@ mod tests {
 
         let result = down(&hc, state.path(), Some("sp1"), true, 5);
 
-        assert_matches!(result, Err(Error::DownHeld { .. }));
+        assert_matches!(error_of(&result), Some(Error::DownHeld { .. }));
         assert_eq!(
             *hc.labelled.borrow(),
             [
@@ -299,7 +301,7 @@ mod tests {
 
         let result = down(&hc, state.path(), Some("sp1"), true, 5);
 
-        assert_matches!(result, Err(Error::DownHeld { .. }));
+        assert_matches!(error_of(&result), Some(Error::DownHeld { .. }));
         assert_eq!(*hc.killed.borrow(), ["t2"]);
     }
 

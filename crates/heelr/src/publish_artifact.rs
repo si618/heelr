@@ -128,14 +128,14 @@ impl Changed {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the publisher's settings log can't be read.
-pub fn setting(space: &Space) -> Result<Setting, Error> {
+pub fn setting(space: &Space) -> anyhow::Result<Setting> {
     let mut changes = space.report_artifact().read::<Setting>()?.records;
     Ok(changes.pop().unwrap_or_default())
 }
 
 /// The publisher's setting while the drover is to be asked to publish: the publisher and
 /// the report are both on. `None` when either is off.
-fn setting_when_on(space: &Space) -> Result<Option<Setting>, Error> {
+fn setting_when_on(space: &Space) -> anyhow::Result<Option<Setting>> {
     let setting = setting(space)?;
     Ok((setting.on && report::is_on(space)?).then_some(setting))
 }
@@ -148,7 +148,7 @@ fn setting_when_on(space: &Space) -> Result<Option<Setting>, Error> {
 ///
 /// Returns [`Error::State`] when the publisher's or the report's settings can't be read, and
 /// [`Error::PagePath`] when the page's path can't go in quotes.
-pub fn unwanted(space: &Space, request: &Request) -> Result<Option<&'static str>, Error> {
+pub fn unwanted(space: &Space, request: &Request) -> anyhow::Result<Option<&'static str>> {
     let Some(setting) = setting_when_on(space)? else {
         return Ok(Some("publishing is off"));
     };
@@ -170,7 +170,7 @@ pub fn change(
     space: Option<&str>,
     change: Change,
     at: u64,
-) -> Result<Changed, Error> {
+) -> anyhow::Result<Changed> {
     let space_id = space_of(hc, space)?;
     let folder = Space::new(root, &space_id)?;
     let before = setting(&folder)?;
@@ -201,7 +201,7 @@ pub fn change(
 /// artifact's id. The watcher types the URL into the drover's terminal, so the id holds
 /// only the characters an id has. That leaves out `/` and `.`, so no URL names another
 /// page of the site.
-fn check_url(url: &str) -> Result<(), Error> {
+fn check_url(url: &str) -> anyhow::Result<()> {
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
     let id = ARTIFACT_SITES
         .iter()
@@ -210,7 +210,10 @@ fn check_url(url: &str) -> Result<(), Error> {
     if id.is_empty() || url.len() > URL_LIMIT || !id.chars().all(plain) {
         return Err(Error::ArtifactUrl {
             url: url.to_string(),
-        });
+        }
+        .advise(
+            "give a URL that starts `https://claude.ai/artifact/` or `https://claude.ai/code/artifact/`, followed by only letters, digits, `-`, and `_`",
+        ));
     }
     Ok(())
 }
@@ -227,12 +230,13 @@ pub struct Request {
 /// The text typed into the drover's terminal to have it publish `page`. The page's name
 /// goes in quotes, so a folder name with a space in it, or the word `to`, reads as one
 /// name. A name the quotes can't hold is refused.
-fn ask_message(page: &Path, url: Option<&str>) -> Result<String, Error> {
+fn ask_message(page: &Path, url: Option<&str>) -> anyhow::Result<String> {
     let name = page.display().to_string();
     if name.chars().any(|c| c == '"' || c.is_control()) {
         return Err(Error::PagePath {
             path: page.to_path_buf(),
-        });
+        }
+        .into());
     }
     Ok(match url {
         Some(url) => format!("{ASK}\"{name}\" to {url}"),
@@ -305,7 +309,7 @@ impl Asker {
     ///
     /// Returns [`Error::State`] when the publisher's or the report's settings can't be read, and
     /// [`Error::PagePath`] when the page's path can't go in quotes.
-    pub fn due(&mut self, space: &Space, at: u64) -> Result<Option<Request>, Error> {
+    pub fn due(&mut self, space: &Space, at: u64) -> anyhow::Result<Option<Request>> {
         let within = |since: u64, time: u64| at.saturating_sub(since) < time;
         let too_soon = self.sent.is_some_and(|sent| within(sent.at, ASK_EVERY_MS));
         let just_checked = self
@@ -368,6 +372,7 @@ mod tests {
 
     use super::fixture::publishing;
     use super::*;
+    use crate::error::error_of;
     use crate::hc::SPACE_LABEL;
     use crate::hc::fake::FakeHc;
     use crate::hc::{AgentState, Detail, Reported};
@@ -522,7 +527,7 @@ mod tests {
         ] {
             let result = change(&hc(), folder.path(), None, Change::Url(url.to_string()), 1);
 
-            assert_matches!(&result, Err(Error::ArtifactUrl { url: refused }) if refused == url, "{url}: {result:?}");
+            assert_matches!(error_of(&result), Some(Error::ArtifactUrl { url: refused }) if refused == url, "{url}: {result:?}");
         }
         assert_eq!(setting(&space).unwrap(), Setting::default());
     }
@@ -722,7 +727,7 @@ mod tests {
         for name in ["a\"b/report.html", "a\nb/report.html"] {
             let message = ask_message(Path::new(name), None);
 
-            assert_matches!(&message, Err(Error::PagePath { path }) if path == Path::new(name), "{name:?}: {message:?}");
+            assert_matches!(error_of(&message), Some(Error::PagePath { path }) if path == Path::new(name), "{name:?}: {message:?}");
         }
     }
 

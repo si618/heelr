@@ -11,7 +11,6 @@ use std::time::UNIX_EPOCH;
 use serde::Serialize;
 
 use super::of_review;
-use crate::error::Error;
 use crate::findings::Reviewer;
 use crate::hc::Role;
 use crate::learn::About;
@@ -198,7 +197,7 @@ impl Items {
         refs: &[usize],
         closed: &[(&str, &Space)],
         old: &[Logged],
-    ) -> Result<Self, Error> {
+    ) -> anyhow::Result<Self> {
         let files = files(space)?;
         let sessions = space.sessions().read::<Session>()?.records;
         let mut items = Self {
@@ -445,7 +444,7 @@ fn runs_left(
     runs: &BTreeSet<String>,
     sessions: &[Session],
     files: &[FileLeft],
-) -> Result<Vec<RunLeft>, Error> {
+) -> anyhow::Result<Vec<RunLeft>> {
     let news = space.news().read::<News>()?.records;
     let progress = space.progress().read::<Progress>()?.records;
     Ok(runs
@@ -477,7 +476,7 @@ fn runs_left(
 }
 
 /// What the closed `space`, whose id is `id`, left.
-fn space_left(id: &str, space: &Space) -> Result<SpaceLeft, Error> {
+fn space_left(id: &str, space: &Space) -> anyhow::Result<SpaceLeft> {
     let reflections = reflect::written(space)?
         .iter()
         .filter_map(|path| path.file_name())
@@ -532,7 +531,7 @@ fn is_signal(path: &str) -> bool {
 }
 
 /// The files in the state folder of `space`, at any depth, folders first.
-fn files(space: &Space) -> Result<Vec<FileLeft>, Error> {
+fn files(space: &Space) -> anyhow::Result<Vec<FileLeft>> {
     fn walk(root: &Path, entries: Vec<raw::Entry>, out: &mut Vec<FileLeft>) {
         for entry in entries {
             if entry.kind == EntryKind::Folder {

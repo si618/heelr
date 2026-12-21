@@ -155,9 +155,9 @@ pub fn reflect(
     named: Option<&str>,
     installed: &Installed,
     at: u64,
-) -> Result<Reflected, Error> {
+) -> anyhow::Result<Reflected> {
     let (space, id) = checked_space(hc, root, named, Command::Reflect)?;
-    write(&space, &id, installed, Audience::Person, at)
+    Ok(write(&space, &id, installed, Audience::Person, at)?)
 }
 
 /// The space `named`, else the one this runs in, and its id, once `command` can run here. A
@@ -257,7 +257,7 @@ fn write(
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's learnings, reflections, or suggestions can't be read.
-pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
+pub fn unread(space: &Space) -> anyhow::Result<Vec<Learning>> {
     let learnings = space.learnings().read::<Learning>()?.records;
     let reflections = space.reflections().read::<Reflection>()?.records;
     Ok(unread_of(
@@ -273,7 +273,7 @@ pub fn unread(space: &Space) -> Result<Vec<Learning>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's reflections or suggestions can't be read.
-pub fn read_learnings(space: &Space) -> Result<BTreeSet<String>, Error> {
+pub fn read_learnings(space: &Space) -> anyhow::Result<BTreeSet<String>> {
     let reflections = space.reflections().read::<Reflection>()?.records;
     let covered = covered(&reflections, &suggestions::finished(space)?);
     Ok(covered.into_iter().map(str::to_string).collect())
@@ -284,7 +284,7 @@ pub fn read_learnings(space: &Space) -> Result<BTreeSet<String>, Error> {
 /// # Errors
 ///
 /// Returns [`Error::State`] when the space's reflections folder can't be listed.
-pub fn written(space: &Space) -> Result<Vec<PathBuf>, Error> {
+pub fn written(space: &Space) -> anyhow::Result<Vec<PathBuf>> {
     let folder = space.reflections_folder();
     let mut written: Vec<(u32, PathBuf)> = crate::state::names(&folder)?
         .into_iter()

@@ -335,7 +335,7 @@ fn wrong_role_names_the_role_a_reviewer_command_needs_and_says_when_it_found_non
 
     assert_eq!(
         error,
-        "`heelr review finding` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal has none: only an agent Heelr started runs it"
+        "`heelr review finding` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal has none"
     );
 }
 
@@ -356,12 +356,12 @@ fn check_refuses_a_reviewers_command_in_an_older_reviewers_terminal_naming_the_o
             assert_matches!(
                 error,
                 Error::OlderRole { .. },
-                "{command:?} as {older}: {error}"
+                "{command:?} as {older}: {error:#}"
             );
             let error = error.to_string();
             assert!(
                 error.contains("runs an older heelr"),
-                "{command:?} as {older}: {error}"
+                "{command:?} as {older}: {error:#}"
             );
         }
     }
@@ -377,7 +377,7 @@ fn older_role_names_the_role_it_needs_the_role_it_found_and_how_to_restart_the_w
 
     assert_eq!(
         error.to_string(),
-        "`heelr review done` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal's is `security`, which an older heelr gave its reviewers: the space's watcher that started this terminal runs an older heelr. Ask the engineer to restart it with `heelr down`, then `heelr up`. The new watcher gives this terminal the labels this heelr reads, and asks you to record your findings again"
+        "`heelr review done` runs only in a terminal whose `heelr.role` is `reviewer`, and this terminal's is `security`, from a watcher that runs an older heelr: ask the engineer to restart the watcher with `heelr down`, then `heelr up`, and record your findings again when it asks"
     );
 }
 

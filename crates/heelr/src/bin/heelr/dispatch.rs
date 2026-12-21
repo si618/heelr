@@ -20,7 +20,7 @@ use crate::support::{heelr_program, playbooks, render, reviewer_files};
 
 /// Runs `command`, and returns what it prints and how it exits. `None` is a command that has
 /// printed its own output, and succeeded.
-pub(crate) fn run(command: Command) -> Result<Option<(String, ExitCode)>, Error> {
+pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>> {
     let hc = HcCli::from_env();
 
     let result = match command {
@@ -457,6 +457,7 @@ pub(crate) fn run(command: Command) -> Result<Option<(String, ExitCode)>, Error>
                 )
             }),
         Command::Watch { space, debug } => roles::check(&hc, Checked::Watch, None)
+            .map_err(anyhow::Error::from)
             .and_then(|_| state::root_from_env())
             .and_then(|root| {
                 watch::watch(

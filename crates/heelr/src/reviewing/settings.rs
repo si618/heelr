@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::checks;
+#[cfg(doc)]
 use crate::error::Error;
 use crate::findings::{self, Reviewer};
 use crate::fixes;
@@ -18,7 +19,7 @@ use crate::state::Space;
 /// Whether reviews are on, by the `.heelr.json` nearest the folder at `prefix` in the
 /// commit `base`. The work under review can't turn its own review off, so the file in the
 /// folder isn't read.
-pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> Result<bool, Error> {
+pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> anyhow::Result<bool> {
     match nearest(root, prefix, base)? {
         Some((text, shown)) => checks::reviews_on(&text, &shown),
         None => Ok(true),
@@ -27,7 +28,7 @@ pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> Result<bool, 
 
 /// The text of the `.heelr.json` nearest the folder at `prefix` in the commit `base`, with
 /// the name an error gives it.
-fn nearest(root: &Path, prefix: &str, base: &str) -> Result<Option<(String, PathBuf)>, Error> {
+fn nearest(root: &Path, prefix: &str, base: &str) -> anyhow::Result<Option<(String, PathBuf)>> {
     let folders: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
     for depth in (0..=folders.len()).rev() {
         let mut path = folders[..depth].join("/");
@@ -48,7 +49,11 @@ fn nearest(root: &Path, prefix: &str, base: &str) -> Result<Option<(String, Path
 /// delivered in. A round no run was delivered for reads the file at the worktree's top.
 /// The work under review can't turn one of its own reviewers off, so the file in the folder
 /// isn't read.
-pub(super) fn reviewer_on(space: &Space, round: &Round, reviewer: Reviewer) -> Result<bool, Error> {
+pub(super) fn reviewer_on(
+    space: &Space,
+    round: &Round,
+    reviewer: Reviewer,
+) -> anyhow::Result<bool> {
     match of_round(space, round)? {
         Some((text, shown)) => checks::reviewer_on(&text, &shown, reviewer.name()),
         None => Ok(true),
@@ -59,26 +64,26 @@ pub(super) fn reviewer_on(space: &Space, round: &Round, reviewer: Reviewer) -> R
 /// [`settings::resolve`] gives it: the space's own level, then the `.heelr.json` that
 /// [`reviewer_on`] reads, then the engineer's level, then the default. No flag sets it,
 /// because the watcher and `heelr review more` or `verify` would disagree.
-fn count(space: &Space, round: &Round, key: Key) -> Result<u32, Error> {
+fn count(space: &Space, round: &Round, key: Key) -> anyhow::Result<u32> {
     let levels = settings::levels(space, run::now())?;
     Ok(settings::count(key, None, &project(space, round)?, &levels))
 }
 
 /// How many rounds in a row hand findings back to a worker before the review that `round`
 /// is in stops: `review.rounds`, 3 when nothing sets it.
-pub(super) fn rounds(space: &Space, round: &Round) -> Result<u32, Error> {
+pub(super) fn rounds(space: &Space, round: &Round) -> anyhow::Result<u32> {
     count(space, round, Key::ReviewRounds)
 }
 
 /// How many rounds in a row with nothing to fix end the review that `round` is in as
 /// ready: `review.clean_rounds`, 1 when nothing sets it.
-pub(super) fn clean_rounds(space: &Space, round: &Round) -> Result<u32, Error> {
+pub(super) fn clean_rounds(space: &Space, round: &Round) -> anyhow::Result<u32> {
     count(space, round, Key::ReviewCleanRounds)
 }
 
 /// How many verifiers vote on each finding of `round`: `review.verifiers`, 1 when nothing
 /// sets it.
-pub(super) fn verifiers(space: &Space, round: &Round) -> Result<u32, Error> {
+pub(super) fn verifiers(space: &Space, round: &Round) -> anyhow::Result<u32> {
     count(space, round, Key::ReviewVerifiers)
 }
 
@@ -96,7 +101,7 @@ pub(super) fn verifiers(space: &Space, round: &Round) -> Result<u32, Error> {
 ///
 /// Panics if `findings::review_of` gives a review with no round. It never does, because it
 /// refuses such a review.
-pub fn verifiers_in(space: &Space, folder: &Path) -> Result<u32, Error> {
+pub fn verifiers_in(space: &Space, folder: &Path) -> anyhow::Result<u32> {
     let (_, rounds) = findings::review_of(space, folder)?;
     let latest = rounds
         .last()
@@ -105,9 +110,9 @@ pub fn verifiers_in(space: &Space, folder: &Path) -> Result<u32, Error> {
 }
 
 /// What the `.heelr.json` that [`reviewer_on`] reads for `round` sets.
-fn project(space: &Space, round: &Round) -> Result<Set, Error> {
+fn project(space: &Space, round: &Round) -> anyhow::Result<Set> {
     match of_round(space, round)? {
-        Some((text, shown)) => settings::parse(&text, &shown),
+        Some((text, shown)) => Ok(settings::parse(&text, &shown)?),
         None => Ok(Set::default()),
     }
 }
@@ -115,7 +120,7 @@ fn project(space: &Space, round: &Round) -> Result<Set, Error> {
 /// The text of the `.heelr.json` that's nearest the folder the worktree's run was last
 /// delivered in, in the commit the rules of `round` come from, with the name an error gives
 /// it. That's the review's base, or a newer commit of a base branch the run merged in.
-fn of_round(space: &Space, round: &Round) -> Result<Option<(String, PathBuf)>, Error> {
+fn of_round(space: &Space, round: &Round) -> anyhow::Result<Option<(String, PathBuf)>> {
     let folder = fixes::last_folder(space, &round.root)?;
     let prefix = folder
         .and_then(|folder| git::locate(&folder).ok())
@@ -131,6 +136,8 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::error::Error;
+    use crate::error::error_of;
     use crate::review;
     use crate::reviewing::fixture::{commit_settings, delivered, rounds_of};
 
@@ -150,7 +157,7 @@ mod tests {
         (state, repo, space.with_settings(Some(file)))
     }
 
-    fn rounds_in(space: &Space, repo: &TempDir) -> Result<u32, Error> {
+    fn rounds_in(space: &Space, repo: &TempDir) -> anyhow::Result<u32> {
         rounds(space, rounds_of(space, repo).last().unwrap())
     }
 
@@ -228,7 +235,7 @@ mod tests {
         let none = verifiers_in(&space, elsewhere.path());
 
         assert_eq!(asked, 3);
-        assert_matches!(&none, Err(Error::NoReview { .. }));
+        assert_matches!(error_of(&none), Some(Error::NoReview { .. }));
     }
 
     #[test]

@@ -49,7 +49,7 @@ pub use tracker::{Latest, Tracker};
 struct Runs<'a> {
     space: &'a Space,
     /// Why the progress log couldn't be read, when it couldn't.
-    unread: Option<Error>,
+    unread: Option<anyhow::Error>,
 }
 
 impl tracker::Runs for Runs<'_> {
@@ -66,7 +66,7 @@ impl tracker::Runs for Runs<'_> {
 
     fn done(&mut self, run: &str) -> Option<u64> {
         run::done_at(self.space, run)
-            .map_err(|error| self.unread = Some(error))
+            .map_err(|error| self.unread = Some(error.into()))
             .ok()
             .flatten()
     }
@@ -174,7 +174,11 @@ fn nudge<'h>(
     }
     let log = match space.news().read::<News>() {
         Ok(log) => log.records,
-        Err(error) => return Some(format!("couldn't read the news to nudge {drover}: {error}")),
+        Err(error) => {
+            return Some(format!(
+                "couldn't read the news to nudge {drover}: {error:#}"
+            ));
+        }
     };
     let due = taken::nudge_due(space, &log, drover, at);
     *waits = match due {
@@ -183,7 +187,7 @@ fn nudge<'h>(
         Ok(Due::Nudge) => Waits::Owed,
         Err(error) => {
             return Some(format!(
-                "couldn't read what news {drover} took, so it isn't nudged yet: {error}"
+                "couldn't read what news {drover} took, so it isn't nudged yet: {error:#}"
             ));
         }
     };
@@ -201,7 +205,7 @@ fn nudge<'h>(
             journal.line(&holds("the nudge", drover));
             None
         }
-        Err(error) => Some(format!("not sent to {drover} yet: {error}")),
+        Err(error) => Some(format!("not sent to {drover} yet: {error:#}")),
     }
 }
 
@@ -211,7 +215,7 @@ fn nudge<'h>(
 fn record_nudge(space: &Space, drover: &str, at: u64, journal: &mut Journal<'_, impl Write>) {
     if let Err(error) = taken::nudged(space, drover, at) {
         journal.line(&format!(
-            "couldn't record the nudge typed to {drover}: {error}"
+            "couldn't record the nudge typed to {drover}: {error:#}"
         ));
     }
 }
@@ -248,6 +252,7 @@ fn cancel_answered(
     let waiting = space
         .news()
         .read::<News>()
+        .map_err(anyhow::Error::from)
         .and_then(|log| untold(space, &log.records));
     // News that can't be read might still wait, so the nudge stays.
     if !waiting.is_ok_and(|waiting| waiting.is_empty()) {
@@ -285,7 +290,7 @@ fn settle_held(
         return false;
     };
     match (ended, carried) {
-        (Err(error), _) => journal.line(&format!("not sent to {drover} yet: {error}")),
+        (Err(error), _) => journal.line(&format!("not sent to {drover} yet: {error:#}")),
         (Ok(()), Carried::Nudge { at: asked }) => {
             journal.line(&format!("{drover} took the nudge `hc` held"));
             record_nudge(space, &drover, asked, journal);
@@ -353,7 +358,7 @@ impl Unwritten {
             if let Err(error) = log.append(next) {
                 self.trouble.say(
                     journal,
-                    format!("couldn't write the news, which waits to be written: {error}"),
+                    format!("couldn't write the news, which waits to be written: {error:#}"),
                 );
                 return judged;
             }
@@ -422,7 +427,7 @@ fn send_waiting(
         }
         Err(error) => troubles.entry(reading).or_default().say(
             journal,
-            format!("couldn't send the submissions that wait for a worker: {error}"),
+            format!("couldn't send the submissions that wait for a worker: {error:#}"),
         ),
     }
 }
@@ -441,7 +446,7 @@ fn tell_verdicts(
     reached: Reached,
 ) -> Vec<News> {
     let mut news = Vec::new();
-    let mut tell = || -> Result<(), Error> {
+    let mut tell = || -> anyhow::Result<()> {
         for decided in verdicts::untold(space)? {
             let announced = verdicts::announce(space, &decided)?;
             // `heelr run done` is the engineer's last word on a run, so a verdict the
@@ -515,7 +520,7 @@ fn tell_verdicts(
         Ok(()) => trouble.clear(),
         Err(error) => trouble.say(
             journal,
-            format!("couldn't read the engineer's verdicts: {error}"),
+            format!("couldn't read the engineer's verdicts: {error:#}"),
         ),
     }
     news
@@ -523,17 +528,17 @@ fn tell_verdicts(
 
 /// What records where work the watcher told the drover of found the run's worker:
 /// [`handed::reached`], unless a test says otherwise.
-type Reached = fn(&Space, &str, &Reach) -> Result<(), Error>;
+type Reached = fn(&Space, &str, &Reach) -> anyhow::Result<()>;
 
 /// Says what came of recording where work the watcher just told the drover of found the
 /// worker of `run`. The news is made and the work told already, and its told line ended the
 /// run's earlier reach, so a record that can't be written writes a line and fails nothing:
 /// a watcher that starts again finds no reach for the run, and waits for the worker's next
 /// turn.
-fn keep_reach(written: Result<(), Error>, run: &str, journal: &mut Journal<'_, impl Write>) {
+fn keep_reach(written: anyhow::Result<()>, run: &str, journal: &mut Journal<'_, impl Write>) {
     if let Err(error) = written {
         journal.line(&format!(
-            "couldn't record where the work sent run `{run}` found its worker: {error}"
+            "couldn't record where the work sent run `{run}` found its worker: {error:#}"
         ));
     }
 }
@@ -551,7 +556,7 @@ fn tell_handed(
     reached: Reached,
 ) -> Vec<News> {
     let mut news = Vec::new();
-    let mut tell = || -> Result<(), Error> {
+    let mut tell = || -> anyhow::Result<()> {
         // While a command hands a worker work, its outcome isn't known yet, so the work
         // waits for the label the command sets once it is, or for the next heartbeat.
         let Some(untold) = handed::untold(space)? else {
@@ -612,7 +617,7 @@ fn tell_handed(
         Ok(()) => trouble.clear(),
         Err(error) => trouble.say(
             journal,
-            format!("couldn't read the work the engineer handed: {error}"),
+            format!("couldn't read the work the engineer handed: {error:#}"),
         ),
     }
     news
@@ -640,7 +645,7 @@ fn review_ended(
     if let Some(error) = runs.unread {
         trouble.say(
             journal,
-            format!("couldn't read whether run `{run}` is done, as its review ended: {error}"),
+            format!("couldn't read whether run `{run}` is done, as its review ended: {error:#}"),
         );
     }
     news
@@ -679,7 +684,7 @@ fn clean_up(
             false
         }
         Err(error) => {
-            trouble.say(journal, format!("couldn't clean up on its own: {error}"));
+            trouble.say(journal, format!("couldn't clean up on its own: {error:#}"));
             false
         }
     }
@@ -708,6 +713,7 @@ fn render_report(
     complaint: &mut Complaint,
 ) -> Render {
     let rendered = Space::new(root, space_id)
+        .map_err(anyhow::Error::from)
         .and_then(|space| report::is_on(&space))
         .and_then(|on| {
             if on {
@@ -728,7 +734,7 @@ fn render_report(
         Err(error) => {
             complaint.say(
                 journal,
-                format!("couldn't render the progress report: {error}"),
+                format!("couldn't render the progress report: {error:#}"),
             );
             Render::Failed
         }
@@ -744,7 +750,10 @@ fn copy_report(
     journal: &mut Journal<'_, impl Write>,
     complaint: &mut Complaint,
 ) -> bool {
-    match Space::new(root, space_id).and_then(|space| publish_file::publish(&space)) {
+    match Space::new(root, space_id)
+        .map_err(anyhow::Error::from)
+        .and_then(|space| publish_file::publish(&space))
+    {
         Ok(to) => {
             complaint.clear();
             if let Some(to) = to {
@@ -754,7 +763,7 @@ fn copy_report(
         }
         Err(error) => {
             // The error names the place.
-            complaint.say(journal, format!("{error}"));
+            complaint.say(journal, format!("{error:#}"));
             false
         }
     }
@@ -812,7 +821,7 @@ fn record_alive(folder: &Space, trouble: &mut Complaint, journal: &mut Journal<'
         Ok(()) => trouble.clear(),
         Err(error) => trouble.say(
             journal,
-            format!("couldn't record that it's working: {error}"),
+            format!("couldn't record that it's working: {error:#}"),
         ),
     }
 }
@@ -885,14 +894,14 @@ fn cancel_unwanted_request(
                 return false;
             };
             journal.line(&format!(
-                "cancelled the request to publish `hc` held for {drover}: {why}"
+                "cancelled the request to publish `hc` held for {drover}: {why:#}"
             ));
             true
         }
         Err(error) => {
             complaint.say(
                 journal,
-                format!("couldn't check whether to cancel the request to publish: {error}"),
+                format!("couldn't check whether to cancel the request to publish: {error:#}"),
             );
             false
         }
@@ -926,7 +935,7 @@ fn ask_to_publish<'h>(
         Err(error) => {
             complaint.say(
                 journal,
-                format!("couldn't ask the drover to publish the progress report: {error}"),
+                format!("couldn't ask the drover to publish the progress report: {error:#}"),
             );
             return false;
         }
@@ -943,7 +952,7 @@ fn ask_to_publish<'h>(
         }
         Ok(false) => journal.line(&holds("the request to publish", drover)),
         Err(error) => {
-            journal.line(&format!("not sent to {drover} yet: {error}"));
+            journal.line(&format!("not sent to {drover} yet: {error:#}"));
             return true;
         }
     }
@@ -990,7 +999,7 @@ pub fn watch(
     out: &mut impl Write,
     debug: bool,
     mut again: impl FnMut(u32) -> bool,
-) -> Result<!, Error> {
+) -> anyhow::Result<!> {
     let space_id = space_of(hc, space)?;
     let folder = Space::new(root, &space_id)?.with_settings(settings.map(Path::to_path_buf));
     let log = folder.news();
@@ -999,14 +1008,15 @@ pub fn watch(
         return Err(Error::WatcherExists {
             space: space_id,
             address,
-        });
+        }
+        .into());
     }
     // The build goes on the watcher's own terminal, for `heelr doctor`, and the reviewers a
     // watcher of an older build started get the labels this one reads, before the events
     // that follow them.
     let unrecorded_build = build::record(hc, crate::stamp::own().as_ref())
         .err()
-        .map(|error| format!("couldn't label this watcher's terminal with its build: {error}"));
+        .map(|error| format!("couldn't label this watcher's terminal with its build: {error:#}"));
     let adopted = build::adopt(hc, &terminals);
     let recorded = log.read::<News>()?.records;
     let mut tracker = Tracker::new(&recorded);
@@ -1021,7 +1031,7 @@ pub fn watch(
             None
         }
         Err(error) => Some(format!(
-            "couldn't read where the work sent each run found its worker, so a turn on it that ended while no watcher ran waits for the worker's next turn: {error}"
+            "couldn't read where the work sent each run found its worker, so a turn on it that ended while no watcher ran waits for the worker's next turn: {error:#}"
         )),
     };
     // A watcher that starts knows of no news yet, so it reads the record at its first event.
@@ -1040,7 +1050,7 @@ pub fn watch(
             }
             Ok(None) => {}
             Err(error) => unread_owed.push(format!(
-                "couldn't read what the review of run `{run}` owes: {error}"
+                "couldn't read what the review of run `{run}` owes: {error:#}"
             )),
         }
     }
@@ -1095,7 +1105,7 @@ pub fn watch(
         )),
         Ok(None) => {}
         Err(error) => journal.line(&format!(
-            "couldn't read when the last watcher wrote: {error}"
+            "couldn't read when the last watcher wrote: {error:#}"
         )),
     }
     // The news an earlier watcher made that the drover didn't take goes first.
@@ -1109,14 +1119,14 @@ pub fn watch(
         }
         Ok(_) => {}
         Err(error) => journal.line(&format!(
-            "couldn't read what news the drover took, so none is sent again: {error}"
+            "couldn't read what news the drover took, so none is sent again: {error:#}"
         )),
     }
     // A setting changed while no watcher ran is news now, in the log alone.
     let settings_news = match settings::levels(&folder, started) {
         Ok(levels) => levels.news.iter().map(News::to_text).collect(),
         Err(error) => vec![format!(
-            "couldn't compare the settings with this space's copies: {error}"
+            "couldn't compare the settings with this space's copies: {error:#}"
         )],
     };
     let adopted = adopted.iter().map(build::Adopted::to_text);
@@ -1154,7 +1164,7 @@ pub fn watch(
             Ok(stream) => stream,
             Err(error) => {
                 attempt += 1;
-                journal.line(&format!("couldn't follow space {space_label}: {error}"));
+                journal.line(&format!("couldn't follow space {space_label}: {error:#}"));
                 if !again(attempt) {
                     unwritten.write(&log, None, &mut journal);
                     return Err(error);
@@ -1280,7 +1290,7 @@ pub fn watch(
                         let closed = Error::SpaceClosed { space: space_id };
                         journal.line(&closed.to_string());
                         unwritten.write(&log, None, &mut journal);
-                        return Err(closed);
+                        return Err(closed.into());
                     }
                     empty = 0;
                 }
@@ -1302,7 +1312,7 @@ pub fn watch(
             if let Some(error) = runs.unread {
                 progress_trouble.say(
                     &mut journal,
-                    format!("couldn't read what the runs reported: {error}"),
+                    format!("couldn't read what the runs reported: {error:#}"),
                 );
             }
             if tracker.take_new_drover() {
@@ -1535,7 +1545,7 @@ pub fn watch(
             ));
         }
     }
-    Err(Error::EventsEnded { space: space_id })
+    Err(Error::EventsEnded { space: space_id }.advise("run `heelr up` to start the watcher again"))
 }
 
 #[cfg(test)]

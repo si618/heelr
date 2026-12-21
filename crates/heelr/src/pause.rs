@@ -81,18 +81,18 @@ impl Agent {
 /// # Errors
 ///
 /// Returns [`Error::State`] when `paused.json` is there and can't be read, or doesn't hold a pause.
-pub fn read(folder: &Space) -> Result<Option<Paused>, Error> {
+pub fn read(folder: &Space) -> anyhow::Result<Option<Paused>> {
     let path = folder.paused();
     let failed = |source| Error::State {
         path: path.clone(),
         source,
     };
     match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text)
+        Ok(text) => Ok(serde_json::from_str(&text)
             .map(Some)
-            .map_err(|source| failed(io::Error::new(io::ErrorKind::InvalidData, source))),
+            .map_err(|source| failed(io::Error::new(io::ErrorKind::InvalidData, source)))?),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(failed(source)),
+        Err(source) => Err(failed(source).into()),
     }
 }
 
@@ -103,13 +103,14 @@ pub fn read(folder: &Space) -> Result<Option<Paused>, Error> {
 ///
 /// Returns [`Error::Paused`] when the space is paused, and [`Error::State`] when its `paused.json`
 /// can't be read.
-pub fn refuse_while_paused(folder: &Space, space: &str, what: &'static str) -> Result<(), Error> {
+pub fn refuse_while_paused(folder: &Space, space: &str, what: &'static str) -> anyhow::Result<()> {
     match read(folder)? {
         Some(paused) => Err(Error::Paused {
             what,
             space: space.to_string(),
             since: paused.at,
-        }),
+        }
+        .advise("run `heelr resume` first")),
         None => Ok(()),
     }
 }
@@ -194,7 +195,7 @@ impl Pause {
             ));
         }
         for (agent, error) in &self.failed {
-            lines.push(format!("warning: couldn't stop {agent}: {error}"));
+            lines.push(format!("warning: couldn't stop {agent}: {error:#}"));
         }
         lines.join("\n")
     }
@@ -259,7 +260,7 @@ impl Resume {
         }
         for (agent, error) in &self.failed {
             lines.push(format!(
-                "warning: couldn't tell {agent} to carry on: {error}"
+                "warning: couldn't tell {agent} to carry on: {error:#}"
             ));
         }
         // Last, as the line the panel shows, which sums up.
@@ -291,20 +292,21 @@ fn agents(terminals: &[Detail]) -> Vec<Agent> {
         .collect()
 }
 
-fn write_paused(folder: &Space, paused: &Paused) -> Result<(), Error> {
+fn write_paused(folder: &Space, paused: &Paused) -> anyhow::Result<()> {
     let text = serde_json::to_string_pretty(paused)
         .expect("a pause should serialise, because it's plain data");
-    write_whole(&folder.paused(), &text)
+    Ok(write_whole(&folder.paused(), &text)?)
 }
 
 /// The space's folder, refusing a space with no state folder and no live terminal, so a
 /// mistyped id gets no folder.
-fn known(hc: &impl Hc, root: &Path, space: &str) -> Result<Space, Error> {
+fn known(hc: &impl Hc, root: &Path, space: &str) -> anyhow::Result<Space> {
     let folder = Space::new(root, space)?;
     if !folder.dir().exists() && live_terminals(hc, space)?.is_empty() {
         return Err(Error::UnknownSpace {
             space: space.to_string(),
-        });
+        }
+        .advise("check the space's id"));
     }
     Ok(folder)
 }
@@ -322,7 +324,7 @@ fn known(hc: &impl Hc, root: &Path, space: &str) -> Result<Space, Error> {
 /// error such as [`Error::EngineersCommand`] when an agent runs it. Returns [`Error::State`] when
 /// `paused.json` can't be read or written, and the error `hc` reports when it can't list the
 /// space's terminals. A stop key that fails is reported in the result instead.
-pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Pause, Error> {
+pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow::Result<Pause> {
     let space = space_of(hc, space)?;
     let folder = known(hc, root, &space)?;
     roles::check(hc, Command::Pause, folder.demo())?;
@@ -378,7 +380,7 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<
                 // leaves `heelr resume` each agent it stopped.
                 write_paused(&folder, &paused)?;
             }
-            Err(error) => pausing.failed.push((agent.shown(), error.to_string())),
+            Err(error) => pausing.failed.push((agent.shown(), format!("{error:#}"))),
         }
     }
     Ok(pausing)
@@ -396,7 +398,7 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<
 /// role error such as [`Error::EngineersCommand`] when an agent runs it. Returns [`Error::State`]
 /// when `paused.json` can't be read, written, or removed, and the error `hc` reports when it can't
 /// list the space's terminals. A line that can't be sent is reported in the result instead.
-pub fn resume(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Resume, Error> {
+pub fn resume(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::Result<Resume> {
     let space = space_of(hc, space)?;
     let folder = known(hc, root, &space)?;
     roles::check(hc, Command::Resume, folder.demo())?;
@@ -429,7 +431,7 @@ pub fn resume(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Resume, 
             Ok(typed) if typed.not_started() => resuming.waiting.push(agent.shown()),
             Ok(_) => resuming.resumed.push(agent.shown()),
             Err(error) => {
-                resuming.failed.push((agent.shown(), error.to_string()));
+                resuming.failed.push((agent.shown(), format!("{error:#}")));
                 unsent.push(agent.address.clone());
             }
         }
@@ -446,7 +448,8 @@ pub fn resume(hc: &impl Hc, root: &Path, space: Option<&str>) -> Result<Resume, 
             return Err(Error::State {
                 path,
                 source: error,
-            });
+            }
+            .into());
         }
         _ => {}
     }
@@ -461,6 +464,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
     use crate::hc::fake::{FakeHc, reported, terminal};
     use crate::hc::{SPACE_LABEL, WATCHED_LABEL};
 
@@ -586,7 +590,7 @@ mod tests {
 
         let result = pause(&hc(), state.path(), Some("sp9"), 7);
 
-        assert_matches!(result, Err(Error::UnknownSpace { .. }));
+        assert_matches!(error_of(&result), Some(Error::UnknownSpace { .. }));
     }
 
     #[test]
@@ -886,15 +890,15 @@ mod tests {
         let resuming = resume(&hc, state.path(), Some("sp1"));
 
         assert_matches!(
-            pausing,
-            Err(Error::EngineersCommand {
+            error_of(&pausing),
+            Some(Error::EngineersCommand {
                 command: "heelr pause",
                 ..
             })
         );
         assert_matches!(
-            resuming,
-            Err(Error::EngineersCommand {
+            error_of(&resuming),
+            Some(Error::EngineersCommand {
                 command: "heelr resume",
                 ..
             })
@@ -926,8 +930,8 @@ mod tests {
         let refused = refuse_while_paused(&folder, "sp1", "start a run").unwrap_err();
 
         assert_eq!(
-            refused.to_string(),
-            "can't start a run: space sp1 is paused since 1970-01-01 00:00 UTC, so run `heelr resume` to resume it first"
+            format!("{refused:#}"),
+            "run `heelr resume` first: can't start a run: space sp1 has been paused since 1970-01-01 00:00 UTC"
         );
     }
 

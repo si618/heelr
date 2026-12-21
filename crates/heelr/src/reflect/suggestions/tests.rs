@@ -4,6 +4,7 @@ use std::fs;
 use serde_json::json;
 
 use super::*;
+use crate::error::error_of;
 use crate::reflect::fixture::{
     AT, as_reflector, finished as is_done, for_reflector, in_terminal, sp1, state, suggested,
 };
@@ -91,8 +92,8 @@ fn suggest_refuses_one_that_cites_nothing_and_records_nothing() {
     let result = suggest(&as_reflector("1"), state.path(), note(&[], &[]), AT);
 
     assert_eq!(
-        result.unwrap_err().to_string(),
-        "a suggestion cites what it rests on: pass --learning with a learning's id, or --digest with the id of a line of the digest"
+        format!("{:#}", result.unwrap_err()),
+        "pass --learning with a learning's id, or --digest with the id of a line of the digest: the suggestion cites nothing"
     );
     assert!(!space.suggestions().path().exists());
 }
@@ -155,8 +156,8 @@ fn suggest_and_done_refuse_a_reflection_that_is_done() {
     let late = suggest(&hc, state.path(), note(&cited, &[]), AT);
     let again = done(&hc, state.path(), AT);
 
-    assert_matches!(late, Err(Error::ReflectionDone { n: 1 }));
-    assert_matches!(again, Err(Error::ReflectionDone { n: 1 }));
+    assert_matches!(error_of(&late), Some(Error::ReflectionDone { n: 1 }));
+    assert_matches!(error_of(&again), Some(Error::ReflectionDone { n: 1 }));
     assert_eq!(records(&space).unwrap().len(), 1);
 }
 
@@ -173,11 +174,15 @@ fn suggest_and_done_refuse_every_role_but_a_reflector() {
         let done = done(&hc, state.path(), AT);
 
         assert_matches!(
-            suggested,
-            Err(Error::WrongRole { .. }),
+            error_of(&suggested),
+            Some(Error::WrongRole { .. }),
             "{role:?}: {suggested:?}"
         );
-        assert_matches!(done, Err(Error::WrongRole { .. }), "{role:?}: {done:?}");
+        assert_matches!(
+            error_of(&done),
+            Some(Error::WrongRole { .. }),
+            "{role:?}: {done:?}"
+        );
         assert!(!space.suggestions().path().exists(), "{role:?}");
     }
 }
@@ -195,7 +200,11 @@ fn done_refuses_a_terminal_whose_label_names_no_reflection_for_a_reflector() {
     for label in ["1", "2", "one"] {
         let result = done(&as_reflector(label), state.path(), AT);
 
-        assert_matches!(result, Err(Error::NoReflectionLabel), "{label}: {result:?}");
+        assert_matches!(
+            error_of(&result),
+            Some(Error::NoReflectionLabel),
+            "{label}: {result:?}"
+        );
     }
 }
 

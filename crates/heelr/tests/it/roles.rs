@@ -136,7 +136,7 @@ fn agent_commands_refuse_a_process_outside_any_hc_terminal() {
         let error = refused(&herd, None, args);
 
         let expected = format!(
-            "`{name}` runs only in a terminal whose `heelr.role` is {needs}, and this terminal has none: only an agent Heelr started runs it"
+            "`{name}` runs only in a terminal whose `heelr.role` is {needs}, and this terminal has none"
         );
         assert!(error.contains(&expected), "{name}: {error}");
     }

@@ -119,7 +119,7 @@ pub fn show(
     root: &Path,
     named: Option<&str>,
     n: Option<u32>,
-) -> Result<Shown, Error> {
+) -> anyhow::Result<Shown> {
     let (space, id) = checked_space(hc, root, named, Command::ReflectShow)?;
     Ok(Shown {
         schema: SCHEMA,
@@ -144,7 +144,7 @@ pub fn print(
     n: Option<u32>,
     at: u64,
     out: &mut impl Write,
-) -> Result<(), Error> {
+) -> anyhow::Result<()> {
     let shown = show(hc, root, named, n)?;
     let to_the_engineer = roles::check(hc, Command::ReflectShow, None)?.is_none();
     writeln!(out, "{}", shown.to_text())
@@ -157,7 +157,7 @@ pub fn print(
 }
 
 /// Each reflection of `space` written for a reflector, or `n` alone, with what came of it.
-fn readings(hc: &impl Hc, space: &Space, id: &str, n: Option<u32>) -> Result<Vec<Reading>, Error> {
+fn readings(hc: &impl Hc, space: &Space, id: &str, n: Option<u32>) -> anyhow::Result<Vec<Reading>> {
     let reflections = space.reflections().read::<Reflection>()?.records;
     let live = reading(space, &live_terminals(hc, id)?)?;
     let finished = finished(space)?;
@@ -195,14 +195,17 @@ fn readings(hc: &impl Hc, space: &Space, id: &str, n: Option<u32>) -> Result<Vec
         Some(n) if readings.is_empty() => Err(Error::NoReflection {
             space: id.to_string(),
             n,
-        }),
+        }
+        .advise(format!(
+            "`heelr reflect show --space {id}` lists the reflections a reflector read"
+        ))),
         _ => Ok(readings),
     }
 }
 
 /// Records at `at` that the engineer has been shown the suggestions in `reflections` that
 /// wait. One recorded since `reflections` was read isn't in it, and still waits.
-fn mark_shown(space: &Space, reflections: &[Reading], at: u64) -> Result<(), Error> {
+fn mark_shown(space: &Space, reflections: &[Reading], at: u64) -> anyhow::Result<()> {
     let printed: Vec<String> = waiting(space)?
         .into_iter()
         .filter(|waiting| {

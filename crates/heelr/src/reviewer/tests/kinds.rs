@@ -3,19 +3,20 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 fn read_as(
     hc: &FakeHc,
     space: &Space,
     repo: &TempDir,
     reviewer: Reviewer,
-) -> Result<Reading, Error> {
+) -> anyhow::Result<Reading> {
     let root = git::root(repo.path()).unwrap();
     let rounds = review::rounds(space, &name_of(repo), &root).unwrap();
     crate::reviewer::read(hc, space, "sp1", &name_of(repo), &rounds, reviewer, &[])
 }
 
-fn read_as_security(hc: &FakeHc, space: &Space, repo: &TempDir) -> Result<Reading, Error> {
+fn read_as_security(hc: &FakeHc, space: &Space, repo: &TempDir) -> anyhow::Result<Reading> {
     read_as(hc, space, repo, Reviewer::Security)
 }
 
@@ -255,7 +256,7 @@ fn read_starts_the_security_reviewer_while_the_reviewer_reads() {
     let second = read_as_security(&hc, &space, &repo);
 
     assert_eq!(alone.ok(), Some(1));
-    assert_matches!(&second, Err(Error::ReviewerRunning { address, .. }) if address == "t7");
+    assert_matches!(error_of(&second), Some(Error::ReviewerRunning { address, .. }) if address == "t7");
 }
 
 #[test]
@@ -285,7 +286,10 @@ fn read_refuses_a_round_its_own_reviewer_finished_and_not_one_another_did() {
     let after_its_own = read_as_security(&shell(), &space, &repo);
 
     assert!(after_the_reviewer);
-    assert_matches!(after_its_own, Err(Error::RoundRead { round: 1, .. }));
+    assert_matches!(
+        error_of(&after_its_own),
+        Some(Error::RoundRead { round: 1, .. })
+    );
 }
 
 #[test]
@@ -415,7 +419,7 @@ fn read_refuses_a_named_reviewer_the_space_has_no_copy_of() {
 
     let result = read_as(&hc, &space, &repo, Reviewer::named("gone").unwrap());
 
-    assert_matches!(&result, Err(Error::NoReviewer { name, .. }) if name == "gone");
+    assert_matches!(error_of(&result), Some(Error::NoReviewer { name, .. }) if name == "gone");
     assert_eq!(hc.launched.borrow().len(), 0);
 }
 
@@ -438,6 +442,6 @@ fn read_takes_a_named_reviewer_and_the_reviewer_as_two_reviewers_of_one_round() 
     let again = read_as(&hc, &space, &repo, named);
     let reviewer = read_as(&hc, &space, &repo, Reviewer::Standards);
 
-    assert_matches!(&again, Err(Error::ReviewerRunning { address, .. }) if address == "t5");
+    assert_matches!(error_of(&again), Some(Error::ReviewerRunning { address, .. }) if address == "t5");
     assert!(reviewer.is_ok(), "{reviewer:?}");
 }

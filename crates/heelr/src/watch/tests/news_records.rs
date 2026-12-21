@@ -4,6 +4,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 /// A worker in `t2` that was working on `fix-anchors` and ends its turn.
 fn a_turn_that_ends() -> FakeHc {
@@ -124,7 +125,7 @@ fn watch_records_every_piece_of_news_in_the_spaces_log() {
     let log = Space::new(folder.path(), "sp1").unwrap().news();
     let records = log.read::<News>().unwrap().records;
 
-    assert_matches!(&result, Err(Error::EventsEnded { space }) if space == "sp1");
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { space }) if space == "sp1");
     assert_eq!(
         records,
         [
@@ -483,7 +484,7 @@ fn watch_follows_the_space_again_when_hc_events_stops() {
          run `fix-anchors` is ready in terminal t2\n\
          no review of run `fix-anchors`: its delivery doesn't say where the work is\n"
     );
-    assert_matches!(result, Err(Error::EventsEnded { .. }));
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { .. }));
 }
 
 #[test]
@@ -604,7 +605,7 @@ fn watch_refuses_to_start_beside_another_watcher() {
         |_| false,
     );
 
-    assert_matches!(&result, Err(Error::WatcherExists { space, address }) if space == "sp1" && address == "t7");
+    assert_matches!(error_of(&result), Some(Error::WatcherExists { space, address }) if space == "sp1" && address == "t7");
     assert!(hc.sent.borrow().is_empty());
 }
 
@@ -630,12 +631,12 @@ fn watch_refuses_to_start_beside_a_watcher_that_has_no_tab() {
         |_| false,
     );
 
-    assert_matches!(&result, Err(Error::WatcherExists { address, .. }) if address == "t7");
+    assert_matches!(error_of(&result), Some(Error::WatcherExists { address, .. }) if address == "t7");
 }
 
 /// The watcher in `t8` of [`a_run_from_start_to_ready`], started at `own`, beside one in `t7`
 /// started at `other`, and how the one in `t8` ended.
-fn beside_a_watcher_started_at(own: u64, other: u64) -> Result<!, Error> {
+fn beside_a_watcher_started_at(own: u64, other: u64) -> anyhow::Result<!> {
     let folder = tempfile::tempdir().unwrap();
     let mut hc = a_run_from_start_to_ready();
     hc.terminals[0].created_ms = Some(own);
@@ -665,14 +666,14 @@ fn beside_a_watcher_started_at(own: u64, other: u64) -> Result<!, Error> {
 fn watch_stays_beside_a_watcher_hc_started_after_it() {
     let result = beside_a_watcher_started_at(100, 200);
 
-    assert_matches!(&result, Err(Error::EventsEnded { .. }));
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { .. }));
 }
 
 #[test]
 fn watch_ends_beside_a_watcher_hc_started_before_it() {
     let result = beside_a_watcher_started_at(200, 100);
 
-    assert_matches!(&result, Err(Error::WatcherExists { address, .. }) if address == "t7");
+    assert_matches!(error_of(&result), Some(Error::WatcherExists { address, .. }) if address == "t7");
 }
 
 #[test]
@@ -680,7 +681,7 @@ fn watch_started_in_the_same_millisecond_as_another_goes_by_address() {
     let result = beside_a_watcher_started_at(100, 100);
 
     // `t7` comes before `t8`.
-    assert_matches!(&result, Err(Error::WatcherExists { address, .. }) if address == "t7");
+    assert_matches!(error_of(&result), Some(Error::WatcherExists { address, .. }) if address == "t7");
 }
 
 #[test]
@@ -709,7 +710,7 @@ fn watch_starts_beside_a_watcher_whose_program_has_ended() {
     );
 
     assert!(
-        !matches!(&result, Err(Error::WatcherExists { .. })),
+        !matches!(error_of(&result), Some(Error::WatcherExists { .. })),
         "{result:?}"
     );
     assert!(!hc.sent.borrow().is_empty());
@@ -717,7 +718,7 @@ fn watch_starts_beside_a_watcher_whose_program_has_ended() {
 
 /// What a watcher of space `sp1` writes, and how it ends, when it follows `events` beside
 /// the terminals `hc` lists.
-fn ending(events: Vec<Event>, terminals: Vec<Detail>) -> (String, Result<!, Error>) {
+fn ending(events: Vec<Event>, terminals: Vec<Detail>) -> (String, anyhow::Result<!>) {
     let folder = tempfile::tempdir().unwrap();
     let hc = FakeHc {
         own_address: Some("t8".to_string()),
@@ -764,7 +765,7 @@ fn watch_ends_once_its_space_has_no_terminal_at_two_heartbeats_in_a_row() {
 
     let (out, result) = ending(events, vec![own, done]);
 
-    assert_matches!(&result, Err(Error::SpaceClosed { space }) if space == "sp1");
+    assert_matches!(error_of(&result), Some(Error::SpaceClosed { space }) if space == "sp1");
     assert_eq!(out, format!("watching space sp1\n{CLOSED}\n"));
 }
 
@@ -786,7 +787,7 @@ fn watch_in_a_tab_of_its_space_does_not_keep_the_space_open() {
 
     let (out, result) = ending(events, vec![own]);
 
-    assert_matches!(&result, Err(Error::SpaceClosed { space }) if space == "sp1");
+    assert_matches!(error_of(&result), Some(Error::SpaceClosed { space }) if space == "sp1");
     assert_eq!(out, format!("watching space sp1\n{CLOSED}\n"));
 }
 
@@ -803,7 +804,7 @@ fn watch_carries_on_after_one_heartbeat_with_no_terminal() {
 
     let (out, result) = ending(events, vec![]);
 
-    assert_matches!(&result, Err(Error::EventsEnded { .. }));
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { .. }));
     assert_eq!(out, "watching space sp1\n");
 }
 
@@ -816,7 +817,7 @@ fn watch_carries_on_while_hc_lists_a_live_terminal_in_its_space() {
 
     let (out, result) = ending(events, vec![shell("t9")]);
 
-    assert_matches!(&result, Err(Error::EventsEnded { .. }));
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { .. }));
     assert_eq!(out, "watching space sp1\n");
 }
 
@@ -842,7 +843,7 @@ fn watch_does_not_count_a_watcher_in_another_space() {
         |_| false,
     );
 
-    assert_matches!(result, Err(Error::EventsEnded { .. }));
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { .. }));
 }
 
 #[test]
@@ -866,7 +867,7 @@ fn watch_keeps_going_and_says_so_when_the_progress_log_cannot_be_read() {
 
     let out = String::from_utf8(out).unwrap();
     let kinds: Vec<_> = space.news().read::<News>().unwrap().records;
-    assert_matches!(result, Err(Error::EventsEnded { .. }));
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { .. }));
     assert!(
         out.contains("couldn't read what the runs reported: "),
         "{out}"
@@ -1022,7 +1023,7 @@ fn watch_writes_the_news_that_waits_before_it_ends() {
         },
     );
 
-    assert_matches!(&result, Err(Error::EventsEnded { .. }));
+    assert_matches!(error_of(&result), Some(Error::EventsEnded { .. }));
     let kinds: Vec<Kind> = log
         .read::<News>()
         .unwrap()

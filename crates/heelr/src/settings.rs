@@ -362,14 +362,20 @@ impl Shown {
     }
 }
 
+/// [`Error::NoConfigFolder`], with the variables that give a config folder.
+#[must_use]
+pub fn no_config_folder() -> anyhow::Error {
+    Error::NoConfigFolder.advise("set HEELR_CONFIG, or HOME (APPDATA on Windows)")
+}
+
 /// The engineer's settings in `file`, each with the value it has.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NoConfigFolder`] when `file` is `None`, and [`Error::Settings`] when the file
 /// can't be read or holds a value Heelr refuses.
-pub fn show(file: Option<&Path>) -> Result<Shown, Error> {
-    let file = file.ok_or(Error::NoConfigFolder)?;
+pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
+    let file = file.ok_or_else(no_config_folder)?;
     let set = read(Some(file))?;
     let settings = Key::ALL
         .into_iter()
@@ -411,7 +417,7 @@ pub(crate) fn rewrite(
     key: Key,
     value: Option<Value>,
     afresh: bool,
-) -> Result<Rewritten, Error> {
+) -> anyhow::Result<Rewritten> {
     let refused = |reason: String| Error::Settings {
         path: file.to_path_buf(),
         reason,
@@ -419,7 +425,7 @@ pub(crate) fn rewrite(
     let before = match fs::read_to_string(file) {
         Ok(text) => Some(text),
         Err(source) if source.kind() == io::ErrorKind::NotFound => None,
-        Err(source) => return Err(refused(source.to_string())),
+        Err(source) => return Err(refused(source.to_string()).into()),
     };
     let afresh = afresh
         && before
@@ -439,7 +445,7 @@ pub(crate) fn rewrite(
         .ok_or_else(|| refused("it isn't a JSON object".to_string()))?;
     match value {
         Some(value) if !key.accepts(value) => {
-            return Err(refused(format!("`{}` takes {}", key.name(), key.takes())));
+            return Err(refused(format!("`{}` takes {}", key.name(), key.takes())).into());
         }
         Some(value) => {
             let held = top.entry(group).or_insert_with(|| Json::Object(Map::new()));
@@ -567,6 +573,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::error::error_of;
 
     /// An environment with the given variables and no others.
     fn env_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
@@ -888,7 +895,7 @@ mod tests {
     fn show_refuses_when_no_variable_names_a_config_folder() {
         let result = show(None);
 
-        assert_matches!(result, Err(Error::NoConfigFolder));
+        assert_matches!(error_of(&result), Some(Error::NoConfigFolder));
     }
 
     #[test]
@@ -910,7 +917,7 @@ mod tests {
     }
 
     /// The settings in `file` once [`rewrite`] has changed it.
-    fn changed(file: &Path, key: Key, value: Option<Value>) -> Result<Shown, Error> {
+    fn changed(file: &Path, key: Key, value: Option<Value>) -> anyhow::Result<Shown> {
         rewrite(file, key, value, false)?;
         show(Some(file))
     }
@@ -988,7 +995,7 @@ mod tests {
 
         let result = changed(&file, Key::NewsDays, Some(Value::Count(2)));
 
-        assert_matches!(result, Err(Error::Settings { .. }));
+        assert_matches!(error_of(&result), Some(Error::Settings { .. }));
         assert_eq!(fs::read_to_string(&file).unwrap(), "{ half");
     }
 
@@ -1003,7 +1010,7 @@ mod tests {
             error
                 .to_string()
                 .ends_with("`review.rounds` takes a whole number from 1 up"),
-            "{error}"
+            "{error:#}"
         );
         assert!(!file.exists());
     }

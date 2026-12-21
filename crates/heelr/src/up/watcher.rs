@@ -1,6 +1,7 @@
 //! The space's watcher: starting it beside the drover, and starting it again when it has
 //! ended while the drover or any of its herd lives.
 
+use std::fmt;
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -45,7 +46,7 @@ pub(super) fn start_watcher(
     heelr: &Path,
     debug: bool,
     extras: &Extras<'_>,
-) -> Result<Watcher, Error> {
+) -> anyhow::Result<Watcher> {
     let mut argv = vec![
         heelr.to_string_lossy().into_owned(),
         "watch".to_string(),
@@ -79,7 +80,7 @@ pub(super) fn start_watcher(
             address: hc.terminal(&name)?.address,
             started: false,
         }),
-        Err(error) => Err(error),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -113,7 +114,7 @@ enum Need {
 /// What `space` needs at `at`. `None` when it has no live drover and no herd, or it has a
 /// watcher that isn't stuck. A reflector alone needs none, because it makes no news. A herd whose drover is lost still makes
 /// news, which waits for the next drover.
-fn need(hc: &impl Hc, space: &str, folder: &Space, at: u64) -> Result<Option<Need>, Error> {
+fn need(hc: &impl Hc, space: &str, folder: &Space, at: u64) -> anyhow::Result<Option<Need>> {
     Ok(need_of(&live_terminals(hc, space)?, folder, at))
 }
 
@@ -254,17 +255,17 @@ pub fn revive_from(
 }
 
 /// What a command says when it couldn't check the space's watcher, because of `error`.
-fn not_checked(error: &Error) -> Revived {
+fn not_checked(error: &impl fmt::Display) -> Revived {
     Revived {
         address: None,
-        line: format!("couldn't check the space's watcher: {error}"),
+        line: format!("couldn't check the space's watcher: {error:#}"),
     }
 }
 
 /// What [`revive_from`] says it did, when `started` is what its start gave, `checked` says
 /// it found the space needs a watcher, and `replacing` that it ended a stuck one.
 fn revived(
-    started: Result<Option<Watcher>, Error>,
+    started: anyhow::Result<Option<Watcher>>,
     checked: bool,
     replacing: bool,
 ) -> Option<Revived> {
@@ -284,9 +285,9 @@ fn revived(
         Err(error) => Some(Revived {
             address: None,
             line: if replacing {
-                format!("{stopped}, and heelr couldn't start another: {error}")
+                format!("{stopped}, and heelr couldn't start another: {error:#}")
             } else {
-                format!("couldn't start the space's watcher: {error}")
+                format!("couldn't start the space's watcher: {error:#}")
             },
         }),
     }
@@ -294,39 +295,41 @@ fn revived(
 
 /// Locks `space`'s watcher until the returned file is dropped, and waits while another
 /// command holds it. It creates the space's folder when it has none.
-pub(crate) fn lock(space: &Space) -> Result<File, Error> {
-    lock_file(&space.watcher_lock())
+pub(crate) fn lock(space: &Space) -> anyhow::Result<File> {
+    Ok(lock_file(&space.watcher_lock())?)
 }
 
 /// Records that the engineer ended `space`'s watcher, so no command starts it on its own.
-pub(crate) fn hold(space: &Space, at: u64) -> Result<(), Error> {
-    write_whole(&space.watcher_down(), &at.to_string())
+pub(crate) fn hold(space: &Space, at: u64) -> anyhow::Result<()> {
+    Ok(write_whole(&space.watcher_down(), &at.to_string())?)
 }
 
 /// Records whether `heelr up` started the space's watcher with `--debug`, so a command that
 /// starts it again does the same.
-pub(super) fn remember_debug(space: &Space, debug: bool) -> Result<(), Error> {
+pub(super) fn remember_debug(space: &Space, debug: bool) -> anyhow::Result<()> {
     if debug {
-        return write_whole(&space.watcher_debug(), "");
+        return Ok(write_whole(&space.watcher_debug(), "")?);
     }
     let path = space.watcher_debug();
     match std::fs::remove_file(&path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::State {
             path,
             source: error,
-        }),
+        }
+        .into()),
         _ => Ok(()),
     }
 }
 
 /// Removes what [`hold`] recorded, so a watcher that ends is started again.
-pub(super) fn release(space: &Space) -> Result<(), Error> {
+pub(super) fn release(space: &Space) -> anyhow::Result<()> {
     let path = space.watcher_down();
     match std::fs::remove_file(&path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::State {
             path,
             source: error,
-        }),
+        }
+        .into()),
         _ => Ok(()),
     }
 }

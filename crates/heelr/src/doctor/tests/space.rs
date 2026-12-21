@@ -1,6 +1,7 @@
 //! The checks of one space: its drover and its watcher, and a demo it runs.
 
 use super::*;
+use crate::error::Error;
 
 fn entry(address: &str, role: Option<&str>) -> Entry {
     Entry {
@@ -96,10 +97,10 @@ fn with_space_gives_the_id_and_says_why_when_no_terminal_has_the_spaces_name() {
 
 #[test]
 fn with_space_warns_when_the_spaces_terminals_are_not_read() {
-    let error = Error::HcFailed {
+    let error = anyhow::Error::from(Error::HcFailed {
         args: vec!["ls".to_string()],
         stderr: "no answer".to_string(),
-    };
+    });
 
     let report = with_space(report(&healthy()), "sp1", Err(&error));
 

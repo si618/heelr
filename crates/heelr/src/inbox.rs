@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::demo::Notice;
+#[cfg(doc)]
 use crate::error::Error;
 use crate::hc::{AgentState, Hc, Role, space_shown};
 use crate::pause::State;
@@ -648,7 +649,7 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
 /// Returns [`Error::NoSpace`] when no space is named and this runs in no space's terminal. Returns
 /// [`Error::State`] when a log in the space's state folder can't be read, and the error `hc`
 /// reports when it can't list the space's terminals.
-pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> Result<Inbox, Error> {
+pub fn inbox(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow::Result<Inbox> {
     let gathered = status::gather(hc, root, space)?;
     let items = of_gathered(&gathered, at);
     Ok(Inbox {

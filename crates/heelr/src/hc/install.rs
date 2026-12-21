@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(doc)]
 use crate::error::Error;
 
 /// The `hc` versions Heelr's tests ran against. `heelr doctor` warns about any other.
@@ -17,21 +18,21 @@ pub trait Install {
     ///
     /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start or fails, and
     /// [`Error::HcVersion`] when it prints no version.
-    fn version(&self) -> Result<String, Error>;
+    fn version(&self) -> anyhow::Result<String>;
     /// The running core, as `hc server status --json` describes it.
     ///
     /// # Errors
     ///
     /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start or fails, and
     /// [`Error::HcOutput`] when its JSON can't be read.
-    fn core(&self) -> Result<Core, Error>;
+    fn core(&self) -> anyhow::Result<Core>;
     /// The other machines `hc` knows, as `hc machine ls --json` lists them.
     ///
     /// # Errors
     ///
     /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start or fails, and
     /// [`Error::HcOutput`] when its JSON can't be read.
-    fn machines(&self) -> Result<Vec<Machine>, Error>;
+    fn machines(&self) -> anyhow::Result<Vec<Machine>>;
     /// What `hc --version` prints when the core on this machine starts `hc` by name. A
     /// `heelr` that a mod starts finds `hc` the same way when none is beside it.
     ///
@@ -39,14 +40,14 @@ pub trait Install {
     ///
     /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start, fails, or
     /// gives no answer in time.
-    fn hc_from_core(&self) -> Result<String, Error>;
+    fn hc_from_core(&self) -> anyhow::Result<String>;
     /// What `heelr --version` prints on `machine`, started through `hc` as a mod starts it.
     ///
     /// # Errors
     ///
     /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start, `heelr`
     /// fails on `machine`, or no answer comes in time.
-    fn heelr_on(&self, machine: &str) -> Result<String, Error>;
+    fn heelr_on(&self, machine: &str) -> anyhow::Result<String>;
     /// The text of the mod `name`'s `logic.js` in the Herdr app home on `machine`, or on
     /// this machine for `None`. `None` when the mod isn't installed there.
     fn mod_logic(&self, name: &str, machine: Option<&str>) -> Option<String>;

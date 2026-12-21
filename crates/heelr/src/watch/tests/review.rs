@@ -347,7 +347,7 @@ fn watch_keeps_going_and_says_so_when_a_reviews_agent_has_no_review() {
     assert_eq!(
         String::from_utf8(out).unwrap(),
         "watching space sp1\n\
-         review of work: work has no review round yet: run `heelr review start`\n\
+         review of work: work has no review round yet\n\
          run `fix-anchors` ended its turn in terminal t2 without `heelr run deliver`\n"
     );
 }

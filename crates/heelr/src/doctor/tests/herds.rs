@@ -3,6 +3,8 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::Error;
+use crate::error::error_of;
 use crate::hc::fake::{FakeHc, recovering, terminal};
 use crate::hc::{ROLE_LABEL, SPACE_LABEL, WHERE_LABEL};
 
@@ -74,7 +76,7 @@ fn lost_fails_when_hc_cannot_read_a_listed_terminal() {
 
     let lost = lost(&hc);
 
-    assert_matches!(lost, Err(Error::HcFailed { .. }));
+    assert_matches!(error_of(&lost), Some(Error::HcFailed { .. }));
 }
 
 #[test]
@@ -160,10 +162,10 @@ fn with_herds_passes_when_every_herd_has_a_drover() {
 
 #[test]
 fn with_herds_warns_when_hc_does_not_list_the_terminals() {
-    let error = Error::HcFailed {
+    let error = anyhow::Error::from(Error::HcFailed {
         args: vec!["ls".to_string()],
         stderr: "no answer in 4 seconds".to_string(),
-    };
+    });
 
     let report = with_herds(report(&healthy()), None, Err(&error));
 

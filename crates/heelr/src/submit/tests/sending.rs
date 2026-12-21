@@ -131,12 +131,12 @@ fn submit_leaves_nothing_submitted_when_the_worker_cannot_take_it() {
     let shell = submit_as(&left, &space, &repo, Verdict::RequestChanges).unwrap_err();
 
     assert_eq!(
-        early.to_string(),
-        "the worker of run `fix-anchors` is still starting, so nothing was sent: run `heelr review submit` again once it reports"
+        format!("{early:#}"),
+        "run `heelr review submit` again once the worker reports: the worker of run `fix-anchors` is still starting, so nothing was sent"
     );
     assert_eq!(
-        shell.to_string(),
-        "the agent of run `fix-anchors` left terminal t3 for a shell: end that terminal with `hc kill t3`, then run `heelr review submit` again, and Heelr starts the worker again"
+        format!("{shell:#}"),
+        "end that terminal with `hc kill t3`, then run `heelr review submit` again, and Heelr starts the worker again: the agent of run `fix-anchors` left terminal t3 for a shell"
     );
     assert_eq!(logged(&space, &repo), []);
     assert!(!space.submission(&name_of(&repo), "S1").exists());
@@ -152,7 +152,10 @@ fn submit_leaves_nothing_submitted_when_the_line_cannot_be_sent() {
 
     let refused = submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap_err();
 
-    assert_matches!(refused, Error::HcFailed { .. });
+    assert_matches!(
+        refused.downcast_ref::<Error>(),
+        Some(Error::HcFailed { .. })
+    );
     let after = fs::read_to_string(space.threads(&name_of(&repo)).path()).unwrap();
     assert_eq!(after, before);
     assert!(!space.submission(&name_of(&repo), "S1").exists());

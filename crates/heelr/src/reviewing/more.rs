@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::advance::ran_out;
 use super::settings::rounds as rounds_allowed;
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings;
 use crate::fixes::{self, Reached};
 use crate::git;
@@ -16,7 +16,7 @@ use crate::handed::{self, Handed, Reach, Work};
 use crate::hc::{Hc, live_terminals, task_not_sent};
 use crate::review::{self, Round};
 use crate::state::Space;
-use crate::submit::started_again;
+use crate::submit::{started_again, worker_shell};
 
 /// What `heelr review more` did: the findings it sent, and the worker that got them.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -64,7 +64,7 @@ pub(crate) fn handed_back(
     space: &Space,
     worktree: &str,
     rounds: &[Round],
-) -> Result<BTreeSet<String>, Error> {
+) -> anyhow::Result<BTreeSet<String>> {
     let mut handed = BTreeSet::new();
     for round in rounds {
         if !ran_out(space, worktree, round.n, rounds_allowed(space, round)?) {
@@ -91,12 +91,15 @@ pub fn more(
     space_id: &str,
     folder: &Path,
     at: u64,
-) -> Result<More, Error> {
+) -> anyhow::Result<More> {
     let root = git::root(folder)?;
     let worktree = review::worktree_name(&root);
     let rounds = review::rounds(space, &worktree, &root)?;
-    let none = || Error::NoMore {
-        worktree: worktree.clone(),
+    let none = || {
+        Error::NoMore {
+            worktree: worktree.clone(),
+        }
+        .advise(advice::REVIEW_SHOW)
     };
     let round = rounds.last().ok_or_else(none)?;
     // Only a round whose findings Heelr kept has a file and no worker that was sent it.
@@ -156,12 +159,9 @@ pub fn more(
         &BTreeSet::new(),
     )
     .map_err(|error| match error {
-        Error::WorkerLeft { run, address } => Error::WorkerShell {
-            run,
-            address,
-            command: "heelr review more",
-        },
-        other => other,
+        Error::WorkerLeft { run, address } => worker_shell(run, address, "heelr review more"),
+        error @ Error::WorkerStarting { .. } => error.advise(advice::REVIEW_SHOW),
+        other => anyhow::Error::from(other),
     });
     if let (Some(handed), Some(handing)) = (&handed, handing) {
         let went = matches!(&back, Ok(Some(back)) if back.line_sent);
@@ -189,6 +189,7 @@ mod tests {
     use super::super::fixture::*;
     use super::super::turn_ended;
     use super::*;
+    use crate::error::error_of;
     use crate::hc::WORKER_TEMPLATE;
     use crate::reviewer::fixture::name_of;
 
@@ -243,7 +244,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert_matches!(result, Err(Error::NoMore { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 1, "only the watcher's line went");
     }
 
@@ -269,7 +270,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert_matches!(result, Err(Error::NoMore { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 0);
     }
 
@@ -291,7 +292,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert_matches!(result, Err(Error::NoMore { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoMore { .. }));
         assert_eq!(hc.sent.borrow().len(), 0);
     }
 
@@ -305,7 +306,7 @@ mod tests {
 
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
-        assert_matches!(&result, Err(Error::WorkerShell { address, .. }) if address == "t3");
+        assert_matches!(error_of(&result), Some(Error::WorkerShell { address, .. }) if address == "t3");
         assert_eq!(hc.killed.borrow().len(), 0);
     }
 
@@ -319,7 +320,7 @@ mod tests {
         let result = more(&hc, &space, "sp1", repo.path(), 9);
 
         let after = fs::read_to_string(space.fixes(&name_of(&repo), 3)).unwrap();
-        assert_matches!(result, Err(Error::HcFailed { .. }));
+        assert_matches!(error_of(&result), Some(Error::HcFailed { .. }));
         assert_eq!(after, before);
     }
 
@@ -372,7 +373,7 @@ mod tests {
 
         let result = more(&with_worker(), &space, "sp1", repo.path(), 9);
 
-        assert_matches!(result, Err(Error::NoMore { .. }));
+        assert_matches!(error_of(&result), Some(Error::NoMore { .. }));
         assert!(
             !space.handing_lock().exists(),
             "the watcher would leave handed work for a lock that guards none"

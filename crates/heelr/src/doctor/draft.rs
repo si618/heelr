@@ -50,7 +50,7 @@ fn check_draft_wait(config: Option<&Path>) -> Check {
             id,
             outcome: Outcome::Warn,
             summary: format!(
-                "herdr-core can't read {file}, so it holds a send for {} seconds while you have an unfinished draft: {error}",
+                "herdr-core can't read {file}, so it holds a send for {} seconds while you have an unfinished draft: {error:#}",
                 DRAFT_WAIT_DEFAULT.as_secs()
             ),
             fix: Some(format!(

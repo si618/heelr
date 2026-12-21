@@ -8,6 +8,7 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 use super::*;
+use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{REVIEWER_LABEL, ROLE_LABEL};
 use crate::profile::CLAUDE_CODE;
@@ -22,12 +23,12 @@ const NOTE: Note<'static> = Note {
 };
 
 /// What `record` reads when no reflection has read a learning.
-fn none_read(_: &Space) -> Result<BTreeSet<String>, Error> {
+fn none_read(_: &Space) -> anyhow::Result<BTreeSet<String>> {
     Ok(BTreeSet::new())
 }
 
 /// What `record` reads when a reflection has read `L1`.
-fn l1_read(_: &Space) -> Result<BTreeSet<String>, Error> {
+fn l1_read(_: &Space) -> anyhow::Result<BTreeSet<String>> {
     Ok(BTreeSet::from(["L1".to_string()]))
 }
 
@@ -82,7 +83,7 @@ fn learned(hc: &FakeHc, root: &Path) -> Learning {
 }
 
 /// Records `happened` and `helped` in `hc`'s terminal, as [`learned`] records [`NOTE`].
-fn noted(hc: &FakeHc, root: &Path, happened: &str, helped: &str) -> Result<Learned, Error> {
+fn noted(hc: &FakeHc, root: &Path, happened: &str, helped: &str) -> anyhow::Result<Learned> {
     let note = Note {
         happened,
         helped,
@@ -346,7 +347,7 @@ fn record_refuses_when_no_space_is_named_and_the_terminal_is_in_none() {
             none_read,
         );
 
-        assert_matches!(result, Err(Error::NoSpace));
+        assert_matches!(error_of(&result), Some(Error::NoSpace));
     }
     assert!(
         Error::NoSpace.to_string().contains("pass --space"),
@@ -369,7 +370,7 @@ fn record_refuses_a_space_with_no_state_and_makes_no_folder() {
         none_read,
     );
 
-    assert_matches!(&result, Err(Error::NoSpaceState { space }) if space == "sp9");
+    assert_matches!(error_of(&result), Some(Error::NoSpaceState { space }) if space == "sp9");
     assert!(!state.path().join("spaces").join("sp9").exists());
 }
 
@@ -485,12 +486,12 @@ fn record_refuses_what_its_run_already_recorded_and_names_that_learning() {
         none_read,
     );
 
-    match again {
-        Err(Error::DuplicateLearning { space, id, by }) => {
+    match error_of(&again) {
+        Some(Error::DuplicateLearning { space, id, by }) => {
             assert_eq!((space.as_str(), id.as_str()), ("sp1", "L1"));
             assert_eq!(by, "run fix-anchors");
         }
-        other => panic!("expected a refusal, got {other:?}"),
+        _ => panic!("expected a refusal, got {again:?}"),
     }
     let lines = fs::read_to_string(sp1(state.path()).learnings().path()).unwrap();
     assert_eq!(lines.lines().count(), 1, "{lines}");
@@ -509,7 +510,7 @@ fn record_refuses_a_repeat_that_differs_only_in_surrounding_whitespace() {
         &format!("\t{} ", NOTE.helped),
     );
 
-    assert_matches!(&again, Err(Error::DuplicateLearning { id, .. }) if id == "L1");
+    assert_matches!(error_of(&again), Some(Error::DuplicateLearning { id, .. }) if id == "L1");
 }
 
 #[test]
@@ -558,12 +559,12 @@ fn record_with_no_run_refuses_what_its_role_already_recorded() {
         none_read,
     );
 
-    match again {
-        Err(Error::DuplicateLearning { id, by, .. }) => {
+    match error_of(&again) {
+        Some(Error::DuplicateLearning { id, by, .. }) => {
             assert_eq!(id, "L1");
             assert_eq!(by, "the drover");
         }
-        other => panic!("expected a refusal, got {other:?}"),
+        _ => panic!("expected a refusal, got {again:?}"),
     }
 }
 
@@ -580,7 +581,7 @@ fn record_with_no_run_keeps_a_repeat_from_another_role_or_a_run() {
     let again = noted(&engineer, state.path(), NOTE.happened, NOTE.helped);
 
     assert_eq!(theirs.id, "L3");
-    assert_matches!(&again, Err(Error::DuplicateLearning { id, by, .. }) if id == "L3" && by == "the engineer");
+    assert_matches!(error_of(&again), Some(Error::DuplicateLearning { id, by, .. }) if id == "L3" && by == "the engineer");
 }
 
 #[test]
@@ -608,12 +609,12 @@ fn record_refuses_what_the_same_reviewer_recorded_in_the_same_round() {
 
     let again = noted(&hc, state.path(), NOTE.happened, NOTE.helped);
 
-    match again {
-        Err(Error::DuplicateLearning { id, by, .. }) => {
+    match error_of(&again) {
+        Some(Error::DuplicateLearning { id, by, .. }) => {
             assert_eq!(id, "L1");
             assert_eq!(by, "the security reviewer of review fix-anchors, round 2");
         }
-        other => panic!("expected a refusal, got {other:?}"),
+        _ => panic!("expected a refusal, got {again:?}"),
     }
 }
 

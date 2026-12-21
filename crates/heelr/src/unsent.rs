@@ -6,7 +6,6 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::error::Error;
 use crate::findings::Entry;
 use crate::fixes;
 use crate::follow_ups::{self, Listed};
@@ -106,7 +105,7 @@ pub(crate) fn drafts(entries: &[Entry], handed: &BTreeSet<String>) -> Option<Dra
 /// worktrees' names. A review whose worktree is gone is left out, because a review is
 /// read in its worktree. So is one with no run delivered in its worktree: the engineer
 /// started it by hand, and an inbox item names a run.
-pub(crate) fn in_space(space: &Space) -> Result<Vec<Unsent>, Error> {
+pub(crate) fn in_space(space: &Space) -> anyhow::Result<Vec<Unsent>> {
     let mut unsent = Vec::new();
     for (worktree, rounds) in review::all(space)? {
         let Some(root) = rounds.first().map(|first| first.root.clone()) else {

@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use crate::error::Error;
 use crate::hc::{Hc, Sending};
 use crate::publish_artifact::Request;
 
@@ -52,7 +51,7 @@ impl<'h> Outbox<'h> {
         drover: &str,
         text: &str,
         carried: Carried,
-    ) -> Result<bool, Error> {
+    ) -> anyhow::Result<bool> {
         let mut sending = hc.start_send(drover, text)?;
         if let Some(ended) = sending.ended(BRIEF) {
             return ended.map(|_| true);
@@ -67,7 +66,10 @@ impl<'h> Outbox<'h> {
 
     /// What came of the line `hc` held, with the drover it was for, once it's known, waiting
     /// up to `wait` for it.
-    pub(super) fn ended(&mut self, wait: Duration) -> Option<(String, Carried, Result<(), Error>)> {
+    pub(super) fn ended(
+        &mut self,
+        wait: Duration,
+    ) -> Option<(String, Carried, anyhow::Result<()>)> {
         let ended = self.held.as_mut()?.sending.ended(wait)?;
         let held = self.held.take()?;
         Some((held.drover, held.carried, ended.map(|_| ())))

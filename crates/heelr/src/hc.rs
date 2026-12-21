@@ -74,14 +74,14 @@ pub trait Hc {
     ///
     /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
     /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
-    fn run_terminals(&self, run: &str) -> Result<Vec<Listed>, Error>;
+    fn run_terminals(&self, run: &str) -> anyhow::Result<Vec<Listed>>;
     /// Every live terminal that carries `heelr.role=<role>`, in any space.
     ///
     /// # Errors
     ///
     /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
     /// reports a failure. Returns [`Error::HcOutput`] when its listing can't be read.
-    fn role_terminals(&self, role: &Role) -> Result<Vec<Listed>, Error>;
+    fn role_terminals(&self, role: &Role) -> anyhow::Result<Vec<Listed>>;
     /// The address of the terminal this process runs in, if it runs in one.
     fn own_address(&self) -> Option<&str>;
     /// The names of the templates `hc run` can start.
@@ -127,7 +127,7 @@ pub trait Hc {
     ///
     /// Returns [`Error::HcNotStarted`] when `hc` can't start. What came of the send itself comes
     /// later, from [`Sending::ended`].
-    fn start_send(&self, address: &str, text: &str) -> Result<Box<dyn Sending + '_>, Error>;
+    fn start_send(&self, address: &str, text: &str) -> anyhow::Result<Box<dyn Sending + '_>>;
     /// Sets one label on a terminal, or removes it when `value` is empty. Everything that
     /// follows `hc events` hears of it.
     ///
@@ -135,7 +135,7 @@ pub trait Hc {
     ///
     /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
     /// refuses the label or finds no terminal at the address.
-    fn label(&self, address: &str, key: &str, value: &str) -> Result<(), Error>;
+    fn label(&self, address: &str, key: &str, value: &str) -> anyhow::Result<()>;
     /// Ends the program in a terminal, and comes back once it has ended.
     ///
     /// # Errors
@@ -150,7 +150,7 @@ pub trait Hc {
     ///
     /// Returns [`Error::HcNotStarted`] when `hc` can't start, and [`Error::HcFailed`] when it
     /// reports a failure, such as for an address no terminal has.
-    fn interrupt(&self, address: &str) -> Result<(), Error>;
+    fn interrupt(&self, address: &str) -> anyhow::Result<()>;
     /// The space's terminals as they are now, then each change as it happens. The stream
     /// ends when `hc events` does.
     ///
@@ -158,7 +158,7 @@ pub trait Hc {
     ///
     /// Returns [`Error::HcNotStarted`] when `hc events` can't start. A failure after it starts ends
     /// the stream instead.
-    fn events(&self, space: &str) -> Result<Events, Error>;
+    fn events(&self, space: &str) -> anyhow::Result<Events>;
 }
 
 /// A line that `hc` was asked to type, and might still hold. Dropping it cancels the send
@@ -166,7 +166,7 @@ pub trait Hc {
 pub trait Sending {
     /// What came of the send, waiting up to `wait` for it. `None` while `hc` holds the line.
     /// Once this has given an answer, it isn't asked again.
-    fn ended(&mut self, wait: Duration) -> Option<Result<Typed, Error>>;
+    fn ended(&mut self, wait: Duration) -> Option<anyhow::Result<Typed>>;
 }
 
 /// Whether `error` is `hc` saying that no terminal has the address asked for, as after
@@ -249,7 +249,7 @@ pub fn find_labelled(
     space: &str,
     key: &str,
     value: &str,
-) -> Result<Option<String>, Error> {
+) -> anyhow::Result<Option<String>> {
     for listed in hc.terminals_in_space(space)? {
         let detail = hc.terminal(&listed.address)?;
         // `hc ls` leaves a finished terminal out, and one can end before this call.
@@ -310,7 +310,7 @@ pub fn own_space_of(
     hc: &impl Hc,
     named: Option<&str>,
     command: &'static str,
-) -> Result<String, Error> {
+) -> anyhow::Result<String> {
     let space = space_of(hc, named)?;
     let own = match hc.own_address() {
         Some(address) => hc.terminal(address)?.labels.remove(SPACE_LABEL),
@@ -321,7 +321,8 @@ pub fn own_space_of(
             command,
             own,
             space,
-        }),
+        }
+        .into()),
         _ => Ok(space),
     }
 }

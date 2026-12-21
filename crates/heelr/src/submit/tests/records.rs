@@ -153,8 +153,8 @@ fn submit_refuses_an_approval_that_repeats_one_and_says_nothing() {
     let again = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap_err();
 
     assert_eq!(
-        again.to_string(),
-        "you already approved round 1, in submission S1, so nothing was submitted: say something with `--body` to send the worker more, or give another verdict"
+        format!("{again:#}"),
+        "say something with `--body` to send the worker more, or give another verdict: you already approved round 1, in submission S1, so nothing was submitted"
     );
     let ids: Vec<String> = logged(&space, &repo).into_iter().map(|s| s.id).collect();
     assert_eq!(ids, ["S1"]);
@@ -228,7 +228,7 @@ fn submit_passes_over_a_comment_when_it_looks_for_the_verdict_a_round_has() {
 
     let again = submit_as(&hc, &space, &repo, Verdict::Approve).unwrap_err();
 
-    assert_matches!(&again, Error::SubmitRepeats { round: 1, submission } if submission == "S1");
+    assert_matches!(again.downcast_ref::<Error>(), Some(Error::SubmitRepeats { round: 1, submission }) if submission == "S1");
 }
 
 #[test]

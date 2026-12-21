@@ -3,6 +3,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 use crate::reviewer::fixture::name_of;
 
 #[test]
@@ -23,7 +24,7 @@ fn vote_refuses_a_finding_that_was_never_recorded() {
 
     let result = vote(&space, repo.path(), "F7", true, "traced it", false, 6);
 
-    assert_matches!(&result, Err(Error::NoFinding { id, .. }) if id == "F7");
+    assert_matches!(error_of(&result), Some(Error::NoFinding { id, .. }) if id == "F7");
 }
 
 #[test]

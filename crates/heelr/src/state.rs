@@ -51,7 +51,7 @@ impl Platform {
 ///
 /// Returns [`Error::NoStateFolder`] when neither `HEELR_STATE` nor the platform's own variables
 /// name a folder.
-pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, Error> {
+pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> anyhow::Result<PathBuf> {
     let folder = |name: &str| {
         var(name)
             .filter(|value| !value.is_empty())
@@ -68,9 +68,9 @@ pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Resul
         }
         Platform::Windows => folder("LOCALAPPDATA"),
     };
-    parent
-        .map(|parent| parent.join("heelr"))
-        .ok_or(Error::NoStateFolder)
+    parent.map(|parent| parent.join("heelr")).ok_or_else(|| {
+        Error::NoStateFolder.advise("set HEELR_STATE, or HOME (LOCALAPPDATA on Windows)")
+    })
 }
 
 /// The state folder for this process.
@@ -78,7 +78,7 @@ pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Resul
 /// # Errors
 ///
 /// Returns [`Error::NoStateFolder`] when no environment variable names a state folder.
-pub fn root_from_env() -> Result<PathBuf, Error> {
+pub fn root_from_env() -> anyhow::Result<PathBuf> {
     root(Platform::current(), |name| env::var_os(name))
 }
 
@@ -554,9 +554,10 @@ impl Log {
     /// # Errors
     ///
     /// Returns [`Error::State`] when the log or its folder can't be created, locked, or written.
-    pub fn append<T: Serialize>(&self, record: &T) -> Result<(), Error> {
-        self.try_append(record)
-            .map_err(|source| self.failed(source))
+    pub fn append<T: Serialize>(&self, record: &T) -> anyhow::Result<()> {
+        Ok(self
+            .try_append(record)
+            .map_err(|source| self.failed(source))?)
     }
 
     /// Reads every record, then appends the one `next` makes from them, under one lock, so
@@ -570,8 +571,8 @@ impl Log {
     /// any error from `next`.
     pub fn append_after<T, R>(
         &self,
-        next: impl FnOnce(Vec<T>) -> Result<(Option<T>, R), Error>,
-    ) -> Result<R, Error>
+        next: impl FnOnce(Vec<T>) -> anyhow::Result<(Option<T>, R)>,
+    ) -> anyhow::Result<R>
     where
         T: Serialize + DeserializeOwned,
     {
@@ -587,13 +588,14 @@ impl Log {
     ///
     /// Returns [`Error::State`] when the log can't be opened, locked, read, or written. Passes on
     /// any error from `next`.
-    pub fn append_after_or_undo<T, R>(
+    pub fn append_after_or_undo<T, R, E>(
         &self,
-        next: impl FnOnce(Vec<T>) -> Result<(Option<T>, R), Error>,
+        next: impl FnOnce(Vec<T>) -> Result<(Option<T>, R), E>,
         undo: impl FnOnce(&R),
-    ) -> Result<R, Error>
+    ) -> Result<R, E>
     where
         T: Serialize + DeserializeOwned,
+        E: From<Error>,
     {
         self.append_all_after_or_undo(
             |records| next(records).map(|(record, result)| (record.into_iter().collect(), result)),
@@ -608,13 +610,14 @@ impl Log {
     ///
     /// Returns [`Error::State`] when the log can't be opened, locked, read, or written. Passes on
     /// any error from `next`.
-    pub fn append_all_after_or_undo<T, R>(
+    pub fn append_all_after_or_undo<T, R, E>(
         &self,
-        next: impl FnOnce(Vec<T>) -> Result<(Vec<T>, R), Error>,
+        next: impl FnOnce(Vec<T>) -> Result<(Vec<T>, R), E>,
         undo: impl FnOnce(&R),
-    ) -> Result<R, Error>
+    ) -> Result<R, E>
     where
         T: Serialize + DeserializeOwned,
+        E: From<Error>,
     {
         if let Some(folder) = self.path.parent() {
             fs::create_dir_all(folder).map_err(|source| self.failed(source))?;
@@ -647,7 +650,7 @@ impl Log {
                 .and_then(|()| file.write_all(&line).map_err(|source| self.failed(source)));
             if let Err(error) = appended {
                 undo(&result);
-                return Err(error);
+                return Err(error.into());
             }
         }
         Ok(result)
@@ -665,9 +668,9 @@ impl Log {
     /// any error from `next` or `then`.
     pub fn append_then<T, P, R>(
         &self,
-        next: impl FnOnce(Vec<T>) -> Result<(T, P), Error>,
-        then: impl FnOnce(P) -> Result<R, Error>,
-    ) -> Result<R, Error>
+        next: impl FnOnce(Vec<T>) -> anyhow::Result<(T, P)>,
+        then: impl FnOnce(P) -> anyhow::Result<R>,
+    ) -> anyhow::Result<R>
     where
         T: Serialize + DeserializeOwned,
     {
@@ -716,13 +719,13 @@ impl Log {
     pub fn retain<T: DeserializeOwned>(
         &self,
         mut keep: impl FnMut(&T) -> bool,
-    ) -> Result<usize, Error> {
+    ) -> anyhow::Result<usize> {
         // The file is opened to write and not to append, as in `append_then`, because
         // Windows refuses to shorten a file that was opened to append.
         let mut file = match OpenOptions::new().read(true).write(true).open(&self.path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
-            Err(error) => return Err(self.failed(error)),
+            Err(error) => return Err(self.failed(error).into()),
         };
         // The lock ends when `file` closes.
         file.lock().map_err(|source| self.failed(source))?;
@@ -762,9 +765,9 @@ impl Log {
     /// written. Passes on any error from `plan`.
     pub fn amend<T, R>(
         &self,
-        plan: impl FnOnce(&[T]) -> Result<R, Error>,
+        plan: impl FnOnce(&[T]) -> anyhow::Result<R>,
         each: impl FnMut(&T) -> Amend<T>,
-    ) -> Result<R, Error>
+    ) -> anyhow::Result<R>
     where
         T: Serialize + DeserializeOwned,
     {
@@ -772,7 +775,7 @@ impl Log {
         let mut file = match OpenOptions::new().read(true).write(true).open(&self.path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return plan(&[]),
-            Err(error) => return Err(self.failed(error)),
+            Err(error) => return Err(self.failed(error).into()),
         };
         // The lock ends when `file` closes.
         file.lock().map_err(|source| self.failed(source))?;
@@ -800,9 +803,9 @@ impl Log {
     /// any error from `plan` or `then`.
     pub fn move_then<T, P, R>(
         &self,
-        plan: impl FnOnce(&[T]) -> Result<(Moves<T>, P), Error>,
-        then: impl FnOnce(P) -> Result<R, Error>,
-    ) -> Result<R, Error>
+        plan: impl FnOnce(&[T]) -> anyhow::Result<(Moves<T>, P)>,
+        then: impl FnOnce(P) -> anyhow::Result<R>,
+    ) -> anyhow::Result<R>
     where
         T: Serialize + DeserializeOwned,
     {
@@ -858,7 +861,7 @@ impl Log {
         bytes: &[u8],
         mut each: impl FnMut(&T) -> Amend<T>,
         added: &[T],
-    ) -> Result<Vec<u8>, Error>
+    ) -> anyhow::Result<Vec<u8>>
     where
         T: Serialize + DeserializeOwned,
     {
@@ -884,11 +887,12 @@ impl Log {
     }
 
     /// Writes `bytes` over the whole of `file`, which is this log opened to write.
-    fn overwrite(&self, file: &mut File, bytes: &[u8]) -> Result<(), Error> {
-        file.seek(SeekFrom::Start(0))
+    fn overwrite(&self, file: &mut File, bytes: &[u8]) -> anyhow::Result<()> {
+        Ok(file
+            .seek(SeekFrom::Start(0))
             .and_then(|_| file.write_all(bytes))
             .and_then(|()| file.set_len(bytes.len() as u64))
-            .map_err(|source| self.failed(source))
+            .map_err(|source| self.failed(source))?)
     }
 
     /// Every record in the log. A log that doesn't exist yet holds none.
@@ -907,8 +911,8 @@ impl Log {
     /// # Errors
     ///
     /// Returns [`Error::State`] when the log is there and can't be opened, locked, or read.
-    pub fn tail<T: DeserializeOwned>(&self, most: usize) -> Result<Vec<T>, Error> {
-        self.try_tail(most).map_err(|source| self.failed(source))
+    pub fn tail<T: DeserializeOwned>(&self, most: usize) -> anyhow::Result<Vec<T>> {
+        Ok(self.try_tail(most).map_err(|source| self.failed(source))?)
     }
 
     /// Gives `each` the log's records, the newest first, until it returns `false`. It reads
@@ -919,9 +923,10 @@ impl Log {
     /// # Errors
     ///
     /// Returns [`Error::State`] when the log is there and can't be opened, locked, or read.
-    pub fn back<T: DeserializeOwned>(&self, mut each: impl FnMut(T) -> bool) -> Result<(), Error> {
-        self.try_back(BACK_BYTES, &mut each)
-            .map_err(|source| self.failed(source))
+    pub fn back<T: DeserializeOwned>(&self, mut each: impl FnMut(T) -> bool) -> anyhow::Result<()> {
+        Ok(self
+            .try_back(BACK_BYTES, &mut each)
+            .map_err(|source| self.failed(source))?)
     }
 
     fn try_back<T: DeserializeOwned>(

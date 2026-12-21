@@ -80,7 +80,7 @@ pub fn project_folder(folder: &Path) -> String {
 ///
 /// Returns [`Error::Usage`] when the record, a subagent's record, or a folder that could hold one
 /// is there and can't be read.
-pub fn read(config: &Path, folder: &Path, session: &str) -> Result<Option<Usage>, Error> {
+pub fn read(config: &Path, folder: &Path, session: &str) -> anyhow::Result<Option<Usage>> {
     let file_name = format!("{session}.jsonl");
     let projects = config.join("projects");
     let expected = projects.join(project_folder(folder)).join(&file_name);
@@ -102,14 +102,14 @@ pub fn read(config: &Path, folder: &Path, session: &str) -> Result<Option<Usage>
 /// The record at `expected`, else the first folder under `projects` that holds `file_name`.
 /// A folder that's there and can't be searched is an error, because the record could be in
 /// it.
-fn find(projects: &Path, expected: &Path, file_name: &str) -> Result<Option<PathBuf>, Error> {
+fn find(projects: &Path, expected: &Path, file_name: &str) -> anyhow::Result<Option<PathBuf>> {
     if is_record(expected)? {
         return Ok(Some(expected.to_path_buf()));
     }
     let entries = match fs::read_dir(projects) {
         Ok(entries) => entries,
         Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(unreadable(projects, source)),
+        Err(source) => return Err(unreadable(projects, source).into()),
     };
     let mut found = Vec::new();
     for entry in entries {
@@ -129,7 +129,7 @@ fn find(projects: &Path, expected: &Path, file_name: &str) -> Result<Option<Path
 /// folder, or when a name in it is too long to be there, as a long folder's name is
 /// before Claude Code shortens it. Any other failure to look, such as a folder that can't
 /// be searched, is an error.
-fn is_record(path: &Path) -> Result<bool, Error> {
+fn is_record(path: &Path) -> anyhow::Result<bool> {
     match fs::metadata(path) {
         Ok(metadata) => Ok(metadata.is_file()),
         Err(source)
@@ -142,17 +142,17 @@ fn is_record(path: &Path) -> Result<bool, Error> {
         {
             Ok(false)
         }
-        Err(source) => Err(unreadable(path, source)),
+        Err(source) => Err(unreadable(path, source).into()),
     }
 }
 
 /// The `.jsonl` files in a session's `subagents` folder, in name order. None when it has
 /// no such folder.
-fn subagent_files(folder: &Path) -> Result<Vec<PathBuf>, Error> {
+fn subagent_files(folder: &Path) -> anyhow::Result<Vec<PathBuf>> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => return Err(unreadable(folder, source)),
+        Err(source) => return Err(unreadable(folder, source).into()),
     };
     let mut files = Vec::new();
     for entry in entries {
@@ -200,11 +200,11 @@ struct Counted {
 impl Reader {
     /// Adds the tokens of the record at `path`, and its times when it's the session's
     /// `own` record and not a subagent's. `false` when the file has gone since it was found.
-    fn file(&mut self, path: &Path, own: bool) -> Result<bool, Error> {
+    fn file(&mut self, path: &Path, own: bool) -> anyhow::Result<bool> {
         let file = match File::open(path) {
             Ok(file) => file,
             Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(source) => return Err(unreadable(path, source)),
+            Err(source) => return Err(unreadable(path, source).into()),
         };
         let mut lines = BufReader::new(file);
         let mut line = Vec::new();

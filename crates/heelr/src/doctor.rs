@@ -5,7 +5,6 @@ use serde::Serialize;
 
 use crate::demo::Notice;
 use crate::dock::{self, Held};
-use crate::error::Error;
 use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS, space_shown};
 use crate::review;
 use crate::stamp;
@@ -144,7 +143,7 @@ pub fn report(install: &impl Install) -> Report {
                     .map(|machine| machine.name.as_str())
                     .collect()
             });
-            let reach: Option<Vec<(&str, Result<String, Error>)>> = names.as_ref().map(|names| {
+            let reach: Option<Vec<(&str, anyhow::Result<String>)>> = names.as_ref().map(|names| {
                 names
                     .iter()
                     .map(|name| (*name, install.heelr_on(name)))
@@ -225,7 +224,11 @@ pub fn with_demo(mut report: Report, notice: Option<&Notice>) -> Report {
 /// `live` is what `status::live` returned. `hc ls` leaves a finished terminal out of it,
 /// so a watcher whose program ended isn't there. A failure to read the terminals is a
 /// warning, because the check then knows nothing about the space.
-pub fn with_space(mut report: Report, space: &str, live: Result<&[Entry], &Error>) -> Report {
+pub fn with_space(
+    mut report: Report,
+    space: &str,
+    live: Result<&[Entry], &anyhow::Error>,
+) -> Report {
     let id = "space";
     let live = match live {
         Ok(live) => live,
@@ -233,7 +236,7 @@ pub fn with_space(mut report: Report, space: &str, live: Result<&[Entry], &Error
             report.push(Check {
                 id,
                 outcome: Outcome::Warn,
-                summary: format!("space {space}'s terminals weren't read: {error}"),
+                summary: format!("space {space}'s terminals weren't read: {error:#}"),
                 fix: Some("heelr status".to_string()),
             });
             return report;
@@ -322,14 +325,18 @@ const INSTALL_CLI_FIX: &str = "run `just install-cli`";
 /// `heelr` anywhere else starts only while the core's `PATH` holds that folder. A `heelr`
 /// in `.local/bin` has no `hc` beside it, so it passes only when `core_starts_hc` says the
 /// core started `hc` by name.
-fn check_found(location: &Location, failure: Option<&Error>, core_starts_hc: bool) -> Check {
+fn check_found(
+    location: &Location,
+    failure: Option<&anyhow::Error>,
+    core_starts_hc: bool,
+) -> Check {
     let id = "hc-found";
     let program = &location.program;
     if let Some(error) = failure {
         return Check {
             id,
             outcome: Outcome::Fail,
-            summary: error.to_string(),
+            summary: format!("{error:#}"),
             fix: Some(match location.found {
                 Found::Named => "set HEELR_HC to the path of hc, or unset it".to_string(),
                 Found::Beside | Found::Path => {
@@ -427,7 +434,7 @@ fn numbers(version: &str) -> Vec<u64> {
 
 /// `hc` is the same version on every machine it reaches. `hc update` on one side leaves
 /// the other behind until `hc machine update` copies it there.
-fn check_machines(version: &str, machines: Result<Vec<Machine>, Error>) -> Check {
+fn check_machines(version: &str, machines: anyhow::Result<Vec<Machine>>) -> Check {
     let id = "hc-machines";
     let machines = match machines {
         Ok(machines) => machines,
@@ -435,7 +442,7 @@ fn check_machines(version: &str, machines: Result<Vec<Machine>, Error>) -> Check
             return Check {
                 id,
                 outcome: Outcome::Warn,
-                summary: format!("the other machines weren't read: {error}"),
+                summary: format!("the other machines weren't read: {error:#}"),
                 fix: Some("hc machine ls".to_string()),
             };
         }
@@ -499,7 +506,7 @@ fn check_machines(version: &str, machines: Result<Vec<Machine>, Error>) -> Check
 /// as `own` gives them after the program's name. A mod
 /// starts the CLI that way on the machine a space lives on, so a machine where it doesn't
 /// start shows no panel for its spaces. `reach` is `None` when the machines weren't listed.
-fn check_reach(own: &str, reach: Option<&[(&str, Result<String, Error>)]>) -> Check {
+fn check_reach(own: &str, reach: Option<&[(&str, anyhow::Result<String>)]>) -> Check {
     let id = "cli-reach";
     let Some(reach) = reach else {
         return Check {
@@ -531,7 +538,7 @@ fn check_reach(own: &str, reach: Option<&[(&str, Result<String, Error>)]>) -> Ch
             ),
             Err(error) => (
                 format!(
-                    "heelr doesn't start through hc on the machine {machine}, so a space there shows no panel: {error}"
+                    "heelr doesn't start through hc on the machine {machine}, so a space there shows no panel: {error:#}"
                 ),
                 format!("run `just install-cli` on {machine}, if spaces live there"),
             ),
@@ -803,13 +810,13 @@ const JUST_STARTED_MS: u64 = 1000;
 ///
 /// Every `hc` command starts a stopped core before it answers, so the call itself never
 /// fails on one. A core that has run for under a second is one this check started.
-fn check_core(hc_version: &str, core: Result<Core, Error>) -> Check {
+fn check_core(hc_version: &str, core: anyhow::Result<Core>) -> Check {
     let id = "core-running";
     match core {
         Err(error) => Check {
             id,
             outcome: Outcome::Fail,
-            summary: format!("the core didn't answer: {error}"),
+            summary: format!("the core didn't answer: {error:#}"),
             fix: Some("hc server start".to_string()),
         },
         Ok(core)

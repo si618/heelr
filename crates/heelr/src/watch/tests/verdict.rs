@@ -571,15 +571,12 @@ fn watch_that_starts_again_after_the_turn_on_sent_work_ended_says_the_run_is_rea
 }
 
 /// A reach writer that can't write, as when `inbox.jsonl` can't be appended to.
-fn cannot_write(
-    space: &Space,
-    _: &str,
-    _: &crate::handed::Reach,
-) -> Result<(), crate::error::Error> {
+fn cannot_write(space: &Space, _: &str, _: &crate::handed::Reach) -> anyhow::Result<()> {
     Err(crate::error::Error::State {
         path: space.inbox().path().to_path_buf(),
         source: std::io::Error::other("disk full"),
-    })
+    }
+    .into())
 }
 
 const UNWRITTEN: &str = "couldn't record where the work sent run `fix-anchors` found its worker: ";

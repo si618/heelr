@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 
 use crate::comments::{self, Comment};
-use crate::error::Error;
+use crate::error::{Error, advice};
 use crate::findings::{self, Entry, Finding};
 use crate::verifier::{fence, one_line};
 
@@ -25,7 +25,7 @@ impl<'a> Subject<'a> {
     /// The comment in `entries` with the id `id`, or the finding that the thread of the
     /// finding `id` shows. An id the review of `worktree` doesn't hold is refused, as a
     /// comment when it starts with `C`.
-    pub(crate) fn find(entries: &'a [Entry], id: &str, worktree: &str) -> Result<Self, Error> {
+    pub(crate) fn find(entries: &'a [Entry], id: &str, worktree: &str) -> anyhow::Result<Self> {
         let shown = findings::thread_of(entries, id).map(|thread| thread.finding.id);
         let id = shown.as_deref().unwrap_or(id);
         Self::all(entries)
@@ -34,9 +34,9 @@ impl<'a> Subject<'a> {
             .ok_or_else(|| {
                 let (id, worktree) = (id.to_string(), worktree.to_string());
                 if id.starts_with('C') {
-                    Error::NoComment { id, worktree }
+                    Error::NoComment { id, worktree }.advise(advice::NO_COMMENT)
                 } else {
-                    Error::NoFinding { id, worktree }
+                    Error::NoFinding { id, worktree }.advise(advice::NO_FINDING)
                 }
             })
     }
@@ -149,6 +149,7 @@ mod tests {
 
     use super::*;
     use crate::comments::Said;
+    use crate::error::error_of;
     use crate::findings;
     use crate::reviewer::fixture::{a_finding, name_of, reviewed};
 
@@ -171,8 +172,8 @@ mod tests {
         assert_eq!((finding.id(), finding.opens_its_thread()), ("F1", true));
         assert_eq!((comment.id(), comment.opens_its_thread()), ("C1", false));
         assert_eq!((finding.round(), comment.round()), (1, 1));
-        assert_matches!(&no_comment, Err(Error::NoComment { id, .. }) if id == "C7");
-        assert_matches!(&no_finding, Err(Error::NoFinding { id, .. }) if id == "F7");
+        assert_matches!(error_of(&no_comment), Some(Error::NoComment { id, .. }) if id == "C7");
+        assert_matches!(error_of(&no_finding), Some(Error::NoFinding { id, .. }) if id == "F7");
         let ids: Vec<&str> = Subject::all(&entries)
             .into_iter()
             .map(Subject::id)
