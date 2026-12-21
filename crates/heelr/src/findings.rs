@@ -19,6 +19,7 @@ use crate::hc::{Hc, REVIEW_LABEL, REVIEWER_LABEL, ROUND_LABEL, Role};
 use crate::marks::Marking;
 use crate::playbook;
 use crate::review::{self, Round};
+use crate::reviewers;
 use crate::state::Space;
 use crate::submit::Submission;
 
@@ -735,6 +736,35 @@ pub fn round_of(
     let (worktree, rounds) = review_of(space, folder)?;
     let n = round_for(&rounds, &worktree, assigned).n;
     Ok((worktree, n))
+}
+
+/// Which reviewer a command records as: the one `--reviewer` names, or the one its
+/// terminal was started as, or `standards`. A name, and `standards` in a terminal that was
+/// started as no reviewer, must be one of the round's it records against. A worktree with
+/// no review has no round, and the command says so itself.
+///
+/// # Errors
+///
+/// Returns [`Error::NotAReviewer`] when `named`, or `standards` in a terminal that was started
+/// as no reviewer, isn't one of the reviewers of the round, or of the space when `folder` has
+/// no round. Passes on the error from reading those reviewers: [`Error::State`] when they can't
+/// be read, and [`Error::ReviewerName`] when they name something that can't be a reviewer.
+pub fn reviewer_of(
+    space: &Space,
+    folder: &Path,
+    named: Option<&str>,
+    assigned: Option<&Assigned>,
+) -> Result<Reviewer, Error> {
+    let in_round = |name: &str| {
+        let round = round_of(space, folder, assigned).ok();
+        let round = round.as_ref().map(|(worktree, n)| (worktree.as_str(), *n));
+        reviewers::named_in(space, round, name)
+    };
+    match (named, assigned) {
+        (Some(name), _) => in_round(name),
+        (None, Some(assigned)) => Ok(assigned.reviewer),
+        (None, None) => in_round(Reviewer::STANDARDS),
+    }
 }
 
 /// A path in a commit as git names it: folders split by `/`, with no `.` and no empty

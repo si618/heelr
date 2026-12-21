@@ -836,7 +836,7 @@ Each step is a pull request. The first five touch none of the files [heelr#76](h
 | 6    | Session open: the drover's task runs `heelr route show --health` first, and a resumed drover is told the same                                            | Step 3, and heelr#76 parts 4 and 5 | A new drover's first message gives the position, what's next, and branch health                                                                 |
 | 7    | The route in `heelr status --json`, the panel's route section, and the route on the progress page                                                        | Step 2, and heelr#76 parts 4 and 5 | The panel and the page show each step's marker and `next`, and change within 5 seconds of a run's news                                          |
 
-Steps 1 to 3 touch only `route` modules, `run start`, `run done`, `args.rs`, `main.rs`, the manual, `mod_types.rs`, the drover's template, `assets/architecture.svg`, and docs. Step 4 changes Reavr's crate, and step 5 adds `pr` modules. Steps 6 and 7 change the drover's task, `status.rs`, and the panel, which is why they wait for heelr#76.
+Steps 1 to 3 touch only `route` modules, `run start`, `run done`, `args.rs`, `dispatch.rs`, the manual, `mod_types.rs`, the drover's template, `assets/architecture.svg`, and docs. Step 4 changes Reavr's crate, and step 5 adds `pr` modules. Steps 6 and 7 change the drover's task, `status.rs`, and the panel, which is why they wait for heelr#76.
 
 ## Doctor
 

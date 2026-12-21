@@ -16,7 +16,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves a herd of codin
 
 ### The binary
 
-`crates/heelr/src/bin/heelr/main.rs` parses the arguments with clap and prints. The `Command` enum in `args.rs` lists the top-level commands in the order `heelr --help` gives them. `skill.md` is the manual `heelr --skill` prints for an agent.
+`crates/heelr/src/bin/heelr/main.rs` parses the arguments with clap, calls `dispatch.rs`, and prints. The `Command` enum in `args.rs` lists the top-level commands in the order `heelr --help` gives them. `dispatch.rs` runs each command on the library, and the commands with subcommands of their own have a file each, such as `review.rs` and `run.rs`. `support.rs` holds what several share, and `tests.rs` checks the diagrams, the manual, and completion against the commands. `skill.md` is the manual `heelr --skill` prints for an agent.
 
 ### The library
 

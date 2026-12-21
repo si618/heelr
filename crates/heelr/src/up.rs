@@ -216,6 +216,16 @@ pub fn up(
     up_with_options(hc, root, space, heelr, debug, &Options::default())
 }
 
+/// `output`, with a line after it when the space this runs in has a live drover or herd
+/// and no watcher, and this started one or failed to. `heelr` is the program the watcher
+/// runs, and `at` is now.
+pub fn with_revived(hc: &impl Hc, root: &Path, heelr: &Path, at: u64, output: String) -> String {
+    match revive(hc, root, None, heelr, at) {
+        Some(revived) => format!("{output}\n{}", revived.line),
+        None => output,
+    }
+}
+
 /// A playbook and the reviewers it names, which [`reviewers::of_playbook`] reads.
 pub type Named<'a> = (&'a Playbook, &'a [ReviewerFile]);
 
