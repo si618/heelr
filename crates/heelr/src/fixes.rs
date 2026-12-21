@@ -343,7 +343,7 @@ fn restart(
             space_id,
             run,
             pointer.to_string(),
-            Some(&session.session),
+            Some(session),
             Some(session.folder.clone()),
         );
         let (address, line_sent, reason) = hc.start(&launch)?.into_parts();

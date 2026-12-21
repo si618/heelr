@@ -226,6 +226,15 @@ Each is marked where the plan uses it:
 - **Codex:** 0.167.2's `--help`, `resume --help`, and `migrate-rollouts --help`, and a session file of 2026-11-30. [openai/codex](https://github.com/openai/codex) at `rust-v0.177.4`: `codex-rs/tui/src/terminal_program_status.rs`, `terminal_capabilities.rs`, `daemon_startup.rs`, `app/terminal_resume.rs`, `codex-rs/execpolicy/README.md`, and `docs/install.md`. Its documentation: [AGENTS.md](https://developers.openai.com/codex/guides/agents-md), [Rules](https://developers.openai.com/codex/exec-policy), [Sandboxing](https://developers.openai.com/codex/sandboxing), [Agent approvals and security](https://developers.openai.com/codex/agent-approvals-security), [Hooks](https://developers.openai.com/codex/hooks), [Configuration reference](https://developers.openai.com/codex/config-reference), and [Windows sandbox](https://developers.openai.com/codex/windows).
 - **agy:** 1.5.29's `--help`, the changelog in its binary from 1.0.0 to 1.5.28, `~/.gemini/`, and the schema of one conversation's SQLite file. [Agent permissions](https://antigravity.google/docs/permissions.md) and [Sandbox](https://antigravity.google/docs/sandbox.md).
 
+## What Herdr reads from `heelr start`
+
+Read on 2026-12-22 in herdr-core at `fae26f2` and herdr-app at `3178841`, for a template whose command is `heelr start`. The Linux answers were also seen with `hc` 0.1.23 and a fake agent, in `crates/heelr/tests/it/start.rs`. The Windows ones are read from the source alone.
+
+- **The task:** `hc` runs a template's command with `sh -c`, and types the first message once the terminal sends its first OSC 7501 report (`crates/herdr-core/src/templates.rs`, `first_message`). It reads no program's name, so `heelr start` changes nothing, as long as it prints no report itself.
+- **The status:** herdr-core keeps what the terminal's output reports (`crates/herdr-core/src/status.rs`). It clears a status when the foreground process is the one it started and is a bare shell (`foreground.rs`, `shell_root`), which neither `heelr` nor the agent is.
+- **The name:** the app names a terminal by the `app` its status reports, and by the foreground program's arguments only without one (herdr-app `src/programs.rs`, `of`). On Linux the foreground is `claude` once `exec` has run. On Windows it's the newest child of the shell (`platform/windows_foreground.rs`, `newest_child`), which is `heelr.exe`, so a terminal is named for `heelr` until Claude Code's first report.
+- **The end:** on Windows `hc` ends a terminal's whole job, so the agent ends with `heelr`.
+
 ## Waking an agent for news
 
 Seen on 2026-12-20 on Linux, for [heelr#175](https://github.com/si618/heelr/issues/175): whether an agent can start a turn when news waits, without a line typed into its prompt. Each agent ran in a session started for the purpose, against a local fake model server. [PLAN.md: What a profile holds](../PLAN.md#what-a-profile-holds) takes each agent's `news_wait` from here.

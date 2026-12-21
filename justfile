@@ -345,22 +345,25 @@ install-completions:
         echo 'zsh: add this line to ~/.zshrc, after compinit: source <(HEELR_COMPLETE=zsh heelr)'
     fi
 
-# Copy the `hc` templates to where herdr-core reads them, with each agent's PATH and program resolved
+# Copy the `hc` templates to where herdr-core reads them, with the folders of `heelr` and `hc` on each one's PATH
 install-templates dir="":
     #!/usr/bin/env bash
     set -euo pipefail
     # herdr-core runs a template's command with the PATH the core started with, which can
-    # leave out the folder the agent is in, and the folder heelr is in.
+    # leave out the folder heelr is in.
     hc="$(command -v hc)" || { echo "install-templates: hc isn't on PATH" >&2; exit 1; }
     bin="$(dirname "$hc")"
     path="'$bin'"
+    heelr="$bin/heelr{{ exe }}"
     # heelr isn't always beside hc: `just install-cli ~/.local/bin` puts it elsewhere. Only
     # then does its folder go first, so an older heelr earlier on PATH never replaces the
     # one beside hc. The folder hc is in stays, because heelr runs hc.
-    if [ ! -x "$bin/heelr{{ exe }}" ]; then
+    if [ ! -x "$heelr" ]; then
         heelr="$(command -v heelr)" || { echo "install-templates: heelr isn't on PATH, run just install-cli first" >&2; exit 1; }
         path="'$(dirname "$heelr")':$path"
     fi
+    # A heelr from before `heelr start` would end each terminal these templates start.
+    "$heelr" start --help >/dev/null 2>&1 || { echo "install-templates: $heelr has no \`heelr start\`, run just install-cli first" >&2; exit 1; }
     dir="$1"
     if [ -z "$dir" ]; then
         # The folder herdr-core reads them from on this platform. On Windows that's in
@@ -380,16 +383,10 @@ install-templates dir="":
     if [ -n "$commit" ] && [ -n "$(git status --porcelain --untracked-files=all)" ]; then commit="$commit-dirty"; fi
     for template in templates/*.md; do
         command="$(sed -n 's/^command: *//p' "$template" | head -n 1)"
-        program="${command%% *}"
-        # One missing program doesn't keep the other templates from being installed.
-        resolved="$(command -v "$program")" || { echo "skipped $(basename "$template" .md): $program isn't on PATH" >&2; skipped=1; continue; }
-        # The PATH is exported first, because a command such as `claude $(heelr session)`
-        # runs heelr before the agent starts.
-        line="command: export PATH=$path:\"\$PATH\"; exec $resolved${command#"$program"}"
+        line="command: export PATH=$path:\"\$PATH\"; exec $command"
         awk -v line="$line" -v commit="$commit" '!done && /^command:/ { print line; if (commit != "") print "heelr-commit: " commit; done = 1; next } { print }' "$template" > "$dir/$(basename "$template")"
         echo "installed $(basename "$template" .md): $line"
     done
-    if [ -n "${skipped:-}" ]; then echo "install-templates: a template was skipped, run just install-cli and try again" >&2; exit 1; fi
 
 # Copy the playbooks Heelr ships, and the reviewers they name, into Heelr's config folder, beside your own
 install-playbooks dir="":

@@ -57,7 +57,7 @@ pub(crate) fn command(hc: &HcCli, command: RunCommand) -> anyhow::Result<(String
                 ExitCode::SUCCESS,
             ))
         }
-        RunCommand::Session => crate::session::command(hc),
+        RunCommand::Session => crate::start::session(hc),
         RunCommand::Status { text, done } => {
             let progress = run::report_progress(hc, &root, &text, done, run::now())?;
             let recorded = format!("recorded for run {}", progress.run);

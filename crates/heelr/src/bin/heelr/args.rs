@@ -36,7 +36,7 @@ pub(crate) struct Cli {
 
 /// Who runs each command, by its name. `heelr --commands` lists the engineer's, and a test
 /// fails when a command has no audience here, or has two.
-pub(crate) const AUDIENCE: [(&str, Audience); 23] = [
+pub(crate) const AUDIENCE: [(&str, Audience); 24] = [
     ("status", Audience::Both),
     ("inbox", Audience::Both),
     ("state", Audience::Both),
@@ -50,6 +50,7 @@ pub(crate) const AUDIENCE: [(&str, Audience); 23] = [
     ("resume", Audience::Engineer),
     ("run", Audience::Agent),
     ("news", Audience::Agent),
+    ("start", Audience::Agent),
     ("session", Audience::Agent),
     ("report", Audience::Both),
     ("review", Audience::Both),
@@ -234,7 +235,10 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: NewsCommand,
     },
-    /// Print the arguments that give this terminal's Claude Code its session, and record the session. Only a template's command runs this
+    /// Run this terminal's agent, with a session it records and the limits of the terminal's role. Only a template's command runs this
+    Start,
+    /// Print the arguments that give this terminal's agent its session, and record the session. A template installed before 2026-12-22 still runs this
+    #[command(hide = true)]
     Session,
     /// Build the page that shows a space's progress outside Herdr
     Report {

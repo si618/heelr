@@ -69,6 +69,8 @@ fn skill_names_every_command() {
 
     let missing: Vec<&str> = command
         .get_subcommands()
+        // `--help` leaves a hidden command out, which only an older template runs.
+        .filter(|subcommand| !subcommand.is_hide_set())
         .map(|subcommand| subcommand.get_name())
         .filter(|name| {
             !SKILL.contains(&format!("`heelr {name}"))
@@ -81,6 +83,26 @@ fn skill_names_every_command() {
         Vec::<&str>::new(),
         "add these commands to skill.md, which `heelr --skill` prints"
     );
+}
+
+#[test]
+fn heelr_still_runs_the_command_of_a_template_installed_before_heelr_start_and_hides_it() {
+    let command = Cli::command();
+
+    let hidden: Vec<&str> = command
+        .get_subcommands()
+        .filter(|subcommand| subcommand.is_hide_set())
+        .map(|subcommand| subcommand.get_name())
+        .collect();
+
+    assert_eq!(hidden, ["session"]);
+    for args in [
+        ["heelr", "session"].as_slice(),
+        &["heelr", "run", "session"],
+    ] {
+        let parsed = Cli::command().try_get_matches_from(args);
+        assert!(parsed.is_ok(), "{args:?}: {parsed:?}");
+    }
 }
 
 /// The commands of `command` a shell is offered for `typed`, as clap_complete finds them.
@@ -165,7 +187,13 @@ fn engineers_commands_leave_out_the_ones_only_an_agent_runs() {
         .map(|line| line.command.as_str())
         .collect();
 
-    for agents in ["heelr run", "heelr session", "heelr watch", "heelr news"] {
+    for agents in [
+        "heelr run",
+        "heelr start",
+        "heelr session",
+        "heelr watch",
+        "heelr news",
+    ] {
         assert!(!names.contains(&agents), "{names:?}");
     }
     assert!(names.contains(&"heelr pause"), "{names:?}");
@@ -181,9 +209,9 @@ fn engineers_commands_leave_out_the_ones_only_an_agent_runs() {
 
 /// The commands the diagram leaves out, because they don't explain the architecture.
 /// `heelr --help` lists them. A new command gets a chip in the diagram or a place here.
-const NOT_DRAWN: [&str; 10] = [
-    "state", "clean", "doctor", "undock", "session", "settings", "playbook", "reviewer", "demo",
-    "watch",
+const NOT_DRAWN: [&str; 11] = [
+    "state", "clean", "doctor", "undock", "start", "session", "settings", "playbook", "reviewer",
+    "demo", "watch",
 ];
 
 /// The diagram from the heading of its `heelr CLI` box on, where the chips are. A word

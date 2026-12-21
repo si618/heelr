@@ -130,6 +130,19 @@ fn is_claude_takes_its_name_or_a_path_to_it() {
 }
 
 #[test]
+fn check_reads_heelr_start_as_the_default_agent() {
+    let home = Home::new();
+    let shipped = "---\ncommand: heelr start\n---\n";
+    let installed = "---\ncommand: export PATH='/usr/bin':\"$PATH\"; exec heelr start\n---\n";
+
+    for template in [shipped, installed] {
+        let skills = check(&names(&["tdd"]), Some(template), &home.places());
+
+        assert_eq!(unavailable(&skills), [("tdd", &Why::NotInstalled)]);
+    }
+}
+
+#[test]
 fn check_skips_a_drover_that_runs_another_agent() {
     let home = Home::new();
 

@@ -88,6 +88,7 @@ fn start_labels_the_reviewer_with_its_space_role_review_and_round() {
             ("heelr.reviewer".to_string(), "standards".to_string()),
             ("heelr.review".to_string(), name_of(&repo)),
             ("heelr.round".to_string(), "1".to_string()),
+            ("heelr.agent".to_string(), "claude-code".to_string()),
         ]
     );
 }

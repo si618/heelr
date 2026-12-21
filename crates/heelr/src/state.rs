@@ -323,7 +323,7 @@ impl Space {
         Log::new(self.dir.join("progress.jsonl"))
     }
 
-    /// The agent session each terminal Heelr started began with, which `heelr session` records.
+    /// The agent session each terminal Heelr started began with, which `heelr start` records.
     pub fn sessions(&self) -> Log {
         Log::new(self.dir.join("sessions.jsonl"))
     }

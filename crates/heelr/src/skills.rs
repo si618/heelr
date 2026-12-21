@@ -28,7 +28,7 @@ use crate::git;
 use crate::hc::DROVER_TEMPLATE;
 use crate::hc::Role;
 use crate::playbook;
-use crate::profile::CLAUDE_CODE;
+use crate::profile::{self, CLAUDE_CODE};
 use crate::stamp;
 use crate::state::{Platform, Space};
 use crate::status::Entry;
@@ -215,7 +215,7 @@ fn count(n: usize, what: &str) -> String {
 }
 
 /// The program the template `text` runs: the word after `exec` in its `command:` line, or
-/// else its first word. `just install-templates` writes `export PATH=...; exec <program>`.
+/// else its first word. `just install-templates` writes `export PATH=...; exec <command>`.
 /// `None` when it has no command.
 pub fn program(text: &str) -> Option<String> {
     let command = playbook::front(text, "command:");
@@ -225,11 +225,15 @@ pub fn program(text: &str) -> Option<String> {
     Some(after_exec.unwrap_or(first).to_string())
 }
 
-/// Whether `program` is Claude Code, by its name or by a path that ends in it.
+/// Whether `program` is `name`, by itself or as a path that ends in it.
+fn is(program: &str, name: &str) -> bool {
+    let file = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    file.trim_suffix(".exe") == name
+}
+
+/// Whether `program` is Claude Code, which a template installed before `heelr start` names.
 fn is_claude(program: &str) -> bool {
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    let name = name.trim_suffix(".exe");
-    name == CLAUDE_CODE.program
+    is(program, CLAUDE_CODE.program)
 }
 
 /// Checks the skills the space's copy of its playbook names, for the agent the drover's
@@ -310,6 +314,8 @@ pub fn check(named: &[String], template: Option<&str>, places: &Places) -> Skill
     };
     match program(template) {
         Some(program) if is_claude(&program) => {}
+        // `heelr start` runs the agent `heelr up` labels the drover with, which is the default.
+        Some(program) if is(&program, "heelr") && profile::DEFAULT == CLAUDE_CODE.name => {}
         Some(program) => {
             return Skills::Skipped {
                 reason: format!(

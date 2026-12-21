@@ -6,6 +6,7 @@ use serde::Serialize;
 use crate::demo::Notice;
 use crate::dock::{self, Held};
 use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS, space_shown};
+use crate::profile::CLAUDE_CODE;
 use crate::review;
 use crate::stamp;
 use crate::status::{self, Entry};
@@ -40,7 +41,7 @@ pub struct Report {
 #[cfg_attr(test, ts(rename = "DoctorCheck"))]
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
-    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `cli-commit`,
+    /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `agent`, `cli-commit`,
     /// `templates`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
@@ -169,6 +170,7 @@ pub fn report(install: &impl Install) -> Report {
                 }
             }
             checks.extend(layout);
+            checks.push(check_agent(install));
             checks.insert(3, check_machines(version, machines));
         }
         Err(_) => {
@@ -181,6 +183,7 @@ pub fn report(install: &impl Install) -> Report {
                 checks.push(skipped(kept.id, "the mods weren't read"));
             }
             checks.push(skipped("layout", "the layouts weren't read"));
+            checks.push(skipped("agent", "the agent wasn't looked for"));
         }
     }
 
@@ -387,6 +390,31 @@ fn check_found(
                 "hc is {program}, found on PATH. heelr isn't beside it or in ~/.local/bin, so a mod might not find heelr"
             ),
             fix: Some(INSTALL_CLI_FIX.to_string()),
+        },
+    }
+}
+
+/// `heelr start` finds the program of the agent every terminal runs. A missing one is a
+/// warning, because `heelr demo --fake` needs none.
+fn check_agent(install: &impl Install) -> Check {
+    let id = "agent";
+    let program = CLAUDE_CODE.program;
+    match install.finds_agent(program) {
+        Ok(()) => Check {
+            id,
+            outcome: Outcome::Ok,
+            summary: format!("a terminal finds `{program}`, the agent Heelr starts"),
+            fix: None,
+        },
+        Err(error) => Check {
+            id,
+            outcome: Outcome::Warn,
+            summary: format!(
+                "a terminal doesn't find `{program}`, the agent Heelr starts: {error:#}"
+            ),
+            fix: Some(format!(
+                "install `{program}` in a folder on the PATH the core started with, or in the one heelr is in"
+            )),
         },
     }
 }

@@ -66,6 +66,7 @@ fn read_starts_one_reflector_on_the_reflection_it_wrote() {
                 ("herdr.space".to_string(), "sp1".to_string()),
                 ("heelr.role".to_string(), "reflector".to_string()),
                 ("heelr.reflection".to_string(), "1".to_string()),
+                ("heelr.agent".to_string(), "claude-code".to_string()),
             ],
             parent: Parent::None,
             name: Some("reflector-1-sp1".to_string()),
@@ -344,6 +345,14 @@ fn read_in_a_fake_demo_gives_a_fake_reflector_a_scenario_that_cites_the_first_le
         launched[0]
             .labels
             .contains(&(DEMO_LABEL.to_string(), "1".to_string())),
+        "{:?}",
+        launched[0].labels
+    );
+    assert!(
+        launched[0]
+            .labels
+            .iter()
+            .all(|(key, _)| key != "heelr.agent"),
         "{:?}",
         launched[0].labels
     );

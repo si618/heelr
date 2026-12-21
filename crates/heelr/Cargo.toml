@@ -26,6 +26,10 @@ toml = { workspace = true, default-features = false, features = [
 ] }
 uuid = { workspace = true, features = ["v4"] }
 
+# Windows alone keeps `heelr` running beside the agent it starts, so it has to pass over Ctrl+C.
+[target.'cfg(windows)'.dependencies]
+ctrlc.workspace = true
+
 [dev-dependencies]
 heelr-fake-agent.workspace = true
 # Only `std`: the tests need no forking or timeouts.

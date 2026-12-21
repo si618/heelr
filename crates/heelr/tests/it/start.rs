@@ -1,0 +1,130 @@
+//! `heelr start` as the command of a template, in a terminal of a real `hc` core. The `claude`
+//! it runs is `heelr-fake-agent` under that name, or isn't there, so no test starts a real agent.
+
+use std::env;
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::common::{HEELR, Herd, PATIENCE, with_role};
+
+/// Installs the worker's template with the command line `command`.
+fn install(herd: &Herd, command: &str) {
+    let template = format!("---\ncommand: {command}\n---\n\nYou're a worker.\n");
+    let folder = herd.home.path().join("config/herdr-core/templates");
+    fs::write(folder.join("heelr-worker.md"), template).unwrap();
+}
+
+/// A folder in the herd's own that holds only `claude`, which is the fake agent.
+fn folder_with_claude(herd: &Herd) -> PathBuf {
+    let bin = herd.home.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let fake = Path::new(HEELR).parent().unwrap().join("heelr-fake-agent");
+    symlink(fake, bin.join("claude")).unwrap();
+    bin
+}
+
+/// The `hc` the tests run, by its path.
+fn hc() -> PathBuf {
+    env::split_paths(&env::var_os("PATH").unwrap())
+        .map(|folder| folder.join("hc"))
+        .find(|hc| hc.is_file())
+        .unwrap()
+}
+
+fn terminal(herd: &Herd, address: &str) -> Value {
+    serde_json::from_str(&herd.hc(&["get", address, "--json"])).unwrap()
+}
+
+/// Waits until `reached` says the terminal `address` is in the state `what` describes.
+fn wait_for(herd: &Herd, address: &str, what: &str, reached: impl Fn(&Value) -> bool) -> Value {
+    let start = Instant::now();
+    loop {
+        let detail = terminal(herd, address);
+        if reached(&detail) {
+            return detail;
+        }
+        assert!(
+            start.elapsed() < PATIENCE,
+            "{what} didn't happen: {detail:#}"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn heelr_start_gives_its_terminal_to_the_agent_which_gets_its_task_and_reports_its_status() {
+    let herd = Herd::start();
+    let bin = folder_with_claude(&herd);
+    // The form `just install-templates` writes.
+    install(
+        &herd,
+        &format!(
+            "export PATH='{}':\"$PATH\"; exec heelr start",
+            bin.display()
+        ),
+    );
+
+    let address = herd.start_run("fix-anchors", &json!([{ "say": "played its scenario" }]));
+
+    let detail = wait_for(&herd, &address, "the agent in the foreground", |detail| {
+        detail["foreground"]["name"] == "claude" && detail["turn"] == 1
+    });
+    let sessions = fs::read_to_string(herd.state().join("spaces/sp1/sessions.jsonl")).unwrap();
+    let session: Value = serde_json::from_str(sessions.trim()).unwrap();
+    let argv: Vec<&str> = detail["foreground"]["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        argv[..6],
+        [
+            "claude",
+            "--session-id",
+            session["session"].as_str().unwrap(),
+            "-n",
+            "fix-anchors",
+            "--settings"
+        ]
+    );
+    assert_eq!(argv.len(), 7, "{argv:?}");
+    // `exec` keeps the process `hc` started, so what `hc` signals and waits for is the agent.
+    assert_eq!(detail["foreground"]["pid"], detail["pid"]);
+    assert_eq!(detail["labels"]["heelr.agent"], "claude-code");
+    assert_eq!(session["agent"], "claude-code");
+    assert!(herd.hc(&["read", &address]).contains("played its scenario"));
+}
+
+#[test]
+fn heelr_start_says_in_its_terminal_that_the_agent_was_not_found_and_ends() {
+    let herd = Herd::start();
+    let empty = herd.home.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    install(
+        &herd,
+        &format!(
+            "export PATH='{}' HEELR_HC='{}'; exec '{HEELR}' start",
+            empty.display(),
+            hc().display()
+        ),
+    );
+    let brief = herd.scenario("fix-anchors", &json!([]));
+
+    let started = herd.json(&["run", "start", "fix-anchors", "--brief", &brief]);
+
+    let address = started["address"].as_str().unwrap();
+    let detail = terminal(&herd, address);
+    let screen = herd.hc(&["read", address, "--lines", "50"]);
+    assert_eq!(started["task_sent"], false, "{started:#}");
+    assert_eq!(started["reason"], "it exited before it was ready");
+    assert_eq!(detail["exit_code"], 1, "{detail:#}");
+    assert!(screen.contains("couldn't start `claude`"), "{screen}");
+    assert!(screen.contains("No such file or directory"), "{screen}");
+    assert_eq!(with_role(&herd.status(), "worker").len(), 0);
+}

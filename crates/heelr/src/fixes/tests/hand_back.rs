@@ -130,6 +130,7 @@ fn hand_back_resumes_the_session_of_a_worker_whose_terminal_ended() {
         (ROLE_LABEL, Role::Worker.as_str()),
         (RUN_LABEL, "fix-anchors"),
         (SESSION_LABEL, SESSION),
+        (AGENT_LABEL, "claude-code"),
     ]
     .map(|(key, value)| (key.to_string(), value.to_string()));
     assert_eq!(launched[0].labels, labels);

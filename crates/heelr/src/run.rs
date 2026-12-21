@@ -17,6 +17,7 @@ use crate::hc::{
     SPACE_LABEL, find_labelled, require_template, space_of, task_not_sent, terminal_name,
     worker_template,
 };
+use crate::profile;
 use crate::session::Session;
 use crate::state::{Space, write_whole};
 
@@ -276,16 +277,20 @@ pub(crate) fn template_of(space: &Space) -> &'static str {
 }
 
 /// The launch of a worker for `run`, with `task` as what it's told first. `resume` names
-/// the agent session a worker that's started again takes up, and `cwd` the folder it
-/// starts in.
+/// the session a worker that's started again takes up, on the agent that session is for, and
+/// `cwd` the folder it starts in.
 pub(crate) fn launch(
     space: &Space,
     space_id: &str,
     run: &str,
     task: String,
-    resume: Option<&str>,
+    resume: Option<&Session>,
     cwd: Option<PathBuf>,
 ) -> Launch {
+    let agent = resume
+        .and_then(|session| session.agent.as_deref())
+        .unwrap_or(profile::DEFAULT);
+    let fake = space.demo().is_some_and(|demo| demo.fake);
     let labels = [
         (SPACE_LABEL, space_id),
         (ROLE_LABEL, Role::Worker.as_str()),
@@ -296,8 +301,9 @@ pub(crate) fn launch(
         task,
         labels: labels
             .into_iter()
-            .chain(resume.map(|session| (SESSION_LABEL, session)))
+            .chain(resume.map(|session| (SESSION_LABEL, session.session.as_str())))
             .map(|(key, value)| (key.to_string(), value.to_string()))
+            .chain(profile::label(fake, agent))
             .chain(
                 space
                     .demo()

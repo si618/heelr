@@ -443,6 +443,22 @@ impl Install for HcCli {
         Ok(self.run_within(&args, REMOTE_LIMIT)?)
     }
 
+    fn finds_agent(&self, program: &str) -> anyhow::Result<()> {
+        let file = format!("{program}{}", env::consts::EXE_SUFFIX);
+        let beside_heelr = self.heelr_folder.as_deref().map(Path::new);
+        let beside_hc = Path::new(&self.program).parent();
+        if [beside_heelr, beside_hc]
+            .into_iter()
+            .flatten()
+            .any(|folder| folder.is_absolute() && folder.join(&file).is_file())
+        {
+            return Ok(());
+        }
+        let args = ["exec", "--timeout", EXEC_TIMEOUT_SECS, program, "--version"];
+        self.run_within(&args, REMOTE_LIMIT)?;
+        Ok(())
+    }
+
     fn heelr_on(&self, machine: &str) -> anyhow::Result<String> {
         let args = [
             "exec",
@@ -995,6 +1011,36 @@ mod tests {
             "waited {:?}",
             started.elapsed()
         );
+    }
+
+    /// An `hc` that a `heelr` runs from `heelr_folder`. Each call to it fails, because
+    /// this test program knows none of `hc`'s options.
+    fn hc_that_fails(heelr_folder: &Path) -> HcCli {
+        HcCli {
+            program: env::current_exe().unwrap().into_os_string(),
+            heelr_folder: Some(heelr_folder.to_str().unwrap().to_string()),
+            ..HcCli::from_env()
+        }
+    }
+
+    #[test]
+    fn finds_agent_finds_a_program_beside_heelr_that_the_core_does_not() {
+        let folder = tempfile::tempdir().unwrap();
+        let agent = format!("claude{}", env::consts::EXE_SUFFIX);
+        std::fs::write(folder.path().join(agent), "").unwrap();
+
+        let found = hc_that_fails(folder.path()).finds_agent("claude");
+
+        assert!(found.is_ok(), "{found:?}");
+    }
+
+    #[test]
+    fn finds_agent_returns_the_failure_of_the_core_for_a_program_that_is_nowhere() {
+        let folder = tempfile::tempdir().unwrap();
+
+        let found = hc_that_fails(folder.path()).finds_agent("claude");
+
+        assert_matches!(error_of(&found), Some(Error::HcFailed { .. }));
     }
 
     #[test]
