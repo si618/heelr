@@ -1,6 +1,6 @@
 # Dependencies
 
-Heelr's Rust dependencies are pinned in `Cargo.lock`, and every cargo command in the `justfile` passes `--locked`. Each version is declared once, in the root `Cargo.toml`'s `[workspace.dependencies]`, and each crate asks for the features it uses. Three more guards stand between a new release and a build here.
+Heelr's Rust dependencies are pinned in `Cargo.lock`, and every cargo command in the `justfile` passes `--locked`. Each version is declared once, in the root `Cargo.toml`'s `[workspace.dependencies]`, and each crate asks for the features it uses. Cargo delays new releases, and CI checks advisories, licences, bans, and sources.
 
 | Guard        | What it does                                                                                             | Where                |
 | ------------ | -------------------------------------------------------------------------------------------------------- | -------------------- |

@@ -2,8 +2,7 @@
 [advisories]
 # Ignore an advisory only with its ID and a reason, as in
 # `ignore = [{ id = "<advisory ID>", reason = "..." }]`.
-# The defaults, `workspace`, fail only on a direct dependency. `unmaintained` was `all` until
-# 0.22.0.
+# The defaults, `workspace`, fail only on a direct dependency.
 unmaintained = "all"
 unsound = "all"
 yanked = "deny"

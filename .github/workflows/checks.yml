@@ -27,10 +27,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides which jobs a pull request's changes can affect, with `just changes`, which lists
-  # the paths each job covers. A pull request's checkout is its merge commit, and the merge
-  # queue's is the commit it would merge, so HEAD^1 is the base in both, as in site.yml.
-  # Every other event runs every job.
+  # Decides which jobs the changes since HEAD^1, the base of a pull request or a merge queue's
+  # commit, can affect, with `just changes`. Every other event runs every job.
   changes:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -150,10 +148,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       RUST_AFFECTED: ${{ needs.changes.result != 'success' || needs.changes.outputs.rust == 'true' }}
-      # Line tables keep a backtrace's file and line, and build and link faster than full
-      # debug information, which matters most on Windows. The tests need none, which keeps
-      # the cache small.
+      # Line tables keep a backtrace's file and line, and link faster than full debug information.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # The tests need no debug information, which keeps the cache small.
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - name: Say why the steps skip

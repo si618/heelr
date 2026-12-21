@@ -470,8 +470,8 @@ check-mods app="":
     done
     if [ -n "$failed" ]; then echo "check-mods: failed:$failed" >&2; exit 1; fi
 
-# Run every offline check: `just check`, the Rust lint, and the tests
-verify: check clippy test
+# Run every check: `just check`, the dependency checks, the Rust lint, and the tests
+verify: check audit deny clippy test
 
 # From WSL, lint the CLI for Windows and run its tests on the `hc` machine `machine`
 verify-windows machine="windows":
