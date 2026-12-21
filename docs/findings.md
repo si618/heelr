@@ -214,7 +214,7 @@ Each is marked where the plan uses it:
 - Whether `CODEX_THREAD_ID` is set in a command Codex runs
 - Whether `heelr` reaches `hc` from inside Codex's sandbox
 - Whether Codex treats a worktree as a project root, keeps trust for each path, or takes trust from `-c`
-- agy's `app` word, whether its `write_file` deny covers commands in its sandbox, and how it takes `hc send`'s text
+- Whether agy's `write_file` deny covers commands in its sandbox. Its `app` word and how it takes `hc send`'s text were seen on 2026-12-20: [Waking an agent for news](#waking-an-agent-for-news)
 
 ### Evidence
 
@@ -225,3 +225,31 @@ Each is marked where the plan uses it:
 - **Pi:** 1.10.0 under `~/.pi/agent/install/releases/1.10.0/`: `docs/sessions.md`, `docs/session-format.md`, `docs/security.md`, `docs/extensions.md`, `docs/configuration.md`, `docs/windows.md`, `docs/terminal-setup.md`, `docs/slash-commands.md`, `CHANGELOG.md`, `dist/modes/interactive/program-status-reporter.js`, and `pi-tui/dist/program-status.js`, and a session record.
 - **Codex:** 0.167.2's `--help`, `resume --help`, and `migrate-rollouts --help`, and a session file of 2026-11-30. [openai/codex](https://github.com/openai/codex) at `rust-v0.177.4`: `codex-rs/tui/src/terminal_program_status.rs`, `terminal_capabilities.rs`, `daemon_startup.rs`, `app/terminal_resume.rs`, `codex-rs/execpolicy/README.md`, and `docs/install.md`. Its documentation: [AGENTS.md](https://developers.openai.com/codex/guides/agents-md), [Rules](https://developers.openai.com/codex/exec-policy), [Sandboxing](https://developers.openai.com/codex/sandboxing), [Agent approvals and security](https://developers.openai.com/codex/agent-approvals-security), [Hooks](https://developers.openai.com/codex/hooks), [Configuration reference](https://developers.openai.com/codex/config-reference), and [Windows sandbox](https://developers.openai.com/codex/windows).
 - **agy:** 1.5.29's `--help`, the changelog in its binary from 1.0.0 to 1.5.28, `~/.gemini/`, and the schema of one conversation's SQLite file. [Agent permissions](https://antigravity.google/docs/permissions.md) and [Sandbox](https://antigravity.google/docs/sandbox.md).
+
+## Waking an agent for news
+
+Seen on 2026-12-20 on Linux, for [heelr#175](https://github.com/si618/heelr/issues/175): whether an agent can start a turn when news waits, without a line typed into its prompt. Each agent ran in a session started for the purpose, against a local fake model server. [PLAN.md: What a profile holds](../PLAN.md#what-a-profile-holds) takes each agent's `news_wait` from here.
+
+- **Codex 0.179.0 can't be woken.** Its documentation says "Finishing a background hook doesn't start a new turn", and it reads a hook's output only inside a turn (`core/src/hook_runtime.rs` and `core/src/session/turn.rs` at `rust-v0.179.0`). `wake_on_agent_messages` wakes it only for Codex's own agents, and is marked as under development.
+- **Pi 1.10.0 can, through an extension.** An extension calls `pi.sendMessage` with `triggerTurn: true` (`docs/extensions.md` in the package).
+  - It started a turn in an idle session, and a half-typed draft stayed unsent and unchanged.
+  - With `deliverAs: "followUp"`, news during a turn waited and ran when the turn ended.
+  - Nothing needed starting again after a turn, an interrupt, or `/new`.
+- **agy 1.6.1 can, through a background command.** When a command its `run_command` tool started ends, agy starts a turn with the output. Its hooks can't wake it, because they run synchronously.
+  - It started a turn in an idle session, and a half-typed draft stayed unsent and unchanged.
+  - News during a turn arrived after the current step. During a permission prompt it waited, and arrived with the approved tool's result.
+  - Each wake ends the wait, so the agent starts it again. A manual `/compact` kept the wait.
+  - After an interrupt, the wait ran to its end and its result was lost. No wake came, then or with the next message.
+  - A plain background command keeps agy's status at `working` until it ends. With `IsDaemon: true` the status goes to `done`, and the wake still comes. The model chooses that option, so a drover that leaves it out shows `working` throughout.
+  - agy reports its app to `hc` as `antigravity`, not `agy`.
+- **All three take a typed line word for word,** with its `<hc from>` tag. All three report a status to `hc`, so `hc` tags messages to and from each.
+- **`hc`'s tag turns a sent `/compact` into a plain message in Pi,** so `hc send` can't run a slash command there.
+
+### Not tested
+
+- Pi after a real compaction, because the test session was too small to compact.
+- News that arrives while a Pi extension's dialog is open, or while Codex waits on an approval.
+- Whether a second client can start a turn on a Codex server's thread. Heelr runs Codex without its server.
+- agy's automatic compaction, whether a `--settings` allow rule for `heelr news wait` skips its approval prompt, and whether a real model sets `IsDaemon` when the template asks.
+- macOS and Windows, for all three agents.
+- How often `heelr news wait` catches news that `hc send` couldn't deliver.
