@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn read_prints_the_file_of_a_submission() {
     let (_state, repo, space) = commented();
-    let submitted = submit_as(&with_worker(), &space, &repo, Verdict::RequestChanges).unwrap();
+    let submitted = submit_as(&with_worker(), &space, &repo, Finish::Send).unwrap();
 
     let read = read(&space, repo.path(), "S1").unwrap();
 
@@ -15,16 +15,16 @@ fn read_prints_the_file_of_a_submission() {
     assert_eq!(read.round, 1);
     assert_eq!(Some(&read.path), submitted.path.as_ref());
     assert!(read.to_text().starts_with("# The engineer's review: "));
-    assert!(read.to_text().ends_with("say why with `--wontfix`."));
+    assert_eq!(read.fixes, ["C1"]);
 }
 
 #[test]
 fn read_prints_the_submission_its_id_names() {
     let (_state, repo, space) = commented();
     let hc = with_worker();
-    submit_as(&hc, &space, &repo, Verdict::RequestChanges).unwrap();
+    submit_as(&hc, &space, &repo, Finish::Send).unwrap();
     comment_on(&space, &repo, 1, "and this");
-    submit_as(&hc, &space, &repo, Verdict::Comment).unwrap();
+    submit_as(&hc, &space, &repo, Finish::Send).unwrap();
 
     let read = read(&space, repo.path(), "S2").unwrap();
 
@@ -35,7 +35,7 @@ fn read_prints_the_submission_its_id_names() {
 #[test]
 fn read_refuses_a_file_whose_id_the_log_does_not_hold() {
     let (_state, repo, space) = commented();
-    submit_as(&with_worker(), &space, &repo, Verdict::RequestChanges).unwrap();
+    submit_as(&with_worker(), &space, &repo, Finish::Send).unwrap();
     fs::write(space.submission(&name_of(&repo), "S9"), "not a submission").unwrap();
 
     let refused = read(&space, repo.path(), "S9").unwrap_err();
@@ -49,7 +49,7 @@ fn read_refuses_a_file_whose_id_the_log_does_not_hold() {
 #[test]
 fn read_refuses_an_id_the_log_does_not_hold_and_an_approval_with_no_file() {
     let (_state, repo, space) = reviewed();
-    submit_as(&with_worker(), &space, &repo, Verdict::Approve).unwrap();
+    submit_as(&with_worker(), &space, &repo, Finish::Approve).unwrap();
     let approval = read(&space, repo.path(), "S1").unwrap_err();
     let unknown = read(&space, repo.path(), "S2").unwrap_err();
 

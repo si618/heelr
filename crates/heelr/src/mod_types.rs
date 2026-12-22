@@ -11,7 +11,7 @@ use ts_rs::{Config, TS};
 
 use crate::doctor::mod_schema;
 use crate::{
-    ask, clean, comments, decisions, demo, diff, finish, findings, fixes, hc, inbox, learn, pause,
+    ask, clean, comments, decisions, demo, diff, findings, finish, fixes, hc, inbox, learn, pause,
     review, run, settings, space_state, status, submit, threads, up, waiting, watch,
 };
 

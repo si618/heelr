@@ -222,7 +222,10 @@ pub fn open(space: &Space, folder: &Path, id: &str, at: u64) -> anyhow::Result<D
             let decided = Decided {
                 schema: review::SCHEMA,
                 on: thread.id,
-                decision: thread.decision.filter(|made| made.sent.is_none()).map(|made| made.made),
+                decision: thread
+                    .decision
+                    .filter(|made| made.sent.is_none())
+                    .map(|made| made.made),
                 did: "is read".to_string(),
             };
             Ok((thread.unopened.then_some(Entry::Opened(opened)), decided))

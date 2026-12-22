@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 
 use super::news::{Kind, News};
-use crate::reach::Reach;
 use crate::hc::{
     AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
 };
+use crate::reach::Reach;
 use crate::run::{Delivery, Progress};
 
 /// How far a run has got, as the watcher last saw it.

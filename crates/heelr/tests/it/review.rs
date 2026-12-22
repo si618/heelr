@@ -185,7 +185,7 @@ fn review_diff_prints_a_rounds_rows_with_a_finding_on_its_line() {
 }
 
 #[test]
-fn review_mark_and_follow_up_take_a_finding_and_submit_sends_both() {
+fn review_decide_takes_a_finding_and_approve_sends_what_to_leave() {
     let herd = Herd::start();
     let work = herd.repository();
     let in_work = |args: &[&str]| herd.in_folder(&work, HEELR, args);
@@ -211,44 +211,49 @@ fn review_mark_and_follow_up_take_a_finding_and_submit_sends_both() {
     let found = as_reviewer(&herd, &work, &finding);
     assert!(found.status.success(), "{found:?}");
 
-    let marked = in_work(&["review", "mark", "F1", "--down", "--space", SPACE]);
-    let followed = in_work(&[
-        "review",
-        "follow-up",
-        "F1",
-        "--body",
-        "main reads two",
-        "--space",
-        SPACE,
-    ]);
-    let unknown = in_work(&["review", "mark", "F7", "--up", "--space", SPACE]);
-    let submit = ["review", "submit", "--verdict", "comment", "--json"];
-    let submitted = in_work(&[&submit[..], &["--space", SPACE]].concat());
+    let decide = |id| {
+        [
+            "review", "decide", id, "--leave", "--kind", "reads", "--space", SPACE,
+        ]
+    };
+    let decided = in_work(&decide("F1"));
+    let unknown = in_work(&decide("F7"));
+    let list = in_work(&["review", "finish", "--space", SPACE, "--json"]);
+    let approved = finish(&herd, &work, "approve");
 
-    assert!(marked.status.success(), "{marked:?}");
+    assert!(decided.status.success(), "{decided:?}");
     assert_eq!(
-        String::from_utf8_lossy(&marked.stdout).trim(),
-        "marked F1 👎: you dispute the finding, and your next submission tells the worker not to fix it"
+        String::from_utf8_lossy(&decided.stdout).trim(),
+        "F1 is `Leave it`, and goes when you finish"
     );
-    assert!(followed.status.success(), "{followed:?}");
     assert!(!unknown.status.success(), "{unknown:?}");
     let refused = String::from_utf8_lossy(&unknown.stderr);
     assert!(
         refused.contains("the review of work has no finding F7"),
         "{refused}"
     );
-    assert!(submitted.status.success(), "{submitted:?}");
-    let submission: Value = serde_json::from_slice(&submitted.stdout).unwrap();
-    assert_eq!(submission["marks"], json!(["F1"]), "{submission:#}");
-    assert_eq!(submission["follow_ups"], json!(["F1"]), "{submission:#}");
+    let list: Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(list["button"]["label"], "Approve round 1", "{list:#}");
+    assert!(approved.status.success(), "{approved:?}");
+    let submission: Value = serde_json::from_slice(&approved.stdout).unwrap();
+    assert_eq!(submission["decisions"], json!(["F1"]), "{submission:#}");
     let read = in_work(&["review", "read", "--submission", "S1", "--space", SPACE]);
     let file = String::from_utf8_lossy(&read.stdout).to_string();
     assert!(
-        file.contains(
-            "The engineer marked the finding 👎: the engineer disputes the finding, so don't change the code for it, and reply `--wontfix`.\n\nThe engineer followed up:\n\nmain reads two\n"
-        ),
+        file.contains("The engineer chose `Leave it`:\n\nDon't raise this kind again: reads\n"),
         "{file}"
     );
+}
+
+/// Finishes the review in `work` with `verb`, once it has read the finish list, and prints
+/// JSON.
+fn finish(herd: &Herd, work: &Path, verb: &str) -> Output {
+    let list = ["review", "finish", "--space", SPACE, "--json"];
+    let list = herd.in_folder(work, HEELR, &list);
+    let list: Value = serde_json::from_slice(&list.stdout).unwrap();
+    let stamp = list["stamp"].as_str().unwrap();
+    let args = ["review", verb, "--seen", stamp, "--space", SPACE, "--json"];
+    herd.in_folder(work, HEELR, &args)
 }
 
 #[test]
@@ -493,7 +498,7 @@ fn review_starts_a_stopped_worker_again_to_take_its_findings() {
 }
 
 #[test]
-fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_next_round() {
+fn review_send_sends_the_worker_a_pending_comment_and_its_changes_open_the_next_round() {
     let herd = Herd::start();
     let work = work_with_a_watcher(&herd);
     let deliver = json!({ "run": ["heelr", "run", "deliver"] });
@@ -533,16 +538,7 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
     let added = herd.in_folder(&work, HEELR, &comment);
     assert!(added.status.success(), "{added:?}");
 
-    let submit = [
-        "review",
-        "submit",
-        "--verdict",
-        "request-changes",
-        "--space",
-        SPACE,
-        "--json",
-    ];
-    let submitted = herd.in_folder(&work, HEELR, &submit);
+    let submitted = finish(&herd, &work, "send");
     play_as(&herd, "standards", Some(&reviewer), &finds_nothing());
     play_as(&herd, "security", Some(&security), &finds_nothing());
     play_as(&herd, "adversary", Some(&adversary), &finds_nothing());
@@ -560,7 +556,7 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
     let read = herd.in_folder(&work, HEELR, &read);
     let text = String::from_utf8_lossy(&read.stdout);
     assert!(
-        text.contains("### C1: `change.txt:1`\n\nadd two"),
+        text.contains("### C1: `change.txt:1`\n\nThe engineer said:\n\nadd two"),
         "{read:?}"
     );
     assert_eq!(
@@ -570,7 +566,7 @@ fn review_submit_sends_the_worker_a_pending_comment_and_its_changes_open_the_nex
 }
 
 #[test]
-fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat() {
+fn review_approve_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat() {
     // The core's heartbeat comes once an hour, so only the drover's label can bring the
     // watcher to the verdict while the test waits.
     let herd = Herd::start_with(&[("HC_HEARTBEAT_MS", "3600000")]);
@@ -604,8 +600,7 @@ fn review_submit_tells_the_drover_of_an_approval_without_waiting_for_a_heartbeat
             .is_some_and(|drover| drover["status"] == "idle")
     });
     thread::sleep(Duration::from_secs(10));
-    let submit = ["review", "submit", "--verdict", "approve", "--space", SPACE];
-    let submitted = herd.in_folder(&work, HEELR, &submit);
+    let submitted = finish(&herd, &work, "approve");
     herd.wait_for("the news that the run is approved", |status| {
         news_of(status, "fix")
             .last()

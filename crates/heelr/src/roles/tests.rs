@@ -126,9 +126,10 @@ fn runs_follows_the_table_each_command_is_built_for() {
             ("heelr review reply", vec!["worker"]),
             ("heelr review comment", vec!["the engineer"]),
             ("heelr review ask", vec!["the engineer"]),
-            ("heelr review submit", vec!["the engineer"]),
-            ("heelr review mark", vec!["the engineer"]),
-            ("heelr review follow-up", vec!["the engineer"]),
+            ("heelr review decide", vec!["the engineer"]),
+            ("heelr review open", vec!["the engineer"]),
+            ("heelr review send", vec!["the engineer"]),
+            ("heelr review approve", vec!["the engineer"]),
             ("heelr reflect", vec!["the engineer", "drover"]),
             ("heelr reflect show", vec!["the engineer", "drover"]),
             ("heelr reflect suggest", vec!["reflector"]),
@@ -251,10 +252,10 @@ fn check_refuses_the_engineers_command_for_a_drover_in_another_space() {
     let demo = fake_demo();
     let hc = with_role(Some("drover"));
 
-    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+    let checked = check(&hc, Command::ReviewSend, Some(&demo));
 
     let error = checked.expect_err("a drover in sp1");
-    let expected = engineers_refusal(Command::ReviewSubmit, Role::Drover);
+    let expected = engineers_refusal(Command::ReviewSend, Role::Drover);
     assert_eq!(error.to_string(), expected);
 }
 
@@ -263,10 +264,10 @@ fn check_refuses_the_engineers_command_for_a_drover_that_names_the_demos_space()
     let demo = fake_demo();
     let hc = demo_drover("sp1", "1700");
 
-    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+    let checked = check(&hc, Command::ReviewSend, Some(&demo));
 
     let error = checked.expect_err("a drover in sp1 with the demo's label");
-    let expected = engineers_refusal(Command::ReviewSubmit, Role::Drover);
+    let expected = engineers_refusal(Command::ReviewSend, Role::Drover);
     assert_eq!(error.to_string(), expected);
 }
 
@@ -275,10 +276,10 @@ fn check_refuses_the_engineers_command_for_an_earlier_demos_drover() {
     let demo = fake_demo();
     let hc = demo_drover(FAKE_DEMO_SPACE, "1600");
 
-    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+    let checked = check(&hc, Command::ReviewSend, Some(&demo));
 
     let error = checked.expect_err("a drover of the demo that started at 1600");
-    let expected = engineers_refusal(Command::ReviewSubmit, Role::Drover);
+    let expected = engineers_refusal(Command::ReviewSend, Role::Drover);
     assert_eq!(error.to_string(), expected);
 }
 
@@ -290,10 +291,10 @@ fn check_refuses_the_engineers_command_for_a_demo_drover_with_real_agents() {
     };
     let hc = demo_drover(FAKE_DEMO_SPACE, "1700");
 
-    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+    let checked = check(&hc, Command::ReviewSend, Some(&demo));
 
     let error = checked.expect_err("a real demo's drover");
-    let expected = engineers_refusal(Command::ReviewSubmit, Role::Drover);
+    let expected = engineers_refusal(Command::ReviewSend, Role::Drover);
     assert_eq!(error.to_string(), expected);
 }
 
@@ -306,10 +307,10 @@ fn check_refuses_the_engineers_command_for_a_demo_worker() {
         (DEMO_LABEL, "1700"),
     ]);
 
-    let checked = check(&hc, Command::ReviewSubmit, Some(&demo));
+    let checked = check(&hc, Command::ReviewSend, Some(&demo));
 
     let error = checked.expect_err("the demo's worker");
-    let expected = engineers_refusal(Command::ReviewSubmit, Role::Worker);
+    let expected = engineers_refusal(Command::ReviewSend, Role::Worker);
     assert_eq!(error.to_string(), expected);
 }
 
@@ -396,11 +397,11 @@ fn check_refuses_an_unknown_role_without_naming_an_older_watcher() {
 
 #[test]
 fn engineers_command_says_it_is_the_engineers_and_names_the_role_it_found() {
-    let error = engineers_refusal(Command::ReviewSubmit, Role::Worker);
+    let error = engineers_refusal(Command::ReviewSend, Role::Worker);
 
     assert_eq!(
         error,
-        "`heelr review submit` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `worker`"
+        "`heelr review send` is the engineer's: it runs only in a terminal with no `heelr.role`, and this terminal's is `worker`"
     );
 }
 

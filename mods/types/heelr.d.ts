@@ -875,7 +875,7 @@ base: string,
  */
 snapshot: string, files: Array<DiffFile>, 
 /**
- * What the round's reviewers found, each with its verifiers' verdict.
+ * The round's own threads, and each earlier one that isn't over.
  */
 threads: Array<Thread>, 
 /**
@@ -890,74 +890,14 @@ reading: Array<Reviewer>,
  */
 read_by: Array<Reviewer>, 
 /**
- * The comments and the findings with a change the worker agreed to make and holds
- * until the engineer submits and asks for changes, by id.
- */
-agreed: Array<string>, 
-/**
- * The findings on a line the diff doesn't show, by id: a line too far from a change,
- * or a file that didn't change.
+ * The round's threads on a line or a file the diff doesn't show, by id. An earlier
+ * round's thread is on no row, because its lines are counted in its own round.
  */
 unplaced: Array<string>, 
 /**
- * What the engineer said about the round: on a line, on a file, or on all of it.
+ * What finishing the review now would send, whichever round this is.
  */
-comments: Array<Comment>, 
-/**
- * The comments on a line the diff doesn't show, or on a file that didn't change, by
- * id.
- */
-unplaced_comments: Array<string>, 
-/**
- * What the worker answered to the round's comments, the earliest first. Each names
- * its comment in `on`.
- */
-replies: Array<Reply>, 
-/**
- * What the engineer makes of the latest thing said in a thread, for each of the
- * round's comments and findings with a mark: on the worker's latest answer, or on a
- * finding the worker hasn't answered. The comments' marks come first.
- */
-marks: Array<LatestMark>, 
-/**
- * What the engineer said next on the round's comments and findings, each thread's
- * earliest first, the comments' first. Each names its comment or its finding in `on`,
- * and how many of the worker's answers to it came before it in `after`.
- */
-follow_ups: Array<FollowUp>, 
-/**
- * The round's findings that Heelr handed to the run's worker to fix, by the id their
- * thread shows. A thumb up on one goes to nobody, and a thumb down reaches a worker
- * that might be fixing it. A thumb up on any other finding tells the worker to fix it.
- */
-handed_back: Array<string>, 
-/**
- * Each submission that gave a verdict on the round or sent one of its comments. A
- * comment that none names is still pending.
- */
-submissions: Array<Submission>, 
-/**
- * The comments still pending on an earlier round, which a submission of this round
- * sends with its own. The diff has no row for them: their lines are counted in the
- * round each was made on.
- */
-pending_before: Array<Comment>, 
-/**
- * The notes of earlier rounds that no verifier judged. A later round doesn't record
- * a note again, so they're listed here for the engineer. The diff has no row for
- * them: their lines are those of the round each was recorded in.
- */
-notes_before: Array<Thread>, 
-/**
- * The comments and the findings the next submission sends a mark on, by id, on this
- * round or any other.
- */
-marks_to_send: Array<string>, 
-/**
- * The comments and the findings the next submission sends a follow-up on, by id, on
- * this round or any other.
- */
-follow_ups_to_send: Array<string>, 
+finish: FinishList, 
 /**
  * The submissions that wait for a blocked worker, by id. The space's watcher sends
  * each once the worker isn't blocked.
@@ -967,13 +907,7 @@ waiting: Array<string>,
  * What became of each submission of the review that waited for a blocked worker and
  * waits no longer: the worker the watcher sent it to, or the run that ended.
  */
-waited: Array<Waited>, 
-/**
- * The worker's answers in each thread of an earlier round that a submission of this
- * round carried a comment, a mark, a follow-up, or a held change on. This round's
- * own answers are in `replies` and `threads`.
- */
-replies_before: Array<RepliesBefore>, };
+waited: Array<Waited>, };
 
 export type DiffFile = { status: FileStatus, 
 /**
@@ -1030,17 +964,103 @@ new: number | null,
  */
 text: string, 
 /**
- * The findings on this line, by the id each one's thread shows.
+ * The threads on this line, by id.
  */
-threads?: Array<string>, 
-/**
- * The engineer's comments on this line, by id.
- */
-comments?: Array<string>, };
+threads?: Array<string>, };
 
 export type RowKind = "hunk" | "context" | "added" | "removed" | "note";
 
 export type Thread = { 
+/**
+ * `C1` or `F1`.
+ */
+id: string, 
+/**
+ * Who it's from: `you`, or the reviewer.
+ */
+from: string, round: number, 
+/**
+ * The file it's on. A thread on the whole change has none.
+ */
+file: string | null, side: Side, 
+/**
+ * The first line it's on. A thread on a whole file has none.
+ */
+line: number | null, end_line: number | null, 
+/**
+ * What it says: a finding's summary, or a comment's body.
+ */
+claim: string, 
+/**
+ * The change the worker suggests, until it's made.
+ */
+suggests: string | null, group: ThreadGroup, 
+/**
+ * The group in words that name what happened.
+ */
+state: string, decision: Made | null, 
+/**
+ * Whether a question in it has no answer yet.
+ */
+asking: boolean, 
+/**
+ * Whether the worker answered the engineer, who hasn't opened the answer.
+ */
+unopened: boolean, said: Array<ThreadTurn>, 
+/**
+ * The finding it starts with, with its verifiers' answers.
+ */
+finding: Judged | null, 
+/**
+ * The comment it starts with.
+ */
+comment: Comment | null, };
+
+export type ThreadGroup = "decide" | "sending" | "waiting" | "settled";
+
+export type ThreadTurn = { who: Who, 
+/**
+ * What they did, to go after who they are, such as ``replied `fixed` ``.
+ */
+did: string, 
+/**
+ * Their words. A decision with no note has none.
+ */
+body: string, at: number, };
+
+export type Who = "engineer" | "worker";
+
+export type Made = { sent: string | null, 
+/**
+ * The thread, by id: `C1` or `F1`.
+ */
+on: string, at: number, action: Action, 
+/**
+ * What the engineer adds.
+ */
+note: string | null, 
+/**
+ * What to stop raising in this run, in the engineer's words.
+ */
+kind: string | null, };
+
+export type Decision = { 
+/**
+ * The thread, by id: `C1` or `F1`.
+ */
+on: string, at: number, action: Action, 
+/**
+ * What the engineer adds.
+ */
+note: string | null, 
+/**
+ * What to stop raising in this run, in the engineer's words.
+ */
+kind: string | null, };
+
+export type Action = "fix" | "leave";
+
+export type Judged = { 
 /**
  * The finding the thread shows: the most serious on its line.
  */
@@ -1127,53 +1147,6 @@ note: string, };
 
 export type Proposal = "fixed" | "wontfix" | "answered" | "will-change";
 
-export type LatestMark = { 
-/**
- * The comment or the finding whose thread it's in, by id: `C1` or `F1`. It marks
- * the worker's latest answer there, or the finding itself while the worker hasn't
- * answered it.
- */
-on: string, at: number, mark: Mark, 
-/**
- * Whether a submission sends it to the worker: a thumb down or a question mark, and
- * a thumb up on a finding the worker hasn't answered and wasn't handed to fix, which
- * tells the worker to fix it. Any other thumb up goes to nobody.
- */
-goes: boolean, 
-/**
- * The submission that sent it to the worker, by id. None for a mark that goes to
- * nobody, and for one the next submission still has to send.
- */
-sent: string | null, 
-/**
- * Whether a follow-up that `heelr review follow-up --now` sent at once took it to
- * the worker, so no submission sends it.
- */
-asked: boolean, };
-
-export type Mark = "up" | "down" | "question";
-
-export type FollowUp = { 
-/**
- * The comment or the finding whose thread it's in, by id: `C1` or `F1`.
- */
-on: string, at: number, body: string, 
-/**
- * Whether it went to the worker at once.
- */
-asked: boolean, 
-/**
- * The submission that sent it to the worker, by id. None for one that went at
- * once, and for one the next submission still has to send.
- */
-sent: string | null, 
-/**
- * How many of the worker's answers in the thread came before it. The worker has
- * answered it once the thread has more answers than that. A pending one counts every
- * answer, because its submission puts it after them.
- */
-after: number, };
-
 export type Comment = { 
 /**
  * `C1`, `C2`, and so on, counted across the review's rounds.
@@ -1204,48 +1177,55 @@ code: string | null,
  * Whether it's a question that `heelr review ask` sent the worker at once. No
  * submission sends one.
  */
-asked?: boolean, };
+asked?: boolean, 
+/**
+ * What it asks of the change. A question asks nothing until it's decided.
+ */
+action?: Action, 
+/**
+ * What to stop raising in this run, on one that leaves something as it is.
+ */
+kind?: string, };
 
 export type Side = "old" | "new";
 
-export type Submission = { 
+export type FinishList = { schema: number, round: number, groups: Array<FinishGroup>, 
 /**
- * `S1`, `S2`, and so on, counted across the review's rounds.
+ * None once the round is approved and nothing waits to be sent.
  */
-id: string, 
+button: FinishButton | null, 
 /**
- * The round the verdict is on.
+ * What the button leads to, or why there's none.
  */
-round: number, at: number, verdict: SubmitVerdict, 
+outcome: string, 
 /**
- * What the engineer says about the round as a whole.
+ * What the list says, as a short string that differs when any of it does.
  */
-body: string | null, 
-/**
- * The comments that went with it, by id: each one pending on this round or an
- * earlier one, which no submission had sent.
- */
-comments: Array<string>, 
-/**
- * The comments and the findings whose thread the engineer marked with a thumb down
- * or a question mark, which went to the worker with it, by id. A log written before
- * a mark could go has none.
- */
-marks: Array<string>, 
-/**
- * The comments and the findings whose thread the engineer followed up on, by id: each
- * one with a pending follow-up, which went to the worker with it. A log written before
- * a thread could have a follow-up has none.
- */
-follow_ups: Array<string>, 
-/**
- * The comments and the findings with a change the worker had agreed to make and held
- * for this submission, by id. A verdict that asks for changes has the worker make
- * them, and any other lets them go.
- */
-agreed: Array<string>, };
+stamp: string, };
 
-export type SubmitVerdict = "request-changes" | "comment" | "approve";
+export type FinishGroup = { to: Destination, title: string, items: Array<FinishItem>, };
+
+export type Destination = "author" | "not-included";
+
+export type FinishItem = { id: string, 
+/**
+ * What goes, such as `Fix it`, or why it doesn't, such as `undecided: not verified`.
+ */
+what: string, 
+/**
+ * What the thread says, on one line.
+ */
+claim: string, place: string, 
+/**
+ * What the engineer adds, or what to stop raising.
+ */
+note: string | null, };
+
+export type FinishButton = { 
+/**
+ * Whether it approves the round. Otherwise it sends the fixes.
+ */
+approves: boolean, label: string, };
 
 export type Waited = { 
 /**
@@ -1262,17 +1242,6 @@ sent: Sent | null,
  * sent it.
  */
 ended: string | null, };
-
-export type RepliesBefore = { 
-/**
- * The thread's ids: a comment's, or a finding's and those of the findings merged
- * into it.
- */
-ids: Array<string>, 
-/**
- * What the worker answered in the thread, the earliest first.
- */
-replies: Array<Reply>, };
 
 export type Commented = { schema: number, 
 /**
@@ -1304,9 +1273,21 @@ code: string | null,
  * Whether it's a question that `heelr review ask` sent the worker at once. No
  * submission sends one.
  */
-asked?: boolean, };
+asked?: boolean, 
+/**
+ * What it asks of the change. A question asks nothing until it's decided.
+ */
+action?: Action, 
+/**
+ * What to stop raising in this run, on one that leaves something as it is.
+ */
+kind?: string, };
 
 export type Asked = { schema: number, worktree: string, 
+/**
+ * The thread the question is in, by id: a new comment's, or the one it was asked in.
+ */
+id: string, body: string, 
 /**
  * The file the worker reads.
  */
@@ -1314,37 +1295,7 @@ path: string,
 /**
  * The worker that was sent the file.
  */
-sent: Sent, 
-/**
- * `C1`, `C2`, and so on, counted across the review's rounds.
- */
-id: string, 
-/**
- * The round it was made on.
- */
-round: number, at: number, 
-/**
- * The file it's about. A comment on the round as a whole has none.
- */
-file: string | null, side: Side, 
-/**
- * The first line it's about, counted from 1 on its side. A comment on a file has
- * none.
- */
-line: number | null, 
-/**
- * The last line it's about.
- */
-end_line: number | null, body: string, 
-/**
- * The lines it's about, as its side's commit holds them.
- */
-code: string | null, 
-/**
- * Whether it's a question that `heelr review ask` sent the worker at once. No
- * submission sends one.
- */
-asked?: boolean, };
+sent: Sent, };
 
 export type Submitted = { schema: number, worktree: string, 
 /**
@@ -1362,50 +1313,46 @@ sent: Sent | null,
  */
 waits: Waits | null, 
 /**
- * The submission that already gave this verdict on the round, such as `S1`, when one
- * did. The verdict was news of the run then, so only what this one sends is news.
- */
-repeats: string | null, 
-/**
- * Whether the space's drover was labelled with the verdict, so the watcher tells it at
- * once. `None` when the submission recorded no verdict for the watcher.
+ * Whether the space's drover was labelled with the submission, so the watcher tells it at
+ * once. `None` when there was nothing to tell the watcher.
  */
 drover_label: DroverLabel | null, 
 /**
  * `S1`, `S2`, and so on, counted across the review's rounds.
  */
-id: string, 
+id: string, round: number, at: number, 
 /**
- * The round the verdict is on.
+ * A log from before 2026-12-22 calls it `verdict`.
  */
-round: number, at: number, verdict: SubmitVerdict, 
+finish: Finish, 
 /**
- * What the engineer says about the round as a whole.
- */
-body: string | null, 
-/**
- * The comments that went with it, by id: each one pending on this round or an
- * earlier one, which no submission had sent.
+ * The comments that went with it, by id.
  */
 comments: Array<string>, 
 /**
- * The comments and the findings whose thread the engineer marked with a thumb down
- * or a question mark, which went to the worker with it, by id. A log written before
- * a mark could go has none.
+ * The threads whose decision went with it, by id.
  */
-marks: Array<string>, 
+decisions: Array<string>, };
+
+export type Submission = { 
 /**
- * The comments and the findings whose thread the engineer followed up on, by id: each
- * one with a pending follow-up, which went to the worker with it. A log written before
- * a thread could have a follow-up has none.
+ * `S1`, `S2`, and so on, counted across the review's rounds.
  */
-follow_ups: Array<string>, 
+id: string, round: number, at: number, 
 /**
- * The comments and the findings with a change the worker had agreed to make and held
- * for this submission, by id. A verdict that asks for changes has the worker make
- * them, and any other lets them go.
+ * A log from before 2026-12-22 calls it `verdict`.
  */
-agreed: Array<string>, };
+finish: Finish, 
+/**
+ * The comments that went with it, by id.
+ */
+comments: Array<string>, 
+/**
+ * The threads whose decision went with it, by id.
+ */
+decisions: Array<string>, };
+
+export type Finish = "send" | "approve" | "comment";
 
 export type DroverLabel = { "outcome": "labelled", address: string, } | { "outcome": "no-drover" } | { "outcome": "failed", reason: string, };
 

@@ -2,6 +2,8 @@
 
 use std::assert_matches;
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::error::error_of;
 
@@ -14,8 +16,8 @@ fn thread(space: &Space, repo: &TempDir, path: &str, line: u32, end_line: u32) -
         ..a_finding()
     };
     findings::record(space, repo.path(), None, report, 2).unwrap();
-    let (threads, _) = findings::threads(space, &name_of(repo), 1).unwrap();
-    threads.last().unwrap().clone()
+    let entries = findings::entries(space, &name_of(repo)).unwrap();
+    threads::all(&entries, &BTreeSet::new()).pop().unwrap()
 }
 
 #[test]
@@ -30,7 +32,7 @@ fn place_puts_a_finding_on_the_last_line_it_covers() {
         ],
     )];
 
-    let unplaced = place(&mut files, &[on_both]);
+    let unplaced = place(&mut files, &[on_both], 1);
 
     assert_eq!(unplaced, Vec::<String>::new());
     assert_eq!(files[0].rows[0].threads, Vec::<String>::new());
@@ -46,7 +48,7 @@ fn place_never_puts_a_finding_on_a_removed_line_or_in_another_file() {
         file("work.txt", vec![row(Kind::Removed, Some(2), None, "gone")]),
     ];
 
-    let unplaced = place(&mut files, &[on_two]);
+    let unplaced = place(&mut files, &[on_two], 1);
 
     assert_eq!(unplaced, ["F1"]);
     assert_eq!(files[0].rows[0].threads, Vec::<String>::new());
@@ -222,9 +224,9 @@ fn to_text_prints_both_numbers_and_each_finding_under_its_line() {
              @@ -0,0 +1,2 @@\n\
              \x20 1 + alpha\n\
              \x20 2 + beta\n\
-             \x20   ^ F1 must (not verified) work.txt:2 beta is never read\n\
+             \x20   ^ F1 must (not verified) at work.txt:2: beta is never read\n    not verified\n\
              on a line the diff doesn't show\n\
-             \x20 F2 must (not verified) kept.txt:1 beta is never read",
+             \x20 F2 must (not verified) at kept.txt:1: beta is never read\n    not verified",
             name_of(&repo)
         )
     );

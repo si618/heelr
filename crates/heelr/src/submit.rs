@@ -17,10 +17,10 @@ pub use crate::drover_label::DroverLabel;
 use crate::drover_label::tell_drover;
 use crate::error::{Error, advice};
 use crate::findings::{self, Entry};
-use crate::fixes::{self, Parcel, Reached, Sent};
 use crate::finish;
-use crate::reach::Reach;
+use crate::fixes::{self, Parcel, Reached, Sent};
 use crate::hc::{Detail, Hc, Role, live_terminals, task_not_sent};
+use crate::reach::Reach;
 use crate::review::{self, Round};
 use crate::reviewing;
 use crate::state::{Space, write_whole};
@@ -509,13 +509,12 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sends: &[Thread]
 /// The submissions that say something of round `n`, the
 /// earliest first: each one on the round, and each later one that sent something in one of
 /// its threads.
-pub(crate) fn of_round(
-    entries: &[Entry],
-    threads: &[Thread],
-    n: u32,
-) -> Vec<Submission> {
-    let made_on_round =
-        |id: &String| threads.iter().any(|thread| thread.round == n && thread.ids.contains(id));
+pub(crate) fn of_round(entries: &[Entry], threads: &[Thread], n: u32) -> Vec<Submission> {
+    let made_on_round = |id: &String| {
+        threads
+            .iter()
+            .any(|thread| thread.round == n && thread.ids.contains(id))
+    };
     submissions_in(entries)
         .into_iter()
         .filter(|sent| {

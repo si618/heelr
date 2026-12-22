@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use crate::clean;
 use crate::error::Error;
-use crate::reach::{self, Reach};
 use crate::hc::{
     DEMO_LABEL, Detail, Event, Hc, Line, Role, SILENCE, SPACE_LABEL, live_terminals, space_name,
     space_of, space_shown,
 };
 use crate::publish_artifact::{self, Asker};
 use crate::publish_file;
+use crate::reach::{self, Reach};
 use crate::report;
 use crate::reviewing::{self, Agents, Close, Closed, Owed, Said};
 use crate::run::{self, Progress};

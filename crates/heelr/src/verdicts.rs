@@ -4,9 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::decisions::Action;
 #[cfg(doc)]
 use crate::error::Error;
-use crate::decisions::Action;
 use crate::findings::Entry;
 use crate::reach::Reach;
 use crate::review::Round;
@@ -160,14 +160,19 @@ pub(crate) fn announce(space: &Space, decided: &Decided) -> anyhow::Result<Vec<A
         ..
     } = decided;
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
-    let found = entries.iter().enumerate().find_map(|(at, entry)| match entry {
-        Entry::Submission(held)
-            if held.id == *submission && held.at == decided.at && held.finish == decided.finish =>
-        {
-            Some((at, held))
-        }
-        _ => None,
-    });
+    let found = entries
+        .iter()
+        .enumerate()
+        .find_map(|(at, entry)| match entry {
+            Entry::Submission(held)
+                if held.id == *submission
+                    && held.at == decided.at
+                    && held.finish == decided.finish =>
+            {
+                Some((at, held))
+            }
+            _ => None,
+        });
     let Some((place, held)) = found else {
         return Ok(vec![Announced::Nothing(format!(
             "review of {worktree}: submission {submission} isn't in the review's log, so it's no news of run `{run}`"

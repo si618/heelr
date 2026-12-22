@@ -996,11 +996,14 @@ mod tests {
             .steps
             .split(|step| matches!(step, Step::WaitForAll(_)))
             .map(|part| {
-                let reviews =
-                    |step: &&Step| matches!(step, Step::RunIn(run) if run.command[1] == "review");
+                let reviews = |step: &&Step| {
+                    matches!(step, Step::FinishReview(_))
+                        || matches!(step, Step::RunIn(run) if run.command[1] == "review")
+                };
                 part.iter().filter(reviews).cloned().collect()
             })
             .collect();
+        let finishes = |run: &str| Step::FinishReview(Path::new("/demo").join(run));
         let asks = |run: &str| {
             let file = format!("{run}.txt");
             [
@@ -1016,25 +1019,16 @@ mod tests {
                         ENGINEER_COMMENT,
                     ],
                 ),
-                review(
-                    run,
-                    &[
-                        "submit",
-                        "--verdict",
-                        "request-changes",
-                        "--body",
-                        ENGINEER_BODY,
-                    ],
-                ),
+                review(run, &["comment", "--body", ENGINEER_BODY]),
+                finishes(run),
             ]
         };
-        let approves = |run: &str| review(run, &["submit", "--verdict", "approve"]);
         assert_eq!(
             parts,
             [
                 vec![],
                 [asks("alpha"), asks("beta")].concat(),
-                vec![approves("alpha"), approves("beta")],
+                vec![finishes("alpha"), finishes("beta")],
                 vec![],
             ]
         );

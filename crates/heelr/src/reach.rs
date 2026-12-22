@@ -104,4 +104,3 @@ pub fn reaches(space: &Space) -> anyhow::Result<BTreeMap<String, Reach>> {
     }
     Ok(reaches)
 }
-

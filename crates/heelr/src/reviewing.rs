@@ -23,9 +23,9 @@ mod turn;
 mod unstarted;
 mod untasked;
 
+pub(crate) use advance::handed_back;
 pub use agents::{Agents, Ended, ReviewRole};
 pub use delivery::{expected, of_run};
-pub(crate) use advance::handed_back;
 pub use resume::owed_at_start;
 pub use retry::retry;
 pub use settings::verifiers_in;

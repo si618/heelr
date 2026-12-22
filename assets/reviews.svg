@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 996" width="1200" height="996" role="img" aria-labelledby="title desc">
 <title id="title">A run's review in Heelr</title>
-<desc id="desc">A worker delivers its run. The watcher opens a round and starts its reviewers: by default the security reviewer, the adversarial reviewer, and the standards reviewer. A playbook's reviewers line replaces all three. The standards reviewer judges by the REVIEW.md of the review's base, else by its AGENTS.md and CLAUDE.md, else by Heelr's own list. When all are done, a verifier votes on each finding. Confirmed findings of should or must go back to the worker, which fixes or declines them and delivers again. A round with nothing to fix makes the run ready for the engineer. A third round in a row with findings stops the review, and the engineer can grant one more round. A worker that starts no turn on the line that hands back its findings, within 30 seconds, stops the review too. The setting review.rounds changes which round that is. The engineer's approval, or their request for changes, is news of the run, and so is any work they send the worker of a run that waits on them.</desc>
+<desc id="desc">A worker delivers its run. The watcher opens a round and starts its reviewers: by default the security reviewer, the adversarial reviewer, and the standards reviewer. A playbook's reviewers line replaces all three. The standards reviewer judges by the REVIEW.md of the review's base, else by its AGENTS.md and CLAUDE.md, else by Heelr's own list. When all are done, a verifier votes on each finding. Confirmed findings of should or must go back to the worker, which fixes or declines them and delivers again. A round with nothing to fix makes the run ready for the engineer. A third round in a row with findings stops the review, and it goes on when the engineer chooses Fix it on what they want fixed and sends the review. A worker that starts no turn on the line that hands back its findings, within 30 seconds, stops the review too. The setting review.rounds changes which round that is. The engineer decides each thread with Fix it, Leave it, or Ask, reads the finish list, and sends the fixes or approves the round. Each is news of the run.</desc>
 <style>
   svg { --bg: #f4efe6; --fg: #051737; --muted: #4a5670; --box: #ffffff; --inner: #eef1f6; --line: #6079a4; --accent: #3f5687; --chip: #e3e8f1; }
   @media (prefers-color-scheme: dark) {
@@ -92,16 +92,16 @@
 <text x="946" y="518" class="small muted" text-anchor="start">the inbox lists the run</text>
 <rect x="480" y="780" width="380" height="96" rx="10" class="box"/>
 <text x="496" y="812" class="h2" text-anchor="start">Stopped: needs you</text>
-<text x="496" y="836" class="mono" text-anchor="start">heelr review more</text>
+<text x="496" y="836" class="mono" text-anchor="start">heelr review decide · send</text>
 <text x="496" y="858" class="small muted" text-anchor="start">the inbox lists the run</text>
 <rect x="930" y="600" width="230" height="182" rx="10" class="box"/>
 <text x="946" y="632" class="h2" text-anchor="start">Engineer</text>
 <text x="946" y="656" class="mono" text-anchor="start">review show · diff</text>
-<text x="946" y="678" class="mono" text-anchor="start">review comment · mark</text>
-<text x="946" y="700" class="mono" text-anchor="start">review ask · follow-up</text>
-<text x="946" y="722" class="mono" text-anchor="start">review submit</text>
-<text x="946" y="744" class="small muted" text-anchor="start">the drover hears what</text>
-<text x="946" y="766" class="small muted" text-anchor="start">you send the worker</text>
+<text x="946" y="678" class="mono" text-anchor="start">review decide · comment</text>
+<text x="946" y="700" class="mono" text-anchor="start">review ask · open</text>
+<text x="946" y="722" class="mono" text-anchor="start">review finish</text>
+<text x="946" y="744" class="mono" text-anchor="start">review send · approve</text>
+<text x="946" y="766" class="small muted" text-anchor="start">the drover hears of it</text>
 <path d="M910 302 H875 V568 H630 V598" class="arrow" fill="none" marker-end="url(#head)"/>
 <text x="640" y="559" class="small muted" text-anchor="start">some to fix</text>
 <path d="M1045 356 V438" class="arrow" fill="none" marker-end="url(#head)"/>
@@ -119,7 +119,7 @@
 <path d="M1045 536 V598" class="arrow" fill="none" marker-end="url(#head)"/>
 <path d="M480 828 H225 V698" class="arrow" fill="none" marker-end="url(#head)"/>
 <text x="237" y="796" class="small muted" text-anchor="start">out of rounds:</text>
-<text x="237" y="816" class="small muted" text-anchor="start">you grant one more</text>
+<text x="237" y="816" class="small muted" text-anchor="start">you choose what to fix</text>
 <text x="40" y="920" class="small muted" text-anchor="start">review.rounds sets how many rounds in a row with findings to fix stop a review: 3 by default.</text>
 <text x="40" y="942" class="small muted" text-anchor="start">review.clean_rounds sets how many in a row with nothing to fix end it, each read by fresh reviewers: 1 by default.</text>
 <text x="40" y="964" class="small muted" text-anchor="start">The .heelr.json of the round&#x27;s base can turn off reviews, or any reviewer by name.</text>

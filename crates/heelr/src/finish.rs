@@ -163,10 +163,15 @@ pub(crate) fn list(threads: &[Thread], n: u32, approved: Option<&str>) -> List {
 
 /// What `list` holds, as 16 hexadecimal digits of its FNV-1a hash.
 fn stamp(list: &List) -> String {
-    let text = format!("{:?}{:?}{:?}{}", list.round, list.groups, list.button, list.outcome);
-    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
+    let text = format!(
+        "{:?}{:?}{:?}{}",
+        list.round, list.groups, list.button, list.outcome
+    );
+    let hash = text
+        .bytes()
+        .fold(14_695_981_039_346_656_037_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
     format!("{hash:016x}")
 }
 

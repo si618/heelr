@@ -652,7 +652,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         })
         .map(|thread| thread.id.as_str())
         .collect();
-    let declined = if declined.is_empty() {
+    let and_declined = if declined.is_empty() {
         String::new()
     } else {
         format!(
@@ -673,7 +673,8 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
                     &reviewers::of_round(space, worktree, n)?
                 ))
             );
-            match open.len() {
+            // A declined one is named after it.
+            match open.len() - declined.len() {
                 0 => {}
                 1 => detail.push_str(", and 1 finding is still open: `heelr review show` lists it"),
                 open => {
@@ -683,14 +684,14 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
                     );
                 }
             }
-            detail.push_str(&declined);
+            detail.push_str(&and_declined);
             (Close::Ready, detail)
         }
         // The worker answered every finding it was given with `wontfix`, so it has nothing
         // to fix, and the engineer decides.
         None if space.fixes(worktree, n).exists() && fixes.iter().all(|fix| fix.declined()) => (
             Close::Ready,
-            format!("round {n} of its review has nothing left for its worker to fix{declined}"),
+            format!("round {n} of its review has nothing left for its worker to fix{and_declined}"),
         ),
         None if ran_out(space, worktree, n, allowed) => (
             Close::Stopped,
@@ -793,12 +794,24 @@ fn to_verify<'a>(
 
 #[cfg(test)]
 mod tests {
-
+    use super::super::fixture::{rounds_of, stopped_with_one_kept};
     use super::*;
 
     use crate::reviewer::fixture::{name_of, reviewed};
 
     use crate::state::write_whole;
+
+    #[test]
+    fn handed_back_gives_what_went_to_the_worker_and_nothing_kept_for_the_engineer() {
+        let (_state, repo, space) = stopped_with_one_kept();
+        let rounds = rounds_of(&space, &repo);
+
+        let handed = handed_back(&space, &name_of(&repo), &rounds).unwrap();
+
+        // Round 3 has a file that holds F2, which waits for the engineer.
+        assert!(space.fixes(&name_of(&repo), 3).exists());
+        assert_eq!(handed, BTreeSet::from(["F1".to_string()]));
+    }
 
     #[test]
     fn ran_out_needs_findings_written_out_in_each_of_the_two_rounds_before() {

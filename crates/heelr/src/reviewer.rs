@@ -6,6 +6,7 @@
 //! brief Heelr writes for it and the code, and none of the conversation that made the
 //! change.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,7 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::{Error, advice};
-use crate::findings::{self, Reviewer, Judged};
+use crate::findings::{self, Judged, Reviewer};
 use crate::fixes;
 use crate::git::{self, Change};
 use crate::hc::{
@@ -229,7 +230,8 @@ pub(crate) fn read(
         known.extend(findings::threads(space, &worktree, earlier.n)?.0);
     }
     // Only what the worker was told holds: a decision the engineer hasn't sent can change.
-    let mut left_alone = threads::of(space, &worktree, rounds)?;
+    let entries = findings::entries(space, &worktree)?;
+    let mut left_alone = threads::all(&entries, &BTreeSet::new());
     left_alone.retain(|thread| thread.state == threads::LEFT || thread.kind_left().is_some());
     let others = if reviewer == Reviewer::Standards {
         readers_of(space, &worktree, round.n, before, &live)?
@@ -658,13 +660,10 @@ fn brief(slice: &Slice) -> String {
         }
     }
 
-    let (settled, open): (Vec<&Judged>, Vec<&Judged>) = slice
-        .known
-        .iter()
-        .partition(|judged| {
-            let left = |thread: &Thread| thread.ids.contains(&judged.finding.id);
-            !judged.awaits_verdict() || slice.left.iter().any(left)
-        });
+    let (settled, open): (Vec<&Judged>, Vec<&Judged>) = slice.known.iter().partition(|judged| {
+        let left = |thread: &Thread| thread.ids.contains(&judged.finding.id);
+        !judged.awaits_verdict() || slice.left.iter().any(left)
+    });
     if !settled.is_empty() {
         text.push_str(
             "\n## Findings from earlier rounds\n\n\

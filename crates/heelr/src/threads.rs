@@ -364,8 +364,7 @@ pub(crate) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Res
 /// Whether a view of round `n` shows `thread`: it's the round's own, or it's an earlier one
 /// that isn't over.
 pub(crate) fn shown_in(thread: &Thread, n: u32) -> bool {
-    thread.round == n
-        || (thread.round < n && (thread.group != Group::Settled || thread.unopened))
+    thread.round == n || (thread.round < n && (thread.group != Group::Settled || thread.unopened))
 }
 
 /// The thread that `id` names.
@@ -501,5 +500,7 @@ impl Thread {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod fixture;
 #[cfg(test)]
 mod tests;

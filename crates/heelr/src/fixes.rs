@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, advice};
-use crate::findings::{Severity, Judged, Verdict};
+use crate::findings::{Judged, Severity, Verdict};
 use crate::git;
 use crate::hc::{Detail, Hc, RUN_LABEL, Role, live_terminals, require_template};
 use crate::review::{self, Round};

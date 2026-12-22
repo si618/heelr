@@ -597,10 +597,18 @@ impl Error {
                 f,
                 "the review changed since you read its finish list, so nothing was sent"
             ),
-            Self::NotThatFinish { fits: Some(fits), .. } => {
-                write!(f, "nothing was sent, because what fits this review is `{fits}`")
+            Self::NotThatFinish {
+                fits: Some(fits), ..
+            } => {
+                write!(
+                    f,
+                    "nothing was sent, because what fits this review is `{fits}`"
+                )
             }
-            Self::NotThatFinish { fits: None, outcome } => {
+            Self::NotThatFinish {
+                fits: None,
+                outcome,
+            } => {
                 write!(f, "nothing was sent: {outcome}")
             }
             Self::SubmitEarly { run } => write!(

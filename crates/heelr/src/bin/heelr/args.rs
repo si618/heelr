@@ -640,7 +640,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long, conflicts_with = "undo")]
         note: Option<String>,
         /// With `--leave`, what not to raise again in this run, in your words
-        #[arg(long, value_name = "TEXT", requires = "leave")]
+        #[arg(long, value_name = "TEXT", conflicts_with_all = ["fix", "undo"])]
         kind: Option<String>,
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
@@ -1019,55 +1019,6 @@ mod tests {
         assert_eq!((none, each, two), (false, [true, true, true, true], false));
     }
 
-    #[test]
-    fn review_react_takes_exactly_one_mark() {
-        let mark_with = |flags: &[&str]| {
-            let start = ["heelr", "review", "mark", "C1"];
-            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
-        };
-
-        let none = mark_with(&[]);
-        let each = ["--up", "--down", "--question", "--none"].map(|flag| mark_with(&[flag]));
-        let two = mark_with(&["--up", "--down"]);
-
-        assert_eq!((none, each, two), (false, [true; 4], false));
-    }
-
-    #[test]
-    fn review_follow_up_takes_a_body_or_removes_and_sends_only_a_body_now() {
-        let follow_up_with = |flags: &[&str]| {
-            let start = ["heelr", "review", "follow-up", "C1"];
-            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
-        };
-
-        let taken = [
-            follow_up_with(&["--body", "which rows?"]),
-            follow_up_with(&["--body", "which rows?", "--now"]),
-            follow_up_with(&["--remove"]),
-        ];
-        let refused = [
-            follow_up_with(&[]),
-            follow_up_with(&["--now"]),
-            follow_up_with(&["--remove", "--body", "which rows?"]),
-            follow_up_with(&["--remove", "--now"]),
-        ];
-
-        assert_eq!((taken, refused), ([true; 3], [false; 4]));
-    }
-
-    #[test]
-    fn review_read_takes_a_follow_up_in_place_of_a_question() {
-        let read_with = |flags: &[&str]| {
-            let start = ["heelr", "review", "read"];
-            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
-        };
-
-        let alone = read_with(&["--follow-up", "C1"]);
-        let both = read_with(&["--follow-up", "C1", "--ask", "C1"]);
-
-        assert_eq!((alone, both), (true, false));
-    }
-
     fn comment_with(flags: &[&str]) -> bool {
         let start = ["heelr", "review", "comment", "--body", "name this"];
         Cli::try_parse_from(start.iter().chain(flags)).is_ok()
@@ -1126,14 +1077,44 @@ mod tests {
     }
 
     #[test]
-    fn review_submit_needs_a_verdict_it_knows() {
-        let named = submit::Verdict::NAMES.map(|name| parses(&["submit", "--verdict", name]));
+    fn review_decide_takes_one_choice_and_a_kind_only_with_leave() {
+        let taken = [
+            parses(&["decide", "F1", "--fix", "--note", "and its tests"]),
+            parses(&["decide", "F1", "--leave", "--kind", "names"]),
+            parses(&["decide", "F1", "--undo"]),
+            parses(&["comment", "--body", "fine", "--leave", "--kind", "names"]),
+        ];
         let refused = [
-            parses(&["submit"]),
-            parses(&["submit", "--verdict", "reject"]),
+            parses(&["decide", "F1"]),
+            parses(&["decide", "F1", "--fix", "--leave"]),
+            parses(&["decide", "F1", "--fix", "--kind", "names"]),
+            parses(&["decide", "F1", "--undo", "--note", "why"]),
+            parses(&["comment", "--body", "fine", "--kind", "names"]),
         ];
 
-        assert_eq!((named, refused), ([true; 3], [false; 2]));
+        assert_eq!((taken, refused), ([true; 4], [false; 5]));
+    }
+
+    #[test]
+    fn review_ask_takes_a_thread_or_a_place_and_needs_no_words() {
+        let taken = [
+            parses(&["ask", "--on", "F1"]),
+            parses(&["ask", "--file", "a.rs", "--line", "2", "--old"]),
+        ];
+        let refused = [
+            parses(&["ask", "--on", "F1", "--file", "a.rs"]),
+            parses(&["ask", "--line", "2"]),
+        ];
+
+        assert_eq!((taken, refused), ([true; 2], [false; 2]));
+    }
+
+    #[test]
+    fn review_send_and_approve_need_the_stamp_of_the_list_that_was_read() {
+        for verb in ["send", "approve"] {
+            assert!(parses(&[verb, "--seen", "ab12"]), "{verb}");
+            assert!(!parses(&[verb]), "{verb}");
+        }
     }
 
     #[test]
@@ -1150,24 +1131,6 @@ mod tests {
         ];
 
         assert_eq!((either, two), ([true; 3], [false; 3]));
-    }
-
-    #[test]
-    fn review_ask_takes_the_places_a_comment_takes() {
-        let ask = |flags: &[&str]| parses(&[&["ask", "--body", "why?"], flags].concat());
-
-        let places = [
-            ask(&[]),
-            ask(&["--file", "a.rs"]),
-            ask(&["--file", "a.rs", "--line", "2", "--end-line", "3", "--old"]),
-        ];
-        let refused = [
-            parses(&["ask"]),
-            ask(&["--line", "2"]),
-            ask(&["--file", "a.rs", "--old"]),
-        ];
-
-        assert_eq!((places, refused), ([true; 3], [false; 3]));
     }
 }
 

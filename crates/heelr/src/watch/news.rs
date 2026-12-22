@@ -412,10 +412,7 @@ mod tests {
 
     #[test]
     fn work_sent_is_sent_to_the_drover_and_says_the_run_has_work_again() {
-        let sent = news(
-            Kind::WorkSent,
-            Some("the engineer left F3"),
-        );
+        let sent = news(Kind::WorkSent, Some("the engineer left F3"));
 
         let json = serde_json::to_string(&sent).unwrap();
 
