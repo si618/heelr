@@ -1203,10 +1203,8 @@ export function keyAction(key, held, again = false) {
 export const KEYS = [
   ["n / p", "The next thread, in whichever file, and the one before"],
   ["Shift+n", "The thread before, as p is"],
-  [
-    "f / l / a",
-    "Fix it, leave it, or ask, then show the next thread to decide",
-  ],
+  ["f / l", "Fix it or leave it, then show the next thread to decide"],
+  ["a", "Ask in the marked thread, and stay on it for the answer"],
   ["e / u", "Edit the note on your decision, and undo it, or your last one"],
   ["e / r", "Edit or remove a comment of yours that hasn't gone"],
   ["j / k", "The next file, and the one before"],
@@ -2711,6 +2709,21 @@ export function detailRows(parts, width, mono = 7.5) {
       inked: lines.flatMap((line) => line.inked),
     };
   });
+}
+
+/**
+ * An error of heelr's as the rows it's drawn on in `width` pixels, what went wrong before
+ * what to do, without the words that only set out the two in a terminal.
+ * @param {string} error
+ * @param {number} width
+ */
+export function errorRows(error, width) {
+  const [advice, ...causes] = error.replace(/^Error: /, "").split("Caused by:");
+  return [...causes, advice]
+    .flatMap((part) => part.split("\n"))
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .flatMap((line) => wrap(line, width / 6.5));
 }
 
 /**

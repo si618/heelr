@@ -32,6 +32,7 @@ import {
   composerAt,
   DETAIL,
   detailHeight,
+  errorRows,
   detailRows,
   diffArgs,
   rowsWanted,
@@ -253,6 +254,9 @@ const COMPOSER = 108;
 // How high the row is that holds the composer's buttons, under its text.
 const COMPOSER_BUTTONS = 36;
 
+// How high a row of the composer's error is.
+const ERROR_ROW = 18;
+
 // The page's width until the app says what it is.
 const WIDTH = 900;
 
@@ -313,8 +317,6 @@ export default class HeelrReview extends View {
     // The key that's down, until it's let go.
     /** @type {string | null} */
     this.down = null;
-    // Whether sending what the composer holds then shows the next thread to decide.
-    this.moves = false;
     // The threads you decided in this pane, the latest last.
     /** @type {string[]} */
     this.decided = [];
@@ -963,8 +965,8 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Does what a button of a thread's box says, or the key of the same action. A key then
-   * moves on to the next thread to decide, and a click stays.
+   * Does what a button of a thread's box says, or the key of the same action. A key
+   * that decides then moves on to the next thread to decide, and a click stays.
    * @param {Thread} thread
    * @param {string} name
    * @param {Context} cx
@@ -983,11 +985,7 @@ export default class HeelrReview extends View {
       this.removing = id;
       return cx.notify();
     }
-    if (name === "ask") {
-      this.write(thread, "ask", "", cx);
-      this.moves = moves;
-      return;
-    }
+    if (name === "ask") return this.write(thread, "ask", "", cx);
     const waits = decision && !decision.sent ? decision : null;
     if (name === "edit" && waits)
       return this.write(thread, "note", waits.note ?? "", cx);
@@ -1091,7 +1089,6 @@ export default class HeelrReview extends View {
   // focus. A render can call it: the app refuses a render the focus, but not plain text.
   closeOpen() {
     this.mode = null;
-    this.moves = false;
     this.place = null;
     this.placed = null;
     this.removing = null;
@@ -1163,21 +1160,22 @@ export default class HeelrReview extends View {
     const args = composerArgs(where, mode, name, this.input.value(), at);
     if (!args) {
       this.sendError = "Say what you want first";
+      this.showComposer = true;
       return cx.notify();
     }
     this.run(
       cx,
       where,
       args,
-      (stdout, error, cx) => {
+      (stdout, error) => {
         // You might have opened the composer elsewhere while this ran.
-        if (error && this.mode === mode) this.sendError = error;
-        else if (error) this.notice = error;
+        if (error && this.mode === mode) {
+          this.sendError = error;
+          this.showComposer = true;
+        } else if (error) this.notice = error;
         else {
-          const moves = this.moves && thread !== null && this.mode === mode;
           if (this.mode === mode) this.dismiss();
           this.notice = askedNote(stdout);
-          if (moves) this.moveOn(thread.id, cx);
         }
       },
       name === "ask" ? SUBMIT_TIMEOUT_MS : undefined,
@@ -1352,6 +1350,7 @@ export default class HeelrReview extends View {
    */
   composerRows(mode, t, indent) {
     const buttons = composerButtons(mode, this.offered() !== null);
+    const error = this.composerErrors(this.width - indent - 12);
     return [
       {
         key: "composer",
@@ -1366,6 +1365,15 @@ export default class HeelrReview extends View {
             .py(8)
             .child(this.composerText(t)),
       },
+      ...(error.length > 0
+        ? [
+            {
+              key: "composer-error",
+              height: error.length * ERROR_ROW,
+              draw: () => this.composerError(error, t).pl(indent).pr(12),
+            },
+          ]
+        : []),
       {
         key: "composer-buttons",
         height: COMPOSER_BUTTONS,
@@ -1380,14 +1388,38 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The composer's buttons, and beside them what it's for, or why it couldn't send.
+   * Why the composer couldn't send, as the rows it takes. Empty when nothing failed.
+   * @param {number} width
+   */
+  composerErrors(width) {
+    return this.sendError && !this.sending
+      ? errorRows(this.sendError, width)
+      : [];
+  }
+
+  /**
+   * @param {string[]} rows What [`composerErrors`] gives.
+   * @param {Theme} t
+   */
+  composerError(rows, t) {
+    return v_flex()
+      .id("composer-error")
+      .w_full()
+      .h(rows.length * ERROR_ROW)
+      .flex_none()
+      .text_size(12)
+      .text_color(t.blocked)
+      .children(rows.map((row) => div().h(ERROR_ROW).truncate().child(row)));
+  }
+
+  /**
+   * The composer's buttons, and beside them what it's for.
    * @param {Mode} mode
    * @param {ReturnType<typeof composerButtons>} buttons
    * @param {Theme} t
    * @param {boolean} live Whether each button takes its own click, as one outside a list can.
    */
   composerFoot(mode, buttons, t, live) {
-    const failed = this.sendError !== null && !this.sending;
     const round = this.diff?.round ?? 0;
     const thread = "id" in mode ? threadOf(this.diff, mode.id) : null;
     const place = this.place ?? (thread ? placeFor(thread) : placeOfFile(null));
@@ -1419,10 +1451,8 @@ export default class HeelrReview extends View {
           .min_w(0)
           .truncate()
           .text_size(11)
-          .text_color(failed ? t.blocked : t.muted)
-          .child(
-            this.sending ? "Sending" : `${this.sendError ?? says} · Esc closes`,
-          ),
+          .text_color(t.muted)
+          .child(this.sending ? "Sending" : `${says} · Esc closes`),
       );
   }
 
@@ -1452,6 +1482,7 @@ export default class HeelrReview extends View {
    */
   composer(mode, t) {
     const buttons = composerButtons(mode, this.offered() !== null);
+    const error = this.composerErrors(this.width - 24);
     return v_flex()
       .id("review-composer")
       .flex_none()
@@ -1461,6 +1492,9 @@ export default class HeelrReview extends View {
       .border_color(t.border)
       .bg(t.raised)
       .child(this.composerText(t))
+      .when(error.length > 0, (el) =>
+        el.child(this.composerError(error, t).mt(8)),
+      )
       .child(this.composerFoot(mode, buttons, t, true));
   }
 

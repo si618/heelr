@@ -44,10 +44,8 @@ export const MOD_KEYS = [
     keys: [
       ["n / p", "The next thread, in whichever file, and the one before"],
       ["Shift+n", "The thread before, as p is"],
-      [
-        "f / l / a",
-        "Fix it, leave it, or ask, then show the next thread to decide",
-      ],
+      ["f / l", "Fix it or leave it, then show the next thread to decide"],
+      ["a", "Ask in the marked thread, and stay on it for the answer"],
       [
         "e / u",
         "Edit the note on your decision, and undo it, or your last one",

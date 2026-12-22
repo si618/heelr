@@ -11,6 +11,7 @@ import {
   DETAIL,
   detailHeight,
   detailRows,
+  errorRows,
   diffArgs,
   digits,
   drawnSince,
@@ -1146,6 +1147,20 @@ test("detailRows cuts each line of a part's text to the box, and keeps the part"
     "x".repeat(52),
     "x".repeat(48),
   ]);
+});
+
+test("errorRows puts what went wrong before what to do, cut to the width", () => {
+  const error =
+    "Error: ask in a round a run delivered\n\nCaused by:\n    nobody to ask";
+
+  assert.deepEqual(errorRows(error, 650), [
+    "nobody to ask",
+    "ask in a round a run delivered",
+  ]);
+  assert.deepEqual(errorRows(error, 130), [
+    ...["nobody to ask", "ask in a round a run ", "delivered"],
+  ]);
+  assert.deepEqual(errorRows("Say what", 650), ["Say what"]);
 });
 
 test("detailHeight adds up the box's padding, its gaps, and each part's label and rows", () => {
