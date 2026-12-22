@@ -152,7 +152,7 @@ leaks-event file:
 
 # Check links with lychee, which `just install-lychee` installs
 links max_cache_age="1d":
-    lychee --config lychee.toml --no-progress --cache --max-cache-age {{ max_cache_age }} .
+    lychee --config lychee.toml --no-progress --cache --max-cache-age "$1" .
 
 # Build website/build/public/, failing on any broken link or anchor
 site-build:
