@@ -3100,6 +3100,7 @@ test("capShowing raises the rows a page draws until a thread past them is one of
     capShowing(long(at), "src/a.rs", view({ caps }), "F1");
 
   assert.equal(cap(10), null);
+  assert.equal(cap(400), 1400);
   assert.equal(cap(401), 1400);
   assert.equal(cap(1500), 2400);
   assert.equal(cap(1500, { "src/a.rs": 1600 }), null);
