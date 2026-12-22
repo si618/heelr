@@ -6,8 +6,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{ROLE_LABEL, Role, SPACE_LABEL};
-use crate::profile::CLAUDE_CODE;
+use crate::hc::{ROLE_LABEL, SPACE_LABEL};
 use crate::state::{Demo, demo_folder, write_whole};
 
 /// A state folder, with the engineer's settings file in a config folder beside it, and the
@@ -311,35 +310,6 @@ fn a_space_set_to_five_rounds_stops_after_five_while_another_stops_after_three()
     );
 
     assert_eq!((first, second), (5, 3));
-}
-
-#[test]
-fn claude_code_denies_every_role_edits_to_both_settings_files_on_each_platform() {
-    let denied = [
-        "~/.config/heelr/settings.json",
-        "~/Library/Application Support/heelr/settings.json",
-        "~/AppData/Roaming/heelr/settings.json",
-        "~/.local/state/heelr/spaces/*/settings.json",
-        "~/Library/Application Support/heelr/spaces/*/settings.json",
-        "~/AppData/Local/heelr/spaces/*/settings.json",
-    ];
-
-    for role in ["drover", "worker", "reviewer", "verifier", "reflector"] {
-        let limits = CLAUDE_CODE.limits.of(&Role::from(role)).unwrap();
-        let settings = limits
-            .iter()
-            .skip_while(|argument| **argument != "--settings")
-            .nth(1)
-            .unwrap();
-        let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
-        let deny = settings["permissions"]["deny"].as_array().unwrap();
-        for path in denied {
-            assert!(
-                deny.iter().any(|rule| *rule == format!("Edit({path})")),
-                "the {role}'s limits don't deny {path}"
-            );
-        }
-    }
 }
 
 #[test]

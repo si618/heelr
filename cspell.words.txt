@@ -64,6 +64,7 @@ Macroscope
 McKenna
 Menlo
 Miri
+mkfifo
 msvc
 MSYS
 nameof

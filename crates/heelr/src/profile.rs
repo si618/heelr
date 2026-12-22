@@ -4,7 +4,10 @@
 
 use std::fmt;
 
-use crate::hc::{AGENT_LABEL, Role};
+use crate::hc::AGENT_LABEL;
+use crate::limits::{Folders, Limits, Pattern};
+
+mod claude_code;
 
 /// Everything Heelr knows of one agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,44 +23,49 @@ pub struct Profile {
     /// The arguments that give the session its title, with `{title}`. Empty for an agent
     /// that takes no title.
     pub title: &'static [&'static str],
-    /// The arguments that limit what each role can do, which follow the session's.
-    pub limits: Limits,
+    /// How the agent takes the limits [`crate::limits`] gives each role.
+    pub syntax: Syntax,
     /// What the drover's task tells it to do so that it's woken for news it hasn't read.
     /// `None` for an agent that a background command can't wake.
     pub news_wait: Option<&'static str>,
 }
 
-/// The arguments that limit an agent, for each role that runs one.
+/// How an agent takes a role's limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Limits {
-    pub drover: &'static [&'static str],
-    pub worker: &'static [&'static str],
-    pub reviewer: &'static [&'static str],
-    pub verifier: &'static [&'static str],
-    pub reflector: &'static [&'static str],
+pub enum Syntax {
+    /// Claude Code's permission rules.
+    ClaudeCode,
 }
 
-impl Limits {
-    /// The arguments for `role`. `None` for a role that runs no agent, so nothing starts one
-    /// there without limits.
-    pub const fn of(&self, role: &Role) -> Option<&'static [&'static str]> {
-        match role {
-            Role::Drover => Some(self.drover),
-            Role::Worker => Some(self.worker),
-            Role::Reviewer => Some(self.reviewer),
-            Role::Verifier => Some(self.verifier),
-            Role::Reflector => Some(self.reflector),
-            Role::Watch | Role::Other(_) => None,
+impl Syntax {
+    /// The arguments that give the agent `limits`, which can follow any other argument and
+    /// come before any other.
+    pub fn arguments(self, limits: &Limits) -> Vec<String> {
+        match self {
+            Self::ClaudeCode => claude_code::arguments(limits),
+        }
+    }
+
+    /// The paths of each of `folders` that no rule of the agent's can name by any of its
+    /// paths, so nothing denies writes there.
+    pub(crate) fn unnamed(self, folders: &Folders) -> Vec<String> {
+        folders
+            .every_place()
+            .into_iter()
+            .filter(|places| places.iter().all(|place| self.path(place).is_none()))
+            .flatten()
+            .map(|place| match place {
+                Pattern::Home(path) | Pattern::Absolute(path) => path,
+            })
+            .collect()
+    }
+
+    fn path(self, pattern: &Pattern) -> Option<String> {
+        match self {
+            Self::ClaudeCode => claude_code::path(pattern),
         }
     }
 }
-
-/// Claude Code's `--settings` for the drover, a verifier, and a reflector: they can't edit
-/// Heelr's settings files, on any platform.
-const CLAUDE_CODE_SETTINGS: &str = r#"{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)"]}}"#;
-
-/// [`CLAUDE_CODE_SETTINGS`], with Reavr's folders denied too, for a worker and a reviewer.
-const CLAUDE_CODE_SETTINGS_AND_REAVR: &str = r#"{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)","Edit(~/.local/state/reavr/**)","Edit(~/.config/reavr/**)","Edit(~/Library/Application Support/reavr/**)","Edit(~/AppData/Local/reavr/**)","Edit(~/AppData/Roaming/reavr/**)"]}}"#;
 
 /// Claude Code.
 pub const CLAUDE_CODE: Profile = Profile {
@@ -66,71 +74,7 @@ pub const CLAUDE_CODE: Profile = Profile {
     session_new: &["--session-id", "{id}"],
     session_resume: &["--resume", "{id}"],
     title: &["-n", "{title}"],
-    limits: Limits {
-        drover: &["--settings", CLAUDE_CODE_SETTINGS],
-        worker: &["--settings", CLAUDE_CODE_SETTINGS_AND_REAVR],
-        reviewer: &[
-            "--settings",
-            CLAUDE_CODE_SETTINGS_AND_REAVR,
-            "--permission-mode",
-            "dontAsk",
-            "--tools",
-            "Bash,Read,Grep,Glob",
-            "--allowedTools",
-            "Read",
-            "Grep",
-            "Glob",
-            "Bash(heelr review finding:*)",
-            "Bash(heelr review done:*)",
-            "Bash(heelr learn:*)",
-            "Bash(git diff:*)",
-            "Bash(git show:*)",
-            "Bash(git log:*)",
-            "Bash(git blame:*)",
-            "Bash(git grep:*)",
-            "Bash(git ls-tree:*)",
-            "Bash(git ls-files:*)",
-            "Bash(git cat-file:*)",
-            "Bash(git rev-parse:*)",
-        ],
-        verifier: &[
-            "--settings",
-            CLAUDE_CODE_SETTINGS,
-            "--permission-mode",
-            "dontAsk",
-            "--tools",
-            "Bash,Read,Grep,Glob",
-            "--allowedTools",
-            "Read",
-            "Grep",
-            "Glob",
-            "Bash(heelr review vote:*)",
-            "Bash(heelr learn:*)",
-            "Bash(git diff:*)",
-            "Bash(git show:*)",
-            "Bash(git log:*)",
-            "Bash(git blame:*)",
-            "Bash(git grep:*)",
-            "Bash(git ls-tree:*)",
-            "Bash(git ls-files:*)",
-            "Bash(git cat-file:*)",
-            "Bash(git rev-parse:*)",
-        ],
-        reflector: &[
-            "--settings",
-            CLAUDE_CODE_SETTINGS,
-            "--permission-mode",
-            "dontAsk",
-            "--tools",
-            "Bash,Read,Grep,Glob",
-            "--allowedTools",
-            "Read",
-            "Grep",
-            "Glob",
-            "Bash(heelr reflect suggest:*)",
-            "Bash(heelr reflect done:*)",
-        ],
-    },
+    syntax: Syntax::ClaudeCode,
     news_wait: Some(
         "Keep `heelr news wait --held 60` running in the background with the longest timeout, for news you haven't read. When it ends, act on what it printed, skip any id you've handled, and start it again, without telling the engineer if it printed nothing. Start it too when `heelr inbox` shows `not told`.",
     ),

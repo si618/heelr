@@ -5,33 +5,36 @@ use super::*;
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{AGENT_LABEL, ROLE_LABEL, SESSION_LABEL, SPACE_LABEL};
+use crate::limits::fixture::folders;
 use crate::playbook;
 use crate::session::Session;
+use crate::state::Platform;
+use crate::watch::News;
 
 const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
 
-/// The command line that starts Claude Code in each role, with the session's arguments where
-/// `$(heelr session)` is.
-const COMMAND_LINES: [(&str, &str); 5] = [
-    (
-        "drover",
-        r#"claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)"]}}'"#,
-    ),
+/// The value of `--settings` for every role, with this machine's folders in their usual places.
+const SETTINGS: &str = r#"{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)","Edit(~/.config/heelr/agents/**)","Edit(~/Library/Application Support/heelr/agents/**)","Edit(~/AppData/Roaming/heelr/agents/**)","Edit(~/.local/state/reavr/**)","Edit(~/Library/Application Support/reavr/**)","Edit(~/AppData/Local/reavr/**)","Edit(~/.config/reavr/**)","Edit(~/AppData/Roaming/reavr/**)"]}}"#;
+
+/// What a shell command line gives Claude Code in each role, apart from `--settings`, which
+/// comes last.
+const ARGUMENTS: [(&str, &str); 5] = [
+    ("drover", ""),
     (
         "worker",
-        r#"claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)","Edit(~/.local/state/reavr/**)","Edit(~/.config/reavr/**)","Edit(~/Library/Application Support/reavr/**)","Edit(~/AppData/Local/reavr/**)","Edit(~/AppData/Roaming/reavr/**)"]}}'"#,
+        r#"--disallowedTools "Bash(git push:*)" "PowerShell(git push *)" "Bash(gh pr:*)" "PowerShell(gh pr *)" "Bash(az repos pr:*)" "PowerShell(az repos pr *)""#,
     ),
     (
         "reviewer",
-        r#"claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)","Edit(~/.local/state/reavr/**)","Edit(~/.config/reavr/**)","Edit(~/Library/Application Support/reavr/**)","Edit(~/AppData/Local/reavr/**)","Edit(~/AppData/Roaming/reavr/**)"]}}' --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr review finding:*)" "Bash(heelr review done:*)" "Bash(heelr learn:*)" "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git grep:*)" "Bash(git ls-tree:*)" "Bash(git ls-files:*)" "Bash(git cat-file:*)" "Bash(git rev-parse:*)""#,
+        r#"--permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr review finding:*)" "Bash(heelr review done:*)" "Bash(heelr learn:*)" "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git grep:*)" "Bash(git ls-tree:*)" "Bash(git ls-files:*)" "Bash(git cat-file:*)" "Bash(git rev-parse:*)" --disallowedTools "Bash(git push:*)" "PowerShell(git push *)" "Bash(gh pr:*)" "PowerShell(gh pr *)" "Bash(az repos pr:*)" "PowerShell(az repos pr *)""#,
     ),
     (
         "verifier",
-        r#"claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)"]}}' --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr review vote:*)" "Bash(heelr learn:*)" "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git grep:*)" "Bash(git ls-tree:*)" "Bash(git ls-files:*)" "Bash(git cat-file:*)" "Bash(git rev-parse:*)""#,
+        r#"--permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr review vote:*)" "Bash(heelr learn:*)" "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Bash(git blame:*)" "Bash(git grep:*)" "Bash(git ls-tree:*)" "Bash(git ls-files:*)" "Bash(git cat-file:*)" "Bash(git rev-parse:*)" --disallowedTools "Bash(git push:*)" "PowerShell(git push *)" "Bash(gh pr:*)" "PowerShell(gh pr *)" "Bash(az repos pr:*)" "PowerShell(az repos pr *)""#,
     ),
     (
         "reflector",
-        r#"claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)"]}}' --permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr reflect suggest:*)" "Bash(heelr reflect done:*)""#,
+        r#"--permission-mode dontAsk --tools "Bash,Read,Grep,Glob" --allowedTools "Read" "Grep" "Glob" "Bash(heelr reflect suggest:*)" "Bash(heelr reflect done:*)" --disallowedTools "Bash(git push:*)" "PowerShell(git push *)" "Bash(gh pr:*)" "PowerShell(gh pr *)" "Bash(az repos pr:*)" "PowerShell(az repos pr *)""#,
     ),
 ];
 
@@ -55,6 +58,7 @@ fn started(hc: &FakeHc) -> (anyhow::Result<Agent>, Vec<Session>) {
         hc,
         root.path(),
         Path::new("/work"),
+        &folders(Platform::Linux, &[("HOME", "/home/ada")]),
         || SESSION.to_string(),
         7,
         |_, _| None,
@@ -82,25 +86,26 @@ fn words(line: &str) -> Vec<String> {
 
 #[test]
 fn agent_gives_each_role_the_whole_of_its_claude_code_command_line() {
-    for (role, command) in COMMAND_LINES {
+    for (role, limits) in ARGUMENTS {
         let hc = in_terminal(&[(ROLE_LABEL, role), (AGENT_LABEL, "claude-code")]);
         let title = match role {
-            "drover" => " -n space\u{a0}drover",
-            "reflector" => " -n space\u{a0}reflector",
-            _ => "",
+            "drover" => vec!["-n", "space\u{a0}drover"],
+            "reflector" => vec!["-n", "space\u{a0}reflector"],
+            _ => vec![],
         };
-        let session = format!("--session-id {SESSION}{title}");
+        let limits = words(limits);
+        let expected: Vec<&str> = ["--session-id", SESSION]
+            .into_iter()
+            .chain(title)
+            .chain(limits.iter().map(String::as_str))
+            .chain(["--settings", SETTINGS])
+            .collect();
 
         let (agent, _) = started(&hc);
 
         let agent = agent.unwrap();
-        let mut given = vec![agent.program.to_string()];
-        given.extend(agent.arguments);
-        assert_eq!(
-            given,
-            words(&command.replace("$(heelr session)", &session)),
-            "{role}"
-        );
+        assert_eq!(agent.program, "claude", "{role}");
+        assert_eq!(agent.arguments, expected, "{role}");
     }
 }
 
@@ -112,7 +117,67 @@ fn agent_resumes_the_session_its_terminal_is_labelled_with() {
 
     assert_eq!(
         agent.unwrap().arguments[..3],
-        ["--resume", SESSION, "--settings"]
+        ["--resume", SESSION, "--disallowedTools"]
+    );
+}
+
+/// `heelr start` in a worker's terminal of space `sp1` under `root`, with Heelr's config
+/// folder in it.
+fn started_under(root: &Path) -> Agent {
+    let config = root.join("config");
+    let hc = in_terminal(&[(ROLE_LABEL, "worker")]);
+    agent(
+        &hc,
+        root,
+        Path::new("/work"),
+        &folders(
+            Platform::current(),
+            &[("HEELR_CONFIG", config.to_str().unwrap())],
+        ),
+        || SESSION.to_string(),
+        7,
+        |_, _| None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn agent_posts_news_of_a_profile_file_added_since_the_spaces_last_start() {
+    let root = tempfile::tempdir().unwrap();
+    let agents = root.path().join("config").join("agents");
+    started_under(root.path());
+    fs::create_dir_all(&agents).unwrap();
+    fs::write(agents.join("claude-code.toml"), "").unwrap();
+
+    let agent = started_under(root.path());
+
+    let news = Space::new(root.path(), "sp1").unwrap().news();
+    let details: Vec<String> = news
+        .read::<News>()
+        .unwrap()
+        .records
+        .into_iter()
+        .filter_map(|news| news.detail)
+        .collect();
+    assert_eq!(agent.not_compared, None);
+    assert_eq!(details.len(), 1);
+    assert!(details[0].starts_with("`agents/claude-code.toml` was added"));
+}
+
+#[test]
+fn agent_starts_when_the_profile_files_cannot_be_read_and_says_why() {
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("config");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("agents"), "a file where the folder goes").unwrap();
+
+    let agent = started_under(root.path());
+
+    assert_eq!(agent.program, "claude");
+    let reason = agent.not_compared.unwrap();
+    assert!(
+        reason.starts_with("couldn't compare the profile files with"),
+        "{reason}"
     );
 }
 
@@ -186,7 +251,7 @@ fn shipped(name: &str) -> String {
 
 #[test]
 fn each_template_of_a_real_agent_runs_heelr_start_and_names_no_agent() {
-    for (role, _) in COMMAND_LINES {
+    for (role, _) in ARGUMENTS {
         let template = shipped(&format!("heelr-{role}"));
 
         assert_eq!(

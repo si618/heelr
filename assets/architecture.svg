@@ -83,14 +83,14 @@
 <text x="844" y="178" class="small muted" text-anchor="start">written by the CLI alone</text>
 <rect x="844" y="192" width="310" height="216" rx="10" class="inner"/>
 <text x="856" y="214" class="h3" text-anchor="start">state dir · spaces/&lt;space&gt;/</text>
-<text xml:space="preserve" x="856" y="236" class="mono" text-anchor="start">news.jsonl  progress.jsonl</text>
+<text xml:space="preserve" x="856" y="236" class="mono" text-anchor="start">news.jsonl  progress.jsonl  *.lock</text>
 <text xml:space="preserve" x="856" y="252" class="mono" text-anchor="start">watch.jsonl  report*  paused.json</text>
 <text xml:space="preserve" x="856" y="268" class="mono" text-anchor="start">watcher-down, -debug, -heartbeat</text>
 <text xml:space="preserve" x="856" y="284" class="mono" text-anchor="start">sessions.jsonl  learnings.jsonl</text>
 <text xml:space="preserve" x="856" y="300" class="mono" text-anchor="start">playbook.md  reviewers/&lt;name&gt;.md</text>
 <text xml:space="preserve" x="856" y="316" class="mono" text-anchor="start">reviews/&lt;worktree&gt;.*  logs, briefs</text>
 <text xml:space="preserve" x="856" y="332" class="mono" text-anchor="start">worktrees.jsonl  drover-taken.json</text>
-<text xml:space="preserve" x="856" y="348" class="mono" text-anchor="start">briefs/&lt;run&gt;.md  *.lock</text>
+<text xml:space="preserve" x="856" y="348" class="mono" text-anchor="start">briefs/&lt;run&gt;.md  agents.seen.json</text>
 <text xml:space="preserve" x="856" y="364" class="mono" text-anchor="start">reflections*  suggestions.jsonl</text>
 <text xml:space="preserve" x="856" y="380" class="mono" text-anchor="start">settings.json  -changes, *.seen</text>
 <text x="856" y="396" class="mono muted" text-anchor="start">route.md · Phase 4</text>

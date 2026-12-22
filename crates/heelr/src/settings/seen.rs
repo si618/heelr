@@ -4,6 +4,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write as _};
+use std::path::Path;
 
 use super::levels::{Change, Level, Place, recorded};
 use super::{Key, Value, parse};
@@ -31,21 +32,7 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
         Level::Session => SESSION_SEEN,
         Level::User => USER_SEEN,
     });
-    let failed = |source| Error::State {
-        path: path.clone(),
-        source,
-    };
-    let mut copy = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(failed)?;
-    // The lock ends when `copy` closes.
-    copy.lock().map_err(failed)?;
-    let mut was = String::new();
-    copy.read_to_string(&mut was).map_err(failed)?;
+    let (mut copy, was) = open_copy(&path)?;
     let text = match fs::read_to_string(&place.file) {
         Ok(text) => text,
         Err(source) if source.kind() == io::ErrorKind::NotFound => "{}\n".to_string(),
@@ -65,18 +52,16 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
             let news = if was == text {
                 Vec::new()
             } else {
-                rewrite_copy(&mut copy, &text).map_err(failed)?;
-                vec![News::setting(
+                let news = vec![News::setting(
                     at,
                     format!(
                         "{error:#}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
                         space_id(space)
                     ),
-                )]
+                )];
+                post(space, &news, &mut copy, &text, &path)?;
+                news
             };
-            for item in &news {
-                space.news().append(item)?;
-            }
             return Ok(news);
         }
         Err(error) => return Err(error.into()),
@@ -98,13 +83,29 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
         })
         .collect();
     if was != text {
-        rewrite_copy(&mut copy, &text).map_err(failed)?;
-    }
-    let log = space.news();
-    for item in &news {
-        log.append(item)?;
+        post(space, &news, &mut copy, &text, &path)?;
     }
     Ok(news)
+}
+
+/// Opens the last-seen copy at `path`, which it makes when it isn't there, and gives its text.
+/// The copy is locked until the file it returns closes.
+pub(super) fn open_copy(path: &Path) -> Result<(File, String), Error> {
+    let failed = |source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut copy = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(failed)?;
+    copy.lock().map_err(failed)?;
+    let mut text = String::new();
+    copy.read_to_string(&mut text).map_err(failed)?;
+    Ok((copy, text))
 }
 
 /// The space's id: its folder's name.
@@ -114,6 +115,27 @@ fn space_id(space: &Space) -> String {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// Posts `news` in `space`, and then makes the locked `copy` at `path` hold `text`. In that
+/// order no failure loses the news: when a line isn't written the copy stays as it was, so
+/// the next reader posts every line again, some of them a second time.
+pub(super) fn post(
+    space: &Space,
+    news: &[News],
+    copy: &mut File,
+    text: &str,
+    path: &Path,
+) -> anyhow::Result<()> {
+    let log = space.news();
+    for item in news {
+        log.append(item)?;
+    }
+    rewrite_copy(copy, text).map_err(|source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Ok(())
 }
 
 /// Makes the locked `copy` hold `text` alone.

@@ -52,25 +52,34 @@ impl Platform {
 /// Returns [`Error::NoStateFolder`] when neither `HEELR_STATE` nor the platform's own variables
 /// name a folder.
 pub fn root(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> anyhow::Result<PathBuf> {
+    if let Some(named) = var(STATE_VARIABLE).filter(|value| !value.is_empty()) {
+        return Ok(named.into());
+    }
+    platform_folder(platform, var)
+        .map(|parent| parent.join("heelr"))
+        .ok_or_else(|| {
+            Error::NoStateFolder.advise("set HEELR_STATE, or HOME (LOCALAPPDATA on Windows)")
+        })
+}
+
+/// The folder `platform` keeps each program's state in. `None` when no variable names it.
+pub(crate) fn platform_folder(
+    platform: Platform,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
     let folder = |name: &str| {
         var(name)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     };
-    if let Some(named) = folder(STATE_VARIABLE) {
-        return Ok(named);
-    }
-    let parent = match platform {
+    match platform {
         Platform::Linux => folder("XDG_STATE_HOME")
             .or_else(|| folder("HOME").map(|home| home.join(".local").join("state"))),
         Platform::MacOs => {
             folder("HOME").map(|home| home.join("Library").join("Application Support"))
         }
         Platform::Windows => folder("LOCALAPPDATA"),
-    };
-    parent.map(|parent| parent.join("heelr")).ok_or_else(|| {
-        Error::NoStateFolder.advise("set HEELR_STATE, or HOME (LOCALAPPDATA on Windows)")
-    })
+    }
 }
 
 /// The state folder for this process.

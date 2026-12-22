@@ -26,10 +26,14 @@ use crate::state::{Platform, try_write_whole};
 #[cfg(test)]
 pub(crate) mod fixture;
 mod levels;
+mod profiles;
 mod seen;
 
 pub use levels::{
     CHANGES, Change, Level, Levels, Place, Written, count, levels, resolve, switch, write,
+};
+pub use profiles::{
+    Compared, PROFILES, PROFILES_SEEN, compare_profiles, not_compared, profile_files,
 };
 pub use seen::{SESSION_SEEN, USER_SEEN};
 
@@ -477,19 +481,35 @@ pub(crate) fn rewrite(
     })
 }
 
-/// The engineer's settings file: in the folder `HEELR_CONFIG` names, else in `heelr` under
-/// the platform's own config folder. `var` reads an environment variable. A variable set
-/// to nothing counts as unset. `None` when no variable names a folder, so nothing is set.
+/// The engineer's settings file, in Heelr's config [`folder`]. `None` when no variable names
+/// one, so nothing is set.
 pub fn file(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    folder(platform, var).map(|folder| folder.join(FILE))
+}
+
+/// Heelr's config folder: the one `HEELR_CONFIG` names, else `heelr` under the platform's own.
+/// `var` reads an environment variable. A variable set to nothing counts as unset.
+pub(crate) fn folder(
+    platform: Platform,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    match var(CONFIG_VARIABLE).filter(|value| !value.is_empty()) {
+        Some(named) => Some(named.into()),
+        None => platform_folder(platform, var).map(|parent| parent.join("heelr")),
+    }
+}
+
+/// The folder `platform` keeps each program's settings in. `None` when no variable names it.
+pub(crate) fn platform_folder(
+    platform: Platform,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
     let folder = |name: &str| {
         var(name)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     };
-    if let Some(named) = folder(CONFIG_VARIABLE) {
-        return Some(named.join(FILE));
-    }
-    let parent = match platform {
+    match platform {
         Platform::Linux => {
             folder("XDG_CONFIG_HOME").or_else(|| folder("HOME").map(|home| home.join(".config")))
         }
@@ -497,8 +517,7 @@ pub fn file(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Optio
             folder("HOME").map(|home| home.join("Library").join("Application Support"))
         }
         Platform::Windows => folder("APPDATA"),
-    };
-    parent.map(|parent| parent.join("heelr").join(FILE))
+    }
 }
 
 /// The engineer's settings file for this process.

@@ -137,6 +137,8 @@ fn profile_of(labels: &BTreeMap<String, String>) -> anyhow::Result<&'static Prof
 /// A session that [`start`] recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Started {
+    /// The space the session is recorded in.
+    pub space: Space,
     /// The profile of the agent the session is for.
     pub profile: &'static Profile,
     /// The arguments that give the agent the session and its title.
@@ -219,7 +221,11 @@ pub fn start(
         folder: folder.to_path_buf(),
         at,
     })?;
-    Ok(Started { profile, arguments })
+    Ok(Started {
+        space,
+        profile,
+        arguments,
+    })
 }
 
 /// The session the last worker of `run` started with, when it recorded one.

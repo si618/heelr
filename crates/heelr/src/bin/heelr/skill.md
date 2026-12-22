@@ -101,7 +101,7 @@ Heelr adds the time and, from your terminal's labels, your role and run or round
 ## Other commands
 
 - **`heelr playbook list` and `heelr reviewer list`:** the playbooks a drover can move work by, and the reviewers a playbook can name. `show <name>` prints one.
-- **`heelr settings show`:** the engineer's settings. Only the engineer changes one: `heelr settings set` and `unset`, at either level, and `heelr up --set` refuse an agent's terminal. Never edit a settings file: a change its change log doesn't record is news to the engineer. News of kind `setting` says a setting changed, so tell the engineer.
+- **`heelr settings show`:** the engineer's settings. Only the engineer changes one: `heelr settings set` and `unset`, at either level, and `heelr up --set` refuse an agent's terminal. Never edit a settings file, or a profile file in `agents/` in Heelr's config folder: the change is news to the engineer. News of kind `setting` says a setting or a profile file changed, so tell the engineer which.
 - **`heelr report`:** the page that shows a space's progress outside Herdr.
 - **`heelr state`:** what the space's state folder holds about the space, its drover and watcher, and each run. It's for finding why something went wrong. `--files` lists the folder, and `--file <path>` prints one file of it, and `--search <text>` finds a text in the names and lines of its files.
 - **`heelr clean`:** lists what a space still holds about runs that are over. It keeps a run for an hour after `heelr run done`. It removes nothing without `--yes`, which is the engineer's to ask for.
