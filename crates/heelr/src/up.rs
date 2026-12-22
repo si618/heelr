@@ -674,8 +674,7 @@ pub(crate) fn up_with(
 }
 
 /// `space`'s settings levels, and what `heelr up` says of them: the news reading them posted.
-/// A level that can't be read is said, and starts the space all the same, with none, as every
-/// other reader would refuse it.
+/// When a level can't be read, they say so, and the space starts with none.
 fn settings_lines(space: &Space) -> (Vec<String>, Levels) {
     match settings::levels_with_models(space, run::now()) {
         Ok(levels) => {

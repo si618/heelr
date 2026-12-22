@@ -99,7 +99,8 @@ function settingText(value) {
  * A setting as a row: what it's called and decides on the left, and what its control
  * shows and asks for on the right. A count has `less` and `more`, and `less` is null at
  * 1, which is the least it takes. A switch has `turn`, the change that turns it the other
- * way, and `on`. Text has none of the three, and says which command sets it. `reset` is null for a setting the engineer's file doesn't set.
+ * way, and `on`. Text has none of these. `reset` is null for a setting the engineer's file
+ * doesn't set.
  * @param {Setting} setting
  */
 function settingRow(setting) {

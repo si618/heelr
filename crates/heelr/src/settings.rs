@@ -126,8 +126,7 @@ impl fmt::Display for Value {
 }
 
 impl From<&str> for Value {
-    /// The value `heelr settings set` is given: a whole number from 1 up for a count,
-    /// `true`, `false`, `on`, or `off` for a switch, and text for anything else.
+    /// The value `heelr settings set` is given, as text when it's no count or switch.
     /// [`Key::check`] says whether a setting takes it.
     fn from(text: &str) -> Self {
         match text {
@@ -739,9 +738,8 @@ fn at(file: &Json, key: Key) -> Option<&Json> {
         .try_fold(file, |held, name| held.get(name))
 }
 
-/// Each model `file` names, unchecked. JSON that isn't text is kept as it's written, and an
-/// empty value or `null` sets nothing. A reviewer whose name no playbook can use is ignored,
-/// as any key Heelr doesn't know is.
+/// Each model `file` names, unchecked, with JSON that isn't text kept as it's written. A
+/// reviewer whose name no playbook can use is ignored, as an unknown key is.
 fn models_in(file: &Json) -> BTreeMap<Key, String> {
     let named = file
         .pointer("/models/reviewers")

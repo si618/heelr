@@ -18,9 +18,8 @@ pub(crate) fn runs_on(space: &Space, round: &Round, key: Key) -> anyhow::Result<
     settings::runs(space, key, || of_round(space, round), run::now())
 }
 
-/// The text of the `.heelr.json` that's nearest the folder the worktree's run was last
-/// delivered in, in the commit the rules of `round` come from, with the name an error gives
-/// it. That's the review's base, or a newer commit of a base branch the run merged in.
+/// The `.heelr.json` nearest the folder the worktree's run was last delivered in, in the commit
+/// [`Round::rules_from`] gives, as its text and the name an error gives it.
 pub(crate) fn of_round(space: &Space, round: &Round) -> anyhow::Result<Option<(String, PathBuf)>> {
     let folder = fixes::last_folder(space, &round.root)?;
     let prefix = folder

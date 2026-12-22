@@ -165,8 +165,7 @@ pub(crate) const STARTED: &str = "started";
 /// the file at `brief`. The brief is copied into the state folder first, so the worker
 /// reads it there even if the original moves. With `worktree_from`, the drover's folder,
 /// it makes the run a worktree of the repository that folder is in, as
-/// [`worktree::make`] says, and starts the worker there. `settings` is the engineer's settings
-/// file, which the worker's model can come from.
+/// [`worktree::make`] says, and starts the worker there. `settings` is the engineer's file.
 ///
 /// # Errors
 ///
@@ -287,9 +286,8 @@ pub(crate) fn template_of(space: &Space) -> &'static str {
     worker_template(space.demo().is_some_and(|demo| demo.fake))
 }
 
-/// The launch of a worker for `run`, with `task` as what it's told first. `resume` names
-/// the session a worker that's started again takes up, `runs` its agent and model, and `cwd`
-/// the folder it starts in.
+/// The launch of a worker for `run` in the folder `cwd`, with `task` as what it's told first.
+/// `resume` names the session one that's started again takes up.
 pub(crate) fn launch(
     space: &Space,
     space_id: &str,

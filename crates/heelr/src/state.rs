@@ -195,7 +195,7 @@ impl Space {
 
     /// The space, reading its own settings level and the engineer's, from `file`. Without
     /// this, a space reads neither. A demo's script counts on Heelr's own values, so a
-    /// space that runs a demo still reads none but its models. `crate::settings::levels` reads them.
+    /// space that runs a demo reads only the models. `crate::settings::levels` reads them.
     #[must_use]
     pub fn with_settings(mut self, file: Option<PathBuf>) -> Self {
         self.reads_settings = self.demo.is_none();

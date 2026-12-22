@@ -104,9 +104,8 @@ pub(crate) fn runs_in(
     choose(space, key, file, levels)
 }
 
-/// [`runs_in`] for a role that starts in a new worktree of the repository `folder` is in, with
-/// the `.heelr.json` of the commit the worktree starts at. A bare clone's top folder has no
-/// file of its own.
+/// [`runs_in`] for a role that starts in a new worktree of `folder`'s repository, with the
+/// `.heelr.json` at `HEAD`. A bare clone's top folder has no file of its own.
 pub(crate) fn runs_at_head(
     space: &Space,
     key: Key,

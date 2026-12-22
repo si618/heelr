@@ -325,8 +325,9 @@ struct Restarted {
 /// Starts the worker of `run` again in a new terminal with the run's labels, and gives it
 /// `pointer` as its task. It resumes the session the worker recorded, in the folder that
 /// worker started in. A worker that recorded none, whose folder is gone, or whose agent
-/// ends instead of resuming, gets a new session, and is told to read the run's brief
-/// first, on the agent and the model the last one ran. `root` is where that one starts when the recorded folder can't be used.
+/// ends instead of resuming, gets a new session on the same agent and model, and is told to
+/// read the run's brief first. `root` is where that one starts when the recorded folder can't
+/// be used.
 fn restart(
     hc: &impl Hc,
     space: &Space,

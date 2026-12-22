@@ -73,8 +73,8 @@ pub(super) enum Advanced {
 /// rounds in a row than the review has, and starts a reviewer for the latest round that no
 /// reviewer was started for. A brief in the space's
 /// state folder says a reviewer was started for a round. An error gives back `delivered`,
-/// so the round is opened when the watcher tries again, except when Heelr refused a reviewer's
-/// model once the round was open. With no reviewer running or started,
+/// so the round is opened when the watcher tries again, unless a reviewer's model was refused.
+/// With no reviewer running or started,
 /// and no findings on their way to a worker, it says how the review ended. Findings their
 /// worker didn't take stop the review, and that goes to `news` as soon as it's found, so
 /// it isn't lost when the step waits or fails after it.
@@ -737,9 +737,8 @@ pub(super) fn lacks_reviewer(space: &Space, worktree: &str, round: &Round) -> an
     Ok(false)
 }
 
-/// The latest round whose reviewer said it read the round, that has a finding no verifier
-/// judged, and that no verifier was started for. A round gets one start of its verifiers, so the
-/// latest waits for a reviewer that couldn't start yet.
+/// The latest round that a reviewer read, with a finding no verifier judged or was started for.
+/// Verifiers start once for a round, so the latest waits for a reviewer that couldn't start.
 fn to_verify<'a>(
     space: &Space,
     worktree: &str,
