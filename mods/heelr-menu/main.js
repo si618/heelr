@@ -302,7 +302,7 @@ export default class HeelrMenu extends View {
 
   /**
    * The popup: one row for each space, which shows it with its drover focused, a line for
-   * each machine whose heelr couldn't answer, then a divider, `New Space`, `Demo`, `Doctor`, and `Help`.
+   * each machine whose heelr couldn't answer, then a divider, `New Space`, `Run Demo`, `Doctor`, and `Help`.
    * @param {Theme} t
    */
   menu(t) {
@@ -421,7 +421,7 @@ export default class HeelrMenu extends View {
         .child(
           item(
             "menu-demo",
-            div().child("Demo"),
+            div().child("Run Demo"),
             open("demo"),
             "Start or end a Heelr demo",
           ),

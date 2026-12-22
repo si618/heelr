@@ -1009,7 +1009,7 @@ export function popupAt(anchor) {
 export function overlay(view, props = {}, rows = 0, at = null) {
   const spec = { mod: "heelr-menu", props: { view, ...props } };
   if (view === "menu") {
-    // A row for each space, or one that says there's none, then the divider, New Space, Demo,
+    // A row for each space, or one that says there's none, then the divider, New Space, Run Demo,
     // Doctor, and Help.
     const height = (Math.max(rows, 1) + 5) * MENU_ROW + 12;
     const popup = { ...spec, kind: /** @type {const} */ ("popup") };

@@ -166,7 +166,7 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 - **2026-12-20:** The panel shows the space you switch to at once. It showed the last space's rows, under the app's `This view could not be re-rendered` banner, for up to 5 seconds.
 - **2026-12-20:** The panel's header is the mark and the shown space's name, as one button, and the word `Heelr` is gone from it. The name was a line of its own under the header. How long the last status took moved from the header's right to the foot's left, as `Status in 15 ms`.
 - **2026-12-19:** The label's items are `Heelr Up`, `Heelr Pause`, `Heelr Resume`, and `Heelr Down`, and run `heelr pause` and `heelr resume`. They were `Up`, `Stay`, `Heel`, and `Down`, which ran `heelr stay` and `heelr heel`. Neither old command is there any more.
-- **2026-12-23:** The popup has `New Space` and `Demo`. New Space has its sections on the left and a dropdown for each model.
+- **2026-12-23:** The popup has `New Space` and `Run Demo`. New Space has its sections on the left and a dropdown for each model.
 - **2026-12-19:** The snippet's button shares its bounds as `heelr-anchor`, and the popup opens under it. It opened at the pointer, wherever the pointer was when the signal opened it. Paste the snippet again.
 - **2026-12-19:** The snippet's button has no tooltip, and a machine whose `heelr` couldn't answer has a line of its own in the popup, where it was in the tooltip with the CLI's whole usage text. The panel's focused row follows the terminal a pane shows in place of its own.
 - **2026-12-19:** The panel marks the focused terminal's row in the theme's `selected` colour: [The focused terminal's row](#the-focused-terminals-row).
