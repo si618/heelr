@@ -11,7 +11,7 @@ import {
   h_flex,
   v_flex,
 } from "gpui-base";
-import { closeOverlay, pickFolder, props, run, spaces } from "herdr";
+import { closeOverlay, pickFolder, props, run, shared, spaces } from "herdr";
 import {
   AGENTS,
   WIP,
@@ -22,7 +22,12 @@ import {
   demoArgs,
   demoForm,
   demoOutcome,
+  folderNote,
   folderProblem,
+  menuRows,
+  openFolders,
+  shortPath,
+  SIGNAL_KEY,
   formKey,
   formLayout,
   listKey,
@@ -61,6 +66,7 @@ const ROW_WIDTH = 720;
 const AGENT = 130;
 const EFFORT = 96;
 const DEMO_CONTROLS = AGENT;
+const BROWSE = 72;
 
 const machine = () => /** @type {string | null} */ (props()?.machine ?? null);
 
@@ -407,6 +413,7 @@ function field(
   controls,
   aside = [],
   stacked = false,
+  wrong = false,
 ) {
   const words = h_flex()
     .gap(12)
@@ -416,7 +423,11 @@ function field(
         .flex_1()
         .min_w(0)
         .gap(2)
-        .child(div().child(label))
+        .child(
+          div()
+            .when(wrong, (el) => el.text_color(t.blocked))
+            .child(label),
+        )
         .children(
           lines.map((line, index) =>
             div()
@@ -473,7 +484,7 @@ const arrow = (t) => div().flex_none().text_color(t.muted).child("▾");
  * @param {Menu} view
  * @param {Theme} t
  * @param {string} id
- * @param {{ value: string | null, label: string, on: boolean, off?: boolean }[]} choices
+ * @param {{ value: string | null, label: string, on: boolean, off?: boolean, beside?: string }[]} choices
  * @param {(value: string | null, cx: Context) => void} pick
  * @param {number} width The box's that it opens from.
  */
@@ -519,6 +530,14 @@ function listed(view, t, id, choices, pick, width) {
           .rounded(5)
           .when(index === at, (el) => el.bg(t.selected))
           .child(one.label);
+        if (one.beside)
+          row
+            .flex()
+            .gap(8)
+            .justify_between()
+            .child(
+              div().min_w(0).truncate().text_color(t.muted).child(one.beside),
+            );
         if (one.off) return row.text_color(t.dim);
         return row
           .cursor_pointer()
@@ -561,13 +580,14 @@ function shut(view, cx) {
  * @param {number} width
  * @param {{ value: string | null, label: string, on: boolean }[]} choices
  * @param {(value: string | null, cx: Context) => void} pick
+ * @param {string} [tip] What the arrow's tooltip says.
  */
-function combo(view, t, id, input, width, choices, pick) {
+function combo(view, t, id, input, width, choices, pick, tip = "Pick a model") {
   const opener = div()
     .id(`${id}-open`)
     .px(4)
     .cursor_pointer()
-    .tooltip("Pick a model")
+    .tooltip(tip)
     // The press that closes an open list must not open it again.
     .on_mouse_down("left", () => {
       view.skip = view.closed === id;
@@ -874,7 +894,8 @@ export function spacePage(view, t, size) {
     /** @type {string} */ label,
     /** @type {string[]} */ lines,
     /** @type {any[]} */ controls,
-  ) => field(t, id, label, lines, column, controls, [], stacked);
+    wrong = false,
+  ) => field(t, id, label, lines, column, controls, [], stacked, wrong);
   const problems = startProblems(view.form, view.folderError, view.refused);
   const sections = spaceSections(view.settings, view.form.changed, problems);
   const folderWrong = problems.find(
@@ -884,16 +905,28 @@ export function spacePage(view, t, size) {
     sections.find((one) => one.id === view.section) ?? sections[0];
   const choices = playbookChoices(view.playbooks, view.form.playbook);
   const playbook = choices.find((one) => one.on);
+  const chose = (/** @type {string} */ folder, /** @type {Context} */ cx) => {
+    view.folder?.set_value(folder);
+    view.form.folder = folder;
+    view.folderError = null;
+    readSettings(view, cx);
+    cx.notify();
+  };
   const browse = (/** @type {Context} */ cx) =>
     cx.spawn(async (cx) => {
       const folder = await pickFolder({ prompt: "Choose" });
-      if (folder === null) return;
-      view.folder?.set_value(folder);
-      view.form.folder = folder;
-      view.folderError = null;
-      readSettings(view, cx);
-      cx.notify();
+      if (folder !== null) chose(folder, cx);
     });
+  // The picker is this machine's, so another machine's folder is typed or picked.
+  const browses = !machine();
+  const open = openFolders(spaces(), machine());
+  const note = folderNote(
+    view.form.folder,
+    // The space this dialog made is no one else's.
+    spaces().filter((one) => one.id !== view.made),
+    machine(),
+    menuRows(shared(SIGNAL_KEY)).rows.map((one) => one.id),
+  );
   const space = () => [
     row(
       "space-name",
@@ -905,11 +938,32 @@ export function spacePage(view, t, size) {
           : box(t, Input.new(/** @type {InputState} */ (view.name))),
       ],
     ),
-    row("space-folder", "Folder", folderWrong ? [folderWrong] : [], [
-      box(t, Input.new(/** @type {InputState} */ (view.folder))),
-      // The picker is this machine's, so another machine's folder is typed.
-      ...(machine() ? [] : [chip(t, "space-browse", "Browse…", false, browse)]),
-    ]).when(Boolean(folderWrong), (el) => el.text_color(t.blocked)),
+    row(
+      "space-folder",
+      "Folder",
+      [folderWrong ?? note].flatMap((line) => (line ? [line] : [])),
+      [
+        combo(
+          view,
+          t,
+          "space-folders",
+          /** @type {InputState} */ (view.folder),
+          browses ? column - BROWSE - 8 : column,
+          open.map((one) => ({
+            value: one.folder,
+            label: shortPath(one.folder),
+            beside: one.name,
+            on: one.folder === view.form.folder.trim(),
+          })),
+          (folder, cx) => chose(String(folder), cx),
+          "Pick an open space's folder",
+        ),
+        ...(browses
+          ? [chip(t, "space-browse", "Browse…", false, browse).w(BROWSE)]
+          : []),
+      ],
+      Boolean(folderWrong),
+    ),
     row(
       "space-playbook",
       "Playbook",

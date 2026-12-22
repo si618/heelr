@@ -626,10 +626,9 @@ function rowName(/** @type {NewSetting} */ { key, label }) {
 }
 
 /** What a model's value is and where it's from. @param {ReturnType<typeof effective>} model */
-function modelNote({ value, from, as }) {
-  const whose = as ? `as ${as}` : `from ${from}`;
-  if (value !== "") return `${modelName(value)}, ${whose}`;
-  return `Claude Code's default${as ? `, ${whose}` : ""}`;
+export function modelNote({ value, from, as }) {
+  if (as) return value ? `Same as ${as}: ${modelName(value)}` : `Same as ${as}`;
+  return value ? `${modelName(value)}, from ${from}` : "Claude Code's default";
 }
 
 /**
@@ -839,6 +838,63 @@ export function newSpaceArgs(form, machine) {
     // Empty is this computer: with none, the app takes the shown space's machine.
     machine: machine ?? "",
   };
+}
+
+/**
+ * @typedef {{ id: string, name: string, folder: string, machine: string | null, active: boolean }} OpenSpace
+ * A space, as `spaces()` gives it. `folder` is empty for one at home.
+ */
+
+/** A folder as two spaces would both write it. @param {string} folder */
+const plainFolder = (folder) => folder.trim().replace(/(?<=.)[\\/]+$/, "");
+
+/**
+ * The folders of the open spaces on `machine`, the shown space's first, each once, with the
+ * name of a space there. A space at home has none, because the app doesn't say where that is.
+ * @param {OpenSpace[]} spaces
+ * @param {string | null} machine
+ */
+export function openFolders(spaces, machine) {
+  /** @type {Map<string, string>} */
+  const found = new Map();
+  const shown = [...spaces].sort((a, b) => Number(b.active) - Number(a.active));
+  for (const space of shown) {
+    const folder = plainFolder(space.folder);
+    if (space.machine === machine && folder && !found.has(folder))
+      found.set(folder, space.name);
+  }
+  return [...found].map(([folder, name]) => ({ folder, name }));
+}
+
+/**
+ * A path short enough to show beside a space's name: as it is, or `…` and as many of its
+ * last parts as fit in `most` characters, the last one whatever its length.
+ * @param {string} path
+ * @param {number} [most]
+ */
+export function shortPath(path, most = 36) {
+  if (path.length <= most) return path;
+  const starts = [...path.matchAll(/[\\/]/g)].map((found) => found.index);
+  const fits = starts.find((at) => path.length - at < most);
+  return `…${path.slice(fits ?? starts.at(-1) ?? 0)}`;
+}
+
+/**
+ * What to say of a folder that already has a space, or null. It stops nothing.
+ * @param {string} folder
+ * @param {OpenSpace[]} spaces
+ * @param {string | null} machine
+ * @param {string[]} run The ids of the spaces Heelr runs.
+ */
+export function folderNote(folder, spaces, machine, run) {
+  const path = plainFolder(folder);
+  const there = spaces.filter(
+    (space) => space.machine === machine && plainFolder(space.folder) === path,
+  );
+  if (path === "" || there.length === 0) return null;
+  return there.some((space) => run.includes(space.id))
+    ? "Heelr already works in this folder"
+    : "A space already works in this folder";
 }
 
 /**

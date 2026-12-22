@@ -22,6 +22,10 @@ import {
   formLayout,
   listKey,
   modelName,
+  modelNote,
+  openFolders,
+  shortPath,
+  folderNote,
   modelValue,
   WIP,
   modelChoices,
@@ -787,8 +791,8 @@ test("a model row is named for its role, and says what it takes in few words", (
     [
       ["Drover", "Claude Code's default"],
       ["Worker", "Opus, from this space"],
-      ["Reviewer", "Opus, as Worker"],
-      ["Sceptic", "Opus, as Reviewer"],
+      ["Reviewer", "Same as Worker: Opus"],
+      ["Sceptic", "Same as Reviewer: Opus"],
     ],
   );
 });
@@ -1003,10 +1007,10 @@ test("settingSections gives each control what it shows and would set", () => {
   assert.equal(model?.kind, "model");
   assert.equal(model?.note, "Sonnet, from .heelr.json");
   assert.equal(unset?.note, "Claude Code's default");
-  assert.equal(row("models.reviewer")?.note, "Sonnet, as Worker");
+  assert.equal(row("models.reviewer")?.note, "Same as Worker: Sonnet");
   assert.equal(
     settingSections([SETTINGS[4]], {})[0].rows[0].note,
-    "Claude Code's default, as Worker",
+    "Same as Worker",
   );
 });
 
@@ -1198,4 +1202,65 @@ test("waitingNote says to close the dialog and answer, when an agent might ask",
     /Close this, and answer in the drover's terminal in space heelr-demo/,
   );
   assert.equal(waitingNote("demo", true), null);
+});
+
+const SPACES = [
+  { id: "a", name: "api", folder: "/src/api", machine: null, active: false },
+  { id: "h", name: "home", folder: "", machine: null, active: false },
+  { id: "s", name: "shop", folder: "/src/shop/", machine: null, active: true },
+  {
+    id: "s2",
+    name: "shop two",
+    folder: "/src/shop",
+    machine: null,
+    active: false,
+  },
+  { id: "r", name: "far", folder: "/src/far", machine: "box", active: false },
+];
+
+test("openFolders lists each folder of the machine once, the shown space's first", () => {
+  assert.deepEqual(openFolders(SPACES, null), [
+    { folder: "/src/shop", name: "shop" },
+    { folder: "/src/api", name: "api" },
+  ]);
+  assert.deepEqual(openFolders(SPACES, "box"), [
+    { folder: "/src/far", name: "far" },
+  ]);
+});
+
+test("folderNote says whether Heelr runs a space in the folder, or a space is there", () => {
+  const of = (/** @type {string} */ folder, /** @type {string[]} */ run) =>
+    folderNote(folder, SPACES, null, run);
+
+  assert.equal(of("/src/shop/", ["s2"]), "Heelr already works in this folder");
+  assert.equal(of("/src/api", ["s2"]), "A space already works in this folder");
+  assert.equal(of("/src/far", ["r"]), null);
+  assert.equal(of("/src/new", []), null);
+  assert.equal(of(" ", []), null);
+});
+
+test("a role's line follows what's picked for the role it takes its model from", () => {
+  const changed = { "models.worker": "sonnet" };
+  const note = (/** @type {string} */ key) =>
+    modelNote(effective(SETTINGS, changed, key));
+
+  assert.equal(note("models.reviewer"), "Same as Worker: Sonnet");
+  assert.equal(note("models.verifier"), "Same as Reviewer: Sonnet");
+  assert.equal(
+    modelChoices(SETTINGS, changed, "models.reviewer")[0].label,
+    "Same as Worker: Sonnet",
+  );
+});
+
+test("shortPath keeps a long path's last parts, and its last whatever its length", () => {
+  assert.equal(shortPath("/src/shop", 36), "/src/shop");
+  assert.equal(
+    shortPath("/home/ada/work/contoso/shop", 20),
+    "…/work/contoso/shop",
+  );
+  assert.equal(shortPath("C:\\work\\contoso\\shop", 14), "…\\contoso\\shop");
+  assert.equal(
+    shortPath("/a/a-very-long-folder-name", 10),
+    "…/a-very-long-folder-name",
+  );
 });
