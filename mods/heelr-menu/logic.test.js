@@ -25,11 +25,13 @@ import {
   modelValue,
   WIP,
   modelChoices,
-  refusedSection,
+  refusal,
   spaceSections,
+  startProblems,
   changedWith,
   demoAgents,
   demoArgs,
+  demoBlock,
   demoForm,
   demoOutcome,
   DEMO_SCHEMA,
@@ -633,7 +635,7 @@ test("madeSpace finds the space that wasn't there, on the machine and by the nam
 });
 
 test("folderProblem takes a full path on any platform, and nothing else", () => {
-  assert.equal(folderProblem(" "), "Choose the folder the agents work in");
+  assert.equal(folderProblem(" "), "Choose a folder");
   assert.match(String(folderProblem("src/shop")), /full path/);
   assert.match(String(folderProblem("~/shop")), /full path/);
   assert.equal(folderProblem(" /src/shop"), null);
@@ -823,8 +825,8 @@ test("modelChoices names the unset model, whatever is picked for the space", () 
   );
 });
 
-test("spaceSections lists Space first and Not built yet last", () => {
-  const sections = spaceSections(SETTINGS, form({ folder: "" }), null);
+test("spaceSections lists Space first, with no row of its own", () => {
+  const sections = spaceSections(SETTINGS, {}, []);
 
   assert.deepEqual(
     sections.map((one) => [one.id, one.title]),
@@ -835,58 +837,116 @@ test("spaceSections lists Space first and Not built yet last", () => {
       ["other", "Other settings"],
     ],
   );
+  assert.deepEqual(sections[0].rows, []);
+});
+
+const held = () => form({ changed: { "models.reviewer": "bad model" } });
+const REFUSED = {
+  section: "models",
+  field: "models.reviewer",
+  value: "bad model",
+  reason: "`models.reviewer` can't be `bad model`",
+};
+
+test("startProblems asks for a folder, as a field that's only empty", () => {
+  const problems = startProblems(form({ folder: " " }), null, null);
+
+  assert.deepEqual(problems, [
+    {
+      section: "space",
+      field: "folder",
+      reason: "Choose a folder",
+      empty: true,
+    },
+  ]);
+});
+
+test("startProblems says what's wrong with a folder as typed, or as heelr read it", () => {
+  const relative = startProblems(form({ folder: "shop" }), null, null);
+  const unread = startProblems(form({}), "no such folder", null);
+
+  assert.match(relative[0].reason, /full path/);
+  assert.equal(relative[0].empty, false);
   assert.deepEqual(
-    sections.map((one) => one.mark),
-    [null, null, null, null],
+    unread.map((one) => [one.reason, one.empty]),
+    [["no such folder", false]],
   );
+  assert.deepEqual(startProblems(form({}), null, null), []);
 });
 
-test("spaceSections marks each section that holds a change", () => {
-  const changed = { "review.rounds": "4" };
-
-  const sections = spaceSections(SETTINGS, form({ changed }), null);
+test("startProblems holds a refusal until its value changes", () => {
+  const same = startProblems(held(), null, REFUSED);
+  const changed = startProblems(
+    form({ changed: { "models.reviewer": "opus" } }),
+    null,
+    REFUSED,
+  );
 
   assert.deepEqual(
-    sections.map((one) => one.mark),
-    ["changed", null, "changed", null],
+    same.map((one) => [one.section, one.field, one.empty]),
+    [["models", "models.reviewer", false]],
   );
+  assert.deepEqual(changed, []);
 });
 
-test("spaceSections marks Space for any field typed or picked there", () => {
-  for (const part of [
-    { folder: "", name: "Shop" },
-    { folder: "/src/shop" },
-    { folder: "", playbook: "tdd" },
-    { folder: "", prompt: "go" },
-    { folder: "", debug: true },
-  ]) {
-    assert.equal(spaceSections([], form(part), null)[0].mark, "changed");
-  }
+test("spaceSections alerts a section with something to fix, and no other", () => {
+  const wrong = startProblems(held(), null, REFUSED);
+  const empty = startProblems(form({ folder: "" }), null, null);
+
+  const alerts = (/** @type {typeof wrong} */ problems) =>
+    spaceSections(SETTINGS, {}, problems).map((one) => one.alert);
+
+  assert.deepEqual(alerts(wrong), [null, REFUSED.reason, null, null]);
+  assert.deepEqual(alerts(empty), [null, null, null, null]);
 });
 
-test("spaceSections marks the refused section over a change in it", () => {
-  const sections = spaceSections(SETTINGS, form({}), "space");
-
-  assert.equal(sections[0].mark, "refused");
-});
-
-test("refusedSection finds the section of the setting heelr names", () => {
+test("refusal finds the field heelr names, and the value it was sent", () => {
   const settings = [
     "models.reviewer",
     "models.reviewers.sceptic",
     "review.rounds",
     "news.days",
   ].map((key) => ({ key, label: key, about: "", value: "" }));
-  const refused = (/** @type {string} */ error) =>
-    refusedSection(null, error, settings);
+  const sent = form({ playbook: "x", changed: { "review.rounds": " 0 " } });
+  const of = (/** @type {string} */ error) => {
+    const found = refusal(error, settings, sent);
+    return found && [found.section, found.field, found.value];
+  };
 
-  assert.equal(refused("invalid value 'review.rounds=0' for"), "review");
-  assert.equal(refused("`models.reviewers.sceptic` can't be `x`"), "models");
-  assert.equal(refused("`news.days` is too big"), "other");
-  assert.equal(refused("there's no playbook `x`"), "space");
-  assert.equal(refused("hc didn't answer"), null);
-  assert.equal(refusedSection(null, null, settings), null);
-  assert.equal(refusedSection("not a folder", null, settings), "space");
+  assert.deepEqual(of("invalid value 'review.rounds=0' for"), [
+    "review",
+    "review.rounds",
+    "0",
+  ]);
+  assert.equal(of("`models.reviewers.sceptic` can't be `x`")?.[0], "models");
+  assert.equal(of("`news.days` is too big")?.[0], "other");
+  assert.deepEqual(of("there's no playbook `x`"), ["space", "playbook", "x"]);
+  assert.equal(of("that folder is gone")?.[1], "folder");
+  assert.equal(of("hc didn't answer"), null);
+  assert.equal(refusal(null, settings, sent), null);
+  assert.equal(
+    refusal("`review.rounds` can't be 0", settings, sent)?.reason,
+    "heelr refused review.rounds: 0",
+  );
+  assert.equal(
+    refusal("`news.days` is too big", settings, sent)?.reason,
+    "heelr refused news.days",
+  );
+  assert.equal(
+    refusal("there's no playbook `x`", settings, sent)?.reason,
+    "heelr refused Playbook: x",
+  );
+  assert.equal(
+    refusal("that folder is gone", settings, form({}))?.reason,
+    `heelr refused Folder: ${form({}).folder}`,
+  );
+});
+
+test("demoBlock says why Demo can't start yet", () => {
+  assert.equal(demoBlock(true, null), "Starting the demo");
+  assert.equal(demoBlock(true, undefined), "Asking heelr");
+  assert.match(String(demoBlock(false, undefined)), /couldn't say/);
+  assert.equal(demoBlock(false, null), null);
 });
 
 test("settingSections puts models first, then review, then the rest", () => {

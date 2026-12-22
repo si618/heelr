@@ -1,7 +1,7 @@
 // The New Space and Demo dialogs. main.js opens them as it does the others. Each function
 // takes that view, whose state they keep. Every decision is in logic.js; this file asks
 // the CLI and builds elements.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import {
   Input,
   InputState,
@@ -18,6 +18,7 @@ import {
   answerOf,
   changedWith,
   demoAgents,
+  demoBlock,
   demoArgs,
   demoForm,
   demoOutcome,
@@ -34,9 +35,10 @@ import {
   parseNewSettings,
   parsePlaybooks,
   playbookChoices,
-  refusedSection,
+  refusal,
   spaceForm,
   spaceSections,
+  startProblems,
   upArgs,
   upOutcome,
   waitingNote,
@@ -100,6 +102,8 @@ export function openSpace(view, cx) {
   view.done = false;
   view.said = [];
   view.folderError = null;
+  view.refused = null;
+  view.nudge = null;
   view.readFolder = null;
   view.models = new Map();
   view.section = "space";
@@ -214,12 +218,20 @@ function modelInput(view, key) {
 /** @param {Menu} view @param {Context} cx */
 function startSpace(view, cx) {
   if (view.busy || view.done) return;
-  view.folderError = folderProblem(view.form.folder);
   view.picking = null;
-  if (view.folderError) {
-    view.section = "space";
+  const [first] = startProblems(view.form, view.folderError, view.refused);
+  if (first) {
+    // Said at the foot, unless what heelr said of it is there already.
+    view.nudge = first.reason;
+    view.section = first.section;
+    const field =
+      first.field === "folder" ? view.folder : view.models.get(first.field);
+    field?.focus();
     return void cx.notify();
   }
+  const sent = { ...view.form, changed: { ...view.form.changed } };
+  view.nudge = null;
+  view.refused = null;
   view.busy = true;
   view.error = null;
   cx.notify();
@@ -227,8 +239,9 @@ function startSpace(view, cx) {
     const stop = (/** @type {string | null} */ error) => {
       view.busy = false;
       view.error = error;
+      view.refused = refusal(error, view.settings, sent);
       view.section =
-        refusedSection(view.folderError, error, view.settings) ?? view.section;
+        view.refused?.section ?? (view.folderError ? "space" : view.section);
       cx.notify();
     };
     const where = machine();
@@ -342,8 +355,9 @@ function endDemo(view, cx) {
  * @param {string} keys
  * @param {boolean} main
  * @param {((cx: Context) => void) | null} act Null while it can't be pressed.
+ * @param {string | null} [why] Why not, for its tooltip.
  */
-function keyed(t, id, label, keys, main, act) {
+function keyed(t, id, label, keys, main, act, why = null) {
   const on = main && Boolean(act);
   const base = h_flex()
     .id(id)
@@ -366,7 +380,7 @@ function keyed(t, id, label, keys, main, act) {
         .when(on, (el) => el.opacity(0.7))
         .child(keys),
     );
-  if (!act) return base;
+  if (!act) return why ? base.tooltip(why) : base;
   return base
     .cursor_pointer()
     .hover((el) => (main ? el.opacity(0.88) : el.bg(t.hover)))
@@ -777,15 +791,15 @@ function sideways(view, t, sections, shown, width) {
               .text_color(one.id === shown ? t.foreground : t.muted)
               .child(one.title),
           )
-          .when(one.mark !== null, (el) =>
-            el.tooltip(one.mark === "refused" ? "Refused" : "Changed").child(
-              div()
-                .flex_none()
-                .w(7)
-                .h(7)
-                .rounded(4)
-                .bg(one.mark === "refused" ? t.blocked : t.accent),
-            ),
+          .when(one.alert !== null, (el) =>
+            el
+              .tooltip(String(one.alert))
+              .child(
+                svg("mods/heelr-menu/triangle-alert.svg")
+                  .flex_none()
+                  .size(14)
+                  .text_color(t.blocked),
+              ),
           ),
       ),
     );
@@ -816,11 +830,15 @@ export function foot(view, t) {
   const waiting = waits
     ? waitingNote(/** @type {"space" | "demo"} */ (view.view), view.demo.fake)
     : null;
-  const lines = [
-    ...(view.error ? [view.error] : []),
-    ...(waiting ? [waiting] : []),
-    ...view.said,
-  ];
+  const nudge =
+    view.view === "space" &&
+    view.nudge !== view.refused?.reason &&
+    startProblems(view.form, view.folderError, view.refused)[0]?.reason ===
+      view.nudge
+      ? view.nudge
+      : null;
+  const failed = [view.error, nudge].flatMap((line) => (line ? [line] : []));
+  const lines = [...failed, ...(waiting ? [waiting] : []), ...view.said];
   if (lines.length === 0) return [];
   return [
     v_flex()
@@ -840,7 +858,7 @@ export function foot(view, t) {
           div()
             .id(`form-said-${index}`)
             .whitespace_normal()
-            .text_color(view.error && index === 0 ? t.blocked : t.foreground)
+            .text_color(index < failed.length ? t.blocked : t.foreground)
             .child(line),
         ),
       ),
@@ -857,11 +875,11 @@ export function spacePage(view, t, size) {
     /** @type {string[]} */ lines,
     /** @type {any[]} */ controls,
   ) => field(t, id, label, lines, column, controls, [], stacked);
-  const sections = spaceSections(
-    view.settings,
-    view.form,
-    refusedSection(view.folderError, view.error, view.settings),
-  );
+  const problems = startProblems(view.form, view.folderError, view.refused);
+  const sections = spaceSections(view.settings, view.form.changed, problems);
+  const folderWrong = problems.find(
+    (one) => one.field === "folder" && !one.empty,
+  )?.reason;
   const section =
     sections.find((one) => one.id === view.section) ?? sections[0];
   const choices = playbookChoices(view.playbooks, view.form.playbook);
@@ -887,11 +905,11 @@ export function spacePage(view, t, size) {
           : box(t, Input.new(/** @type {InputState} */ (view.name))),
       ],
     ),
-    row("space-folder", "Folder", view.folderError ? [view.folderError] : [], [
+    row("space-folder", "Folder", folderWrong ? [folderWrong] : [], [
       box(t, Input.new(/** @type {InputState} */ (view.folder))),
       // The picker is this machine's, so another machine's folder is typed.
       ...(machine() ? [] : [chip(t, "space-browse", "Browse…", false, browse)]),
-    ]).when(Boolean(view.folderError), (el) => el.text_color(t.blocked)),
+    ]).when(Boolean(folderWrong), (el) => el.text_color(t.blocked)),
     row(
       "space-playbook",
       "Playbook",
@@ -951,8 +969,13 @@ export function spacePage(view, t, size) {
           ...section.rows.map((one) => setting(view, t, one, layout)),
         ]),
   ];
+  const why = view.busy
+    ? view.made
+      ? "Starting the drover"
+      : "Making the space"
+    : (problems[0]?.reason ?? null);
   const start =
-    view.busy || view.done
+    why || view.done
       ? null
       : (/** @type {Context} */ cx) => startSpace(view, cx);
   return {
@@ -984,6 +1007,7 @@ export function spacePage(view, t, size) {
               "Ctrl+Enter",
               true,
               start,
+              why,
             ),
           ]),
     ],
@@ -1119,9 +1143,10 @@ export function demoPage(view, t) {
               "Start",
               "Ctrl+Enter",
               true,
-              view.busy || view.running === undefined
+              demoBlock(Boolean(view.busy), view.running)
                 ? null
                 : (cx) => startDemo(view, cx),
+              demoBlock(Boolean(view.busy), view.running),
             ),
           ]),
     ],

@@ -146,6 +146,10 @@ export default class HeelrMenu extends View {
     this.name = null;
     /** @type {InputState | null} */
     this.folder = null;
+    /** What `heelr` refused of the last start. @type {import("./logic.js").Refused | null} */
+    this.refused = null;
+    /** Why the last `Ctrl+Enter` started nothing. @type {string | null} */
+    this.nudge = null;
     /** The field that last had the keyboard in New Space. @type {InputState | TextareaState | null} */
     this.field = null;
     /** @type {TextareaState | null} */

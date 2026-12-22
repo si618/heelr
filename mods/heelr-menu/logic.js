@@ -659,49 +659,109 @@ function sectionOf(key) {
 }
 
 /**
- * The New Space dialog's sections, each marked when it holds a change, or what heelr
- * refused.
- * @param {NewSetting[]} settings
- * @param {SpaceForm} form
- * @param {string | null} refused The section `refusedSection` gives.
+ * @typedef {{ section: string, field: string, value: string, reason: string }} Refused
+ * What `heelr` refused: the field, and the value it was sent.
  */
-export function spaceSections(settings, form, refused) {
-  const typed = Boolean(
-    form.name.trim() ||
-    form.folder.trim() ||
-    form.playbook ||
-    form.prompt.trim() ||
-    form.debug,
-  );
-  return [
-    { id: "space", title: "Space", rows: [], changed: typed },
-    ...settingSections(settings, form.changed).map((section) => ({
-      ...section,
-      changed: section.rows.some((row) => row.changed),
-    })),
-  ].map(({ id, title, rows, changed }) => ({
-    id,
-    title,
-    rows,
-    mark: id === refused ? "refused" : changed ? "changed" : null,
-  }));
+
+/**
+ * @typedef {{ section: string, field: string, reason: string, empty: boolean }} Problem
+ * What stops a start. An `empty` field has nothing wrong typed in it.
+ */
+
+/** What the form holds for `field`. @param {SpaceForm} form @param {string} field */
+function heldBy(form, field) {
+  if (field === "folder") return form.folder.trim();
+  if (field === "playbook") return form.playbook ?? "";
+  return form.changed[field]?.trim() ?? "";
 }
 
 /**
- * The section that holds what a start was refused for, or null when none can be told.
- * @param {string | null} folderError
+ * Everything the dialog knows stops a start, without asking `heelr`, the first to fix
+ * first. `Start` is greyed while there is any, and a section with one that isn't `empty`
+ * has an alert. A refusal stops a start until its value changes.
+ * @param {SpaceForm} form
+ * @param {string | null} folderError What `heelr` said of the folder as typed.
+ * @param {Refused | null} refused
+ * @returns {Problem[]}
+ */
+export function startProblems(form, folderError, refused) {
+  /** @type {Problem[]} */
+  const problems = [];
+  const space = { section: "space", field: "folder" };
+  if (form.folder.trim() === "") {
+    problems.push({ ...space, reason: "Choose a folder", empty: true });
+  } else {
+    const reason = folderProblem(form.folder) ?? folderError;
+    if (reason) problems.push({ ...space, reason, empty: false });
+  }
+  if (refused && heldBy(form, refused.field) === refused.value) {
+    const { section, field, reason } = refused;
+    problems.push({ section, field, reason, empty: false });
+  }
+  return problems;
+}
+
+/**
+ * The field a start was refused for, or null when `heelr` names none.
  * @param {string | null} error What `heelr` said.
  * @param {NewSetting[]} settings
+ * @param {SpaceForm} sent
+ * @returns {Refused | null}
  */
-export function refusedSection(folderError, error, settings) {
-  if (folderError) return "space";
+export function refusal(error, settings, sent) {
   if (!error) return null;
   // As heelr names a setting: `key`, or the `--set` it refused.
   const named = settings.find(
     ({ key }) => error.includes(`'${key}=`) || error.includes(`\`${key}\``),
   );
-  if (named) return sectionOf(named.key);
-  return /playbook|folder/i.test(error) ? "space" : null;
+  const field = named
+    ? named.key
+    : /playbook/i.test(error)
+      ? "playbook"
+      : /folder/i.test(error)
+        ? "folder"
+        : null;
+  if (!field) return null;
+  const section = named ? sectionOf(field) : "space";
+  // Short, for a tooltip: the foot shows all that heelr said.
+  const value = heldBy(sent, field);
+  const label = named
+    ? rowName(named)
+    : field === "folder"
+      ? "Folder"
+      : "Playbook";
+  const reason = `heelr refused ${label}${value ? `: ${value}` : ""}`;
+  return { section, field, value, reason };
+}
+
+/**
+ * The dialog's sections. `alert` says what to fix in one, or is null.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ * @param {Problem[]} problems
+ */
+export function spaceSections(settings, changed, problems) {
+  return [
+    { id: "space", title: "Space", rows: [] },
+    ...settingSections(settings, changed),
+  ].map(({ id, title, rows }) => {
+    const wrong = problems.filter((one) => one.section === id && !one.empty);
+    const alert = wrong.map((one) => one.reason).join("\n") || null;
+    return { id, title, rows, alert };
+  });
+}
+
+/**
+ * Why the Demo dialog's `Start` is greyed, or null while it can be pressed.
+ * @param {boolean} busy
+ * @param {unknown} running The demo that runs, null for none, and undefined until
+ * `heelr` has said.
+ */
+export function demoBlock(busy, running) {
+  if (busy) return running === null ? "Starting the demo" : "Asking heelr";
+  return running === undefined
+    ? "heelr couldn't say whether a demo runs"
+    : null;
 }
 
 // The dialog's sections of settings, by the part of a key before its first dot. A setting
@@ -967,7 +1027,7 @@ export function formKey({ key, modifiers }) {
  */
 export function folderProblem(folder) {
   const path = folder.trim();
-  if (path === "") return "Choose the folder the agents work in";
+  if (path === "") return "Choose a folder";
   return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
     ? null
     : "Type the folder's full path, such as /home/you/project";
