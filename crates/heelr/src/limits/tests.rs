@@ -85,19 +85,37 @@ fn denied_writes_adds_nothing_for_folders_in_their_usual_places() {
     let machines = [
         folders(Platform::Linux, &[("HOME", "/home/ada/")]),
         folders(Platform::MacOs, &[("HOME", "/Users/ada")]),
-        folders(
-            Platform::Windows,
-            &[
-                ("USERPROFILE", r"C:\Users\ada"),
-                ("APPDATA", r"c:\users\ada\AppData\Roaming"),
-                ("LOCALAPPDATA", r"C:\Users\ada\AppData\Local"),
-            ],
-        ),
     ];
 
     for folders in machines {
         assert_eq!(folders.denied_writes(), usual(), "{folders:?}");
     }
+}
+
+#[test]
+fn denied_writes_adds_nothing_for_windows_folders_in_their_usual_places() {
+    let folders = folders(
+        Platform::Windows,
+        &[
+            ("USERPROFILE", r"C:\Users\ada"),
+            ("APPDATA", r"c:\users\ada\AppData\Roaming"),
+            ("LOCALAPPDATA", r"C:\Users\ada\AppData\Local"),
+        ],
+    );
+
+    assert_eq!(folders.denied_writes(), usual());
+}
+
+/// Only a Unix host can have a folder with `\` in its name.
+#[cfg(unix)]
+#[test]
+fn denied_writes_keeps_a_backslash_in_the_name_of_a_unix_folder() {
+    let folders = folders(
+        Platform::Linux,
+        &[("HOME", "/home/ada"), ("REAVR_STATE", r"/srv/a\b")],
+    );
+
+    assert_eq!(moved(&folders), owned(&[(r"/srv/a\b", "**")]));
 }
 
 #[test]
@@ -134,14 +152,6 @@ fn denied_writes_adds_the_folders_the_platforms_own_variables_move() {
             ("XDG_STATE_HOME", "/xdg/state"),
         ],
     );
-    let windows = folders(
-        Platform::Windows,
-        &[
-            ("USERPROFILE", r"C:\Users\ada"),
-            ("APPDATA", r"D:\Roaming"),
-            ("LOCALAPPDATA", r"C:\Users\ada\AppData\Local"),
-        ],
-    );
 
     assert_eq!(
         moved(&linux),
@@ -153,6 +163,19 @@ fn denied_writes_adds_the_folders_the_platforms_own_variables_move() {
             ("/xdg/config/reavr", "**"),
         ])
     );
+}
+
+#[test]
+fn denied_writes_adds_the_windows_folders_that_appdata_moves() {
+    let windows = folders(
+        Platform::Windows,
+        &[
+            ("USERPROFILE", r"C:\Users\ada"),
+            ("APPDATA", r"D:\Roaming"),
+            ("LOCALAPPDATA", r"C:\Users\ada\AppData\Local"),
+        ],
+    );
+
     assert_eq!(
         moved(&windows),
         owned(&[

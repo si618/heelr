@@ -225,14 +225,15 @@ impl Folders {
         (!is_default).then_some(place)
     }
 
-    /// `folder` with `/` between its parts and none at its end. A character that isn't
+    /// `folder` with `/` between its parts and none at its end. The host joined the parts, so
+    /// its separators count on every platform, and `\` counts on Windows too. A character that isn't
     /// Unicode becomes U+FFFD, which no agent's rule can match.
     fn text(&self, folder: &Path) -> String {
-        let text = folder.to_string_lossy();
-        let text = match self.platform {
-            Platform::Windows => text.replace('\\', "/"),
-            Platform::Linux | Platform::MacOs => text.into_owned(),
+        let separates = |character: char| {
+            path::is_separator(character)
+                || (self.platform == Platform::Windows && character == '\\')
         };
+        let text = folder.to_string_lossy().replace(separates, "/");
         text.trim_end_matches('/').to_string()
     }
 }
