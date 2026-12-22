@@ -19,8 +19,8 @@ pub fn replace_with(command: &mut Command) -> io::Error {
 /// replace a process, so this one waits for the program, and then ends with its exit code.
 #[cfg(windows)]
 pub fn replace_with(command: &mut Command) -> io::Error {
-    // Ctrl+C reaches every program on the console. It's the agent's to act on, and this one
-    // has to outlive it to return its exit code. Without the handler the agent still runs.
+    // Ctrl+C reaches every program on the console, and it's the agent's to act on. Without a
+    // handler, `heelr` ends at the first one, and nothing returns the agent's exit code.
     let _ = ctrlc::set_handler(|| {});
     match command.status() {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
