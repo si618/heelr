@@ -173,7 +173,7 @@ fn text(worktree: &str, round: &Round, thread: &threads::Thread) -> String {
          again: the engineer says `Fix it` when they want the change. Finish anything you were \
          already asked to fix.\n",
         root = round.root.display(),
-        exchange = thread.exchange(n, "##")
+        exchange = thread.exchange(n, "##", |said| !said.waits)
     )
 }
 

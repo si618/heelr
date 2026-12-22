@@ -472,7 +472,7 @@ fn text(worktree: &str, round: &Round, submission: &Submission, sends: &[Thread]
         }
         let _ = write!(text, "\n## {heading}\n");
         for thread in threads {
-            let _ = write!(text, "\n{}", thread.exchange(n, "###"));
+            let _ = write!(text, "\n{}", thread.exchange(n, "###", |_| true));
             let kind = thread.comment.as_ref().and_then(|it| it.kind.as_ref());
             if let Some(kind) = kind.filter(|_| thread.decision.is_none()) {
                 let _ = write!(text, "\nDon't raise this kind again: {kind}\n");

@@ -3,6 +3,7 @@ use std::assert_matches;
 use tempfile::TempDir;
 
 use super::*;
+use crate::decisions::{self, Action};
 use crate::error::error_of;
 use crate::findings::{Proposal, Severity};
 use crate::fixes::Reached;
@@ -10,6 +11,7 @@ use crate::fixes::fixture::{stopped, with_worker, without_worker};
 use crate::hc::Detail;
 use crate::hc::fake::FakeHc;
 use crate::reviewer::fixture::{name_of, reviewed};
+use crate::submit::fixture::send;
 use crate::threads::fixture::{answered, comment, delivered, found};
 
 fn on_line(line: u32, body: &str) -> Said {
@@ -92,6 +94,24 @@ fn ask_puts_a_question_in_the_thread_it_names_with_everything_said_there() {
         asked.to_text(),
         "asked in C1: total of what?\nsent to run `fix-anchors` in terminal t3"
     );
+}
+
+#[test]
+fn ask_leaves_out_a_decision_that_has_not_gone() {
+    let (_state, repo, space) = answered(Proposal::Answered);
+    let choice = Some((Action::Fix, Some("use a u64".to_string()), None));
+    decisions::decide(&space, repo.path(), "C1", choice, 8).unwrap();
+    let hc = with_worker();
+
+    asks(&hc, &space, &repo, Some("C1"), saying("why?")).unwrap();
+    let before = read(&space, repo.path(), "C1").unwrap().text;
+    send(&hc, &space, repo.path(), 9).unwrap();
+    asks(&hc, &space, &repo, Some("C1"), saying("why?")).unwrap();
+    let after = read(&space, repo.path(), "C1").unwrap().text;
+
+    let told = "The engineer chose `Fix it`:\n\nuse a u64\n";
+    assert!(!before.contains(told), "{before}");
+    assert!(after.contains(told), "{after}");
 }
 
 #[test]

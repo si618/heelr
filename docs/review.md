@@ -357,7 +357,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 - **An empty question in a thread sends "Explain it, and suggest a fix."** On a place, or on the whole change, it needs words.
 - **The worker reads a file.** Heelr writes the thread with its code to `reviews/<worktree>.ask-<id>.md`, and sends the worker one line that names `heelr review read --ask <id>`.
 - **No answer changes code.** The file says to reply `--answered`, or `--will-change` with the change it suggests, and to change nothing. The engineer's `Fix it` then asks for the latest suggestion.
-- **A question leaves a decision as it was.** A thread can hold a decision to send and a question with no answer.
+- **A question leaves a decision as it was,** and the worker's file leaves out one that hasn't gone. A thread can hold a decision to send and a question with no answer.
 - **The worker is the run last delivered in the round's worktree,** started again when it has stopped. With no run delivered there, the command is refused.
 - **A worker that can't be reached leaves nothing asked.** The question is in the log before the worker is sent its line, under one lock, and a line that can't go takes it out again. A blocked worker, one still starting, and one whose agent left a shell each refuse it.
 - **Until 2026-12-22,** `heelr review follow-up --now` asked in a thread, and couldn't ask in a comment the worker hadn't answered.
@@ -372,7 +372,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 - **It stands until the engineer changes it.** An answer the worker gives later doesn't remove it.
 - **`--leave --kind "..."` stops a kind being raised again in the run.** The worker's file tells it to change and suggest nothing of that kind. Each later reviewer's brief lists the kinds and the threads left as they are, and says to record none of them.
 - **`Leave it` settles a note or a finding,** so no later round lists it, and the ready news doesn't count it.
-- **A thread is a comment or a finding, with what was said in it since.** `threads.rs` works it out from the log on each read. Findings on one line are one thread, which any of their ids names. Its group is what it waits for:
+- **A thread is a comment or a finding, with what was said in it since.** `threads.rs` works it out from the log on each read. Findings on one line are one thread, which any of their ids names. A more serious finding that joins the line after a decision makes the thread one to decide again. Its group is what it waits for:
   - **`decide`:** the engineer has to decide it.
   - **`sending`:** what they said goes when they finish.
   - **`waiting`:** the worker has it to fix or to answer.

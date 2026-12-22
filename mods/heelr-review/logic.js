@@ -470,7 +470,6 @@ export function lines(diff, path, refused = null) {
   ]);
 }
 
-// What each verdict did to a round, to go before `round <n>`. The CLI says the same.
 /**
  * The arguments of a `heelr review` command on the review `target` names.
  * @param {Target} target

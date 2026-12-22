@@ -3,7 +3,7 @@ use super::*;
 use crate::ask;
 use crate::comments::Said as Words;
 use crate::fixes::fixture::with_worker;
-use crate::reviewer::fixture::name_of;
+use crate::reviewer::fixture::{a_finding, name_of};
 use crate::submit::fixture::{approve, send};
 use crate::{decisions, fixes};
 
@@ -42,6 +42,63 @@ fn thread_left_as_it_is_settles_once_it_is_sent() {
     approve(&with_worker(), &space, repo.path(), 9).unwrap();
 
     assert_eq!(stands(&space, &repo), state(Group::Settled, LEFT));
+}
+
+#[test]
+fn thread_left_as_it_is_drops_the_change_the_worker_suggested() {
+    let (_state, repo, space) = answered(Proposal::WillChange);
+    decide(&space, &repo, "C1", Action::Leave);
+
+    approve(&with_worker(), &space, repo.path(), 9).unwrap();
+    let left = listed(&space, &repo).remove(0);
+    reply(&space, &repo, "C1", Proposal::WillChange);
+    let suggested_again = stands(&space, &repo);
+
+    assert_eq!((left.group, left.state.as_str()), (Group::Settled, LEFT));
+    assert_eq!(left.suggests, None);
+    assert_eq!(
+        suggested_again,
+        state(Group::Decide, "the worker suggests a change")
+    );
+}
+
+#[test]
+fn thread_is_to_decide_again_when_a_more_serious_finding_joins_its_line() {
+    let joined = |sends: bool| {
+        let (_state, repo, space) = delivered();
+        let record = |severity| {
+            let report = findings::Report {
+                severity,
+                ..a_finding()
+            };
+            findings::record(&space, repo.path(), None, report, 2).unwrap();
+        };
+        record(Severity::Consider);
+        let kind = Some("names".to_string());
+        let choice = Some((Action::Leave, None, kind));
+        decisions::decide(&space, repo.path(), "F1", choice, 8).unwrap();
+        if sends {
+            approve(&with_worker(), &space, repo.path(), 9).unwrap();
+        }
+        record(Severity::Must);
+        listed(&space, &repo).remove(0)
+    };
+
+    let sent = joined(true);
+    let unsent = joined(false);
+
+    assert_eq!(sent.id, "F2");
+    // The kind the worker was told of still stands.
+    assert_eq!(sent.kind_left(), Some("names"));
+    assert_eq!(
+        (sent.group, sent.state),
+        state(Group::Decide, "not verified")
+    );
+    assert_eq!(
+        (unsent.group, unsent.state),
+        state(Group::Decide, "what you said was never sent")
+    );
+    assert_eq!(unsent.decision, None);
 }
 
 #[test]
@@ -272,7 +329,7 @@ fn exchange_gives_a_finding_with_its_code_and_each_turn_in_order() {
     reply(&space, &repo, "F1", Proposal::Wontfix);
     decide(&space, &repo, "F1", Action::Fix);
 
-    let text = listed(&space, &repo).remove(0).exchange(2, "###");
+    let text = listed(&space, &repo).remove(0).exchange(2, "###", |_| true);
 
     assert_eq!(
         text,

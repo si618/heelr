@@ -56,6 +56,9 @@ pub struct Said {
     /// Their words. A decision with no note has none.
     pub body: String,
     pub at: u64,
+    /// Whether it waits to be sent, so the worker hasn't been told it.
+    #[serde(skip)]
+    pub(crate) waits: bool,
 }
 
 /// What the engineer last decided, and the submission that sent it, if one has.
@@ -211,21 +214,29 @@ fn thread(
         .as_ref()
         .is_some_and(|judged| judged.finding.severity == Severity::Note);
     let mut said = Vec::new();
-    let mut say = |who, did: String, body: &str, at| {
+    let say = |said: &mut Vec<Said>, who, did: String, body: &str, at, waits| {
         said.push(Said {
             who,
             did,
             body: body.to_string(),
             at,
+            waits,
         });
     };
     let mut marked_up = false;
     for entry in entries {
         match entry {
+            // What the engineer decided wasn't about a more serious finding that joined the
+            // line since, so the thread is one to decide again.
+            Entry::Finding(found) if ids.first() == Some(&found.id) && now.decision.is_some() => {
+                now.unsent = now.decision.as_ref().is_some_and(|it| it.sent.is_none());
+                now.decision = now.decision.filter(|it| it.sent.is_some());
+                (now.owed, now.left, now.fixed, now.last) = (handed, false, false, None);
+            }
             Entry::Reply(reply) if ids.contains(&reply.on) => {
                 now.replied(reply.proposes, &reply.note);
                 let did = format!("replied `{}`", reply.proposes.name());
-                say(Who::Worker, did, &reply.note, reply.at);
+                say(&mut said, Who::Worker, did, &reply.note, reply.at, false);
             }
             Entry::Question(question) if ids.contains(&question.on) => {
                 let did = if question.asked {
@@ -236,7 +247,15 @@ fn thread(
                     "followed up"
                 };
                 (now.engaged, now.unopened) = (true, false);
-                say(Who::Engineer, did.to_string(), &question.body, question.at);
+                let (did, at) = (did.to_string(), question.at);
+                say(
+                    &mut said,
+                    Who::Engineer,
+                    did,
+                    &question.body,
+                    at,
+                    !question.asked,
+                );
             }
             Entry::Decision(made) if ids.contains(&made.on) => {
                 (now.engaged, now.unopened, now.unsent) = (true, false, false);
@@ -246,7 +265,7 @@ fn thread(
                     let _ = write!(body, "{gap}Don't raise this kind again: {kind}");
                 }
                 let did = format!("chose `{}`", made.action.name());
-                say(Who::Engineer, did, &body, made.at);
+                say(&mut said, Who::Engineer, did, &body, made.at, true);
                 now.decision = Some(Made {
                     made: made.clone(),
                     sent: None,
@@ -262,7 +281,7 @@ fn thread(
                 }
                 if let Some(mark) = marking.mark {
                     let did = format!("marked it {}", mark.emoji());
-                    say(Who::Engineer, did, "", marking.at);
+                    say(&mut said, Who::Engineer, did, "", marking.at, false);
                 }
             }
             Entry::Submission(sent) => {
@@ -277,10 +296,14 @@ fn thread(
                     let leaves = made.made.action == Action::Leave;
                     made.sent = Some(sent.id.clone());
                     (now.owed, now.left, now.fixed) = (!leaves, leaves, false);
+                    // A change the engineer turned down is no longer suggested.
+                    now.last = now.last.filter(|_| !leaves);
+                    said.iter_mut().for_each(|it| it.waits = false);
                 }
                 // A thumb up that went asked for the fix. Anything else asked for an answer.
                 if names(&sent.marks) || names(&sent.follow_ups) {
                     now.unsent = false;
+                    said.iter_mut().for_each(|it| it.waits = false);
                     if marked_up && !names(&sent.follow_ups) {
                         now.owed = true;
                     } else {
@@ -448,8 +471,8 @@ impl Thread {
 
     /// The thread as its worker reads it, under a heading at `level`: where it is, what it
     /// says, its code, and what was said since, in order. `n` is the round the worker is told
-    /// of, so a thread from another says which.
-    pub(crate) fn exchange(&self, n: u32, level: &str) -> String {
+    /// of, so a thread from another says which. Each turn that `tells` refuses is left out.
+    pub(crate) fn exchange(&self, n: u32, level: &str, tells: fn(&Said) -> bool) -> String {
         let mut text = String::new();
         let mut code = None;
         if let Some(comment) = &self.comment {
@@ -485,7 +508,7 @@ impl Thread {
             let fence = fence(&code);
             let _ = write!(text, "\n{fence}\n{code}\n{fence}\n");
         }
-        for said in &self.said {
+        for said in self.said.iter().filter(|it| tells(it)) {
             let who = match said.who {
                 Who::Engineer => "The engineer",
                 Who::Worker => "You",
