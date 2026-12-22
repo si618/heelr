@@ -175,7 +175,7 @@ impl Place {
     fn located(self) -> Self {
         let path = path::absolute(&self.path).unwrap_or(self.path);
         Self {
-            real: Some(real(&path)),
+            real: Some(real(&path).unwrap_or_else(|| path.clone())),
             path,
         }
     }
@@ -194,39 +194,37 @@ impl Place {
     }
 }
 
-/// `path`, which is absolute, with each link in the part of it that exists followed. A `..`
+/// Where `path`, which is absolute, really is: each link on it followed, whether what it leads
+/// to is there or not. `None` for links that go round in a circle.
+fn real(path: &Path) -> Option<PathBuf> {
+    // Linux follows no more links than this in one path.
+    follow(PathBuf::new(), path, &mut 40)
+}
+
+/// `path` from the folder `real`, following at most `links` links that lead to nothing. A `..`
 /// takes the parent of what's before it once that's real, as the operating system does.
-fn real(path: &Path) -> PathBuf {
-    let mut real = PathBuf::new();
+fn follow(mut real: PathBuf, path: &Path, links: &mut u32) -> Option<PathBuf> {
     for part in path.components() {
         match part {
             Component::ParentDir => {
                 real.pop();
             }
+            Component::CurDir => {}
             Component::Normal(name) => {
-                real.push(name);
-                if let Ok(found) = real.canonicalize() {
-                    real = found;
-                }
+                let next = real.join(name);
+                real = if let Ok(found) = next.canonicalize() {
+                    found
+                } else if let Ok(to) = next.read_link() {
+                    *links = links.checked_sub(1)?;
+                    follow(real, &to, links)?
+                } else {
+                    next
+                };
             }
-            _ => real.push(part),
+            Component::Prefix(_) | Component::RootDir => real.push(part),
         }
     }
-    real
-}
-
-/// Where `link` leads, whether anything is there or not. `None` for links that go round in a
-/// circle.
-fn target(link: &Path) -> Option<PathBuf> {
-    // Linux follows no more than 40.
-    let mut path = link.to_path_buf();
-    for _ in 0..40 {
-        if !path.is_symlink() {
-            return Some(path);
-        }
-        path = real(&path.parent()?.join(path.read_link().ok()?));
-    }
-    None
+    Some(real)
 }
 
 /// Where this machine has the folders that hold the paths no role writes. One is `None` when
@@ -321,14 +319,14 @@ impl Folders {
         }
         let agents = self
             .heelr_config()
-            .map(|config| real(&config.join(settings::PROFILES)));
+            .and_then(|config| real(&config.join(settings::PROFILES)));
         paths
             .into_iter()
             .filter(|(path, ..)| path.is_symlink())
             .filter(|(path, is_folder, _)| {
-                let is_denied = target(path)
+                let is_denied = real(path)
                     .zip(agents.as_ref())
-                    .is_some_and(|(target, agents)| target.starts_with(agents));
+                    .is_some_and(|(real, agents)| real.starts_with(agents));
                 *is_folder || !is_denied
             })
             .map(|(path, is_folder, within)| Link {

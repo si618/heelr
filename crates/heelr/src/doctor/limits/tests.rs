@@ -241,13 +241,16 @@ fn with_limits_warns_of_a_link_to_nothing_only_when_it_points_outside_agents() {
     link("../missing.toml", "on");
     link("on", "pi.toml");
     let outside = checked(&templates(&[]), &folders());
+    fs::remove_file(agents.join("pi.toml")).unwrap();
+    link("../missing", "sub");
+    link("sub/x.toml", "pi.toml");
+    let through_a_folder = checked(&templates(&[]), &folders());
 
     assert_eq!(inside.outcome, Outcome::Ok, "{}", inside.summary);
-    assert_eq!(
-        outside.summary,
-        format!(
-            "{}/pi.toml leads to nothing, so no agent is denied writes to where that link points",
-            agents.display()
-        )
+    let said = format!(
+        "{}/pi.toml leads to nothing, so no agent is denied writes to where that link points",
+        agents.display()
     );
+    assert_eq!(outside.summary, said);
+    assert_eq!(through_a_folder.summary, said);
 }

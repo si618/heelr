@@ -422,3 +422,31 @@ fn located_reads_two_slashes_at_the_start_as_one() {
 
     assert_eq!(agents(&folders), ["/srv/heelr"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn located_denies_where_a_linked_folder_that_is_not_there_yet_will_be() {
+    let root = tempfile::tempdir().unwrap();
+    let top = root.path().canonicalize().unwrap();
+    std::os::unix::fs::symlink("./later/config", top.join("link")).unwrap();
+
+    let folders = configured(&top.join("link"));
+
+    assert_eq!(
+        agents(&folders),
+        [
+            folders.text(&top.join("link")),
+            folders.text(&top.join("later/config")),
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn real_gives_up_on_links_that_go_round_in_a_circle() {
+    let root = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("b", root.path().join("a")).unwrap();
+    std::os::unix::fs::symlink("a", root.path().join("b")).unwrap();
+
+    assert_eq!(real(&root.path().join("a/config")), None);
+}
