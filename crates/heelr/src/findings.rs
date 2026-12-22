@@ -404,7 +404,7 @@ impl Verdict {
 }
 
 /// A finding with what its verifiers said. Findings on one line of one file are one
-/// thread.
+/// thread, except one that stands [`Finding::apart`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Judged {
@@ -1030,10 +1030,10 @@ pub fn done(
 }
 
 /// The threads of round `n` of the review of `worktree`, and the reviewers that finished
-/// it. Findings on one line of one file are one thread: it shows the most serious, and
-/// among equals the one that says the most, and it holds the votes on all of them. Its
-/// verdict comes from the votes on the finding it shows, so a serious finding that joins
-/// a line a verifier already judged waits for a verdict of its own.
+/// it. Findings on one line are one thread, except one that stands [`Finding::apart`]. A
+/// thread shows the most serious, and among equals the one that says the most, and it holds
+/// the votes on all of them. Its verdict comes from the votes on the finding it shows, so a
+/// serious finding that joins a line a verifier already judged waits for one of its own.
 ///
 /// # Errors
 ///
