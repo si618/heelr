@@ -131,8 +131,8 @@ pub fn turn_ended_among(
                     }
                     Stuck::Stopped(stopped) => stopped_news(space, round, &stopped),
                 };
-                // A reviewer Heelr couldn't start is still tried again. A check that fails
-                // keeps the review owed too, so the next try says why.
+                // A reviewer Heelr couldn't start is tried again once this terminal ends. A
+                // check that fails keeps the review owed too, so the next try says why.
                 let lacks = rounds.last().is_some_and(|last| last.n == round.n)
                     && lacks_reviewer(space, worktree, round).unwrap_or(true);
                 return Said {
@@ -268,11 +268,20 @@ mod tests {
 
         let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6);
         write_whole(&space.dir().join("settings.json"), own).unwrap();
-        let hc = watcher();
         let owed = said.owed.unwrap();
-        retry(&hc, &space, "sp1", &owed, 7);
+        let mut open = watcher();
+        let mut stopped = reviewer("t5", "standards", Some("idle"), 1);
+        stopped
+            .labels
+            .insert(REVIEW_LABEL.to_string(), name_of(&repo));
+        open.terminals.push(stopped);
+        let while_open = retry(&open, &space, "sp1", &owed, 7);
+        let hc = watcher();
+        retry(&hc, &space, "sp1", &owed, 8);
 
         assert_eq!(owed, owed_of(&repo));
+        assert_eq!(while_open.owed, Some(owed_of(&repo)));
+        assert!(open.launched.borrow().is_empty());
         assert_eq!(agents_of(&hc.launched.borrow()), ["security"]);
     }
 
