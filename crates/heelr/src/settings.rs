@@ -534,36 +534,37 @@ pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
         Some((text, path)) => parse(&text, &path)?,
         None => Set::default(),
     };
-    let mut shown = show(file)?;
+    let file = file.ok_or_else(no_config_folder)?;
     let levels = Levels {
-        user: read(file)?,
+        user: read(Some(file))?,
         ..Levels::default()
     };
     // A repository can name a reviewer's model that the engineer's file doesn't.
-    for key in Key::every(&[&project]) {
-        if !shown.settings.iter().any(|one| one.key == key.name()) {
-            shown.settings.push(Setting {
+    let settings = Key::every(&[&levels.user, &project])
+        .into_iter()
+        .map(|key| {
+            let found = levels::find(key, None, &project, &levels);
+            let from = match found {
+                Some((levels::Source::Repository, _)) => "repository",
+                Some(_) => "yours",
+                None => "default",
+            };
+            Setting {
                 key: key.name(),
                 label: key.label(),
                 about: key.about(),
-                value: key.default(),
+                value: found.map_or_else(|| key.default(), |(_, value)| value),
                 default: key.default(),
-                set: false,
-                from: None,
-            });
-        }
-    }
-    for setting in &mut shown.settings {
-        let key = Key::from_name(setting.key).expect("`show` should list settings alone");
-        let found = levels::find(key, None, &project, &levels);
-        setting.from = Some(match found {
-            Some((levels::Source::Repository, _)) => "repository",
-            Some(_) => "yours",
-            None => "default",
-        });
-        setting.value = found.map_or_else(|| key.default(), |(_, value)| value);
-    }
-    Ok(shown)
+                set: key.of(&levels.user).is_some(),
+                from: Some(from),
+            }
+        })
+        .collect();
+    Ok(Shown {
+        schema: SCHEMA,
+        file: file.to_path_buf(),
+        settings,
+    })
 }
 
 /// What [`rewrite`] did to a settings file, so a change log can record it and a failed
@@ -1204,7 +1205,7 @@ mod tests {
     }
 
     #[test]
-    fn show_new_takes_the_repositorys_file_over_yours_and_says_where_each_value_is_from() {
+    fn show_new_takes_a_repository_file_over_yours_and_says_where_each_value_is_from() {
         let config = tempfile::tempdir().unwrap();
         let file = config.path().join("settings.json");
         fs::write(
@@ -1236,7 +1237,7 @@ mod tests {
     }
 
     #[test]
-    fn show_new_refuses_a_folder_that_isnt_there() {
+    fn show_new_refuses_a_missing_folder() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("settings.json");
 

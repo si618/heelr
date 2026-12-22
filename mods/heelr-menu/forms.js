@@ -31,6 +31,7 @@ import {
   spaceForm,
   upArgs,
   upOutcome,
+  waitingNote,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -488,7 +489,18 @@ function wip(view, t, rows) {
  * @param {Theme} t
  */
 export function foot(view, t) {
-  const lines = [...(view.error ? [view.error] : []), ...view.said];
+  // New Space waits once the space is made, and Demo once its status has answered.
+  const waits =
+    view.busy &&
+    (view.view === "space" ? view.made !== null : view.running === null);
+  const waiting = waits
+    ? waitingNote(/** @type {"space" | "demo"} */ (view.view), view.demo.fake)
+    : null;
+  const lines = [
+    ...(view.error ? [view.error] : []),
+    ...(waiting ? [waiting] : []),
+    ...view.said,
+  ];
   if (lines.length === 0) return [];
   return [
     v_flex()
@@ -623,7 +635,7 @@ export function spacePage(view, t) {
       keyed(
         t,
         "space-close",
-        view.done ? "Close" : "Cancel",
+        view.done || view.made ? "Close" : "Cancel",
         "Esc",
         false,
         () => close(),

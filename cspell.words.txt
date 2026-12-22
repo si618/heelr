@@ -22,6 +22,7 @@ contoso
 Deja
 Deque
 dialog
+dialogs
 dogfooding
 dontAsk
 expiries

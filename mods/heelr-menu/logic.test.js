@@ -37,6 +37,7 @@ import {
   spaceForm,
   upArgs,
   upOutcome,
+  waitingNote,
   answerAtLeastAfter,
   answerOf,
   clockTime,
@@ -627,22 +628,27 @@ test("effective gives what was changed, then the value the space would get and w
   assert.deepEqual(at("review.rounds", { "review.rounds": " 2 " }), {
     value: "2",
     from: "this space",
+    as: null,
   });
   assert.deepEqual(at("review.rounds", { "review.rounds": " " }), {
     value: "5",
     from: "your settings",
+    as: null,
   });
   assert.deepEqual(at("clean.auto"), {
     value: "false",
     from: "Heelr's default",
+    as: null,
   });
   assert.deepEqual(at("models.worker"), {
     value: "sonnet",
     from: "the repository's .heelr.json",
+    as: null,
   });
   assert.deepEqual(at("models.drover"), {
     value: "",
     from: "the agent's own default",
+    as: null,
   });
 });
 
@@ -651,11 +657,13 @@ test("effective has an unset model follow the role it falls back to, as it stand
 
   assert.deepEqual(effective(SETTINGS, changed, "models.reviewer"), {
     value: "opus",
-    from: "the workers': this space",
+    from: "this space",
+    as: "workers'",
   });
   assert.deepEqual(effective(SETTINGS, changed, "models.verifier"), {
     value: "opus",
-    from: "the reviewers': the workers': this space",
+    from: "this space",
+    as: "reviewers'",
   });
   assert.equal(
     effective(SETTINGS, { "models.reviewer": "haiku" }, "models.verifier")
@@ -721,7 +729,12 @@ test("settingSections gives each control what it shows and would set", () => {
   assert.equal(on?.turn, "false");
   assert.equal(model?.kind, "model");
   assert.equal(model?.note, "sonnet, from the repository's .heelr.json");
-  assert.equal(unset?.note, "the agent's own default");
+  assert.equal(unset?.note, "The agent's own default");
+  assert.equal(row("models.reviewer")?.note, "sonnet, as the workers' model");
+  assert.equal(
+    settingSections([SETTINGS[4]], {})[0].rows[0].note,
+    "The agent's own default, as the workers' model",
+  );
 });
 
 test("changedWith sets a value, and drops it for a blank or a reset", () => {
@@ -783,14 +796,14 @@ test("upOutcome says the space is made when heelr up fails", () => {
     stderr: "no template",
   });
   const silent = upOutcome(printed("", 2));
-  const unrun = upOutcome({ ok: false, error: "couldn't run heelr" });
+  const absent = upOutcome({ ok: false, error: "couldn't run heelr" });
 
   assert.deepEqual(failed, {
     error: "The space is made, but heelr up failed: no template",
     notes: [],
   });
   assert.match(String(silent.error), /heelr exited 2$/);
-  assert.match(String(unrun.error), /couldn't run heelr$/);
+  assert.match(String(absent.error), /couldn't run heelr$/);
   assert.match(
     String(upOutcome({ ok: true, code: 0, stdout: "x", stderr: "" }).error),
     /isn't JSON/,
@@ -899,4 +912,13 @@ test("each w.i.p. row says what it will do", () => {
   }
   assert.equal(WIP.space.length, 2);
   assert.equal(WIP.demo.length, 2);
+});
+
+test("waitingNote says to close the dialog and answer, when an agent might ask", () => {
+  assert.match(String(waitingNote("space", true)), /close this and answer/);
+  assert.match(
+    String(waitingNote("demo", false)),
+    /Close this, and answer in the drover's terminal in space heelr-demo/,
+  );
+  assert.equal(waitingNote("demo", true), null);
 });

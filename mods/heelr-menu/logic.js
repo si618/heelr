@@ -507,24 +507,26 @@ function fallback(name) {
 
 /**
  * The value the space would get for the setting `key`, as the dialog stands, and where it's
- * from. An empty model is the agent's own default.
+ * from. An empty model is the agent's own default. `as` names the role whose model an unset
+ * one takes.
  * @param {NewSetting[]} settings
  * @param {Record<string, string>} changed
  * @param {string} key
- * @returns {{ value: string, from: string }}
+ * @returns {{ value: string, from: string, as: string | null }}
  */
 export function effective(settings, changed, key) {
   if (changed[key]?.trim())
-    return { value: changed[key].trim(), from: "this space" };
+    return { value: changed[key].trim(), from: "this space", as: null };
   const setting = settings.find((one) => one.key === key);
   const value = setting ? String(setting.value) : "";
   if (value !== "")
-    return { value, from: FROM[setting?.from ?? "default"] ?? "" };
+    return { value, from: FROM[setting?.from ?? "default"] ?? "", as: null };
   const next = fallback(key);
-  if (next === null) return { value: "", from: "the agent's own default" };
+  if (next === null)
+    return { value: "", from: "the agent's own default", as: null };
   const other = effective(settings, changed, next);
-  const whose = next === "models.worker" ? "the workers'" : "the reviewers'";
-  return { value: other.value, from: `${whose}: ${other.from}` };
+  const role = next === "models.worker" ? "workers'" : "reviewers'";
+  return { value: other.value, from: other.from, as: role };
 }
 
 // The dialog's sections of settings, by the part of a key before its first dot. A setting
@@ -544,7 +546,8 @@ const SECTIONS = /** @type {[string, string][]} */ ([
  */
 export function settingSections(settings, changed) {
   const rows = settings.map((setting) => {
-    const { value, from } = effective(settings, changed, setting.key);
+    const { value, from, as } = effective(settings, changed, setting.key);
+    const whose = as ? `as the ${as} model` : `from ${from}`;
     const kind =
       typeof setting.value === "number"
         ? "count"
@@ -564,8 +567,8 @@ export function settingSections(settings, changed) {
       note:
         kind === "model"
           ? value === ""
-            ? from
-            : `${value}, from ${from}`
+            ? `The agent's own default${as ? `, ${whose}` : ""}`
+            : `${value}, ${whose}`
           : `From ${from}`,
       less: kind === "count" && count > 1 ? String(count - 1) : null,
       more: kind === "count" ? String(count + 1) : null,
@@ -720,7 +723,21 @@ export function demoArgs(form) {
 export const demoAgents = (fake) =>
   fake
     ? "Fake agents use no model, and finish in about a minute."
-    : "Real agents use your Claude allowance: a drover, two workers, and their reviewers. Claude Code might ask you to trust the demo's repository, in the drover's terminal in space heelr-demo.";
+    : "Real agents use your Claude allowance: a drover, two workers, and their reviewers.";
+
+/**
+ * What the foot says while a start waits on an agent that might ask something first. The
+ * dialog covers that agent's terminal, and the command carries on without the dialog.
+ * @param {"space" | "demo"} view
+ * @param {boolean} fake Whether the demo's agents are fake, which ask nothing.
+ */
+export function waitingNote(view, fake) {
+  if (view === "space")
+    return "If the drover asks something, such as to trust the folder, close this and answer in its terminal. The start carries on.";
+  return fake
+    ? null
+    : "Claude Code might ask you to trust the demo's repository. Close this, and answer in the drover's terminal in space heelr-demo. The demo carries on.";
+}
 
 /**
  * Reads the output of `heelr demo status --json`.
