@@ -8,10 +8,9 @@ import Prism from "./prism.js";
 /** @typedef {import("../types/heelr").DiffFile} DiffFile */
 /** @typedef {import("../types/heelr").DiffRow} DiffRow */
 /** @typedef {import("../types/heelr").Thread} Thread */
-/** @typedef {import("../types/heelr").Finding} Finding */
+/** @typedef {import("../types/heelr").FinishList} FinishList */
+/** @typedef {import("../types/heelr").Action} Action */
 /** @typedef {import("../types/heelr").Comment} Comment */
-/** @typedef {import("../types/heelr").Submission} Submission */
-/** @typedef {import("../types/heelr").FollowUp} FollowUp */
 /** @typedef {import("../types/heelr").Sent} Sent */
 /** @typedef {import("../types/heelr").Submitted} Submitted */
 
@@ -28,15 +27,22 @@ import Prism from "./prism.js";
  */
 
 /**
+ * What a command takes to name the review: its space, and a folder in its worktree.
+ * @typedef {{ space: string, folder: string | null }} Target
+ */
+
+/**
+ * A short word in a border, with the theme colour it's drawn in.
+ * @typedef {{ text: string, colour: string }} Chip
+ */
+
+/**
  * One item of the diff pane: a row of the diff, with `text` and its line numbers, a
- * finding or a comment under its row, with `id`, `label`, `colour`, and `summary`, or a
- * message. `kind` says which. A finding or a comment that sits on no row the diff shows
- * says where it is in `place`.
+ * thread under its row, or a message. `kind` says which.
  * @typedef {{ key: string, kind: DiffRow["kind"], text: string, old: string, new: string }} RowItem
- * @typedef {{ key: string, kind: "finding", id: string, label: string, verdict: string, colour: string, summary: string, waits: boolean, emoji: string, place?: string }} FindingItem
- * @typedef {{ key: string, kind: "comment", id: string, label: string, colour: string, summary: string, waits: boolean, emoji: string, place?: string }} CommentItem
+ * @typedef {{ key: string, kind: "thread", id: string }} ThreadItem
  * @typedef {{ key: string, kind: "message", text: string }} MessageItem
- * @typedef {RowItem | FindingItem | CommentItem | MessageItem} Item
+ * @typedef {RowItem | ThreadItem | MessageItem} Item
  */
 
 /**
@@ -189,188 +195,6 @@ export const refusedNote = (path, error) =>
   `heelr couldn't send the lines of ${path}: ${error}`;
 
 /**
- * The arguments that add a pending comment on the round the pane shows, or with `ask` send it
- * to the worker now as a question. The round is always named, because the place counts
- * lines in that round and a later one might have opened.
- * @param {{ space: string, folder: string | null }} target
- * @param {number} round
- * @param {Place} place
- * @param {string} body
- * @param {boolean} [ask]
- */
-export function commentArgs(target, round, place, body, ask = false) {
-  const command = ask ? "ask" : "comment";
-  const args = ["review", command, "--json", "--space", target.space];
-  if (target.folder) args.push("--folder", target.folder);
-  args.push("--round", String(round));
-  if (place.file) args.push("--file", place.file);
-  if (place.file && place.line !== null) {
-    args.push("--line", String(place.line));
-    if (lastLine(place.line, place.end) > place.line)
-      args.push("--end-line", String(place.end));
-    if (place.old) args.push("--old");
-  }
-  // One argument, so a body that starts with a dash isn't read as a flag.
-  args.push(`--body=${body}`);
-  return args;
-}
-
-/**
- * The arguments that change a pending comment: with a `body`, they give
- * it that body, and with null they remove it.
- * @param {{ space: string, folder: string | null }} target
- * @param {string} id
- * @param {string | null} body
- */
-export function changeArgs(target, id, body) {
-  const args = ["review", "comment", "--json", "--space", target.space];
-  if (target.folder) args.push("--folder", target.folder);
-  // One argument, so a body that starts with a dash isn't read as a flag.
-  if (body === null) args.push("--remove", id);
-  else args.push("--edit", id, `--body=${body}`);
-  return args;
-}
-
-/**
- * What the pane says after a comment was changed or removed: "Removed C3". Output that
- * isn't a comment gives a plain "Changed".
- * @param {string} stdout
- */
-export function changedNote(stdout) {
-  let result;
-  try {
-    result = JSON.parse(stdout);
-  } catch {
-    return "Changed";
-  }
-  if (typeof result?.id !== "string") return "Changed";
-  return `${result.removed ? "Removed" : "Changed"} ${result.id}`;
-}
-
-/**
- * A comment the engineer can still change, with the place it's on: one of the round's,
- * or one pending on an earlier round, that isn't a question and that no submission
- * sent. Null for any other.
- * @param {ReviewDiff} diff
- * @param {string} id
- * @returns {{ comment: Comment, place: Place } | null}
- */
-export function pendingComment(diff, id) {
-  const all = [...(diff.comments ?? []), ...(diff.pending_before ?? [])];
-  const comment = all.find((c) => c.id === id);
-  if (!comment || comment.asked || sentIn(diff, id)) return null;
-  return { comment, place: placeFor(comment) };
-}
-
-/**
- * Whether the engineer can remove a comment: one they can still change that the worker
- * hasn't answered. An answer, a mark, and a follow-up name the comment's id, which a
- * later comment could take, so heelr refuses to remove one with an answer.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-export function removable(diff, id) {
-  return pendingComment(diff, id) !== null && answers(diff, id).length === 0;
-}
-
-/**
- * The place a comment is on, as the composer takes it.
- * @param {Comment} comment
- * @returns {Place}
- */
-function placeFor(comment) {
-  const line = typeof comment.line === "number" ? comment.line : null;
-  return {
-    file: comment.file ?? null,
-    line: comment.file ? line : null,
-    end: comment.file && line !== null ? (comment.end_line ?? null) : null,
-    old: line !== null && comment.side === "old",
-  };
-}
-
-/**
- * A thread the engineer can follow up on, with its round, its place, and the follow-up
- * they still have pending on it: one of the round's findings, or one of its comments that
- * the worker has answered. A finding says something to answer at once, and a comment is
- * your own, so it waits for the worker. Null for any other.
- * @param {ReviewDiff} diff
- * @param {string} id
- * @returns {{ id: string, round: number, place: Place, pending: FollowUp | null } | null}
- */
-export function followable(diff, id) {
-  const pending = pendingFollowUp(diff, id);
-  const thread = threadOf(diff, id);
-  if (thread) {
-    const { round, file, line, end_line: end } = thread.finding;
-    const place = { file, line, end: end > line ? end : null, old: false };
-    return { id, round, place, pending };
-  }
-  const comment = (diff.comments ?? []).find((c) => c.id === id);
-  if (!comment || answers(diff, id).length === 0) return null;
-  return { id, round: comment.round, place: placeFor(comment), pending };
-}
-
-/**
- * What the composer says while it follows up on a comment's or a finding's thread, where
- * [`placeLabel`] names a place: a follow-up has no place of its own.
- * @param {string} id
- * @param {boolean} pending Whether it changes your pending follow-up.
- */
-export function followLabel(id, pending) {
-  return pending
-    ? `Edit your follow-up on ${id} · it goes on ${id}'s thread`
-    : `Follow up on ${id} · it goes on ${id}'s thread`;
-}
-
-/**
- * The arguments that add a pending follow-up on a comment's or a finding's thread, or with `now` send
- * it to the worker at once. With a null `body`, they remove the pending one.
- * @param {{ space: string, folder: string | null }} target
- * @param {string} id
- * @param {string | null} body
- * @param {boolean} [now]
- */
-export function followUpArgs(target, id, body, now = false) {
-  const args = ["review", "follow-up", id, "--json", "--space", target.space];
-  if (target.folder) args.push("--folder", target.folder);
-  if (body === null) return [...args, "--remove"];
-  // One argument, so a body that starts with a dash isn't read as a flag.
-  args.push(`--body=${body}`);
-  if (now) args.push("--now");
-  return args;
-}
-
-/**
- * What the pane says after `heelr review follow-up --json` succeeds: the comment, and
- * who was sent it or that it's pending. Output that isn't a follow-up gives a plain
- * "Followed up".
- * @param {string} stdout
- */
-export function followedUp(stdout) {
-  let result;
-  try {
-    result = JSON.parse(stdout);
-  } catch {
-    return "Followed up";
-  }
-  if (typeof result?.on !== "string") return "Followed up";
-  if (result.sent)
-    return `Followed up on ${result.on} · ${sentTo(result.sent)}`;
-  if (result.removed) return `Removed your follow-up on ${result.on}`;
-  return `${result.replaced ? "Changed your pending" : "Added a pending"} follow-up on ${result.on} · it goes when you submit`;
-}
-
-/**
- * What the composer says while it changes a comment: [`placeLabel`]'s words, with
- * "Edit C3 on" in place of "Comment on".
- * @param {string} id
- * @param {string} label
- */
-export function editLabel(id, label) {
-  return label.replace(/^Comment on/, `Edit ${id} on`);
-}
-
-/**
  * The place a comment on an item of the diff pane is about, or null for an item that
  * holds no line: a hunk's heading, a finding, or a comment. A removed line is counted in
  * the base, under the name the file had there.
@@ -518,8 +342,8 @@ export function placeLabel(place, round, shown = round) {
 }
 
 /**
- * Whether the pane shows another round than `round`, the one a composer or a submit bar
- * was opened on. A refresh brings the next round when the worker delivers again.
+ * Whether the pane shows another round than `round`, the one a composer's place was counted
+ * in. A refresh brings the next round when the worker delivers again.
  * @param {number | null} round
  * @param {ReviewDiff | null} diff
  */
@@ -540,39 +364,6 @@ export function samePlace(a, b) {
     lastOf(a) === lastOf(b) &&
     a.old === b.old
   );
-}
-
-/**
- * What the composer says a click and its keys do. A place on a line offers a range.
- * @param {{ line: number | null } | null} place
- */
-export function composerHint(place) {
-  return typeof place?.line === "number"
-    ? "A click on another line makes a range · Esc closes"
-    : "Esc closes";
-}
-
-/** A comment's body on one line. */
-const oneLine = (/** @type {string} */ body) =>
-  body
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join(" ");
-
-/**
- * Where a comment is: `src/a.rs:12`, `src/a.rs`, or `the round`.
- * @param {Comment} comment
- */
-function commentPlace(comment) {
-  if (!comment.file) return "the round";
-  if (typeof comment.line !== "number") return comment.file;
-  const end =
-    typeof comment.end_line === "number" && comment.end_line > comment.line
-      ? ` to ${comment.end_line}`
-      : "";
-  const base = comment.side === "old" ? " in the base" : "";
-  return `${comment.file}:${comment.line}${end}${base}`;
 }
 
 // A row that holds a line of the file, on one side or both.
@@ -607,87 +398,12 @@ export function fileRows(diff) {
       mark: mark(file),
       added: file.added ?? 0,
       deleted: file.deleted ?? 0,
-      findings: diff.threads.filter(
-        (thread) => thread.finding.file === file.path,
-      ).length,
-      comments: (diff.comments ?? []).filter(
-        (comment) =>
-          comment.file === file.path ||
-          (file.old_path && comment.file === file.old_path),
+      threads: diff.threads.filter(
+        (thread) =>
+          homeOf(diff, thread) === file.path && thread.group !== "settled",
       ).length,
     };
   });
-}
-
-// The words for each verdict. An unknown one is shown as heelr printed it.
-/** @type {Record<string, string>} */
-const VERDICTS = {
-  confirmed: "confirmed",
-  "pre-existing": "pre-existing",
-  rejected: "rejected",
-  unverified: "not verified",
-  // Not a verdict heelr gives: a note with none, which no verifier judges.
-  note: "no verifier",
-};
-
-/**
- * Whether a thread is a note with no verdict. heelr sends a note to no verifier, so it
- * waits for nobody, and stays for you to read.
- * @param {Thread} thread
- */
-const noteWithoutVerdict = (thread) =>
-  thread.verdict === "unverified" && thread.finding.severity === "note";
-
-/**
- * The words for a thread's verdict.
- * @param {Thread} thread
- */
-const verdictOf = (thread) =>
-  noteWithoutVerdict(thread)
-    ? VERDICTS.note
-    : (VERDICTS[thread.verdict] ?? String(thread.verdict));
-
-// The severities a worker is sent to fix.
-const TO_FIX = ["must", "should"];
-
-/**
- * The theme colour for a finding. One a verifier rejected is dimmed, one that waits for
- * its verifier shows as working, and a confirmed one the worker has to fix shows as
- * blocked. A note with no verdict waits for no verifier, so it shows as unknown.
- * @param {Thread} thread
- */
-function colourOf(thread) {
-  if (thread.verdict === "rejected") return "dim";
-  if (thread.verdict === "pre-existing") return "muted";
-  if (noteWithoutVerdict(thread)) return "unknown";
-  if (thread.verdict === "unverified") return "working";
-  return TO_FIX.includes(thread.finding.severity) ? "blocked" : "idle";
-}
-
-/**
- * A finding as one line: its id, severity, verdict, and summary. Its label goes on as a
- * comment's does: what the worker last proposed, your mark, and your follow-up. A mark
- * that goes on a finding the worker hasn't answered says what the worker then does. Once a
- * submission sent your mark or your follow-up, it has `waits` set and the eyes as its
- * `emoji`, until the worker's next answer. Otherwise its `emoji` is your mark, or nothing.
- * @param {ReviewDiff} diff
- * @param {Thread} thread
- */
-function findingRow(diff, thread) {
-  const { finding } = thread;
-  const answer = answers(diff, finding.id).at(-1);
-  const said = exchange(diff, finding.id);
-  return {
-    id: finding.id,
-    label: `${finding.id} ${finding.severity}${
-      answer ? ` · worker ${answer.proposes}` : ""
-    }${said.marked}${said.follows}${said.waits ? " · waiting for the worker" : ""}`,
-    verdict: verdictOf(thread),
-    colour: colourOf(thread),
-    summary: finding.summary,
-    waits: said.waits,
-    emoji: said.waits ? SEEN : (said.mark?.emoji ?? ""),
-  };
 }
 
 // The app's text draws a tab as nothing, so each is padded to the next 4-column stop. It
@@ -737,8 +453,6 @@ export function lines(diff, path, refused = null) {
               : "No line changed";
     return [{ key: "message", kind: /** @type {const} */ ("message"), text }];
   }
-  const threads = new Map(diff.threads.map((t) => [t.finding.id, t]));
-  const comments = new Map((diff.comments ?? []).map((c) => [c.id, c]));
   return file.rows.flatMap((row, index) => [
     {
       key: `row-${index}`,
@@ -748,559 +462,761 @@ export function lines(diff, path, refused = null) {
       // An empty line still needs a character, or its row collapses.
       text: clip(widen(row.text)) || " ",
     },
-    ...(row.threads ?? []).flatMap((id) => {
-      const thread = threads.get(id);
-      return thread
-        ? [
-            {
-              key: findingKey(id),
-              kind: /** @type {const} */ ("finding"),
-              ...findingRow(diff, thread),
-            },
-          ]
-        : [];
-    }),
-    ...(row.comments ?? []).flatMap((id) => {
-      const comment = comments.get(id);
-      return comment
-        ? [
-            {
-              key: commentKey(id),
-              kind: /** @type {const} */ ("comment"),
-              ...commentRow(diff, comment),
-            },
-          ]
-        : [];
-    }),
+    ...(row.threads ?? []).map((id) => ({
+      key: threadKey(id),
+      kind: /** @type {const} */ ("thread"),
+      id,
+    })),
+  ]);
+}
+
+// What each verdict did to a round, to go before `round <n>`. The CLI says the same.
+/**
+ * The arguments of a `heelr review` command on the review `target` names.
+ * @param {Target} target
+ * @param {string} command
+ * @param {string[]} rest
+ */
+function reviewArgs(target, command, ...rest) {
+  const args = ["review", command, "--json", "--space", target.space];
+  if (target.folder) args.push("--folder", target.folder);
+  return [...args, ...rest];
+}
+
+// What the engineer typed is one argument, so text that starts with a dash isn't read as
+// a flag, and text of spaces alone isn't passed.
+const flag = (/** @type {string} */ name, /** @type {string} */ text) =>
+  text.trim() ? [`--${name}=${text.trim()}`] : [];
+
+/**
+ * The arguments that say something at a place: a comment that asks for a fix or leaves
+ * the code as it is, which goes when you finish the review, or a question, which goes at
+ * once. The round is always named, because the place counts lines in that round and a
+ * later one might have opened.
+ * @param {Target} target
+ * @param {number} round
+ * @param {Place} place
+ * @param {string} body
+ * @param {"fix" | "leave" | "ask"} action
+ */
+export function commentArgs(target, round, place, body, action) {
+  const rest = ["--round", String(round)];
+  if (place.file) rest.push("--file", place.file);
+  if (place.file && place.line !== null) {
+    rest.push("--line", String(place.line));
+    if (lastLine(place.line, place.end) > place.line)
+      rest.push("--end-line", String(place.end));
+    if (place.old) rest.push("--old");
+  }
+  if (action === "leave") rest.push("--leave");
+  const command = action === "ask" ? "ask" : "comment";
+  return reviewArgs(target, command, ...rest, ...flag("body", body));
+}
+
+/**
+ * The arguments that give a comment of yours that hasn't gone the text `body`, or with
+ * null remove it.
+ * @param {Target} target
+ * @param {string} id
+ * @param {string | null} body
+ */
+export const changeArgs = (target, id, body) =>
+  body === null
+    ? reviewArgs(target, "comment", "--remove", id)
+    : reviewArgs(target, "comment", "--edit", id, ...flag("body", body));
+
+/**
+ * The arguments that decide a thread, or with a null `action` take the decision back.
+ * `note` is what you add, and `kind` what not to raise again in this run.
+ * @param {Target} target
+ * @param {string} id
+ * @param {Action | null} action
+ * @param {{ note?: string | null, kind?: string | null }} [adds]
+ */
+export const decideArgs = (target, id, action, { note, kind } = {}) =>
+  reviewArgs(
+    target,
+    "decide",
+    id,
+    `--${action ?? "undo"}`,
+    ...flag("note", note ?? ""),
+    ...flag("kind", kind ?? ""),
+  );
+
+/**
+ * The arguments that ask in a thread. With no words, heelr asks for an explanation and a
+ * suggested fix.
+ * @param {Target} target
+ * @param {string} id
+ * @param {string} body
+ */
+export const askArgs = (target, id, body) =>
+  reviewArgs(target, "ask", "--on", id, ...flag("body", body));
+
+/**
+ * The arguments that record that you read the latest answer in a thread.
+ * @param {Target} target
+ * @param {string} id
+ */
+export const openArgs = (target, id) => reviewArgs(target, "open", id);
+
+/**
+ * The arguments that finish the review as the button of a finish list says. The stamp is
+ * the list's you saw, so heelr refuses when the list has changed since.
+ * @param {Target} target
+ * @param {FinishList} list
+ */
+export const finishArgs = (target, list) =>
+  reviewArgs(
+    target,
+    list.button?.approves ? "approve" : "send",
+    "--seen",
+    list.stamp,
+  );
+
+/**
+ * What the composer is open for: a new comment on a place, new text for a comment of
+ * yours, a question in a thread, or what you add to a decision, which is a note or the
+ * kind not to raise again. All but the first name a thread.
+ * @typedef {{ kind: "comment" } | { kind: "edit" | "ask" | "note" | "kind", id: string }} Mode
+ */
+
+/**
+ * The arguments that send what the composer holds with its button `name`, or null when
+ * the button needs words and there are none. A question needs them only on the whole
+ * change.
+ * @param {Target} target
+ * @param {Mode} mode
+ * @param {string} name
+ * @param {string} body
+ * @param {{ round: number, place: Place | null, thread: Thread | null }} at
+ */
+export function composerArgs(
+  target,
+  mode,
+  name,
+  body,
+  { round, place, thread },
+) {
+  const empty = body.trim() === "";
+  if (mode.kind === "ask") return askArgs(target, mode.id, body);
+  if (mode.kind === "edit")
+    return empty ? null : changeArgs(target, mode.id, body);
+  if (mode.kind !== "comment") {
+    const made = thread?.decision;
+    return made
+      ? decideArgs(target, mode.id, made.action, { ...made, [mode.kind]: body })
+      : null;
+  }
+  const action = name === "ask" || name === "leave" ? name : "fix";
+  if (!place || (empty && (action !== "ask" || !place.file))) return null;
+  return commentArgs(target, round, place, body, action);
+}
+
+/**
+ * The composer's buttons, left to right. `suggest` offers the lines a comment is on to
+ * change. The first has `go`, for the button the text is most often for.
+ * @param {Mode} mode
+ * @param {boolean} suggest
+ */
+export function composerButtons(mode, suggest) {
+  const firsts = {
+    comment: "Fix it",
+    edit: "Save comment",
+    ask: "Ask",
+    note: "Save note",
+    kind: "Save",
+  };
+  return sized([
+    {
+      name: mode.kind === "ask" ? "ask" : "save",
+      label: firsts[mode.kind],
+      go: true,
+    },
+    ...(mode.kind === "comment"
+      ? [
+          { name: "leave", label: "Leave it", go: false },
+          { name: "ask", label: "Ask", go: false },
+        ]
+      : []),
+    ...(suggest
+      ? [{ name: "suggest", label: "± Suggest a change", go: false }]
+      : []),
+    { name: "cancel", label: "Cancel", go: false },
   ]);
 }
 
 /**
- * The submission that sent a comment to the worker, or null while it's pending.
- * @param {ReviewDiff} diff
- * @param {string} id
+ * What the composer says it's for. A comment names its place, as [`placeLabel`] does.
+ * @param {Mode} mode
+ * @param {string} place
  */
-function sentIn(diff, id) {
-  return (
-    (diff.submissions ?? []).find((s) => (s.comments ?? []).includes(id)) ??
-    null
+export function composerLabel(mode, place) {
+  if (mode.kind === "comment") return place;
+  if (mode.kind === "edit")
+    return place.replace(/^Comment on/, `Edit ${mode.id} on`);
+  if (mode.kind === "ask")
+    return `Ask in ${mode.id} · an empty box asks for an explanation and a suggested fix`;
+  return mode.kind === "note"
+    ? `Your note on ${mode.id} goes with your decision`
+    : "The kind of finding not to raise again in this run, in your words";
+}
+
+/**
+ * The thread `id` names, or null when the diff holds no such thread.
+ * @param {ReviewDiff | null} diff
+ * @param {string | null} id
+ */
+export const threadOf = (diff, id) =>
+  diff?.threads.find((thread) => thread.id === id) ?? null;
+
+/**
+ * Whether a thread is a comment of yours that hasn't gone. You change or remove it, and
+ * don't decide it, because it already says what you want.
+ * @param {Thread} thread
+ */
+export const isMine = (thread) =>
+  thread.group === "sending" && thread.decision === null;
+
+// Your decision in a thread while it waits to be sent, or null.
+const waitingDecision = (/** @type {Thread} */ thread) =>
+  thread.decision && !thread.decision.sent ? thread.decision : null;
+
+// What you want done about a thread and haven't sent, or null.
+const chosen = (/** @type {Thread} */ thread) =>
+  waitingDecision(thread)?.action ??
+  (isMine(thread) ? (thread.comment?.action ?? "fix") : null);
+
+const NAMES = { fix: "Fix it", leave: "Leave it" };
+
+/**
+ * Where a thread is: `src/a.rs:12`, `src/a.rs:12 to 15`, `src/a.rs`, or `the whole
+ * change`.
+ * @param {Thread} thread
+ */
+function placeOf(thread) {
+  if (!thread.file) return "the whole change";
+  if (thread.line === null) return thread.file;
+  const last = lastLine(thread.line, thread.end_line);
+  const end = last > thread.line ? ` to ${last}` : "";
+  const base = thread.side === "old" ? " in the base" : "";
+  return `${thread.file}:${thread.line}${end}${base}`;
+}
+
+/**
+ * The place a comment of yours is on, as the composer takes it.
+ * @param {Thread} thread
+ * @returns {Place}
+ */
+export const placeFor = (thread) => ({
+  file: thread.file,
+  line: thread.line,
+  end: thread.end_line,
+  old: thread.side === "old",
+});
+
+/**
+ * The file of the round whose page shows a thread. Null for the page of the whole change:
+ * for a thread on it, on a file the round didn't change, or of an earlier round, whose
+ * lines are counted in its own.
+ * @param {ReviewDiff} diff
+ * @param {Thread} thread
+ */
+function homeOf(diff, thread) {
+  if (!thread.file || thread.round !== diff.round) return null;
+  const { file: name } = thread;
+  const file = diff.files.find((f) => f.path === name || f.old_path === name);
+  return file?.path ?? null;
+}
+
+// The words for each verdict.
+const VERDICTS = {
+  confirmed: "confirmed",
+  "pre-existing": "there before this run",
+  rejected: "rejected",
+  unverified: "not verified",
+};
+
+// The theme colour of what a thread waits for. One you have to decide takes `blocked` when
+// it's a finding a worker has to fix.
+const COLOURS = {
+  decide: "foreground",
+  sending: "accent",
+  waiting: "working",
+  settled: "muted",
+};
+
+const isSerious = (/** @type {Thread} */ thread) =>
+  thread.finding !== null && thread.finding.finding.severity !== "note";
+
+// The theme colour of a thread's id in the rail.
+const colourOf = (/** @type {Thread} */ thread) =>
+  thread.group === "decide" && isSerious(thread)
+    ? "blocked"
+    : COLOURS[thread.group];
+
+/**
+ * The words in borders at the top of a thread's box: a finding's severity and verdict, and
+ * what the thread waits for, unless the verdict or the buttons already say it.
+ * @param {ReviewDiff} diff
+ * @param {Thread} thread
+ * @returns {Chip[]}
+ */
+export function chipsOf(diff, thread) {
+  const { finding, state } = thread;
+  const verdict = finding ? VERDICTS[finding.verdict] : null;
+  const waits = chosen(thread);
+  const says = waits
+    ? NAMES[waits]
+    : state === verdict || state === "to decide"
+      ? null
+      : state;
+  return [
+    ...(finding
+      ? [
+          {
+            text: finding.finding.severity,
+            colour: isSerious(thread) ? "blocked" : "muted",
+          },
+        ]
+      : []),
+    ...(verdict ? [{ text: verdict, colour: "muted" }] : []),
+    ...(says ? [{ text: says, colour: COLOURS[thread.group] }] : []),
+    ...(thread.round === diff.round
+      ? []
+      : [{ text: `round ${thread.round}`, colour: "muted" }]),
+  ];
+}
+
+/**
+ * What a thread says on one line.
+ * @param {Thread} thread
+ */
+export const summaryOf = (thread) =>
+  bodyParts(thread.claim)
+    .map((part) =>
+      part.suggests ? `suggests: ${part.text.split("\n")[0]}` : part.text,
+    )
+    .join(" ")
+    .replace(/\s+/g, " ");
+
+/**
+ * What a thread's box shows. `parts` are always there: what it says, the last two things
+ * said in it, the change the worker suggests, and what you add to your decision. `folds`
+ * are closed until you open each: the evidence, the verifiers' reasons, and what was said
+ * before.
+ * @param {Thread} thread
+ * @returns {{ parts: DetailPart[], folds: { name: string, label: string, parts: DetailPart[] }[] }}
+ */
+export function boxOf(thread) {
+  const { finding, comment, suggests, said } = thread;
+  const language = languageOf(thread.file);
+  const mine = waitingDecision(thread);
+  const turn = (/** @type {typeof said[number]} */ { who, did, body }) => ({
+    label: `${who === "worker" ? "The worker" : "You"} ${did}`,
+    text: body || "With no note",
+  });
+  // Your own decision shows on the buttons until it goes.
+  const talk = said.filter(
+    (it) => !(mine && it.at === mine.at && it.did.startsWith("chose")),
   );
-}
-
-/**
- * The round's thread that shows the finding `id`, or null: for a comment's id, or a
- * finding the round doesn't hold.
- * @param {ReviewDiff} diff
- * @param {string | null} id
- */
-function threadOf(diff, id) {
-  return (diff.threads ?? []).find((t) => t.finding.id === id) ?? null;
-}
-
-/**
- * The thread of an earlier round's note that's still open, or null. A later round
- * doesn't record a note again, so heelr lists it in `notes_before`. You can mark it, and
- * a thumb up settles it, but you don't follow it up from here.
- * @param {ReviewDiff} diff
- * @param {string | null} id
- */
-function noteBefore(diff, id) {
-  return (diff.notes_before ?? []).find((t) => t.finding.id === id) ?? null;
-}
-
-/**
- * The thread that shows the finding `id`: one of the round's own, or an earlier round's
- * note the round lists. Null for a comment's id, or a finding the diff doesn't hold.
- * @param {ReviewDiff} diff
- * @param {string | null} id
- */
-const shownFinding = (diff, id) => threadOf(diff, id) ?? noteBefore(diff, id);
-
-/**
- * Whether `id` is a note's thread, which a thumb up settles in place of asking for a fix.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-const isNote = (diff, id) =>
-  shownFinding(diff, id)?.finding.severity === "note";
-
-/**
- * What the worker answered to a comment or in a finding's thread, the earliest first. A
- * thread of findings is one thread, so an answer to a finding it stands for is in it.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-function answers(diff, id) {
-  const thread = shownFinding(diff, id);
-  if (thread) return thread.replies ?? [];
-  return (diff.replies ?? []).filter((reply) => reply.on === id);
-}
-
-/**
- * What you said next on a comment's thread, the earliest first.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-function followUps(diff, id) {
-  return (diff.follow_ups ?? []).filter((said) => said.on === id);
-}
-
-/**
- * Whether the next submission still has to send a follow-up.
- * @param {FollowUp} said
- */
-const isPending = (said) => !said.asked && !said.sent;
-
-/**
- * Your pending follow-up on a comment, or null.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-function pendingFollowUp(diff, id) {
-  return followUps(diff, id).find(isPending) ?? null;
-}
-
-/**
- * How a follow-up went, or that it hasn't: `pending`, `asked`, or `sent in S2`.
- * @param {FollowUp} said
- */
-const wentAs = (said) =>
-  said.sent ? `sent in ${said.sent}` : said.asked ? "asked" : "pending";
-
-// The emoji and the words for each mark the engineer can give, in the order the pane
-// offers them. `name` is the CLI's word for it, and `goes` says whether the next
-// submission sends it to the worker wherever it is. `says` is what it means on an answer
-// of the worker's, and `finding` what it means on a finding the worker hasn't answered.
-const MARKS_TO_GIVE = [
-  {
-    name: "up",
-    emoji: "👍",
-    says: "The answer settles it",
-    finding: "I agree with the finding",
-    goes: false,
-  },
-  {
-    name: "down",
-    emoji: "👎",
-    says: "The answer doesn't settle it",
-    finding: "I dispute the finding",
-    goes: true,
-  },
-  {
-    name: "question",
-    emoji: "❓",
-    says: "I can't tell what the answer means",
-    finding: "I can't tell what the finding means",
-    goes: true,
-  },
-];
-
-/**
- * Whether a mark is on a finding itself: the round holds the finding, or lists it as an
- * earlier round's note, and the worker hasn't answered in its thread. Any other mark is
- * on the worker's latest answer.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-const onFinding = (diff, id) =>
-  shownFinding(diff, id) !== null && answers(diff, id).length === 0;
-
-/**
- * Whether heelr handed a finding to the run's worker to fix.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-const handedBack = (diff, id) => (diff.handed_back ?? []).includes(id);
-
-/**
- * What the worker does about a mark on a finding it hasn't answered. A thumb up tells it
- * to fix a finding it wasn't handed, and settles a note, which goes to nobody. A thumb
- * down stops a fix, and when the worker already has the finding, only a follow-up sent
- * now reaches it before it fixes it.
- * @param {string} name The mark, as the CLI names it.
- * @param {string} id
- * @param {boolean} handed Whether heelr handed the finding to the worker to fix.
- * @param {boolean} note Whether the finding is a note.
- */
-function toldOf(name, id, handed, note) {
-  if (name === "up" && note)
-    return `settles ${id}, so later rounds don't list it`;
-  if (name === "up")
-    return handed
-      ? `the worker already has ${id} to fix`
-      : `the worker fixes ${id}`;
-  if (name === "down")
-    return handed
-      ? `the worker already has ${id} · follow up now to stop the fix`
-      : `the worker won't fix ${id}`;
-  return `the worker explains ${id}`;
-}
-
-/**
- * What a mark means where it's given, for a hover and for the box: on a finding the
- * worker hasn't answered, what the worker does as well.
- * @param {ReviewDiff} diff
- * @param {typeof MARKS_TO_GIVE[number]} mark
- * @param {string} id
- */
-const meaning = (diff, mark, id) =>
-  onFinding(diff, id)
-    ? `${mark.finding} · ${toldOf(mark.name, id, handedBack(diff, id), isNote(diff, id))}`
-    : mark.says;
-
-/**
- * Whether a click on a mark opens the composer on its thread, so you can say why: a thumb
- * down or a question mark, which go to the worker. The mark is recorded either way. Not
- * when a mark is taken off, with a null `mark`, and not while the composer holds a
- * `draft` you'd lose.
- * @param {string | null} mark
- * @param {string} [draft] What the composer holds for another place.
- */
-export function opensFollowUp(mark, draft = "") {
-  const goes = MARKS_TO_GIVE.some((known) => known.name === mark && known.goes);
-  return goes && draft.trim() === "";
-}
-
-// What a comment shows while the worker has it and hasn't answered.
-const SEEN = "👀";
-
-/**
- * The mark on the latest thing said in a comment's or a finding's thread, with the
- * submission that sent it to the worker in `sent`, or null. `asked` says a follow-up that
- * went at once took it to the worker. `goes` is what heelr says of it: a thumb up goes
- * too, on a finding the worker wasn't handed. `means` is what it says where it is, and
- * `told` what the worker does about a finding it hasn't answered, or null on an answer.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-function markOn(diff, id) {
-  const made = (diff.marks ?? []).find((made) => made.on === id);
-  const mark = MARKS_TO_GIVE.find((known) => known.name === made?.mark);
-  if (!mark) return null;
+  const latest = talk
+    .filter((it) => !it.did.startsWith("chose") && it.body !== suggests)
+    .slice(-2);
+  const earlier = talk.filter(
+    (it) => !latest.includes(it) && it.body !== suggests,
+  );
+  const votes = (finding?.votes ?? []).map((vote) => ({
+    label: !vote.real
+      ? "Not real"
+      : vote.pre_existing
+        ? "Real, and there before the change"
+        : "Real",
+    text: vote.reason,
+  }));
+  const code = finding?.finding.code ?? comment?.code;
+  const evidence = saying([
+    { label: "Fails when", text: finding?.finding.failure_scenario },
+    { label: "Evidence", text: finding?.finding.evidence },
+    { label: "Also at", text: finding?.finding.instances?.join(", ") },
+    { label: "Stands for", text: finding?.merged?.join(", ") },
+    { label: "The code it's on", text: code, code: "context", language },
+  ]);
+  const folds = [
+    {
+      name: "evidence",
+      label: finding ? "Fails when, and evidence" : "The code it's on",
+      parts: evidence,
+    },
+    {
+      name: "verifier",
+      label: `Verifier: ${finding ? VERDICTS[finding.verdict] : ""}`,
+      parts: votes,
+    },
+    {
+      name: "earlier",
+      label: `Earlier in this thread · ${earlier.length}`,
+      parts: earlier.map(turn),
+    },
+  ];
   return {
-    ...mark,
-    goes: made?.goes ?? mark.goes,
-    sent: made?.sent ?? null,
-    asked: made?.asked === true,
-    means: meaning(diff, mark, id),
-    told: onFinding(diff, id)
-      ? toldOf(mark.name, id, handedBack(diff, id), isNote(diff, id))
-      : null,
+    parts: saying([
+      ...bodyParts(thread.claim).map((part, at) => ({
+        label:
+          at === 0
+            ? `${thread.from === "you" ? "You" : `The ${thread.from}`} · ${placeOf(thread)}`
+            : part.suggests
+              ? "You suggest"
+              : "And say",
+        text: part.text,
+        ...(part.suggests
+          ? { code: /** @type {const} */ ("added"), language }
+          : {}),
+      })),
+      ...latest.map(turn),
+      { label: "The worker suggests", text: suggests },
+      { label: "You add", text: mine?.note },
+    ]),
+    folds: folds.filter((fold) => fold.parts.length > 0),
   };
 }
 
 /**
- * How many marks the next submission sends to the worker: each thumb down and question
- * mark that none has sent, on this round's comments or another's.
- * @param {ReviewDiff} diff
+ * The buttons of a thread's box, with the key of each and whether it's what you chose. A
+ * comment of yours that hasn't gone is changed or removed, and `removing` says the second
+ * was asked for once. Any other thread is decided, again if you like.
+ * @param {Thread} thread
+ * @param {boolean} [removing]
  */
-function marksToSend(diff) {
-  return (diff.marks_to_send ?? []).length;
+export function threadButtons(thread, removing = false) {
+  if (isMine(thread))
+    return sized([
+      { name: "edit", label: "Edit", key: "e", on: false },
+      {
+        name: "undo",
+        label: removing ? `Remove ${thread.id} for good` : "Remove",
+        key: "u",
+        on: false,
+      },
+    ]);
+  const made = waitingDecision(thread);
+  const choice = (/** @type {Action} */ name, /** @type {string} */ key) => ({
+    name,
+    label: `${made?.action === name ? "✓ " : ""}${NAMES[name]}`,
+    key,
+    on: made?.action === name,
+  });
+  return sized([
+    choice("fix", "f"),
+    choice("leave", "l"),
+    { name: "ask", label: "Ask", key: "a", on: false },
+    ...(made
+      ? [
+          {
+            name: "edit",
+            label: made.note ? "Edit the note" : "Add a note",
+            key: "e",
+            on: false,
+          },
+          { name: "undo", label: "Undo", key: "u", on: false },
+        ]
+      : []),
+  ]);
 }
 
 /**
- * How many follow-ups the next submission sends to the worker, on this round's comments
- * or another's.
- * @param {ReviewDiff} diff
+ * What a thread's box says beside its buttons: when what you chose goes, or where the
+ * thread stands.
+ * @param {Thread} thread
  */
-function followUpsToSend(diff) {
-  return (diff.follow_ups_to_send ?? []).length;
+export const standsAt = (thread) =>
+  thread.group === "sending"
+    ? "Sent when you finish the review"
+    : `${thread.state[0].toUpperCase()}${thread.state.slice(1)}`;
+
+/**
+ * The tick under a decision to leave a thread as it is, or null for any other thread. With
+ * the tick, nothing of the kind you name is raised again in this run.
+ * @param {Thread} thread
+ */
+export function kindRow(thread) {
+  const made = waitingDecision(thread);
+  if (made?.action !== "leave") return null;
+  const label = "Don't raise this kind again in this run";
+  return made.kind
+    ? { on: true, label: `☑ ${label}: ${made.kind}` }
+    : { on: false, label: `☐ ${label}` };
 }
 
 /**
- * What a thread's row says of your mark and your latest follow-up, for a comment or a
- * finding. `marked` and `follows` are the label's parts: whether each goes when you
- * submit, went, or waits for a blocked worker. `again` says a submission sent the mark,
- * and `followed` that the follow-up went, so the worker has the thread again, and
- * `waits` says either. A mark on a comment needs an answer to be on.
+ * The rail's groups of threads, each with a row for a thread: those you have to decide,
+ * those that go when you finish, those the worker has, and those that are over. A group
+ * with none is left out.
  * @param {ReviewDiff} diff
+ */
+export function rail(diff) {
+  const groups = /** @type {const} */ ([
+    ["decide", "To decide"],
+    ["sending", "In your review"],
+    ["waiting", "Waiting for an answer"],
+    ["settled", "Settled"],
+  ]);
+  const right = (/** @type {Thread} */ thread) => {
+    const waits = chosen(thread);
+    if (waits) return NAMES[waits];
+    if (thread.group === "waiting") return thread.asking ? "asked" : "to fix";
+    return thread.unopened ? "new answer" : "";
+  };
+  return groups
+    .map(([group, title]) => ({
+      group,
+      title,
+      rows: diff.threads
+        .filter((thread) => thread.group === group)
+        .map((thread) => ({
+          key: `rail|${thread.id}`,
+          id: thread.id,
+          path: homeOf(diff, thread),
+          colour: colourOf(thread),
+          summary: summaryOf(thread),
+          right: right(thread),
+        })),
+    }))
+    .filter(({ rows }) => rows.length > 0);
+}
+
+const THREAD = "thread-";
+
+/**
+ * The key of a thread's item on a page.
  * @param {string} id
  */
-function exchange(diff, id) {
-  const count = answers(diff, id).length;
-  const mark = count > 0 || shownFinding(diff, id) ? markOn(diff, id) : null;
-  const blocked = (/** @type {string | null | undefined} */ sent) =>
-    !!sent && (diff.waiting ?? []).includes(sent);
-  const back = mark?.sent ?? null;
-  const again = back !== null && !blocked(back);
-  // The latest follow-up, while the worker hasn't answered since.
-  const open = followUps(diff, id)
-    .filter((said) => said.after >= count)
-    .at(-1);
-  const followed = !!open && !isPending(open) && !blocked(open.sent);
-  const went = !mark?.goes
-    ? ""
-    : mark.asked
-      ? ` · ${mark.emoji} sent with your follow-up`
-      : again
-        ? ` · ${mark.emoji} sent in ${back}`
-        : back
-          ? ` · ${mark.emoji} waiting in ${back}`
-          : ` · ${mark.emoji} goes when you submit`;
-  const marked = went && mark?.told ? `${went} · ${mark.told}` : went;
-  const follows = !open
-    ? ""
-    : followed
-      ? ` · follow-up ${wentAs(open)}`
-      : open.sent
-        ? ` · follow-up waiting in ${open.sent}`
-        : " · follow-up goes when you submit";
-  return { mark, again, followed, marked, follows, waits: again || followed };
+export const threadKey = (id) => `${THREAD}${id}`;
+
+/**
+ * The key of the row the page of `path` draws for a thread.
+ * @param {string | null} path
+ * @param {string} id
+ */
+export const noteKey = (path, id) => `thread|${path ?? ""}|${threadKey(id)}`;
+
+/**
+ * The threads a page lists above its rows, because they sit on no row the diff shows: one
+ * on the file as a whole, or on a line of it too far from a change. With no `path`,
+ * they're the ones on the page of the whole change.
+ * @param {ReviewDiff} diff
+ * @param {string | null} path
+ * @returns {ThreadItem[]}
+ */
+export function outside(diff, path) {
+  const placed = new Set(
+    diff.files.flatMap((file) => file.rows.flatMap((row) => row.threads ?? [])),
+  );
+  return diff.threads
+    .filter((thread) => !placed.has(thread.id) && homeOf(diff, thread) === path)
+    .map(({ id }) => ({ key: threadKey(id), kind: "thread", id }));
 }
 
 /**
- * A comment as one line: its id, whether it's pending, asked, or which submission sent
- * it, what the worker last proposed, and its body. A pending one takes the accent colour,
- * because it still waits on you. One the worker has and hasn't answered, a question or a
- * comment a submission sent, shows as working, says that it waits for the worker, and
- * has `waits` set, so the pane draws a spinner beside it. Its `emoji` is then the eyes,
- * and once the worker answers, the mark you gave the answer, or nothing. A thumb down or
- * a question mark that a submission sent gives the worker the comment again, so it
- * waits and has the eyes until the worker's next answer.
- * A submission that waits for a blocked worker hasn't sent its comments yet.
+ * How many of a file's items the page has to draw for a thread to be one of them, or null
+ * when it already is, or isn't on a row of the file. A long file's page draws its first
+ * 400 items, so one chosen in the rail can be past them.
  * @param {ReviewDiff} diff
- * @param {Comment} comment
+ * @param {string} path
+ * @param {PageView} view
+ * @param {string} id
  */
-function commentRow(diff, comment) {
-  const sent = sentIn(diff, comment.id);
-  const answer = answers(diff, comment.id).at(-1);
-  const waiting = sent && (diff.waiting ?? []).includes(sent.id);
-  const state = comment.asked
-    ? "asked"
-    : waiting
-      ? `waiting in ${sent.id}`
-      : sent
-        ? `sent in ${sent.id}`
-        : "pending";
-  const reached = comment.asked === true || (sent !== null && !waiting);
-  const { mark, again, followed, marked, follows } = exchange(diff, comment.id);
-  const waits = (reached && !answer) || again || followed;
-  const said = answer
-    ? ` · worker ${answer.proposes}${marked}${follows}${
-        again || followed ? " · waiting for the worker" : ""
-      }`
-    : waits
-      ? " · waiting for the worker"
-      : "";
-  return {
-    id: comment.id,
-    label: `${comment.id} you · ${state}${said}`,
-    waits,
-    emoji: waits ? SEEN : (mark?.emoji ?? ""),
-    colour: waits ? "working" : comment.asked || sent ? "muted" : "accent",
-    summary: oneLine(
-      bodyParts(comment.body)
-        .map((part) =>
-          part.suggests ? `suggests: ${part.text.split("\n")[0]}` : part.text,
-        )
-        .join("\n"),
-    ),
-  };
+export function capShowing(diff, path, view, id) {
+  const at = fold(
+    diff,
+    path,
+    view.shown[path],
+    view.all?.[path] === true,
+  ).findIndex((item) => item.key === threadKey(id));
+  const cap = view.caps[path] ?? FILE_CAP;
+  if (at < cap) return null;
+  let enough = cap;
+  while (at >= enough) enough = raised(enough);
+  return enough;
 }
 
 /**
- * How many of the round's comments wait for a submission. A question went when asked.
- * @param {ReviewDiff} diff
+ * How many threads go to the worker when you finish the review, for the button that opens
+ * the finish list.
+ * @param {FinishList} list
  */
-export function pendingCount(diff) {
-  return (diff.comments ?? []).filter(
-    (comment) => !comment.asked && !sentIn(diff, comment.id),
-  ).length;
+export const finishCount = (list) =>
+  list.groups.find((group) => group.to === "author")?.items.length ?? 0;
+
+/**
+ * The finish list as the pane draws it: each group with what it says when it's empty, and
+ * each thread with its buttons. What goes can be taken back. What doesn't can be opened,
+ * and one you haven't decided can be left as it is.
+ * @param {ReviewDiff} diff
+ * @param {FinishList} list
+ */
+export function finishRows(diff, list) {
+  return list.groups.map((group) => ({
+    title: group.title,
+    empty:
+      group.to === "author"
+        ? "No fix, and nothing to leave as it is"
+        : "Nothing is left out",
+    items: group.items.map((item) => {
+      const thread = threadOf(diff, item.id);
+      const buttons = !thread
+        ? []
+        : group.to === "author"
+          ? [{ name: "undo", label: isMine(thread) ? "Remove" : "Undo" }]
+          : [
+              ...(thread.group === "decide"
+                ? [{ name: "leave", label: "Leave it" }]
+                : []),
+              { name: "open", label: "Open" },
+            ];
+      return { ...item, buttons };
+    }),
+  }));
 }
 
 /**
- * How many threads hold a change the worker agreed to make, which it makes when the
- * round is submitted with `request changes`. None from a CLI from before it said.
- * @param {ReviewDiff} diff
+ * What the pane says after a command that worked, or null when the page shows it: a
+ * question says who was sent it.
+ * @param {string} stdout
  */
-export function agreedCount(diff) {
-  return (diff.agreed ?? []).length;
-}
-
-/**
- * What the submit bar warns of under a verdict that lets go of a change the worker agreed
- * to make: every verdict but `request changes`. Null when there's nothing to warn of.
- * @param {ReviewDiff} diff
- * @param {string | null} verdict
- */
-export function agreedWarning(diff, verdict) {
-  const ids = diff.agreed ?? [];
-  if (ids.length === 0 || !verdict || verdict === "request-changes")
+export function askedNote(stdout) {
+  let result;
+  try {
+    result = JSON.parse(stdout);
+  } catch {
     return null;
-  const change = ids.length === 1 ? "a change" : "changes";
-  const it = ids.length === 1 ? "it" : "them";
-  return `The worker agreed to ${change} on ${ids.join(", ")}, and makes ${it} only when you request changes. This verdict lets ${it} go.`;
+  }
+  if (!result?.sent?.run) return null;
+  const { sent } = result;
+  const missed = sent.line_sent ? "" : ` · its line wasn't sent: ${why(sent)}`;
+  return `Asked in ${result.id} · sent to run ${sent.run}${again(sent)}${missed}`;
 }
 
 /**
- * The line under a worker's answer that holds a change: when the change is made. Heelr
- * says it, so it reads the same whatever the worker wrote.
- */
-export const HELD = {
-  label: "Held",
-  text: "Applied when you submit with request changes",
-};
-
-/**
- * A worker's reply as a part of a thread, and under it the line that says when a change
- * it holds is made. The line is only under the thread's latest reply, while it's held.
- * `id` is the thread's: a reply can be on a finding that the thread's finding stands for.
+ * What the line under the header says about a submission while the pane shows `diff`:
+ * where it went and what happens next in `said`, and what it carried in `did`. null once
+ * it stops being true: a later round opened, or the worker answered what it carried. null
+ * on another review's diff too, because the pane follows the active space.
+ * @param {Receipt} receipt
  * @param {ReviewDiff} diff
- * @param {string} id
- * @param {{ on: string, proposes: string, note: string }} reply
- * @param {boolean} latest
+ * @returns {{ said: string, did: string } | null}
  */
-function replyParts(diff, id, reply, latest) {
-  const part = {
-    label:
-      reply.proposes === "will-change"
-        ? "Worker will change this"
-        : `Worker proposes ${reply.proposes}`,
-    text: reply.note,
+export function receiptLine({ space, worktree, round, result }, diff) {
+  if (diff.space !== space || diff.worktree !== worktree) return null;
+  if (diff.round > round) return null;
+  if (!result)
+    return {
+      said: `Finished round ${round} · heelr didn't say where it went`,
+      did: "",
+    };
+  const carried = [...result.comments, ...result.decisions];
+  const answered = diff.threads.some(
+    (thread) =>
+      carried.includes(thread.id) &&
+      thread.said.some((it) => it.who === "worker" && it.at > result.at),
+  );
+  if (answered) return null;
+  const verb = result.finish === "approve" ? "approved" : "asked for fixes on";
+  const list = carried.length > 0 ? `, with ${carried.join(", ")}` : "";
+  const did = `${result.id} ${verb} round ${result.round}${list}`;
+  // Once a blocked worker's submission waits no longer, the diff says what became of it:
+  // the worker the watcher sent it to, or the run that ended.
+  const waits = (diff.waiting ?? []).includes(result.id);
+  const waited = !waits
+    ? (diff.waited ?? []).find((each) => each.submission === result.id)
+    : undefined;
+  if (result.waits && waited?.sent)
+    return { said: sentLine(result, waited.sent), did };
+  if (result.waits && waited)
+    return {
+      said: `Submission ${result.id} went to nobody · run ${waited.ended ?? result.waits.run} ended while it waited`,
+      did,
+    };
+  if (result.waits) {
+    const later = result.waits.watched
+      ? `the watcher sends it once ${result.waits.run} isn't`
+      : "the space has no watcher to send it later";
+    return {
+      said: `Submission ${result.id} waits for ${worker(result.waits)}, which is blocked · ${later}`,
+      did,
+    };
+  }
+  if (result.sent) return { said: sentLine(result, result.sent), did };
+  return {
+    said: result.path
+      ? `Recorded submission ${result.id} · no run was delivered in ${result.worktree}, so no worker was sent it`
+      : `Recorded submission ${result.id} · it had nothing for a worker to read, so it went to nobody`,
+    did,
   };
-  const held =
-    latest &&
-    reply.proposes === "will-change" &&
-    (diff.agreed ?? []).includes(id);
-  return held ? [part, HELD] : [part];
 }
 
 /**
- * The verdict the submit bar opens on, from what the submission sends. A pending
- * comment that suggests a change asks for changes. Any other pending comment, a mark on one of the
- * worker's answers, or a follow-up, comments. With nothing to send it opens on none, so
- * Enter approves nothing until the engineer chooses `approve`.
- * @param {ReviewDiff} diff
- * @returns {string | null}
- */
-export function defaultVerdict(diff) {
-  // A change the worker agreed to make is made only when the submission asks for changes.
-  if (agreedCount(diff) > 0) return "request-changes";
-  const pending = [
-    ...(diff.comments ?? []),
-    ...(diff.pending_before ?? []),
-  ].filter((comment) => !comment.asked && !sentIn(diff, comment.id));
-  const suggests = pending.some((comment) =>
-    bodyParts(comment.body).some((part) => part.suggests),
-  );
-  if (suggests) return "request-changes";
-  const more = marksToSend(diff) + followUpsToSend(diff);
-  return pending.length > 0 || more > 0 ? "comment" : null;
-}
-
-/**
- * What the submit bar says beside its label: what Enter does with the verdict chosen, or
- * that one has to be chosen first.
- * @param {string | null} verdict
- */
-export function submitHint(verdict) {
-  return verdict
-    ? "Enter submits it · Esc closes"
-    : "Choose a verdict, then Enter submits it · Esc closes";
-}
-
-/**
- * The verdict that stands on the round the pane shows: the submission that last approved
- * it or asked for changes on it. One that only comments decides nothing, and one that sent
- * this round's comment with a verdict on another round isn't of this round.
+ * What the header counts in a diff: "3 files · 2 to decide". While a reviewer of the round
+ * hasn't finished, the count is the one "so far", and it names the reviewer, so no finding
+ * yet doesn't read as a round that found nothing.
  * @param {ReviewDiff} diff
  */
-function standing(diff) {
-  const decided = (diff.submissions ?? []).filter(
-    (submission) =>
-      submission.round === diff.round && submission.verdict !== "comment",
-  );
-  return decided.length > 0 ? decided[decided.length - 1] : null;
+export function headline(diff) {
+  const files = diff.files.length;
+  const open = diff.threads.filter((it) => it.group === "decide").length;
+  const reading = stillReading(diff);
+  return [
+    `${files} file${files === 1 ? "" : "s"}`,
+    `${open} to decide${reading ? " so far" : ""}`,
+    readBy(diff),
+    reading,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
-
-// What each verdict did to a round, to go before `round <n>`. The CLI says the same.
-/** @type {Record<string, string>} */
-const DID = {
-  "request-changes": "asked for changes on",
-  comment: "commented on",
-  approve: "approved",
-};
 
 /**
- * A submission as one line: "S1 asked for changes on round 2, with C1, C2: the body".
- * One that sent marks on the worker's answers, or follow-ups, names their comments
- * too.
- * @param {Submission} submission
+ * What a key does on the page, or null for a key that does nothing there. The last five
+ * act on the thread the page marks.
+ * @param {string} key The key's name, as the app gives it.
+ * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "fix" | "leave" | "ask" | "edit" | "undo" | null}
  */
-function submissionLine(submission) {
-  const did = DID[submission.verdict] ?? `gave ${submission.verdict} on`;
-  const comments = submission.comments?.length
-    ? `, with ${submission.comments.join(", ")}`
-    : "";
-  const marks = submission.marks?.length
-    ? `, ${comments ? "and" : "with"} your marks on ${submission.marks.join(", ")}`
-    : "";
-  const follows = submission.follow_ups?.length
-    ? `, ${comments || marks ? "and" : "with"} your follow-ups on ${submission.follow_ups.join(", ")}`
-    : "";
-  const body = submission.body ? `: ${oneLine(submission.body)}` : "";
-  return `${submission.id} ${did} round ${submission.round}${comments}${marks}${follows}${body}`;
+export function keyAction(key, held) {
+  if (held.control || held.alt || held.platform) return null;
+  if (key === "n") return held.shift ? "note-back" : "note";
+  if (held.shift) return null;
+  if (key === "p") return "note-back";
+  if (key === "j") return "file";
+  if (key === "k") return "file-back";
+  if (key === "m") return "markdown";
+  if (key === "f") return "fix";
+  if (key === "l") return "leave";
+  if (key === "a") return "ask";
+  if (key === "e") return "edit";
+  if (key === "u") return "undo";
+  return key === "v" ? "viewed" : null;
 }
 
-/** The verdicts the submit bar offers, in the CLI's words and in the pane's. */
-export const VERDICTS_TO_GIVE = [
-  { name: "request-changes", label: "request changes" },
-  { name: "comment", label: "comment" },
-  { name: "approve", label: "approve" },
+/** What the `?` in the header shows: each key, and what it does. */
+export const KEYS = [
+  ["n / p", "The next thread in the file, and the one before"],
+  ["Shift+n", "The thread before, as p is"],
+  ["f / l / a", "Fix it, leave it, or ask, in the marked thread"],
+  ["e / u", "Add a note to your decision, and undo it"],
+  ["j / k", "The next file, and the one before"],
+  ["v", "Mark the file as viewed, and show the next"],
+  ["m", "A Markdown file as its source, or as a document again"],
+  [
+    "Space / Page Down",
+    "Scroll the file down by a screen, and at its foot show more of it",
+  ],
+  ["Shift+Space / Page Up", "Scroll the file up by a screen"],
+  ["Up / Down", "Scroll the file by a row"],
+  ["Home / End", "The file's top, and its foot, with Ctrl or without"],
+  ["Ctrl+Enter", "Do what the finish list's button says"],
+  ["Esc", "Close the composer or the finish list, or leave the filter"],
 ];
-
-/**
- * The arguments that submit the round the pane shows with a verdict. The round is always
- * named, as it is for a comment. A body of spaces alone isn't passed.
- * @param {{ space: string, folder: string | null }} target
- * @param {number} round
- * @param {string} verdict
- * @param {string} body
- */
-export function submitArgs(target, round, verdict, body) {
-  const args = ["review", "submit", "--json", "--space", target.space];
-  if (target.folder) args.push("--folder", target.folder);
-  args.push("--round", String(round), "--verdict", verdict);
-  // One argument, so a body that starts with a dash isn't read as a flag.
-  if (body.trim()) args.push(`--body=${body.trim()}`);
-  return args;
-}
-
-/**
- * What the submit bar says it submits: the round, how many comments are pending on it,
- * how many are still pending on an earlier round, which heelr sends with them, how many
- * marks on the worker's answers and follow-ups go too, and the verdict the round already
- * has.
- * @param {ReviewDiff} diff
- */
-export function submitLabel(diff) {
-  const pending = pendingCount(diff);
-  const comments =
-    pending === 0
-      ? "no comment pending on it"
-      : `${pending} comment${pending === 1 ? "" : "s"} pending on it`;
-  const before = (diff.pending_before ?? []).length;
-  const earlier =
-    before === 0 ? "" : ` · ${before} pending on an earlier round`;
-  const marks = marksToSend(diff);
-  const marked =
-    marks === 0 ? "" : ` · ${marks} mark${marks === 1 ? "" : "s"} to send`;
-  const follows = followUpsToSend(diff);
-  const followed =
-    follows === 0
-      ? ""
-      : ` · ${follows} follow-up${follows === 1 ? "" : "s"} to send`;
-  const agreed = agreedCount(diff);
-  const waiting =
-    agreed === 0
-      ? ""
-      : ` · ${agreed} change${agreed === 1 ? "" : "s"} the worker agreed to`;
-  const held = standing(diff);
-  const decided = held
-    ? ` · you ${held.verdict === "approve" ? "approved it" : "asked for changes on it"} in submission ${held.id}`
-    : "";
-  return `Submit round ${diff.round} · ${comments}${earlier}${marked}${followed}${waiting}${decided}`;
-}
 
 /**
  * Whether an error of `exec` says the program started and was stopped at its time limit.
@@ -1346,89 +1262,6 @@ export function receipt(stdout, review) {
 }
 
 /**
- * What the line under the header says about a submission while the pane shows `diff`:
- * where it went and what happens next in `said`, and what it carried in `did`. null once
- * it stops being true: a later round opened, or the worker answered on the round after
- * the submission. null on another review's diff.
- * @param {Receipt} receipt
- * @param {ReviewDiff} diff
- * @returns {{ said: string, did: string } | null}
- */
-export function receiptLine({ space, worktree, round, result }, diff) {
-  // The pane follows the active space, so it can show another review than the one the
-  // submission was made in.
-  if (diff.space !== space || diff.worktree !== worktree) return null;
-  if (diff.round > round) return null;
-  if (!result)
-    return {
-      said: `Submitted round ${round} · heelr didn't say where it went`,
-      did: "",
-    };
-  const did = submissionLine(result);
-  const here = diff.round === result.round;
-  // A comment's answers are the diff's own, a finding's are on its thread, and those on
-  // an earlier round's threads are in `replies_before`. Only an answer on what the
-  // submission carried counts: the watcher sends a round's findings to the worker
-  // without one. A thread stands for the findings merged into it, so an answer on any
-  // of them answers each.
-  const carried = carriedBy(result);
-  const later = (/** @type {{ at: number }} */ reply) => reply.at > result.at;
-  const threads = [
-    ...(diff.threads ?? []).map((thread) => ({
-      ids: [thread.finding.id, ...(thread.merged ?? [])],
-      replies: thread.replies ?? [],
-    })),
-    ...(diff.replies_before ?? []),
-  ];
-  const answered =
-    (diff.replies ?? []).some(
-      (reply) => carried.has(reply.on) && later(reply),
-    ) ||
-    threads.some(
-      (thread) =>
-        thread.ids.some((id) => carried.has(id)) && thread.replies.some(later),
-    );
-  if (here && answered) return null;
-  // Once a blocked worker's submission waits no longer, the diff says what became of
-  // it: the worker the watcher sent it to, or the run that ended. A log from before the
-  // watcher recorded the worker says neither. An id the diff lists as waiting still
-  // waits, because a new review under the same name counts its submissions from S1 again.
-  // Both lists are the worktree's, so any round's diff says it.
-  const waits = (diff.waiting ?? []).includes(result.id);
-  const waited = !waits
-    ? (diff.waited ?? []).find((each) => each.submission === result.id)
-    : undefined;
-  if (result.waits && waited?.sent)
-    return { said: sentLine(result, waited.sent), did };
-  if (result.waits && waited?.ended)
-    return {
-      said: `Submission ${result.id} went to nobody · heelr run done ended ${waited.ended} while it waited`,
-      did,
-    };
-  if (result.waits && waited)
-    return {
-      said: `Submission ${result.id} no longer waits for ${result.waits.run} · it was sent, or its run ended`,
-      did,
-    };
-  if (result.waits) {
-    const later = result.waits.watched
-      ? `the watcher sends it once ${result.waits.run} isn't`
-      : "the space has no watcher to send it later";
-    return {
-      said: `Submission ${result.id} waits for ${worker(result.waits)}, which is blocked · ${later}`,
-      did,
-    };
-  }
-  if (result.sent) return { said: sentLine(result, result.sent), did };
-  return {
-    said: result.path
-      ? `Recorded submission ${result.id} · no run was delivered in ${result.worktree}, so no worker was sent it`
-      : `Recorded submission ${result.id} · it had nothing for a worker to read, so it went to nobody`,
-    did,
-  };
-}
-
-/**
  * What the line says of a submission sent to a worker: the worker, whether heelr started
  * it again, and what happens next, or why its line didn't reach it.
  * @param {Submitted} result
@@ -1436,7 +1269,9 @@ export function receiptLine({ space, worktree, round, result }, diff) {
  */
 function sentLine(result, sent) {
   const then = sent.line_sent
-    ? next(result)
+    ? result.finish === "approve"
+      ? "it changes nothing"
+      : "it makes the fixes and delivers again"
     : `its line didn't reach the worker: ${why(sent)}`;
   return `Sent submission ${result.id} to ${worker(sent)}${again(sent)} · ${then}`;
 }
@@ -1447,45 +1282,6 @@ function sentLine(result, sent) {
  */
 function worker(to) {
   return `${to.run} (${to.address})`;
-}
-
-/**
- * The ids a worker replies on once it has a submission: its comments, marks, and
- * follow-ups. A request for changes has the worker make each change it held, and any
- * other verdict lets them go.
- * @param {Submitted} result
- */
-function carriedBy(result) {
-  return new Set([
-    ...result.comments,
-    ...(result.marks ?? []),
-    ...(result.follow_ups ?? []),
-    ...(result.verdict === "request-changes" ? (result.agreed ?? []) : []),
-  ]);
-}
-
-/**
- * What happens once a worker has a submission. It replies on what the submission
- * carried. With nothing to reply on, it answers a request for changes by delivering the
- * next round. It answers what you said about the round in its terminal, which the pane
- * doesn't read, and delivers again if that changes anything.
- * @param {Submitted} result
- */
-function next(result) {
-  if (carriedBy(result).size > 0) return "waiting for its reply";
-  if (result.verdict === "request-changes") return "waiting for its next round";
-  return result.body
-    ? "it answers in its terminal, and delivers again if it changes anything"
-    : "it has nothing to answer";
-}
-
-/**
- * Who a file went to: the run, and whether heelr had to start its worker again.
- * @param {Sent} sent
- */
-function sentTo(sent) {
-  const missed = sent.line_sent ? "" : ` · its line wasn't sent: ${why(sent)}`;
-  return `sent to run ${sent.run}${again(sent)}${missed}`;
 }
 
 /**
@@ -1506,49 +1302,6 @@ function again(sent) {
  */
 function why(sent) {
   return sent.reason ?? "hc gave no reason";
-}
-
-/**
- * What the composer says while heelr adds a comment or sends a question. A question
- * can take a minute, because heelr starts a stopped worker again first.
- * @param {boolean} ask
- */
-export function sendingLabel(ask) {
-  return ask ? "Asking the worker, which can take a minute" : "Sending";
-}
-
-/**
- * What the pane says after `heelr review ask --json` succeeds: the question's id, and
- * who was sent it. Output that isn't a question gives a plain "Asked".
- * @param {string} stdout
- */
-export function asked(stdout) {
-  let result;
-  try {
-    result = JSON.parse(stdout);
-  } catch {
-    return "Asked";
-  }
-  if (typeof result?.id !== "string" || !result.sent) return "Asked";
-  return `Asked ${result.id} · ${sentTo(result.sent)}`;
-}
-
-const COMMENT = "comment-";
-
-/**
- * The key of a comment's item in the diff pane.
- * @param {string} id
- */
-export function commentKey(id) {
-  return `${COMMENT}${id}`;
-}
-
-/**
- * The comment an item's key names, or null for any other item.
- * @param {string} key
- */
-export function commentOf(key) {
-  return key.startsWith(COMMENT) ? key.slice(COMMENT.length) : null;
 }
 
 /**
@@ -1582,259 +1335,28 @@ export function bodyParts(body) {
  * @typedef {{ label: string, text: string, colour?: string, code?: "added" | "context", language?: string | null }} DetailPart
  */
 
-/**
- * Everything heelr holds about one comment, as labelled paragraphs for the detail pane,
- * with its thread last: each of the worker's answers, the mark on the latest, and each
- * follow-up of yours, in the order they were said. Each suggestion in its body is a part of its
- * own, drawn as code. The comment is one of the round's own, or one still pending on an
- * earlier round. Empty when the diff has no such comment.
- * @param {ReviewDiff} diff
- * @param {string | null} id
- * @returns {DetailPart[]}
- */
-export function commentDetail(diff, id) {
-  const all = [...(diff.comments ?? []), ...(diff.pending_before ?? [])];
-  const comment = all.find((c) => c.id === id);
-  if (!comment) return [];
-  const sent = sentIn(diff, comment.id);
-  const frozen =
-    comment.round === diff.round ? "" : `, as round ${comment.round} froze it`;
-  const language = languageOf(comment.file);
-  const replies = answers(diff, comment.id);
-  const marked = markPart(diff, comment.id);
-  const followed = (/** @type {number} */ count) =>
-    followUpParts(diff, comment.id, count);
-  /** @type {DetailPart[]} */
-  const body = bodyParts(comment.body).map((part, at) => {
-    const first = at === 0 ? `${comment.id} · your comment` : null;
-    return part.suggests
-      ? {
-          label: first ? `${first} suggests` : "Suggests",
-          text: part.text,
-          code: "added",
-          language,
-        }
-      : { label: first ?? "And says", text: part.text, colour: "idle" };
-  });
-  return saying([
-    ...body,
-    { label: "Where", text: `${commentPlace(comment)}${frozen}` },
-    { label: "On", text: comment.code, code: "context", language },
-    comment.asked
-      ? { label: "Asked", text: "It went to the worker when you asked it" }
-      : sent
-        ? { label: "Sent", text: submissionLine(sent) }
-        : { label: "Pending", text: "It goes to the worker when you submit" },
-    // The thread in the order it was said: each answer, and after it what you said
-    // next. The mark is on the latest answer, so it comes straight after that one.
-    ...replies.flatMap((reply, at) => [
-      ...replyParts(diff, comment.id, reply, at + 1 === replies.length),
-      ...(at + 1 === replies.length ? [marked] : []),
-      ...followed(at + 1),
-    ]),
-  ]);
-}
-
-/**
- * Your mark in a thread, as a part of its box: what it means where it is, and whether it
- * went. On a finding the worker hasn't answered, it's on the finding. Its text is null
- * with no mark, so [`saying`] leaves it out.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-function markPart(diff, id) {
-  const mark = markOn(diff, id);
-  return {
-    label: onFinding(diff, id) ? "You marked the finding" : "You marked it",
-    text: mark
-      ? `${mark.emoji} ${mark.means}${
-          mark.sent
-            ? ` · sent in submission ${mark.sent}`
-            : mark.asked
-              ? " · sent with your follow-up"
-              : mark.goes
-                ? " · it goes to the worker when you submit"
-                : ""
-        }`
-      : null,
-  };
-}
-
-/**
- * What you said in a thread after the worker's answer number `count`, as parts of its box.
- * @param {ReviewDiff} diff
- * @param {string} id
- * @param {number} count
- */
-function followUpParts(diff, id, count) {
-  return followUps(diff, id)
-    .filter((said) => said.after === count)
-    .map((said) => ({
-      // The box has room for the word, which the row's label leaves out.
-      label: `You followed up · ${said.sent ? `sent in submission ${said.sent}` : wentAs(said)}`,
-      text: said.body,
-      colour: "idle",
-    }));
-}
-
-/** How wide the pane draws each mark it offers, so a click's place says which one. */
-export const MARK_WIDTH = 48;
-
-/**
- * The marks the pane offers under a finding, or under a comment the worker answered, each
- * with whether it's the one given. They're drawn side by side on one row, each
- * [`MARK_WIDTH`] wide, as the emoji alone: `label` is what a hover says it means. A mark
- * is on the latest thing said, so on a finding the worker hasn't answered the hover says
- * what the worker does: a thumb up asks for a fix of a finding it wasn't handed, and a
- * thumb down stops one. A click on the one that's
- * given takes it off. Empty for a comment until the worker answers.
- * @param {ReviewDiff} diff
- * @param {string} id
- */
-export function markRows(diff, id) {
-  if (!onFinding(diff, id) && answers(diff, id).length === 0) return [];
-  const current = markOn(diff, id);
-  return MARKS_TO_GIVE.map((mark) => {
-    const given = mark.name === current?.name;
-    return {
-      name: mark.name,
-      emoji: mark.emoji,
-      given,
-      label: meaning(diff, mark, id),
-    };
-  });
-}
-
-/**
- * The rows the pane offers under the marks of a finding, or of a comment the worker
- * answered: one that opens the composer on the thread, and while a follow-up is pending,
- * one that changes it and one that removes it. `removing` says the second was clicked
- * once. Empty for a comment until the worker answers.
- * @param {ReviewDiff} diff
- * @param {string} id
- * @param {boolean} [removing]
- */
-export function followRows(diff, id, removing = false) {
-  const thread = followable(diff, id);
-  if (!thread) return [];
-  if (!thread.pending)
-    return [{ act: "follow", mark: "↩", label: `Follow up on ${id}` }];
-  return [
-    { act: "follow", mark: "✎", label: `Edit your follow-up on ${id}` },
-    {
-      act: "remove",
-      mark: "✕",
-      label: removing
-        ? `Click again to remove your follow-up on ${id} for good`
-        : `Remove your follow-up on ${id}`,
-    },
-  ];
-}
-
 /** The space between two of the composer's buttons. */
-export const COMPOSER_GAP = 8;
+export const BUTTON_GAP = 8;
 
 // How wide a button of a thread's row is drawn for its label: its text at 11 pixels, and
 // what's around it.
 const buttonWidth = (/** @type {string} */ label) =>
-  Math.ceil(label.length * 6.5) + 26;
+  Math.ceil(label.length * 7) + 20;
 
 /**
- * A row's buttons, left to right, each as wide as its label needs. [`buttonAt`] says
- * which one a click on the row is on.
- * @template {string} Name
- * @param {{ name: Name, label: string }[]} buttons
+ * A row's buttons, left to right, each as wide as its label and its key need. [`buttonAt`]
+ * says which one a click on the row is on.
+ * @template {{ label: string, key?: string }} B
+ * @param {B[]} buttons
  */
 const sized = (buttons) =>
   buttons.map((button) => ({
     ...button,
-    width: buttonWidth(button.label),
-    go: false,
+    width: buttonWidth(button.label) + (button.key ? 14 : 0),
   }));
 
 /**
- * The buttons under a comment of yours that no submission has sent, side by side on one
- * row: one that changes it, and one that removes it until the worker answers it.
- * `removing` says the second was clicked once. Empty for any other comment.
- * @param {ReviewDiff} diff
- * @param {string} id
- * @param {boolean} [removing]
- */
-export function commentButtons(diff, id, removing = false) {
-  return sized([
-    ...(pendingComment(diff, id)
-      ? [{ name: /** @type {const} */ ("edit"), label: `✎ Edit ${id}` }]
-      : []),
-    ...(removable(diff, id)
-      ? [
-          {
-            name: /** @type {const} */ ("remove"),
-            label: removing
-              ? `Click again to remove ${id} for good`
-              : `✕ Remove ${id}`,
-          },
-        ]
-      : []),
-  ]);
-}
-
-/**
- * What [`followRows`] offers, as buttons side by side on one row.
- * @param {ReviewDiff} diff
- * @param {string} id
- * @param {boolean} [removing]
- */
-export function followButtons(diff, id, removing = false) {
-  return sized(
-    followRows(diff, id, removing).map((row) => ({
-      name: /** @type {"follow" | "remove"} */ (row.act),
-      // The words say what a second click does, so they need no mark before them.
-      label:
-        removing && row.act === "remove"
-          ? row.label
-          : `${row.mark} ${row.label}`,
-    })),
-  );
-}
-
-/**
- * The composer's buttons, on the row under its text, left to right, each as wide as
- * `width`. A row of the page takes one click, so the pointer's place says which button
- * was clicked, as it does for the marks. A comment that's being changed can't be asked
- * now, and `suggest` offers the lines the comment is on to change.
- * @param {{ editing: boolean, pending: boolean, suggest: boolean }} options
- */
-export function composerButtons({ editing, pending, suggest }) {
-  return [
-    {
-      name: "add",
-      label: editing
-        ? "Save comment"
-        : pending
-          ? "Save follow-up"
-          : "Add to review",
-      width: 120,
-      go: true,
-    },
-    ...(editing
-      ? []
-      : [{ name: "ask", label: "Ask the worker now", width: 140, go: false }]),
-    ...(suggest
-      ? [
-          {
-            name: "suggest",
-            label: "± Suggest a change",
-            width: 140,
-            go: false,
-          },
-        ]
-      : []),
-    { name: "cancel", label: "Cancel", width: 72, go: false },
-  ];
-}
-
-/**
- * Which of the composer's `buttons` a click on their row is on, or null for a click in a
+ * Which of a row's `buttons` a click on their row is on, or null for a click in a
  * gap or beside them. `x` counts from the row's left edge, where `indent` is before the
  * first button. Null too when the pointer's place isn't known.
  * @template {{ width: number }} T
@@ -1848,39 +1370,9 @@ export function buttonAt(buttons, x, indent) {
   let start = indent;
   for (const button of buttons) {
     if (x >= start && x < start + button.width) return button;
-    start += button.width + COMPOSER_GAP;
+    start += button.width + BUTTON_GAP;
   }
   return null;
-}
-
-/**
- * Which of `marks` a click on their row is on, or null for a click beside them. The app
- * tells a list which row was clicked and not where, so the pane keeps the pointer's last
- * place: `x` counts from the row's left edge, where `indent` is before the first mark.
- * Null too when the pointer's place isn't known.
- * @template T
- * @param {T[]} marks
- * @param {number | null} x
- * @param {number} indent
- * @returns {T | null}
- */
-export function markAt(marks, x, indent) {
-  if (x === null || x < indent) return null;
-  return marks[Math.floor((x - indent) / MARK_WIDTH)] ?? null;
-}
-
-/**
- * The arguments that mark the latest thing said in a comment's or a finding's thread, or
- * with a null `mark` take the mark off.
- * @param {{ space: string, folder: string | null }} target
- * @param {string} id
- * @param {string | null} mark
- */
-export function markArgs(target, id, mark) {
-  const args = ["review", "mark", id, "--json", "--space", target.space];
-  if (target.folder) args.push("--folder", target.folder);
-  args.push(`--${mark ?? "none"}`);
-  return args;
 }
 
 /**
@@ -1889,24 +1381,6 @@ export function markArgs(target, id, mark) {
  */
 const saying = (parts) =>
   parts.flatMap((part) => (part.text ? [{ ...part, text: part.text }] : []));
-
-const FINDING = "finding-";
-
-/**
- * The key of a finding's item in the diff pane.
- * @param {string} id
- */
-export function findingKey(id) {
-  return `${FINDING}${id}`;
-}
-
-/**
- * The finding an item's key names, or null for a row of the diff.
- * @param {string} key
- */
-export function findingOf(key) {
-  return key.startsWith(FINDING) ? key.slice(FINDING.length) : null;
-}
 
 /**
  * How many digits the diff's largest line number has, which is never fewer than 3, so
@@ -1959,7 +1433,7 @@ function kept(file, shown) {
   const changed = file.rows.map((row) => row.kind !== "context");
   return file.rows.map((row, index) => {
     if (changed[index]) return row.kind !== "hunk";
-    if (row.threads?.length || row.comments?.length) return true;
+    if (row.threads?.length) return true;
     if (row.new !== null && shown.has(row.new)) return true;
     for (let near = index - CONTEXT; near <= index + CONTEXT; near++)
       if (near !== index && changed[near] && file.rows[near].kind !== "hunk")
@@ -2069,78 +1543,6 @@ export function gapLabel(gap) {
 export const raised = (cap) => (cap ?? FILE_CAP) + 1000;
 
 /**
- * The findings and the comments a page lists above its rows, because they sit on no row
- * the diff shows: a comment on the file as a whole, and a comment or a finding on a line
- * of it too far from a change. Each says where it is. With no `path`, they're the ones
- * on the round's page: a comment on the round, a comment or a finding on a file the
- * round didn't change, and each comment still pending on an earlier round, with its
- * round. Comments come before findings, and last come the notes of earlier rounds that no
- * verifier judged, each with its round.
- * @param {ReviewDiff} diff
- * @param {string | null} path
- * @returns {(FindingItem | CommentItem)[]}
- */
-export function outside(diff, path) {
-  const here = (/** @type {string | null | undefined} */ name) =>
-    homeOf(diff, name) === path;
-  const placed = new Set(
-    diff.files.flatMap((file) =>
-      file.rows.flatMap((row) => row.comments ?? []),
-    ),
-  );
-  const comments = (diff.comments ?? [])
-    .filter((comment) => !placed.has(comment.id) && here(comment.file))
-    .map((comment) => ({
-      key: commentKey(comment.id),
-      kind: /** @type {const} */ ("comment"),
-      ...commentRow(diff, comment),
-      place: commentPlace(comment),
-    }));
-  const before = (path === null ? (diff.pending_before ?? []) : []).map(
-    (comment) => ({
-      key: commentKey(comment.id),
-      kind: /** @type {const} */ ("comment"),
-      ...commentRow(diff, comment),
-      place: `${commentPlace(comment)} · round ${comment.round}`,
-    }),
-  );
-  const unplaced = diff.unplaced ?? [];
-  const findings = diff.threads
-    .filter(
-      (thread) =>
-        unplaced.includes(thread.finding.id) && here(thread.finding.file),
-    )
-    .map((thread) => ({
-      key: findingKey(thread.finding.id),
-      kind: /** @type {const} */ ("finding"),
-      ...findingRow(diff, thread),
-      place: placeOf(thread.finding),
-    }));
-  const notes = (path === null ? (diff.notes_before ?? []) : []).map(
-    (thread) => ({
-      key: findingKey(thread.finding.id),
-      kind: /** @type {const} */ ("finding"),
-      ...findingRow(diff, thread),
-      place: `${placeOf(thread.finding)} · round ${thread.finding.round}`,
-    }),
-  );
-  return [...comments, ...before, ...findings, ...notes];
-}
-
-/**
- * The file of the round whose page shows what's said about `name`, a path in the
- * snapshot or in the base. Null for the round's page: for no name, and for a file the
- * round didn't change.
- * @param {ReviewDiff} diff
- * @param {string | null | undefined} name
- */
-function homeOf(diff, name) {
-  if (!name) return null;
-  const file = diff.files.find((f) => f.path === name || f.old_path === name);
-  return file?.path ?? null;
-}
-
-/**
  * What the page draws for one file: what [`outside`] gives, then the file's folded rows.
  * It draws 400 of them until the engineer asks for more, and `cut` counts the rest. With
  * no `path`, it's the round's page, which says so when nothing is on it.
@@ -2160,7 +1562,7 @@ export function filePage(diff, path, view) {
             {
               key: "message",
               kind: "message",
-              text: "Nothing is said about the round as a whole yet",
+              text: "Nothing is said about the whole change yet",
             },
           ];
     return said.map((item) => ({ ...item, path: "" }));
@@ -2181,31 +1583,6 @@ export function filePage(diff, path, view) {
   if (all.length > cap)
     items.push({ key: "cut", kind: "cut", count: all.length - cap, path });
   return items;
-}
-
-/**
- * How many of a file's items the page has to draw for a finding or a comment to be one of
- * them, or null when it already is, or isn't on a row of the file. A long file's page
- * draws its first 400 items, so one chosen under `THREADS` can be past them.
- * @param {ReviewDiff} diff
- * @param {string} path
- * @param {{ shown: Record<string, number[]>, caps: Record<string, number>, all?: Record<string, boolean> }} view
- * @param {string} id
- * @param {boolean} finding Whether it's a finding, and not a comment.
- */
-export function capShowing(diff, path, view, id, finding) {
-  const key = finding ? findingKey(id) : commentKey(id);
-  const at = fold(
-    diff,
-    path,
-    view.shown[path],
-    view.all?.[path] === true,
-  ).findIndex((item) => item.key === key);
-  const cap = view.caps[path] ?? FILE_CAP;
-  if (at < cap) return null;
-  let enough = cap;
-  while (at >= enough) enough = raised(enough);
-  return enough;
 }
 
 /**
@@ -2236,53 +1613,6 @@ export function canExpand(file) {
     file.status !== "added" &&
     file.status !== "deleted"
   );
-}
-
-/**
- * The key of the row the page draws for a finding or a comment, on the page of `path`.
- * @param {string | null} path
- * @param {string} id
- * @param {boolean} finding Whether it's a finding, and not a comment.
- */
-export function noteKey(path, id, finding) {
-  return finding
-    ? `finding|${path ?? ""}|${findingKey(id)}`
-    : `comment|${path ?? ""}|${commentKey(id)}`;
-}
-
-/**
- * Every finding and comment the pane holds, as rows for the list under the files: the
- * round's findings, its comments, and the comments still pending on an earlier round. Each
- * names in `path` the file whose page draws it, or null for the round's page.
- * @param {ReviewDiff} diff
- */
-export function threadRows(diff) {
-  return [
-    ...diff.threads.map((thread) => ({
-      key: `thread|${thread.finding.id}`,
-      ...findingRow(diff, thread),
-      finding: true,
-      path: homeOf(diff, thread.finding.file),
-    })),
-    ...(diff.comments ?? []).map((comment) => ({
-      key: `thread|${comment.id}`,
-      ...commentRow(diff, comment),
-      finding: false,
-      path: homeOf(diff, comment.file),
-    })),
-    ...(diff.pending_before ?? []).map((comment) => ({
-      key: `thread|${comment.id}`,
-      ...commentRow(diff, comment),
-      finding: false,
-      path: null,
-    })),
-    ...(diff.notes_before ?? []).map((thread) => ({
-      key: `thread|${thread.finding.id}`,
-      ...findingRow(diff, thread),
-      finding: true,
-      path: null,
-    })),
-  ];
 }
 
 /**
@@ -2466,23 +1796,20 @@ export const SIDE = {
 /**
  * What a row of the list of files holds beside its name, in pixels: what's around
  * every name, the folders it's under, and each count it shows.
- * @param {{ depth: number, comments?: number, findings?: number }} row
+ * @param {{ depth: number, threads?: number }} row
  */
 function beside(row) {
-  const counts = [row.comments ?? 0, row.findings ?? 0]
-    .filter((count) => count > 0)
-    .map((count) => SIDE.count + String(count).length * SIDE.digit);
-  return counts.reduce(
-    (width, count) => width + count,
-    SIDE.around + row.depth * SIDE.indent,
-  );
+  const { threads = 0 } = row;
+  const count =
+    threads > 0 ? SIDE.count + String(threads).length * SIDE.digit : 0;
+  return SIDE.around + row.depth * SIDE.indent + count;
 }
 
 /**
  * How wide the list of files is made: as wide as its widest row needs, and between
  * `SIDE.least` and `SIDE.most`. Give it the tree with every folder open and no filter,
  * so the list keeps its width while the engineer filters it or closes a folder.
- * @param {{ name: string, depth: number, comments?: number, findings?: number }[]} rows What [`tree`] gives.
+ * @param {{ name: string, depth: number, threads?: number }[]} rows What [`tree`] gives.
  */
 export function sideWidth(rows) {
   const widest = Math.max(
@@ -2496,7 +1823,7 @@ export function sideWidth(rows) {
  * How many characters of a row's name fit in a list of files `width` pixels wide.
  * Never fewer than 5, which [`middle`] can still cut.
  * @param {number} width
- * @param {{ depth: number, comments?: number, findings?: number }} row
+ * @param {{ depth: number, threads?: number }} row
  */
 export function nameRoom(width, row) {
   return Math.max(5, Math.floor((width - beside(row)) / SIDE.char));
@@ -2931,7 +2258,7 @@ export function inkJobs(items, path) {
     run = [];
   };
   for (const item of items) {
-    if (item.kind === "finding" || item.kind === "comment") continue;
+    if (item.kind === "thread") continue;
     if ("old" in item && CODE_ROWS.has(item.kind)) run.push(item);
     else close();
   }
@@ -3269,43 +2596,6 @@ export function renderedDoc(file) {
 }
 
 /**
- * What a key does on the page, or null for a key that does nothing there: `n` goes to
- * the next finding or comment, and `p` or Shift+`n` to the one before. `j` shows the
- * next file and `k` the one before. `v` marks the file as viewed and shows the next. `m`
- * shows a Markdown file as its source, or as a document again.
- * @param {string} key The key's name, as the app gives it.
- * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | null}
- */
-export function keyAction(key, held) {
-  if (held.control || held.alt || held.platform) return null;
-  if (key === "n") return held.shift ? "note-back" : "note";
-  if (held.shift) return null;
-  if (key === "p") return "note-back";
-  if (key === "j") return "file";
-  if (key === "k") return "file-back";
-  if (key === "m") return "markdown";
-  return key === "v" ? "viewed" : null;
-}
-
-/** What the `?` in the header shows: each key, and what it does. */
-export const KEYS = [
-  ["j / k", "The next file, and the one before"],
-  ["v", "Mark the file as viewed, and show the next"],
-  ["m", "A Markdown file as its source, or as a document again"],
-  ["n / p", "The next finding or comment in the file, and the one before"],
-  ["Shift+n", "The finding or comment before, as p is"],
-  [
-    "Space / Page Down",
-    "Scroll the file down by a screen, and at its foot show more of it",
-  ],
-  ["Shift+Space / Page Up", "Scroll the file up by a screen"],
-  ["Up / Down", "Scroll the file by a row"],
-  ["Home / End", "The file's top, and its foot, with Ctrl or without"],
-  ["Esc", "Close the composer, or the submit bar"],
-];
-
-/**
  * A line of the diff cut into the rows it's drawn on, each at most `columns` characters.
  * It's cut after the last space that fits, and in the middle of a word that's longer
  * than a row. The mod wraps a line itself, because the page's list is told each row's
@@ -3331,7 +2621,7 @@ export function wrap(text, columns) {
 // How a finding's or a comment's box is drawn, in pixels: the padding and the border
 // around its parts, the gap between two parts, a part's label with the space under it,
 // and one row of a part's text.
-export const DETAIL = { around: 22, gap: 8, label: 20, row: 20 };
+export const DETAIL = { around: 28, pad: 8, gap: 8, label: 18, row: 20 };
 
 /**
  * The parts of a finding's or a comment's box, each with its text cut into the rows
@@ -3377,7 +2667,7 @@ export function detailRows(parts, width, mono = 7.5) {
 export function detailHeight(parts) {
   return parts.reduce(
     (height, part) => height + DETAIL.label + DETAIL.row * part.rows.length,
-    DETAIL.around + DETAIL.gap * Math.max(0, parts.length - 1),
+    DETAIL.pad + DETAIL.gap * Math.max(0, parts.length - 1),
   );
 }
 
@@ -3508,78 +2798,13 @@ export function scrollTo(key, heights, offset, viewport) {
  */
 export function noteAfter(keys, from, back = false) {
   const notes = keys.flatMap((key, index) =>
-    /^(finding|comment)\|/.test(key) ? [index] : [],
+    /^thread\|/.test(key) ? [index] : [],
   );
   if (notes.length === 0) return null;
   const next = back
     ? notes.filter((index) => index < from).at(-1)
     : notes.find((index) => index > from);
   return next ?? (back ? notes[notes.length - 1] : notes[0]);
-}
-
-/**
- * Where a finding is: `src/a.rs:12`, or `src/a.rs:12 to 15` for a range.
- * @param {Finding} finding
- */
-function placeOf(finding) {
-  const end =
-    typeof finding.end_line === "number" && finding.end_line > finding.line
-      ? ` to ${finding.end_line}`
-      : "";
-  return `${finding.file}:${finding.line}${end}`;
-}
-
-/**
- * Everything heelr holds about one finding, as labelled paragraphs for the detail pane:
- * the finding, its failure scenario, each verifier's answer, and then its thread in the
- * order it was said. That's each of the worker's replies, your mark under the latest, and
- * each follow-up of yours. Your mark on a finding the worker hasn't answered comes before
- * your follow-ups. Empty when the diff has no such finding.
- * @param {ReviewDiff} diff
- * @param {string | null} id
- * @returns {{ label: string, text: string, colour?: string }[]}
- */
-export function detail(diff, id) {
-  const thread = threadOf(diff, id) ?? noteBefore(diff, id);
-  if (!thread) return [];
-  const { finding } = thread;
-  const verdict = verdictOf(thread);
-  /** @type {{ label: string, text: string | null, colour?: string }[]} */
-  const parts = [
-    {
-      label: [`${finding.id} ${finding.severity}`, verdict, finding.reviewer]
-        .filter(Boolean)
-        .join(" · "),
-      text: finding.summary,
-      colour: colourOf(thread),
-    },
-    { label: "Where", text: placeOf(finding) },
-    { label: "Fails when", text: finding.failure_scenario },
-    { label: "Evidence", text: finding.evidence },
-    { label: "Also at", text: (finding.instances ?? []).join(", ") },
-    { label: "Stands for", text: (thread.merged ?? []).join(", ") },
-  ];
-  for (const vote of thread.votes ?? []) {
-    const answer = !vote.real
-      ? "not real"
-      : vote.pre_existing
-        ? "real, and there before the change"
-        : "real";
-    parts.push({ label: `Verifier: ${answer}`, text: vote.reason });
-  }
-  // The mark is on the latest answer in the thread, and on the finding with none.
-  const replies = answers(diff, finding.id);
-  const marked = markPart(diff, finding.id);
-  if (replies.length === 0) parts.push(marked);
-  parts.push(...followUpParts(diff, finding.id, 0));
-  replies.forEach((reply, at) => {
-    parts.push(
-      ...replyParts(diff, finding.id, reply, at + 1 === replies.length),
-    );
-    if (at + 1 === replies.length) parts.push(marked);
-    parts.push(...followUpParts(diff, finding.id, at + 1));
-  });
-  return saying(parts);
 }
 
 // What a line for a person calls each reviewer Heelr builds in. One a playbook named is
@@ -3626,34 +2851,6 @@ function readBy(diff) {
       ? last
       : `${names.join(", ")}${names.length > 1 ? "," : ""} and ${last}`;
   return `read by ${who}`;
-}
-
-/**
- * What the header counts in a diff: "3 files · 4 findings". While a reviewer of the round
- * hasn't finished, the findings are the ones "so far", and it names the reviewer, so no
- * finding yet doesn't read as a round that found nothing. It counts the comments when
- * the round has some, and how many of them are still pending.
- * @param {ReviewDiff} diff
- */
-export function headline(diff) {
-  const count = (/** @type {number} */ n, /** @type {string} */ noun) =>
-    `${n} ${noun}${n === 1 ? "" : "s"}`;
-  const reading = stillReading(diff);
-  const read = readBy(diff);
-  return [
-    count(diff.files.length, "file"),
-    `${count(diff.threads.length, "finding")}${reading ? " so far" : ""}`,
-    ...(read ? [read] : []),
-    ...(reading ? [reading] : []),
-    ...(agreedCount(diff) > 0
-      ? [`${count(agreedCount(diff), "change")} waiting on your submission`]
-      : []),
-    ...(diff.comments?.length
-      ? [
-          `${count(diff.comments.length, "comment")}, ${pendingCount(diff)} pending`,
-        ]
-      : []),
-  ].join(" · ");
 }
 
 /**
