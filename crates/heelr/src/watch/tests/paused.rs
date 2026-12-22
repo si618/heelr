@@ -147,7 +147,7 @@ fn watch_cancels_the_nudge_hc_holds_once_the_space_is_paused_and_sends_it_after_
 fn watch_makes_no_news_of_a_turn_the_pause_ended_until_the_agent_is_resumed() {
     let folder = tempfile::tempdir().unwrap();
     let space = Space::new(folder.path(), "sp1").unwrap();
-    crate::pause::fixture::pause_stopping(folder.path(), "sp1", 1, &["t2", "t3"]);
+    crate::pause::fixture::pause_stopping(folder.path(), "sp1", 1, &[("t2", 0), ("t3", 0)]);
     let hc = FakeHc {
         events: vec![
             Event::Snapshot(vec![
@@ -187,7 +187,7 @@ fn watch_makes_no_news_of_a_turn_the_pause_ended_until_the_agent_is_resumed() {
             if first {
                 while_paused.replace(Some(runs()));
                 // `heelr resume` couldn't reach t3, so the space stays paused with it alone.
-                crate::pause::fixture::pause_stopping(folder.path(), "sp1", 1, &["t3"]);
+                crate::pause::fixture::pause_stopping(folder.path(), "sp1", 1, &[("t3", 0)]);
             }
             first
         },
@@ -195,6 +195,47 @@ fn watch_makes_no_news_of_a_turn_the_pause_ended_until_the_agent_is_resumed() {
 
     assert_eq!(while_paused.into_inner(), Some(vec!["asked".to_string()]));
     assert_eq!(runs(), ["asked", "reached"]);
+}
+
+#[test]
+fn watch_makes_news_of_a_turn_started_by_hand_after_the_stopped_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    crate::pause::fixture::pause_stopping(folder.path(), "sp1", 1, &[("t2", 4), ("t3", 4)]);
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                worker("t2", "by-hand", Some("working"), 4),
+                worker("t3", "stopped", Some("working"), 4),
+            ]),
+            status("t2", "idle"),
+            status("t3", "idle"),
+            status("t2", "working"),
+            status("t2", "idle"),
+        ],
+        ..FakeHc::default()
+    };
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    let made: Vec<(String, Kind)> = space
+        .news()
+        .read::<News>()
+        .unwrap()
+        .records
+        .into_iter()
+        .map(|news| (news.run, news.kind))
+        .collect();
+    assert_eq!(made, [("by-hand".to_string(), Kind::TurnEnded)]);
 }
 
 #[test]

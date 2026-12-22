@@ -480,7 +480,7 @@ fn unchanged_since_takes_the_comparison_that_finding_the_delivery_made() {
         ready_at: None,
         unchanged: Some(false),
         done_at: None,
-        stopped: false,
+        stopped: None,
     };
 
     let unchanged = unchanged_since(&mut space, &a_delivery(true));
@@ -494,7 +494,7 @@ fn unchanged_since_compares_the_work_when_finding_the_delivery_did_not() {
         ready_at: None,
         unchanged: Some(false),
         done_at: None,
-        stopped: false,
+        stopped: None,
     };
 
     let unchanged = unchanged_since(&mut space, &a_delivery(false));

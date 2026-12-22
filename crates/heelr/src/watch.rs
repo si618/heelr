@@ -73,13 +73,13 @@ impl tracker::Runs for Runs<'_> {
             .flatten()
     }
 
-    fn stopped(&mut self, address: &str) -> bool {
+    fn stopped(&mut self, address: &str, turns: u64) -> bool {
         // A pause that can't be read stops nobody, so a turn's end is news and isn't lost.
         crate::pause::read(self.space)
             .map_err(|error| self.pause_unread = Some(error))
             .ok()
             .flatten()
-            .is_some_and(|paused| paused.has_stopped(address))
+            .is_some_and(|paused| paused.stopped_turn(address, turns))
     }
 }
 

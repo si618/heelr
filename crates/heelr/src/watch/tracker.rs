@@ -151,9 +151,9 @@ pub trait Runs {
     /// progress record, so an earlier run's `done` doesn't count for it.
     fn done(&mut self, run: &str) -> Option<u64>;
 
-    /// Whether the space is paused and `heelr pause` stopped the agent in `address`, so
-    /// `heelr resume` still has to tell it to carry on.
-    fn stopped(&mut self, address: &str) -> bool;
+    /// Whether the space is paused, and the last of the `turns` that the agent in `address`
+    /// has ended is the one `heelr pause` stopped.
+    fn stopped(&mut self, address: &str, turns: u64) -> bool;
 }
 
 /// The runs a tracker asks about.
@@ -202,6 +202,9 @@ struct Stopped {
     status: Reported,
     /// How many turns the worker had ended, as [`report`] takes them.
     turns: u64,
+    /// How many turns `hc` counted with the stopped one, as [`Tracked::turns`] does, so a
+    /// later turn's end isn't taken for a repeat of this one.
+    counted: Option<u64>,
     /// How many heartbeats have passed since the worker stopped waiting for the resume.
     beats: u8,
 }
@@ -232,9 +235,8 @@ const TERMINAL_GONE: &str = "its terminal is gone";
 /// two, so one heartbeat isn't enough. Two are 15 to 30 seconds.
 const CLEARED_HEARTBEATS: u8 = 2;
 
-/// How many heartbeats a worker `heelr pause` stopped has to start a turn once `heelr resume`
-/// told it to carry on. After that, the end of its last turn is news. The status that says it
-/// works can arrive after the first heartbeat, so one isn't enough.
+/// How many heartbeats after `heelr resume` a stopped worker has to start a turn, before the
+/// end of its last one is news. Its status can arrive after the first, so one isn't enough.
 const RESUMED_HEARTBEATS: u8 = 2;
 
 /// How a terminal's program ended, for a failed run's news.
@@ -608,7 +610,10 @@ impl Tracker {
             })
             .collect();
         for (address, mut stopped) in std::mem::take(&mut self.stopped) {
-            stopped.beats = if latest.stopped(&address) {
+            let waits = stopped
+                .counted
+                .is_some_and(|turns| latest.stopped(&address, turns));
+            stopped.beats = if waits {
                 0
             } else {
                 stopped.beats.saturating_add(1)
@@ -629,12 +634,8 @@ impl Tracker {
     }
 
     /// Takes what the followed worker in `address` reports, and returns the news it makes.
-    /// `turns` is how many turns it has ended, when the caller knows. A turn that `heelr pause`
-    /// ended makes none, because `heelr resume` tells the worker to carry on, and the worker
-    /// keeps the phase it had, so the turn it then takes makes news when it ends. A delivery
-    /// is news whatever ended its turn. A status that repeats the end of a stopped turn says
-    /// nothing new, so the turns and the heartbeats noted for it stay, and only
-    /// [`Tracker::settle`] makes its news.
+    /// `turns` is how many turns it has ended, when the caller knows. The end of a turn that
+    /// `heelr pause` stopped is held for [`Tracker::settle`], unless it follows a delivery.
     fn hear_status(
         &mut self,
         address: &str,
@@ -647,6 +648,8 @@ impl Tracker {
         let Some(tracked) = self.workers.get_mut(address) else {
             return Vec::new();
         };
+        let counted = tracked.turns;
+        let noted = noted.filter(|noted| noted.counted == counted);
         let (status, turns) = match &noted {
             Some(noted) if status.is_some_and(|status| status.state == AgentState::Idle) => {
                 (Some(&noted.status), noted.turns.max(turns))
@@ -659,7 +662,7 @@ impl Tracker {
             .map(|last| (last.kind, last.at));
         if let Some(reported) = status
             && matches!(reported.state, AgentState::Done | AgentState::Idle)
-            && (latest.stopped(address) || noted.is_some())
+            && (noted.is_some() || counted.is_some_and(|turns| latest.stopped(address, turns)))
             && !declared_ready(
                 &tracked.run,
                 tracked.progressed,
@@ -670,6 +673,7 @@ impl Tracker {
             let stopped = Stopped {
                 status: reported.clone(),
                 turns,
+                counted,
                 beats: noted.as_ref().map_or(0, |noted| noted.beats),
             };
             self.stopped.insert(address.to_string(), stopped);

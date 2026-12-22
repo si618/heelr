@@ -26,8 +26,9 @@ struct Space {
     unchanged: Option<bool>,
     /// When `heelr run done` recorded that every run is over, if it did.
     done_at: Option<u64>,
-    /// Whether `heelr pause` stopped every agent, and `heelr resume` hasn't resumed them.
-    stopped: bool,
+    /// Which turn of every agent `heelr pause` stopped, counted from 1, while the space is
+    /// paused.
+    stopped: Option<u64>,
 }
 
 impl Runs for Space {
@@ -54,8 +55,8 @@ impl Runs for Space {
         self.done_at
     }
 
-    fn stopped(&mut self, _: &str) -> bool {
-        self.stopped
+    fn stopped(&mut self, _: &str, turns: u64) -> bool {
+        self.stopped.is_some_and(|stopped| turns <= stopped)
     }
 }
 
@@ -66,7 +67,7 @@ impl Tracker {
             ready_at: None,
             unchanged: None,
             done_at: None,
-            stopped: false,
+            stopped: None,
         };
         self.apply(event, at, &mut space)
     }
@@ -78,7 +79,7 @@ impl Tracker {
             ready_at: Some(ready_at),
             unchanged: None,
             done_at: None,
-            stopped: false,
+            stopped: None,
         };
         self.apply(event, at, &mut space)
     }
@@ -96,7 +97,7 @@ impl Tracker {
             ready_at: Some(ready_at),
             unchanged: Some(unchanged),
             done_at: None,
-            stopped: false,
+            stopped: None,
         };
         self.apply(event, at, &mut space)
     }
@@ -108,7 +109,7 @@ impl Tracker {
             ready_at: None,
             unchanged: None,
             done_at: Some(done_at),
-            stopped: false,
+            stopped: None,
         };
         self.apply(event, at, &mut space)
     }
@@ -120,7 +121,7 @@ fn nothing_done() -> Space {
         ready_at: None,
         unchanged: None,
         done_at: None,
-        stopped: false,
+        stopped: None,
     }
 }
 

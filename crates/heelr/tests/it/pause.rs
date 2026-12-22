@@ -148,3 +148,45 @@ fn pause_pauses_a_space_of_fake_agents_and_resume_resumes_it() {
     let resumed = herd.status();
     assert_eq!(resumed["state"], "up", "{resumed:#}");
 }
+
+#[test]
+fn a_worker_carried_on_by_hand_while_paused_makes_news_and_gets_no_resume_line() {
+    let herd = Herd::start();
+    herd.json(&["up"]);
+    let busy = herd.start_run(
+        "busy",
+        &json!([
+            { "status": { "state": "working", "msg": "Moving the anchors" } },
+            { "sleep_ms": 4000 },
+            "wait_for_message",
+            { "say": "Answered by hand." },
+            "wait_for_message",
+        ]),
+    );
+    let is = |status: &Value, state: &str| {
+        with_role(status, "worker")
+            .iter()
+            .any(|entry| entry["address"] == busy && entry["status"] == state)
+    };
+    herd.wait_for("the worker working", |status| is(status, "working"));
+    herd.json(&["pause"]);
+    let held = herd.wait_for("the stopped turn ended", |status| is(status, "idle"));
+
+    herd.hc(&["send", &busy, "Carry on by hand"]);
+    let ended = herd.wait_for("the news of the turn started by hand", |status| {
+        !news_of(status, "busy").is_empty()
+    });
+    let resuming = herd.json(&["resume"]);
+
+    assert!(inbox_of(&held, "busy").is_empty(), "{held:#}");
+    assert_eq!(ended["state"], "paused", "{ended:#}");
+    assert_eq!(news_of(&ended, "busy"), ["turn-ended"], "{ended:#}");
+    assert_eq!(inbox_of(&ended, "busy"), ["turn-ended"], "{ended:#}");
+    assert_eq!(
+        resuming["carried_on"],
+        json!([format!("worker busy in {busy}")]),
+        "{resuming:#}"
+    );
+    let screen = herd.hc(&["read", &busy]);
+    assert!(!screen.contains("engineer resumed this space"), "{screen}");
+}

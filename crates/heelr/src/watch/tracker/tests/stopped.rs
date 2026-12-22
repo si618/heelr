@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// A paused space whose agents `heelr pause` stopped.
+/// A paused space whose agents `heelr pause` stopped in their first turn.
 fn paused() -> Space {
     Space {
-        stopped: true,
+        stopped: Some(1),
         ..nothing_done()
     }
 }
@@ -143,6 +143,7 @@ fn work_the_engineer_sent_waits_for_the_resume_when_the_pause_ended_its_turn() {
     let mut while_paused = Space {
         ready_at: Some(0),
         unchanged: Some(true),
+        stopped: Some(3),
         ..paused()
     };
     tracker.apply(Event::Snapshot(vec![listed]), 5, &mut while_paused);
@@ -218,4 +219,49 @@ fn a_stopped_turns_end_is_dropped_when_a_snapshot_lists_its_terminal_on_another_
     ];
 
     assert_eq!(made, [[], [], []]);
+}
+
+#[test]
+fn a_turn_the_engineer_starts_by_hand_while_paused_makes_news_when_it_ends() {
+    let mut tracker = stopped();
+
+    let when_working = tracker.apply(status("t2", "working"), 5, &mut paused());
+    let when_ended = tracker.apply(status("t2", "idle"), 6, &mut paused());
+    let after_resume = [
+        tracker.hear(Event::Heartbeat, 7),
+        tracker.hear(Event::Heartbeat, 8),
+    ];
+
+    assert_eq!(when_working, []);
+    assert_eq!(when_ended, [turn_ended(6)]);
+    assert_eq!(after_resume, [[], []]);
+}
+
+#[test]
+fn a_watcher_that_starts_while_paused_makes_news_of_a_turn_after_the_stopped_one() {
+    let listed = |state, turns| Event::Snapshot(vec![worker("t2", "fix-anchors", state, turns)]);
+    let cases = [
+        // The later turn ended before the watcher started.
+        vec![listed(Some("idle"), 2)],
+        // The later turn was under way when the watcher started.
+        vec![listed(Some("working"), 1), status("t2", "idle")],
+        // The watcher started between the two turns, and followed the later one.
+        vec![
+            listed(Some("idle"), 1),
+            status("t2", "working"),
+            status("t2", "idle"),
+        ],
+        // `hc` dropped the events of the later turn.
+        vec![listed(Some("idle"), 1), listed(Some("idle"), 2)],
+    ];
+    for events in cases {
+        let mut tracker = Tracker::new(&[]);
+
+        let made: Vec<News> = events
+            .iter()
+            .flat_map(|event| tracker.apply(event.clone(), 5, &mut paused()))
+            .collect();
+
+        assert_eq!(made, [turn_ended(5)], "{events:?}");
+    }
 }

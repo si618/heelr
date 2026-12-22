@@ -38,7 +38,7 @@ heelr up --playbook <name>    # give the drover a playbook: heelr playbook list
 heelr up --prompt "<request>" # end a new drover's task with the engineer's first request
 heelr down                    # end the watcher until heelr up, and keep the drover
 heelr pause                   # pause the space: stop each working agent's turn, hold news
-heelr resume                  # resume it: each stopped agent gets a line to carry on
+heelr resume                  # resume it: each stopped agent gets a line to carry on, except a worker that already has
 ```
 
 Only the engineer pauses and resumes a space: `heelr pause` and `heelr resume` refuse a terminal Heelr started. While it's paused, `heelr up` and `heelr run start` refuse and name `heelr resume`. When a line says the engineer resumed the space, carry on where the pause stopped you, and run again a command it cancelled.

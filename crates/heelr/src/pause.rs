@@ -6,10 +6,10 @@
 //! nothing to stop, and a blocked one waits on a question the stop key would dismiss, so
 //! both are left. While the file is there, the watcher records news and nudges nobody, and
 //! starts no review. Both are the engineer's commands, so an agent can't lift a pause.
-//! `heelr resume` sends each agent the stop key stopped one line to carry on, then
-//! removes the file, so the watcher nudges the drover for what waited after that line. When the line
-//! can't be sent to one, the file stays with that agent alone, so the space stays paused
-//! and the next `heelr resume` tries it again.
+//! `heelr resume` sends each agent the stop key stopped one line to carry on, except a worker
+//! that has started a turn since. Then it removes the file, so the watcher nudges the drover
+//! for what waited after that line. When the line can't be sent to one, the file stays with
+//! that agent alone, so the space stays paused and the next `heelr resume` tries it again.
 
 use std::fs;
 use std::io;
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::hc::{
-    AgentState, Detail, Hc, ROLE_LABEL, RUN_LABEL, live_terminals, space_name, space_of,
+    AgentState, Detail, Hc, ROLE_LABEL, RUN_LABEL, Role, live_terminals, space_name, space_of,
     space_shown,
 };
 use crate::report::utc;
@@ -37,7 +37,8 @@ pub const RESUME_LINE: &str = "The engineer resumed this space with `heelr resum
 pub struct Paused {
     /// When the engineer paused the space, in milliseconds since the Unix epoch.
     pub at: u64,
-    /// Each of the space's agents, with the status it had then.
+    /// Each of the space's agents, with the status it had then, or when its stop key was last
+    /// pressed.
     pub agents: Vec<Agent>,
     /// The address of each agent whose stop key `heelr pause` pressed, which `heelr resume`
     /// tells to carry on. `heelr pause` records each just before it presses the key, so the
@@ -50,10 +51,17 @@ pub struct Paused {
 }
 
 impl Paused {
-    /// Whether `heelr pause` stopped the agent in `address`, and `heelr resume` still has to
-    /// tell it to carry on.
-    pub fn has_stopped(&self, address: &str) -> bool {
+    /// Whether the last of the `turns` that the agent in `address` has ended is the one
+    /// `heelr pause` stopped. A turn it took after that, such as one the engineer started by
+    /// hand, is its own.
+    pub fn stopped_turn(&self, address: &str, turns: u64) -> bool {
         self.stopped.iter().any(|stopped| stopped == address)
+            && self
+                .agents
+                .iter()
+                .find(|agent| agent.address == address)
+                .and_then(|agent| agent.turns)
+                .is_none_or(|before| turns <= before + 1)
     }
 }
 
@@ -69,11 +77,29 @@ pub struct Agent {
     /// What it reported then, such as `working`. `None` for a terminal that reports nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
+    /// How many turns `hc` said it had ended then, so the turn the stop key ends is the next.
+    /// `None` when the file doesn't say, and then a later turn can't be told from that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<u64>,
 }
 
 impl Agent {
     fn was_working(&self) -> bool {
         self.status.as_deref() == Some(AgentState::Working.as_str())
+    }
+
+    /// Whether the agent is a worker that has started a turn since the one the stop key
+    /// ended, as its terminal `now` says. The end of that turn makes news, so the line to
+    /// carry on would only start another. No news says so of another role.
+    fn carried_on(&self, now: &Detail) -> bool {
+        let Some(before) = self.turns.filter(|_| self.role == Role::Worker.as_str()) else {
+            return false;
+        };
+        let works = now
+            .status
+            .as_ref()
+            .is_some_and(|status| status.state == AgentState::Working);
+        now.turn > before + 1 || now.turn == before + 1 && works
     }
 
     /// The agent as a person reads it: `worker fix-anchors in t3`.
@@ -224,6 +250,8 @@ pub struct Resume {
     pub waiting: Vec<String>,
     /// The agents the pause stopped whose terminal has ended since.
     pub gone: Vec<String>,
+    /// The workers the pause stopped that have started a turn since, which got no line.
+    pub carried_on: Vec<String>,
     /// Each agent the line couldn't be sent to, with why.
     pub failed: Vec<(String, String)>,
     /// Whether the space is still paused, because the line couldn't be sent to an agent in
@@ -267,6 +295,12 @@ impl Resume {
                 self.gone.join(", ")
             ));
         }
+        if !self.carried_on.is_empty() {
+            lines.push(format!(
+                "{} carried on while the space was paused, so got nothing",
+                self.carried_on.join(", ")
+            ));
+        }
         for (agent, error) in &self.failed {
             lines.push(format!(
                 "warning: couldn't tell {agent} to carry on: {error:#}"
@@ -296,6 +330,7 @@ fn agents(terminals: &[Detail]) -> Vec<Agent> {
                     .status
                     .as_ref()
                     .map(|reported| reported.state.as_str().to_string()),
+                turns: Some(detail.turn),
             })
         })
         .collect()
@@ -372,20 +407,21 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow:
         // In a space that's already paused, an agent works because a `heelr resume` that
         // couldn't reach every agent told it to carry on, or because its stop key failed.
         // It's stopped again, and recorded, so the next `heelr resume` tells it to carry on.
-        // Written before each key, so the watcher that sees the turn end knows the pause ended
-        // it, and a `heelr pause` that ends before the last key still leaves `heelr resume`
-        // each agent it stopped.
         let before = paused.clone();
-        if !paused
+        match paused
             .agents
-            .iter()
-            .any(|known| known.address == agent.address)
+            .iter_mut()
+            .find(|known| known.address == agent.address)
         {
-            paused.agents.push(agent.clone());
+            // Stopped again, in a later turn than the one recorded.
+            Some(known) => *known = agent.clone(),
+            None => paused.agents.push(agent.clone()),
         }
-        if !paused.has_stopped(&agent.address) {
+        if !paused.stopped.contains(&agent.address) {
             paused.stopped.push(agent.address.clone());
         }
+        // Record the agent before its key, so the watcher recognises the stopped turn, and a
+        // pause that ends partway still leaves `heelr resume` the agents it stopped.
         write_paused(&folder, &paused)?;
         match hc.interrupt(&agent.address) {
             Ok(()) => pausing.interrupted.push(agent.shown()),
@@ -401,7 +437,8 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow:
 
 /// Resumes `space`, or the space this runs in: sends [`RESUME_LINE`] to each agent whose
 /// stop key `heelr pause` pressed and is still live, then removes `paused.json`, so the watcher
-/// sends the news that waited after that line. An agent whose terminal ended gets nothing.
+/// sends the news that waited after that line. An agent whose terminal ended gets nothing, and
+/// neither does a worker that has started a turn since the pause stopped it.
 /// When the line can't be sent to an agent, `paused.json` stays with that agent alone in
 /// `stopped`, so the space stays paused and the next `heelr resume` tries it again.
 ///
@@ -425,6 +462,7 @@ pub fn resume(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::Result<
         resumed: Vec::new(),
         waiting: Vec::new(),
         gone: Vec::new(),
+        carried_on: Vec::new(),
         failed: Vec::new(),
         still_paused: false,
     };
@@ -432,12 +470,18 @@ pub fn resume(hc: &impl Hc, root: &Path, space: Option<&str>) -> anyhow::Result<
         return Ok(resuming);
     };
     resuming.was_paused = true;
-    let live = |address: &str| terminals.iter().any(|detail| detail.address == address);
     let stopped = |agent: &&Agent| paused.stopped.contains(&agent.address);
     let mut unsent = Vec::new();
     for agent in paused.agents.iter().filter(stopped) {
-        if !live(&agent.address) {
+        let Some(now) = terminals
+            .iter()
+            .find(|detail| detail.address == agent.address)
+        else {
             resuming.gone.push(agent.shown());
+            continue;
+        };
+        if agent.carried_on(now) {
+            resuming.carried_on.push(agent.shown());
             continue;
         }
         match hc.send(&agent.address, RESUME_LINE) {
@@ -629,6 +673,45 @@ mod tests {
     }
 
     #[test]
+    fn resume_sends_nothing_to_a_worker_that_started_a_turn_after_the_stopped_one() {
+        // The pause found the worker with no turn ended, so the stopped turn is its first.
+        for (state, turn, sent) in [
+            ("working", 0, true),
+            ("idle", 1, true),
+            ("blocked", 1, true),
+            ("working", 1, false),
+            ("idle", 2, false),
+            ("blocked", 2, false),
+        ] {
+            let folder = tempfile::tempdir().unwrap();
+            pause(&hc(), folder.path(), Some("sp1"), 7).unwrap();
+            let mut hc = hc();
+            hc.terminals[1].status = Some(reported(state));
+            hc.terminals[1].turn = turn;
+
+            let resuming = resume(&hc, folder.path(), Some("sp1")).unwrap();
+
+            let told = hc.sent.borrow().iter().any(|(to, _)| to == "t2");
+            assert_eq!(told, sent, "{state} at {turn}");
+            let carried_on: &[&str] = if sent { &[] } else { &["worker fix in t2"] };
+            assert_eq!(resuming.carried_on, carried_on, "{state} at {turn}");
+            assert!(!resuming.still_paused);
+        }
+    }
+
+    #[test]
+    fn resume_tells_a_drover_to_carry_on_whatever_turns_it_took_while_paused() {
+        let state = tempfile::tempdir().unwrap();
+        pause(&hc(), state.path(), Some("sp1"), 7).unwrap();
+        let mut hc = hc();
+        hc.terminals[0].turn = 2;
+
+        let resuming = resume(&hc, state.path(), Some("sp1")).unwrap();
+
+        assert_eq!(resuming.resumed, ["drover in t1", "worker fix in t2"]);
+    }
+
+    #[test]
     fn resume_names_an_agent_that_ended_while_paused_and_sends_it_nothing() {
         let state = tempfile::tempdir().unwrap();
         pause(&hc(), state.path(), Some("sp1"), 7).unwrap();
@@ -714,6 +797,7 @@ mod tests {
             resumed: Vec::new(),
             waiting: vec!["worker fix in t2".to_string()],
             gone: Vec::new(),
+            carried_on: Vec::new(),
             failed: vec![("drover in t1".to_string(), "blocked".to_string())],
             still_paused: true,
         };
@@ -775,7 +859,7 @@ mod tests {
     }
 
     #[test]
-    fn resume_to_text_marks_no_line_when_each_agent_was_told_or_had_ended() {
+    fn resume_to_text_marks_no_line_when_each_agent_was_told_or_needed_no_line() {
         let resuming = Resume {
             space: "sp1".to_string(),
             space_name: None,
@@ -783,6 +867,7 @@ mod tests {
             resumed: vec!["worker fix in t2".to_string()],
             waiting: Vec::new(),
             gone: vec!["worker lint in t3".to_string()],
+            carried_on: vec!["worker docs in t4".to_string()],
             failed: Vec::new(),
             still_paused: false,
         };
@@ -793,7 +878,8 @@ mod tests {
             text,
             "resumed space sp1\n\
              told worker fix in t2 to carry on\n\
-             worker lint in t3 ended while the space was paused, so got nothing"
+             worker lint in t3 ended while the space was paused, so got nothing\n\
+             worker docs in t4 carried on while the space was paused, so got nothing"
         );
     }
 
@@ -806,6 +892,7 @@ mod tests {
             resumed: Vec::new(),
             waiting: Vec::new(),
             gone: Vec::new(),
+            carried_on: Vec::new(),
             failed: Vec::new(),
             still_paused,
         };
@@ -852,6 +939,35 @@ mod tests {
 
         let folder = Space::new(state.path(), "sp1").unwrap();
         assert_eq!(read(&folder).unwrap().unwrap().stopped, ["t1", "t2"]);
+    }
+
+    #[test]
+    fn pause_in_a_paused_space_records_the_later_turn_it_stopped() {
+        let state = tempfile::tempdir().unwrap();
+        pause(&hc(), state.path(), Some("sp1"), 7).unwrap();
+        let folder = Space::new(state.path(), "sp1").unwrap();
+        let first = read(&folder).unwrap().unwrap();
+        // The engineer carried the worker on by hand, so it works on its second turn.
+        let mut hc = hc();
+        hc.terminals[1].turn = 1;
+
+        pause(&hc, state.path(), Some("sp1"), 9).unwrap();
+
+        let second = read(&folder).unwrap().unwrap();
+        let stopped = |paused: &Paused| [1, 2, 3].map(|turns| paused.stopped_turn("t2", turns));
+        assert_eq!(stopped(&first), [true, false, false]);
+        assert_eq!(stopped(&second), [true, true, false]);
+    }
+
+    #[test]
+    fn stopped_turn_takes_any_turn_when_the_file_says_no_count() {
+        let paused: Paused = serde_json::from_str(
+            r#"{"at": 1, "agents": [{"address": "t2", "role": "worker"}], "stopped": ["t2"]}"#,
+        )
+        .unwrap();
+
+        assert!(paused.stopped_turn("t2", 9));
+        assert!(!paused.stopped_turn("t3", 9));
     }
 
     #[test]

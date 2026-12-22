@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::{Paused, write_paused};
+use super::{Agent, Paused, write_paused};
 use crate::state::Space;
 
 /// Pauses `space` under `root` at `at`, with no agent recorded.
@@ -11,13 +11,26 @@ pub(crate) fn pause(root: &Path, space: &str, at: u64) {
     pause_stopping(root, space, at, &[]);
 }
 
-/// Pauses `space` under `root` at `at`, with the agents in `stopped` recorded as stopped.
-pub(crate) fn pause_stopping(root: &Path, space: &str, at: u64, stopped: &[&str]) {
+/// Pauses `space` under `root` at `at`, with the agents in `stopped` recorded as stopped,
+/// each a worker with how many turns it had ended before the one the pause stopped.
+pub(crate) fn pause_stopping(root: &Path, space: &str, at: u64, stopped: &[(&str, u64)]) {
     let folder = Space::new(root, space).unwrap();
     let paused = Paused {
         at,
-        agents: Vec::new(),
-        stopped: stopped.iter().map(ToString::to_string).collect(),
+        agents: stopped
+            .iter()
+            .map(|(address, turns)| Agent {
+                address: address.to_string(),
+                role: "worker".to_string(),
+                run: None,
+                status: Some("working".to_string()),
+                turns: Some(*turns),
+            })
+            .collect(),
+        stopped: stopped
+            .iter()
+            .map(|(address, _)| address.to_string())
+            .collect(),
     };
     write_paused(&folder, &paused).unwrap();
 }
