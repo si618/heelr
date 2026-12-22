@@ -1,5 +1,5 @@
 // Everything the Heelr menu decides: the popup under the tab bar's Heelr button, and a
-// dialog each for Doctor, Help, and Down. This file imports nothing from the app, so `node --test`
+// dialog each for New Space, Demo, Doctor, Help, and Down. This file imports nothing from the app, so `node --test`
 // runs it. main.js only turns what these functions return into elements.
 
 /** @typedef {import("../types/heelr").DoctorReport} DoctorReport */
@@ -25,10 +25,14 @@ export const OPEN_KEY = "heelr-open";
 export const MENU_ROW = 30;
 
 /**
- * The keys this mod handles. It handles none: the app closes a dialog or the popup on Esc.
+ * The keys this mod handles, in the New Space and Demo dialogs. The app closes the other
+ * dialogs and the popup on Esc.
  * @type {[string, string][]}
  */
-export const KEYS = [];
+export const KEYS = [
+  ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
+  ["Esc", "Close New Space or Demo"],
+];
 
 /**
  * The keys each of Heelr's mods handles, under its name, as the help dialog lists them. A
@@ -75,7 +79,14 @@ export const MOD_KEYS = [
     title: "Heelr Clean up",
     keys: [["Esc", "Close the dialog and remove nothing"]],
   },
-  { mod: "heelr-menu", title: "The Heelr menu", keys: [] },
+  {
+    mod: "heelr-menu",
+    title: "The Heelr menu",
+    keys: [
+      ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
+      ["Esc", "Close New Space or Demo"],
+    ],
+  },
 ];
 
 /** The sections of the help dialog's `Keys`: each mod that handles a key. */
@@ -382,4 +393,394 @@ export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
     Math.max(HEIGHT_FLOOR, width / TALLEST_SHAPE),
   );
   return { width, height, compact: window.width / zoom < COMPACT_UNDER };
+}
+
+// New Space and Demo.
+
+/** The version of `heelr settings show --json` the New Space dialog reads. */
+export const SETTINGS_SCHEMA = 1;
+
+/** The version of `heelr demo status --json` the Demo dialog reads. */
+export const DEMO_SCHEMA = 1;
+
+/**
+ * What `PLAN.md` designs and Heelr hasn't built, as a row of the dialog that would have it.
+ * Remove a line here when it's built.
+ * @type {{ space: [string, string][], demo: [string, string][] }}
+ */
+export const WIP = {
+  space: [
+    ["Agent for each role", "Run a role on Pi, Codex, or agy, not Claude Code"],
+    ["Effort for each role", "Set how hard each role's model thinks"],
+  ],
+  demo: [
+    ["Models", "Choose the demo's models. Today it takes your models settings"],
+    ["Pull request", "Hand a run's work over to a Reavr demo"],
+  ],
+};
+
+/** @typedef {{ key: string, label: string, about: string, value: number | boolean | string, from?: string | null }} NewSetting */
+
+/**
+ * @typedef {object} SpaceForm What the New Space dialog holds.
+ * @property {string} name
+ * @property {string} folder
+ * @property {string | null} playbook Null while nobody picked one.
+ * @property {string} prompt
+ * @property {boolean} debug
+ * @property {Record<string, string>} changed Each setting someone changed, by its key.
+ */
+
+/** @returns {SpaceForm} */
+export const spaceForm = () => ({
+  name: "",
+  folder: "",
+  playbook: null,
+  prompt: "",
+  debug: false,
+  changed: {},
+});
+
+/**
+ * Reads the output of `heelr settings show --folder <folder> --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, value: { settings: NewSetting[] } } | { ok: false, error: string }}
+ */
+export const parseNewSettings = (stdout) =>
+  parseList(stdout, SETTINGS_SCHEMA, "settings", "settings");
+
+/**
+ * Reads the output of `heelr playbook list --json`, which has no schema.
+ * @param {string} stdout
+ * @returns {{ ok: true, value: { name: string, description: string }[] } | { ok: false, error: string }}
+ */
+export function parsePlaybooks(stdout) {
+  try {
+    const { playbooks } = JSON.parse(stdout);
+    if (Array.isArray(playbooks)) return { ok: true, value: playbooks };
+  } catch {
+    // The error below says it.
+  }
+  return { ok: false, error: "heelr printed no list of playbooks" };
+}
+
+/**
+ * The playbooks to pick from, `default` first, which is what a space gets when nobody
+ * picks one, so its `name` is null and it adds no `--playbook`.
+ * @param {{ name: string, description: string }[]} listed
+ * @param {string | null} picked
+ */
+export function playbookChoices(listed, picked) {
+  const plain = listed.find((one) => one.name === "default");
+  const rest = listed.filter((one) => one.name !== "default");
+  return [
+    {
+      name: null,
+      label: "default",
+      about: plain?.description || "Heelr's own reviewers, and no stages",
+    },
+    ...rest.map((one) => ({
+      name: one.name,
+      label: one.name,
+      about: one.description,
+    })),
+  ].map((one) => ({ ...one, on: one.name === picked }));
+}
+
+const FROM = /** @type {Record<string, string>} */ ({
+  yours: "your settings",
+  repository: "the repository's .heelr.json",
+  default: "Heelr's default",
+});
+
+/**
+ * The setting a role's model falls back to when nothing sets it: a named reviewer to the
+ * reviewers', a reviewer to the workers', and a verifier to the reviewers'.
+ * @param {string} name The setting's key.
+ */
+function fallback(name) {
+  if (name === "models.reviewer") return "models.worker";
+  if (name === "models.verifier" || name.startsWith("models.reviewers."))
+    return "models.reviewer";
+  return null;
+}
+
+/**
+ * The value the space would get for the setting `key`, as the dialog stands, and where it's
+ * from. An empty model is the agent's own default.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ * @param {string} key
+ * @returns {{ value: string, from: string }}
+ */
+export function effective(settings, changed, key) {
+  if (changed[key]?.trim())
+    return { value: changed[key].trim(), from: "this space" };
+  const setting = settings.find((one) => one.key === key);
+  const value = setting ? String(setting.value) : "";
+  if (value !== "")
+    return { value, from: FROM[setting?.from ?? "default"] ?? "" };
+  const next = fallback(key);
+  if (next === null) return { value: "", from: "the agent's own default" };
+  const other = effective(settings, changed, next);
+  const whose = next === "models.worker" ? "the workers'" : "the reviewers'";
+  return { value: other.value, from: `${whose}: ${other.from}` };
+}
+
+// The dialog's sections of settings, by the part of a key before its first dot. A setting
+// of any other part is under `Other settings`.
+const SECTIONS = /** @type {[string, string][]} */ ([
+  ["models", "Models"],
+  ["review", "Review"],
+  ["", "Other settings"],
+]);
+
+/**
+ * A row for each setting a space can have of its own, by section. A count has `less` and
+ * `more`, and a switch `turn`: the text each would set. A model has none, and takes text.
+ * `shown` is what the row's control shows, and `note` says where that's from.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ */
+export function settingSections(settings, changed) {
+  const rows = settings.map((setting) => {
+    const { value, from } = effective(settings, changed, setting.key);
+    const kind =
+      typeof setting.value === "number"
+        ? "count"
+        : typeof setting.value === "boolean"
+          ? "switch"
+          : "model";
+    const count = Number(value);
+    const on = value === "true";
+    return {
+      key: setting.key,
+      label: setting.label,
+      about: setting.about,
+      kind,
+      shown: kind === "switch" ? (on ? "on" : "off") : value,
+      on,
+      changed: Boolean(changed[setting.key]?.trim()),
+      note:
+        kind === "model"
+          ? value === ""
+            ? from
+            : `${value}, from ${from}`
+          : `From ${from}`,
+      less: kind === "count" && count > 1 ? String(count - 1) : null,
+      more: kind === "count" ? String(count + 1) : null,
+      turn: kind === "switch" ? String(!on) : null,
+    };
+  });
+  return SECTIONS.map(([part, title]) => ({
+    title,
+    rows: rows.filter((row) => {
+      const own = SECTIONS.some(([p]) => p === row.key.split(".")[0]);
+      return own ? row.key.split(".")[0] === part : part === "";
+    }),
+  })).filter((section) => section.rows.length > 0);
+}
+
+/**
+ * `changed` with `key` set to `value`, or without it when `value` is null or blank, so the
+ * space takes what it would have.
+ * @param {Record<string, string>} changed
+ * @param {string} key
+ * @param {string | null} value
+ */
+export function changedWith(changed, key, value) {
+  const next = { ...changed };
+  if (value === null || value.trim() === "") delete next[key];
+  else next[key] = value;
+  return next;
+}
+
+/**
+ * The arguments of the app's `space.new` for the form. The app names a space with no name
+ * after its folder.
+ * @param {SpaceForm} form
+ * @param {string | null} machine
+ */
+export function newSpaceArgs(form, machine) {
+  const name = form.name.trim();
+  return {
+    folder: form.folder.trim(),
+    ...(name ? { name } : {}),
+    ...(machine ? { machine } : {}),
+  };
+}
+
+/**
+ * The id of the space the app made, as `spaces()` gives it: one on `machine` that wasn't
+ * there before, with the name asked for. Null while the app hasn't made it.
+ * @param {string[]} before The ids there were.
+ * @param {{ id: string, name: string, machine: string | null }[]} now
+ * @param {string | null} machine
+ * @param {string} name Empty when none was asked for.
+ */
+export function madeSpace(before, now, machine, name) {
+  const made = now.find(
+    (space) =>
+      !before.includes(space.id) &&
+      space.machine === machine &&
+      (name.trim() === "" || space.name === name.trim()),
+  );
+  return made?.id ?? null;
+}
+
+/**
+ * What `heelr up` runs as for the space the app made. A field nobody changed adds nothing.
+ * @param {string} space The space's id, as `spaces()` gives it.
+ * @param {SpaceForm} form
+ */
+export function upArgs(space, form) {
+  const prompt = form.prompt.trim();
+  return [
+    "up",
+    "--json",
+    "--space",
+    space,
+    `--folder=${form.folder.trim()}`,
+    ...(form.playbook ? [`--playbook=${form.playbook}`] : []),
+    ...(prompt ? [`--prompt=${prompt}`] : []),
+    ...(form.debug ? ["--debug"] : []),
+    ...Object.entries(form.changed).flatMap(([key, value]) =>
+      value.trim() ? ["--set", `${key}=${value.trim()}`] : [],
+    ),
+  ];
+}
+
+/** @typedef {{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }} Ran */
+
+/**
+ * The JSON of a command that starts something, or why it failed.
+ * @param {Ran} ran
+ * @returns {{ ok: true, value: any } | { ok: false, error: string }}
+ */
+function started(ran) {
+  if (ran.ok !== true) return { ok: false, error: ran.error };
+  if (ran.code !== 0)
+    return { ok: false, error: ran.stderr || `heelr exited ${ran.code}` };
+  try {
+    return { ok: true, value: JSON.parse(ran.stdout) };
+  } catch {
+    return { ok: false, error: "heelr printed something that isn't JSON" };
+  }
+}
+
+/**
+ * What New Space makes of `heelr up`: why it failed, or what the engineer still has to
+ * read. With nothing to read, the dialog closes.
+ * @param {Ran} ran
+ * @returns {{ error: string, notes: string[] } | { error: null, notes: string[] }}
+ */
+export function upOutcome(ran) {
+  const up = started(ran);
+  if (up.ok !== true)
+    return {
+      error: `The space is made, but heelr up failed: ${up.error}`,
+      notes: [],
+    };
+  const { address, task_sent, reason, prompt, prompt_sent, skills_fix } =
+    up.value;
+  const notes = [];
+  if (up.value.started === false)
+    notes.push(`The space already had a drover, in terminal ${address}.`);
+  if (task_sent === false)
+    notes.push(
+      `The drover has no task yet: answer it in terminal ${address}.${reason ? ` ${reason}` : ""}`,
+    );
+  if (prompt && !prompt_sent)
+    notes.push(
+      `The first request wasn't sent: type it in terminal ${address}.`,
+    );
+  if (skills_fix) notes.push(skills_fix);
+  notes.push(...(up.value.settings ?? []));
+  return { error: null, notes };
+}
+
+/** What the Demo dialog holds. It starts on fake agents, which cost nothing. */
+export const demoForm = () => ({ fake: true, artifact: false, debug: false });
+
+/**
+ * What `heelr demo` runs as. A fake agent can't publish an artifact.
+ * @param {ReturnType<typeof demoForm>} form
+ */
+export function demoArgs(form) {
+  return [
+    "demo",
+    "--json",
+    ...(form.fake ? ["--fake"] : []),
+    ...(!form.fake && form.artifact ? ["--artifact"] : []),
+    ...(form.debug ? ["--debug"] : []),
+  ];
+}
+
+/** What the Demo dialog says of the agents it's about to start. @param {boolean} fake */
+export const demoAgents = (fake) =>
+  fake
+    ? "Fake agents use no model, and finish in about a minute."
+    : "Real agents use your Claude allowance: a drover, two workers, and their reviewers. Claude Code might ask you to trust the demo's repository, in the drover's terminal in space heelr-demo.";
+
+/**
+ * Reads the output of `heelr demo status --json`.
+ * @param {string} stdout
+ * @returns {{ ok: true, value: { line: string } | null } | { ok: false, error: string }}
+ */
+export function parseDemoStatus(stdout) {
+  let status;
+  try {
+    status = JSON.parse(stdout);
+  } catch {
+    return { ok: false, error: "heelr printed something that isn't JSON" };
+  }
+  if (status?.schema !== DEMO_SCHEMA)
+    return {
+      ok: false,
+      error: `this mod reads demo schema ${DEMO_SCHEMA}, and heelr printed schema ${status?.schema}`,
+    };
+  return { ok: true, value: status.demo };
+}
+
+/**
+ * What the Demo dialog makes of `heelr demo`: the space to show, or why it failed.
+ * @param {Ran} ran
+ * @returns {{ error: string, space: null, notes: string[] } | { error: null, space: string, notes: string[] }}
+ */
+export function demoOutcome(ran) {
+  const demo = started(ran);
+  if (demo.ok !== true) return { error: demo.error, space: null, notes: [] };
+  const { space, drover, task_sent } = demo.value;
+  const notes =
+    task_sent === false
+      ? [
+          `The drover has no task yet: answer it in terminal ${drover}, then end the demo and start it again.`,
+        ]
+      : [];
+  return { error: null, space, notes };
+}
+
+/**
+ * What a key does in New Space and Demo: `Ctrl+Enter` or `Cmd+Enter` starts, and Esc
+ * closes.
+ * @param {{ key: string, modifiers: { control?: boolean, platform?: boolean } }} event
+ */
+export function formKey({ key, modifiers }) {
+  if (key === "escape") return "close";
+  if (key === "enter" && (modifiers.control || modifiers.platform))
+    return "start";
+  return null;
+}
+
+/**
+ * Why the folder can't be used, before anything is asked of `heelr`, or null. A relative
+ * path would mean one folder to the app and another to `heelr`.
+ * @param {string} folder
+ */
+export function folderProblem(folder) {
+  const path = folder.trim();
+  if (path === "") return "Choose the folder the agents work in";
+  return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
+    ? null
+    : "Type the folder's full path, such as /home/you/project";
 }

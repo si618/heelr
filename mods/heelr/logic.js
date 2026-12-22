@@ -998,8 +998,9 @@ export function popupAt(anchor) {
  * The overlay Heelr opens for `view`, as the app's `openOverlay` takes it. The popup opens
  * at `at`, which `popupAt` gives. Each dialog is centred, at the width the
  * panel's other dialog takes, and sizes its own height as they do. The Down dialog is
- * modal, as `Heelr Clean up` is, because it ends something.
- * @param {"menu" | "doctor" | "help" | "down"} view
+ * modal, as `Heelr Clean up` is, because it ends something, and New Space and Demo are
+ * because a click beside one would lose what was typed or picked.
+ * @param {"menu" | "space" | "demo" | "doctor" | "help" | "down"} view
  * @param {Record<string, unknown>} [props] What the view reads beside its name.
  * @param {number} [rows] For the popup, how many lines it lists above its divider.
  * @param {{ x: number, y: number } | null} [at] For the popup, where it opens.
@@ -1008,12 +1009,14 @@ export function popupAt(anchor) {
 export function overlay(view, props = {}, rows = 0, at = null) {
   const spec = { mod: "heelr-menu", props: { view, ...props } };
   if (view === "menu") {
-    // A row for each space, or one that says there's none, then the divider, Doctor, and Help.
-    const height = (Math.max(rows, 1) + 3) * MENU_ROW + 12;
+    // A row for each space, or one that says there's none, then the divider, New Space, Demo,
+    // Doctor, and Help.
+    const height = (Math.max(rows, 1) + 5) * MENU_ROW + 12;
     const popup = { ...spec, kind: /** @type {const} */ ("popup") };
     return { ...popup, width: POPUP_WIDTH, height, ...(at ? { at } : {}) };
   }
-  return { ...spec, kind: "dialog", width: 0.8, modal: view === "down" };
+  const modal = view === "down" || view === "space" || view === "demo";
+  return { ...spec, kind: "dialog", width: 0.8, modal };
 }
 
 /**

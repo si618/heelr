@@ -13,9 +13,30 @@ import {
   MENU_ROW,
   MOD_KEYS,
   OPEN_KEY,
+  SETTINGS_SCHEMA,
   SIGNAL_KEY,
   SITE,
   WIDTH_SHARE,
+  WIP,
+  changedWith,
+  demoAgents,
+  demoArgs,
+  demoForm,
+  demoOutcome,
+  DEMO_SCHEMA,
+  effective,
+  folderProblem,
+  formKey,
+  madeSpace,
+  newSpaceArgs,
+  parseDemoStatus,
+  parseNewSettings,
+  parsePlaybooks,
+  playbookChoices,
+  settingSections,
+  spaceForm,
+  upArgs,
+  upOutcome,
   answerAtLeastAfter,
   answerOf,
   clockTime,
@@ -76,7 +97,13 @@ test("keySections lists only the mods that handle a key, each with a title", () 
 
   assert.deepEqual(
     sections.map(({ mod }) => mod),
-    ["heelr-review", "heelr-debug", "heelr-settings", "heelr-clean"],
+    [
+      "heelr-review",
+      "heelr-debug",
+      "heelr-settings",
+      "heelr-clean",
+      "heelr-menu",
+    ],
   );
   assert.ok(sections.every(({ title, keys }) => title && keys.length > 0));
 });
@@ -107,7 +134,7 @@ test("each dialog is sized as the panel's other dialog is, at the width the heel
 });
 
 test("the mod handles no key its KEYS leaves out", () => {
-  const sources = ["main.js", "logic.js"].map((file) =>
+  const sources = ["main.js", "logic.js", "forms.js"].map((file) =>
     readFileSync(new URL(`./${file}`, import.meta.url), "utf8"),
   );
 
@@ -478,4 +505,398 @@ test("dialogMachine is this machine when its heelr answered, and else the first 
   assert.equal(remote, "wsl");
   assert.equal(none, null);
   assert.equal(waiting, null);
+});
+
+const SETTINGS = [
+  {
+    key: "review.rounds",
+    label: "Review rounds",
+    about: "a",
+    value: 5,
+    from: "yours",
+  },
+  { key: "clean.auto", label: "Clean up", about: "b", value: false },
+  { key: "models.drover", label: "Drover", about: "c", value: "" },
+  {
+    key: "models.worker",
+    label: "Workers",
+    about: "d",
+    value: "sonnet",
+    from: "repository",
+  },
+  { key: "models.reviewer", label: "Reviewers", about: "e", value: "" },
+  { key: "models.verifier", label: "Verifiers", about: "f", value: "" },
+  { key: "models.reviewers.sceptic", label: "Sceptic", about: "g", value: "" },
+];
+
+/** @param {Partial<import("./logic.js").SpaceForm>} part */
+const form = (part) => ({ ...spaceForm(), folder: "/src/shop", ...part });
+
+/** @param {unknown} value @param {number} [code] */
+const printed = (value, code = 0) => ({
+  ok: /** @type {const} */ (true),
+  code,
+  stdout: JSON.stringify(value),
+  stderr: "",
+});
+
+test("a new space form sends nothing but the space and its folder", () => {
+  const args = upArgs("sp1", form({}));
+
+  assert.deepEqual(args, [
+    "up",
+    "--json",
+    "--space",
+    "sp1",
+    "--folder=/src/shop",
+  ]);
+});
+
+test("upArgs sends each field that was filled in, and only those", () => {
+  const args = upArgs(
+    "box/sp1",
+    form({
+      folder: " /src/shop ",
+      playbook: "tdd",
+      prompt: " - add a theme ",
+      debug: true,
+      changed: { "review.rounds": "4", "models.worker": " opus ", "x.y": " " },
+    }),
+  );
+
+  assert.deepEqual(args, [
+    "up",
+    "--json",
+    "--space",
+    "box/sp1",
+    "--folder=/src/shop",
+    "--playbook=tdd",
+    "--prompt=- add a theme",
+    "--debug",
+    "--set",
+    "review.rounds=4",
+    "--set",
+    "models.worker=opus",
+  ]);
+});
+
+test("newSpaceArgs names the space and its machine only when there is one", () => {
+  assert.deepEqual(newSpaceArgs(form({ name: " " }), null), {
+    folder: "/src/shop",
+  });
+  assert.deepEqual(newSpaceArgs(form({ name: " Shop " }), "box"), {
+    folder: "/src/shop",
+    name: "Shop",
+    machine: "box",
+  });
+});
+
+test("madeSpace finds the space that wasn't there, on the machine and by the name", () => {
+  const space = (
+    /** @type {string} */ id,
+    /** @type {string} */ name,
+    machine = /** @type {string | null} */ (null),
+  ) => ({ id, name, machine });
+  const now = [
+    space("old", "Shop"),
+    space("box/far", "Shop", "box"),
+    space("other", "Else"),
+    space("new", "Shop"),
+  ];
+
+  assert.equal(madeSpace(["old"], now, null, "Shop"), "new");
+  assert.equal(madeSpace(["old"], now, null, ""), "other");
+  assert.equal(madeSpace(["old"], now, "box", " Shop "), "box/far");
+  assert.equal(madeSpace(["old", "new"], now, null, "Shop"), null);
+});
+
+test("folderProblem takes a full path on any platform, and nothing else", () => {
+  assert.equal(folderProblem(" "), "Choose the folder the agents work in");
+  assert.match(String(folderProblem("src/shop")), /full path/);
+  assert.match(String(folderProblem("~/shop")), /full path/);
+  assert.equal(folderProblem(" /src/shop"), null);
+  assert.equal(folderProblem("C:\\src"), null);
+  assert.equal(folderProblem("d:/src"), null);
+  assert.equal(folderProblem("\\\\server\\share"), null);
+});
+
+test("effective gives what was changed, then the value the space would get and where it's from", () => {
+  const at = (/** @type {string} */ key, changed = {}) =>
+    effective(SETTINGS, changed, key);
+
+  assert.deepEqual(at("review.rounds", { "review.rounds": " 2 " }), {
+    value: "2",
+    from: "this space",
+  });
+  assert.deepEqual(at("review.rounds", { "review.rounds": " " }), {
+    value: "5",
+    from: "your settings",
+  });
+  assert.deepEqual(at("clean.auto"), {
+    value: "false",
+    from: "Heelr's default",
+  });
+  assert.deepEqual(at("models.worker"), {
+    value: "sonnet",
+    from: "the repository's .heelr.json",
+  });
+  assert.deepEqual(at("models.drover"), {
+    value: "",
+    from: "the agent's own default",
+  });
+});
+
+test("effective has an unset model follow the role it falls back to, as it stands in the dialog", () => {
+  const changed = { "models.worker": "opus" };
+
+  assert.deepEqual(effective(SETTINGS, changed, "models.reviewer"), {
+    value: "opus",
+    from: "the workers': this space",
+  });
+  assert.deepEqual(effective(SETTINGS, changed, "models.verifier"), {
+    value: "opus",
+    from: "the reviewers': the workers': this space",
+  });
+  assert.equal(
+    effective(SETTINGS, { "models.reviewer": "haiku" }, "models.verifier")
+      .value,
+    "haiku",
+  );
+  assert.equal(
+    effective(SETTINGS, changed, "models.reviewers.sceptic").value,
+    "opus",
+  );
+});
+
+test("settingSections puts models first, then review, then the rest", () => {
+  const sections = settingSections(SETTINGS, {});
+
+  assert.deepEqual(
+    sections.map(({ title, rows }) => [title, rows.map((row) => row.key)]),
+    [
+      [
+        "Models",
+        [
+          "models.drover",
+          "models.worker",
+          "models.reviewer",
+          "models.verifier",
+          "models.reviewers.sceptic",
+        ],
+      ],
+      ["Review", ["review.rounds"]],
+      ["Other settings", ["clean.auto"]],
+    ],
+  );
+  assert.deepEqual(settingSections([], {}), []);
+});
+
+test("settingSections gives each control what it shows and would set", () => {
+  const row = (/** @type {string} */ key, changed = {}) =>
+    settingSections(SETTINGS, changed)
+      .flatMap((section) => section.rows)
+      .find((one) => one.key === key);
+
+  const count = row("review.rounds");
+  const last = row("review.rounds", { "review.rounds": "1" });
+  const off = row("clean.auto");
+  const on = row("clean.auto", { "clean.auto": "true" });
+  const model = row("models.worker");
+  const unset = row("models.drover");
+
+  assert.equal(count?.kind, "count");
+  assert.equal(count?.shown, "5");
+  assert.equal(count?.less, "4");
+  assert.equal(count?.more, "6");
+  assert.equal(count?.turn, null);
+  assert.equal(count?.changed, false);
+  assert.equal(count?.note, "From your settings");
+  assert.equal(last?.less, null);
+  assert.equal(last?.changed, true);
+  assert.equal(off?.kind, "switch");
+  assert.equal(off?.shown, "off");
+  assert.equal(off?.turn, "true");
+  assert.equal(off?.more, null);
+  assert.equal(on?.shown, "on");
+  assert.equal(on?.turn, "false");
+  assert.equal(model?.kind, "model");
+  assert.equal(model?.note, "sonnet, from the repository's .heelr.json");
+  assert.equal(unset?.note, "the agent's own default");
+});
+
+test("changedWith sets a value, and drops it for a blank or a reset", () => {
+  const changed = { a: "1" };
+
+  assert.deepEqual(changedWith(changed, "b", "2"), { a: "1", b: "2" });
+  assert.deepEqual(changedWith(changed, "a", null), {});
+  assert.deepEqual(changedWith(changed, "a", " "), {});
+  assert.deepEqual(changed, { a: "1" });
+});
+
+test("playbookChoices lists default first, which adds no flag, and marks the one picked", () => {
+  const listed = [
+    { name: "tdd", description: "Tests first" },
+    { name: "default", description: "Mine" },
+  ];
+
+  assert.deepEqual(playbookChoices(listed, null), [
+    { name: null, label: "default", about: "Mine", on: true },
+    { name: "tdd", label: "tdd", about: "Tests first", on: false },
+  ]);
+  assert.deepEqual(
+    playbookChoices([], "tdd").map((one) => [one.about, one.on]),
+    [["Heelr's own reviewers, and no stages", false]],
+  );
+});
+
+test("the New Space and Demo readers take what heelr prints, and say why they can't", () => {
+  const settings = { schema: SETTINGS_SCHEMA, settings: [] };
+
+  assert.deepEqual(parseNewSettings(JSON.stringify(settings)), {
+    ok: true,
+    value: settings,
+  });
+  assert.equal(parseNewSettings("{}").ok, false);
+  assert.deepEqual(parsePlaybooks('{"playbooks":[{"name":"tdd"}]}'), {
+    ok: true,
+    value: [{ name: "tdd" }],
+  });
+  assert.equal(parsePlaybooks("{}").ok, false);
+  assert.equal(parsePlaybooks("no").ok, false);
+  assert.deepEqual(parseDemoStatus('{"schema":1,"demo":null}'), {
+    ok: true,
+    value: null,
+  });
+  assert.equal(DEMO_SCHEMA, 1);
+  assert.match(
+    String(Object.values(parseDemoStatus('{"schema":2}'))[1]),
+    /schema 1, and heelr printed schema 2/,
+  );
+  assert.equal(parseDemoStatus("no").ok, false);
+});
+
+test("upOutcome says the space is made when heelr up fails", () => {
+  const failed = upOutcome({
+    ok: true,
+    code: 1,
+    stdout: "",
+    stderr: "no template",
+  });
+  const silent = upOutcome(printed("", 2));
+  const unrun = upOutcome({ ok: false, error: "couldn't run heelr" });
+
+  assert.deepEqual(failed, {
+    error: "The space is made, but heelr up failed: no template",
+    notes: [],
+  });
+  assert.match(String(silent.error), /heelr exited 2$/);
+  assert.match(String(unrun.error), /couldn't run heelr$/);
+  assert.match(
+    String(upOutcome({ ok: true, code: 0, stdout: "x", stderr: "" }).error),
+    /isn't JSON/,
+  );
+});
+
+test("upOutcome has nothing to say when the drover started with its task", () => {
+  const outcome = upOutcome(
+    printed({
+      started: true,
+      task_sent: true,
+      prompt: "go",
+      prompt_sent: true,
+      settings: [],
+    }),
+  );
+
+  assert.deepEqual(outcome, { error: null, notes: [] });
+  assert.deepEqual(
+    upOutcome(printed({ task_sent: true, prompt: null, prompt_sent: false })),
+    { error: null, notes: [] },
+  );
+});
+
+test("upOutcome keeps what the engineer still has to read", () => {
+  const outcome = upOutcome(
+    printed({
+      started: false,
+      address: "t4",
+      task_sent: false,
+      reason: "It asked.",
+      prompt: "go",
+      prompt_sent: false,
+      skills_fix: "install tdd",
+      settings: ["news.days changed"],
+    }),
+  );
+
+  assert.deepEqual(outcome.notes, [
+    "The space already had a drover, in terminal t4.",
+    "The drover has no task yet: answer it in terminal t4. It asked.",
+    "The first request wasn't sent: type it in terminal t4.",
+    "install tdd",
+    "news.days changed",
+  ]);
+});
+
+test("a demo starts on fake agents, and only real ones can publish an artifact", () => {
+  assert.deepEqual(demoArgs(demoForm()), ["demo", "--json", "--fake"]);
+  assert.deepEqual(demoArgs({ fake: true, artifact: true, debug: true }), [
+    "demo",
+    "--json",
+    "--fake",
+    "--debug",
+  ]);
+  assert.deepEqual(demoArgs({ fake: false, artifact: true, debug: false }), [
+    "demo",
+    "--json",
+    "--artifact",
+  ]);
+  assert.match(demoAgents(true), /no model/);
+  assert.match(demoAgents(false), /your Claude allowance/);
+});
+
+test("demoOutcome gives the space to show, or why the demo didn't start", () => {
+  const started = demoOutcome(
+    printed({ space: "heelr-demo-fake", task_sent: true }),
+  );
+  const waiting = demoOutcome(
+    printed({ space: "heelr-demo", drover: "t2", task_sent: false }),
+  );
+  const failed = demoOutcome({
+    ok: true,
+    code: 1,
+    stdout: "",
+    stderr: "a demo already runs",
+  });
+
+  assert.deepEqual(started, {
+    error: null,
+    space: "heelr-demo-fake",
+    notes: [],
+  });
+  assert.match(waiting.notes[0], /answer it in terminal t2/);
+  assert.deepEqual(failed, {
+    error: "a demo already runs",
+    space: null,
+    notes: [],
+  });
+});
+
+test("formKey starts on Ctrl or Cmd with Enter, and closes on Esc", () => {
+  const key = (/** @type {string} */ name, modifiers = {}) =>
+    formKey({ key: name, modifiers });
+
+  assert.equal(key("escape"), "close");
+  assert.equal(key("enter", { control: true }), "start");
+  assert.equal(key("enter", { platform: true }), "start");
+  assert.equal(key("enter"), null);
+  assert.equal(key("s", { control: true }), null);
+});
+
+test("each w.i.p. row says what it will do", () => {
+  for (const [label, about] of [...WIP.space, ...WIP.demo]) {
+    assert.ok(label && about);
+  }
+  assert.equal(WIP.space.length, 2);
+  assert.equal(WIP.demo.length, 2);
 });

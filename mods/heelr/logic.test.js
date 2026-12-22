@@ -1599,10 +1599,10 @@ test("overlay opens the popup where it's told, tall enough for its lines", () =>
     props: { view: "menu" },
     kind: "popup",
     width: 320,
-    height: 5 * 30 + 12,
+    height: 7 * 30 + 12,
     at: { x: 900, y: 40 },
   });
-  assert.equal(empty.height, 4 * 30 + 12);
+  assert.equal(empty.height, 6 * 30 + 12);
   assert.equal("at" in empty, false);
 });
 
@@ -1624,9 +1624,11 @@ test("popupAt waits while the button hasn't shared whole bounds", () => {
   assert.equal(popupAt({ x: 10, y: 6, width: 80, height: "26" }), null);
 });
 
-test("overlay centres each dialog at the width of the panel's other dialog, and only Down is modal", () => {
+test("overlay centres each dialog at the width of the panel's other dialog, and keeps what a click would lose", () => {
   const doctor = overlay("doctor");
   const down = overlay("down", { space: "sp1" });
+  assert.equal(overlay("space").modal, true);
+  assert.equal(overlay("demo").modal, true);
 
   assert.deepEqual(doctor, {
     mod: "heelr-menu",

@@ -1,0 +1,752 @@
+// The New Space and Demo dialogs. main.js opens them as it does the others. Each function
+// takes that view, whose state they keep. Every decision is in logic.js; this file asks
+// the CLI and builds elements.
+import { div } from "gpui-kit";
+import {
+  Input,
+  InputState,
+  Textarea,
+  TextareaState,
+  h_flex,
+  v_flex,
+} from "gpui-base";
+import { closeOverlay, pickFolder, props, run, spaces } from "herdr";
+import {
+  WIP,
+  answerOf,
+  changedWith,
+  demoAgents,
+  demoArgs,
+  demoForm,
+  demoOutcome,
+  folderProblem,
+  formKey,
+  madeSpace,
+  newSpaceArgs,
+  parseDemoStatus,
+  parseNewSettings,
+  parsePlaybooks,
+  playbookChoices,
+  settingSections,
+  spaceForm,
+  upArgs,
+  upOutcome,
+} from "./logic.js";
+
+/** @typedef {import("gpui-kit").Context} Context */
+/** @typedef {Record<string, import("gpui-kit").Color>} Theme */
+/** @typedef {import("./main.js").default} Menu */
+/** @typedef {ReturnType<typeof settingSections>[number]["rows"][number]} Row */
+
+const ASK_MS = 15000;
+// `heelr up` and `heelr demo` wait for an agent that asks to be trusted. The app runs a
+// program for 10 minutes at most.
+const START_MS = 600000;
+const ENDING_MS = 60000;
+// How long the app has to make a space, in steps of 100 ms.
+const MADE_STEPS = 50;
+// The widest a row is drawn, as in `Heelr Settings`.
+const ROW_WIDTH = 720;
+
+const machine = () => /** @type {string | null} */ (props()?.machine ?? null);
+
+const close = () => closeOverlay(props()?.overlay);
+
+/**
+ * A text field that keeps `form[field]` as it's typed.
+ * @template {InputState | TextareaState} T
+ * @param {Menu} view
+ * @param {T} input
+ * @param {(value: string, cx: Context) => void} changed
+ * @param {((cx: Context) => void) | null} left What to do as the keyboard leaves it.
+ * @returns {T}
+ */
+function watched(view, input, changed, left = null) {
+  input.on("change", (_event, cx) => {
+    changed(input.value(), cx);
+    cx.notify();
+  });
+  input.on("submit", (event, cx) => {
+    if (event.secondary) view.submit?.(cx);
+    else left?.(cx);
+  });
+  if (left) input.on("blur", (_event, cx) => left(cx));
+  return input;
+}
+
+/** @param {Menu} view @param {Context} cx */
+export function openSpace(view, cx) {
+  view.form = spaceForm();
+  view.settings = [];
+  view.playbooks = [];
+  // The id of the space the app made, kept so that a second try makes no second one.
+  view.made = null;
+  view.done = false;
+  view.said = [];
+  view.folderError = null;
+  view.readFolder = null;
+  view.models = new Map();
+  view.name = watched(
+    view,
+    InputState.new({ placeholder: "Its folder's name" }),
+    (value) => {
+      view.form.name = value;
+    },
+  );
+  view.folder = watched(
+    view,
+    InputState.new({ placeholder: "The full path of a folder" }),
+    (value) => {
+      view.form.folder = value;
+      view.folderError = null;
+    },
+    (cx) => readSettings(view, cx),
+  );
+  view.prompt = watched(
+    view,
+    TextareaState.new({
+      placeholder: "What the drover should do first",
+      rows: 3,
+    }),
+    (value) => {
+      view.form.prompt = value;
+    },
+  );
+  view.submit = (/** @type {Context} */ cx) => startSpace(view, cx);
+  view.name?.focus();
+  readSettings(view, cx);
+  cx.spawn(async (cx) => {
+    const listed = answerOf(
+      await view.heelr(["playbook", "list", "--json"], ASK_MS),
+      parsePlaybooks,
+    );
+    if (listed.ok === true) view.playbooks = listed.value;
+    else view.error = listed.error;
+    cx.notify();
+  });
+}
+
+/**
+ * Asks what a space in the typed folder would start with, or with none typed, what one in
+ * the home folder would. It gives whether `heelr` could say.
+ * @param {Menu} view
+ * @param {string} folder
+ */
+async function askSettings(view, folder) {
+  return answerOf(
+    await view.heelr(
+      ["settings", "show", "--json", `--folder=${folder || "."}`],
+      ASK_MS,
+    ),
+    parseNewSettings,
+  );
+}
+
+/** @param {Menu} view @param {Context} cx */
+function readSettings(view, cx) {
+  const folder = view.form.folder.trim();
+  if (folder === view.readFolder) return;
+  if (folder !== "" && folderProblem(folder)) return;
+  view.readFolder = folder;
+  cx.spawn(async (cx) => {
+    const answer = await askSettings(view, folder);
+    // A later folder's answer is on its way.
+    if (folder !== view.readFolder) return;
+    if (answer.ok === true) {
+      view.settings = answer.value.settings;
+      view.folderError = null;
+      for (const setting of view.settings) {
+        if (typeof setting.value !== "string" || view.models.has(setting.key))
+          continue;
+        view.models.set(
+          setting.key,
+          watched(
+            view,
+            InputState.new({ placeholder: "A model, such as opus" }),
+            (value) => {
+              view.form.changed = changedWith(
+                view.form.changed,
+                setting.key,
+                value,
+              );
+            },
+          ),
+        );
+      }
+    } else view.folderError = answer.error;
+    cx.notify();
+  });
+}
+
+/** @param {Menu} view @param {Context} cx */
+function startSpace(view, cx) {
+  if (view.busy || view.done) return;
+  view.folderError = folderProblem(view.form.folder);
+  if (view.folderError) return void cx.notify();
+  view.busy = true;
+  view.error = null;
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const stop = (/** @type {string | null} */ error) => {
+      view.busy = false;
+      view.error = error;
+      cx.notify();
+    };
+    const where = machine();
+    if (!view.made) {
+      // Asked before the space is made, so a folder heelr refuses makes none.
+      const answer = await askSettings(view, view.form.folder.trim());
+      if (answer.ok !== true) {
+        view.folderError = answer.error;
+        return stop(null);
+      }
+      const before = spaces().map((space) => space.id);
+      run("space.new", newSpaceArgs(view.form, where));
+      for (let step = 0; step < MADE_STEPS && !view.made; step += 1) {
+        await cx.sleep(100);
+        view.made = madeSpace(before, spaces(), where, view.form.name);
+      }
+      if (!view.made) return stop("The app made no space, so nothing started");
+      cx.notify();
+    }
+    const outcome = upOutcome(
+      await view.heelr(upArgs(view.made, view.form), START_MS),
+    );
+    if (outcome.error === null) {
+      if (outcome.notes.length === 0) return close();
+      view.done = true;
+      view.said = outcome.notes;
+    }
+    stop(outcome.error);
+  });
+}
+
+/** @param {Menu} view @param {Context} cx */
+export function openDemo(view, cx) {
+  view.demo = demoForm();
+  view.running = undefined;
+  view.said = [];
+  view.submit = (/** @type {Context} */ cx) => startDemo(view, cx);
+  askDemo(view, cx);
+}
+
+/** @param {Menu} view @param {Context} cx */
+function askDemo(view, cx) {
+  view.busy = true;
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const answer = answerOf(
+      await view.heelr(["demo", "status", "--json"], ASK_MS),
+      parseDemoStatus,
+    );
+    view.busy = false;
+    if (answer.ok === true) view.running = answer.value;
+    else view.error = answer.error;
+    cx.notify();
+  });
+}
+
+/** @param {Menu} view @param {Context} cx */
+function startDemo(view, cx) {
+  if (view.busy || view.running !== null) return;
+  view.busy = true;
+  view.error = null;
+  view.said = [];
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const outcome = demoOutcome(
+      await view.heelr(demoArgs(view.demo), START_MS),
+    );
+    view.busy = false;
+    if (outcome.error !== null) {
+      view.error = outcome.error;
+      return cx.notify();
+    }
+    const where = machine();
+    run("space.select", {
+      id: where ? `${where}/${outcome.space}` : outcome.space,
+    });
+    if (outcome.notes.length === 0) return close();
+    view.said = outcome.notes;
+    askDemo(view, cx);
+  });
+}
+
+/** @param {Menu} view @param {Context} cx */
+function endDemo(view, cx) {
+  view.busy = true;
+  view.error = null;
+  view.said = [];
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const ran = await view.heelr(["demo", "end"], ENDING_MS);
+    if (ran.ok !== true) view.error = ran.error;
+    else if (ran.code !== 0)
+      view.error = ran.stderr || `heelr exited ${ran.code}`;
+    else view.said = ran.stdout.trim().split("\n");
+    askDemo(view, cx);
+  });
+}
+
+/**
+ * A button of a dialog's header, with the keys that press it after its label.
+ * @param {Theme} t
+ * @param {string} id
+ * @param {string} label
+ * @param {string} keys
+ * @param {boolean} main
+ * @param {((cx: Context) => void) | null} act Null while it can't be pressed.
+ */
+function keyed(t, id, label, keys, main, act) {
+  const on = main && Boolean(act);
+  const base = h_flex()
+    .id(id)
+    .flex_none()
+    .gap(8)
+    .items_center()
+    .px(12)
+    .py(5)
+    .rounded(7)
+    .border_1()
+    .border_color(on ? t.accent : t.border)
+    .bg(on ? t.accent : t.raised)
+    .text_size(13)
+    .text_color(act ? (on ? t.accent_foreground : t.foreground) : t.dim)
+    .child(label)
+    .child(
+      div()
+        .text_size(11.5)
+        .text_color(on ? t.accent_foreground : t.muted)
+        .when(on, (el) => el.opacity(0.7))
+        .child(keys),
+    );
+  if (!act) return base;
+  return base
+    .cursor_pointer()
+    .hover((el) => (main ? el.opacity(0.88) : el.bg(t.hover)))
+    .on_click((_event, cx) => act(cx));
+}
+
+/**
+ * A row: what it is on the left, and its control on the right.
+ * @param {Theme} t
+ * @param {string} id
+ * @param {string} label
+ * @param {string[]} lines What's said under the label, the first in the muted colour.
+ * @param {any[]} controls
+ */
+function field(t, id, label, lines, controls) {
+  return h_flex()
+    .id(id)
+    .w_full()
+    .max_w(ROW_WIDTH)
+    .py(6)
+    .gap(12)
+    .items_center()
+    .child(
+      v_flex()
+        .flex_1()
+        .min_w(0)
+        .gap(2)
+        .child(div().child(label))
+        .children(
+          lines.map((line, index) =>
+            div()
+              .whitespace_normal()
+              .text_size(12)
+              .text_color(index === 0 ? t.muted : t.foreground)
+              .child(line),
+          ),
+        ),
+    )
+    .children(controls);
+}
+
+/** @param {Theme} t @param {any} input @param {number} width */
+function box(t, input, width) {
+  return input
+    .w(width)
+    .px(8)
+    .py(4)
+    .rounded(7)
+    .border_1()
+    .border_color(t.border)
+    .bg(t.raised)
+    .text_size(13)
+    .text_color(t.foreground);
+}
+
+/** @param {Theme} t @param {string} id @param {boolean} on @param {((cx: Context) => void) | null} act */
+function toggle(t, id, on, act) {
+  const track = div()
+    .id(id)
+    .flex_none()
+    .w(36)
+    .h(20)
+    .rounded(10)
+    .p(2)
+    .flex()
+    .tooltip(on ? "on" : "off")
+    .bg(on ? t.accent : t.hover)
+    .child(
+      div()
+        .w(16)
+        .h(16)
+        .rounded(8)
+        .bg(on ? t.accent_foreground : t.muted),
+    )
+    .when(on, (el) => el.justify_end());
+  if (!act) return track.opacity(0.4);
+  return track.cursor_pointer().on_click((_event, cx) => act(cx));
+}
+
+/** A small button inside a row. @param {Theme} t @param {string} id @param {string} label @param {boolean} on @param {(cx: Context) => void} act */
+function chip(t, id, label, on, act) {
+  return div()
+    .id(id)
+    .flex_none()
+    .px(9)
+    .py(3)
+    .rounded(6)
+    .border_1()
+    .border_color(on ? t.accent : t.border)
+    .bg(on ? t.selected : t.raised)
+    .cursor_pointer()
+    .hover((el) => el.bg(t.hover))
+    .on_click((_event, cx) => act(cx))
+    .child(label);
+}
+
+/** @param {Menu} view @param {Theme} t @param {Row} row */
+function setting(view, t, row) {
+  const set = (
+    /** @type {string | null} */ value,
+    /** @type {Context} */ cx,
+  ) => {
+    view.form.changed = changedWith(view.form.changed, row.key, value);
+    if (value === null) view.models.get(row.key)?.set_value("");
+    cx.notify();
+  };
+  const step = (
+    /** @type {string} */ name,
+    /** @type {string} */ label,
+    /** @type {string | null} */ to,
+  ) =>
+    to === null
+      ? div().w(26).flex().justify_center().text_color(t.dim).child(label)
+      : chip(t, `space-${name}-${row.key}`, label, false, (cx) => set(to, cx));
+  const input = view.models.get(row.key);
+  const control =
+    row.kind === "model"
+      ? input
+        ? [box(t, Input.new(input), 200)]
+        : []
+      : row.kind === "switch"
+        ? [
+            toggle(t, `space-turn-${row.key}`, row.on, (cx) =>
+              set(row.turn, cx),
+            ),
+          ]
+        : [
+            step("less", "−", row.less),
+            div().w(30).flex().justify_center().child(row.shown),
+            step("more", "+", row.more),
+          ];
+  return field(
+    t,
+    `space-setting-${row.key}`,
+    row.label,
+    [row.note],
+    [
+      ...(row.changed
+        ? [
+            chip(t, `space-reset-${row.key}`, "Reset", false, (cx) =>
+              set(null, cx),
+            ),
+          ]
+        : []),
+      ...control,
+    ],
+  ).when(row.changed, (el) => el.font_semibold());
+}
+
+/** @param {Menu} view @param {Theme} t @param {[string, string][]} rows */
+function wip(view, t, rows) {
+  return [
+    view.heading(t, "Not built yet"),
+    ...rows.map(([label, about]) =>
+      field(t, `wip-${label}`, `${label} w.i.p.`, [about], []).text_color(
+        t.dim,
+      ),
+    ),
+  ];
+}
+
+/**
+ * What an action did or why it failed, at the dialog's foot.
+ * @param {Menu} view
+ * @param {Theme} t
+ */
+export function foot(view, t) {
+  const lines = [...(view.error ? [view.error] : []), ...view.said];
+  if (lines.length === 0) return [];
+  return [
+    v_flex()
+      .id("form-foot")
+      .flex_none()
+      .w_full()
+      .max_h(150)
+      .overflow_y_scroll()
+      .px(20)
+      .py(10)
+      .gap(3)
+      .border_t(1)
+      .border_color(t.border)
+      .text_size(12.5)
+      .children(
+        lines.map((line, index) =>
+          div()
+            .id(`form-said-${index}`)
+            .whitespace_normal()
+            .text_color(view.error && index === 0 ? t.blocked : t.foreground)
+            .child(line),
+        ),
+      ),
+  ];
+}
+
+/** @param {Menu} view @param {Theme} t */
+export function spacePage(view, t) {
+  const choices = playbookChoices(view.playbooks, view.form.playbook);
+  const browse = (/** @type {Context} */ cx) =>
+    cx.spawn(async (cx) => {
+      const folder = await pickFolder({ prompt: "Choose" });
+      if (folder === null) return;
+      view.folder?.set_value(folder);
+      view.form.folder = folder;
+      view.folderError = null;
+      readSettings(view, cx);
+      cx.notify();
+    });
+  const content = [
+    view.heading(t, "Space"),
+    field(
+      t,
+      "space-name",
+      "Name",
+      [],
+      [
+        view.made
+          ? div().child(view.form.name || "Its folder's name")
+          : box(t, Input.new(/** @type {InputState} */ (view.name)), 320),
+      ],
+    ),
+    field(
+      t,
+      "space-folder",
+      "Folder",
+      view.folderError ? [view.folderError] : [],
+      [
+        box(t, Input.new(/** @type {InputState} */ (view.folder)), 320),
+        // The picker is this machine's, so another machine's folder is typed.
+        ...(machine()
+          ? []
+          : [chip(t, "space-browse", "Browse…", false, browse)]),
+      ],
+    ).when(Boolean(view.folderError), (el) => el.text_color(t.blocked)),
+    field(
+      t,
+      "space-playbook",
+      "Playbook",
+      [choices.find((one) => one.on)?.about ?? ""],
+      [],
+    ),
+    h_flex()
+      .w_full()
+      .max_w(ROW_WIDTH)
+      .flex_wrap()
+      .gap(6)
+      .children(
+        choices.map((one) =>
+          chip(t, `space-playbook-${one.label}`, one.label, one.on, (cx) => {
+            view.form.playbook = one.name;
+            cx.notify();
+          }),
+        ),
+      ),
+    v_flex()
+      .w_full()
+      .max_w(ROW_WIDTH)
+      .pt(8)
+      .gap(4)
+      .child(div().child("First request"))
+      .child(
+        box(
+          t,
+          Textarea.new(/** @type {TextareaState} */ (view.prompt)),
+          ROW_WIDTH,
+        ).w_full(),
+      ),
+    field(
+      t,
+      "space-debug",
+      "Debug",
+      ["Start the watcher with --debug"],
+      [
+        toggle(t, "space-turn-debug", view.form.debug, (cx) => {
+          view.form.debug = !view.form.debug;
+          cx.notify();
+        }),
+      ],
+    ),
+    ...settingSections(view.settings, view.form.changed).flatMap((section) => [
+      view.heading(t, section.title),
+      ...section.rows.map((row) => setting(view, t, row)),
+    ]),
+    ...wip(view, t, WIP.space),
+  ];
+  const start =
+    view.busy || view.done
+      ? null
+      : (/** @type {Context} */ cx) => startSpace(view, cx);
+  return {
+    title: "New Space",
+    line: view.busy
+      ? view.made
+        ? "Starting the drover"
+        : "Making the space"
+      : view.done
+        ? "The space has started"
+        : "A space in the app, with its drover and watcher",
+    buttons: [
+      ...(view.busy ? [view.spinner(t)] : []),
+      keyed(
+        t,
+        "space-close",
+        view.done ? "Close" : "Cancel",
+        "Esc",
+        false,
+        () => close(),
+      ),
+      ...(view.done
+        ? []
+        : [
+            keyed(
+              t,
+              "space-start",
+              view.made ? "Try again" : "Start",
+              "Ctrl+Enter",
+              true,
+              start,
+            ),
+          ]),
+    ],
+    content,
+  };
+}
+
+/** @param {Menu} view @param {Theme} t */
+export function demoPage(view, t) {
+  const form = view.demo;
+  const set =
+    (/** @type {Partial<ReturnType<typeof demoForm>>} */ part) =>
+    (/** @type {Context} */ cx) => {
+      view.demo = { ...view.demo, ...part };
+      cx.notify();
+    };
+  const running = view.running ?? null;
+  const content = running
+    ? [div().whitespace_normal().child(running.line)]
+    : [
+        view.heading(t, "Demo"),
+        field(
+          t,
+          "demo-agents",
+          "Agents",
+          [demoAgents(form.fake)],
+          [
+            chip(t, "demo-fake", "Fake", form.fake, set({ fake: true })),
+            chip(t, "demo-real", "Real", !form.fake, set({ fake: false })),
+          ],
+        ),
+        field(
+          t,
+          "demo-artifact",
+          "Artifact",
+          [
+            form.fake
+              ? "Fake agents can't publish an artifact"
+              : "The drover also publishes the progress report as an artifact, a page outside this machine",
+          ],
+          [
+            toggle(
+              t,
+              "demo-turn-artifact",
+              !form.fake && form.artifact,
+              form.fake ? null : set({ artifact: !form.artifact }),
+            ),
+          ],
+        ),
+        field(
+          t,
+          "demo-debug",
+          "Debug",
+          ["Start the watcher with --debug"],
+          [
+            toggle(
+              t,
+              "demo-turn-debug",
+              form.debug,
+              set({ debug: !form.debug }),
+            ),
+          ],
+        ),
+        ...wip(view, t, WIP.demo),
+      ];
+  return {
+    title: "Heelr Demo",
+    line: view.busy
+      ? view.running === null
+        ? "Starting the demo"
+        : "Asking heelr"
+      : running
+        ? "A demo is running"
+        : "Heelr's features, on work that doesn't matter",
+    buttons: [
+      ...(view.busy ? [view.spinner(t)] : []),
+      keyed(t, "demo-close", "Close", "Esc", false, () => close()),
+      ...(running
+        ? [
+            view.button(
+              t,
+              "demo-end",
+              "End the demo",
+              true,
+              view.busy ? null : (cx) => endDemo(view, cx),
+            ),
+          ]
+        : [
+            keyed(
+              t,
+              "demo-start",
+              "Start",
+              "Ctrl+Enter",
+              true,
+              view.busy || view.running === undefined
+                ? null
+                : (cx) => startDemo(view, cx),
+            ),
+          ]),
+    ],
+    content,
+  };
+}
+
+/** @param {Menu} view @param {{ key: string, modifiers: any }} event @param {Context} cx */
+export function onKey(view, event, cx) {
+  const does = formKey(event);
+  if (does === null) return;
+  cx.stop_propagation();
+  if (does === "close") close();
+  else view.submit?.(cx);
+}
