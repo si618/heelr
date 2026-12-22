@@ -319,6 +319,8 @@ Where a later section differs from this table or from [Reviewing any pull reques
 
 The first was built on 2026-12-22: [Decisions as built](docs/review.md#decisions-as-built). It's larger than its estimate, because the tests of what it replaces were rewritten too. They go in that order, and 4 can go at any time after 1. The sizes are estimates of lines, about half of the added ones tests. Until 2, the worker answers every question. Until 3b, the drover opens the pull request. The third was one pull request of about 2,200 added lines in the first plan of 2026-12-22, and neither half has an estimate yet.
 
+**A round menu, in 2:** a menu in the header replaces `Earlier` and `Latest`, so the engineer can find a problem round without going through them all. Each row has the round, its files changed, its findings by severity, what became of them, and how much the change grew, with a mark on a round that left something open. Asked for by the engineer on 2026-12-22.
+
 **The engineer's condition:** Reavr folds into Heelr as long as it's clean. So one type names the kind of change, and says who can change the code, who answers a question, and what finishing does. Nothing else asks which kind it is. It has `Run` alone until 3a needs a kind for a change no worker can make.
 
 #### Reviewing any pull request

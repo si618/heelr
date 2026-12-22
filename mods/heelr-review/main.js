@@ -63,7 +63,11 @@ import {
   nameRoom,
   overran,
   needsWhole,
-  noteAfter,
+  movedFrom,
+  nextToDecide,
+  nextToView,
+  threadAfter,
+  toUndo,
   noteKey,
   parseDiff,
   placeLabel,
@@ -303,6 +307,17 @@ export default class HeelrReview extends View {
     // What the composer is open for. null while it's closed.
     /** @type {Mode | null} */
     this.mode = null;
+    // The thread a key just decided, and the row of the one it moved on to.
+    /** @type {{ from: { id: string, path: string | null }, to: string | null } | null} */
+    this.moved = null;
+    // The key that's down, until it's let go.
+    /** @type {string | null} */
+    this.down = null;
+    // Whether sending what the composer holds then shows the next thread to decide.
+    this.moves = false;
+    // The threads you decided in this pane, the latest last.
+    /** @type {string[]} */
+    this.decided = [];
     // The comment of yours that a first click asked to remove.
     /** @type {string | null} */
     this.removing = null;
@@ -555,6 +570,7 @@ export default class HeelrReview extends View {
         // which is the shape the slow files are kept in.
         this.viewed = slowFiles(stored(viewedKey(review)));
         this.closed = {};
+        this.decided = [];
         this.picked = null;
         this.general = false;
       }
@@ -615,26 +631,27 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Marks the next thread on the page, or with `back` the one before, puts it in the
-   * middle of the screen, and opens its box.
+   * Shows the next thread, or with `back` the one before, on whichever page it is.
    * @param {boolean} back
    * @param {Context} cx
    */
   jump(back, cx) {
-    const keys = this.rows.map((row) => row.key);
-    const last = this.at === null ? -1 : keys.indexOf(this.at);
-    // Before the first jump, and after the row it went to is gone, it counts from the
-    // row at the top of the screen.
-    const from =
-      last >= 0
-        ? last
-        : rowAtOffset(this.drawn(), this.scroll.offset().y) - (back ? 0 : 1);
-    const to = noteAfter(keys, from, back);
-    const note = to === null ? undefined : this.rows[to].note;
-    if (to === null || !note) return;
-    this.at = keys[to];
-    this.shut[note] = false;
-    this.reveal = { row: to, at: "center" };
+    if (!this.diff) return;
+    // With no thread marked, it counts from the row at the top of the screen.
+    const top = rowAtOffset(this.drawn(), this.scroll.offset().y);
+    const near = back
+      ? this.rows.slice(top).find((row) => row.note)
+      : this.rows
+          .slice(0, top)
+          .filter((row) => row.note)
+          .at(-1);
+    const from = this.rows.find((row) => row.key === this.at) ?? near;
+    const path = this.general ? null : this.file;
+    const to =
+      movedFrom(this.moved, this.at, back) ??
+      threadAfter(this.diff, this.order, path, from?.note ?? null, back);
+    this.moved = null;
+    if (to) this.open(to, cx);
     cx.notify();
   }
 
@@ -762,14 +779,12 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Marks the shown file as viewed, or takes the mark off. With `next`, it then shows
-   * the file after it.
-   * @param {boolean} on
-   * @param {boolean} next
+   * Marks the shown file as viewed and shows the next that isn't, or takes the mark off.
    * @param {Context} cx
    */
-  setViewed(on, next, cx) {
+  setViewed(cx) {
     if (!this.diff || this.file === null) return;
+    const on = !isViewed(this.stamps, this.viewed, this.file);
     this.viewed = markViewed(this.stamps, this.viewed, this.file, on);
     try {
       if (this.marked !== null)
@@ -780,7 +795,10 @@ export default class HeelrReview extends View {
     } catch {
       // The tab still has them.
     }
-    if (next) this.step(false, cx);
+    const next = on
+      ? nextToView(this.order, this.stamps, this.viewed, this.file)
+      : null;
+    if (next !== null) this.show(next, cx);
     cx.notify();
   }
 
@@ -916,8 +934,8 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    * @param {Where} where
    * @param {string[]} args
-   * @param {(stdout: string, error: string | null) => void} [done] What follows. Without
-   *   one, an error shows at the foot.
+   * @param {(stdout: string, error: string | null, cx: Context) => void} [done] What
+   *   follows, with the context to use then. Without one, an error shows at the foot.
    * @param {number} [timeout]
    */
   run(cx, where, args, done, timeout) {
@@ -935,7 +953,7 @@ export default class HeelrReview extends View {
           : result
             ? result.stderr.trim()
             : `couldn't run heelr: ${failure?.message ?? failure}`;
-      if (done) done(result?.stdout ?? "", error);
+      if (done) done(result?.stdout ?? "", error, cx);
       else this.notice = error;
       // A change you made is in the finish list you see next.
       this.adopt = error === null;
@@ -945,14 +963,16 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Does what a button of a thread's box says, or the key of the same action.
+   * Does what a button of a thread's box says, or the key of the same action. A key then
+   * moves on to the next thread to decide, and a click stays.
    * @param {Thread} thread
    * @param {string} name
    * @param {Context} cx
+   * @param {boolean} [moves]
    */
-  act(thread, name, cx) {
+  act(thread, name, cx, moves = false) {
     const where = target(props(), spaces());
-    if (!where || this.sending) return;
+    if (!where || !this.diff || this.sending) return;
     const { id, decision } = thread;
     if (isMine(thread)) {
       if (name === "edit") this.write(thread, "edit", thread.claim, cx);
@@ -963,17 +983,57 @@ export default class HeelrReview extends View {
       this.removing = id;
       return cx.notify();
     }
-    if (name === "ask") return this.write(thread, "ask", "", cx);
+    if (name === "ask") {
+      this.write(thread, "ask", "", cx);
+      this.moves = moves;
+      return;
+    }
     const waits = decision && !decision.sent ? decision : null;
     if (name === "edit" && waits)
       return this.write(thread, "note", waits.note ?? "", cx);
-    if (name === "undo" && waits)
-      return this.run(cx, where, decideArgs(where, id, null));
+    if (name === "undo") {
+      const last = toUndo(this.diff, thread, this.decided);
+      if (!last) return;
+      return this.run(
+        cx,
+        where,
+        decideArgs(where, last.id, null),
+        (_, error, cx) => {
+          this.notice = error;
+          if (!error && last.id !== id) this.open(last, cx);
+        },
+      );
+    }
     if (name !== "fix" && name !== "leave") return;
     // What you added stays when you change your mind.
     const note = waits?.note;
-    if (waits?.action !== name)
-      this.run(cx, where, decideArgs(where, id, name, { note }));
+    if (waits?.action === name) return moves ? this.moveOn(id, cx) : undefined;
+    const at = this.at;
+    this.run(
+      cx,
+      where,
+      decideArgs(where, id, name, { note }),
+      (_, error, cx) => {
+        this.notice = error;
+        if (error) return;
+        this.decided = [...this.decided.filter((it) => it !== id), id];
+        // You might have gone elsewhere while this ran.
+        if (moves && this.at === at) this.moveOn(id, cx);
+      },
+    );
+  }
+
+  /**
+   * Shows the thread to decide after `id`, and stays when none is left.
+   * @param {string} id
+   * @param {Context} cx
+   */
+  moveOn(id, cx) {
+    const next = this.diff && nextToDecide(this.diff, id);
+    if (!next) return;
+    const from = { id, path: this.general ? null : this.file };
+    this.open(next, cx);
+    this.moved = { from, to: this.at };
   }
 
   /**
@@ -1031,6 +1091,7 @@ export default class HeelrReview extends View {
   // focus. A render can call it: the app refuses a render the focus, but not plain text.
   closeOpen() {
     this.mode = null;
+    this.moves = false;
     this.place = null;
     this.placed = null;
     this.removing = null;
@@ -1108,13 +1169,15 @@ export default class HeelrReview extends View {
       cx,
       where,
       args,
-      (stdout, error) => {
+      (stdout, error, cx) => {
         // You might have opened the composer elsewhere while this ran.
         if (error && this.mode === mode) this.sendError = error;
         else if (error) this.notice = error;
         else {
+          const moves = this.moves && thread !== null && this.mode === mode;
           if (this.mode === mode) this.dismiss();
           this.notice = askedNote(stdout);
+          if (moves) this.moveOn(thread.id, cx);
         }
       },
       name === "ask" ? SUBMIT_TIMEOUT_MS : undefined,
@@ -2203,15 +2266,10 @@ export default class HeelrReview extends View {
         ),
       )
       .child(
-        this.push(viewed ? "☑ Viewed" : "☐ Viewed", t, (_event, cx) =>
-          this.setViewed(!viewed, false, cx),
-        ),
-      )
-      .child(
         this.push(
-          "Viewed & next ›",
+          viewed ? "☑ Viewed" : "☐ Viewed",
           t,
-          (_event, cx) => this.setViewed(true, true, cx),
+          (_event, cx) => this.setViewed(cx),
           { key: "v" },
         ),
       );
@@ -2236,7 +2294,13 @@ export default class HeelrReview extends View {
       // A press anywhere in the pane gives it the keys, so paging works after one. A
       // field you type in keeps them.
       .on_mouse_down("left", () => this.attend())
+      .on_key_up(() => {
+        this.down = null;
+      })
       .on_key_down((event, cx) => {
+        // The app doesn't say on X11 that a key is held, so the pane remembers it.
+        const again = event.is_held || this.down === event.key;
+        this.down = event.key;
         const open = this.mode || this.finish || this.typing;
         if (event.key === "escape" && open) {
           this.dismiss();
@@ -2276,12 +2340,12 @@ export default class HeelrReview extends View {
           cx.notify();
           return;
         }
-        const action = keyAction(event.key, event.modifiers);
+        const action = keyAction(event.key, event.modifiers, again);
         if (action === null) return;
         if (action === "markdown") {
           this.markdown = markdownControl(this.markdown).next;
           cx.notify();
-        } else if (action === "viewed") this.setViewed(true, true, cx);
+        } else if (action === "viewed") this.setViewed(cx);
         else if (action === "file" || action === "file-back")
           this.step(action === "file-back", cx);
         else if (action === "note" || action === "note-back")
@@ -2289,7 +2353,7 @@ export default class HeelrReview extends View {
         else {
           const note = this.rows.find((row) => row.key === this.at)?.note;
           const thread = threadOf(this.diff, note ?? null);
-          if (thread) this.act(thread, action, cx);
+          if (thread) this.act(thread, action, cx, true);
           else {
             this.notice = "Choose a thread first: n goes to the next one";
             cx.notify();
@@ -2467,7 +2531,11 @@ export default class HeelrReview extends View {
                 finishLabel(diff.finish),
                 t,
                 (_event, cx) => this.decide(cx),
-                { go: this.finish === null },
+                {
+                  go: this.finish === null,
+                  // Nothing is left to decide, so this is what's next.
+                  next: diff.threads.every((it) => it.group !== "decide"),
+                },
               ),
             ),
         )
@@ -2780,7 +2848,8 @@ export default class HeelrReview extends View {
 
   /**
    * A button with a border. With `go`, it's filled, as the one that does what the bar
-   * it's in is for. With `on`, it's the one chosen. `key` is the key that does
+   * it's in is for. With `next` too, it takes the accent. With
+   * `on`, it's the one chosen. `key` is the key that does
    * the same: a letter is the label's first, drawn bolder, and any other follows the label.
    * With no `action`, it's only drawn: a row of the page's list takes one click for the
    * whole row, and the app refuses a handler registered inside one. There it has the
@@ -2788,9 +2857,17 @@ export default class HeelrReview extends View {
    * @param {string} label
    * @param {Theme} t
    * @param {((event: unknown, cx: Context) => void) | null} action
-   * @param {{ go?: boolean, on?: boolean, key?: string, width?: number, id?: string }} [look]
+   * @param {{ go?: boolean, next?: boolean, on?: boolean, key?: string, width?: number, id?: string }} [look]
    */
-  push(label, t, action, { go = false, on = false, key, width, id = "" } = {}) {
+  push(
+    label,
+    t,
+    action,
+    { go = false, next = false, on = false, key, width, id = "" } = {},
+  ) {
+    const [fill, ink] = next
+      ? [t.accent, t.accent_foreground]
+      : [t.solid, t.solid_foreground];
     const letter = letterOf(label, key);
     return h_flex()
       .id(`push-${label}-${id}`)
@@ -2802,10 +2879,10 @@ export default class HeelrReview extends View {
       .justify_center()
       .rounded(6)
       .border_1()
-      .border_color(go ? t.solid : on ? t.accent : t.border)
-      .bg(go ? t.solid : on ? t.selected : t.background)
+      .border_color(go ? fill : on ? t.accent : t.border)
+      .bg(go ? fill : on ? t.selected : t.background)
       .text_size(12)
-      .text_color(go ? t.solid_foreground : t.foreground)
+      .text_color(go ? ink : t.foreground)
       .when(width !== undefined, (el) => el.w(width ?? 0))
       .cursor_pointer()
       .hover((el) => (go ? el.opacity(0.9) : el.bg(t.hover)))
@@ -2835,7 +2912,7 @@ export default class HeelrReview extends View {
         el.child(
           div()
             .text_size(11)
-            .text_color(go ? t.solid_foreground : t.muted)
+            .text_color(go ? ink : t.muted)
             .child(key ?? ""),
         ),
       );

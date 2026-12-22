@@ -44,7 +44,11 @@ import {
   movedOn,
   nameRoom,
   needsWhole,
-  noteAfter,
+  movedFrom,
+  nextToDecide,
+  nextToView,
+  threadAfter,
+  toUndo,
   noteKey,
   outside,
   overran,
@@ -1594,25 +1598,110 @@ test("KEYS names every key keyAction takes", () => {
   assert.ok(KEYS.every(([keys, does]) => keys && does));
 });
 
-test("noteAfter is the next thread, and the first again after the last", () => {
-  const keys = [
-    "thread|a|thread-C3",
-    "added|a|row-1",
-    "thread|a|thread-F1",
-    "parts|thread|a|thread-F1",
-    "thread|a|thread-C1",
-    "gap|a|gap-9",
-  ];
+// F1 is on a row of a.rs, C2 on b.rs as a whole, and F3 on the whole change.
+const walked = () =>
+  diff(
+    [changed, file("src/b.rs", [])],
+    [
+      thread("F3", { file: null, line: null }),
+      thread("F1"),
+      thread("C2", { file: "src/b.rs", line: null }),
+    ],
+  );
+
+test("threadAfter goes through every page's threads, and round at either end", () => {
+  const order = ["src/a.rs", "src/b.rs"];
+  const after = (id, back) =>
+    threadAfter(walked(), order, "src/a.rs", id, back)?.id;
 
   assert.deepEqual(
-    [-1, 0, 1, 2, 3, 4, 5].map((from) => noteAfter(keys, from)),
-    [0, 2, 2, 4, 4, 0, 0],
+    ["F3", "F1", "C2"].map((id) => after(id)),
+    [...["F1", "C2", "F3"]],
   );
   assert.deepEqual(
-    [0, 2, 3, 4, 99].map((from) => noteAfter(keys, from, true)),
-    [4, 0, 2, 2, 4],
+    ["F3", "F1", "C2"].map((id) => after(id, true)),
+    [...["C2", "F3", "F1"]],
   );
-  assert.equal(noteAfter(["added|a|row-1", "gap|a|gap-9"], 0), null);
+  assert.deepEqual(threadAfter(walked(), order, null, "F1"), {
+    id: "C2",
+    path: "src/b.rs",
+    at: 2,
+  });
+});
+
+test("threadAfter counts from the page shown when no thread is marked", () => {
+  const order = ["src/a.rs", "src/b.rs", "src/c.rs"];
+  const from = (path, back) =>
+    threadAfter(walked(), order, path, null, back)?.id;
+
+  assert.deepEqual([from("src/a.rs"), from("src/a.rs", true)], ["F1", "F1"]);
+  assert.deepEqual([from("src/c.rs"), from("src/c.rs", true)], ["F3", "C2"]);
+  assert.equal(
+    threadAfter(diff([file("src/b.rs", [])], []), order, null, null),
+    null,
+  );
+});
+
+test("movedFrom is the thread just decided, for p on the one it moved on to", () => {
+  const moved = { from: "F1", to: "row" };
+
+  assert.equal(movedFrom(moved, "row", true), "F1");
+  assert.equal(movedFrom(moved, "row", false), null);
+  assert.equal(movedFrom(moved, "other", true), null);
+  assert.equal(movedFrom(null, null, true), null);
+});
+
+test("nextToDecide is the next undecided thread, and goes on from the top", () => {
+  const round = diff(
+    [changed],
+    [
+      thread("F1"),
+      thread("F2", { group: "settled" }),
+      thread("F3", { file: null }),
+      thread("F4", { group: "sending" }),
+    ],
+  );
+
+  assert.deepEqual(nextToDecide(round, "F1"), { id: "F3", path: null });
+  assert.deepEqual(nextToDecide(round, "F4"), { id: "F1", path: "src/a.rs" });
+  assert.equal(nextToDecide(diff(), "F1"), null);
+});
+
+test("toUndo is the thread's own decision, and otherwise the last one that waits", () => {
+  const waits = (id) => ({ ...decided("fix"), id });
+  const sent = { ...decided("fix", { sent: "S1" }), id: "F3" };
+  const round = diff([changed], [waits("F1"), waits("F2"), sent, thread("F4")]);
+  const undone = (id, ids) =>
+    toUndo(
+      round,
+      round.threads.find((it) => it.id === id),
+      ids,
+    )?.id;
+
+  assert.equal(undone("F1", ["F2"]), "F1");
+  assert.equal(undone("F4", ["F1", "F2", "F3", "gone"]), "F2");
+  assert.equal(undone("F4", []), undefined);
+});
+
+test("nextToView passes the files already viewed, and is null when none is left", () => {
+  const order = ["a", "b", "c"];
+  const stamps = { a: "1", b: "2", c: "3" };
+
+  assert.equal(nextToView(order, stamps, { a: "1", b: "2" }, "a"), "c");
+  assert.equal(nextToView(order, stamps, { c: "3" }, "c"), "a");
+  assert.equal(nextToView(order, stamps, { ...stamps }, "b"), null);
+});
+
+test("keyAction counts a key held down once, unless it only moves", () => {
+  assert.deepEqual(
+    ["f", "l", "a", "u", "v", "n", "p", "j", "k"].map((key) =>
+      keyAction(key, {}, true),
+    ),
+    [
+      ...[null, null, null, null, null],
+      ...["note", "note-back", "file", "file-back"],
+    ],
+  );
 });
 
 const inked = (text, language) =>

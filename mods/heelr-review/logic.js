@@ -1174,12 +1174,15 @@ export function headline(diff) {
 
 /**
  * What a key does on the page, or null for a key that does nothing there. The last six
- * act on the thread the page marks.
+ * act on the thread the page marks. A key that's held down counts once, except one that
+ * only moves, so nobody decides a thread they haven't seen.
  * @param {string} key The key's name, as the app gives it.
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
+ * @param {boolean} [again] Whether the key was already down.
  * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
-export function keyAction(key, held) {
+export function keyAction(key, held, again = false) {
+  if (again && !["n", "p", "j", "k"].includes(key)) return null;
   if (held.control || held.alt || held.platform) return null;
   if (key === "n") return held.shift ? "note-back" : "note";
   if (held.shift) return null;
@@ -1198,13 +1201,16 @@ export function keyAction(key, held) {
 
 /** What the `?` in the header shows: each key, and what it does. */
 export const KEYS = [
-  ["n / p", "The next thread in the file, and the one before"],
+  ["n / p", "The next thread, in whichever file, and the one before"],
   ["Shift+n", "The thread before, as p is"],
-  ["f / l / a", "Fix it, leave it, or ask, in the marked thread"],
-  ["e / u", "Edit the note on your decision, and undo it"],
+  [
+    "f / l / a",
+    "Fix it, leave it, or ask, then show the next thread to decide",
+  ],
+  ["e / u", "Edit the note on your decision, and undo it, or your last one"],
   ["e / r", "Edit or remove a comment of yours that hasn't gone"],
   ["j / k", "The next file, and the one before"],
-  ["v", "Mark the file as viewed, and show the next"],
+  ["v", "Tick the file as viewed and show the next, or take the tick off"],
   ["m", "A Markdown file as its source, or as a document again"],
   [
     "Space / Page Down",
@@ -1682,6 +1688,23 @@ export function markViewed(stamps, viewed, path, on) {
  */
 export function isViewed(stamps, viewed, path) {
   return path !== null && path in stamps && viewed[path] === stamps[path];
+}
+
+/**
+ * The next file after `path` that isn't viewed, going on from the first after the last.
+ * Null when none is left.
+ * @param {string[]} order
+ * @param {Record<string, string>} stamps
+ * @param {Record<string, string>} viewed
+ * @param {string} path
+ */
+export function nextToView(order, stamps, viewed, path) {
+  const at = order.indexOf(path);
+  return (
+    [...order.slice(at + 1), ...order.slice(0, at)].find(
+      (file) => !isViewed(stamps, viewed, file),
+    ) ?? null
+  );
 }
 
 /**
@@ -2818,23 +2841,77 @@ export function scrollTo(key, heights, offset, viewport) {
 }
 
 /**
- * The row of the next finding or comment after row `from` of a page whose rows have
- * these `keys`, or with `back` the one before it. Past the last it's the first again,
- * and before the first the last. Null for a page with none. With `from` on a row of the
- * box a finding's parts are in, the next is counted from that finding.
- * @param {string[]} keys
- * @param {number} from
+ * The thread after `id` in the round's order, or with `back` the one before: the page of
+ * the whole change, then each file's, going round at either end. When `id` is on no page,
+ * it's counted from the page of `path`. Null for a round with no thread on a page.
+ * @param {ReviewDiff} diff
+ * @param {string[]} order What [`fileOrder`] gives.
+ * @param {string | null} path
+ * @param {string | null} id
  * @param {boolean} [back]
  */
-export function noteAfter(keys, from, back = false) {
-  const notes = keys.flatMap((key, index) =>
-    /^thread\|/.test(key) ? [index] : [],
+export function threadAfter(diff, order, path, id, back = false) {
+  const pages = [null, ...order];
+  const all = pages.flatMap((page, at) => {
+    const rows = diff.files.find((file) => file.path === page)?.rows ?? [];
+    return [
+      ...outside(diff, page).map((item) => item.id),
+      ...rows.flatMap((row) => row.threads ?? []),
+    ].map((id) => ({ id, path: page, at }));
+  });
+  const from = all.findIndex((thread) => thread.id === id);
+  if (from >= 0) return all[(from + (back ? -1 : 1) + all.length) % all.length];
+  const here = pages.indexOf(path);
+  return (
+    (back
+      ? all.filter((thread) => thread.at <= here).at(-1)
+      : all.find((thread) => thread.at >= here)) ??
+    all.at(back ? -1 : 0) ??
+    null
   );
-  if (notes.length === 0) return null;
-  const next = back
-    ? notes.filter((index) => index < from).at(-1)
-    : notes.find((index) => index > from);
-  return next ?? (back ? notes[notes.length - 1] : notes[0]);
+}
+
+/**
+ * The thread `p` goes back to when a decision has just moved on to the one marked, because
+ * `To decide` isn't in the order of the files. Null at any other time.
+ * @template T
+ * @param {{ from: T, to: string | null } | null} moved
+ * @param {string | null} marked
+ * @param {boolean} back
+ */
+export function movedFrom(moved, marked, back) {
+  return back && moved && moved.to === marked ? moved.from : null;
+}
+
+/**
+ * The thread to decide after `id`, in the order `To decide` lists them, going on from the
+ * top after the last. Null when no other is left.
+ * @param {ReviewDiff} diff
+ * @param {string} id
+ */
+export function nextToDecide(diff, id) {
+  const at = diff.threads.findIndex((thread) => thread.id === id);
+  const next = [
+    ...diff.threads.slice(at + 1),
+    ...diff.threads.slice(0, at),
+  ].find((thread) => thread.group === "decide" && thread.id !== id);
+  return next ? { id: next.id, path: homeOf(diff, next) } : null;
+}
+
+/**
+ * The thread whose decision `u` takes back: `thread` when it has one that waits to be sent,
+ * and otherwise the last of the threads `decided` names that does. Null for none.
+ * @param {ReviewDiff} diff
+ * @param {Thread} thread
+ * @param {string[]} decided The threads decided in this pane, the latest last.
+ */
+export function toUndo(diff, thread, decided) {
+  const waits = [...decided, thread.id].filter((id) => {
+    const known = threadOf(diff, id);
+    return known !== null && waitingDecision(known) !== null;
+  });
+  const found = threadOf(diff, waits.at(-1) ?? null);
+  return found ? { id: found.id, path: homeOf(diff, found) } : null;
 }
 
 // What a line for a person calls each reviewer Heelr builds in. One a playbook named is

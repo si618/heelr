@@ -42,13 +42,19 @@ export const MOD_KEYS = [
     mod: "heelr-review",
     title: "The review pane",
     keys: [
-      ["n / p", "The next thread in the file, and the one before"],
+      ["n / p", "The next thread, in whichever file, and the one before"],
       ["Shift+n", "The thread before, as p is"],
-      ["f / l / a", "Fix it, leave it, or ask, in the marked thread"],
-      ["e / u", "Edit the note on your decision, and undo it"],
+      [
+        "f / l / a",
+        "Fix it, leave it, or ask, then show the next thread to decide",
+      ],
+      [
+        "e / u",
+        "Edit the note on your decision, and undo it, or your last one",
+      ],
       ["e / r", "Edit or remove a comment of yours that hasn't gone"],
       ["j / k", "The next file, and the one before"],
-      ["v", "Mark the file as viewed, and show the next"],
+      ["v", "Tick the file as viewed and show the next, or take the tick off"],
       ["m", "A Markdown file as its source, or as a document again"],
       [
         "Space / Page Down",
