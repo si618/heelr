@@ -673,19 +673,20 @@ pub(crate) fn up_with(
     })
 }
 
-/// `space`'s settings levels, and what `heelr up` says of them: the news reading them posted.
-/// When a level can't be read, they say so, and the space starts with none.
+/// What `heelr up` says of `space`'s settings, and the levels its drover's model comes from.
+/// When either can't be read, the lines say so, and the space starts all the same.
 fn settings_lines(space: &Space) -> (Vec<String>, Levels) {
-    match settings::levels_with_models(space, run::now()) {
-        Ok(levels) => {
-            let lines = levels.news.iter().filter_map(|news| news.detail.clone());
-            (lines.collect(), levels)
-        }
-        Err(error) => {
-            let line = format!("couldn't read them: {error:#}");
-            (vec![line], Levels::default())
-        }
-    }
+    let models = settings::levels_with_models(space);
+    let all = settings::levels(space, run::now());
+    let lines = match all.as_ref().err().or(models.as_ref().err()) {
+        Some(error) => vec![format!("couldn't read them: {error:#}")],
+        None => all
+            .iter()
+            .flat_map(|levels| &levels.news)
+            .filter_map(|news| news.detail.clone())
+            .collect(),
+    };
+    (lines, models.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -807,6 +808,30 @@ mod tests {
         started.unwrap();
         let model = ("heelr.model".to_string(), "opus".to_string());
         assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+    }
+
+    #[test]
+    fn up_starts_the_drover_on_its_model_when_another_setting_is_wrong_and_says_so() {
+        let state = tempfile::tempdir().unwrap();
+        let file = state.path().join("settings.json");
+        let text = r#"{"news": {"days": 0}, "models": {"drover": "opus"}}"#;
+        std::fs::write(&file, text).unwrap();
+        let options = Options {
+            settings: Some(&file),
+            ..Options::default()
+        };
+        let hc = shell();
+
+        let up =
+            up_with_options(&hc, state.path(), None, Path::new("heelr"), false, &options).unwrap();
+
+        let model = ("heelr.model".to_string(), "opus".to_string());
+        assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+        assert!(
+            up.settings[0].contains("`news.days` is 0"),
+            "{:?}",
+            up.settings
+        );
     }
 
     #[test]

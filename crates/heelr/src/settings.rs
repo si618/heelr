@@ -655,6 +655,14 @@ pub fn file_from_env() -> Option<PathBuf> {
 /// Returns [`Error::Settings`] when the file is there and can't be read, or holds settings that
 /// [`parse`] refuses.
 pub fn read(path: Option<&Path>) -> Result<Set, Error> {
+    read_with(path, parse)
+}
+
+/// [`read`], with `parse` to read the file's text.
+fn read_with(
+    path: Option<&Path>,
+    parse: impl FnOnce(&str, &Path) -> Result<Set, Error>,
+) -> Result<Set, Error> {
     let Some(path) = path else {
         return Ok(Set::default());
     };

@@ -8,14 +8,13 @@ use crate::fixes;
 use crate::git;
 use crate::profile::Runs;
 use crate::review::Round;
-use crate::run;
 use crate::settings::{self, Key};
 use crate::state::Space;
 
 /// What the agent that `key` names runs for `round`, with the repository's say from
 /// [`of_round`].
 pub(crate) fn runs_on(space: &Space, round: &Round, key: Key) -> anyhow::Result<Runs> {
-    settings::runs(space, key, || of_round(space, round), run::now())
+    settings::runs(space, key, || of_round(space, round))
 }
 
 /// The `.heelr.json` nearest the folder the worktree's run was last delivered in, in the commit

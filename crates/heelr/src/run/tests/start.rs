@@ -627,6 +627,31 @@ fn start_labels_the_worker_with_the_model_of_the_engineers_settings() {
 }
 
 #[test]
+fn start_reads_the_workers_model_from_a_file_with_another_setting_wrong() {
+    let folder = tempfile::tempdir().unwrap();
+    let brief = brief_file(folder.path());
+    let file = folder.path().join("settings.json");
+    let text = r#"{"news": {"days": 0}, "models": {"worker": "sonnet"}}"#;
+    fs::write(&file, text).unwrap();
+    let hc = drover();
+
+    start(
+        &hc,
+        folder.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        None,
+        1,
+        Some(&file),
+    )
+    .unwrap();
+
+    let model = ("heelr.model".to_string(), "sonnet".to_string());
+    assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+}
+
+#[test]
 fn start_refuses_a_model_it_cannot_use_before_it_makes_a_worktree() {
     let folder = tempfile::tempdir().unwrap();
     let repo = git::fixture::repository();

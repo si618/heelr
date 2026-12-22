@@ -934,3 +934,17 @@ fn start_takes_the_model_in_the_rounds_base_and_not_the_one_the_work_wrote() {
     let model = ("heelr.model".to_string(), "opus".to_string());
     assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
 }
+
+#[test]
+fn start_reads_the_reviewers_model_from_a_file_with_another_setting_wrong() {
+    let (state, repo, space) = reviewed();
+    let file = state.path().join("settings.json");
+    let text = r#"{"news": {"days": 0}, "models": {"reviewer": "opus"}}"#;
+    std::fs::write(&file, text).unwrap();
+    let hc = shell();
+
+    start(&hc, &space.with_settings(Some(file)), "sp1", repo.path()).unwrap();
+
+    let model = ("heelr.model".to_string(), "opus".to_string());
+    assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+}

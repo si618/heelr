@@ -4,8 +4,8 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
-use super::levels::{Source, find};
-use super::{FILE, Key, Levels, Set, levels, parse_models, read};
+use super::levels::{Place, Source, find};
+use super::{FILE, Key, Levels, Set, parse_models, read_with};
 use crate::checks;
 use crate::error::Error;
 use crate::git;
@@ -53,20 +53,22 @@ impl Key {
     }
 }
 
-/// The levels `space` reads for its models: those of [`levels`], or in a demo the models of
-/// the engineer's settings file alone. A demo with fake agents reads none.
-pub(crate) fn levels_with_models(space: &Space, at: u64) -> anyhow::Result<Levels> {
-    match space.demo() {
-        None => levels(space, at),
-        Some(demo) if demo.fake => Ok(Levels::default()),
-        Some(_) => Ok(Levels {
-            user: Set {
-                models: read(space.settings_file())?.models,
-                ..Set::default()
-            },
-            ..Levels::default()
-        }),
+/// The levels `space` reads for its models, with nothing but `models` from the engineer's file.
+/// A demo reads that file alone, and one with fake agents reads none.
+pub(crate) fn levels_with_models(space: &Space) -> anyhow::Result<Levels> {
+    if space.demo().is_some_and(|demo| demo.fake) {
+        return Ok(Levels::default());
     }
+    let session = if space.reads_settings() {
+        Place::session(space).read()?
+    } else {
+        Set::default()
+    };
+    Ok(Levels {
+        session,
+        user: read_with(space.settings_file(), parse_models)?,
+        news: Vec::new(),
+    })
 }
 
 /// What the terminal of the role that `key` names runs in `space`, with `file` as the
@@ -80,9 +82,8 @@ pub(crate) fn runs(
     space: &Space,
     key: Key,
     file: impl FnOnce() -> anyhow::Result<Option<(String, PathBuf)>>,
-    at: u64,
 ) -> anyhow::Result<Runs> {
-    let levels = levels_with_models(space, at)?;
+    let levels = levels_with_models(space)?;
     choose(space, key, file, &levels)
 }
 

@@ -22,7 +22,7 @@ fn space_with(user: &str, session: &str) -> (TempDir, Space) {
 /// What the role of `key` runs in `space`, with `project` as the repository's `.heelr.json`.
 fn of(space: &Space, key: Key, project: &str) -> anyhow::Result<Runs> {
     let file = (project.to_string(), PathBuf::from(".heelr.json"));
-    runs(space, key, || Ok(Some(file)), 1)
+    runs(space, key, || Ok(Some(file)))
 }
 
 fn model(space: &Space, key: Key, project: &str) -> Option<String> {
@@ -201,7 +201,7 @@ fn a_demo_reads_the_engineers_models_alone_and_one_with_fake_agents_reads_none()
             .with_settings(Some(file));
         let project = r#"{"models": {"drover": "opus"}}"#;
         (
-            levels_with_models(&space, 1).unwrap().user.review_rounds,
+            levels_with_models(&space).unwrap().user.review_rounds,
             model(&space, Key::ModelsWorker, "{}"),
             model(&space, Key::ModelsDrover, project),
         )
