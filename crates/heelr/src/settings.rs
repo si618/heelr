@@ -533,18 +533,23 @@ pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
         .into());
     }
     // A bare clone's top folder has no file of its own: its worktrees start with `HEAD`'s.
+    // The drover starts in the folder itself, so it reads only what's on disk.
     let bare = || {
         let root = git::root(folder);
         root.is_err_and(|error| matches!(error.downcast_ref(), Some(Error::NoWorkTree { .. })))
     };
-    let declared = match checks::nearest(folder)? {
-        None if bare() && git::head(folder)?.is_some() => checks::nearest_in(folder, "", "HEAD")?,
-        on_disk => on_disk,
+    let on_disk = checks::nearest(folder)?;
+    let committed = on_disk.is_none() && bare() && git::head(folder)?.is_some();
+    let declared = if committed {
+        checks::nearest_in(folder, "", "HEAD")?
+    } else {
+        on_disk
     };
     let project = match declared {
         Some((text, path)) => parse(&text, &path)?,
         None => Set::default(),
     };
+    let none = Set::default();
     let file = file.ok_or_else(no_config_folder)?;
     let levels = Levels {
         user: read(Some(file))?,
@@ -554,7 +559,9 @@ pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
     let settings = Key::every(&[&levels.user, &project])
         .into_iter()
         .map(|key| {
-            let found = levels::find(key, None, &project, &levels);
+            let drovers = committed && key == Key::ModelsDrover;
+            let read = if drovers { &none } else { &project };
+            let found = levels::find(key, None, read, &levels);
             let from = match found {
                 Some((levels::Source::Repository, _)) => "repository",
                 Some(_) => "yours",
@@ -1267,6 +1274,24 @@ mod tests {
             (rounds.value.to_string(), rounds.from),
             ("2".to_string(), Some("repository"))
         );
+    }
+
+    #[test]
+    fn show_new_gives_the_drover_no_model_from_a_bare_clones_committed_file() {
+        let config = tempfile::tempdir().unwrap();
+        let file = config.path().join("settings.json");
+        let clone = bare_clone();
+        commit_file(
+            &clone.path().join("main"),
+            ".heelr.json",
+            r#"{"models": {"drover": "sonnet", "worker": "opus"}}"#,
+        );
+
+        let all = show_new(Some(&file), clone.path()).unwrap();
+
+        let from = |key: &str| all.settings.iter().find(|one| one.key == key).unwrap().from;
+        assert_eq!(from("models.drover"), Some("default"));
+        assert_eq!(from("models.worker"), Some("repository"));
     }
 
     #[test]
