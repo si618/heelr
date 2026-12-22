@@ -3,7 +3,7 @@ use tempfile::TempDir;
 use super::*;
 #[cfg(unix)]
 use crate::limits::fixture::located;
-use crate::limits::fixture::{folders, windows_config};
+use crate::limits::fixture::{folders, windows_config, windows_share_with_linked_settings};
 use crate::state::Platform;
 
 /// A folder with the template of each role, whose command is `commands`' for its name, or
@@ -199,4 +199,55 @@ fn with_limits_passes_a_folder_with_a_path_a_rule_can_name_and_says_which_has_no
         );
         assert!(check.summary.ends_with(&said), "{}", check.summary);
     }
+}
+
+/// The home folder's rule names the link itself, though its whole path is a network path.
+#[test]
+fn with_limits_counts_a_link_in_a_usual_folder_on_a_share_as_named() {
+    let check = |real| checked(&templates(&[]), &windows_share_with_linked_settings(real));
+
+    let on_a_drive = check(r"C:\dotfiles\settings.json");
+    let on_the_share = check(r"\\contoso\dotfiles\settings.json");
+
+    assert_eq!(on_a_drive.outcome, Outcome::Ok);
+    assert!(
+        !on_a_drive.summary.contains("no rule can name"),
+        "{}",
+        on_a_drive.summary
+    );
+    assert_eq!(on_the_share.outcome, Outcome::Ok);
+    assert!(
+        on_the_share.summary.ends_with(
+            ". A write through //contoso/ada/AppData/Roaming/heelr/settings.json is denied, and one through //contoso/dotfiles/settings.json isn't, because no rule can name it"
+        ),
+        "{}",
+        on_the_share.summary
+    );
+}
+
+/// `agents/` is denied whole, so a file that isn't there yet is too. A link that leads on
+/// from there to somewhere else isn't.
+#[cfg(unix)]
+#[test]
+fn with_limits_warns_of_a_link_to_nothing_only_when_it_points_outside_agents() {
+    let root = TempDir::new().unwrap();
+    let agents = root.path().join(PROFILES);
+    fs::create_dir(&agents).unwrap();
+    let folders = || located(&[("HEELR_CONFIG", root.path().to_str().unwrap())]);
+    let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, agents.join(name)).unwrap();
+    link("agy.toml", "codex.toml");
+
+    let inside = checked(&templates(&[]), &folders());
+    link("../missing.toml", "on");
+    link("on", "pi.toml");
+    let outside = checked(&templates(&[]), &folders());
+
+    assert_eq!(inside.outcome, Outcome::Ok, "{}", inside.summary);
+    assert_eq!(
+        outside.summary,
+        format!(
+            "{}/pi.toml leads to nothing, so no agent is denied writes to where that link points",
+            agents.display()
+        )
+    );
 }

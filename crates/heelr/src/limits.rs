@@ -99,6 +99,8 @@ pub struct Link {
     pub real: Option<PathBuf>,
     /// Whether it's to a folder, and everything below is denied.
     is_folder: bool,
+    /// The folder it's in.
+    within: Folder,
 }
 
 /// A folder that holds a path no role writes.
@@ -213,6 +215,20 @@ fn real(path: &Path) -> PathBuf {
     real
 }
 
+/// Where `link` leads, whether anything is there or not. `None` for links that go round in a
+/// circle.
+fn target(link: &Path) -> Option<PathBuf> {
+    // Linux follows no more than 40.
+    let mut path = link.to_path_buf();
+    for _ in 0..40 {
+        if !path.is_symlink() {
+            return Some(path);
+        }
+        path = real(&path.parent()?.join(path.read_link().ok()?));
+    }
+    None
+}
+
 /// Where this machine has the folders that hold the paths no role writes. One is `None` when
 /// no variable names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -285,38 +301,41 @@ impl Folders {
         let mut paths = Vec::new();
         if let Some(config) = self.heelr_config() {
             let agents = config.join(settings::PROFILES);
-            paths.push((config.join(settings::FILE), false));
+            let within = Folder::HeelrConfig;
+            paths.push((config.join(settings::FILE), false, within));
             paths.extend(
                 listed(&agents)
                     .into_iter()
                     .map(|name| agents.join(name))
                     .filter(|file| file.extension().is_some_and(|end| end == "toml"))
-                    .map(|file| (file, false)),
+                    .map(|file| (file, false, within)),
             );
-            paths.push((agents, true));
+            paths.push((agents, true, within));
         }
         if let Some(state) = &self.heelr_state {
             let spaces = state.path.join("spaces");
-            paths.extend(
-                listed(&spaces)
-                    .into_iter()
-                    .map(|space| (spaces.join(space).join(settings::FILE), false)),
-            );
+            paths.extend(listed(&spaces).into_iter().map(|space| {
+                let file = spaces.join(space).join(settings::FILE);
+                (file, false, Folder::HeelrState)
+            }));
         }
         let agents = self
             .heelr_config()
-            .and_then(|config| config.join(settings::PROFILES).canonicalize().ok());
+            .map(|config| real(&config.join(settings::PROFILES)));
         paths
             .into_iter()
-            .filter(|(path, _)| path.is_symlink())
-            .map(|(path, is_folder)| Link {
+            .filter(|(path, ..)| path.is_symlink())
+            .filter(|(path, is_folder, _)| {
+                let is_denied = target(path)
+                    .zip(agents.as_ref())
+                    .is_some_and(|(target, agents)| target.starts_with(agents));
+                *is_folder || !is_denied
+            })
+            .map(|(path, is_folder, within)| Link {
                 real: path.canonicalize().ok(),
                 path,
                 is_folder,
-            })
-            .filter(|link| {
-                let is_denied = link.real.as_ref().zip(agents.as_ref());
-                link.is_folder || !is_denied.is_some_and(|(real, agents)| real.starts_with(agents))
+                within,
             })
             .collect()
     }
@@ -383,9 +402,14 @@ impl Folders {
                 .collect()
         });
         let links = self.links.iter().map(|link| {
-            let path = self.text(&link.path);
             let real = link.real.as_deref().map(|real| self.text(real));
-            [(path.clone(), Pattern::File(path))]
+            // The folder's rule names the link, so what names the folder decides.
+            let place = self.place(link.within).as_ref();
+            place
+                .map(|place| {
+                    let folder = self.name(link.within, &place.path);
+                    (self.text(&link.path), folder.under("**"))
+                })
                 .into_iter()
                 .chain(real.zip(self.led_to(link)))
                 .collect()
@@ -393,30 +417,41 @@ impl Folders {
         folders.into_iter().chain(links).collect()
     }
 
-    /// Each path this machine has `folder` at.
-    fn places(&self, folder: Folder) -> Vec<Name> {
-        let place = match folder {
+    fn place(&self, folder: Folder) -> &Option<Place> {
+        match folder {
             Folder::HeelrConfig => &self.heelr_config,
             Folder::HeelrState => &self.heelr_state,
             Folder::ReavrConfig => &self.reavr_config,
             Folder::ReavrState => &self.reavr_state,
-        };
-        let home = self.home.as_deref().map(|home| self.text(home));
+        }
+    }
+
+    /// Each path this machine has `folder` at.
+    fn places(&self, folder: Folder) -> Vec<Name> {
         let mut names: Vec<Name> = Vec::new();
-        for path in place.iter().flat_map(Place::names) {
-            let text = self.text(path);
-            if names.iter().any(|name| self.is_same(&name.text, &text)) {
-                continue;
+        for path in self.place(folder).iter().flat_map(Place::names) {
+            let found = self.name(folder, path);
+            if !names
+                .iter()
+                .any(|name| self.is_same(&name.text, &found.text))
+            {
+                names.push(found);
             }
-            let default = home.as_deref().and_then(|home| {
-                folder
-                    .defaults()
-                    .into_iter()
-                    .find(|default| self.is_same(&format!("{home}/{default}"), &text))
-            });
-            names.push(Name { text, default });
         }
         names
+    }
+
+    /// `path`, which is one of `folder`'s.
+    fn name(&self, folder: Folder, path: &Path) -> Name {
+        let text = self.text(path);
+        let default = self.home.as_deref().and_then(|home| {
+            let home = self.text(home);
+            folder
+                .defaults()
+                .into_iter()
+                .find(|default| self.is_same(&format!("{home}/{default}"), &text))
+        });
+        Name { text, default }
     }
 
     fn is_same(&self, a: &str, b: &str) -> bool {
