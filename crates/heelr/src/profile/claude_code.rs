@@ -1,6 +1,5 @@
-//! How Claude Code takes a role's limits. The form of each rule is from
-//! <https://code.claude.com/docs/en/permissions>: a rule it can't read is ignored, with a
-//! warning at most.
+//! Renders a role's limits as Claude Code's arguments: its tools, and a permission rule for
+//! each command and path. Claude Code ignores a rule it can't read, with a warning at most.
 
 use serde_json::json;
 
@@ -63,7 +62,6 @@ pub(super) fn path(pattern: &Pattern) -> Option<String> {
         Pattern::Home(path) => return Some(format!("~/{path}")),
         Pattern::Absolute { folder, under } => (folder.as_str(), under),
     };
-    let folder = folder.strip_prefix("//?/").unwrap_or(folder);
     let rooted = match folder.split_once(':') {
         Some((drive, rest)) if drive.len() == 1 && !rest.starts_with("//") => {
             format!("/{}{rest}", drive.to_ascii_lowercase())
@@ -94,15 +92,11 @@ mod tests {
 
     #[test]
     fn path_anchors_a_moved_folder_at_the_root_of_the_file_system() {
-        let paths = ["/srv/heelr", "C:/Heelr (2)/config", "//?/D:/heelr"].map(moved);
+        let paths = ["/srv/heelr", "C:/Heelr (2)/config"].map(moved);
 
         assert_eq!(
             paths.map(Option::unwrap),
-            [
-                "//srv/heelr/agents/**",
-                "//c/Heelr (2)/config/agents/**",
-                "//d/heelr/agents/**",
-            ]
+            ["//srv/heelr/agents/**", "//c/Heelr (2)/config/agents/**",]
         );
     }
 

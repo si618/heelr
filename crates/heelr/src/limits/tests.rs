@@ -192,3 +192,119 @@ fn denied_writes_keeps_the_usual_paths_when_no_variable_names_a_folder() {
 
     assert_eq!(folders.denied_writes(), usual());
 }
+
+/// The folders of this machine when `HEELR_CONFIG` names `config`.
+fn configured(config: &Path) -> Folders {
+    folders(
+        Platform::current(),
+        &[("HEELR_CONFIG", config.to_str().unwrap())],
+    )
+    .located()
+}
+
+/// Where `folders` denies writes to `agents/`, beside the usual places.
+fn agents(folders: &Folders) -> Vec<String> {
+    moved(folders)
+        .into_iter()
+        .filter_map(|(folder, under)| (under == "agents/**").then_some(folder))
+        .collect()
+}
+
+#[test]
+fn located_takes_the_parent_folders_out_of_a_moved_path() {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["x", "config"] {
+        std::fs::create_dir(root.path().join(name)).unwrap();
+    }
+
+    let folders = configured(&root.path().join("x").join("..").join("config"));
+
+    let denied = agents(&folders);
+    let real = folders.text(&root.path().join("config").canonicalize().unwrap());
+    assert!(denied.contains(&real), "{denied:?} has no {real}");
+    assert!(
+        denied.iter().all(|folder| !folder.contains("..")),
+        "{denied:?}"
+    );
+}
+
+#[test]
+fn located_resolves_the_part_that_exists_of_a_folder_that_does_not() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("x")).unwrap();
+    let config = ["x", "..", "new", "..", "later", "config"]
+        .iter()
+        .fold(root.path().to_path_buf(), |path, part| path.join(part));
+
+    let folders = configured(&config);
+
+    let denied = agents(&folders);
+    let root = folders.text(&root.path().canonicalize().unwrap());
+    let real = format!("{root}/later/config");
+    assert!(denied.contains(&real), "{denied:?} has no {real}");
+}
+
+/// Taking `link/..` out of the text would name `<root>/config`, which isn't the folder.
+#[cfg(unix)]
+#[test]
+fn located_follows_a_link_before_it_takes_its_parent() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("far/x")).unwrap();
+    std::os::unix::fs::symlink(root.path().join("far/x"), root.path().join("link")).unwrap();
+
+    let folders = configured(&root.path().join("link/../config"));
+
+    let real = root.path().canonicalize().unwrap().join("far/config");
+    assert_eq!(agents(&folders), [folders.text(&real)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn located_denies_a_linked_folder_by_both_its_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let top = root.path().canonicalize().unwrap();
+    std::fs::create_dir(top.join("far")).unwrap();
+    std::os::unix::fs::symlink(top.join("far"), top.join("link")).unwrap();
+
+    let folders = configured(&top.join("link"));
+
+    assert_eq!(
+        agents(&folders),
+        [
+            folders.text(&top.join("link")),
+            folders.text(&top.join("far")),
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn located_denies_the_real_path_of_a_usual_folder_that_is_a_link() {
+    let root = tempfile::tempdir().unwrap();
+    let top = root.path().canonicalize().unwrap();
+    std::fs::create_dir_all(top.join("far")).unwrap();
+    std::fs::create_dir_all(top.join(".config")).unwrap();
+    std::os::unix::fs::symlink(top.join("far"), top.join(".config/heelr")).unwrap();
+
+    let folders = folders(Platform::Linux, &[("HOME", top.to_str().unwrap())]).located();
+
+    assert_eq!(agents(&folders), [folders.text(&top.join("far"))]);
+}
+
+/// What `canonicalize` gives on Windows starts with `\\?\`.
+#[test]
+fn denied_writes_reads_a_real_windows_path_as_the_folder_it_names() {
+    let at = |config| {
+        agents(&folders(
+            Platform::Windows,
+            &[("USERPROFILE", r"C:\Users\ada"), ("HEELR_CONFIG", config)],
+        ))
+    };
+
+    assert_eq!(
+        at(r"\\?\C:\Users\ada\AppData\Roaming\heelr"),
+        Vec::<String>::new()
+    );
+    assert_eq!(at(r"\\?\D:\heelr"), ["D:/heelr"]);
+    assert_eq!(at(r"\\?\UNC\contoso\heelr"), ["//contoso/heelr"]);
+}

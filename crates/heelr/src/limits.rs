@@ -4,7 +4,7 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::path::{self, Path, PathBuf};
+use std::path::{self, Component, Path, PathBuf};
 
 use crate::hc::Role;
 use crate::settings;
@@ -125,62 +125,120 @@ impl Folder {
     }
 }
 
+/// Where one folder is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Place {
+    /// The path a variable gives it.
+    path: PathBuf,
+    /// Its real path, with no `..` and no symbolic link. `None` until the disk is read.
+    real: Option<PathBuf>,
+}
+
+impl Place {
+    /// The place as this machine's disk has it. A relative path is under the folder this
+    /// process runs in.
+    fn located(self) -> Self {
+        let path = path::absolute(&self.path).unwrap_or(self.path);
+        Self {
+            real: Some(real(&path)),
+            path,
+        }
+    }
+
+    /// The paths a rule names it by. An agent that's asked to write through a link checks the
+    /// real path too, so that one covers both. The path as given stays beside it, because on
+    /// Windows a mapped drive's real path can be a network path, which no rule names. A path
+    /// that holds `..` matches nothing, so it's left out once the real one is known.
+    fn names(&self) -> impl Iterator<Item = &Path> {
+        let is_plain = !self
+            .path
+            .components()
+            .any(|part| part == Component::ParentDir);
+        let given = (is_plain || self.real.is_none()).then_some(self.path.as_path());
+        given.into_iter().chain(self.real.as_deref())
+    }
+}
+
+/// `path`, which is absolute, with each link in the part of it that exists followed. A `..`
+/// takes the parent of what's before it once that's real, as the operating system does.
+fn real(path: &Path) -> PathBuf {
+    let mut real = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                real.pop();
+            }
+            Component::Normal(name) => {
+                real.push(name);
+                if let Ok(found) = real.canonicalize() {
+                    real = found;
+                }
+            }
+            _ => real.push(part),
+        }
+    }
+    real
+}
+
 /// Where this machine has the folders that hold the paths no role writes. One is `None` when
 /// no variable names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folders {
     platform: Platform,
     home: Option<PathBuf>,
-    heelr_config: Option<PathBuf>,
-    heelr_state: Option<PathBuf>,
-    reavr_config: Option<PathBuf>,
-    reavr_state: Option<PathBuf>,
+    heelr_config: Option<Place>,
+    heelr_state: Option<Place>,
+    reavr_config: Option<Place>,
+    reavr_state: Option<Place>,
 }
 
 impl Folders {
     /// The folders on `platform`, where `var` reads an environment variable. A variable set
-    /// to nothing counts as unset.
+    /// to nothing counts as unset. It reads no disk.
     pub fn of(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Self {
         let named = |name: &str| {
             var(name)
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         };
+        let place = |path: Option<PathBuf>| path.map(|path| Place { path, real: None });
         Self {
             platform,
             home: named(match platform {
                 Platform::Linux | Platform::MacOs => "HOME",
                 Platform::Windows => "USERPROFILE",
             }),
-            heelr_config: settings::folder(platform, &var),
-            heelr_state: state::root(platform, &var).ok(),
-            reavr_config: settings::platform_folder(platform, &var)
-                .map(|folder| folder.join("reavr")),
-            reavr_state: named(REAVR_STATE_VARIABLE).or_else(|| {
+            heelr_config: place(settings::folder(platform, &var)),
+            heelr_state: place(state::root(platform, &var).ok()),
+            reavr_config: place(
+                settings::platform_folder(platform, &var).map(|folder| folder.join("reavr")),
+            ),
+            reavr_state: place(named(REAVR_STATE_VARIABLE).or_else(|| {
                 state::platform_folder(platform, &var).map(|folder| folder.join("reavr"))
-            }),
+            })),
         }
     }
 
-    /// The folders for this process. A relative one is under the folder it runs in.
+    /// The folders for this process.
     pub fn from_env() -> Self {
-        let absolute = |folder: Option<PathBuf>| {
-            folder.map(|folder| path::absolute(&folder).unwrap_or(folder))
-        };
-        let folders = Self::of(Platform::current(), |name| env::var_os(name));
+        Self::of(Platform::current(), |name| env::var_os(name)).located()
+    }
+
+    /// The folders with the real path of each, as this machine's disk has it.
+    fn located(self) -> Self {
         Self {
-            platform: folders.platform,
-            home: folders.home,
-            heelr_config: absolute(folders.heelr_config),
-            heelr_state: absolute(folders.heelr_state),
-            reavr_config: absolute(folders.reavr_config),
-            reavr_state: absolute(folders.reavr_state),
+            platform: self.platform,
+            home: self.home,
+            heelr_config: self.heelr_config.map(Place::located),
+            heelr_state: self.heelr_state.map(Place::located),
+            reavr_config: self.reavr_config.map(Place::located),
+            reavr_state: self.reavr_state.map(Place::located),
         }
     }
 
     /// Heelr's config folder, which holds `agents/`.
     pub fn heelr_config(&self) -> Option<&Path> {
-        self.heelr_config.as_deref()
+        self.heelr_config.as_ref().map(|place| place.path.as_path())
     }
 
     /// Each path no role writes: where every platform puts it, and where this machine has it
@@ -193,6 +251,7 @@ impl Folders {
                 .map(|default| Pattern::Home(format!("{default}/{under}")));
             let moved = self
                 .moved(folder)
+                .into_iter()
                 .map(|folder| Pattern::Absolute { folder, under });
             for pattern in homes.into_iter().chain(moved) {
                 // macOS has a program's state and its config in one folder.
@@ -204,36 +263,54 @@ impl Folders {
         patterns
     }
 
-    /// Where this machine has `folder`, when that isn't one of [`Folder::defaults`].
-    fn moved(&self, folder: Folder) -> Option<String> {
-        let place = self.text(match folder {
-            Folder::HeelrConfig => self.heelr_config.as_deref(),
-            Folder::HeelrState => self.heelr_state.as_deref(),
-            Folder::ReavrConfig => self.reavr_config.as_deref(),
-            Folder::ReavrState => self.reavr_state.as_deref(),
-        }?);
-        let is_default = self.home.as_deref().is_some_and(|home| {
+    /// Each path this machine has `folder` at that isn't one of [`Folder::defaults`].
+    fn moved(&self, folder: Folder) -> Vec<String> {
+        let place = match folder {
+            Folder::HeelrConfig => &self.heelr_config,
+            Folder::HeelrState => &self.heelr_state,
+            Folder::ReavrConfig => &self.reavr_config,
+            Folder::ReavrState => &self.reavr_state,
+        };
+        let mut known: Vec<String> = self.home.as_deref().map_or_else(Vec::new, |home| {
             let home = self.text(home);
-            folder.defaults().iter().any(|default| {
-                let default = format!("{home}/{default}");
-                match self.platform {
-                    Platform::Windows => default.eq_ignore_ascii_case(&place),
-                    Platform::Linux | Platform::MacOs => default == place,
-                }
-            })
+            folder
+                .defaults()
+                .map(|default| format!("{home}/{default}"))
+                .to_vec()
         });
-        (!is_default).then_some(place)
+        let defaults = known.len();
+        for name in place.iter().flat_map(Place::names) {
+            let name = self.text(name);
+            if !known.iter().any(|other| self.is_same(other, &name)) {
+                known.push(name);
+            }
+        }
+        known.split_off(defaults)
+    }
+
+    fn is_same(&self, a: &str, b: &str) -> bool {
+        match self.platform {
+            Platform::Windows => a.eq_ignore_ascii_case(b),
+            Platform::Linux | Platform::MacOs => a == b,
+        }
     }
 
     /// `folder` with `/` between its parts and none at its end. The host joined the parts, so
-    /// its separators count on every platform, and `\` counts on Windows too. A character that isn't
-    /// Unicode becomes U+FFFD, which no agent's rule can match.
+    /// its separators count on every platform, and `\` counts on Windows too, where the
+    /// `\\?\` that starts a real path goes. A character that isn't Unicode becomes U+FFFD,
+    /// which no agent's rule can match.
     fn text(&self, folder: &Path) -> String {
-        let separates = |character: char| {
-            path::is_separator(character)
-                || (self.platform == Platform::Windows && character == '\\')
-        };
+        let is_windows = self.platform == Platform::Windows;
+        let separates =
+            |character: char| path::is_separator(character) || (is_windows && character == '\\');
         let text = folder.to_string_lossy().replace(separates, "/");
+        let text = match text.strip_prefix("//?/") {
+            Some(rest) if is_windows => match rest.strip_prefix("UNC/") {
+                Some(share) => format!("//{share}"),
+                None => rest.to_string(),
+            },
+            _ => text,
+        };
         text.trim_end_matches('/').to_string()
     }
 }
