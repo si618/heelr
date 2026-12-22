@@ -179,3 +179,63 @@ fn compare_profiles_compares_the_rest_when_a_file_cannot_be_read() {
         r#"{"agy.toml":"1","pi.toml":"2"}"#
     );
 }
+
+/// A folder where the news log goes fails every append to it.
+#[test]
+fn compare_profiles_posts_a_change_again_when_its_news_was_not_written() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    compared(&space);
+    write(&root, "pi.toml", "1");
+    let log = space.dir().join("news.jsonl");
+    fs::create_dir(&log).unwrap();
+    compare_profiles(&space, 9).unwrap_err();
+    fs::remove_dir(&log).unwrap();
+
+    let news = compared(&space);
+
+    assert_eq!(news.len(), 1);
+    assert_eq!(compared(&space), Vec::<String>::new());
+}
+
+/// Reading a named pipe waits for a writer, so the comparison runs in a thread that a
+/// failure leaves behind.
+#[cfg(unix)]
+#[test]
+fn compare_profiles_passes_over_a_named_pipe() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    write(&root, "pi.toml", "1");
+    compared(&space);
+    let made = std::process::Command::new("mkfifo")
+        .arg(root.path().join("config/agents/x.toml"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    write(&root, "pi.toml", "2");
+    let (done, waits) = std::sync::mpsc::channel();
+
+    std::thread::spawn(move || done.send(compare_profiles(&space, 9).unwrap()));
+    let found = waits.recv_timeout(std::time::Duration::from_secs(10));
+
+    let found = found.expect("the comparison read the pipe");
+    assert_eq!(found.news.len(), 1);
+    assert_eq!(not_compared(&Ok(found)), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn compare_profiles_compares_the_file_a_link_names() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    write(&root, "pi.txt", "1");
+    let agents = root.path().join("config/agents");
+    std::os::unix::fs::symlink(agents.join("pi.txt"), agents.join("pi.toml")).unwrap();
+    compared(&space);
+    write(&root, "pi.txt", "2");
+
+    let news = compared(&space);
+
+    assert_eq!(news.len(), 1);
+    assert!(news[0].starts_with("`agents/pi.toml` changed"), "{news:?}");
+}

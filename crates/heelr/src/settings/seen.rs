@@ -32,10 +32,6 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
         Level::Session => SESSION_SEEN,
         Level::User => USER_SEEN,
     });
-    let failed = |source| Error::State {
-        path: path.clone(),
-        source,
-    };
     let (mut copy, was) = open_copy(&path)?;
     let text = match fs::read_to_string(&place.file) {
         Ok(text) => text,
@@ -56,18 +52,16 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
             let news = if was == text {
                 Vec::new()
             } else {
-                rewrite_copy(&mut copy, &text).map_err(failed)?;
-                vec![News::setting(
+                let news = vec![News::setting(
                     at,
                     format!(
                         "{error:#}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
                         space_id(space)
                     ),
-                )]
+                )];
+                post(space, &news, &mut copy, &text, &path)?;
+                news
             };
-            for item in &news {
-                space.news().append(item)?;
-            }
             return Ok(news);
         }
         Err(error) => return Err(error.into()),
@@ -89,11 +83,7 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
         })
         .collect();
     if was != text {
-        rewrite_copy(&mut copy, &text).map_err(failed)?;
-    }
-    let log = space.news();
-    for item in &news {
-        log.append(item)?;
+        post(space, &news, &mut copy, &text, &path)?;
     }
     Ok(news)
 }
@@ -127,8 +117,29 @@ fn space_id(space: &Space) -> String {
         .unwrap_or_default()
 }
 
+/// Posts `news` in `space`, and then makes the locked `copy` at `path` hold `text`. In that
+/// order no failure loses the news: when a line isn't written the copy stays as it was, so
+/// the next reader posts every line again, some of them a second time.
+pub(super) fn post(
+    space: &Space,
+    news: &[News],
+    copy: &mut File,
+    text: &str,
+    path: &Path,
+) -> anyhow::Result<()> {
+    let log = space.news();
+    for item in news {
+        log.append(item)?;
+    }
+    rewrite_copy(copy, text).map_err(|source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Ok(())
+}
+
 /// Makes the locked `copy` hold `text` alone.
-pub(super) fn rewrite_copy(copy: &mut File, text: &str) -> io::Result<()> {
+fn rewrite_copy(copy: &mut File, text: &str) -> io::Result<()> {
     copy.set_len(0)?;
     copy.seek(SeekFrom::Start(0))?;
     copy.write_all(text.as_bytes())

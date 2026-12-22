@@ -243,3 +243,35 @@ fn compare_refuses_an_engineers_file_that_is_not_settings() {
 
     assert_matches!(error_of(&result), Some(Error::Settings { .. }));
 }
+
+/// A folder where the news log goes fails every append to it. A user level's change and a
+/// space's own file that isn't settings are posted from two places.
+#[test]
+fn compare_posts_a_change_again_when_its_news_was_not_written() {
+    for is_own_file in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let space = space_in(&root, "sp1");
+        read_news(&space);
+        let file = if is_own_file {
+            space.dir().join(FILE)
+        } else {
+            user(&space).file
+        };
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let text = if is_own_file {
+            "not settings"
+        } else {
+            r#"{"news": {"days": 7}}"#
+        };
+        fs::write(&file, text).unwrap();
+        let log = space.dir().join("news.jsonl");
+        fs::create_dir(&log).unwrap();
+        levels(&space, 9).unwrap_err();
+        fs::remove_dir(&log).unwrap();
+
+        let news = read_news(&space);
+
+        assert_eq!(news.len(), 1, "is_own_file: {is_own_file}");
+        assert_eq!(read_news(&space), Vec::<String>::new());
+    }
+}

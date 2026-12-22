@@ -21,7 +21,9 @@ pub const PROFILES_SEEN: &str = "agents.seen.json";
 type Files = BTreeMap<String, String>;
 
 /// The names of the profile files in the config folder `config`, sorted: each `<name>.toml`
-/// in its `agents/` that isn't a folder. An `agents/` that isn't there holds none.
+/// in its `agents/` that's a regular file or a link to one, because reading a named pipe would
+/// wait for a writer. One that can't be looked up counts, so its reader says why. An `agents/`
+/// that isn't there holds none.
 ///
 /// # Errors
 ///
@@ -34,7 +36,11 @@ pub fn profile_files(config: &Path) -> Result<Vec<String>, Error> {
     })?;
     files.retain(|name| {
         let file = folder.join(name);
-        file.extension().is_some_and(|end| end == "toml") && !file.is_dir()
+        file.extension().is_some_and(|end| end == "toml")
+            && match fs::metadata(&file) {
+                Ok(found) => found.is_file(),
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            }
     });
     Ok(files)
 }
@@ -109,11 +115,7 @@ pub fn compare_profiles(space: &Space, at: u64) -> anyhow::Result<Compared> {
     }
     let news = before.map_or_else(Vec::new, |before| changed(&before, &now, at));
     let text = serde_json::to_string(&now)?;
-    seen::rewrite_copy(&mut copy, &text).map_err(|source| Error::State { path, source })?;
-    let log = space.news();
-    for item in &news {
-        log.append(item)?;
-    }
+    seen::post(space, &news, &mut copy, &text, &path)?;
     Ok(Compared {
         news,
         unread: unread_files,

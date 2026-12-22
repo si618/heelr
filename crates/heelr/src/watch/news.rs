@@ -54,9 +54,9 @@ pub enum Kind {
     /// A setting at the user or the session level changed since the space's last-seen copy,
     /// a space's own file isn't settings, or writing that file afresh dropped a value. A
     /// change its log doesn't record says so. A profile file in `agents/` that was added,
-    /// changed, or removed is this kind too. It's no run's news, so its `run` and `address` are empty,
-    /// and its `detail` names the key, the level, and the values, or the profile file and what
-    /// happened to it. Only the log takes it.
+    /// changed, or removed is this kind too. It's no run's news, so its `run` and `address`
+    /// are empty, and its `detail` names the key, the level, and the values, or the profile
+    /// file and what happened to it. Only the log takes it.
     Setting,
 }
 
