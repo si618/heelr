@@ -4,9 +4,8 @@ on:
   # The default types. An edited title or description runs pr-text.yml alone, so an edit
   # never cancels or repeats the jobs here.
   pull_request:
-  # A pull request can only restore caches saved on its own ref or on main, so
-  # without a run on main after each merge, every pull request restores the cache
-  # from the last weekly run and discards it as older than --max-cache-age.
+  # Runs on main after each merge save the results for newly merged links, because a pull
+  # request can only restore caches saved on its own ref or on main.
   push:
     branches: [main]
   # The merge queue runs the required checks on the commit it would merge.
@@ -248,7 +247,10 @@ jobs:
         with:
           tool: just@1.59.0,lychee@0.24.2
 
+      # Weekly and manual runs request every link last checked over a day ago. Other runs
+      # reuse results for 8 days, so most last until the next weekly run.
       - name: Check links
         env:
+          MAX_CACHE_AGE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1d' || '8d' }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: just links
+        run: just links "$MAX_CACHE_AGE"
