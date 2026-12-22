@@ -142,3 +142,135 @@ fn watch_cancels_the_nudge_hc_holds_once_the_space_is_paused_and_sends_it_after_
     let sent = hc.sent.borrow();
     assert_eq!(*sent, [("t1".to_string(), NUDGE.to_string())], "{out}");
 }
+
+#[test]
+fn watch_makes_no_news_of_a_turn_the_pause_ended_until_the_agent_is_resumed() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    crate::pause::fixture::pause_stopping(folder.path(), "sp1", 1, &[("t2", 0), ("t3", 0)]);
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                drover("t1"),
+                worker("t2", "reached", Some("working"), 0),
+                worker("t3", "unreached", Some("working"), 0),
+                worker("t4", "asked", Some("working"), 0),
+            ]),
+            status("t2", "idle"),
+            status("t3", "idle"),
+            status("t4", "idle"),
+        ],
+        later_events: RefCell::new(VecDeque::from([vec![
+            status("t2", "working"),
+            status("t2", "idle"),
+            Event::Heartbeat,
+            Event::Heartbeat,
+        ]])),
+        ..FakeHc::default()
+    };
+    let runs = || -> Vec<String> {
+        let read = space.news().read::<News>().unwrap();
+        read.records.into_iter().map(|news| news.run).collect()
+    };
+    let while_paused = RefCell::new(None);
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| {
+            let first = while_paused.borrow().is_none();
+            if first {
+                while_paused.replace(Some(runs()));
+                // `heelr resume` couldn't reach t3, so the space stays paused with it alone.
+                crate::pause::fixture::pause_stopping(folder.path(), "sp1", 1, &[("t3", 0)]);
+            }
+            first
+        },
+    );
+
+    assert_eq!(while_paused.into_inner(), Some(vec!["asked".to_string()]));
+    assert_eq!(runs(), ["asked", "reached"]);
+}
+
+#[test]
+fn watch_makes_news_of_a_turn_started_by_hand_after_the_stopped_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    crate::pause::fixture::pause_stopping(folder.path(), "sp1", 1, &[("t2", 4), ("t3", 4)]);
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![
+                worker("t2", "by-hand", Some("working"), 4),
+                worker("t3", "stopped", Some("working"), 4),
+            ]),
+            status("t2", "idle"),
+            status("t3", "idle"),
+            status("t2", "working"),
+            status("t2", "idle"),
+        ],
+        ..FakeHc::default()
+    };
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut Vec::new(),
+        false,
+        |_| false,
+    );
+
+    let made: Vec<(String, Kind)> = space
+        .news()
+        .read::<News>()
+        .unwrap()
+        .records
+        .into_iter()
+        .map(|news| (news.run, news.kind))
+        .collect();
+    assert_eq!(made, [("by-hand".to_string(), Kind::TurnEnded)]);
+}
+
+#[test]
+fn watch_says_a_pause_it_could_not_read_and_makes_the_news() {
+    let folder = tempfile::tempdir().unwrap();
+    let space = Space::new(folder.path(), "sp1").unwrap();
+    write_whole(&space.paused(), "not a pause").unwrap();
+    let hc = FakeHc {
+        events: vec![
+            Event::Snapshot(vec![worker("t2", "fix-anchors", Some("working"), 0)]),
+            status("t2", "idle"),
+        ],
+        ..FakeHc::default()
+    };
+    let mut out = Vec::new();
+
+    let _ = watch(
+        &hc,
+        folder.path(),
+        None,
+        Some("sp1"),
+        || 5,
+        &mut out,
+        false,
+        |_| false,
+    );
+
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("couldn't read which agents `heelr pause` stopped"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("couldn't read what the runs reported"),
+        "{out}"
+    );
+    assert_eq!(space.news().read::<News>().unwrap().records.len(), 1);
+}

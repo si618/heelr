@@ -135,7 +135,7 @@ Mods can't share code, and copies of shared code in every mod drift apart. Heelr
   - `watcher-heartbeat`: when the watcher last called `hc` or read an event from `hc events`, so a command can tell a stuck watcher from a working one
   - `watcher-debug`: written by `heelr up --debug`, and removed by `heelr up` without it, so a watcher started again runs with `--debug` as `heelr up` started it
   - `watcher-down`: written by `heelr down`, and removed by `heelr up`, so nothing starts the watcher in between
-  - `paused.json`: written by `heelr pause`, with when it paused the space, each agent's status then, and the agents whose stop key it pressed, and removed by `heelr resume` once it has told each of them to carry on. While it's there, the watcher holds its news and reviews, and `heelr up` and `heelr run start` refuse
+  - `paused.json`: written by `heelr pause`, with when it paused the space, each agent's status and count of turns then, and the agents whose stop key it pressed, and removed by `heelr resume` once it has told each of them to carry on, except a worker that already has. While it's there, the watcher holds its news and reviews, and `heelr up` and `heelr run start` refuse
   - `handing.lock`: locked by `heelr review follow-up --now` and `heelr review more` from the record of the work they hand a worker until they know whether its line went, and shared by the watcher while it reads that work, so it never reads work whose outcome is still coming. The watcher tries for it for 250 ms and doesn't wait longer: while a command holds it, the watcher leaves handed work for the label the command sets once it releases the lock, or for its next heartbeat. A command takes it after the review's log, as `follow-up` does, and takes `inbox.jsonl` only inside it, as the watcher does, so none waits on another in a circle
   - `clean.lock`: locked by `heelr clean --yes` while it removes, so a list taken meanwhile says so. It holds why the last removal failed and what it was to take, and nothing once one succeeds
   - `watcher.lock`: locked by `heelr down` while it holds and ends the watcher, by `heelr up` from before it lists the terminals until its drover has started, and by another command while it decides to start the watcher, so they take turns
@@ -190,7 +190,7 @@ Not built yet:
 
 `heelr up`, built in Phase 1, starts a space's drover and its watcher. `heelr up --prompt` ends a new drover's task with the engineer's first request, and a drover that's already running doesn't get it. The drover starts each worker with `heelr run start`. A worker reports with `heelr run status` and hands in its run with `heelr run deliver`, which runs the repository's checks. The watcher turns status changes into news for the drover, and `heelr inbox` lists what waits on the engineer.
 
-`heelr pause` pauses a space: it stops each working agent's turn with `hc interrupt`, and the watcher holds its news and reviews until `heelr resume` tells each agent it stopped to carry on. It's the engineer's, as [Principle 3](#principles) is, and the drover's instructions name neither.
+`heelr pause` pauses a space: it stops each working agent's turn with `hc interrupt`, and the watcher holds its news and reviews until `heelr resume` tells each agent it stopped to carry on, except a worker that already has. It's the engineer's, as [Principle 3](#principles) is, and the drover's instructions name neither.
 
 For each part as built, see [docs/drover.md](docs/drover.md): starting, delegating, progress, news, the inbox, pausing, checks, and worktrees.
 

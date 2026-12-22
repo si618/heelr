@@ -247,6 +247,7 @@ fn delivered(unchanged: bool) -> Space {
         ready_at: Some(4),
         unchanged: Some(unchanged),
         done_at: None,
+        stopped: None,
     }
 }
 
@@ -449,6 +450,7 @@ fn handed_says_a_turn_that_ended_unseen_ended_its_turn_when_nothing_can_compare_
         ready_at: Some(4),
         unchanged: None,
         done_at: None,
+        stopped: None,
     };
 
     let made = tracker.handed(

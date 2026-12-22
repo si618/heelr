@@ -446,7 +446,8 @@ pub fn note_paused(items: &mut Vec<Item>, paused: Option<u64>) {
 
 /// The inbox of what `gathered` holds, at the time `at`, for `heelr inbox` and `heelr
 /// status` alike. While the space is paused, news waits for the drover on purpose, so no
-/// item says it hasn't been told.
+/// item says it hasn't been told, and a worker whose last turn the pause ended waits on
+/// `heelr resume`, so it isn't listed as having ended its turn.
 pub(crate) fn of_gathered(gathered: &Gathered, at: u64) -> Vec<Item> {
     let Gathered {
         terminals,
@@ -461,6 +462,15 @@ pub(crate) fn of_gathered(gathered: &Gathered, at: u64) -> Vec<Item> {
         ..
     } = gathered;
     let mut items = items(terminals, news, places, at);
+    if let Some(paused) = paused {
+        items.retain(|item| {
+            item.why != Why::TurnEnded
+                || !terminals.iter().any(|entry| {
+                    entry.address == item.address
+                        && paused.stopped_turn(&entry.address, entry.turns)
+                })
+        });
+    }
     note_waiting(&mut items, waiting);
     note_unsent(&mut items, unsent, terminals, news);
     if paused.is_none() {
@@ -1171,6 +1181,63 @@ mod tests {
         assert_eq!(
             inbox.to_text(),
             "space sp1\n       paused         space, since 1970-01-01 00:00 UTC: run `heelr resume`"
+        );
+    }
+
+    #[test]
+    fn inbox_leaves_out_only_the_turns_the_pause_ended() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut hc = a_space_that_is_up();
+        for (address, run, turns) in [
+            ("t3", "stopped", 1),
+            ("t4", "asked", 1),
+            ("t5", "told", 1),
+            ("t6", "carried-on", 2),
+        ] {
+            let mut worker = crate::hc::fake::terminal(
+                address,
+                &[
+                    (SPACE_LABEL, "sp1"),
+                    (ROLE_LABEL, "worker"),
+                    (RUN_LABEL, run),
+                ],
+            );
+            worker.status = Some(crate::hc::fake::reported("idle"));
+            worker.turn = turns;
+            hc.terminals.push(worker);
+        }
+        let space = Space::new(folder.path(), "sp1").unwrap();
+        space
+            .news()
+            .append(&news(5, Kind::TurnEnded, "told", "t5", None))
+            .unwrap();
+        crate::pause::fixture::pause_stopping(
+            folder.path(),
+            "sp1",
+            7,
+            &[("t3", 0), ("t5", 0), ("t6", 0)],
+        );
+
+        let paused = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
+        std::fs::remove_file(space.paused()).unwrap();
+        let resumed = inbox(&hc, folder.path(), Some("sp1"), 9).unwrap();
+
+        assert_eq!(
+            whys(&paused.items),
+            [
+                (Why::Paused, ""),
+                (Why::TurnEnded, "t4"),
+                (Why::TurnEnded, "t6")
+            ]
+        );
+        assert_eq!(
+            whys(&resumed.items),
+            [
+                (Why::TurnEnded, "t3"),
+                (Why::TurnEnded, "t4"),
+                (Why::TurnEnded, "t6"),
+                (Why::TurnEnded, "t5")
+            ]
         );
     }
 

@@ -50,6 +50,8 @@ struct Runs<'a> {
     space: &'a Space,
     /// Why the progress log couldn't be read, when it couldn't.
     unread: Option<anyhow::Error>,
+    /// Why `paused.json` couldn't be read, when it couldn't.
+    pause_unread: Option<anyhow::Error>,
 }
 
 impl tracker::Runs for Runs<'_> {
@@ -69,6 +71,15 @@ impl tracker::Runs for Runs<'_> {
             .map_err(|error| self.unread = Some(error.into()))
             .ok()
             .flatten()
+    }
+
+    fn stopped(&mut self, address: &str, turns: u64) -> bool {
+        // A pause that can't be read stops nobody, so a turn's end is news and isn't lost.
+        crate::pause::read(self.space)
+            .map_err(|error| self.pause_unread = Some(error))
+            .ok()
+            .flatten()
+            .is_some_and(|paused| paused.stopped_turn(address, turns))
     }
 }
 
@@ -486,6 +497,7 @@ fn tell_verdicts(
                         let mut runs = Runs {
                             space,
                             unread: None,
+                            pause_unread: None,
                         };
                         let reach = decided.reach.clone();
                         let made =
@@ -589,6 +601,7 @@ fn tell_handed(
                 let mut runs = Runs {
                     space,
                     unread: None,
+                    pause_unread: None,
                 };
                 let made =
                     tracker.handed(&work.run, detail.clone(), at, work.reach.clone(), &mut runs);
@@ -640,6 +653,7 @@ fn review_ended(
     let mut runs = Runs {
         space,
         unread: None,
+        pause_unread: None,
     };
     let news = tracker.reviewed(run, kind, detail, at, &mut runs);
     if let Some(error) = runs.unread {
@@ -1070,6 +1084,7 @@ pub fn watch(
     let mut copy_trouble = Complaint::default();
     let mut ask_trouble = Complaint::default();
     let mut progress_trouble = Complaint::default();
+    let mut pause_trouble = Complaint::default();
     // The last trouble with each submission that waits for a blocked worker.
     let mut waiting_trouble: BTreeMap<String, Complaint> = BTreeMap::new();
 
@@ -1307,12 +1322,21 @@ pub fn watch(
             let mut runs = Runs {
                 space: &folder,
                 unread: None,
+                pause_unread: None,
             };
             let mut news = tracker.apply(event, at, &mut runs);
             if let Some(error) = runs.unread {
                 progress_trouble.say(
                     &mut journal,
                     format!("couldn't read what the runs reported: {error:#}"),
+                );
+            }
+            if let Some(error) = runs.pause_unread {
+                pause_trouble.say(
+                    &mut journal,
+                    format!(
+                        "couldn't read which agents `heelr pause` stopped, so the end of a turn it stopped is news: {error:#}"
+                    ),
                 );
             }
             if tracker.take_new_drover() {

@@ -44,6 +44,7 @@ fn watcher_makes_no_failed_news_for_a_terminal_that_run_done_ended() {
     let mut runs = Runs {
         space: &folder,
         unread: None,
+        pause_unread: None,
     };
     let mut tracker = Tracker::new(&[]);
     let snapshot = Event::Snapshot(hc.terminals.clone());
@@ -93,6 +94,7 @@ fn start_watching(folder: &Space, hc: &FakeHc, at: u64) -> (Tracker, Vec<News>) 
     let mut runs = Runs {
         space: folder,
         unread: None,
+        pause_unread: None,
     };
     let mut tracker = Tracker::new(&folder.news().read::<News>().unwrap().records);
     let made = tracker.apply(Event::Snapshot(hc.terminals.clone()), at, &mut runs);
@@ -189,6 +191,7 @@ fn watcher_that_starts_after_a_clean_reports_a_worker_that_ends_while_it_runs() 
     let mut runs = Runs {
         space: &folder,
         unread: None,
+        pause_unread: None,
     };
 
     let ended = tracker.apply(finished("t3", Some(129)), at + 1, &mut runs);
