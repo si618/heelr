@@ -2,10 +2,12 @@
 //! the `heelr` command, so tests can call it without starting a process.
 
 pub mod ask;
+mod change;
 pub mod checks;
 pub mod clean;
 pub mod commands;
 pub mod comments;
+pub mod decisions;
 pub mod demo;
 pub mod diff;
 pub mod dock;
@@ -14,15 +16,13 @@ pub mod down;
 pub mod drover_label;
 pub mod error;
 pub mod findings;
+pub mod finish;
 pub mod fixes;
-pub mod follow_ups;
 pub mod git;
-pub mod handed;
 pub mod hc;
 pub mod inbox;
 pub mod learn;
 pub mod limits;
-pub mod marks;
 #[cfg(test)]
 mod mod_types;
 pub mod news_wait;
@@ -32,6 +32,7 @@ pub mod process;
 pub mod profile;
 pub mod publish_artifact;
 pub mod publish_file;
+pub mod reach;
 pub mod reflect;
 pub mod report;
 pub mod review;
@@ -49,8 +50,8 @@ pub mod stamp;
 pub mod start;
 pub mod state;
 pub mod status;
-mod subjects;
 pub mod submit;
+pub mod threads;
 pub mod unsent;
 pub mod up;
 pub mod usage;

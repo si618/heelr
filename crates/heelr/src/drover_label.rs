@@ -5,8 +5,8 @@ use serde::Serialize;
 
 use crate::hc::{Hc, ROLE_LABEL, Role, VERDICT_LABEL, find_labelled};
 
-/// What came of labelling the space's drover with a verdict that `heelr review submit`
-/// recorded. The submission stands whatever it is, and the watcher tells the verdict at its
+/// What came of labelling the space's drover with a verdict that `heelr review send`
+/// or `heelr review approve` recorded. The submission stands whatever it is, and the watcher tells the verdict at its
 /// next heartbeat when the drover wasn't labelled.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
@@ -21,8 +21,7 @@ pub enum DroverLabel {
 }
 
 /// Sets `heelr.verdict` on the space's live drover to `value`, so the watcher hears at once
-/// of what the command just recorded: a verdict, or work handed to a worker. It says what
-/// came of it. `listed` is the drover a listing of the space already found, if the command
+/// of what the command just recorded, and says what came of it. `listed` is the drover a listing of the space already found, if the command
 /// made one. The record is already kept, and the watcher reads it at its next heartbeat
 /// anyway, so neither a space with no drover nor a label `hc` refuses fails the command.
 pub(crate) fn tell_drover(
@@ -56,7 +55,7 @@ pub(crate) fn tell_drover(
 #[cfg(test)]
 mod tests {
     /// The modules that use the label, which it mustn't use back.
-    const USERS: [&str; 2] = ["submit", "handed"];
+    const USERS: [&str; 1] = ["submit"];
 
     #[test]
     fn drover_label_depends_on_no_module_that_uses_it() {
@@ -68,18 +67,5 @@ mod tests {
             .collect();
 
         assert_eq!(used, [""; 0]);
-    }
-
-    #[test]
-    fn handed_does_not_depend_on_submit_which_depends_on_it() {
-        let handed = include_str!("handed.rs");
-        let submit = include_str!("submit.rs");
-
-        let both = [
-            handed.contains(&format!("crate::{}", "submit")),
-            submit.contains(&format!("crate::{}", "handed")),
-        ];
-
-        assert_eq!(both, [false, true], "sibling modules depend one way");
     }
 }

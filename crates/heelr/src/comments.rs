@@ -1,7 +1,7 @@
 //! What the engineer says about a round: a comment on a line, a range of lines, a file,
 //! or the round as a whole. `heelr review comment` adds it to the review's threads log
 //! beside the reviewers' findings, where it's pending until a submission sends it, and `heelr review diff` puts it on its row.
-//! `heelr review submit` sends it to the run's worker. A question asked with
+//! `heelr review send` sends it to the run's worker. A question asked with
 //! `heelr review ask` is a comment that went to the worker at once.
 
 use std::fmt::Write as _;
@@ -9,8 +9,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::decisions::{self, Action};
 use crate::error::{Error, advice};
-use crate::findings::{self, Entry, Reply};
+use crate::findings::{self, Entry};
 use crate::git;
 use crate::review::{self, Round};
 use crate::state::{Amend, Space};
@@ -52,6 +53,14 @@ pub struct Comment {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub asked: bool,
+    /// What it asks of the change. A question asks nothing until it's decided.
+    #[serde(default, skip_serializing_if = "Action::is_fix")]
+    #[cfg_attr(test, ts(as = "Option<Action>", optional))]
+    pub action: Action,
+    /// What to stop raising in this run, on one that leaves something as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub kind: Option<String>,
 }
 
 impl Comment {
@@ -99,6 +108,9 @@ pub struct Said {
     pub end_line: Option<u32>,
     pub side: Side,
     pub body: String,
+    pub action: Action,
+    /// What to stop raising in this run.
+    pub kind: Option<String>,
 }
 
 /// What `heelr review comment` did.
@@ -114,8 +126,8 @@ impl Commented {
     /// The result as the engineer sees it in a terminal.
     pub fn to_text(&self) -> String {
         format!(
-            "pending on round {}: {}",
-            self.comment.round,
+            "`{}`, and goes when you finish: {}",
+            self.comment.action.name(),
             self.comment.to_line()
         )
     }
@@ -177,6 +189,8 @@ pub(crate) struct Draft {
     end_line: Option<u32>,
     body: String,
     code: Option<String>,
+    action: Action,
+    kind: Option<String>,
 }
 
 impl Draft {
@@ -205,6 +219,8 @@ impl Draft {
             body: self.body.clone(),
             code: self.code.clone(),
             asked,
+            action: self.action,
+            kind: self.kind.clone(),
         }
     }
 }
@@ -245,6 +261,8 @@ pub(crate) fn draft(space: &Space, folder: &Path, said: Said) -> anyhow::Result<
         end_line: said.end_line.or(said.line).filter(|_| on_line),
         body,
         code,
+        action: said.action,
+        kind: decisions::said(said.kind).filter(|_| said.action == Action::Leave),
     })
 }
 
@@ -353,8 +371,8 @@ pub fn edit(space: &Space, folder: &Path, id: &str, body: &str) -> anyhow::Resul
 }
 
 /// Removes a pending comment of the review of the worktree `folder` is in. A comment that
-/// went to the worker is refused, and so is one the worker answered: its answer, a mark,
-/// and a follow-up name its id, which a later comment could take.
+/// went to the worker is refused, and so is one the worker answered: its answer
+/// names its id, which a later comment could take.
 ///
 /// # Errors
 ///
@@ -372,7 +390,7 @@ pub fn remove(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Changed>
                 .any(|entry| matches!(entry, Entry::Reply(reply) if reply.on == id));
             if answered {
                 return Err(Error::CommentAnswered { id: id.to_string() }
-                    .advise("change it, or follow up on it"));
+                    .advise("change it with `--edit`"));
             }
             Ok(comment)
         },
@@ -386,40 +404,6 @@ pub fn remove(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Changed>
         removed: true,
         comment,
     })
-}
-
-/// The comments made on round `n` of the review of `worktree`, the earliest first.
-///
-/// # Errors
-///
-/// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn of_round(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Comment>> {
-    let entries: Vec<Entry> = space.threads(worktree).read()?.records;
-    Ok(entries
-        .into_iter()
-        .filter_map(|entry| match entry {
-            Entry::Comment(comment) if comment.round == n => Some(comment),
-            _ => None,
-        })
-        .collect())
-}
-
-/// What the worker answered to `comments`, in the order it answered.
-///
-/// # Errors
-///
-/// Returns [`Error::State`] when the review's threads log can't be read.
-pub fn replies(space: &Space, worktree: &str, comments: &[Comment]) -> anyhow::Result<Vec<Reply>> {
-    let entries: Vec<Entry> = space.threads(worktree).read()?.records;
-    Ok(entries
-        .into_iter()
-        .filter_map(|entry| match entry {
-            Entry::Reply(reply) if comments.iter().any(|comment| comment.id == reply.on) => {
-                Some(reply)
-            }
-            _ => None,
-        })
-        .collect())
 }
 
 #[cfg(test)]

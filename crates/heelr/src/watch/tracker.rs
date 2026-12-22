@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::news::{Kind, News};
-use crate::handed::Reach;
+use crate::reach::Reach;
 use crate::hc::{
     AgentState, DONE_LABEL, Detail, Event, PROGRESS_LABEL, RUN_LABEL, Reported, Role, VERDICT_LABEL,
 };
@@ -209,7 +209,7 @@ struct Stopped {
     beats: u8,
 }
 
-/// Whether a terminal's `heelr.verdict` label says `heelr review submit` recorded a verdict
+/// Whether a terminal's `heelr.verdict` label says `heelr review send` recorded a verdict
 /// since the label was `last`. A `labels` event carries every label the terminal has, and
 /// the Herdr app sets its own often, so only a new value of this one counts.
 fn verdict_changed(last: Option<&String>, now: Option<&String>) -> bool {

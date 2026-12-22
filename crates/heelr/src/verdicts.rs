@@ -1,19 +1,17 @@
-//! The engineer's verdict as news of a run. `heelr review submit` records an approval, a
-//! request for changes, or a submission that sends the worker something, in the space's
-//! `inbox.jsonl`. The space's watcher makes the run's news of it, tells the drover, and
-//! records that it did. A comment decides nothing, so it's news only of the work it sends.
-
-use std::fmt::Write as _;
+//! How the engineer finished a round, as news of its run. `heelr review send` and
+//! `heelr review approve` record it in the space's `inbox.jsonl`. The space's watcher makes
+//! the run's news of it, tells the drover, and records that it did.
 
 use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
 use crate::error::Error;
+use crate::decisions::Action;
 use crate::findings::Entry;
-use crate::handed::Reach;
+use crate::reach::Reach;
 use crate::review::Round;
 use crate::state::Space;
-use crate::submit::{Submission, Verdict};
+use crate::submit::{Finish, Submission};
 use crate::watch::Kind;
 
 /// A verdict of the engineer's that the watcher makes news of.
@@ -27,7 +25,8 @@ pub struct Decided {
     pub round: u32,
     /// The run last delivered in the round's worktree, whose news it is.
     pub run: String,
-    pub verdict: Verdict,
+    #[serde(alias = "verdict")]
+    pub finish: Finish,
     /// When the engineer submitted it, in milliseconds since the Unix epoch.
     pub at: u64,
     /// Where the submission found the run's worker, when it sent the worker something and
@@ -57,31 +56,23 @@ enum Record {
     Other,
 }
 
-/// Records the verdict of `submission` for the watcher, as news of `run`, and returns
-/// whether it did. A verdict that `repeats` one the round already had, and a comment, are
-/// recorded only when the submission sends the worker something.
+/// Records `submission` for the watcher, as news of `run`.
 pub(crate) fn keep(
     space: &Space,
     worktree: &str,
     submission: &Submission,
     run: &str,
-    repeats: bool,
     reach: Option<Reach>,
-) -> anyhow::Result<bool> {
-    let decides = submission.verdict != Verdict::Comment && !repeats;
-    if !decides && sent(submission).is_none() {
-        return Ok(false);
-    }
+) -> anyhow::Result<()> {
     space.inbox().append(&Record::Decided(Decided {
         worktree: worktree.to_string(),
         submission: submission.id.clone(),
         round: submission.round,
         run: run.to_string(),
-        verdict: submission.verdict,
+        finish: submission.finish,
         at: submission.at,
         reach,
-    }))?;
-    Ok(true)
+    }))
 }
 
 /// The verdicts in the space that the watcher hasn't made news of, the earliest first.
@@ -107,7 +98,7 @@ pub fn untold(space: &Space) -> anyhow::Result<Vec<Decided>> {
 
 /// Records that the watcher is done with `decided`, so it's news once. A verdict whose
 /// work the watcher tells as news of its run, as `sends` says, ends the run's earlier
-/// reach, as [`crate::handed::told`] does.
+/// reach, as [`crate::reach::reaches`] does.
 pub(crate) fn told(space: &Space, decided: &Decided, at: u64, sends: bool) -> anyhow::Result<()> {
     space.inbox().append(&Record::Told {
         worktree: decided.worktree.clone(),
@@ -126,32 +117,22 @@ pub(crate) enum Announced {
     Nothing(String),
 }
 
-/// What `submission` sends its worker besides its verdict, as the news says it, such as
-/// `comments C1 and C2, and a note on the round`. `None` when it sends nothing.
-fn sent(submission: &Submission) -> Option<String> {
-    let listed = |ids: &[String], one: &str, many: &str| match ids {
-        [] => None,
-        [id] => Some(format!("{one} {id}")),
-        ids => Some(format!("{many} {}", joined(ids))),
+/// The threads that `submission`, at `place` in `entries`, sent back to fix, and the ones it
+/// left as they are. It reads each decision as it stood then.
+fn outcome(entries: &[Entry], place: usize, submission: &Submission) -> [Vec<String>; 2] {
+    let action = |id: &String| {
+        entries[..place].iter().rev().find_map(|entry| match entry {
+            Entry::Decision(made) if made.on == *id => Some(made.action),
+            Entry::Comment(comment) if comment.id == *id => Some(comment.action),
+            _ => None,
+        })
     };
-    let parts: Vec<String> = [
-        listed(&submission.comments, "comment", "comments"),
-        listed(&submission.marks, "a mark on", "marks on"),
-        listed(&submission.follow_ups, "a follow-up on", "follow-ups on"),
-        listed(
-            &submission.agreed,
-            "the change it agreed to on",
-            "the changes it agreed to on",
-        ),
-        submission
-            .body
-            .as_ref()
-            .map(|_| "a note on the round".to_string()),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    (!parts.is_empty()).then(|| joined(&parts))
+    [Action::Fix, Action::Leave].map(|wanted| {
+        let ids = submission.decisions.iter().chain(&submission.comments);
+        ids.filter(|id| action(id) == Some(wanted))
+            .cloned()
+            .collect()
+    })
 }
 
 /// `items` as a sentence lists them: `a`, `a and b`, or `a, b, and c`.
@@ -164,17 +145,12 @@ fn joined(items: &[String]) -> String {
     }
 }
 
-/// What `decided` is to its run now, in the order the drover hears it: the verdict, then
-/// the work it sent. An approval is of the work as its round froze it, so one of a round
-/// that isn't the review's latest approves nothing: the worker has delivered since. A
-/// request for changes is news whatever round it's on, because the worker has the changes
-/// to make, and its news says what was sent. A comment, and a verdict the round already
-/// had, decide nothing. A submission that sends the worker something besides a request for
-/// changes is news that the run has work again, which the watcher makes only of a run that
-/// waits on the engineer. A verdict whose submission the review's log doesn't hold was
-/// taken out again when its worker couldn't be reached, so it's no news. The next
-/// submission takes the same id, so the log's one has to be of the same moment and give
-/// the same verdict.
+/// What `decided` is to its run now, in the order the drover hears it. An approval is of the
+/// work as its round froze it, so one of a round that isn't the review's latest approves
+/// nothing: the worker has delivered since. One that leaves something as it is also gives the
+/// run's worker a turn, so it's work the run was sent. A submission the review's log doesn't
+/// hold was taken out again when its worker couldn't be reached, so it's no news. The next one
+/// takes the same id, so the log's one has to be of the same moment and do the same.
 pub(crate) fn announce(space: &Space, decided: &Decided) -> anyhow::Result<Vec<Announced>> {
     let Decided {
         worktree,
@@ -184,61 +160,54 @@ pub(crate) fn announce(space: &Space, decided: &Decided) -> anyhow::Result<Vec<A
         ..
     } = decided;
     let entries: Vec<Entry> = space.threads(worktree).read()?.records;
-    let submissions: Vec<&Submission> = entries
-        .iter()
-        .filter_map(|entry| match entry {
-            Entry::Submission(held) => Some(held),
-            _ => None,
-        })
-        .collect();
-    let Some(place) = submissions.iter().position(|held| {
-        held.id == *submission && held.at == decided.at && held.verdict == decided.verdict
-    }) else {
+    let found = entries.iter().enumerate().find_map(|(at, entry)| match entry {
+        Entry::Submission(held)
+            if held.id == *submission && held.at == decided.at && held.finish == decided.finish =>
+        {
+            Some((at, held))
+        }
+        _ => None,
+    });
+    let Some((place, held)) = found else {
         return Ok(vec![Announced::Nothing(format!(
             "review of {worktree}: submission {submission} isn't in the review's log, so it's no news of run `{run}`"
         ))]);
     };
-    let held = submissions[place];
-    // The verdict that stood on the round before this one, as `heelr review submit` found it.
-    let repeats = submissions[..place]
-        .iter()
-        .rfind(|earlier| earlier.round == *round && earlier.verdict != Verdict::Comment)
-        .is_some_and(|earlier| earlier.verdict == decided.verdict);
-    let sent = sent(held);
+    let [fixes, leaves] = outcome(&entries, place, held);
+    let left = (!leaves.is_empty()).then(|| format!("left {}", joined(&leaves)));
+    let on = format!("round {round} of its review, in submission {submission}");
+    if decided.finish == Finish::Send {
+        let sent = if fixes.is_empty() {
+            "its work".to_string()
+        } else {
+            joined(&fixes)
+        };
+        let left = left.map(|left| format!(", {left}")).unwrap_or_default();
+        return Ok(vec![Announced::News {
+            kind: Kind::ChangesRequested,
+            detail: format!("the engineer sent back {sent}{left}, on {on}"),
+        }]);
+    }
+    let repeats = crate::finish::approved(&entries[..place], *round).is_some();
     let rounds: Vec<Round> = space.review(worktree).read()?.records;
     let latest = rounds.last().map_or(*round, |last| last.n);
-    let verdict = match decided.verdict {
-        Verdict::Approve | Verdict::RequestChanges if repeats => None,
-        Verdict::Approve if latest > *round => Some(Announced::Nothing(format!(
+    let approval = if decided.finish != Finish::Approve || repeats {
+        None
+    } else if latest > *round {
+        Some(Announced::Nothing(format!(
             "review of {worktree}: submission {submission} approved round {round}, and round {latest} has opened since, so run `{run}` isn't approved"
-        ))),
-        Verdict::Approve => Some(Announced::News {
+        )))
+    } else {
+        Some(Announced::News {
             kind: Kind::Approved,
-            detail: format!(
-                "the engineer approved round {round} of its review, in submission {submission}"
-            ),
-        }),
-        Verdict::RequestChanges => {
-            let mut detail = format!(
-                "the engineer asked for changes on round {round} of its review, in submission {submission}"
-            );
-            if let Some(sent) = &sent {
-                let _ = write!(detail, ", with {sent}");
-            }
-            return Ok(vec![Announced::News {
-                kind: Kind::ChangesRequested,
-                detail,
-            }]);
-        }
-        Verdict::Comment => None,
+            detail: format!("the engineer approved {on}"),
+        })
     };
-    let work = sent.map(|sent| Announced::News {
+    let work = left.map(|left| Announced::News {
         kind: Kind::WorkSent,
-        detail: format!(
-            "the engineer sent its worker {sent}, in submission {submission} on round {round} of its review"
-        ),
+        detail: format!("the engineer {left}, on {on}"),
     });
-    Ok(verdict.into_iter().chain(work).collect())
+    Ok(approval.into_iter().chain(work).collect())
 }
 
 #[cfg(test)]

@@ -83,7 +83,7 @@ impl Why {
             Self::Failed => "failed",
             Self::TurnEnded => "ended its turn",
             Self::Ready => "ready",
-            Self::NotSubmitted => "not submitted",
+            Self::NotSubmitted => "not sent",
         }
     }
 }
@@ -623,7 +623,7 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
         if told.is_some_and(|told| told.kind == Kind::Done) {
             continue;
         }
-        let note = review.drafts.to_note();
+        let note = review.to_note();
         let run = Some(&review.run);
         if let Some(item) = items.iter_mut().find(|item| item.run.as_ref() == run) {
             item.detail = Some(match item.detail.take() {
@@ -643,7 +643,7 @@ pub fn note_unsent(items: &mut Vec<Item>, unsent: &[Unsent], live: &[Entry], new
                 .unwrap_or_default(),
             role: terminal.and_then(|entry| entry.role.clone()),
             run: Some(review.run.clone()),
-            since: Some(review.drafts.since),
+            since: Some(review.since),
             detail: Some(note),
             folder: Some(review.folder.clone()),
             no_review: false,

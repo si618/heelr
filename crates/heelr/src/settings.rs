@@ -330,7 +330,7 @@ impl Key {
     }
 
     /// Whether a flag on a command can set it. Only `news.days` takes one, as
-    /// `heelr status --news-days`: the watcher and `heelr review more` both count a
+    /// `heelr status --news-days`: the watcher and `heelr review diff` both count a
     /// review's rounds, and a flag on one command would have the two disagree.
     pub const fn takes_flag(self) -> bool {
         matches!(self, Self::NewsDays)

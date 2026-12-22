@@ -291,12 +291,6 @@ impl Space {
         self.dir.join("watcher-debug")
     }
 
-    /// The file a command locks while it hands a worker work, from its record until its
-    /// line's outcome is known, and that the watcher waits for before it reads the work.
-    pub fn handing_lock(&self) -> PathBuf {
-        self.dir.join("handing.lock")
-    }
-
     /// The file `heelr clean --yes` locks while it removes, and that says why the last
     /// removal failed, when it did.
     pub fn clean_lock(&self) -> PathBuf {
@@ -473,13 +467,6 @@ impl Space {
     /// holds.
     pub fn question(&self, worktree: &str, id: &str) -> PathBuf {
         self.reviews().join(format!("{worktree}.ask-{id}.md"))
-    }
-
-    /// The thread of the comment `id`, as the worker of the run that the review of
-    /// `worktree` reads was last sent it with a follow-up. `id` must be one the review's
-    /// threads log holds.
-    pub fn follow_up(&self, worktree: &str, id: &str) -> PathBuf {
-        self.reviews().join(format!("{worktree}.follow-up-{id}.md"))
     }
 
     /// The terminal that the worker's agent had left for a shell when round `n` of the

@@ -11,7 +11,7 @@ use super::agents::named;
 use super::stuck::{self, Stopped, Stuck};
 use super::{Close, Closed, Ended, Owed, ReviewRole, Said, heading};
 use crate::error::Error;
-use crate::findings::{self, Thread, Verdict};
+use crate::findings::{self, Judged, Verdict};
 use crate::fixes;
 use crate::hc::{Hc, live_terminals};
 use crate::review::Round;
@@ -209,7 +209,7 @@ fn still_judging(hc: &impl Hc, space_id: &str, worktree: &str, ended: &str) -> u
 
 /// How many of a round's threads have each verdict, such as `2 confirmed, 1 rejected`. A note
 /// no verifier judges counts as `note`.
-fn verdicts(threads: &[Thread]) -> String {
+fn verdicts(threads: &[Judged]) -> String {
     let mut counts: Vec<(&str, usize)> = Vec::new();
     for thread in threads {
         // No verifier judges a note, so it's counted as one, and not as waiting.

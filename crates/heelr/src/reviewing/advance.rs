@@ -1,7 +1,7 @@
 //! What a review does next once a step is done: it starts the verifier, hands findings
 //! back to the worker, or ends.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -12,16 +12,16 @@ use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
 use crate::error::{Error, error_of};
-use crate::findings::{self, Reviewer, Thread, Verdict};
+use crate::findings::{self, Judged, Proposal, Reviewer};
 use crate::fixes::{self, Reached};
 use crate::git;
 use crate::hc::{Hc, live_terminals, task_not_sent};
-use crate::marks;
 use crate::review::{self, Outcome, Round};
 use crate::reviewer;
 use crate::reviewers;
 use crate::state::Space;
 use crate::submit::started_again;
+use crate::threads::{self, Group, Thread};
 use crate::verifier;
 
 /// Turns the lines a review's step wrote, and whether the step finished, into what the
@@ -475,14 +475,14 @@ fn hand_back(
             None => {}
         }
         let (threads, _) = findings::threads(space, worktree, round.n)?;
-        let waiting = threads.iter().any(Thread::awaits_verdict);
+        let waiting = threads.iter().any(Judged::awaits_verdict);
         if waiting && !space.verifier_brief(worktree, round.n).exists() {
             continue;
         }
         let fixes = fixes::to_fix(&threads);
         // A finding that was confirmed after the round's others were written out goes too.
         let written = fixes::written(space, worktree, round.n)?;
-        let new: Vec<&Thread> = fixes
+        let new: Vec<&Judged> = fixes
             .iter()
             .copied()
             .filter(|thread| !written.contains(&thread.finding.id))
@@ -561,6 +561,23 @@ pub(super) fn ran_out(space: &Space, worktree: &str, n: u32, allowed: u32) -> bo
     (1..allowed).all(|back| n > back && space.fixes(worktree, n - back).exists())
 }
 
+/// The findings of `rounds` of the review of `worktree` that Heelr gave the run's worker to
+/// fix, by id: the ones each round's file holds. A round whose findings Heelr kept for the
+/// engineer has a file too, and none of its findings went.
+pub(crate) fn handed_back(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+) -> anyhow::Result<BTreeSet<String>> {
+    let mut handed = BTreeSet::new();
+    for round in rounds {
+        if !ran_out(space, worktree, round.n, rounds_allowed(space, round)?) {
+            handed.extend(fixes::written(space, worktree, round.n)?);
+        }
+    }
+    Ok(handed)
+}
+
 /// A number of rounds, such as `1 round` or `3 rounds`.
 fn count(rounds: u32) -> String {
     if rounds == 1 {
@@ -571,7 +588,7 @@ fn count(rounds: u32) -> String {
 }
 
 /// The ids of `threads`, such as `F3, F4`.
-fn ids(threads: &[&Thread]) -> String {
+fn ids(threads: &[&Judged]) -> String {
     let ids: Vec<&str> = threads
         .iter()
         .map(|thread| thread.finding.id.as_str())
@@ -621,29 +638,33 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         stopped = stopped.or(why);
     }
     let fixes = fixes::to_fix(&threads);
-    // A finding the worker declined is one it won't fix, in whatever round it was given.
-    let declined = findings::declined(space, worktree)?;
-    let declined = match declined.iter().collect::<Vec<_>>() {
-        declined if declined.is_empty() => String::new(),
-        declined => format!(
+    // The findings that wait for the engineer, in whatever round they were recorded.
+    let open: Vec<Thread> = threads::of(space, worktree, rounds)?
+        .into_iter()
+        .filter(|thread| thread.finding.is_some() && thread.group == Group::Decide)
+        .collect();
+    // A finding the worker declined is one it won't fix.
+    let declined: Vec<&str> = open
+        .iter()
+        .filter(|thread| {
+            let replies = thread.finding.iter().flat_map(|judged| &judged.replies);
+            replies.last().map(|reply| reply.proposes) == Some(Proposal::Wontfix)
+        })
+        .map(|thread| thread.id.as_str())
+        .collect();
+    let declined = if declined.is_empty() {
+        String::new()
+    } else {
+        format!(
             ". Its worker declined {}: `heelr review show` gives why",
-            ids(&declined)
-        ),
+            declined.join(", ")
+        )
     };
     let allowed = rounds_allowed(space, round)?;
     let (close, detail) = match stopped {
         Some(why) => (Close::Stopped, why),
         None if !any_said => return Ok(None),
         None if fixes.is_empty() => {
-            // A later round doesn't record a note again, so an earlier round's still stands,
-            // and a note the engineer settled with a thumb up stands in no round.
-            let entries = findings::entries(space, worktree)?;
-            let stand = threads
-                .iter()
-                .filter(|thread| matches!(thread.verdict, Verdict::Confirmed | Verdict::Unverified))
-                .filter(|thread| !marks::settled(&entries, thread))
-                .count()
-                + marks::notes_before(space, worktree, n)?.len();
             // Which reviewers read it says what kind of review found nothing.
             let mut detail = format!(
                 "round {n} of its review, read by {}, found nothing to fix",
@@ -652,13 +673,13 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
                     &reviewers::of_round(space, worktree, n)?
                 ))
             );
-            match stand {
+            match open.len() {
                 0 => {}
                 1 => detail.push_str(", and 1 finding is still open: `heelr review show` lists it"),
-                _ => {
+                open => {
                     let _ = write!(
                         detail,
-                        ", and {stand} findings are still open: `heelr review show` lists them"
+                        ", and {open} findings are still open: `heelr review show` lists them"
                     );
                 }
             }
@@ -674,7 +695,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
         None if ran_out(space, worktree, n, allowed) => (
             Close::Stopped,
             format!(
-                "round {n} of its review still has {} to fix, and a review stops after {}: `heelr review read --round {n}` prints them, and `heelr review more` sends them to its worker",
+                "round {n} of its review still has {} to fix, and a review stops after {}: `heelr review read --round {n}` prints them, and choosing `Fix it` on them and sending the review gives its worker another",
                 ids(&fixes),
                 count(allowed)
             ),
@@ -761,7 +782,7 @@ fn to_verify<'a>(
         if reading || (latest && lacks_reviewer(space, worktree, round)?) {
             return Ok(None);
         }
-        let waiting = threads.iter().any(Thread::awaits_verdict);
+        let waiting = threads.iter().any(Judged::awaits_verdict);
         if waiting && !space.verifier_brief(worktree, round.n).exists() {
             return Ok(Some(round));
         }

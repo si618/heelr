@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, advice};
-use crate::findings::{Severity, Thread, Verdict};
+use crate::findings::{Severity, Judged, Verdict};
 use crate::git;
 use crate::hc::{Detail, Hc, RUN_LABEL, Role, live_terminals, require_template};
 use crate::review::{self, Round};
@@ -27,7 +27,7 @@ pub const MUST_FIX: Severity = Severity::Should;
 
 /// The threads of a round that its run's worker must fix: the confirmed ones at or above
 /// [`MUST_FIX`].
-pub(crate) fn to_fix(threads: &[Thread]) -> Vec<&Thread> {
+pub(crate) fn to_fix(threads: &[Judged]) -> Vec<&Judged> {
     threads
         .iter()
         .filter(|thread| {
@@ -117,7 +117,7 @@ pub(crate) fn hand_back(
     space_id: &str,
     worktree: &str,
     round: &Round,
-    fixes: &[&Thread],
+    fixes: &[&Judged],
     written: &BTreeSet<String>,
 ) -> Result<Option<HandedBack>, Error> {
     let Some(run) = run_in(space, round)? else {
@@ -126,7 +126,7 @@ pub(crate) fn hand_back(
     if run::done_at(space, &run)?.is_some() {
         return Ok(None);
     }
-    let new: Vec<&Thread> = fixes
+    let new: Vec<&Judged> = fixes
         .iter()
         .copied()
         .filter(|thread| !written.contains(&thread.finding.id))
@@ -302,7 +302,7 @@ pub(crate) fn keep(
     space: &Space,
     worktree: &str,
     round: &Round,
-    fixes: &[&Thread],
+    fixes: &[&Judged],
 ) -> anyhow::Result<Option<String>> {
     let Some(run) = run_in(space, round)? else {
         return Ok(None);
@@ -451,7 +451,7 @@ fn delivered_in(space: &Space, root: &Path) -> Result<Vec<Progress>, Error> {
 }
 
 /// The file a worker reads: each finding to fix, where it is, and why the verifier agreed.
-fn text(worktree: &str, round: &Round, fixes: &[&Thread]) -> String {
+fn text(worktree: &str, round: &Round, fixes: &[&Judged]) -> String {
     let mut text = format!(
         "# Findings to fix: {worktree}, round {n}\n\n\
          A reviewer read your work as round {n} froze it, and a verifier confirmed each \
@@ -478,7 +478,7 @@ fn text(worktree: &str, round: &Round, fixes: &[&Thread]) -> String {
 }
 
 /// One finding as the worker reads it.
-fn section(thread: &Thread) -> String {
+fn section(thread: &Judged) -> String {
     let finding = &thread.finding;
     let place = if finding.end_line > finding.line {
         format!("{}:{}-{}", finding.file, finding.line, finding.end_line)

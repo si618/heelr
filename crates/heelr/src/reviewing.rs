@@ -15,7 +15,6 @@ mod agents;
 mod delivery;
 #[cfg(test)]
 mod fixture;
-mod more;
 mod resume;
 mod retry;
 mod settings;
@@ -26,8 +25,7 @@ mod untasked;
 
 pub use agents::{Agents, Ended, ReviewRole};
 pub use delivery::{expected, of_run};
-pub(crate) use more::handed_back;
-pub use more::{More, more};
+pub(crate) use advance::handed_back;
 pub use resume::owed_at_start;
 pub use retry::retry;
 pub use settings::verifiers_in;

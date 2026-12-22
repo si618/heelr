@@ -7,18 +7,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::comments::{self, Comment};
 use crate::error::{Error, advice};
-use crate::findings::{self, Done, Reply, Reviewer, Thread};
+use crate::findings::{self, Done, Reviewer};
 use crate::fixes;
-use crate::follow_ups::{self, Listed};
 use crate::git::{self, Change};
-use crate::marks::{self, LatestMark, Mark};
 use crate::reviewers;
-use crate::reviewing;
 use crate::run::{self, worktree};
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
+use crate::threads::{self, Thread};
 use crate::waiting::{self, Waiting};
 
 pub use merged::Merged;
@@ -111,37 +108,14 @@ pub struct Review {
     pub files: Vec<Change>,
     /// The files that differ between the round before and this one. `None` in round 1.
     pub since_last: Option<Vec<Change>>,
-    /// What the round's reviewers found, each with its verifiers' verdict.
-    pub findings: Vec<Thread>,
+    /// The round's own threads, and each earlier one that isn't over.
+    pub threads: Vec<Thread>,
     /// The reviewers that said they finished the round.
     pub reviewers: Vec<Done>,
     /// The reviewers that read the round, in the order it started them.
     pub read_by: Vec<Reviewer>,
-    /// The comments and the findings with a change the worker agreed to make and holds
-    /// until the engineer submits and asks for changes, by id.
-    pub agreed: Vec<String>,
-    /// The findings of earlier rounds that the worker declined to fix, which stay open for the
-    /// engineer.
-    pub declined: Vec<Thread>,
-    /// The notes of earlier rounds that no verifier judged. A later round doesn't record
-    /// a note again, so they're listed here for the engineer.
-    pub notes_before: Vec<Thread>,
-    /// What the engineer said about the round: each comment made on it.
-    pub comments: Vec<Comment>,
-    /// What the worker answered to those comments, the earliest first.
-    pub replies: Vec<Reply>,
-    /// What the engineer makes of the latest thing said in a thread, for each of the
-    /// round's comments and findings with a mark.
-    pub marks: Vec<LatestMark>,
-    /// What the engineer said next on those comments and findings, each thread's earliest
-    /// first.
-    pub follow_ups: Vec<Listed>,
-    /// Each submission that gave a verdict on the round or sent one of its comments. A
-    /// comment that none names is still pending.
+    /// Each submission on the round, or that sent something in one of its threads.
     pub submissions: Vec<Submission>,
-    /// The comments still pending on an earlier round, which the next submission of this
-    /// round sends with its own.
-    pub pending_before: Vec<Comment>,
     /// The submissions that wait for a blocked worker, which the space's watcher sends
     /// once the worker isn't.
     pub waiting: Vec<Waiting>,
@@ -184,112 +158,17 @@ impl Review {
         if !self.read_by.is_empty() {
             let _ = write!(text, "\nread by {}", findings::named(&self.read_by));
         }
-        if !self.findings.is_empty() {
-            let _ = write!(text, "\n{}", found(self.findings.len()));
-        }
-        for thread in &self.findings {
-            let _ = write!(text, "\n  {}", thread.to_line());
-            let replies: Vec<&Reply> = thread.replies.iter().collect();
-            self.exchange(&mut text, &thread.finding.id, &replies);
-        }
-        if !self.declined.is_empty() {
-            let _ = write!(
-                text,
-                "\n{} declined by the worker in an earlier round",
-                found(self.declined.len())
-            );
-        }
-        for thread in &self.declined {
-            let _ = write!(text, "\n  {}", thread.to_line());
-            if let Some(reply) = thread.reply_line() {
-                let _ = write!(text, "\n    {reply}");
-            }
-        }
-        if !self.notes_before.is_empty() {
-            let _ = write!(
-                text,
-                "\n{} from an earlier round, which no verifier judges",
-                match self.notes_before.len() {
-                    1 => "1 note".to_string(),
-                    notes => format!("{notes} notes"),
-                }
-            );
-        }
-        for thread in &self.notes_before {
-            let _ = write!(
-                text,
-                "\n  {}, as round {} froze it",
-                thread.to_line(),
-                thread.finding.round
-            );
-            if let Some(reply) = thread.reply_line() {
-                let _ = write!(text, "\n    {reply}");
-            }
-        }
-        let sent = |comment: &&Comment| {
-            self.submissions
-                .iter()
-                .any(|submission| submission.comments.contains(&comment.id))
-        };
-        let pending: Vec<&Comment> = self
-            .comments
+        let (own, before): (Vec<&Thread>, Vec<&Thread>) = self
+            .threads
             .iter()
-            .filter(|c| !c.asked && !sent(c))
-            .collect();
-        if !pending.is_empty() {
-            let _ = write!(
-                text,
-                "\n{} pending on the round",
-                match pending.len() {
-                    1 => "1 comment".to_string(),
-                    comments => format!("{comments} comments"),
-                }
-            );
-        }
-        // A comment's line, and under it what was said next in its thread.
-        let list = |text: &mut String, comment: &Comment| {
-            let _ = write!(text, "\n  {}", comment.to_line());
-            let replies: Vec<&Reply> = self
-                .replies
-                .iter()
-                .filter(|reply| reply.on == comment.id)
-                .collect();
-            self.exchange(text, &comment.id, &replies);
-        };
-        for comment in pending {
-            list(&mut text, comment);
-        }
-        if !self.pending_before.is_empty() {
-            let _ = write!(
-                text,
-                "\n{} pending from an earlier round, to go with the next submission",
-                match self.pending_before.len() {
-                    1 => "1 comment".to_string(),
-                    comments => format!("{comments} comments"),
-                }
-            );
-        }
-        for comment in &self.pending_before {
-            let _ = write!(
-                text,
-                "\n  {}, as round {} froze it",
-                comment.to_line(),
-                comment.round
-            );
-        }
-        let asked: Vec<&Comment> = self.comments.iter().filter(|c| c.asked).collect();
-        if !asked.is_empty() {
-            let _ = write!(
-                text,
-                "\n{} asked",
-                match asked.len() {
-                    1 => "1 question".to_string(),
-                    questions => format!("{questions} questions"),
-                }
-            );
-        }
-        for question in asked {
-            list(&mut text, question);
+            .partition(|thread| thread.round == round.n);
+        for (threads, which) in [(own, ""), (before, " still open from an earlier round")] {
+            if !threads.is_empty() {
+                let _ = write!(text, "\n{}{which}", counted_threads(threads.len()));
+            }
+            for thread in threads {
+                let _ = write!(text, "\n  {}", thread.to_lines());
+            }
         }
         for submission in &self.submissions {
             let _ = write!(text, "\nsubmission {}", submission.to_line());
@@ -304,25 +183,6 @@ impl Review {
                     kept.run
                 );
             }
-            let with = self
-                .comments
-                .iter()
-                .filter(|comment| submission.comments.contains(&comment.id));
-            for comment in with {
-                list(&mut text, comment);
-            }
-        }
-        if !self.agreed.is_empty() {
-            let _ = write!(
-                text,
-                "\nthe worker agreed to change the code for {}, and holds it: `heelr review submit --verdict request-changes` has it make {}",
-                self.agreed.join(", "),
-                if self.agreed.len() == 1 {
-                    "the change"
-                } else {
-                    "the changes"
-                }
-            );
         }
         for done in &self.reviewers {
             if let Some(reason) = &done.not_reviewed {
@@ -331,91 +191,6 @@ impl Review {
         }
         text
     }
-}
-
-impl Review {
-    /// What was said in the thread of the comment or the finding `id` after it, a line
-    /// each: the worker's latest of `replies`, and your mark on it. A thread you followed
-    /// up on has every answer and each follow-up, in order. A mark on a finding the worker
-    /// hasn't answered comes first, and says what a thumb down does there.
-    fn exchange(&self, text: &mut String, id: &str, replies: &[&Reply]) {
-        let said: Vec<&Listed> = self
-            .follow_ups
-            .iter()
-            .filter(|said| said.on == id)
-            .collect();
-        let first = if said.is_empty() {
-            replies.len().saturating_sub(1)
-        } else {
-            0
-        };
-        let follow_ups_after = |answers: usize| {
-            said.iter()
-                .filter(move |said| said.after as usize == answers)
-        };
-        let marked = self.marks.iter().find(|made| made.on == id);
-        let went = |made: &LatestMark| match &made.sent {
-            Some(sent) => format!(", sent in submission {sent}"),
-            None if made.asked => ", sent with your follow-up".to_string(),
-            None => String::new(),
-        };
-        if let Some(made) = marked.filter(|_| replies.is_empty()) {
-            let does = match made.mark {
-                Mark::Up if made.goes => ": the worker is told to fix it",
-                Mark::Up => "",
-                Mark::Down => ": you dispute it, so the worker is told not to fix it",
-                Mark::Question => ": the worker is asked to explain it",
-            };
-            let _ = write!(
-                text,
-                "\n    you marked the finding {}{does}{}",
-                made.mark.emoji(),
-                went(made)
-            );
-        }
-        for said in follow_ups_after(0) {
-            let _ = write!(text, "\n    {}", said.to_line());
-        }
-        for (at, reply) in replies.iter().enumerate().skip(first) {
-            let _ = write!(
-                text,
-                "\n    the worker proposes {}: {}",
-                reply.proposes.name(),
-                reply.note
-            );
-            if let Some(made) = marked.filter(|_| at + 1 == replies.len()) {
-                let _ = write!(
-                    text,
-                    "\n    you marked it {}{}",
-                    made.mark.emoji(),
-                    went(made)
-                );
-            }
-            for said in follow_ups_after(at + 1) {
-                let _ = write!(text, "\n    {}", said.to_line());
-            }
-        }
-    }
-}
-
-/// The ids of a round's threads, for the marks and the follow-ups on them: its comments'
-/// first, then the finding each of `threads` shows, then each of the earlier rounds'
-/// `notes` the round lists.
-pub(crate) fn thread_ids<'a>(
-    comments: &'a [Comment],
-    threads: &'a [Thread],
-    notes: &'a [Thread],
-) -> Vec<&'a str> {
-    comments
-        .iter()
-        .map(|comment| comment.id.as_str())
-        .chain(
-            threads
-                .iter()
-                .chain(notes)
-                .map(|thread| thread.finding.id.as_str()),
-        )
-        .collect()
 }
 
 impl BaseFrom {
@@ -436,10 +211,10 @@ fn counted(files: usize) -> String {
     }
 }
 
-fn found(findings: usize) -> String {
-    match findings {
-        1 => "1 finding".to_string(),
-        findings => format!("{findings} findings"),
+fn counted_threads(threads: usize) -> String {
+    match threads {
+        1 => "1 thread".to_string(),
+        threads => format!("{threads} threads"),
     }
 }
 
@@ -582,54 +357,18 @@ pub fn start(
         round,
         files,
         since_last,
-        findings: Vec::new(),
+        threads: Vec::new(),
         reviewers: Vec::new(),
         read_by: Vec::new(),
-        agreed: Vec::new(),
-        declined: Vec::new(),
-        notes_before: Vec::new(),
-        comments: Vec::new(),
-        replies: Vec::new(),
-        marks: Vec::new(),
-        follow_ups: Vec::new(),
         submissions: Vec::new(),
-        pending_before: Vec::new(),
         waiting: Vec::new(),
     };
     let files = git::changes(&root, &base, &snapshot)?;
     if let Some(last) = last {
         let since_last = git::changes(&root, &last.snapshot, &snapshot)?;
         if since_last.is_empty() {
-            let before = rounds.iter().rev().nth(1);
-            let since_before = before
-                .map(|before| git::changes(&root, &before.snapshot, &last.snapshot))
-                .transpose()?;
-            let mut unchanged = report(Outcome::Unchanged, Some(last.clone()), files, since_before);
-            (unchanged.findings, unchanged.reviewers) =
-                findings::threads(space, &worktree, last.n)?;
-            unchanged.agreed = findings::agreed(&space.threads(&worktree).read()?.records);
-            unchanged.read_by = findings::read_by(
-                &unchanged.reviewers,
-                &reviewers::of_round(space, &worktree, last.n)?,
-            );
-            unchanged.declined = declined_before(space, &worktree, last.n)?;
-            unchanged.notes_before = marks::notes_before(space, &worktree, last.n)?;
-            unchanged.comments = comments::of_round(space, &worktree, last.n)?;
-            unchanged.replies = comments::replies(space, &worktree, &unchanged.comments)?;
-            let ids = thread_ids(
-                &unchanged.comments,
-                &unchanged.findings,
-                &unchanged.notes_before,
-            );
-            let handed = reviewing::handed_back(space, &worktree, &rounds)?;
-            let (marks, follow_ups) = (
-                marks::of(space, &worktree, &ids, &handed)?,
-                follow_ups::of(space, &worktree, &ids)?,
-            );
-            (unchanged.marks, unchanged.follow_ups) = (marks, follow_ups);
-            unchanged.submissions = submit::of_round(space, &worktree, last.n)?;
-            unchanged.pending_before = submit::pending_before(space, &worktree, last.n)?;
-            unchanged.waiting = waiting::of_worktree(space, &worktree)?;
+            let mut unchanged = show(space, space_id, folder)?;
+            unchanged.outcome = Outcome::Unchanged;
             return Ok(unchanged);
         }
         let round = open(
@@ -796,13 +535,6 @@ fn guessed_base(root: &Path, head: Option<&str>) -> anyhow::Result<(String, Base
     Ok((point, from))
 }
 
-/// The findings the worker declined in the rounds before round `n`. Round `n` lists its own.
-fn declined_before(space: &Space, worktree: &str, n: u32) -> anyhow::Result<Vec<Thread>> {
-    let mut declined = findings::declined(space, worktree)?;
-    declined.retain(|thread| thread.finding.round < n);
-    Ok(declined)
-}
-
 /// The latest round of the review of the worktree `folder` is in, with its files. It
 /// reads the round as it was frozen, whatever the worktree holds now.
 ///
@@ -819,28 +551,16 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
         return Err(Error::NoReview { worktree }.advise(advice::NO_REVIEW));
     };
     let before = rounds.iter().rev().nth(1);
-    let (findings, reviewers) = findings::threads(space, &worktree, last.n)?;
-    let comments = comments::of_round(space, &worktree, last.n)?;
-    let notes_before = marks::notes_before(space, &worktree, last.n)?;
-    let ids = thread_ids(&comments, &findings, &notes_before);
-    let handed = reviewing::handed_back(space, &worktree, &rounds)?;
-    let (marks, follow_ups) = (
-        marks::of(space, &worktree, &ids, &handed)?,
-        follow_ups::of(space, &worktree, &ids)?,
-    );
+    let (_, reviewers) = findings::threads(space, &worktree, last.n)?;
+    let mut threads = threads::of(space, &worktree, &rounds)?;
+    let entries = findings::entries(space, &worktree)?;
+    let submissions = submit::of_round(&entries, &threads, last.n);
+    threads.retain(|thread| threads::shown_in(thread, last.n));
     Ok(Review {
-        findings,
+        threads,
         read_by: findings::read_by(&reviewers, &reviewers::of_round(space, &worktree, last.n)?),
-        agreed: findings::agreed(&space.threads(&worktree).read()?.records),
         reviewers,
-        declined: declined_before(space, &worktree, last.n)?,
-        notes_before,
-        replies: comments::replies(space, &worktree, &comments)?,
-        marks,
-        follow_ups,
-        comments,
-        submissions: submit::of_round(space, &worktree, last.n)?,
-        pending_before: submit::pending_before(space, &worktree, last.n)?,
+        submissions,
         waiting: waiting::of_worktree(space, &worktree)?,
         schema: SCHEMA,
         space: space_id.to_string(),

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::{Error, advice};
-use crate::findings::{self, Finding, Thread};
+use crate::findings::{self, Finding, Judged};
 use crate::git;
 use crate::hc::{
     Hc, Launch, REVIEW_LABEL, ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL, require_template,
@@ -144,7 +144,7 @@ pub(crate) fn judge(
     let verifiers = verifiers.max(1);
     findings::ask(space, &worktree, round.n, verifiers)?;
     let (threads, _) = findings::threads(space, &worktree, round.n)?;
-    let waiting: Vec<&Thread> = threads
+    let waiting: Vec<&Judged> = threads
         .iter()
         .filter(|thread| thread.awaits_verdict())
         .collect();
@@ -240,7 +240,7 @@ fn role_name(nth: u32) -> String {
 
 /// The brief a verifier reads before it starts. The template holds what every verifier is
 /// told, and this holds the round's commits and the findings to judge.
-fn brief(worktree: &str, round: &Round, waiting: &[&Thread]) -> String {
+fn brief(worktree: &str, round: &Round, waiting: &[&Judged]) -> String {
     let (base, to) = (round.base.as_str(), round.snapshot.as_str());
     let mut text = format!(
         "# Findings to verify: {worktree}, round {}\n\n\

@@ -95,10 +95,10 @@ This space runs a Heelr demo. The work is small, and nothing depends on it: it s
    - Done: your task's three files are changed, and `heelr run deliver` passed.
 4. Wait for the news. Don't start anything else. Three reviewers review each run once it's delivered, so the news that a run is ready comes when its review ends.
 5. When the news says both runs are ready, check that each run changed its task's file: `git -C {worktree} status --short` lists {files}. Then tell the engineer what each review found, and that both runs now wait for a review of their own. Give them both ways to do it:
-   - In the Herdr app, with space `{space}` shown: `review` on a run in the `heelr` panel's inbox opens its diff. A click on a line adds a pending comment, and `submit` sends the round with `request changes` or `approve`.
-   - In a terminal Heelr didn't start, such as your own shell, and not with `!` in a Heelr terminal: `heelr review comment --body \"<text>\" --file <file> --line <n> --folder {worktree} --space {space}` adds a pending comment, and `heelr review submit --verdict <request-changes or approve> --folder {worktree} --space {space}` sends the round.
+   - In the Herdr app, with space `{space}` shown: `review` on a run in the `heelr` panel's inbox opens its diff. A click on a line asks for a fix there, and `Finish` lists what goes, with one button that sends the fixes or approves the round.
+   - In a terminal Heelr didn't start, such as your own shell, and not with `!` in a Heelr terminal: `heelr review comment --body \"<text>\" --file <file> --line <n> --folder {worktree} --space {space}` asks for a fix, and `heelr review finish --folder {worktree} --space {space}` prints what goes and the command that sends it, which takes the same `--folder` and `--space`.
    Write each command out in full for each run, with nothing left for them to fill in: a real comment such as `say in the error what was refused`, the run's task file, and a line the run added, which `git -C {worktree} diff` shows. A command they paste as it is then asks for a change the worker can make.
-   Suggest they ask one run for a change and approve the other, so they see both. Never run `heelr review comment` or `heelr review submit` yourself: the verdict is the engineer's.
+   Suggest they ask one run for a change and approve the other, so they see both. Never run `heelr review comment`, `heelr review send`, or `heelr review approve` yourself: the verdict is the engineer's.
 6. Wait for the news of each verdict. Don't start anything else.
    - News that a run has changes to make means its worker has them. Tell the engineer so in one line. Its reviewers review the change, so wait for the news that the run is ready again, then tell the engineer it waits for their review once more.
    - News that a run was approved means the engineer accepted it. Tell them so in one line.
@@ -191,13 +191,8 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
             "--body",
             ENGINEER_COMMENT,
         ]));
-        steps.push(review(&[
-            "submit",
-            "--verdict",
-            "request-changes",
-            "--body",
-            ENGINEER_BODY,
-        ]));
+        steps.push(review(&["comment", "--body", ENGINEER_BODY]));
+        steps.push(json!({ "finish_review": text(&folder.join(run)) }));
     }
     steps.push(json!({
         "say": "Asked each run for a seventh step. Waiting for the news that each is ready again."
@@ -208,10 +203,7 @@ pub(super) fn fake_route(folder: &Path, briefs: &Path) -> String {
         json!({ "say": "Both runs made the change, and a third round read it. Approving each." }),
     );
     for run in RUNS {
-        steps.push(json!({ "run_in": {
-            "folder": text(&folder.join(run)),
-            "command": ["heelr", "review", "submit", "--verdict", "approve"],
-        } }));
+        steps.push(json!({ "finish_review": text(&folder.join(run)) }));
     }
     let approved = RUNS.map(|run| format!("run `{run}` was approved"));
     steps.push(json!({ "wait_for_all": approved }));
@@ -451,12 +443,12 @@ mod tests {
             "`heelr review comment --body \"<text>\" --file <file> --line <n> --folder {} --space heelr-demo`",
             worktree.display()
         );
-        let submit = format!(
-            "`heelr review submit --verdict <request-changes or approve> --folder {} --space heelr-demo`",
+        let finish = format!(
+            "`heelr review finish --folder {} --space heelr-demo`",
             worktree.display()
         );
         assert!(route.contains(&comment), "{route}");
-        assert!(route.contains(&submit), "{route}");
+        assert!(route.contains(&finish), "{route}");
         assert!(
             route.contains("`review` on a run in the `heelr` panel's inbox opens its diff"),
             "{route}"
@@ -467,7 +459,7 @@ mod tests {
     fn route_leaves_the_verdict_to_the_engineer_and_ends_when_both_runs_are_approved() {
         let route = route(Path::new("demo/heelr-demo"), Path::new("demo"));
 
-        let never = "Never run `heelr review comment` or `heelr review submit` yourself";
+        let never = "Never run `heelr review comment`, `heelr review send`, or `heelr review approve` yourself";
         let finished = "When the news has said that both runs were approved, tell the engineer the demo is finished";
         assert!(route.contains(never), "{route}");
         assert!(route.contains(finished), "{route}");
