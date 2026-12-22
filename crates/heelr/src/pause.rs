@@ -359,8 +359,7 @@ fn known(hc: &impl Hc, root: &Path, space: &str) -> anyhow::Result<Space> {
 /// `paused.json`, then presses the stop key of each that reports `working`. It holds the
 /// watcher's lock while it does, as `heelr up` and `heelr down` do. The terminal this runs
 /// in is never stopped. A space that's already paused keeps its time, and each of its agents
-/// that works now is stopped and recorded, as after a `heelr resume` that couldn't reach
-/// every agent.
+/// that works now is stopped and recorded, whatever the reason it works.
 ///
 /// # Errors
 ///
@@ -404,9 +403,9 @@ pub fn pause(hc: &impl Hc, root: &Path, space: Option<&str>, at: u64) -> anyhow:
             }
             continue;
         }
-        // In a space that's already paused, an agent works because a `heelr resume` that
-        // couldn't reach every agent told it to carry on, or because its stop key failed.
-        // It's stopped again, and recorded, so the next `heelr resume` tells it to carry on.
+        // In a space that's already paused, an agent works because a partial `heelr resume` told
+        // it to carry on, the engineer started it by hand, or its stop key failed. It's stopped
+        // and recorded, so the next `heelr resume` tells it to carry on.
         let before = paused.clone();
         match paused
             .agents
