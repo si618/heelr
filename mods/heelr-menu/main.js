@@ -275,36 +275,54 @@ export default class HeelrMenu extends View {
       page.content,
       size.compact,
       nav ? `${this.view}-${this.section}` : this.view,
+      form,
     );
-    return (
-      v_flex()
-        .id(`heelr-${this.view}`)
-        // The app sizes the width. The height is the mod's, less the dialog's border, a
-        // window pixel at the top and the bottom.
-        .w_full()
-        .h(size.height - 2 / zoom)
-        .min_h(0)
-        .text_color(t.foreground)
-        .child(this.header(t, page.title, page.line, page.buttons))
-        .child(
-          nav
-            ? h_flex()
-                .flex_1()
-                .w_full()
-                .min_h(0)
-                .child(nav)
-                .child(body.h_full().min_w(0))
-            : body,
-        )
-        .when(form, (el) =>
-          el
-            .children(foot(this, t))
-            .track_focus(
-              /** @type {ReturnType<Context["focus_handle"]>} */ (this.handle),
-            )
-            .on_key_down((event, cx) => onKey(this, event, cx)),
-        )
-    );
+    const panel = v_flex()
+      .w_full()
+      .min_h(0)
+      .text_color(t.foreground)
+      .child(this.header(t, page.title, page.line, page.buttons))
+      .child(
+        nav
+          ? h_flex()
+              .w_full()
+              .min_h(0)
+              .items_stretch()
+              .child(nav)
+              .child(body.min_w(0))
+          : body,
+      );
+    if (!form)
+      return (
+        panel
+          .id(`heelr-${this.view}`)
+          // The app sizes the width. The height is the mod's, less the dialog's border, a
+          // window pixel at the top and the bottom.
+          .h(size.height - 2 / zoom)
+      );
+    // New Space and Demo are as tall as what's in them, up to the other dialogs' height.
+    // The app draws no frame, and centres this box, so their top edge is the others'.
+    return div()
+      .id(`heelr-${this.view}`)
+      .w_full()
+      .h(size.height)
+      .child(
+        panel
+          .id(`heelr-${this.view}-panel`)
+          .max_h(size.height)
+          .overflow_hidden()
+          // As the app draws its own frame.
+          .bg(t.popover)
+          .border_1()
+          .border_color(t.border)
+          .rounded(8)
+          .shadow_lg()
+          .children(foot(this, t))
+          .track_focus(
+            /** @type {ReturnType<Context["focus_handle"]>} */ (this.handle),
+          )
+          .on_key_down((event, cx) => onKey(this, event, cx)),
+      );
   }
 
   /**
@@ -486,17 +504,21 @@ export default class HeelrMenu extends View {
    * @param {any[]} content
    * @param {boolean} compact
    * @param {string} name What keeps its scroll position.
+   * @param {boolean} [fit] As tall as its content, until the dialog's height stops it.
    */
-  body(t, content, compact, name) {
-    return div()
+  body(t, content, compact, name, fit = false) {
+    return v_flex()
       .relative()
-      .flex_1()
+      .when(!fit, (el) => el.flex_1())
+      .when(fit, (el) => el.flex_grow(1))
       .w_full()
       .min_h(0)
       .child(
         div()
           .id(`heelr-${name}-body`)
-          .size_full()
+          .w_full()
+          .min_h(0)
+          .when(!fit, (el) => el.h_full())
           .overflow_y_scroll()
           .child(
             v_flex()

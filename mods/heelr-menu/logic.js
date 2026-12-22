@@ -591,7 +591,7 @@ export const AGENTS = [
   { value: "claude-code", label: "Claude Code", on: true, off: false },
   ...["Pi", "Codex", "Antigravity"].map((name) => ({
     value: name.toLowerCase(),
-    label: `${name} w.i.p.`,
+    label: name,
     on: false,
     off: true,
   })),

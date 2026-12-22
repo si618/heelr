@@ -1004,7 +1004,7 @@ export function popupAt(anchor) {
  * @param {Record<string, unknown>} [props] What the view reads beside its name.
  * @param {number} [rows] For the popup, how many lines it lists above its divider.
  * @param {{ x: number, y: number } | null} [at] For the popup, where it opens.
- * @returns {{ mod: string, props: Record<string, unknown>, kind: "popup" | "dialog", width: number, height?: number, modal?: boolean, at?: { x: number, y: number } }}
+ * @returns {{ mod: string, props: Record<string, unknown>, kind: "popup" | "dialog", width: number, height?: number, modal?: boolean, frame?: "none", at?: { x: number, y: number } }}
  */
 export function overlay(view, props = {}, rows = 0, at = null) {
   const spec = { mod: "heelr-menu", props: { view, ...props } };
@@ -1016,7 +1016,12 @@ export function overlay(view, props = {}, rows = 0, at = null) {
     return { ...popup, width: POPUP_WIDTH, height, ...(at ? { at } : {}) };
   }
   const modal = view === "down" || view === "space" || view === "demo";
-  return { ...spec, kind: "dialog", width: 0.8, modal };
+  // New Space and Demo draw their own frame, as tall as what's in them.
+  const frame =
+    view === "space" || view === "demo"
+      ? { frame: /** @type {const} */ ("none") }
+      : {};
+  return { ...spec, kind: "dialog", width: 0.8, modal, ...frame };
 }
 
 /**

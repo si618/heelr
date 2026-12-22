@@ -728,9 +728,9 @@ test("AGENTS has Claude Code picked, and no other can be picked", () => {
     AGENTS.map((one) => [one.label, one.on, one.off]),
     [
       ["Claude Code", true, false],
-      ["Pi w.i.p.", false, true],
-      ["Codex w.i.p.", false, true],
-      ["Antigravity w.i.p.", false, true],
+      ["Pi", false, true],
+      ["Codex", false, true],
+      ["Antigravity", false, true],
     ],
   );
 });
@@ -1207,7 +1207,7 @@ test("formKey starts on Ctrl or Cmd with Enter, and closes on Esc", () => {
   assert.equal(key("s", { control: true }), null);
 });
 
-test("each w.i.p. row says what it will do", () => {
+test("each row Heelr lacks says what it will do", () => {
   for (const [label, about] of [...WIP]) {
     assert.ok(label && about);
   }

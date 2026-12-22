@@ -76,6 +76,10 @@ const AGENT = 130;
 const EFFORT = 96;
 const DEMO_CONTROLS = AGENT;
 /** What an empty `Name` says until its folder is chosen. */
+/** The tooltip of what is greyed because Heelr lacks it. */
+const NOT_BUILT = "Not built yet";
+// A five-row text box's height, for the one that only holds its place.
+const PROMPT = 116;
 const UNNAMED = "Its folder's name";
 
 const machine = () => /** @type {string | null} */ (props()?.machine ?? null);
@@ -591,7 +595,7 @@ function listed(view, t, id, choices, pick, width) {
             .child(
               div().min_w(0).truncate().text_color(t.muted).child(one.beside),
             );
-        if (one.off) return row.text_color(t.dim);
+        if (one.off) return row.text_color(t.dim).tooltip(NOT_BUILT);
         return row
           .cursor_pointer()
           .hover((el) => el.bg(t.hover))
@@ -779,8 +783,8 @@ function chip(t, id, label, on, act) {
     .child(label);
 }
 
-/** @param {Menu} view @param {Theme} t @param {Row} row @param {ReturnType<typeof formLayout>} layout */
-function setting(view, t, row, layout) {
+/** @param {Menu} view @param {Theme} t @param {Row} row @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
+function setting(view, t, row, layout, live) {
   const set = (
     /** @type {string | null} */ value,
     /** @type {Context} */ cx,
@@ -804,18 +808,31 @@ function setting(view, t, row, layout) {
     row.kind === "model"
       ? input
         ? [
-            select(view, t, `space-agent-${row.key}`, AGENT, AGENTS, () => {}),
-            combo(
-              view,
-              t,
-              `space-model-${row.key}`,
-              input,
-              wide,
-              modelChoices(view.settings, view.form.changed, row.key),
-              set,
-            ),
+            live
+              ? select(
+                  view,
+                  t,
+                  `space-agent-${row.key}`,
+                  AGENT,
+                  AGENTS,
+                  () => {},
+                )
+              : boxed(t).flex_none().w(AGENT).child("Claude Code"),
+            live
+              ? combo(
+                  view,
+                  t,
+                  `space-model-${row.key}`,
+                  input,
+                  wide,
+                  modelChoices(view.settings, view.form.changed, row.key),
+                  set,
+                )
+              : boxed(t).flex_none().w(wide).child("Default"),
             // Heelr can't set an effort yet.
             boxed(t)
+              .id(`space-effort-${row.key}`)
+              .tooltip(NOT_BUILT)
               .flex_none()
               .w(EFFORT)
               .text_color(t.dim)
@@ -866,7 +883,6 @@ function sideways(view, t, sections, shown, width) {
     .id("space-nav")
     .flex_none()
     .w(width)
-    .h_full()
     .p(10)
     .gap(2)
     .border_r(1)
@@ -913,9 +929,9 @@ function wip(view, t, rows) {
   return [
     view.heading(t, "Not built yet"),
     ...rows.map(([label, about]) =>
-      field(t, `wip-${label}`, `${label} w.i.p.`, [about], 0, []).text_color(
-        t.dim,
-      ),
+      field(t, `wip-${label}`, label, [about], 0, [])
+        .tooltip(NOT_BUILT)
+        .text_color(t.dim),
     ),
   ];
 }
@@ -1010,13 +1026,14 @@ export function spacePage(view, t, size) {
     machine(),
     menuRows(shared(SIGNAL_KEY)).rows.map((one) => one.id),
   );
-  const space = () => [
+  // Only the shown section has text boxes, so Tab reaches no hidden one.
+  const space = (/** @type {boolean} */ live) => [
     row(
       "space-name",
       "Name",
       [],
       [
-        view.made
+        view.made || !live
           ? boxed(t).child(view.form.name || view.placeholder || UNNAMED)
           : box(t, Input.new(/** @type {InputState} */ (view.name))),
       ],
@@ -1026,22 +1043,24 @@ export function spacePage(view, t, size) {
       "Folder",
       [folderWrong ?? note].flatMap((line) => (line ? [line] : [])),
       [
-        combo(
-          view,
-          t,
-          "space-folders",
-          /** @type {InputState} */ (view.folder),
-          column,
-          open.map((one) => ({
-            value: one.folder,
-            label: shortPath(one.folder),
-            beside: one.name,
-            on: one.folder === view.form.folder.trim(),
-          })),
-          (folder, cx) => chose(String(folder), cx),
-          "Pick an open space's folder",
-          view.form.folder,
-        ),
+        !live
+          ? boxed(t).child(" ")
+          : combo(
+              view,
+              t,
+              "space-folders",
+              /** @type {InputState} */ (view.folder),
+              column,
+              open.map((one) => ({
+                value: one.folder,
+                label: shortPath(one.folder),
+                beside: one.name,
+                on: one.folder === view.form.folder.trim(),
+              })),
+              (folder, cx) => chose(String(folder), cx),
+              "Pick an open space's folder",
+              view.form.folder,
+            ),
         ...(browses ? [chip(t, "space-browse", "Browse…", false, browse)] : []),
       ],
       Boolean(folderWrong),
@@ -1051,27 +1070,33 @@ export function spacePage(view, t, size) {
       "Playbook",
       [playbook?.about ?? ""],
       [
-        select(
-          view,
-          t,
-          "space-playbooks",
-          column,
-          choices.map((one) => ({
-            value: one.name,
-            label: one.label,
-            on: one.on,
-          })),
-          (name) => {
-            view.form.playbook = name;
-          },
-        ),
+        !live
+          ? boxed(t).child(" ")
+          : select(
+              view,
+              t,
+              "space-playbooks",
+              column,
+              choices.map((one) => ({
+                value: one.name,
+                label: one.label,
+                on: one.on,
+              })),
+              (name) => {
+                view.form.playbook = name;
+              },
+            ),
       ],
     ),
     row(
       "space-prompt",
       "First request",
       [],
-      [box(t, Textarea.new(/** @type {TextareaState} */ (view.prompt)))],
+      [
+        live
+          ? box(t, Textarea.new(/** @type {TextareaState} */ (view.prompt)))
+          : boxed(t).h(PROMPT),
+      ],
     ).items_start(),
     row(
       "space-debug",
@@ -1096,17 +1121,36 @@ export function spacePage(view, t, size) {
           .flex_none()
           .w(column - AGENT - EFFORT - 16)
           .child("Model"),
-        div().flex_none().w(EFFORT).whitespace_nowrap().child("Effort w.i.p."),
+        div().flex_none().w(EFFORT).whitespace_nowrap().child("Effort"),
       ],
     ).text_color(t.muted);
+  const panes = [section, ...sections.filter((one) => one !== section)];
+  // Side by side, with the shown one in view, so the row is as tall as the tallest.
   const content = [
-    view.heading(t, section.title),
-    ...(section.id === "space"
-      ? space()
-      : [
-          ...(section.id === "models" ? [columns()] : []),
-          ...section.rows.map((one) => setting(view, t, one, layout)),
-        ]),
+    h_flex()
+      .id("space-sections")
+      .w_full()
+      .items_start()
+      .overflow_x_hidden()
+      .children(
+        panes.map((pane) =>
+          v_flex()
+            .flex_none()
+            .w_full()
+            .gap(6)
+            .children([
+              view.heading(t, pane.title),
+              ...(pane.id === "space"
+                ? space(pane === section)
+                : [
+                    ...(pane.id === "models" ? [columns()] : []),
+                    ...pane.rows.map((one) =>
+                      setting(view, t, one, layout, pane === section),
+                    ),
+                  ]),
+            ]),
+        ),
+      ),
   ];
   const why = view.busy
     ? view.made
@@ -1205,11 +1249,13 @@ export function demoPage(view, t) {
         field(
           t,
           "demo-playbook",
-          "Playbook w.i.p.",
+          "Playbook",
           ["A demo runs the default playbook"],
           DEMO_CONTROLS,
           [
             boxed(t)
+              .id("demo-playbook-box")
+              .tooltip(NOT_BUILT)
               .flex_none()
               .w(DEMO_CONTROLS)
               .text_color(t.dim)

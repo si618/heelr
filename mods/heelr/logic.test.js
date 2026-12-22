@@ -1629,6 +1629,8 @@ test("overlay centres each dialog at the width of the panel's other dialog, and 
   const down = overlay("down", { space: "sp1" });
   assert.equal(overlay("space").modal, true);
   assert.equal(overlay("demo").modal, true);
+  assert.equal(overlay("space").frame, "none");
+  assert.equal(overlay("demo").frame, "none");
 
   assert.deepEqual(doctor, {
     mod: "heelr-menu",
