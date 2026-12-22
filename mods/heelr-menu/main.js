@@ -129,6 +129,10 @@ export default class HeelrMenu extends View {
     this.readFolder = null;
     /** @type {Map<string, InputState>} */
     this.models = new Map();
+    // New Space's shown section, and the dropdown that's open in it.
+    this.section = "space";
+    /** @type {string | null} */
+    this.picking = null;
     /** @type {InputState | null} */
     this.name = null;
     /** @type {InputState | null} */
@@ -239,11 +243,21 @@ export default class HeelrMenu extends View {
         : this.view === "help"
           ? this.help(t)
           : this.view === "space"
-            ? spacePage(this, t)
+            ? spacePage(this, t, size.compact)
             : this.view === "demo"
               ? demoPage(this, t)
               : this.down(t, cx);
     const form = this.view === "space" || this.view === "demo";
+    // Only New Space has sections.
+    const nav = /** @type {import("gpui-kit").NativeElement | null} */ (
+      "nav" in page ? page.nav : null
+    );
+    const body = this.body(
+      t,
+      page.content,
+      size.compact,
+      nav ? `${this.view}-${this.section}` : this.view,
+    );
     return (
       v_flex()
         .id(`heelr-${this.view}`)
@@ -254,7 +268,16 @@ export default class HeelrMenu extends View {
         .min_h(0)
         .text_color(t.foreground)
         .child(this.header(t, page.title, page.line, page.buttons))
-        .child(this.body(t, page.content, size.compact))
+        .child(
+          nav
+            ? h_flex()
+                .flex_1()
+                .w_full()
+                .min_h(0)
+                .child(nav)
+                .child(body.h_full().min_w(0))
+            : body,
+        )
         .when(form, (el) =>
           el
             .children(foot(this, t))
@@ -444,8 +467,9 @@ export default class HeelrMenu extends View {
    * @param {Theme} t
    * @param {any[]} content
    * @param {boolean} compact
+   * @param {string} name What keeps its scroll position.
    */
-  body(t, content, compact) {
+  body(t, content, compact, name) {
     return div()
       .relative()
       .flex_1()
@@ -453,7 +477,7 @@ export default class HeelrMenu extends View {
       .min_h(0)
       .child(
         div()
-          .id(`heelr-${this.view}-body`)
+          .id(`heelr-${name}-body`)
           .size_full()
           .overflow_y_scroll()
           .child(
@@ -467,7 +491,7 @@ export default class HeelrMenu extends View {
           ),
       )
       .child(
-        Scrollbar.vertical(`heelr-${this.view}-body`)
+        Scrollbar.vertical(`heelr-${name}-body`)
           .mode("always")
           .absolute()
           .inset_0(),

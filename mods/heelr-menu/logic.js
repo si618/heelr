@@ -411,7 +411,6 @@ export const DEMO_SCHEMA = 1;
 export const WIP = {
   space: [
     ["Agent for each role", "Run a role on Pi, Codex, or agy, not Claude Code"],
-    ["Effort for each role", "Set how hard each role's model thinks"],
   ],
   demo: [
     ["Models", "Choose the demo's models. Today it takes your models settings"],
@@ -529,12 +528,108 @@ export function effective(settings, changed, key) {
   return { value: other.value, from: other.from, as: role };
 }
 
+/**
+ * Claude Code's model aliases, which each model's dropdown suggests. Heelr keeps no list
+ * of models and passes a typed name on as written. These are the aliases of the table at
+ * https://code.claude.com/docs/en/model-config, read on 2026-12-23, less `default`.
+ */
+export const MODEL_ALIASES = [
+  "best",
+  "fable",
+  "sonnet",
+  "opus",
+  "haiku",
+  "sonnet[1m]",
+  "opus[1m]",
+  "opusplan",
+];
+
+/** What a model's value is and where it's from. @param {ReturnType<typeof effective>} model */
+function modelNote({ value, from, as }) {
+  const whose = as ? `as the ${as} model` : `from ${from}`;
+  if (value !== "") return `${value}, ${whose}`;
+  return `The agent's own default${as ? `, ${whose}` : ""}`;
+}
+
+/**
+ * What the dropdown of the model `key` lists: what the space would get with none picked,
+ * whose `value` is null, then each alias.
+ * @param {NewSetting[]} settings
+ * @param {Record<string, string>} changed
+ * @param {string} key
+ */
+export function modelChoices(settings, changed, key) {
+  const picked = changed[key]?.trim() ?? "";
+  const unset = effective(settings, changedWith(changed, key, null), key);
+  return [
+    { value: null, label: modelNote(unset), on: picked === "" },
+    ...MODEL_ALIASES.map((alias) => ({
+      value: alias,
+      label: alias,
+      on: alias === picked,
+    })),
+  ];
+}
+
+/** The id of the section that has the setting `key`. @param {string} key */
+function sectionOf(key) {
+  const part = key.split(".")[0];
+  return SECTIONS.some(([own]) => own === part) ? part : "other";
+}
+
+/**
+ * The New Space dialog's sections, each marked when it holds a change, or what heelr
+ * refused.
+ * @param {NewSetting[]} settings
+ * @param {SpaceForm} form
+ * @param {string | null} refused The section `refusedSection` gives.
+ */
+export function spaceSections(settings, form, refused) {
+  const typed = Boolean(
+    form.name.trim() ||
+    form.folder.trim() ||
+    form.playbook ||
+    form.prompt.trim() ||
+    form.debug,
+  );
+  return [
+    { id: "space", title: "Space", rows: [], changed: typed },
+    ...settingSections(settings, form.changed).map((section) => ({
+      ...section,
+      changed: section.rows.some((row) => row.changed),
+    })),
+    { id: "wip", title: "Not built yet", rows: [], changed: false },
+  ].map(({ id, title, rows, changed }) => ({
+    id,
+    title,
+    rows,
+    mark: id === refused ? "refused" : changed ? "changed" : null,
+  }));
+}
+
+/**
+ * The section that holds what a start was refused for, or null when none can be told.
+ * @param {string | null} folderError
+ * @param {string | null} error What `heelr` said.
+ * @param {NewSetting[]} settings
+ */
+export function refusedSection(folderError, error, settings) {
+  if (folderError) return "space";
+  if (!error) return null;
+  // As heelr names a setting: `key`, or the `--set` it refused.
+  const named = settings.find(
+    ({ key }) => error.includes(`'${key}=`) || error.includes(`\`${key}\``),
+  );
+  if (named) return sectionOf(named.key);
+  return /playbook|folder/i.test(error) ? "space" : null;
+}
+
 // The dialog's sections of settings, by the part of a key before its first dot. A setting
 // of any other part is under `Other settings`.
 const SECTIONS = /** @type {[string, string][]} */ ([
   ["models", "Models"],
   ["review", "Review"],
-  ["", "Other settings"],
+  ["other", "Other settings"],
 ]);
 
 /**
@@ -547,7 +642,6 @@ const SECTIONS = /** @type {[string, string][]} */ ([
 export function settingSections(settings, changed) {
   const rows = settings.map((setting) => {
     const { value, from, as } = effective(settings, changed, setting.key);
-    const whose = as ? `as the ${as} model` : `from ${from}`;
     const kind =
       typeof setting.value === "number"
         ? "count"
@@ -564,23 +658,16 @@ export function settingSections(settings, changed) {
       shown: kind === "switch" ? (on ? "on" : "off") : value,
       on,
       changed: Boolean(changed[setting.key]?.trim()),
-      note:
-        kind === "model"
-          ? value === ""
-            ? `The agent's own default${as ? `, ${whose}` : ""}`
-            : `${value}, ${whose}`
-          : `From ${from}`,
+      note: kind === "model" ? modelNote({ value, from, as }) : `From ${from}`,
       less: kind === "count" && count > 1 ? String(count - 1) : null,
       more: kind === "count" ? String(count + 1) : null,
       turn: kind === "switch" ? String(!on) : null,
     };
   });
-  return SECTIONS.map(([part, title]) => ({
+  return SECTIONS.map(([id, title]) => ({
+    id,
     title,
-    rows: rows.filter((row) => {
-      const own = SECTIONS.some(([p]) => p === row.key.split(".")[0]);
-      return own ? row.key.split(".")[0] === part : part === "";
-    }),
+    rows: rows.filter((row) => sectionOf(row.key) === id),
   })).filter((section) => section.rows.length > 0);
 }
 

@@ -83,12 +83,14 @@ The button reads one value the app shares between mods, `heelr-signal`, and sets
 Two dialogs under the tab bar's Heelr button start a space or a demo without flags. Each has `Start` with `Ctrl+Enter` and a close button with `Esc` in its header, and says what failed at its foot.
 
 - **New Space takes** a name, a folder, a playbook, the first request to the drover, `Debug`, and each setting a space can have of its own. `Start` makes the space with the app's `space.new`, then runs `heelr up --space <id> --folder <folder>` for it.
+- **New Space lists its sections on the left,** as `Heelr Settings` does: `Space`, `Models`, `Review`, `Other settings`, and `Not built yet`. A dot marks a section that holds a change, in the accent colour, or what `heelr` refused, in the `blocked` colour, and a refused start opens that section. What you typed stays as you switch. `Demo` has three rows, so it has no sections.
+- **A model is a dropdown that also takes a typed name.** It lists what the space would get with none picked, then Claude Code's aliases. They're suggestions, kept in `MODEL_ALIASES` in `mods/heelr-menu/logic.js`. The effort beside each one can't be changed: it's marked `w.i.p.` until [step 6 of Models](../PLAN.md#steps).
 - **Only what you change is sent.** Each setting shows the value the new space would get, and where it's from, from `heelr settings show --folder`. `--playbook`, `--prompt`, `--debug`, and a `--set` for each setting are left out until you fill them in, so a later change to your own setting still counts. `Reset` takes a change back.
 - **The folder is a full path.** `Browse…` opens the system's picker, which is this machine's, so for another machine you type it. A reviewer's own model shows only when a file already sets it: set any other with `heelr settings set --space`.
 - **When `heelr up` fails, the space stays** and the dialog keeps what you typed. `Try again` runs `heelr up` in that space. A setting or a playbook that the failed run had already written stays in the space, even if you then reset it.
 - **Demo takes** fake or real agents, fake at first, `Artifact`, and `Debug`, as `heelr demo` does. While a demo runs, which `heelr demo status` says, it shows that demo and `End the demo` instead.
 - **A start might wait on a question,** such as Claude Code's [trust prompt](demo.md), and the dialog covers the terminal that asks. The command carries on when you close the dialog, and the foot says so.
-- **What isn't built** is a row marked `w.i.p.`: another agent or an effort for a role, and a demo's own models or a pull request at its end. `WIP` in `mods/heelr-menu/logic.js` lists them.
+- **What isn't built** is marked `w.i.p.`: the effort beside each model, and as rows, another agent for a role, a demo's own models, and a pull request at its end. `WIP` in `mods/heelr-menu/logic.js` lists them.
 
 ## The signal
 
@@ -159,7 +161,7 @@ The app draws the panel again for every change in `terminals()`, in any space, a
 - **2026-12-20:** The panel shows the space you switch to at once. It showed the last space's rows, under the app's `This view could not be re-rendered` banner, for up to 5 seconds.
 - **2026-12-20:** The panel's header is the mark and the shown space's name, as one button, and the word `Heelr` is gone from it. The name was a line of its own under the header. How long the last status took moved from the header's right to the foot's left, as `Status in 15 ms`.
 - **2026-12-19:** The label's items are `Heelr Up`, `Heelr Pause`, `Heelr Resume`, and `Heelr Down`, and run `heelr pause` and `heelr resume`. They were `Up`, `Stay`, `Heel`, and `Down`, which ran `heelr stay` and `heelr heel`. Neither old command is there any more.
-- **2026-12-23:** The popup has `New Space` and `Demo`.
+- **2026-12-23:** The popup has `New Space` and `Demo`. New Space has its sections on the left and a dropdown for each model.
 - **2026-12-19:** The snippet's button shares its bounds as `heelr-anchor`, and the popup opens under it. It opened at the pointer, wherever the pointer was when the signal opened it. Paste the snippet again.
 - **2026-12-19:** The snippet's button has no tooltip, and a machine whose `heelr` couldn't answer has a line of its own in the popup, where it was in the tooltip with the CLI's whole usage text. The panel's focused row follows the terminal a pane shows in place of its own.
 - **2026-12-19:** The panel marks the focused terminal's row in the theme's `selected` colour: [The focused terminal's row](#the-focused-terminals-row).

@@ -75,6 +75,7 @@ nocapture
 NOSYSTEM
 Noto
 numstat
+opusplan
 Osmani
 pathspec
 pathspecs

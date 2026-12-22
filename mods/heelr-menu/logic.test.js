@@ -17,7 +17,11 @@ import {
   SIGNAL_KEY,
   SITE,
   WIDTH_SHARE,
+  MODEL_ALIASES,
   WIP,
+  modelChoices,
+  refusedSection,
+  spaceSections,
   changedWith,
   demoAgents,
   demoArgs,
@@ -688,6 +692,105 @@ test("effective has an unset model follow the role it falls back to, as it stand
   );
 });
 
+test("modelChoices lists what the space would get first, then each alias", () => {
+  const choices = modelChoices([], {}, "models.worker");
+
+  assert.deepEqual(
+    choices.map((one) => one.value),
+    [null, ...MODEL_ALIASES],
+  );
+  assert.deepEqual(choices[0], {
+    value: null,
+    label: "The agent's own default",
+    on: true,
+  });
+});
+
+test("modelChoices names the unset model, whatever is picked for the space", () => {
+  const settings = [{ key: "models.worker", value: "opus", from: "yours" }].map(
+    (one) => ({ label: one.key, about: "", ...one }),
+  );
+
+  const choices = modelChoices(
+    settings,
+    { "models.worker": " haiku " },
+    "models.worker",
+  );
+
+  assert.equal(choices[0].label, "opus, from your settings");
+  assert.deepEqual(
+    choices.filter((one) => one.on).map((one) => one.value),
+    ["haiku"],
+  );
+});
+
+test("spaceSections lists Space first and Not built yet last", () => {
+  const sections = spaceSections(SETTINGS, form({ folder: "" }), null);
+
+  assert.deepEqual(
+    sections.map((one) => [one.id, one.title]),
+    [
+      ["space", "Space"],
+      ["models", "Models"],
+      ["review", "Review"],
+      ["other", "Other settings"],
+      ["wip", "Not built yet"],
+    ],
+  );
+  assert.deepEqual(
+    sections.map((one) => one.mark),
+    [null, null, null, null, null],
+  );
+});
+
+test("spaceSections marks each section that holds a change", () => {
+  const changed = { "review.rounds": "4" };
+
+  const sections = spaceSections(SETTINGS, form({ changed }), null);
+
+  assert.deepEqual(
+    sections.map((one) => one.mark),
+    ["changed", null, "changed", null, null],
+  );
+});
+
+test("spaceSections marks Space for any field typed or picked there", () => {
+  for (const part of [
+    { folder: "", name: "Shop" },
+    { folder: "/src/shop" },
+    { folder: "", playbook: "tdd" },
+    { folder: "", prompt: "go" },
+    { folder: "", debug: true },
+  ]) {
+    assert.equal(spaceSections([], form(part), null)[0].mark, "changed");
+  }
+});
+
+test("spaceSections marks the refused section over a change in it", () => {
+  const sections = spaceSections(SETTINGS, form({}), "space");
+
+  assert.equal(sections[0].mark, "refused");
+});
+
+test("refusedSection finds the section of the setting heelr names", () => {
+  const settings = [
+    "models.reviewer",
+    "models.reviewers.sceptic",
+    "review.rounds",
+    "news.days",
+  ].map((key) => ({ key, label: key, about: "", value: "" }));
+  const refused = (/** @type {string} */ error) =>
+    refusedSection(null, error, settings);
+
+  assert.equal(refused("invalid value 'review.rounds=0' for"), "review");
+  assert.equal(refused("`models.reviewers.sceptic` can't be `x`"), "models");
+  assert.equal(refused("`news.days` is too big"), "other");
+  assert.equal(refused("there's no playbook `x`"), "space");
+  assert.equal(refused("hc didn't answer"), null);
+  assert.equal(refusedSection(null, null, settings), null);
+  assert.equal(refusedSection("not a folder", null, settings), "space");
+});
+
 test("settingSections puts models first, then review, then the rest", () => {
   const sections = settingSections(SETTINGS, {});
 
@@ -922,7 +1025,7 @@ test("each w.i.p. row says what it will do", () => {
   for (const [label, about] of [...WIP.space, ...WIP.demo]) {
     assert.ok(label && about);
   }
-  assert.equal(WIP.space.length, 2);
+  assert.equal(WIP.space.length, 1);
   assert.equal(WIP.demo.length, 2);
 });
 
