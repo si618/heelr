@@ -361,7 +361,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 - **The worker is the run last delivered in the round's worktree,** started again when it has stopped. With no run delivered there, the command is refused.
 - **A worker that can't be reached leaves nothing asked.** The question is in the log before the worker is sent its line, under one lock, and a line that can't go takes it out again. A blocked worker, one still starting, and one whose agent left a shell each refuse it.
 - **Until 2026-12-22,** `heelr review follow-up --now` asked in a thread, and couldn't ask in a comment the worker hadn't answered.
-- **Not built yet:** a question the drover answers, which is the second pull request of [the review refactor](../PLAN.md#the-review-refactor).
+- **Not built yet:** a question the drover answers, which is number 2 of [the review refactor](../PLAN.md#the-review-refactor).
 
 ## Decisions as built
 

@@ -114,9 +114,11 @@ Herdr mods can't use HTML or a web view, so the review surface is built in gpui-
 2. Split view, viewed tracking, rounds, suggestions with one-key apply. Viewed tracking is built, and a suggestion as text in a comment.
 3. Whole-file view with a code map, rendered markdown diff, keyboard-first navigation. The rendered Markdown diff is built, without comments on it.
 
-The split view is future work, on hold since 2026-12-01. A row of the page takes one click, so a row with an old line beside a new one can't say which side was clicked.
+The split view is number 4 of [the review refactor](../PLAN.md#the-review-refactor), and comes straight after 1. It was on hold from 2026-12-01 to 2026-12-22, because a row of the page takes one click, so a row with an old line beside a new one can't say which side was clicked.
 
-The design to try is two lists side by side, the base on the left and the snapshot on the right. Each pair of rows is as high as the higher of the two, and both lists share one scroll position. Whether the app lets two lists share a scroll position isn't measured, and the design depends on it. If it doesn't, the split view is for reading alone, and a comment is made in the unified one.
+The design to try first is one list with both lines on each row, whose comment asks which side it's on when both changed, as [Herdr Power Tools](comparisons.md#what-herdr-power-tools-has-that-the-plan-doesnt-cover) does. A thread's box has to sit across both columns and stay in line, and the first step is to show that it can.
+
+The other design is two lists side by side, the base on the left and the snapshot on the right. Each pair of rows is as high as the higher of the two, and both lists share one scroll position. Whether the app lets two lists share a scroll position isn't measured, and this design depends on it. If it doesn't, the split view is for reading alone, and a comment is made in the unified one.
 
 Since 2026-12-01 the mod colours code with a library: [Prism](https://prismjs.com/), which is JavaScript alone, under the MIT licence, and whose `Prism.tokenize` gives tokens, which are what the page draws. [The review surface as built](#the-review-surface-as-built) says how the mod uses it.
 
@@ -136,7 +138,7 @@ On 2026-12-03 the engineer compared the pane's keys with those of a browser revi
 | `/`                | Puts the cursor in the box that finds a file    | No key: a click on the filter does              |
 | `Ctrl+Enter`       | Adds the comment, from the box it's typed in    | The same, since 2026-12-22                      |
 | `Ctrl+Shift+Enter` | Opens the submit dialog, from a comment box too | Nothing: a click on `Finish review` does        |
-| `s`                | Switches between the unified and the split view | Nothing, until the split view is built          |
+| `s`                | Switches between the unified and the split view | Nothing, until number 4 builds the split view   |
 
 - **`Esc` comes first.** One press loses a comment that was typed and not added, so it closes only an empty composer whatever else is decided.
 - **`n` and `p` need a decision.** They walk what was said, and there they walk the changes. Either they change and the findings and comments get other keys, or the changes get other keys.
