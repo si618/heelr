@@ -1,0 +1,246 @@
+//! The finish list: what goes to whom when the engineer finishes a review, and what they
+//! might have thought was going and isn't. `heelr review finish` prints it, and
+//! `heelr review send` and `heelr review approve` refuse one that changed since it was read.
+
+use std::fmt::Write as _;
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::change::Change;
+use crate::findings::{self, Entry};
+use crate::record::Finish;
+use crate::review;
+use crate::reviewing;
+use crate::state::Space;
+use crate::text::one_line;
+use crate::threads::{Group, Thread};
+
+/// Where a group of the list goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum Destination {
+    /// To whoever wrote the change.
+    Author,
+    /// Nowhere: it's listed so the engineer sees that.
+    NotIncluded,
+}
+
+/// One thread of the list.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "FinishItem"))]
+pub struct Item {
+    pub id: String,
+    /// What goes, such as `Fix it`, or why it doesn't, such as `undecided: not verified`.
+    pub what: String,
+    /// What the thread says, on one line.
+    pub claim: String,
+    pub place: String,
+    /// What the engineer adds, or what to stop raising.
+    pub note: Option<String>,
+}
+
+/// The threads with one destination.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "FinishGroup"))]
+pub struct Batch {
+    pub to: Destination,
+    pub title: String,
+    pub items: Vec<Item>,
+}
+
+/// The one button that fits the list.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "FinishButton"))]
+pub struct Button {
+    /// Whether it approves the round. Otherwise it sends the fixes.
+    pub approves: bool,
+    pub label: String,
+}
+
+/// What finishing the review now would do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "FinishList"))]
+pub struct List {
+    pub schema: u32,
+    pub round: u32,
+    pub groups: Vec<Batch>,
+    /// None once the round is approved and nothing waits to be sent.
+    pub button: Option<Button>,
+    /// What the button leads to, or why there's none.
+    pub outcome: String,
+    /// What the list says, as a short string that differs when any of it does.
+    pub stamp: String,
+}
+
+/// Why `thread` is in the list and isn't sent, if it's to be listed so.
+fn left_out(thread: &Thread) -> Option<String> {
+    let mut why = Vec::new();
+    if thread.group == Group::Decide {
+        why.push(format!("undecided: {}", thread.state));
+    }
+    if thread.asking {
+        why.push("your question has no answer yet".to_string());
+    } else if thread.group == Group::Waiting {
+        why.push(format!("no answer yet: {}", thread.state));
+    }
+    if thread.unopened {
+        why.push("you haven't opened the answer".to_string());
+    }
+    (!why.is_empty()).then(|| why.join(", and "))
+}
+
+/// The list for round `n`, from every thread of the review. `approved` is the submission that
+/// approved the round, when the latest one on it did.
+pub(crate) fn list(threads: &[Thread], n: u32, approved: Option<&str>) -> List {
+    let change = Change::Run;
+    let item = |thread: &Thread, what: String, note: Option<String>| Item {
+        id: thread.id.clone(),
+        what,
+        claim: one_line(&thread.claim),
+        place: thread.place(),
+        note,
+    };
+    let mut fixes = 0;
+    let mut sends = Vec::new();
+    for thread in threads {
+        let Some(fix) = thread.sends_fix() else {
+            continue;
+        };
+        fixes += usize::from(fix);
+        let (action, note, kind) = match (&thread.decision, &thread.comment) {
+            (Some(made), _) => (
+                made.made.action,
+                made.made.note.clone(),
+                made.made.kind.clone(),
+            ),
+            (None, Some(comment)) => (comment.action, None, comment.kind.clone()),
+            (None, None) => continue,
+        };
+        let kind = kind.map(|kind| format!("don't raise this kind again: {kind}"));
+        let note: Vec<String> = note.into_iter().chain(kind).collect();
+        let note = (!note.is_empty()).then(|| one_line(&note.join("; ")));
+        sends.push(item(thread, action.name().to_string(), note));
+    }
+    let left: Vec<Item> = threads
+        .iter()
+        .filter_map(|thread| Some(item(thread, left_out(thread)?, None)))
+        .collect();
+    let nothing_new = sends.is_empty();
+    let mut list = List {
+        schema: review::SCHEMA,
+        round: n,
+        groups: vec![
+            Batch {
+                to: Destination::Author,
+                title: change.destination().to_string(),
+                items: sends,
+            },
+            Batch {
+                to: Destination::NotIncluded,
+                title: "Not included".to_string(),
+                items: left,
+            },
+        ],
+        button: Some(Button {
+            approves: fixes == 0,
+            label: change.button(fixes, n),
+        }),
+        outcome: change.outcome(fixes, n),
+        stamp: String::new(),
+    };
+    if let (Some(id), true) = (approved, nothing_new) {
+        list.button = None;
+        list.outcome = format!("You approved round {n}, in submission {id}");
+    }
+    list.stamp = stamp(&list, threads);
+    list
+}
+
+/// What `list` holds and what was said in each of its threads, as 16 hexadecimal digits of
+/// its FNV-1a hash. An answer can change what a fix asks for and leave the list as it was.
+fn stamp(list: &List, threads: &[Thread]) -> String {
+    let listed = |thread: &&Thread| {
+        let mut items = list.groups.iter().flat_map(|group| &group.items);
+        items.any(|item| item.id == thread.id)
+    };
+    let said: Vec<_> = threads
+        .iter()
+        .filter(listed)
+        .map(|thread| {
+            let turns = thread.said.iter().map(|said| (&said.did, &said.body));
+            (&thread.claim, turns.collect::<Vec<_>>())
+        })
+        .collect();
+    let text = format!(
+        "{:?}{:?}{:?}{}{said:?}",
+        list.round, list.groups, list.button, list.outcome
+    );
+    let hash = text
+        .bytes()
+        .fold(14_695_981_039_346_656_037_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{hash:016x}")
+}
+
+/// The submission that approved round `n`, when no later one on the round sent it back.
+pub(crate) fn approved(entries: &[Entry], n: u32) -> Option<&str> {
+    findings::submissions_in(entries)
+        .into_iter()
+        .rfind(|sent| sent.round == n && sent.finish != Finish::Comment)
+        .filter(|sent| sent.finish == Finish::Approve)
+        .map(|sent| sent.id.as_str())
+}
+
+/// The finish list of the review of the worktree `folder` is in.
+///
+/// # Errors
+///
+/// Returns [`crate::error::Error::NoReview`] when the worktree has no review, and
+/// [`crate::error::Error::State`] when its logs can't be read.
+pub fn of(space: &Space, folder: &Path) -> anyhow::Result<List> {
+    let (worktree, rounds) = findings::review_of(space, folder)?;
+    let entries = findings::entries(space, &worktree)?;
+    let threads = reviewing::threads_of(space, &worktree, &rounds)?;
+    let n = rounds.last().map_or(0, |round| round.n);
+    Ok(list(&threads, n, approved(&entries, n)))
+}
+
+impl List {
+    /// The list as the engineer reads it in a terminal.
+    pub fn to_text(&self) -> String {
+        let mut text = format!("round {}", self.round);
+        for group in &self.groups {
+            let _ = write!(text, "\n{} ({})", group.title, group.items.len());
+            for item in &group.items {
+                let _ = write!(
+                    text,
+                    "\n  {} at {}: {}\n    {}",
+                    item.id, item.place, item.claim, item.what
+                );
+                if let Some(note) = &item.note {
+                    let _ = write!(text, ": {note}");
+                }
+            }
+        }
+        let _ = write!(text, "\n{}", self.outcome);
+        if let Some(button) = &self.button {
+            let command = if button.approves { "approve" } else { "send" };
+            let _ = write!(
+                text,
+                "\n{}: `heelr review {command} --seen {}`",
+                button.label, self.stamp
+            );
+        }
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests;

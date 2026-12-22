@@ -173,7 +173,7 @@ fn agent_commands_refuse_a_drovers_terminal() {
 }
 
 /// Each of the engineer's commands, and the arguments it needs in a review that holds F1.
-const ENGINEERS: [(&str, &[&str]); 5] = [
+const ENGINEERS: [(&str, &[&str]); 6] = [
     (
         "heelr review comment",
         &[
@@ -194,24 +194,20 @@ const ENGINEERS: [(&str, &[&str]); 5] = [
         &["review", "ask", "--body", "why one?", "--space", SPACE],
     ),
     (
-        "heelr review mark",
-        &["review", "mark", "F1", "--up", "--space", SPACE],
+        "heelr review decide",
+        &["review", "decide", "F1", "--fix", "--space", SPACE],
     ),
     (
-        "heelr review follow-up",
-        &[
-            "review",
-            "follow-up",
-            "F1",
-            "--body",
-            "main reads one",
-            "--space",
-            SPACE,
-        ],
+        "heelr review open",
+        &["review", "open", "F1", "--space", SPACE],
     ),
     (
-        "heelr review submit",
-        &["review", "submit", "--verdict", "comment", "--space", SPACE],
+        "heelr review send",
+        &["review", "send", "--seen", "none", "--space", SPACE],
+    ),
+    (
+        "heelr review approve",
+        &["review", "approve", "--seen", "none", "--space", SPACE],
     ),
 ];
 
@@ -243,12 +239,14 @@ fn reviewed(herd: &Herd) -> std::path::PathBuf {
     work
 }
 
-/// Whether the role check let `heelr <args>` through: it succeeded, or, for `heelr review
-/// ask`, it failed because a review that no run was delivered for has no worker to ask.
+/// Whether the role check let `heelr <args>` through: it succeeded, or it failed on what
+/// comes after the check. A review that no run was delivered for has no worker to ask, and
+/// `none` is no finish list's stamp.
 fn let_through(name: &str, output: &Output) -> bool {
     let error = String::from_utf8_lossy(&output.stderr);
     output.status.success()
         || (name == "heelr review ask" && error.contains("so there's nobody to ask"))
+        || error.contains("the review changed since you read its finish list")
 }
 
 #[test]

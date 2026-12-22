@@ -6,6 +6,7 @@
 //! brief Heelr writes for it and the code, and none of the conversation that made the
 //! change.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,7 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::{Error, advice};
-use crate::findings::{self, Reviewer, Thread};
+use crate::findings::{self, Judged, Reviewer};
 use crate::fixes;
 use crate::git::{self, Change};
 use crate::hc::{
@@ -25,6 +26,8 @@ use crate::review::{self, Review, Round};
 use crate::reviewers;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
+use crate::text::one_line;
+use crate::threads::{self, Thread};
 
 mod declared;
 
@@ -226,6 +229,10 @@ pub(crate) fn read(
     for earlier in &rounds[..rounds.len() - 1] {
         known.extend(findings::threads(space, &worktree, earlier.n)?.0);
     }
+    // Only what the worker was told holds: a decision the engineer hasn't sent can change.
+    let entries = findings::entries(space, &worktree)?;
+    let mut left_alone = threads::all(&entries, &BTreeSet::new());
+    left_alone.retain(|thread| thread.state == threads::LEFT || thread.kind_left().is_some());
     let others = if reviewer == Reviewer::Standards {
         readers_of(space, &worktree, round.n, before, &live)?
     } else {
@@ -268,6 +275,7 @@ pub(crate) fn read(
             own_from: own_from(root, round)?,
             others: &others,
             known: &known,
+            left: &left_alone,
         })
     };
     let path = space.reviewer_brief(&worktree, round.n, reviewer);
@@ -489,7 +497,9 @@ struct Slice<'a> {
     /// The round's other reviewers that read it.
     others: &'a [Reviewer],
     /// The findings of earlier rounds.
-    known: &'a [Thread],
+    known: &'a [Judged],
+    /// The threads the engineer left as they are.
+    left: &'a [Thread],
 }
 
 /// The newest commit `round` holds from a base branch, when it holds every other one the
@@ -650,15 +660,16 @@ fn brief(slice: &Slice) -> String {
         }
     }
 
-    let (settled, open): (Vec<&Thread>, Vec<&Thread>) = slice
-        .known
-        .iter()
-        .partition(|thread| !thread.awaits_verdict());
+    let (settled, open): (Vec<&Judged>, Vec<&Judged>) = slice.known.iter().partition(|judged| {
+        let left = |thread: &Thread| thread.ids.contains(&judged.finding.id);
+        !judged.awaits_verdict() || slice.left.iter().any(left)
+    });
     if !settled.is_empty() {
         text.push_str(
             "\n## Findings from earlier rounds\n\n\
              Don't record these again. Heelr refuses one that's already confirmed, \
-             pre-existing, or rejected, and a note over an earlier note.\n\n",
+             pre-existing, or rejected, and a note over an earlier note. The engineer left \
+             any other as it is.\n\n",
         );
         for thread in settled {
             let _ = writeln!(text, "- {}", thread.to_line());
@@ -672,6 +683,18 @@ fn brief(slice: &Slice) -> String {
         );
         for thread in open {
             let _ = writeln!(text, "- {}", thread.to_line());
+        }
+    }
+
+    let kinds: Vec<&str> = slice.left.iter().filter_map(Thread::kind_left).collect();
+    if !kinds.is_empty() {
+        text.push_str(
+            "\n## Kinds of finding to leave out\n\n\
+             The engineer said not to raise these in this run. Record nothing of the kind each \
+             one describes, on any file.\n\n",
+        );
+        for kind in kinds {
+            let _ = writeln!(text, "- {}", one_line(kind));
         }
     }
 

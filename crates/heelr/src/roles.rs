@@ -35,12 +35,14 @@ pub enum Command {
     ReviewComment,
     /// `heelr review ask`, the engineer's question to a run's worker.
     ReviewAsk,
-    /// `heelr review submit`, the engineer's verdict on a round.
-    ReviewSubmit,
-    /// `heelr review mark`, the engineer's mark on a finding or an answer.
-    ReviewMark,
-    /// `heelr review follow-up`, the engineer's word more on a thread.
-    ReviewFollowUp,
+    /// `heelr review decide`, what the engineer decides in a thread.
+    ReviewDecide,
+    /// `heelr review open`, which says the engineer read a thread's latest answer.
+    ReviewOpen,
+    /// `heelr review send`, which sends a round back to be fixed.
+    ReviewSend,
+    /// `heelr review approve`, the engineer's approval of a round.
+    ReviewApprove,
     /// `heelr reflect`, which gathers what a reflection reads, for the drover or the
     /// engineer.
     Reflect,
@@ -92,7 +94,7 @@ const AGENTS: &[Role] = &[
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::UpSet,
         Self::Pause,
         Self::Resume,
@@ -108,9 +110,10 @@ impl Command {
         Self::ReviewReply,
         Self::ReviewComment,
         Self::ReviewAsk,
-        Self::ReviewSubmit,
-        Self::ReviewMark,
-        Self::ReviewFollowUp,
+        Self::ReviewDecide,
+        Self::ReviewOpen,
+        Self::ReviewSend,
+        Self::ReviewApprove,
         Self::Reflect,
         Self::ReflectShow,
         Self::ReflectSuggest,
@@ -135,9 +138,10 @@ impl Command {
             Self::ReviewReply => "heelr review reply",
             Self::ReviewComment => "heelr review comment",
             Self::ReviewAsk => "heelr review ask",
-            Self::ReviewSubmit => "heelr review submit",
-            Self::ReviewMark => "heelr review mark",
-            Self::ReviewFollowUp => "heelr review follow-up",
+            Self::ReviewDecide => "heelr review decide",
+            Self::ReviewOpen => "heelr review open",
+            Self::ReviewSend => "heelr review send",
+            Self::ReviewApprove => "heelr review approve",
             Self::Reflect => "heelr reflect",
             Self::ReflectShow => "heelr reflect show",
             Self::ReflectSuggest => "heelr reflect suggest",
@@ -164,9 +168,10 @@ impl Command {
             Self::Reflect | Self::ReflectShow => Runs::EngineerOr(DROVER),
             Self::ReviewComment
             | Self::ReviewAsk
-            | Self::ReviewSubmit
-            | Self::ReviewMark
-            | Self::ReviewFollowUp
+            | Self::ReviewDecide
+            | Self::ReviewOpen
+            | Self::ReviewSend
+            | Self::ReviewApprove
             | Self::SettingsSet
             | Self::SettingsUnset
             | Self::UpSet

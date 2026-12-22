@@ -1,15 +1,14 @@
 // The review surface. It draws what `heelr review diff --json` prints for one worktree:
-// the round's files as a tree on the left, with the findings and comments under it, and
-// on the right the one file you chose. A file's rows have each finding and comment under
-// its line, and a row for each run of lines the diff doesn't show, which a click shows
-// more of. A click on a finding or a comment shows everything heelr holds about it under
-// it. A click on a line opens the composer under that line, which adds a pending
-// comment of yours with `heelr review comment` or asks it now with `heelr review ask`. A click on
-// another line while it's open makes the comment cover every line between the two.
-// `Submit review` in the header opens the bar that sends the comments with a verdict,
-// with `heelr review submit`.
+// the threads and the round's files on the left, by what each thread waits for, and
+// on the right the one file you chose. A file's rows have each thread's box under its line,
+// and a row for each run of lines the diff doesn't show, which a click shows more of. In a
+// box you decide the thread with `heelr review decide`, or ask in it with
+// `heelr review ask`. A click on a line opens the composer under it, for a comment or a
+// question of your own, and a click on another line while it's open makes it cover every
+// line between the two. `Finish review` in the header opens the finish list, whose one
+// button runs `heelr review send` or `heelr review approve`.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import {
   v_flex,
   h_flex,
@@ -26,44 +25,21 @@ import {
 } from "gpui-base";
 import { exec, panes, props, settings, spaces, theme, window } from "herdr";
 import {
-  asked,
   candidates,
   canExpand,
-  changeArgs,
-  changedNote,
-  defaultVerdict,
-  submitHint,
-  agreedWarning,
-  MARK_WIDTH,
-  markAt,
   buttonAt,
   composerButtons,
-  COMPOSER_GAP,
-  markRows,
-  commentButtons,
-  followButtons,
-  followable,
-  followLabel,
-  followUpArgs,
-  followedUp,
-  opensFollowUp,
-  markArgs,
-  commentArgs,
-  commentDetail,
   composerAt,
-  composerHint,
-  detail,
   DETAIL,
   detailHeight,
+  errorRows,
   detailRows,
   diffArgs,
   rowsWanted,
   refusedStill,
   refusedNote,
   awaitsRows,
-  drawnSince,
   digits,
-  editLabel,
   extendPlace,
   fileAfter,
   fileOrder,
@@ -77,6 +53,10 @@ import {
   isSlow,
   isViewed,
   keyAction,
+  lastAnswer,
+  leftOver,
+  letterOf,
+  markdownControl,
   KEYS,
   languageOf,
   markViewed,
@@ -85,23 +65,29 @@ import {
   nameRoom,
   overran,
   needsWhole,
-  noteAfter,
+  movedFrom,
+  nextToDecide,
+  nextToView,
+  threadAfter,
+  toUndo,
   noteKey,
   parseDiff,
-  pendingComment,
   placeLabel,
   placeOfFile,
   placeOfRow,
   position,
   progress,
   raised,
-  reviewFocused,
+  focusedReview,
+  keysAfter,
+  keysStep,
+  NO_KEYS,
+  openAbove,
   ranOut,
   renderedDoc,
   reveal,
   rowAtOffset,
   runRows,
-  sendingLabel,
   samePlace,
   scrollTo,
   capShowing,
@@ -114,20 +100,38 @@ import {
   slowFiles,
   snapped,
   stamps,
-  submitArgs,
-  submitLabel,
   receipt,
   receiptLine,
   suggestion,
   target,
-  threadRows,
   tokens,
   tree,
-  VERDICTS_TO_GIVE,
   withoutSlow,
   withSlow,
   withSuggestion,
   wrap,
+  askedNote,
+  BUTTON_GAP,
+  boxOf,
+  changeArgs,
+  chipsOf,
+  afterSend,
+  undoArgs,
+  composerArgs,
+  composerLabel,
+  decideArgs,
+  finishArgs,
+  finishLabel,
+  finishRows,
+  isMine,
+  kindRow,
+  openArgs,
+  placeFor,
+  rail,
+  standsAt,
+  summaryOf,
+  threadButtons,
+  threadOf,
 } from "./logic.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -136,7 +140,8 @@ import {
 /** @typedef {import("./logic.js").PageItem} PageItem */
 /** @typedef {import("./logic.js").PageView} PageView */
 /** @typedef {import("./logic.js").TreeRow} TreeRow */
-/** @typedef {ReturnType<typeof threadRows>[number]} ThreadRow */
+/** @typedef {import("./logic.js").Mode} Mode */
+/** @typedef {import("../types/heelr").Thread} Thread */
 /** @typedef {NonNullable<ReturnType<typeof target>>} Where */
 /** @typedef {Record<string, Color>} Theme */
 /** @typedef {ReturnType<typeof div>} Drawn */
@@ -147,8 +152,8 @@ import {
  * click and names the row. `height` is how high it's drawn, for a row whose kind doesn't
  * fix it: the list is told every row's height before it draws one, which is what lets
  * a key scroll it.
- * `note` names the finding or the comment a row is, for the key that jumps to the next.
- * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: { id: string, finding: boolean } }} Line
+ * `note` names the thread whose box a row starts, for the key that jumps to the next.
+ * @typedef {{ key: string, draw: () => Drawn, click?: (cx: Context) => void, height?: number, note?: string }} Line
  */
 
 // The app's typings give a theme's colours as plain strings, and an element takes only a
@@ -186,21 +191,22 @@ const TINT = "40";
 /** @type {[string, number][]} */
 const HEIGHTS = [
   ["gap|", 28],
-  ["edit|", 34],
-  ["marks|", 30],
-  ["follow|", 34],
   ["cut|", 28],
-  ["finding|", 26],
-  ["comment|", 26],
 ];
 
-// How high a row of the list of files is.
-const SIDE_ROW = 26;
+// How high a row of the rail is.
+const SIDE_ROW = 28;
+
+// How high the rows of a thread's box are: the chips, with the space over the box, the
+// buttons, and a closed fold or the tick.
+const BOX = { top: 34, buttons: 36, fold: 26, under: 8 };
+
+// How high the finish list grows before it scrolls.
+const FINISH_MOST = 360;
 
 // How wide a drag makes the list of files, at most.
 const SIDE_DRAG_MOST = 520;
 
-// The fill of the button that does what the pane is for, and the text on it.
 // The theme's colour for each kind of token in a line of code.
 /** @type {Record<import("./logic.js").TokenKind, string>} */
 const INK = {
@@ -249,17 +255,14 @@ const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", 
 const spinner = (t) =>
   div().flex_none().text_color(t.working).child(" ").frames(SPINNER, 90);
 
-const GO = "#238636";
-const ON_GO = "#ffffff";
-
 // How high the row is that holds the composer's text under a line.
 const COMPOSER = 108;
 
 // How high the row is that holds the composer's buttons, under its text.
 const COMPOSER_BUTTONS = 36;
 
-// The space above and under the box of a finding's or a comment's parts.
-const DETAIL_MARGIN = 6;
+// How high a row of the composer's error is.
+const ERROR_ROW = 18;
 
 // The page's width until the app says what it is.
 const WIDTH = 900;
@@ -312,15 +315,21 @@ export default class HeelrReview extends View {
     /** @type {InputState} */
     this.filter = InputState.new({ placeholder: "Filter the files" });
     this.filter.on("change", (_event, cx) => cx.notify());
-    // The pending comment the composer changes, in place of adding a new one, and the one
-    // a first click asked to remove.
+    // What the composer is open for. null while it's closed.
+    /** @type {Mode | null} */
+    this.mode = null;
+    // The thread a key just decided, and the row of the one it moved on to.
+    /** @type {{ from: { id: string, path: string | null }, to: string | null } | null} */
+    this.moved = null;
+    // The key that's down, until it's let go.
     /** @type {string | null} */
-    this.editing = null;
+    this.down = null;
+    // The threads you decided in this pane, the latest last.
+    /** @type {string[]} */
+    this.decided = [];
+    // The comment of yours that a first click asked to remove.
     /** @type {string | null} */
     this.removing = null;
-    // The comment whose thread the composer follows up on, in place of adding a comment.
-    /** @type {string | null} */
-    this.following = null;
     // Whether the box that lists the keys is open.
     this.help = false;
     // Whether to scroll the composer's text onto the screen at the next render.
@@ -342,9 +351,8 @@ export default class HeelrReview extends View {
     // because a long file's document takes longer than a render has.
     /** @type {WeakMap<object, ReturnType<typeof renderedDoc>>} */
     this.docs = new WeakMap();
-    // The finding or the comment `want` names, for a page that has to draw more rows
-    // before it has that one.
-    /** @type {{ id: string, finding: boolean } | null} */
+    // The thread `want` names, for a page that has to draw more rows before it has it.
+    /** @type {string | null} */
     this.wanted = null;
     // The held file the page waits for the rows of, to show it from its top when they
     // arrive: the list was asked for its first row while it had one row, of a message.
@@ -378,10 +386,18 @@ export default class HeelrReview extends View {
     // The finding or the comment to scroll to once its file's rows are laid out.
     /** @type {string | null} */
     this.want = null;
-    // The findings and the comments whose box you closed, by id. Each is open until then.
+    // Whether each box you opened or closed is shut, by id. Another is shut once its
+    // thread is settled.
     /** @type {Record<string, boolean>} */
     this.shut = {};
-    // What the composer comments on. null while it's closed.
+    // The folds you opened in the boxes, and whether the rail shows the settled threads.
+    /** @type {Record<string, boolean>} */
+    this.unfolded = {};
+    this.settled = false;
+    // The threads whose new answer was drawn, and when it was made, until heelr is told that you read it.
+    /** @type {Map<string, number>} */
+    this.seen = new Map();
+    // What the composer's comment is on. null for one in a thread, and while it's closed.
     /** @type {Place | null} */
     this.place = null;
     // The review and the round the composer's place was counted in. A refresh can bring
@@ -389,33 +405,25 @@ export default class HeelrReview extends View {
     /** @type {{ where: Where, round: number } | null} */
     this.placed = null;
     this.sending = false;
-    // Whether what's being sent is a question, which takes longer than a comment.
-    /** @type {boolean} */
-    this.asking = false;
     /** @type {string | null} */
     this.sendError = null;
-    this.typing = false;
+    // The field you type in, or null.
+    /** @type {InputState | TextareaState | null} */
+    this.typing = null;
     // A field with no type of its own reads as possibly undefined outside `init`,
     // because the app sets a view up here and not in a constructor.
     /** @type {ReturnType<Context["focus_handle"]>} */
     this.handle = cx.focus_handle();
     /** @type {TextareaState} */
     this.input = TextareaState.new({
-      placeholder: "Say what you want changed",
+      placeholder: "Write here",
       rows: 4,
     });
-    // Whether the submit bar is open, the verdict chosen in it, and what it says.
-    this.submitting = false;
-    // The round the bar was opened on. null while it's closed.
-    /** @type {number | null} */
-    this.submitRound = null;
-    /** @type {string | null} */
-    this.verdict = null;
-    /** @type {InputState} */
-    this.body = InputState.new({
-      placeholder: "Say something about the round as a whole, or nothing",
-    });
-    this.body.on("submit", (_event, cx) => this.submit(cx));
+    // The finish list as you opened it, or null while it's closed. A refresh that brings
+    // another one doesn't replace it, unless you made the change yourself.
+    /** @type {import("../types/heelr").FinishList | null} */
+    this.finish = null;
+    this.adopt = false;
     // What the last action did, at the foot, until you click it away or open a bar.
     /** @type {string | null} */
     this.notice = null;
@@ -423,16 +431,21 @@ export default class HeelrReview extends View {
     // stops being true or you dismiss it.
     /** @type {import("./logic.js").Receipt | null} */
     this.receipt = null;
-    for (const input of [this.input, this.body, this.filter]) {
+    for (const input of [this.input, this.filter]) {
       input.on("focus", (_event, cx) => {
-        this.typing = true;
+        this.typing = input;
         cx.notify();
       });
       input.on("blur", (_event, cx) => {
-        this.typing = false;
+        if (this.typing === input) this.typing = null;
         cx.notify();
       });
     }
+    // Ctrl+Enter, or Cmd+Enter, does the composer's first button.
+    this.input.on("submit", (event, cx) => {
+      if (event.secondary && this.mode)
+        this.send(composerButtons(this.mode, false)[0].name, cx);
+    });
     /** @type {PageItem[]} */
     this.items = [];
     // The page's scroll position, which Page Up, Page Down, Home, and End move.
@@ -462,27 +475,30 @@ export default class HeelrReview extends View {
     this.program = {};
     this.refresh(cx);
     // The app says which pane is the focused one, and gives a mod's pane no key until
-    // something in it takes them. So the pane takes them while it's the focused one.
+    // something in it takes them. So the pane takes them when it becomes the focused one,
+    // and again once nothing is open above it.
     // The app doesn't tell a tab's mod which pane is its own, so a review in a tab that
     // isn't shown can't tell the focused review from itself. Only the review on screen
     // is drawn, so a review asks to be drawn, and takes the keys at the next tick if it
     // was. It can't take them while it's drawn: the app refuses that.
-    /** @type {number | null} */
-    this.probed = null;
+    /** @type {import("./logic.js").Keys} */
+    this.keys = NO_KEYS;
+    // Whether the app is being asked what's open.
+    this.looking = false;
     /** @type {number | null} */
     this.drawnAt = null;
     cx.timer.every(FOCUS_MS, (cx) => {
-      if (!visible() || !reviewFocused(panes()) || !this.idle()) {
-        this.probed = null;
-        return;
-      }
-      if (drawnSince(this.probed, this.drawnAt)) {
-        this.probed = null;
-        this.attend();
-        return;
-      }
-      this.probed = Date.now();
-      cx.notify();
+      if (visible()) this.tellRead(cx);
+      if (!visible() || this.looking) return;
+      const { keys, act } = keysStep(this.keys, {
+        pane: focusedReview(panes()),
+        holds: this.holds(),
+        drawn: this.drawnAt,
+        now: Date.now(),
+      });
+      this.keys = keys;
+      if (act === "draw") cx.notify();
+      if (act === "ask") this.look(cx);
     });
     // A window you can see keeps up, even while another program has the keyboard.
     cx.timer.every(REFRESH_MS, (cx) => {
@@ -565,12 +581,17 @@ export default class HeelrReview extends View {
         // which is the shape the slow files are kept in.
         this.viewed = slowFiles(stored(viewedKey(review)));
         this.closed = {};
+        this.decided = [];
         this.picked = null;
         this.general = false;
       }
       // A render asks too, and the app refuses it the focus. The pane takes the keys at
       // the focus timer's next tick, and only while it's the focused review on screen.
-      if (this.place || this.submitting) this.closeOpen();
+      if (this.mode || this.finish) {
+        // The keys go with the box that had them, so the pane takes them afresh.
+        if (this.holds()) this.keys = NO_KEYS;
+        this.closeOpen();
+      }
     } else if (this.loading && !again) return;
     this.loading = true;
     const call = ++this.calls;
@@ -589,6 +610,8 @@ export default class HeelrReview extends View {
       // or added a comment that this one's answer was read too early to list.
       if (key !== this.asked || call !== this.calls) return;
       this.loading = false;
+      const adopt = this.adopt;
+      this.adopt = false;
       if (result?.code === 0 && result.stdout === this.printed) return;
       /** @type {ReturnType<typeof parseDiff>} */
       const parsed = !result
@@ -617,40 +640,35 @@ export default class HeelrReview extends View {
       this.lay(cx);
       if (this.receipt && this.diff && !receiptLine(this.receipt, this.diff))
         this.receipt = null;
-      // A verdict is on the round the engineer read, so the bar doesn't follow the pane
-      // to a round that opened while it was open. A submission on its way says how it
-      // ended when it comes back.
-      const idle = this.submitting && !this.sending;
-      if (idle && this.diff && movedOn(this.submitRound, this.diff)) {
-        const was = this.submitRound;
-        this.dismiss();
-        this.notice = `Round ${this.diff.round} opened, so the submit bar for round ${was} closed with nothing submitted`;
-      }
+      // A list being sent stays the one you pressed the button of.
+      if (this.finish && adopt && this.diff && !this.sending)
+        this.finish = this.diff.finish;
       cx.notify();
     });
   }
 
   /**
-   * Goes to the next finding or comment on the page, or with `back` the one before,
-   * puts it in the middle of the screen, and shows what heelr holds about it.
+   * Shows the next thread, or with `back` the one before, on whichever page it is.
    * @param {boolean} back
    * @param {Context} cx
    */
   jump(back, cx) {
-    const keys = this.rows.map((row) => row.key);
-    const last = this.at === null ? -1 : keys.indexOf(this.at);
-    // Before the first jump, and after the row it went to is gone, it counts from the
-    // row at the top of the screen.
-    const from =
-      last >= 0
-        ? last
-        : rowAtOffset(this.drawn(), this.scroll.offset().y) - (back ? 0 : 1);
-    const to = noteAfter(keys, from, back);
-    const note = to === null ? undefined : this.rows[to].note;
-    if (to === null || !note) return;
-    this.at = keys[to];
-    delete this.shut[note.id];
-    this.reveal = { row: to, at: "center" };
+    if (!this.diff) return;
+    // With no thread marked, it counts from the row at the top of the screen.
+    const top = rowAtOffset(this.drawn(), this.scroll.offset().y);
+    const near = back
+      ? this.rows.slice(top).find((row) => row.note)
+      : this.rows
+          .slice(0, top)
+          .filter((row) => row.note)
+          .at(-1);
+    const from = this.rows.find((row) => row.key === this.at) ?? near;
+    const path = this.general ? null : this.file;
+    const to =
+      movedFrom(this.moved, this.at, back) ??
+      threadAfter(this.diff, this.order, path, from?.note ?? null, back);
+    this.moved = null;
+    if (to) this.open(to, cx);
     cx.notify();
   }
 
@@ -663,15 +681,40 @@ export default class HeelrReview extends View {
     );
   }
 
-  // Whether the pane could take the keys: nothing in it has them, and neither the
-  // composer nor the submit bar is open.
-  idle() {
-    return !(this.place || this.submitting || this.handle.is_focused());
+  // Whether something in the pane has the keys, a field you type in among them.
+  holds() {
+    return this.typing !== null || this.handle.is_focused();
   }
 
-  // Gives the pane the keys, unless the composer or the submit bar is open.
+  // Gives the pane the keys at a press in it, unless something in it has them or the
+  // composer is open.
   attend() {
-    if (this.idle()) this.handle.focus();
+    if (!this.mode && !this.holds()) this.handle.focus();
+  }
+
+  /**
+   * Asks the app what's open above the pane, and takes the keys if nothing is. An open
+   * composer gets them back in its text.
+   * @param {Context} cx
+   */
+  look(cx) {
+    this.looking = true;
+    cx.spawn(async () => {
+      /** @type {boolean | null} */
+      let above = null;
+      try {
+        const result = await exec("herdr-app", ["status"], { timeout: 2000 });
+        above = openAbove(result.stdout);
+      } catch {
+        // The app's program isn't on the path, so nothing says what's open.
+      }
+      this.looking = false;
+      // You might have gone elsewhere while the app answered.
+      if (this.holds() || focusedReview(panes()) !== this.keys.pane) return;
+      const { keys, take } = keysAfter(this.keys, above);
+      this.keys = keys;
+      if (take) (this.mode ? this.input : this.handle).focus();
+    });
   }
 
   /**
@@ -778,14 +821,12 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Marks the shown file as viewed, or takes the mark off. With `next`, it then shows
-   * the file after it.
-   * @param {boolean} on
-   * @param {boolean} next
+   * Marks the shown file as viewed and shows the next that isn't, or takes the mark off.
    * @param {Context} cx
    */
-  setViewed(on, next, cx) {
+  setViewed(cx) {
     if (!this.diff || this.file === null) return;
+    const on = !isViewed(this.stamps, this.viewed, this.file);
     this.viewed = markViewed(this.stamps, this.viewed, this.file, on);
     try {
       if (this.marked !== null)
@@ -796,22 +837,25 @@ export default class HeelrReview extends View {
     } catch {
       // The tab still has them.
     }
-    if (next) this.step(false, cx);
+    const next = on
+      ? nextToView(this.order, this.stamps, this.viewed, this.file)
+      : null;
+    if (next !== null) this.show(next, cx);
     cx.notify();
   }
 
   /**
-   * Shows the page a finding or a comment is on, with it in the middle of the screen.
-   * @param {ThreadRow} row
+   * Shows the page a thread is on, with the thread marked in the middle of the screen.
+   * @param {{ id: string, path: string | null }} row
    * @param {Context} cx
    */
   open(row, cx) {
     this.show(row.path, cx);
-    // A document has no row for a finding or a comment, and the file's diff has.
+    // A document has no row for a thread, and the file's diff has.
     if (languageOf(row.path) === "markdown") this.markdown = "source";
-    delete this.shut[row.id];
-    this.want = noteKey(row.path, row.id, row.finding);
-    this.wanted = { id: row.id, finding: row.finding };
+    this.shut[row.id] = false;
+    this.want = noteKey(row.path, row.id);
+    this.wanted = row.id;
     this.at = this.want;
   }
 
@@ -851,6 +895,7 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   go(round, cx) {
+    if (this.going()) return;
     this.round = round;
     this.shut = {};
     this.dismiss();
@@ -864,10 +909,12 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   compose(place, cx) {
+    if (this.going()) return;
     const where = target(props(), spaces());
     if (samePlace(place, this.place) || !where || !this.diff) this.dismiss();
     else {
       this.dismiss();
+      this.mode = { kind: "comment" };
       this.place = place;
       this.placed = { where, round: this.diff.round };
       this.showComposer = true;
@@ -885,8 +932,8 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   pick(path, key, cx) {
-    // A comment keeps its place while its text is changed, and a follow-up has none.
-    if (!this.diff || this.editing || this.following) return;
+    // The composer keeps its thread while it's open in one.
+    if (!this.diff || (this.mode && this.mode.kind !== "comment")) return;
     const steady =
       !this.sending && !movedOn(this.placed?.round ?? null, this.diff);
     /** @type {Place | null} */
@@ -903,42 +950,23 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Opens the composer on a pending comment, with its text, to change it.
-   * @param {string} id
+   * Opens the composer in a thread, or closes it when it's already open there for that.
+   * @param {Thread} thread
+   * @param {"edit" | "ask" | "note" | "kind"} kind
+   * @param {string} text What it opens with.
    * @param {Context} cx
    */
-  edit(id, cx) {
+  write(thread, kind, text, cx) {
     const where = target(props(), spaces());
-    const pending = this.diff ? pendingComment(this.diff, id) : null;
-    if (!where || !pending) return;
-    this.dismiss();
-    this.place = pending.place;
-    this.placed = { where, round: pending.comment.round };
-    this.editing = id;
-    this.input.set_value(pending.comment.body);
-    this.showComposer = true;
-    this.input.focus();
-    cx.notify();
-  }
-
-  /**
-   * Opens the composer on the thread of a finding, or of a comment the worker answered,
-   * with the text of your pending follow-up on it, or closes it when it's already on
-   * that thread.
-   * @param {string} id
-   * @param {Context} cx
-   */
-  follow(id, cx) {
-    const where = target(props(), spaces());
-    const thread = this.diff ? followable(this.diff, id) : null;
-    const open = this.following === id;
-    if (!where || !thread || this.sending) return;
-    this.dismiss();
-    if (!open) {
-      this.place = thread.place;
+    const open = this.mode?.kind === kind && this.mode.id === thread.id;
+    if (!where || this.sending) return;
+    this.closeOpen();
+    if (open) this.handle.focus();
+    else {
+      this.mode = { kind, id: thread.id };
       this.placed = { where, round: thread.round };
-      this.following = id;
-      this.input.set_value(thread.pending?.body ?? "");
+      this.shut[thread.id] = false;
+      this.input.set_value(text);
       this.showComposer = true;
       this.input.focus();
     }
@@ -946,234 +974,307 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Removes your pending follow-up on a comment, at the second click on its row.
-   * @param {string} id
+   * Runs a command that changes the review, one at a time, and asks for the diff again.
    * @param {Context} cx
+   * @param {Where} where
+   * @param {string[]} args
+   * @param {(stdout: string, error: string | null, cx: Context) => void} [done] What
+   *   follows, with the context to use then. Without one, an error shows at the foot.
+   * @param {number} [timeout]
    */
-  unfollow(id, cx) {
-    const where = target(props(), spaces());
-    if (!where || this.sending) return;
-    if (this.removing !== `follow-up ${id}`) {
-      this.removing = `follow-up ${id}`;
-      cx.notify();
-      return;
-    }
+  run(cx, where, args, done, timeout) {
+    if (this.sending) return;
     this.sending = true;
+    this.sendError = null;
     cx.notify();
     cx.spawn(async (cx) => {
-      const { result, failure } = await this.heelr(
-        where,
-        followUpArgs(where, id, null),
-      );
+      const { result, failure } = await this.heelr(where, args, timeout);
       this.sending = false;
       this.removing = null;
-      // The composer might be open on the follow-up that just went.
-      if (result?.code === 0 && this.following === id) this.dismiss();
-      this.notice =
+      const error =
         result?.code === 0
-          ? followedUp(result.stdout)
+          ? null
           : result
             ? result.stderr.trim()
             : `couldn't run heelr: ${failure?.message ?? failure}`;
+      if (done) done(result?.stdout ?? "", error, cx);
+      else this.notice = error;
+      // A change you made is in the finish list you see next.
+      this.adopt = error === null;
       this.refresh(cx, true);
       cx.notify();
     });
   }
 
   /**
-   * Removes a pending comment, at the second click on its row.
-   * @param {string} id
+   * Does what a button of a thread's box says, or the key of the same action. A key
+   * that decides then moves on to the next thread to decide, and a click stays.
+   * @param {Thread} thread
+   * @param {string} name
    * @param {Context} cx
+   * @param {boolean} [moves]
    */
-  remove(id, cx) {
+  act(thread, name, cx, moves = false) {
     const where = target(props(), spaces());
-    if (!where || this.sending) return;
-    if (this.removing !== id) {
+    if (!where || !this.diff || this.sending) return;
+    const { id, decision } = thread;
+    if (isMine(thread)) {
+      if (name === "edit") this.write(thread, "edit", thread.claim, cx);
+      if (name !== "remove") return;
+      // A comment that's removed is gone for good, so it takes a second click.
+      if (this.removing === id)
+        return this.run(cx, where, changeArgs(where, id, null));
       this.removing = id;
-      cx.notify();
-      return;
+      return cx.notify();
     }
-    this.sending = true;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      const { result, failure } = await this.heelr(
-        where,
-        changeArgs(where, id, null),
-      );
-      this.sending = false;
-      this.removing = null;
-      // The composer might be open on the comment that just went.
-      if (result?.code === 0 && this.editing === id) this.dismiss();
-      this.notice =
-        result?.code === 0
-          ? changedNote(result.stdout)
-          : result
-            ? result.stderr.trim()
-            : `couldn't run heelr: ${failure?.message ?? failure}`;
-      this.refresh(cx, true);
-      cx.notify();
-    });
+    if (name === "ask") return this.write(thread, "ask", "", cx);
+    const waits = decision && !decision.sent ? decision : null;
+    if (name === "edit" && waits)
+      return this.write(thread, "note", waits.note ?? "", cx);
+    if (name === "undo") {
+      const last = toUndo(this.diff, thread, this.decided);
+      if (!last) return;
+      return this.run(cx, where, undoArgs(where, last.id), (_, error, cx) => {
+        this.notice = error;
+        if (!error && last.id !== id) this.open(last, cx);
+      });
+    }
+    if (name !== "fix" && name !== "leave") return;
+    // What you added stays when you change your mind.
+    const note = waits?.note;
+    if (waits?.action === name) return moves ? this.moveOn(id, cx) : undefined;
+    const at = this.at;
+    this.run(
+      cx,
+      where,
+      decideArgs(where, thread, name, { note }),
+      (_, error, cx) => {
+        this.notice = error;
+        if (error) return;
+        this.decided = [...this.decided.filter((it) => it !== id), id];
+        // You might have gone elsewhere while this ran.
+        if (moves && this.at === at) this.moveOn(id, cx);
+      },
+    );
   }
 
   /**
-   * Marks the latest thing said in a comment's or a finding's thread, or takes the mark
-   * off with a null `mark`.
+   * Shows the thread to decide after `id`, and stays when none is left.
    * @param {string} id
-   * @param {string | null} mark
    * @param {Context} cx
    */
-  giveMark(id, mark, cx) {
+  moveOn(id, cx) {
+    const next = this.diff && nextToDecide(this.diff, id);
+    if (!next) return;
+    const from = { id, path: this.general ? null : this.file };
+    this.open(next, cx);
+    this.moved = { from, to: this.at };
+  }
+
+  /**
+   * Ticks the kind of thing not to raise again, by asking what kind it is, or takes the
+   * tick off.
+   * @param {Thread} thread
+   * @param {Context} cx
+   */
+  tick(thread, cx) {
     const where = target(props(), spaces());
-    if (!where || this.sending) return;
-    this.sending = true;
-    cx.notify();
+    if (!where || !thread.decision) return;
+    const { note, kind } = thread.decision;
+    if (!kind) return this.write(thread, "kind", summaryOf(thread), cx);
+    this.run(cx, where, decideArgs(where, thread, "leave", { note }));
+  }
+
+  /**
+   * Tells heelr that you read each answer the page has drawn, so the finish list doesn't
+   * say you haven't. The box stays open, though its thread might now be settled.
+   * @param {Context} cx
+   */
+  tellRead(cx) {
+    const where = target(props(), spaces());
+    if (!where || this.seen.size === 0 || this.sending) return;
+    const seen = [...this.seen];
+    this.seen.clear();
     cx.spawn(async (cx) => {
-      const { result, failure } = await this.heelr(
-        where,
-        markArgs(where, id, mark),
-      );
-      this.sending = false;
-      // The mark shows on the comment, so only a refusal needs a line.
-      if (result?.code !== 0)
-        this.notice = result
-          ? result.stderr.trim()
-          : `couldn't run heelr: ${failure?.message ?? failure}`;
+      for (const [id, answer] of seen) {
+        this.shut[id] = false;
+        await this.heelr(where, openArgs(where, id, answer));
+      }
       this.refresh(cx, true);
-      cx.notify();
     });
   }
 
   /**
-   * Opens the submit bar, or closes it when it's already open.
+   * Opens the finish list, or closes it when it's already open.
    * @param {Context} cx
    */
   decide(cx) {
-    const open = this.submitting;
+    if (this.going()) return;
+    const open = this.finish !== null;
     this.dismiss();
-    if (!open && this.diff) {
-      this.submitting = true;
-      this.submitRound = this.diff.round;
-      this.verdict = defaultVerdict(this.diff);
-      this.body.focus();
-    }
+    if (!open) this.finish = this.diff?.finish ?? null;
     cx.notify();
   }
 
-  // Closes the composer and the submit bar, whichever is open. It isn't named `close`,
+  // Closes the composer and the finish list, whichever is open. It isn't named `close`,
   // because the app calls a view's `close` when the copy itself closes.
   dismiss() {
     this.closeOpen();
     this.handle.focus();
   }
 
-  // Closes the composer and the submit bar, and discards their text, without taking the
-  // focus. A render can call it: the app refuses a render the focus, but not plain text.
-  closeOpen() {
-    this.place = null;
-    this.placed = null;
-    this.editing = null;
-    this.following = null;
-    this.removing = null;
-    this.submitting = false;
-    this.submitRound = null;
-    this.verdict = null;
-    this.sendError = null;
-    this.notice = null;
-    this.input.set_value("");
-    this.body.set_value("");
+  // Closes them once a command has run. Something might have opened above the pane while
+  // it ran, so the pane keeps the keys only if it still has them.
+  settle() {
+    if (this.holds()) this.dismiss();
+    else this.closeOpen();
   }
 
   /**
-   * Submits the round the bar was opened on with the chosen verdict and what the bar says.
+   * Closes the box a command was sent from, or says what went wrong.
+   * @param {Parameters<typeof afterSend>[0]} box
+   * @param {string | null} error
+   */
+  follow(box, error) {
+    const { close, sendError, notice } = afterSend(box, error);
+    if (close) this.settle();
+    this.sendError = sendError;
+    this.notice = notice;
+  }
+
+  // Whether the composer's text is on its way. It stays until heelr has it, because
+  // heelr can refuse it.
+  going() {
+    return this.sending && this.mode !== null;
+  }
+
+  // Closes the composer and the finish list, and discards the text, without taking the
+  // focus. A render can call it: the app refuses a render the focus, but not plain text.
+  closeOpen() {
+    this.mode = null;
+    this.place = null;
+    this.placed = null;
+    this.removing = null;
+    this.finish = null;
+    this.sendError = null;
+    this.notice = null;
+    this.input.set_value("");
+  }
+
+  // Whether the finish list changed after you opened it, by an answer or a new round.
+  stale() {
+    return !!this.finish && this.diff?.finish.stamp !== this.finish.stamp;
+  }
+
+  /**
+   * Does what the finish list's button says, or shows the list again when it changed.
    * @param {Context} cx
    */
   submit(cx) {
     const where = target(props(), spaces());
-    if (!where || !this.diff || this.submitRound === null || this.sending)
-      return;
-    if (!this.verdict) {
-      this.sendError = "Choose a verdict first";
-      cx.notify();
-      return;
+    const list = this.finish;
+    if (!where || !this.diff || !list || this.sending) return;
+    if (this.stale()) {
+      this.finish = this.diff.finish;
+      this.sendError = null;
+      return cx.notify();
     }
-    const round = this.submitRound;
-    // The review the bar submits, taken now: the pane follows the active space, which can
+    if (!list.button) return;
+    // The review it's sent in, taken now: the pane follows the active space, which can
     // change while the command runs.
-    const review = {
-      space: this.diff.space,
-      worktree: this.diff.worktree,
-      round,
-    };
-    const args = submitArgs(where, round, this.verdict, this.body.value());
-    this.sending = true;
-    this.sendError = null;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      const { result, failure } = await this.heelr(
-        where,
-        args,
-        SUBMIT_TIMEOUT_MS,
-      );
-      this.sending = false;
-      if (result?.code === 0) {
-        if (this.submitting) this.dismiss();
-        this.receipt = receipt(result.stdout, review);
-        this.refresh(cx, true);
-      } else {
-        this.sendError = result
-          ? result.stderr.trim()
-          : `couldn't run heelr: ${failure?.message ?? failure}`;
-      }
-      cx.notify();
-    });
+    const { space, worktree } = this.diff;
+    const review = { space, worktree, round: list.round };
+    this.run(
+      cx,
+      where,
+      finishArgs(where, list),
+      (stdout, error) => {
+        // You might have begun a comment while this ran.
+        this.follow({ same: this.finish === list }, error);
+        if (!error) this.receipt = receipt(stdout, review);
+      },
+      SUBMIT_TIMEOUT_MS,
+    );
   }
 
   /**
-   * Adds the composer's text as a pending comment on its place, in the review and the round the
-   * place was counted in. With `ask`, the worker is sent it now as a question. While the
-   * composer is on a comment's thread, the text is a follow-up on that comment.
+   * Does what a button of the composer says. The text goes to the review and the round the
+   * composer was opened in.
+   * @param {string} name
    * @param {Context} cx
-   * @param {boolean} [ask]
    */
-  send(cx, ask = false) {
-    const body = this.input.value().trim();
-    if (!this.place || !this.placed || !body || this.sending) return;
-    const place = this.place;
-    const { where, round } = this.placed;
-    const editing = this.editing;
-    const following = this.following;
-    if (editing && ask) return;
-    const args = following
-      ? followUpArgs(where, following, body, ask)
-      : editing
-        ? changeArgs(where, editing, body)
-        : commentArgs(where, round, place, body, ask);
-    this.sending = true;
-    this.asking = ask;
-    this.sendError = null;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      const { result, failure } = await this.heelr(
-        where,
-        args,
-        ask ? SUBMIT_TIMEOUT_MS : undefined,
-      );
-      this.sending = false;
-      if (result?.code === 0) {
-        // The engineer might have opened the composer elsewhere while this ran.
-        if (samePlace(place, this.place) && following === this.following)
-          this.dismiss();
-        if (ask) this.notice = asked(result.stdout);
-        if (editing) this.notice = changedNote(result.stdout);
-        if (following) this.notice = followedUp(result.stdout);
-        this.refresh(cx, true);
-      } else {
-        this.sendError = result
-          ? result.stderr.trim()
-          : `couldn't run heelr: ${failure?.message ?? failure}`;
-      }
-      cx.notify();
-    });
+  send(name, cx) {
+    const { mode, place, placed } = this;
+    if (!mode || !placed || this.sending) return;
+    if (name === "cancel") {
+      this.dismiss();
+      return cx.notify();
+    }
+    if (name === "suggest") {
+      const block = this.offered();
+      this.input.set_value(withSuggestion(this.input.value(), block ?? ""));
+      this.input.focus();
+      return cx.notify();
+    }
+    const thread = "id" in mode ? threadOf(this.diff, mode.id) : null;
+    const { where, round } = placed;
+    const at = { round, place, thread };
+    const text = this.input.value();
+    const args = composerArgs(where, mode, name, text, at);
+    if (!args) {
+      this.sendError = "Say what you want first";
+      this.showComposer = true;
+      return cx.notify();
+    }
+    this.run(
+      cx,
+      where,
+      args,
+      (stdout, error) => {
+        // You might have opened the composer elsewhere, or typed more, while this ran.
+        const same = this.mode === mode;
+        const now = this.input.value();
+        const left = leftOver(mode, name, text, now, stdout);
+        this.follow({ same, left, says: askedNote(stdout) }, error);
+        if (!same) return;
+        if (error) this.showComposer = true;
+        else if (left) this.goOn(left, now);
+      },
+      name === "ask" ? SUBMIT_TIMEOUT_MS : undefined,
+    );
+  }
+
+  /**
+   * Leaves the composer open with what heelr doesn't have yet.
+   * @param {NonNullable<ReturnType<typeof leftOver>>} left
+   * @param {string} now
+   */
+  goOn({ mode, text }, now) {
+    // A comment that was recorded has a thread, and its text goes in there.
+    if (mode.kind === "edit") this.place = null;
+    this.mode = mode;
+    if (text !== now) {
+      // Setting the text puts the cursor at its start, and you might still be typing.
+      const { start, end } = this.input.selected_range();
+      const cut = now.length - text.length;
+      this.input.set_value(text);
+      this.input.set_selected_range({
+        start: Math.max(0, start - cut),
+        end: Math.max(0, end - cut),
+      });
+    }
+    this.showComposer = true;
+  }
+
+  // The lines a suggestion on the composer's place would change, or null. A place counted
+  // in an earlier round has other lines than the pane shows.
+  offered() {
+    const { diff, mode, place } = this;
+    if (!diff || !mode || movedOn(this.placed?.round ?? null, diff))
+      return null;
+    if (mode.kind === "comment" && place) return suggestion(diff, place);
+    const mine = mode.kind === "edit" ? threadOf(diff, mode.id) : null;
+    return mine ? suggestion(diff, placeFor(mine)) : null;
   }
 
   /**
@@ -1189,58 +1290,110 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Everything heelr holds about a finding or a comment, as a box under its row. Each
-   * part's text is already cut into rows, so the box is as high as its row of the list.
+   * One row of a thread's box. The box is a run of rows of the page, because the app takes
+   * a click on a row and none inside it, so each row draws its piece of the border. The
+   * thread the keys act on has an accent edge.
    * @param {string} id
-   * @param {{ label: string, rows: string[], colour?: string, code?: string, inked?: import("./logic.js").Run[][] }[]} parts
+   * @param {number} height
+   * @param {{ marked: boolean, indent: number, first?: boolean, last?: boolean }} at
    * @param {Theme} t
-   * @param {number} indent
+   * @param {Drawn} child
    */
-  detailBox(id, parts, t, indent) {
-    return div()
+  boxRow(
+    id,
+    height,
+    { marked, indent, first = false, last = false },
+    t,
+    child,
+  ) {
+    return h_flex()
+      .id(id)
       .w_full()
-      .h(detailHeight(parts) + 2 * DETAIL_MARGIN)
+      .h(height)
       .flex_none()
       .pl(indent)
       .pr(12)
-      .py(DETAIL_MARGIN)
+      .when(first, (el) => el.pt(6))
+      .when(last, (el) => el.pb(BOX.under))
       .child(
-        v_flex()
-          .id(`detail-${id}`)
-          .size_full()
+        div()
+          .w(2)
+          .h_full()
+          .flex_none()
+          .bg(marked ? t.accent : t.border),
+      )
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w(0)
+          .h_full()
+          .px(12)
+          .gap(BUTTON_GAP)
+          .items_center()
           .overflow_hidden()
-          .p((DETAIL.around - 2) / 2)
-          .gap(DETAIL.gap)
-          .rounded(8)
-          .border_1()
-          .border_color(t.border)
           .bg(t.raised)
-          .children(
-            parts.map((part) =>
-              v_flex()
+          .border_color(t.border)
+          .border_r(1)
+          .when(first, (el) => el.border_t(1).rounded_tr(8))
+          .when(last, (el) => el.border_b(1).rounded_br(8))
+          .child(child),
+      );
+  }
+
+  /**
+   * A short word in a border.
+   * @param {import("./logic.js").Chip} chip
+   * @param {Theme} t
+   */
+  chip(chip, t) {
+    return h_flex()
+      .h(18)
+      .flex_none()
+      .px(5)
+      .items_center()
+      .rounded(4)
+      .border_1()
+      .border_color(t[chip.colour])
+      .text_size(11)
+      .text_color(t[chip.colour])
+      .child(chip.text);
+  }
+
+  /**
+   * The labelled paragraphs of a thread's box, already cut into rows, so they're as high
+   * as their row of the list.
+   * @param {{ label: string, rows: string[], code?: string, inked?: import("./logic.js").Run[][] }[]} parts
+   * @param {Theme} t
+   */
+  parts(parts, t) {
+    return v_flex()
+      .size_full()
+      .gap(DETAIL.gap)
+      .children(
+        parts.map((part) =>
+          v_flex()
+            .flex_none()
+            .child(
+              div()
+                .h(DETAIL.label)
                 .flex_none()
-                .child(
-                  div()
-                    .h(DETAIL.label)
-                    .flex_none()
-                    .truncate()
-                    .text_size(11)
-                    .text_color(part.colour ? t[part.colour] : t.muted)
-                    .child(part.label),
-                )
-                .children(
-                  part.rows.map((row, at) =>
-                    part.inked
-                      ? this.codeRow(part.inked[at], part.code === "added", t)
-                      : div()
-                          .h(DETAIL.row)
-                          .flex_none()
-                          .whitespace_nowrap()
-                          .child(row || " "),
-                  ),
-                ),
+                .truncate()
+                .text_size(11)
+                .text_color(t.muted)
+                .child(part.label),
+            )
+            .children(
+              part.rows.map((row, at) =>
+                part.inked
+                  ? this.codeRow(part.inked[at], part.code === "added", t)
+                  : div()
+                      .h(DETAIL.row)
+                      .flex_none()
+                      .whitespace_nowrap()
+                      .child(row || " "),
+              ),
             ),
-          ),
+        ),
       );
   }
 
@@ -1273,45 +1426,15 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * What the composer offers on its place: the lines a suggestion would change, and
-   * whether a follow-up on the thread is pending.
-   * @param {Place} place
-   * @param {import("../types/heelr").ReviewDiff} diff
-   */
-  composerOffer(place, diff) {
-    const following = this.following;
-    // A place counted in an earlier round has other lines than the pane shows, and a
-    // follow-up is words on a thread, so neither offers lines to change.
-    const block =
-      following || movedOn(this.placed?.round ?? null, diff)
-        ? null
-        : suggestion(diff, place);
-    const pending = following ? followable(diff, following)?.pending : null;
-    return { block, pending: !!pending };
-  }
-
-  /**
    * The composer as two rows of the page: the box the text is typed in, and its buttons
-   * under it, beside where you type. A row takes one click, so the pointer's place says
-   * which button was clicked, as it does for the marks. The row also says what the
-   * composer is doing, or why it couldn't.
-   * @param {Place} place
-   * @param {import("../types/heelr").ReviewDiff} diff
+   * under it. A row takes one click, so the pointer's place says which button was clicked.
+   * @param {Mode} mode
    * @param {Theme} t
    * @param {number} indent
    */
-  composerRows(place, diff, t, indent) {
-    const { block, pending } = this.composerOffer(place, diff);
-    const buttons = composerButtons({
-      editing: !!this.editing,
-      pending,
-      suggest: block !== null,
-    });
-    const failed = this.sendError !== null && !this.sending;
-    const status = this.sending
-      ? sendingLabel(this.asking)
-      : (this.sendError ??
-        composerHint(this.editing || this.following ? null : place));
+  composerRows(mode, t, indent) {
+    const buttons = composerButtons(mode, this.offered() !== null);
+    const error = this.composerErrors(this.width - indent - 12);
     return [
       {
         key: "composer",
@@ -1326,57 +1449,95 @@ export default class HeelrReview extends View {
             .py(8)
             .child(this.composerText(t)),
       },
+      ...(error.length > 0
+        ? [
+            {
+              key: "composer-error",
+              height: error.length * ERROR_ROW,
+              draw: () => this.composerError(error, t).pl(indent).pr(12),
+            },
+          ]
+        : []),
       {
         key: "composer-buttons",
         height: COMPOSER_BUTTONS,
         draw: () =>
-          h_flex()
-            .id("composer-buttons")
-            .w_full()
-            .h(COMPOSER_BUTTONS)
-            .flex_none()
-            .pl(indent)
-            .pr(12)
-            .gap(COMPOSER_GAP)
-            .items_center()
-            .children(
-              buttons.map((button) =>
-                // The row's own click works out which button the pointer is on.
-                this.push(button.label, t, null, button.go)
-                  .w(button.width)
-                  .flex()
-                  .justify_center(),
-              ),
-            )
-            .when(this.sending, (el) => el.child(spinner(t)))
-            .child(
-              div()
-                .flex_1()
-                .min_w(0)
-                .truncate()
-                .text_size(11)
-                .text_color(
-                  failed ? t.blocked : this.sending ? t.working : t.dim,
-                )
-                .child(status),
-            ),
+          this.composerFoot(mode, buttons, t, false).pl(indent).pr(12),
         click: (/** @type {Context} */ cx) => {
           const button = buttonAt(buttons, this.pointer, indent);
-          if (!button || this.sending) return;
-          if (button.name === "add") return this.send(cx);
-          if (button.name === "ask") return this.send(cx, true);
-          if (button.name === "suggest") {
-            this.input.set_value(
-              withSuggestion(this.input.value(), block ?? ""),
-            );
-            this.input.focus();
-            return cx.notify();
-          }
-          this.dismiss();
-          cx.notify();
+          if (button) this.send(button.name, cx);
         },
       },
     ];
+  }
+
+  /**
+   * Why the composer couldn't send, as the rows it takes. Empty when nothing failed.
+   * @param {number} width
+   */
+  composerErrors(width) {
+    return this.sendError && !this.sending
+      ? errorRows(this.sendError, width)
+      : [];
+  }
+
+  /**
+   * @param {string[]} rows What [`composerErrors`] gives.
+   * @param {Theme} t
+   */
+  composerError(rows, t) {
+    return v_flex()
+      .id("composer-error")
+      .w_full()
+      .h(rows.length * ERROR_ROW)
+      .flex_none()
+      .text_size(12)
+      .text_color(t.blocked)
+      .children(rows.map((row) => div().h(ERROR_ROW).truncate().child(row)));
+  }
+
+  /**
+   * The composer's buttons, and beside them what it's for.
+   * @param {Mode} mode
+   * @param {ReturnType<typeof composerButtons>} buttons
+   * @param {Theme} t
+   * @param {boolean} live Whether each button takes its own click, as one outside a list can.
+   */
+  composerFoot(mode, buttons, t, live) {
+    const round = this.diff?.round ?? 0;
+    const thread = "id" in mode ? threadOf(this.diff, mode.id) : null;
+    const place = this.place ?? (thread ? placeFor(thread) : placeOfFile(null));
+    const says = composerLabel(
+      mode,
+      placeLabel(place, this.placed?.round ?? round, round),
+    );
+    return h_flex()
+      .id("composer-buttons")
+      .w_full()
+      .h(COMPOSER_BUTTONS)
+      .flex_none()
+      .gap(BUTTON_GAP)
+      .items_center()
+      .children(
+        buttons.map((button) =>
+          this.push(
+            button.label,
+            t,
+            live ? (_event, cx) => this.send(button.name, cx) : null,
+            { go: button.go, width: button.width },
+          ),
+        ),
+      )
+      .when(this.sending, (el) => el.child(spinner(t)))
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_size(11)
+          .text_color(t.muted)
+          .child(this.sending ? "Sending" : `${says} · Esc closes`),
+      );
   }
 
   /**
@@ -1390,179 +1551,35 @@ export default class HeelrReview extends View {
       .p(8)
       .rounded(8)
       .border_1()
-      .border_color(this.typing ? t.accent : t.border)
+      .border_color(this.typing === this.input ? t.accent : t.border)
       .bg(t.background)
-      .text_size(12)
+      .text_size(13)
       .text_color(t.foreground);
   }
 
   /**
-   * The composer's bar, at the foot of the page, for a comment whose text has no row of
-   * the page to go under: one on a whole file, on the round, or on lines the page
-   * doesn't show. It says what the comment is on, and holds the text and the buttons.
-   * A comment on a line, and a follow-up, are typed in rows of the page instead.
-   * @param {Place} place
-   * @param {import("../types/heelr").ReviewDiff} diff
+   * The composer's bar, at the foot of the page, for text that has no row of the page to go
+   * under: a comment on a whole file, on the whole change, or on lines the page doesn't
+   * show.
+   * @param {Mode} mode
    * @param {Theme} t
-   * @param {boolean} text
    */
-  composer(place, diff, t, text) {
-    const following = this.following;
-    const { block, pending } = this.composerOffer(place, diff);
+  composer(mode, t) {
+    const buttons = composerButtons(mode, this.offered() !== null);
+    const error = this.composerErrors(this.width - 24);
     return v_flex()
       .id("review-composer")
       .flex_none()
-      .p(10)
-      .gap(8)
+      .px(12)
+      .pt(8)
       .border_t(1)
       .border_color(t.border)
       .bg(t.raised)
-      .child(
-        h_flex()
-          .gap(10)
-          .items_center()
-          .child(
-            div()
-              .flex_1()
-              .min_w(0)
-              .truncate()
-              .text_size(11)
-              .text_color(t.muted)
-              .child(
-                following
-                  ? followLabel(following, !!pending)
-                  : this.editing
-                    ? editLabel(
-                        this.editing,
-                        placeLabel(
-                          place,
-                          this.placed?.round ?? diff.round,
-                          diff.round,
-                        ),
-                      )
-                    : placeLabel(
-                        place,
-                        this.placed?.round ?? diff.round,
-                        diff.round,
-                      ),
-              ),
-          )
-          .when(this.sending, (el) => el.child(spinner(t)))
-          .child(
-            div()
-              .flex_none()
-              .text_size(11)
-              .text_color(this.sending ? t.working : t.dim)
-              .child(
-                this.sending
-                  ? sendingLabel(this.asking)
-                  : composerHint(this.editing || following ? null : place),
-              ),
-          ),
+      .child(this.composerText(t))
+      .when(error.length > 0, (el) =>
+        el.child(this.composerError(error, t).mt(8)),
       )
-      .when(text, (el) => el.child(this.composerText(t)))
-      .when(this.sendError !== null, (el) =>
-        el.child(
-          div()
-            .whitespace_normal()
-            .text_color(t.blocked)
-            .child(this.sendError ?? ""),
-        ),
-      )
-      .child(
-        h_flex()
-          .gap(8)
-          .items_center()
-          .child(div().flex_1())
-          .when(block !== null, (el) =>
-            el.child(
-              this.push("± Suggest a change", t, () => {
-                this.input.set_value(
-                  withSuggestion(this.input.value(), block ?? ""),
-                );
-                this.input.focus();
-              }),
-            ),
-          )
-          .child(
-            this.push("Cancel", t, (_event, cx) => {
-              this.dismiss();
-              cx.notify();
-            }),
-          )
-          .when(!this.editing, (el) =>
-            el.child(
-              this.push("Ask the worker now", t, (_event, cx) =>
-                this.send(cx, true),
-              ),
-            ),
-          )
-          .child(
-            this.push(
-              this.editing
-                ? "Save comment"
-                : pending
-                  ? "Save follow-up"
-                  : "Add to review",
-              t,
-              (_event, cx) => this.send(cx),
-              true,
-            ),
-          ),
-      );
-  }
-
-  /**
-   * A finding or a comment as one line, which a click opens and closes.
-   * @param {string} id The element's id.
-   * @param {{ label: string, colour: string, summary: string, verdict?: string, place?: string, waits?: boolean, emoji?: string }} row
-   * @param {boolean} chosen
-   * @param {Theme} t
-   * @param {number} indent
-   */
-  note(id, row, chosen, t, indent) {
-    return (
-      h_flex()
-        .id(id)
-        .w_full()
-        .h(26)
-        .flex_none()
-        .gap(10)
-        .pl(indent)
-        .pr(12)
-        .items_center()
-        .cursor_pointer()
-        .bg(chosen ? t.selected : t.raised)
-        .hover((el) => el.bg(t.hover))
-        .when(row.waits === true, (el) => el.child(spinner(t)))
-        .child(div().flex_none().text_color(t[row.colour]).child(row.label))
-        .when(row.verdict !== undefined, (el) =>
-          el.child(
-            div()
-              .flex_none()
-              .text_color(t.muted)
-              .child(row.verdict ?? ""),
-          ),
-        )
-        .when(row.place !== undefined, (el) =>
-          el.child(
-            div()
-              .flex_none()
-              .text_color(t.dim)
-              .child(row.place ?? ""),
-          ),
-        )
-        // The text takes the room it needs and no more, so the emoji sits at its end, and
-        // a long text is cut before it.
-        .child(div().flex_initial().min_w(0).truncate().child(row.summary))
-        .when(!!row.emoji, (el) =>
-          el.child(
-            div()
-              .flex_none()
-              .child(row.emoji ?? ""),
-          ),
-        )
-    );
+      .child(this.composerFoot(mode, buttons, t, true));
   }
 
   /**
@@ -1654,21 +1671,9 @@ export default class HeelrReview extends View {
               .child(item.text),
         },
       ];
-    if (item.kind === "finding" || item.kind === "comment") {
-      // One that says its place sits on no row, so it's drawn at the page's edge.
-      const indent =
-        item.place === undefined
-          ? 2 * gutter + Math.ceil(charWidth(size)) + 43
-          : 14;
-      const chosen = this.at === key;
-      return this.chosen(
-        { key, draw: () => this.note(key, item, chosen, t, indent) },
-        item.id,
-        item.kind === "finding",
-        diff,
-        t,
-        indent,
-      );
+    if (item.kind === "thread") {
+      const thread = threadOf(diff, item.id);
+      return thread ? this.thread(thread, key, diff, t) : [];
     }
     const text = wrap(item.text, this.columns(size, gutter));
     return [
@@ -1682,172 +1687,185 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The row of a finding or a comment with what a click on it does, and under it
-   * everything heelr holds about it, until a click on the row closes that.
-   * @param {Line} row
-   * @param {string} id
-   * @param {boolean} finding Whether it's a finding, and not a comment.
+   * The rows of a thread's box: its chips, which open and close it, what it says, its
+   * buttons, the tick of a kind not to raise again, and its folds.
+   * @param {Thread} thread
+   * @param {string} key
    * @param {import("../types/heelr").ReviewDiff} diff
    * @param {Theme} t
-   * @param {number} indent
    * @returns {Line[]}
    */
-  chosen(row, id, finding, diff, t, indent) {
-    const open = !this.shut[id];
-    const parts = finding ? detail(diff, id) : commentDetail(diff, id);
-    const marks = markRows(diff, id);
-    const own = finding ? [] : commentButtons(diff, id, this.removing === id);
-    const follows = followButtons(
-      diff,
-      id,
-      this.removing === `follow-up ${id}`,
-    );
-    const size = /** @type {number} */ (settings().font_size);
-    const laid = detailRows(parts, this.width - indent - 12, charWidth(size));
-    return [
+  thread(thread, key, diff, t) {
+    const { id } = thread;
+    const indent = 28;
+    const inner = indent + 14;
+    const shut =
+      this.shut[id] ?? (thread.group === "settled" && !thread.unopened);
+    const at = { marked: this.at === key, indent };
+    const mono = charWidth(/** @type {number} */ (settings().font_size));
+    const laid = (/** @type {import("./logic.js").DetailPart[]} */ parts) =>
+      detailRows(parts, this.width - indent - 12, mono);
+    const mark = (/** @type {Context} */ cx) => {
+      this.at = key;
+      cx.notify();
+    };
+    const line = (/** @type {string} */ text) =>
+      div()
+        .flex_1()
+        .min_w(0)
+        .truncate()
+        .text_size(12)
+        .text_color(t.muted)
+        .child(text);
+    /** @type {Line[]} */
+    const rows = [
       {
-        ...row,
-        note: { id, finding },
+        key,
+        height: BOX.top + (shut ? BOX.under : 0),
+        note: id,
+        draw: () =>
+          this.boxRow(
+            key,
+            BOX.top + (shut ? BOX.under : 0),
+            { ...at, first: true, last: shut },
+            t,
+            h_flex()
+              .size_full()
+              .gap(6)
+              .items_center()
+              .cursor_pointer()
+              .child(
+                div()
+                  .flex_none()
+                  .text_size(11)
+                  .text_color(t.muted)
+                  .child(shut ? "▸" : "▾"),
+              )
+              .child(div().flex_none().text_size(11).font_semibold().child(id))
+              .children(chipsOf(diff, thread).map((chip) => this.chip(chip, t)))
+              .when(thread.group === "waiting", (el) => el.child(spinner(t)))
+              .when(shut, (el) => el.child(line(summaryOf(thread)))),
+          ),
         click: (cx) => {
-          if (open) this.shut[id] = true;
-          else delete this.shut[id];
-          // The box opens under the row, which can be under the foot of the screen.
-          if (!open) {
-            const at = this.rows.findIndex((other) => other.key === row.key);
-            this.reveal = { row: at + 1, at: "top" };
-          }
-          cx.notify();
+          this.shut[id] = !shut;
+          mark(cx);
         },
       },
-      ...(open
-        ? [
-            {
-              key: `detail|${row.key}`,
-              height: detailHeight(laid) + 2 * DETAIL_MARGIN,
-              draw: () => this.detailBox(id, laid, t, indent),
-            },
-          ]
-        : []),
-      // A pending comment can be changed, and removed with a second click until the
-      // worker answers it. The two are one row, so the pointer's place says which was
-      // clicked.
-      ...(open && own.length > 0
-        ? [
-            {
-              key: `edit|${row.key}`,
-              draw: () => this.buttons(`edit|${row.key}`, own, t, indent),
-              click: (/** @type {Context} */ cx) => {
-                const button = buttonAt(own, this.pointer, indent);
-                if (button?.name === "edit") this.edit(id, cx);
-                if (button?.name === "remove") this.remove(id, cx);
-              },
-            },
-          ]
-        : []),
-      // A finding, or an answer of the worker's, can be marked, and a click on its mark
-      // takes it off. The three are one row, so the pointer's place says which was clicked.
-      ...(open && marks.length > 0
-        ? [
-            {
-              key: `marks|${row.key}`,
-              draw: () => this.marks(`marks|${row.key}`, marks, t, indent),
-              click: (/** @type {Context} */ cx) => {
-                const mark = markAt(marks, this.pointer, indent);
-                if (!mark) return;
-                const name = mark.given ? null : mark.name;
-                // The composer opens first, because it closes whatever was open.
-                const elsewhere =
-                  this.following === id ? "" : this.input.value();
-                if (this.following !== id && opensFollowUp(name, elsewhere))
-                  this.follow(id, cx);
-                this.giveMark(id, name, cx);
-              },
-            },
-          ]
-        : []),
-      // What you say next goes on the thread's own id, and its text is typed here.
-      ...(open && follows.length > 0
-        ? [
-            {
-              key: `follow|${row.key}`,
-              draw: () => this.buttons(`follow|${row.key}`, follows, t, indent),
-              click: (/** @type {Context} */ cx) => {
-                const button = buttonAt(follows, this.pointer, indent);
-                if (button?.name === "follow") this.follow(id, cx);
-                if (button?.name === "remove") this.unfollow(id, cx);
-              },
-            },
-          ]
-        : []),
-      ...(open && this.following === id && this.place
-        ? this.composerRows(this.place, diff, t, indent)
-        : []),
     ];
-  }
-
-  /**
-   * A row of buttons under a comment or a finding, side by side. A row of the page takes
-   * one click, so the buttons have no handler, and the row's click asks [`buttonAt`]
-   * which one the pointer is on.
-   * @param {string} id
-   * @param {{ label: string, width: number }[]} buttons
-   * @param {Theme} t
-   * @param {number} indent
-   */
-  buttons(id, buttons, t, indent) {
-    return h_flex()
-      .id(id)
-      .w_full()
-      .h(34)
-      .flex_none()
-      .pl(indent)
-      .pr(12)
-      .gap(COMPOSER_GAP)
-      .items_center()
-      .children(
-        buttons.map((button) =>
-          this.push(button.label, t, null)
-            .w(button.width)
-            .flex()
-            .justify_center(),
+    if (shut) return rows;
+    const { parts, folds } = boxOf(thread);
+    const body = laid(parts);
+    const buttons = threadButtons(thread, this.removing === id);
+    const tick = kindRow(thread);
+    const stands = standsAt(thread);
+    rows.push(
+      {
+        key: `parts|${key}`,
+        height: detailHeight(body),
+        draw: () => {
+          if (thread.unopened) this.seen.set(id, lastAnswer(thread));
+          return this.boxRow(
+            `parts|${key}`,
+            detailHeight(body),
+            at,
+            t,
+            this.parts(body, t),
+          );
+        },
+        click: mark,
+      },
+      {
+        key: `buttons|${key}`,
+        height: BOX.buttons,
+        draw: () =>
+          this.boxRow(
+            `buttons|${key}`,
+            BOX.buttons,
+            at,
+            t,
+            h_flex()
+              .size_full()
+              .gap(BUTTON_GAP)
+              .items_center()
+              .children(
+                buttons.map((button) =>
+                  this.push(button.label, t, null, button),
+                ),
+              ),
+          ),
+        click: (cx) => {
+          mark(cx);
+          const button = buttonAt(buttons, this.pointer, inner);
+          if (button) this.act(thread, button.name, cx);
+        },
+      },
+    );
+    if (stands)
+      rows.push({
+        key: `stands|${key}`,
+        height: BOX.fold,
+        draw: () => this.boxRow(`stands|${key}`, BOX.fold, at, t, line(stands)),
+        click: mark,
+      });
+    if (tick)
+      rows.push({
+        key: `kind|${key}`,
+        height: BOX.fold,
+        draw: () =>
+          this.boxRow(`kind|${key}`, BOX.fold, at, t, line(tick.label)),
+        click: (cx) => this.tick(thread, cx),
+      });
+    const mode = this.mode;
+    if (mode && "id" in mode && mode.id === id)
+      rows.push(...this.composerRows(mode, t, inner));
+    for (const fold of folds) {
+      const name = `${fold.name}|${key}`;
+      const open = this.unfolded[name] === true;
+      rows.push({
+        key: name,
+        height: BOX.fold,
+        draw: () =>
+          this.boxRow(
+            name,
+            BOX.fold,
+            at,
+            t,
+            line(`${open ? "▾" : "▸"} ${fold.label}`),
+          ),
+        click: (cx) => {
+          this.unfolded[name] = !open;
+          mark(cx);
+        },
+      });
+      if (!open) continue;
+      const told = laid(fold.parts);
+      rows.push({
+        key: `open|${name}`,
+        height: detailHeight(told),
+        draw: () =>
+          this.boxRow(
+            `open|${name}`,
+            detailHeight(told),
+            at,
+            t,
+            this.parts(told, t),
+          ),
+      });
+    }
+    // The box ends with a row of its own, so every row above it draws the same.
+    rows.push({
+      key: `end|${key}`,
+      height: BOX.under + 6,
+      draw: () =>
+        this.boxRow(
+          `end|${key}`,
+          BOX.under + 6,
+          { ...at, last: true },
+          t,
+          div(),
         ),
-      );
-  }
-
-  /**
-   * The marks a finding or an answer can be given, side by side on one row as the emoji
-   * alone, with the one given picked out. A hover says what a mark means.
-   * @param {string} id
-   * @param {ReturnType<typeof markRows>} marks
-   * @param {Theme} t
-   * @param {number} indent
-   */
-  marks(id, marks, t, indent) {
-    return h_flex()
-      .id(id)
-      .w_full()
-      .h(30)
-      .flex_none()
-      .pl(indent)
-      .items_center()
-      .text_size(11)
-      .children(
-        marks.map((mark) =>
-          h_flex()
-            .id(`${id}|${mark.name}`)
-            .w(MARK_WIDTH)
-            .h(24)
-            .flex_none()
-            .justify_center()
-            .items_center()
-            .rounded(4)
-            .cursor_pointer()
-            .when(mark.given, (el) => el.bg(t.selected))
-            .hover((el) => el.bg(t.hover))
-            .tooltip(mark.label)
-            .child(mark.emoji),
-        ),
-      );
+    });
+    return rows;
   }
 
   /**
@@ -2005,21 +2023,39 @@ export default class HeelrReview extends View {
           .when(shown, (el) => el.font_semibold())
           .child(name),
       )
-      .when(row.comments > 0, (el) => el.child(count(row.comments, t.accent)))
-      .when(row.findings > 0, (el) => el.child(count(row.findings, t.blocked)))
+      .when(row.threads > 0, (el) => el.child(count(row.threads, t.muted)))
       .when(row.viewed, (el) =>
         el.child(div().flex_none().text_size(11).text_color(t.idle).child("✓")),
       );
   }
 
   /**
-   * The list of files, and under it every finding and comment: what each row draws and
-   * what a click on it does.
+   * The rail: the page of the whole change, the threads by what each waits for, and the
+   * files. While the filter has text, it shows the files alone.
    * @param {import("../types/heelr").ReviewDiff} diff
    * @param {Theme} t
    * @returns {Line[]}
    */
   side(diff, t) {
+    const row = (/** @type {string} */ key, /** @type {boolean} */ on) =>
+      h_flex()
+        .id(key)
+        .w_full()
+        .h(SIDE_ROW)
+        .flex_none()
+        .gap(8)
+        .pl(10)
+        .pr(12)
+        .items_center()
+        .cursor_pointer()
+        .border_l(2)
+        .border_color(on ? t.accent : "#00000000")
+        .when(on, (el) => el.bg(t.selected))
+        .hover((el) => el.bg(t.hover));
+    const text = (/** @type {string} */ words) =>
+      div().flex_1().min_w(0).truncate().child(words);
+    const small = (/** @type {string} */ words, /** @type {Color} */ colour) =>
+      div().flex_none().text_size(11).text_color(colour).child(words);
     const heading = (
       /** @type {string} */ key,
       /** @type {string} */ title,
@@ -2028,6 +2064,7 @@ export default class HeelrReview extends View {
       key,
       draw: () =>
         h_flex()
+          .id(key)
           .w_full()
           .h(SIDE_ROW)
           .flex_none()
@@ -2038,98 +2075,182 @@ export default class HeelrReview extends View {
           .child(div().flex_1().font_semibold().child(title))
           .child(div().flex_none().child(right)),
     });
-    const threads = threadRows(diff);
+    const filter = this.filter.value();
     /** @type {Line[]} */
-    const rows = [
-      heading(
-        "files",
-        "FILES",
-        progress(this.stamps, this.viewed).toUpperCase(),
-      ),
-      {
-        key: "general",
-        draw: () =>
-          h_flex()
-            .id("general")
-            .w_full()
-            .h(SIDE_ROW)
-            .flex_none()
-            .gap(6)
-            .pl(10)
-            .pr(12)
-            .items_center()
-            .cursor_pointer()
-            .border_l(2)
-            .border_color(this.file === null ? t.accent : "#00000000")
-            .when(this.file === null, (el) => el.bg(t.selected))
-            .hover((el) => el.bg(t.hover))
-            .child(div().w(12).flex_none().text_color(t.muted).child("≡"))
-            .child(
-              div().flex_1().min_w(0).truncate().child("General comments"),
-            ),
-        click: (cx) => this.show(null, cx),
-      },
+    const threads = rail(diff).flatMap(({ group, title, rows }) => {
+      const open = group !== "settled" || this.settled;
+      const name = group === "settled" ? `${open ? "▾" : "▸"} ${title}` : title;
+      const head = heading(`group|${group}`, name, String(rows.length));
+      const toggle = (/** @type {Context} */ cx) => {
+        this.settled = !this.settled;
+        cx.notify();
+      };
+      return [
+        group === "settled" ? { ...head, click: toggle } : head,
+        ...(open ? rows : []).map((thread) => ({
+          key: thread.key,
+          draw: () =>
+            row(thread.key, this.at === noteKey(thread.path, thread.id))
+              .child(small(thread.id, t[thread.colour]).font_semibold())
+              .child(text(thread.summary))
+              .child(small(thread.right, t.muted)),
+          click: (/** @type {Context} */ cx) => this.open(thread, cx),
+        })),
+      ];
+    });
+    /** @type {Line} */
+    const whole = {
+      key: "general",
+      draw: () =>
+        row("general", this.file === null).child(text("The whole change")),
+      click: (cx) => this.show(null, cx),
+    };
+    return [
+      ...(filter.trim() ? [] : [whole, ...threads]),
+      heading("files", "Files", progress(this.stamps, this.viewed)),
       ...tree(diff, {
-        filter: this.filter.value(),
+        filter,
         closed: this.closed,
         viewed: this.viewed,
         stamps: this.stamps,
-      }).map((row) => ({
-        key: row.key,
-        draw: () => this.treeRow(row, t),
+      }).map((file) => ({
+        key: file.key,
+        draw: () => this.treeRow(file, t),
         click: (/** @type {Context} */ cx) => {
-          if (row.kind === "file") return this.show(row.path, cx);
-          this.closed[row.path] = row.open;
+          if (file.kind === "file") return this.show(file.path, cx);
+          this.closed[file.path] = file.open;
           cx.notify();
         },
       })),
     ];
-    if (threads.length > 0)
-      rows.push(heading("threads", "THREADS", String(threads.length)));
-    for (const row of threads)
-      rows.push({
-        key: row.key,
-        draw: () =>
-          h_flex()
-            .id(row.key)
-            .w_full()
-            .h(SIDE_ROW)
-            .flex_none()
-            .gap(8)
-            .pl(10)
-            .pr(12)
-            .items_center()
-            .cursor_pointer()
-            .hover((el) => el.bg(t.hover))
-            .when("waits" in row && row.waits === true, (el) =>
-              el.child(spinner(t)),
-            )
-            .child(
+  }
+
+  /**
+   * The finish list: what goes to the worker, what isn't included, and the one button that
+   * fits. When the list changed after you opened it, the button shows it again instead.
+   * @param {import("../types/heelr").ReviewDiff} diff
+   * @param {import("../types/heelr").FinishList} list
+   * @param {Theme} t
+   */
+  finishList(diff, list, t) {
+    const stale = this.stale();
+    const small = (/** @type {string} */ text) =>
+      div().text_size(11).text_color(t.muted).whitespace_normal().child(text);
+    const does = (/** @type {string} */ id, /** @type {string} */ name) => {
+      const thread = threadOf(diff, id);
+      return (/** @type {unknown} */ _event, /** @type {Context} */ cx) => {
+        if (!thread || this.sending) return;
+        if (name !== "open") return this.act(thread, name, cx);
+        const row = rail(diff)
+          .flatMap((group) => group.rows)
+          .find((listed) => listed.id === id);
+        this.dismiss();
+        if (row) this.open(row, cx);
+      };
+    };
+    const go = stale ? "Show it" : list.button?.label;
+    return v_flex()
+      .id("review-finish")
+      .flex_none()
+      .border_b(1)
+      .border_color(t.border)
+      .bg(t.raised)
+      .child(
+        v_flex()
+          .id("review-finish-list")
+          .max_h(FINISH_MOST)
+          .overflow_y_scrollbar()
+          .px(12)
+          .py(8)
+          .gap(4)
+          .children(
+            finishRows(diff, list).flatMap((group) => [
               div()
-                .flex_none()
+                .pt(4)
                 .text_size(11)
-                .text_color(t[row.colour])
-                .child(row.id),
-            )
-            .child(
-              div()
-                .flex_initial()
-                .min_w(0)
-                .truncate()
+                .font_semibold()
                 .text_color(t.muted)
-                .child(row.summary),
-            )
-            .when("emoji" in row && row.emoji !== "", (el) =>
-              el.child(
-                div()
-                  .flex_none()
-                  .text_size(11)
-                  .child("emoji" in row ? row.emoji : ""),
+                .child(`${group.title} · ${group.items.length}`),
+              ...(group.items.length === 0 ? [small(group.empty)] : []),
+              ...group.items.map((item) =>
+                h_flex()
+                  .gap(8)
+                  .py(6)
+                  .items_start()
+                  .border_t(1)
+                  .border_color(t.border)
+                  .child(
+                    div()
+                      .w(32)
+                      .flex_none()
+                      .text_size(11)
+                      .font_semibold()
+                      .child(item.id),
+                  )
+                  .child(
+                    v_flex()
+                      .flex_1()
+                      .min_w(0)
+                      .child(div().truncate().child(item.claim))
+                      .child(small(`${item.what} · ${item.place}`))
+                      .when(item.note !== null, (el) =>
+                        el.child(small(`You add: ${item.note}`)),
+                      ),
+                  )
+                  .children(
+                    item.buttons.map((button) =>
+                      this.push(button.label, t, does(item.id, button.name), {
+                        id: item.id,
+                      }),
+                    ),
+                  ),
               ),
+            ]),
+          ),
+      )
+      .child(
+        h_flex()
+          .px(12)
+          .py(8)
+          .gap(BUTTON_GAP)
+          .items_center()
+          .border_t(1)
+          .border_color(t.border)
+          .child(
+            this.push("Comment on the whole change", t, (_event, cx) => {
+              this.show(null, cx);
+              this.compose(placeOfFile(null), cx);
+            }),
+          )
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .whitespace_normal()
+              .text_size(12)
+              .text_color(this.sendError || stale ? t.blocked : t.muted)
+              .child(
+                this.sendError ??
+                  (stale
+                    ? "The list changed after you opened it"
+                    : list.outcome),
+              ),
+          )
+          .when(this.sending, (el) => el.child(spinner(t)))
+          .child(
+            this.push("Close", t, (_event, cx) => this.decide(cx), {
+              key: "Esc",
+            }),
+          )
+          .when(go !== undefined, (el) =>
+            el.child(
+              this.push(go ?? "", t, (_event, cx) => this.submit(cx), {
+                go: true,
+                key: "Ctrl+Enter",
+              }),
             ),
-        click: (cx) => this.open(row, cx),
-      });
-    return rows;
+          ),
+      );
   }
 
   /**
@@ -2184,9 +2305,9 @@ export default class HeelrReview extends View {
     const file = diff.files.find((f) => f.path === path);
     if (path === null || !file)
       return bar
-        .child(div().flex_1().font_semibold().child("General comments"))
+        .child(div().flex_1().font_semibold().child("The whole change"))
         .child(
-          this.push("Comment on the round", t, (_event, cx) =>
+          this.push("Comment on the whole change", t, (_event, cx) =>
             this.compose(placeOfFile(null), cx),
           ),
         );
@@ -2214,9 +2335,10 @@ export default class HeelrReview extends View {
       .when(canExpand(file) && !showsRendered(file, this.markdown), (el) =>
         el.child(
           this.link(
-            this.view.all?.[path] ? "Fold unchanged lines" : "Expand all lines",
+            "↕",
             t,
             (_event, cx) => this.expand(path, cx),
+            this.view.all?.[path] ? "Fold unchanged lines" : "Expand all lines",
           ),
         ),
       )
@@ -2231,22 +2353,16 @@ export default class HeelrReview extends View {
           .child(`−${deleted}`),
       )
       .when(languageOf(path) === "markdown" && !file.binary, (el) =>
-        el.children(
-          ["source", "rendered"].map((mode) =>
-            this.push(
-              mode === "source" ? "Source" : "Rendered",
-              t,
-              (_event, cx) => {
-                this.markdown = mode;
-                cx.notify();
-              },
-              false,
-              this.markdown === mode,
-            ),
-          ),
+        el.child(this.markdownSwitch(t)),
+      )
+      .child(
+        this.link(
+          "‹",
+          t,
+          (_event, cx) => this.step(true, cx),
+          "The file before",
         ),
       )
-      .child(this.link("‹ Prev", t, (_event, cx) => this.step(true, cx)))
       .child(
         div()
           .flex_none()
@@ -2254,20 +2370,25 @@ export default class HeelrReview extends View {
           .text_color(t.muted)
           .child(position(this.order, path)),
       )
-      .child(this.link("Next ›", t, (_event, cx) => this.step(false, cx)))
+      .child(
+        this.link(
+          "›",
+          t,
+          (_event, cx) => this.step(false, cx),
+          "The next file",
+        ),
+      )
       .child(
         this.link("Comment on file", t, (_event, cx) =>
           this.compose(placeOfFile(path), cx),
         ),
       )
       .child(
-        this.push(viewed ? "☑ Viewed" : "☐ Viewed", t, (_event, cx) =>
-          this.setViewed(!viewed, false, cx),
-        ),
-      )
-      .child(
-        this.push("Viewed & next ›", t, (_event, cx) =>
-          this.setViewed(true, true, cx),
+        this.push(
+          viewed ? "☑ Viewed" : "☐ Viewed",
+          t,
+          (_event, cx) => this.setViewed(cx),
+          { key: "v" },
         ),
       );
   }
@@ -2277,8 +2398,8 @@ export default class HeelrReview extends View {
     // Only the review on screen is drawn, which is how the timer knows it's this one.
     this.drawnAt = Date.now();
     const t = colours();
-    // What the composer comments on, read once so the composer is drawn for one place.
-    const place = this.place;
+    // What the composer is open for, read once so it's drawn for one place.
+    const { mode, place } = this;
     const where = target(props(), spaces());
     // Herdr renders again when the shown space changes. Ask for the new space at once.
     if (where && this.key(where) !== this.asked) this.refresh(cx);
@@ -2291,11 +2412,24 @@ export default class HeelrReview extends View {
       // A press anywhere in the pane gives it the keys, so paging works after one. A
       // field you type in keeps them.
       .on_mouse_down("left", () => this.attend())
+      .on_key_up(() => {
+        this.down = null;
+      })
       .on_key_down((event, cx) => {
-        if (event.key === "escape" && (this.place || this.submitting)) {
-          this.dismiss();
+        // The app doesn't say on X11 that a key is held, so the pane remembers it.
+        const again = event.is_held || this.down === event.key;
+        this.down = event.key;
+        const open = this.mode || this.finish || this.typing;
+        if (event.key === "escape" && open) {
+          if (!this.going()) this.dismiss();
           cx.stop_propagation();
           cx.notify();
+          return;
+        }
+        const { control, platform } = event.modifiers;
+        if (event.key === "enter" && (control || platform) && this.finish) {
+          this.submit(cx);
+          cx.stop_propagation();
           return;
         }
         // Every other key belongs to the text while you type.
@@ -2324,31 +2458,32 @@ export default class HeelrReview extends View {
           cx.notify();
           return;
         }
-        const action = keyAction(event.key, event.modifiers);
+        const action = keyAction(event.key, event.modifiers, again);
         if (action === null) return;
         if (action === "markdown") {
-          this.markdown = this.markdown === "source" ? "rendered" : "source";
+          this.markdown = markdownControl(this.markdown).next;
           cx.notify();
-        } else if (action === "viewed") this.setViewed(true, true, cx);
+        } else if (action === "viewed") this.setViewed(cx);
         else if (action === "file" || action === "file-back")
           this.step(action === "file-back", cx);
-        else this.jump(action === "note-back", cx);
+        else if (action === "note" || action === "note-back")
+          this.jump(action === "note-back", cx);
+        else {
+          const note = this.rows.find((row) => row.key === this.at)?.note;
+          const thread = threadOf(this.diff, note ?? null);
+          if (thread) this.act(thread, action, cx, true);
+          else {
+            this.notice = "Choose a thread first: n goes to the next one";
+            cx.notify();
+          }
+        }
         cx.stop_propagation();
       })
       .bg(t.background)
       .text_color(t.foreground)
       .text_size(13);
     const chip = (/** @type {string} */ text) =>
-      div()
-        .flex_none()
-        .px(8)
-        .py(2)
-        .rounded(10)
-        .border_1()
-        .border_color(t.border)
-        .text_size(11)
-        .text_color(t.muted)
-        .child(text);
+      this.chip({ text, colour: "muted" }, t);
     const header = (/** @type {string} */ name) =>
       h_flex()
         .h(44)
@@ -2361,6 +2496,7 @@ export default class HeelrReview extends View {
         .child(
           div()
             .flex_none()
+            .text_size(15)
             .font_semibold()
             .child(name || "Review"),
         );
@@ -2375,7 +2511,7 @@ export default class HeelrReview extends View {
           : header("")
               .child(chip(`Round ${this.round}`))
               .child(div().flex_1())
-              .child(this.button("latest", t, null));
+              .child(this.button("Latest", t, null));
       return root
         .child(round)
         .child(
@@ -2390,20 +2526,13 @@ export default class HeelrReview extends View {
     const gutter = Math.ceil(this.wide * charWidth(size)) + 2;
     const shown = diff.files.find((file) => file.path === this.file);
     const rendered = showsRendered(shown, this.markdown);
-    // A finding or a comment chosen under `THREADS` can be past the rows a long file's
-    // page draws, so the page draws as many as it takes. A held file's rows aren't here
+    // A thread chosen in the rail can be past the rows a long file's page draws, so the page draws as many as it takes. A held file's rows aren't here
     // yet, so it waits for them.
     const refused = refusedStill(shown, this.view.refused ?? null);
     this.view.refused = refused;
     const awaits = awaitsRows(shown, refused);
     if (this.want !== null && this.wanted && shown && !awaits) {
-      const cap = capShowing(
-        diff,
-        shown.path,
-        this.view,
-        this.wanted.id,
-        this.wanted.finding,
-      );
+      const cap = capShowing(diff, shown.path, this.view, this.wanted);
       if (cap !== null) {
         this.view.caps[shown.path] = cap;
         this.lay(cx);
@@ -2435,9 +2564,9 @@ export default class HeelrReview extends View {
     }
     // The composer's text is under the last line it covers. A place counted in an
     // earlier round is on other rows of this one.
-    // A follow-up's text is under its comment's box, which `chosen` draws.
+    // Text in a thread is in its box, which `thread` draws.
     const under =
-      rendered || this.following || movedOn(this.placed?.round ?? null, diff)
+      rendered || movedOn(this.placed?.round ?? null, diff)
         ? -1
         : composerAt(diff, this.items, place);
     const indent = 2 * gutter + Math.ceil(charWidth(size)) + 43;
@@ -2445,8 +2574,8 @@ export default class HeelrReview extends View {
       ? []
       : this.items.flatMap((item, index) => [
           ...this.item(item, diff, t, size, gutter),
-          ...(index === under && place
-            ? this.composerRows(place, diff, t, indent)
+          ...(index === under && mode
+            ? this.composerRows(mode, t, indent)
             : []),
         ]);
     const clicks = new Map(rows.map((row) => [row.key, row.click]));
@@ -2460,7 +2589,7 @@ export default class HeelrReview extends View {
         this.reveal = { row: 0, at: "top" };
       this.awaited = null;
     }
-    // A finding chosen in the list under the files is a row of the page it's on.
+    // A thread chosen in the rail is a row of the page it's on.
     const wanted =
       this.want === null
         ? -1
@@ -2469,7 +2598,7 @@ export default class HeelrReview extends View {
     // A held file has no such row until its rows arrive, so the choice is kept for then.
     if (!awaits) this.want = null;
     // The list scrolls only as far as it takes to show the row it's asked for.
-    const typed = rows.findIndex((row) => row.key === "composer");
+    const typed = rows.findIndex((row) => row.key === "composer-buttons");
     if (this.showComposer && typed >= 0)
       this.reveal = { row: typed, at: "top" };
     this.showComposer = false;
@@ -2504,10 +2633,10 @@ export default class HeelrReview extends View {
                 .child(headline(diff)),
             )
             .when(diff.round > 1, (el) =>
-              el.child(this.button("earlier", t, diff.round - 1)),
+              el.child(this.button("Earlier", t, diff.round - 1)),
             )
             .when(this.round !== null, (el) =>
-              el.child(this.button("latest", t, null)),
+              el.child(this.button("Latest", t, null)),
             )
             .child(
               this.push("?", t, (_event, cx) => {
@@ -2517,135 +2646,23 @@ export default class HeelrReview extends View {
             )
             .child(
               this.push(
-                "Submit review",
+                finishLabel(diff.finish),
                 t,
                 (_event, cx) => this.decide(cx),
-                true,
+                {
+                  go: this.finish === null,
+                  // Nothing is left to decide, so this is what's next.
+                  next: diff.threads.every((it) => it.group !== "decide"),
+                },
               ),
             ),
         )
-        // The bar opens under the header, beside `Submit review`, where the eye already is.
-        .when(this.submitting, (el) =>
-          el.child(
-            v_flex()
-              .flex_none()
-              .p(10)
-              .gap(6)
-              .border_b(1)
-              .border_color(t.border)
-              .child(
-                h_flex()
-                  .gap(10)
-                  .items_center()
-                  .child(
-                    div()
-                      .flex_1()
-                      .min_w(0)
-                      .truncate()
-                      .text_size(11)
-                      .text_color(t.muted)
-                      .child(submitLabel(diff)),
-                  )
-                  .child(
-                    h_flex()
-                      .flex_none()
-                      .gap(6)
-                      .text_size(11)
-                      .text_color(t.dim)
-                      .when(this.sending, (el) => el.child(spinner(t)))
-                      .child(
-                        this.sending
-                          ? "Submitting the round, which can take up to a minute"
-                          : submitHint(this.verdict),
-                      ),
-                  ),
-              )
-              .child(
-                h_flex()
-                  .gap(8)
-                  .items_center()
-                  .children(
-                    VERDICTS_TO_GIVE.map((verdict) =>
-                      div()
-                        .id(`verdict-${verdict.name}`)
-                        .flex_none()
-                        .px(8)
-                        .py(2)
-                        .rounded(6)
-                        .border_1()
-                        .border_color(
-                          this.verdict === verdict.name ? t.accent : t.border,
-                        )
-                        .text_size(11)
-                        .text_color(
-                          this.verdict === verdict.name
-                            ? t.foreground
-                            : t.muted,
-                        )
-                        .when(this.verdict === verdict.name, (el) =>
-                          el.bg(t.selected),
-                        )
-                        .cursor_pointer()
-                        .hover((el) => el.bg(t.hover))
-                        .on_click((_event, cx) => {
-                          if (this.sending) return;
-                          this.verdict = verdict.name;
-                          this.sendError = null;
-                          this.body.focus();
-                          cx.notify();
-                        })
-                        .child(verdict.label),
-                    ),
-                  )
-                  .child(div().flex_1())
-                  .child(
-                    this.push(
-                      this.sending ? "Submitting…" : "Submit it",
-                      t,
-                      (_event, cx) => this.submit(cx),
-                      true,
-                    ),
-                  ),
-              )
-              .child(
-                div()
-                  .id("review-submit-body")
-                  .h(32)
-                  .px(10)
-                  .flex()
-                  .items_center()
-                  .rounded(8)
-                  .border_1()
-                  .border_color(this.typing ? t.accent : t.border)
-                  .cursor_text()
-                  .child(
-                    Input.new(this.body)
-                      .h_full()
-                      .text_size(12)
-                      .text_color(t.foreground),
-                  ),
-              )
-              .when(agreedWarning(diff, this.verdict) !== null, (el) =>
-                el.child(
-                  div()
-                    .whitespace_normal()
-                    .text_color(t.blocked)
-                    .child(agreedWarning(diff, this.verdict) ?? ""),
-                ),
-              )
-              .when(this.sendError !== null, (el) =>
-                el.child(
-                  div()
-                    .whitespace_normal()
-                    .text_color(t.blocked)
-                    .child(this.sendError ?? ""),
-                ),
-              ),
-          ),
+        .when(this.finish !== null, (el) =>
+          el.child(this.finishList(diff, this.finish ?? diff.finish, t)),
         )
-        // Where a submission went shows in the bar's place, beside `Submit review`, so
-        // it's plain that the submission happened. The bar hides it while it's open.
-        .when(!this.submitting && went !== null, (el) =>
+        // Where a submission went shows in the finish list's place, so it's plain that it
+        // went.
+        .when(this.finish === null && went !== null, (el) =>
           el.child(
             h_flex()
               .id("review-sent")
@@ -2712,9 +2729,9 @@ export default class HeelrReview extends View {
           div()
             .flex_1()
             .min_h(0)
-            // While a submission runs, the round is dimmed and takes no click, so it's
-            // plain that the pane is busy and nothing changes under the verdict.
-            .when(this.submitting && this.sending, (el) => el.opacity(0.5))
+            // While the review is sent, the round is dimmed and takes no click, so nothing
+            // changes under the list.
+            .when(this.finish !== null && this.sending, (el) => el.opacity(0.5))
             .child(
               // The app keeps a group's sizes under its id, and reads a panel's size
               // only when the id is new. So the id names the width the list is made, and
@@ -2746,8 +2763,15 @@ export default class HeelrReview extends View {
                             .items_center()
                             .rounded(6)
                             .border_1()
-                            .border_color(t.border)
+                            .border_color(
+                              this.typing === this.filter ? t.accent : t.border,
+                            )
                             .cursor_text()
+                            // The root's own handler would take the keys back.
+                            .on_mouse_down("left", (_event, cx) => {
+                              this.filter.focus();
+                              cx.stop_propagation();
+                            })
                             .child(
                               Input.new(this.filter)
                                 .h_full()
@@ -2774,7 +2798,7 @@ export default class HeelrReview extends View {
                               )
                                 .size_full()
                                 .on_item_click((key, cx) => {
-                                  if (this.submitting && this.sending) return;
+                                  if (this.finish && this.sending) return;
                                   this.handle.focus();
                                   sideClicks.get(key)?.(cx);
                                 }),
@@ -2836,12 +2860,12 @@ export default class HeelrReview extends View {
                                   .track_scroll(this.scroll)
                                   // A row in a list takes no handler of its own.
                                   .on_item_click((key, cx) => {
-                                    if (this.submitting && this.sending) return;
+                                    if (this.finish && this.sending) return;
                                     // The page takes the keys again, unless the click opens
                                     // the composer.
                                     if (key === "composer")
                                       return this.input.focus();
-                                    if (!this.submitting) this.handle.focus();
+                                    this.handle.focus();
                                     clicks.get(key)?.(cx);
                                   }),
                               )
@@ -2852,15 +2876,8 @@ export default class HeelrReview extends View {
                                   .inset_0(),
                               ),
                       )
-                      .when(place !== null && typed < 0, (el) =>
-                        el.child(
-                          this.composer(
-                            place ?? placeOfFile(null),
-                            diff,
-                            t,
-                            typed < 0,
-                          ),
-                        ),
+                      .when(mode !== null && typed < 0, (el) =>
+                        mode ? el.child(this.composer(mode, t)) : el,
                       ),
                   ),
                 ),
@@ -2890,12 +2907,51 @@ export default class HeelrReview extends View {
   }
 
   /**
+   * The one control with two halves that switches between a Markdown file's source and its
+   * document, wherever it's clicked.
+   * @param {Theme} t
+   */
+  markdownSwitch(t) {
+    const { next, says, halves } = markdownControl(this.markdown);
+    return h_flex()
+      .id("markdown-switch")
+      .h(24)
+      .flex_none()
+      .rounded(6)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.background)
+      .cursor_pointer()
+      .accessibility_label(says)
+      .tooltip(says)
+      .on_click((_event, cx) => {
+        this.markdown = next;
+        cx.notify();
+      })
+      .children(
+        halves.map(({ icon, on }, at) =>
+          (at === 0 ? h_flex().rounded_l(5) : h_flex().rounded_r(5))
+            .h_full()
+            .px(7)
+            .items_center()
+            .bg(on ? t.accent : t.background)
+            .child(
+              svg(icon)
+                .size(14)
+                .text_color(on ? t.accent_foreground : t.muted),
+            ),
+        ),
+      );
+  }
+
+  /**
    * A small text link in a bar.
    * @param {string} label
    * @param {Theme} t
    * @param {(event: unknown, cx: Context) => void} action
+   * @param {string} [says] What a hover says, for a label that's a mark alone.
    */
-  link(label, t, action) {
+  link(label, t, action, says) {
     return div()
       .id(`link-${label}`)
       .flex_none()
@@ -2904,33 +2960,48 @@ export default class HeelrReview extends View {
       .cursor_pointer()
       .hover((el) => el.text_color(t.foreground))
       .on_click(action)
+      .when(says !== undefined, (el) => el.tooltip(says ?? ""))
       .child(label);
   }
 
   /**
    * A button with a border. With `go`, it's filled, as the one that does what the bar
-   * it's in is for. With no `action`, it's only drawn: a row of the page's list takes one
-   * click for the whole row, and the app refuses a handler registered inside one.
+   * it's in is for. With `next` too, it takes the accent. With
+   * `on`, it's the one chosen. `key` is the key that does
+   * the same: a letter is the label's first, drawn bolder, and any other follows the label.
+   * With no `action`, it's only drawn: a row of the page's list takes one click for the
+   * whole row, and the app refuses a handler registered inside one. There it has the
+   * `width` [`buttonAt`] counts with. `id` tells it from others with its label.
    * @param {string} label
    * @param {Theme} t
    * @param {((event: unknown, cx: Context) => void) | null} action
-   * @param {boolean} [go]
-   * @param {boolean} [on] Whether it's the chosen one of a pair.
+   * @param {{ go?: boolean, next?: boolean, on?: boolean, key?: string, width?: number, id?: string }} [look]
    */
-  push(label, t, action, go = false, on = false) {
-    return div()
-      .id(`push-${label}`)
+  push(
+    label,
+    t,
+    action,
+    { go = false, next = false, on = false, key, width, id = "" } = {},
+  ) {
+    const [fill, ink] = next
+      ? [t.accent, t.accent_foreground]
+      : [t.solid, t.solid_foreground];
+    const letter = letterOf(label, key);
+    return h_flex()
+      .id(`push-${label}-${id}`)
+      .h(24)
       .flex_none()
-      .px(10)
-      .py(3)
+      .px(8)
+      .gap(6)
+      .items_center()
+      .justify_center()
       .rounded(6)
       .border_1()
-      .border_color(go ? GO : t.border)
-      .text_size(11)
-      .font_semibold()
-      .text_color(go ? ON_GO : t.foreground)
-      .when(go, (el) => el.bg(GO))
-      .when(on, (el) => el.bg(t.selected).border_color(t.accent))
+      .border_color(go ? fill : on ? t.accent : t.border)
+      .bg(go ? fill : on ? t.selected : t.background)
+      .text_size(12)
+      .text_color(go ? ink : t.foreground)
+      .when(width !== undefined, (el) => el.w(width ?? 0))
       .cursor_pointer()
       .hover((el) => (go ? el.opacity(0.9) : el.bg(t.hover)))
       .when(action !== null, (el) =>
@@ -2938,7 +3009,31 @@ export default class HeelrReview extends View {
           /** @type {(event: unknown, cx: Context) => void} */ (action),
         ),
       )
-      .child(label);
+      .when(letter !== null, (el) =>
+        el.accessibility_label(`${label}, key ${key}`).tooltip(`Key: ${key}`),
+      )
+      .child(
+        letter
+          ? h_flex()
+              .child(letter[0])
+              // The app's text font has one weight, so the letter is drawn twice to be bolder.
+              .child(
+                div()
+                  .relative()
+                  .child(letter[1])
+                  .child(div().absolute().top(0).left(0.8).child(letter[1])),
+              )
+              .child(letter[2])
+          : label,
+      )
+      .when(key !== undefined && !letter, (el) =>
+        el.child(
+          div()
+            .text_size(11)
+            .text_color(go ? ink : t.muted)
+            .child(key ?? ""),
+        ),
+      );
   }
 
   /**

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use clap::{ArgGroup, Parser, Subcommand};
 use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
 use heelr::commands::Audience;
-use heelr::{findings, learn, playbook, settings, submit};
+use heelr::{findings, learn, playbook, settings};
 
 #[derive(Parser)]
 #[command(
@@ -524,13 +524,10 @@ pub(crate) enum ReviewCommand {
         /// The engineer's submission to print instead, such as S1
         #[arg(long, conflicts_with = "round")]
         submission: Option<String>,
-        /// The engineer's question to print instead, such as C1
+        /// The thread to print instead, with the question the engineer asked in it, such as C1
+        /// or F1
         #[arg(long, conflicts_with_all = ["round", "submission"])]
         ask: Option<String>,
-        /// The comment or the finding whose thread to print instead, with the engineer's
-        /// follow-up, such as C1 or F1
-        #[arg(long, value_name = "ID", conflicts_with_all = ["round", "submission", "ask"])]
-        follow_up: Option<String>,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in
         #[arg(long)]
         space: Option<String>,
@@ -538,20 +535,11 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Grant one more round to a review that stopped when its rounds ran out: send the
-    /// findings it kept to the run's worker, in the worktree this runs in
-    More {
-        /// The space the review belongs to. Defaults to the space of the terminal this runs in
-        #[arg(long)]
-        space: Option<String>,
-        /// Print JSON instead of text
-        #[arg(long)]
-        json: bool,
-    },
-    /// Add a pending comment of yours on a round: on a line, on a file, or on all of it.
-    /// With `--edit` or `--remove`, change a pending one. Only the engineer runs this: it refuses an agent's terminal
+    /// Say what you want changed on a round: on a line, on a file, or on the whole change. It
+    /// goes when you finish the review. With `--edit` or `--remove`, change one that hasn't
+    /// gone. Only the engineer runs this: it refuses an agent's terminal
     Comment {
-        /// What you want changed, or what you want to know
+        /// What you want changed
         #[arg(long, required_unless_present = "remove")]
         body: Option<String>,
         /// Give a pending comment, such as C1, the new `--body`, in place of adding
@@ -561,8 +549,14 @@ pub(crate) enum ReviewCommand {
         /// Remove a pending comment, such as C1
         #[arg(long, value_name = "COMMENT", conflicts_with_all = ["body", "file", "round"])]
         remove: Option<String>,
+        /// Leave the code as it is, and tell the worker so, in place of asking for a change
+        #[arg(long, conflicts_with_all = ["edit", "remove"])]
+        leave: bool,
+        /// With `--leave`, what not to raise again in this run, in your words
+        #[arg(long, value_name = "TEXT", requires = "leave")]
+        kind: Option<String>,
         /// The file, as a path from the top of the worktree. Without one, the comment is on
-        /// the round
+        /// the whole change
         #[arg(long)]
         file: Option<String>,
         /// The first line it's about, in the file as the round froze it. Without one, the
@@ -588,14 +582,23 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Ask the run's worker a question about a round now, while you read it: on a line, on
-    /// a file, or on all of it. Only the engineer runs this: it refuses an agent's terminal
+    /// Ask the run's worker a question now, while you read a round: in a thread, on a line, on
+    /// a file, or on the whole change. The answer changes no code. Only the engineer runs
+    /// this: it refuses an agent's terminal
     Ask {
-        /// What you want to know
+        /// The thread to ask in, such as C1 or F1
+        #[arg(long, value_name = "ID", conflicts_with_all = ["file", "round"])]
+        on: Option<String>,
+        /// When the latest answer you read in it was made, in milliseconds since the Unix
+        /// epoch, or 0 when you read none. A newer answer stays unread. Defaults to the latest
+        #[arg(long, value_name = "AT", requires = "on")]
+        answer: Option<u64>,
+        /// What you want to know. Without it, the worker is asked to explain and to suggest a
+        /// fix. A question on the whole change needs it
         #[arg(long)]
-        body: String,
+        body: Option<String>,
         /// The file, as a path from the top of the worktree. Without one, the question is on
-        /// the round
+        /// the whole change
         #[arg(long)]
         file: Option<String>,
         /// The first line it's about, in the file as the round froze it. Without one, the
@@ -621,18 +624,32 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Submit a round with your verdict, and send the run's worker your pending comments.
-    /// Only the engineer runs this: it refuses an agent's terminal
-    Submit {
-        /// What you decide about the round
-        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(submit::Verdict::NAMES))]
-        verdict: String,
-        /// What you say about the round as a whole
-        #[arg(long)]
-        body: Option<String>,
-        /// The round. Defaults to the latest
-        #[arg(long)]
-        round: Option<u32>,
+    /// Decide what to do about a thread: a finding, a comment, or an answer. It goes when you
+    /// finish the review, and stands until you change it. Only the engineer runs this: it
+    /// refuses an agent's terminal
+    #[command(group(clap::ArgGroup::new("choice").required(true)))]
+    Decide {
+        /// The thread, such as C1 or F1
+        id: String,
+        /// Have the worker make the change, as the latest suggestion in the thread has it
+        #[arg(long, group = "choice")]
+        fix: bool,
+        /// Leave the code as it is
+        #[arg(long, group = "choice")]
+        leave: bool,
+        /// Take back a decision that hasn't gone
+        #[arg(long, group = "choice")]
+        undo: bool,
+        /// What you add to it
+        #[arg(long, conflicts_with = "undo")]
+        note: Option<String>,
+        /// With `--leave`, what not to raise again in this run, in your words
+        #[arg(long, value_name = "TEXT", conflicts_with_all = ["fix", "undo"])]
+        kind: Option<String>,
+        /// When the latest answer you read in it was made, in milliseconds since the Unix
+        /// epoch, or 0 when you read none. A newer answer stays unread. Defaults to the latest
+        #[arg(long, value_name = "AT")]
+        answer: Option<u64>,
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
@@ -643,30 +660,15 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Mark the latest thing said on a comment of yours or on a finding: a thumb up, a
-    /// thumb down, or a question mark. That's the worker's latest answer, or the finding
-    /// itself until the worker answers it. Only the engineer runs this: it refuses an agent's terminal
-    #[command(group(clap::ArgGroup::new("mark").required(true)))]
-    Mark {
-        /// The comment or the finding, such as C1 or F1
-        #[arg(value_name = "ID")]
-        comment: String,
-        /// The answer settles it. On a finding the worker hasn't answered: you agree with
-        /// it, and the worker is told to fix it unless it already has it to fix. On a note:
-        /// it settles the note, which goes to nobody, and later rounds don't list it
-        #[arg(long, group = "mark")]
-        up: bool,
-        /// The answer doesn't settle it. On a finding the worker hasn't answered: you
-        /// dispute it, and the worker is told not to fix it
-        #[arg(long, group = "mark")]
-        down: bool,
-        /// You can't tell what the answer means. On a finding the worker hasn't answered:
-        /// the worker is asked to explain it
-        #[arg(long, group = "mark")]
-        question: bool,
-        /// Take your mark off
-        #[arg(long, group = "mark")]
-        none: bool,
+    /// Record that you read the latest answer in a thread, so the finish list doesn't say you
+    /// haven't. Only the engineer runs this: it refuses an agent's terminal
+    Open {
+        /// The thread, such as C1 or F1
+        id: String,
+        /// When the latest answer you read in it was made, in milliseconds since the Unix
+        /// epoch, or 0 when you read none. Nothing is recorded when a newer one came. Defaults to the latest
+        #[arg(long, value_name = "AT")]
+        answer: Option<u64>,
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
@@ -677,22 +679,8 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Say more on a comment the worker answered or on a finding, on its own thread. It's
-    /// pending until your next submission, and `--now` sends it at once. Only the engineer runs this: it refuses an agent's terminal
-    FollowUp {
-        /// The comment or the finding, such as C1 or F1
-        #[arg(value_name = "ID")]
-        comment: String,
-        /// What the answer missed, why you marked it, or what you want to know next. A
-        /// second one takes the place of the pending one on the thread
-        #[arg(long, required_unless_present = "remove")]
-        body: Option<String>,
-        /// Send it to the run's worker now, as `heelr review ask` sends a question
-        #[arg(long, conflicts_with = "remove")]
-        now: bool,
-        /// Remove the pending follow-up on the thread
-        #[arg(long, conflicts_with = "body")]
-        remove: bool,
+    /// Print what goes to the worker when you finish the review, and what doesn't
+    Finish {
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
@@ -703,7 +691,39 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Print a round's diff with each finding and comment on its line, for the worktree this runs in
+    /// Send the latest round back to the run's worker, with the fixes on the finish list. Only
+    /// the engineer runs this: it refuses an agent's terminal
+    Send {
+        /// The stamp `heelr review finish` gave the list. A list that changed since is refused
+        #[arg(long, value_name = "STAMP")]
+        seen: String,
+        /// A folder in the worktree. Defaults to the folder this runs in
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Approve the latest round, when no fix waits to be sent. Only the engineer runs this: it
+    /// refuses an agent's terminal
+    Approve {
+        /// The stamp `heelr review finish` gave the list. A list that changed since is refused
+        #[arg(long, value_name = "STAMP")]
+        seen: String,
+        /// A folder in the worktree. Defaults to the folder this runs in
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// The space the review belongs to. Defaults to the space of the terminal this runs in
+        #[arg(long)]
+        space: Option<String>,
+        /// Print JSON instead of text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a round's diff with each thread on its line, for the worktree this runs in
     Diff {
         /// The round. Defaults to the latest
         #[arg(long)]
@@ -1011,55 +1031,6 @@ mod tests {
         assert_eq!((none, each, two), (false, [true, true, true, true], false));
     }
 
-    #[test]
-    fn review_react_takes_exactly_one_mark() {
-        let mark_with = |flags: &[&str]| {
-            let start = ["heelr", "review", "mark", "C1"];
-            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
-        };
-
-        let none = mark_with(&[]);
-        let each = ["--up", "--down", "--question", "--none"].map(|flag| mark_with(&[flag]));
-        let two = mark_with(&["--up", "--down"]);
-
-        assert_eq!((none, each, two), (false, [true; 4], false));
-    }
-
-    #[test]
-    fn review_follow_up_takes_a_body_or_removes_and_sends_only_a_body_now() {
-        let follow_up_with = |flags: &[&str]| {
-            let start = ["heelr", "review", "follow-up", "C1"];
-            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
-        };
-
-        let taken = [
-            follow_up_with(&["--body", "which rows?"]),
-            follow_up_with(&["--body", "which rows?", "--now"]),
-            follow_up_with(&["--remove"]),
-        ];
-        let refused = [
-            follow_up_with(&[]),
-            follow_up_with(&["--now"]),
-            follow_up_with(&["--remove", "--body", "which rows?"]),
-            follow_up_with(&["--remove", "--now"]),
-        ];
-
-        assert_eq!((taken, refused), ([true; 3], [false; 4]));
-    }
-
-    #[test]
-    fn review_read_takes_a_follow_up_in_place_of_a_question() {
-        let read_with = |flags: &[&str]| {
-            let start = ["heelr", "review", "read"];
-            Cli::try_parse_from(start.iter().chain(flags)).is_ok()
-        };
-
-        let alone = read_with(&["--follow-up", "C1"]);
-        let both = read_with(&["--follow-up", "C1", "--ask", "C1"]);
-
-        assert_eq!((alone, both), (true, false));
-    }
-
     fn comment_with(flags: &[&str]) -> bool {
         let start = ["heelr", "review", "comment", "--body", "name this"];
         Cli::try_parse_from(start.iter().chain(flags)).is_ok()
@@ -1118,14 +1089,44 @@ mod tests {
     }
 
     #[test]
-    fn review_submit_needs_a_verdict_it_knows() {
-        let named = submit::Verdict::NAMES.map(|name| parses(&["submit", "--verdict", name]));
+    fn review_decide_takes_one_choice_and_a_kind_only_with_leave() {
+        let taken = [
+            parses(&["decide", "F1", "--fix", "--note", "and its tests"]),
+            parses(&["decide", "F1", "--leave", "--kind", "names"]),
+            parses(&["decide", "F1", "--undo"]),
+            parses(&["comment", "--body", "fine", "--leave", "--kind", "names"]),
+        ];
         let refused = [
-            parses(&["submit"]),
-            parses(&["submit", "--verdict", "reject"]),
+            parses(&["decide", "F1"]),
+            parses(&["decide", "F1", "--fix", "--leave"]),
+            parses(&["decide", "F1", "--fix", "--kind", "names"]),
+            parses(&["decide", "F1", "--undo", "--note", "why"]),
+            parses(&["comment", "--body", "fine", "--kind", "names"]),
         ];
 
-        assert_eq!((named, refused), ([true; 3], [false; 2]));
+        assert_eq!((taken, refused), ([true; 4], [false; 5]));
+    }
+
+    #[test]
+    fn review_ask_takes_a_thread_or_a_place_and_needs_no_words() {
+        let taken = [
+            parses(&["ask", "--on", "F1"]),
+            parses(&["ask", "--file", "a.rs", "--line", "2", "--old"]),
+        ];
+        let refused = [
+            parses(&["ask", "--on", "F1", "--file", "a.rs"]),
+            parses(&["ask", "--line", "2"]),
+        ];
+
+        assert_eq!((taken, refused), ([true; 2], [false; 2]));
+    }
+
+    #[test]
+    fn review_send_and_approve_need_the_stamp_of_the_list_that_was_read() {
+        for verb in ["send", "approve"] {
+            assert!(parses(&[verb, "--seen", "ab12"]), "{verb}");
+            assert!(!parses(&[verb]), "{verb}");
+        }
     }
 
     #[test]
@@ -1142,24 +1143,6 @@ mod tests {
         ];
 
         assert_eq!((either, two), ([true; 3], [false; 3]));
-    }
-
-    #[test]
-    fn review_ask_takes_the_places_a_comment_takes() {
-        let ask = |flags: &[&str]| parses(&[&["ask", "--body", "why?"], flags].concat());
-
-        let places = [
-            ask(&[]),
-            ask(&["--file", "a.rs"]),
-            ask(&["--file", "a.rs", "--line", "2", "--end-line", "3", "--old"]),
-        ];
-        let refused = [
-            parses(&["ask"]),
-            ask(&["--line", "2"]),
-            ask(&["--file", "a.rs", "--old"]),
-        ];
-
-        assert_eq!((places, refused), ([true; 3], [false; 3]));
     }
 }
 

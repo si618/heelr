@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::demo;
 use crate::error::{Error, advice};
-use crate::findings::{self, Finding, Thread};
+use crate::findings::{self, Finding, Judged};
 use crate::git;
 use crate::hc::{
     Hc, Launch, REVIEW_LABEL, ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL, require_template,
@@ -19,6 +19,7 @@ use crate::review::{self, Round};
 use crate::reviewer;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
+use crate::text::{fence, one_line};
 
 /// What `heelr review verify` did: the verifiers Heelr started, and what they judge.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -144,7 +145,7 @@ pub(crate) fn judge(
     let verifiers = verifiers.max(1);
     findings::ask(space, &worktree, round.n, verifiers)?;
     let (threads, _) = findings::threads(space, &worktree, round.n)?;
-    let waiting: Vec<&Thread> = threads
+    let waiting: Vec<&Judged> = threads
         .iter()
         .filter(|thread| thread.awaits_verdict())
         .collect();
@@ -240,7 +241,7 @@ fn role_name(nth: u32) -> String {
 
 /// The brief a verifier reads before it starts. The template holds what every verifier is
 /// told, and this holds the round's commits and the findings to judge.
-fn brief(worktree: &str, round: &Round, waiting: &[&Thread]) -> String {
+fn brief(worktree: &str, round: &Round, waiting: &[&Judged]) -> String {
     let (base, to) = (round.base.as_str(), round.snapshot.as_str());
     let mut text = format!(
         "# Findings to verify: {worktree}, round {}\n\n\
@@ -314,23 +315,6 @@ fn section(finding: &Finding, round: &Round) -> String {
     }
     let _ = write!(text, "\n{fence}\n{}\n{fence}\n", finding.code);
     text
-}
-
-/// `text` with each run of white space as one space, so a claim can't start a line of its
-/// own and read as a heading or a list item of the brief.
-pub(crate) fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// A code fence that `code` can't close: one backtick longer than the longest run in it,
-/// and never shorter than three.
-pub(crate) fn fence(code: &str) -> String {
-    let longest = code
-        .split(|c| c != '`')
-        .map(str::len)
-        .max()
-        .unwrap_or_default();
-    "`".repeat(longest.max(2) + 1)
 }
 
 #[cfg(test)]

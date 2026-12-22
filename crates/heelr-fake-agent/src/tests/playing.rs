@@ -80,6 +80,33 @@ fn play_runs_a_program_in_the_folder_it_started_in_or_the_one_a_step_names() {
 }
 
 #[test]
+fn play_finishes_a_review_as_the_button_of_its_finish_list_does() {
+    let finish = |button: &str| {
+        let folder = tempfile::tempdir().unwrap();
+        let scenario = folder.path().join("scenario.json");
+        fs::write(&scenario, r#"{"steps":[{"finish_review":"beside"}]}"#).unwrap();
+        let mut world = FakeWorld {
+            messages: [format!("Read your brief at {}.", scenario.display())].into(),
+            prints: format!(r#"{{"stamp":"ab12","button":{button}}}"#),
+            ..FakeWorld::default()
+        };
+        play(&mut world, folder.path());
+        assert_eq!(world.ran_in[0], folder.path().join("beside"));
+        world.ran
+    };
+    let reads = ["heelr", "review", "finish", "--json"].map(String::from);
+    let then = |does: &str| ["heelr", "review", does, "--seen", "ab12"].map(String::from);
+
+    let sent = finish(r#"{"approves":false}"#);
+    let approved = finish(r#"{"approves":true}"#);
+    let neither = finish("null");
+
+    assert_eq!(sent, [reads.to_vec(), then("send").to_vec()]);
+    assert_eq!(approved, [reads.to_vec(), then("approve").to_vec()]);
+    assert_eq!(neither, [reads.to_vec()]);
+}
+
+#[test]
 fn play_writes_and_appends_in_the_folder_it_started_in() {
     let steps = r#"[
             {"write":{"path":"a.txt","text":"old"}},

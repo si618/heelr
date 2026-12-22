@@ -13,15 +13,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::comments::Comment;
 use crate::error::{Error, advice};
-use crate::follow_ups::FollowUp;
 use crate::git;
 use crate::hc::{Hc, REVIEW_LABEL, REVIEWER_LABEL, ROUND_LABEL, Role};
-use crate::marks::Marking;
 use crate::playbook;
+use crate::record::{Decision, Marking, Opened, Question, Submission};
 use crate::review::{self, Round};
 use crate::reviewers;
 use crate::state::Space;
-use crate::submit::Submission;
 
 /// How many verifiers vote on a finding of a round that no verifiers were asked for.
 pub const VERIFIERS: usize = 1;
@@ -229,6 +227,10 @@ pub struct Finding {
     /// What makes it the same finding in a later round: the file, and the code with its
     /// white space collapsed.
     pub key: String,
+    /// Whether the engineer had decided the thread on its line, so it starts one of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(skip))]
+    pub apart: bool,
 }
 
 /// A verifier's answer on one finding.
@@ -255,8 +257,7 @@ pub enum Proposal {
     Wontfix,
     /// The finding asked something, and the note answers it.
     Answered,
-    /// The worker agrees to change the code, and holds the change until the engineer
-    /// submits the round and asks for changes.
+    /// The worker suggests a change, and makes none until the engineer decides `Fix it`.
     WillChange,
 }
 
@@ -295,30 +296,6 @@ pub struct Done {
     pub reviewer: Reviewer,
     /// Why it couldn't read what it was given. A round with one of these isn't clean.
     pub not_reviewed: Option<String>,
-}
-
-/// The comments and the findings with a change the worker agreed to make and holds, by id,
-/// in the order it agreed: each one whose latest reply proposes `will-change`, with no
-/// submission since. The next submission that asks for changes has the worker make them,
-/// and any other verdict lets them go. A finding is named by the finding its thread shows,
-/// so a reply on one that another on the same line stands for still counts.
-pub fn agreed(entries: &[Entry]) -> Vec<String> {
-    let mut agreed: Vec<String> = Vec::new();
-    for entry in entries {
-        match entry {
-            Entry::Reply(reply) => {
-                let on = thread_of(entries, &reply.on)
-                    .map_or_else(|| reply.on.clone(), |thread| thread.finding.id);
-                agreed.retain(|id| *id != on);
-                if reply.proposes == Proposal::WillChange {
-                    agreed.push(on);
-                }
-            }
-            Entry::Submission(_) => agreed.clear(),
-            _ => {}
-        }
-    }
-    agreed
 }
 
 /// The reviewers that read a round, from each one's word that it's done: each once. They
@@ -376,15 +353,20 @@ pub enum Entry {
     Reply(Reply),
     /// What the engineer says about a round.
     Comment(Comment),
-    /// The engineer's verdict on a round, with the comments that went with it.
+    /// How the engineer finished a round, with what went with it.
     Submission(Submission),
     /// How many verifiers were asked to judge a round's findings.
     Verifiers(Asked),
-    /// What the engineer makes of the worker's answer to a comment.
+    /// What the engineer decides in a thread.
+    Decision(Decision),
+    /// What the engineer asks in a thread.
+    #[serde(rename = "follow-up")]
+    Question(Question),
+    /// The engineer read the latest answer in a thread.
+    Opened(Opened),
+    /// The engineer's mark on an answer, which only an older log holds.
     #[serde(alias = "reaction")]
     Mark(Marking),
-    /// What the engineer says next on a comment the worker answered.
-    FollowUp(FollowUp),
 }
 
 /// What the votes on a finding come to.
@@ -421,21 +403,25 @@ impl Verdict {
 }
 
 /// A finding with what its verifiers said. Findings on one line of one file are one
-/// thread.
+/// thread, except one that stands [`Finding::apart`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub struct Thread {
-    /// The finding the thread shows: the most serious on its line.
+pub struct Judged {
+    /// The finding the thread shows: the most serious of its own.
     pub finding: Finding,
     pub verdict: Verdict,
     pub votes: Vec<Vote>,
-    /// The other findings on the same line, which this one stands for.
+    /// The thread's other findings, which this one stands for.
     pub merged: Vec<String>,
     /// What the worker said of the thread's findings, the earliest first.
     pub replies: Vec<Reply>,
 }
 
-impl Thread {
+impl Judged {
+    fn on_line(&self, file: &str, line: u32) -> bool {
+        self.finding.file == file && self.finding.line == line
+    }
+
     /// Whether the thread waits for verifiers: no verdict yet, and more than a note. A note
     /// says what nobody on the run can settle, such as a package version no one checked, so
     /// it goes to no verifier and stays in the review for the engineer.
@@ -448,16 +434,6 @@ impl Thread {
         self.replies
             .last()
             .is_some_and(|reply| reply.proposes == Proposal::Wontfix)
-    }
-
-    /// One line for a person on the worker's latest reply, when it gave one.
-    pub fn reply_line(&self) -> Option<String> {
-        let reply = self.replies.last()?;
-        Some(format!(
-            "the worker proposes {}: {}",
-            reply.proposes.name(),
-            reply.note
-        ))
     }
 
     /// One line for a person: the id, the severity, the verdict, the place, and the summary.
@@ -637,6 +613,17 @@ pub fn verdict(votes: &[Vote], verifiers: usize) -> Verdict {
 pub fn key(file: &str, code: &str) -> String {
     let collapsed: Vec<&str> = code.split_whitespace().collect();
     format!("{file}\n{}", collapsed.join(" "))
+}
+
+/// The submissions in `entries`, the earliest first.
+pub(crate) fn submissions_in(entries: &[Entry]) -> Vec<&Submission> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Submission(submission) => Some(submission),
+            _ => None,
+        })
+        .collect()
 }
 
 pub(crate) fn entries(space: &Space, worktree: &str) -> Result<Vec<Entry>, Error> {
@@ -875,6 +862,15 @@ pub fn record(
                 };
                 return Ok((None, recorded));
             }
+            let apart = threads_in(&entries, round.n)
+                .iter()
+                .rfind(|thread| thread.on_line(&report.file, report.line))
+                .is_some_and(|thread| {
+                    entries.iter().any(|entry| {
+                        matches!(entry, Entry::Decision(made)
+                            if made.on == thread.finding.id || thread.merged.contains(&made.on))
+                    })
+                });
             let finding = Finding {
                 id: format!("F{}", findings_of(&entries).len() + 1),
                 round: round.n,
@@ -890,6 +886,7 @@ pub fn record(
                 instances: report.instances,
                 code,
                 key,
+                apart,
             };
             let recorded = Recorded {
                 schema: review::SCHEMA,
@@ -1043,15 +1040,15 @@ pub fn done(
 }
 
 /// The threads of round `n` of the review of `worktree`, and the reviewers that finished
-/// it. Findings on one line of one file are one thread: it shows the most serious, and
-/// among equals the one that says the most, and it holds the votes on all of them. Its
-/// verdict comes from the votes on the finding it shows, so a serious finding that joins
-/// a line a verifier already judged waits for a verdict of its own.
+/// it. Findings on one line are one thread, except one that stands [`Finding::apart`]. A
+/// thread shows the most serious, and among equals the one that says the most, and it holds
+/// the votes on all of them. Its verdict comes from the votes on the finding it shows, so a
+/// serious finding that joins a line a verifier already judged waits for one of its own.
 ///
 /// # Errors
 ///
 /// Returns [`Error::State`] when the review's threads can't be read.
-pub fn threads(space: &Space, worktree: &str, n: u32) -> anyhow::Result<(Vec<Thread>, Vec<Done>)> {
+pub fn threads(space: &Space, worktree: &str, n: u32) -> anyhow::Result<(Vec<Judged>, Vec<Done>)> {
     let entries = entries(space, worktree)?;
     let threads = threads_in(&entries, n);
     let done = entries
@@ -1064,20 +1061,8 @@ pub fn threads(space: &Space, worktree: &str, n: u32) -> anyhow::Result<(Vec<Thr
     Ok((threads, done))
 }
 
-/// The threads of the review of `worktree` that its worker declined, from every round: the
-/// ones whose latest reply proposes `wontfix`. They stay open for the engineer whatever a later
-/// round finds.
-///
-/// # Errors
-///
-/// Returns [`Error::State`] when the review's threads can't be read.
-pub fn declined(space: &Space, worktree: &str) -> anyhow::Result<Vec<Thread>> {
-    let entries = entries(space, worktree)?;
-    Ok(every_thread(&entries).filter(Thread::declined).collect())
-}
-
 /// Every thread in `entries`, round by round, the earliest round first.
-pub(crate) fn every_thread(entries: &[Entry]) -> impl Iterator<Item = Thread> + '_ {
+pub(crate) fn every_thread(entries: &[Entry]) -> impl Iterator<Item = Judged> + '_ {
     let mut rounds: Vec<u32> = findings_of(entries)
         .iter()
         .map(|finding| finding.round)
@@ -1087,32 +1072,20 @@ pub(crate) fn every_thread(entries: &[Entry]) -> impl Iterator<Item = Thread> + 
     rounds.into_iter().flat_map(|n| threads_in(entries, n))
 }
 
-/// The thread in `entries` that holds the finding `id`: the one that shows it, or that
-/// stands for it. None for an id that's no finding's.
-pub(crate) fn thread_of(entries: &[Entry], id: &str) -> Option<Thread> {
-    let round = findings_of(entries)
-        .into_iter()
-        .find(|finding| finding.id == id)?
-        .round;
-    threads_in(entries, round)
-        .into_iter()
-        .find(|thread| thread.finding.id == id || thread.merged.iter().any(|other| other == id))
-}
-
-pub(crate) fn threads_in(entries: &[Entry], n: u32) -> Vec<Thread> {
+pub(crate) fn threads_in(entries: &[Entry], n: u32) -> Vec<Judged> {
     let asked = asked_in(entries, n);
-    let mut threads: Vec<Thread> = Vec::new();
+    let mut threads: Vec<Judged> = Vec::new();
     for finding in findings_of(entries) {
         if finding.round != n {
             continue;
         }
         let votes = votes_on(entries, &finding.id);
         let replies = replies_on(entries, &finding.id);
-        let same_line = threads.iter_mut().find(|thread| {
-            thread.finding.file == finding.file && thread.finding.line == finding.line
-        });
+        let same_line = threads
+            .iter_mut()
+            .rfind(|thread| thread.on_line(&finding.file, finding.line) && !finding.apart);
         let Some(thread) = same_line else {
-            threads.push(Thread {
+            threads.push(Judged {
                 finding: finding.clone(),
                 verdict: Verdict::Unverified,
                 votes,

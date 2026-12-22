@@ -3,23 +3,20 @@
 //! puts each of the round's findings on the row it's about. A mod draws the rows and
 //! decides nothing.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
 
-use crate::comments::{self, Comment, Side};
+use crate::comments::Side;
 use crate::error::{Error, advice};
-use crate::findings::{self, Entry, Reply, Reviewer, Thread};
-use crate::follow_ups::{self, Listed};
+use crate::findings::{self, Reviewer};
+use crate::finish;
 use crate::git::{self, Change};
-use crate::marks::{self, LatestMark};
 use crate::review;
 use crate::reviewers;
-use crate::reviewing;
 use crate::state::Space;
-use crate::submit::{self, Submission};
+use crate::threads::{self, Thread};
 use crate::waiting::{self, Waited};
 
 /// What a row of a diff is.
@@ -50,14 +47,10 @@ pub struct Row {
     pub new: Option<u32>,
     /// The line without its marker.
     pub text: String,
-    /// The findings on this line, by the id each one's thread shows.
+    /// The threads on this line, by id.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
     pub threads: Vec<String>,
-    /// The engineer's comments on this line, by id.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
-    pub comments: Vec<String>,
 }
 
 /// What a round did to a file, as git's headings for it say.
@@ -123,7 +116,7 @@ pub struct Diff {
     /// The commit that holds the worktree as the round froze it.
     pub snapshot: String,
     pub files: Vec<File>,
-    /// What the round's reviewers found, each with its verifiers' verdict.
+    /// The round's own threads, and each earlier one that isn't over.
     pub threads: Vec<Thread>,
     /// The reviewers Heelr started for the round that haven't said they're done, so the
     /// round's findings aren't all in yet. A reviewer that ended before it finished stays
@@ -132,70 +125,17 @@ pub struct Diff {
     /// The reviewers that read the round and said they're done, in the order the round
     /// started them.
     pub read_by: Vec<Reviewer>,
-    /// The comments and the findings with a change the worker agreed to make and holds
-    /// until the engineer submits and asks for changes, by id.
-    pub agreed: Vec<String>,
-    /// The findings on a line the diff doesn't show, by id: a line too far from a change,
-    /// or a file that didn't change.
+    /// The round's threads on a line or a file the diff doesn't show, by id. An earlier
+    /// round's thread is on no row, because its lines are counted in its own round.
     pub unplaced: Vec<String>,
-    /// What the engineer said about the round: on a line, on a file, or on all of it.
-    pub comments: Vec<Comment>,
-    /// The comments on a line the diff doesn't show, or on a file that didn't change, by
-    /// id.
-    pub unplaced_comments: Vec<String>,
-    /// What the worker answered to the round's comments, the earliest first. Each names
-    /// its comment in `on`.
-    pub replies: Vec<Reply>,
-    /// What the engineer makes of the latest thing said in a thread, for each of the
-    /// round's comments and findings with a mark: on the worker's latest answer, or on a
-    /// finding the worker hasn't answered. The comments' marks come first.
-    pub marks: Vec<LatestMark>,
-    /// What the engineer said next on the round's comments and findings, each thread's
-    /// earliest first, the comments' first. Each names its comment or its finding in `on`,
-    /// and how many of the worker's answers to it came before it in `after`.
-    pub follow_ups: Vec<Listed>,
-    /// The round's findings that Heelr handed to the run's worker to fix, by the id their
-    /// thread shows. A thumb up on one goes to nobody, and a thumb down reaches a worker
-    /// that might be fixing it. A thumb up on any other finding tells the worker to fix it.
-    pub handed_back: Vec<String>,
-    /// Each submission that gave a verdict on the round or sent one of its comments. A
-    /// comment that none names is still pending.
-    pub submissions: Vec<Submission>,
-    /// The comments still pending on an earlier round, which a submission of this round
-    /// sends with its own. The diff has no row for them: their lines are counted in the
-    /// round each was made on.
-    pub pending_before: Vec<Comment>,
-    /// The notes of earlier rounds that no verifier judged. A later round doesn't record
-    /// a note again, so they're listed here for the engineer. The diff has no row for
-    /// them: their lines are those of the round each was recorded in.
-    pub notes_before: Vec<Thread>,
-    /// The comments and the findings the next submission sends a mark on, by id, on this
-    /// round or any other.
-    pub marks_to_send: Vec<String>,
-    /// The comments and the findings the next submission sends a follow-up on, by id, on
-    /// this round or any other.
-    pub follow_ups_to_send: Vec<String>,
+    /// What finishing the review now would send, whichever round this is.
+    pub finish: finish::List,
     /// The submissions that wait for a blocked worker, by id. The space's watcher sends
     /// each once the worker isn't blocked.
     pub waiting: Vec<String>,
     /// What became of each submission of the review that waited for a blocked worker and
     /// waits no longer: the worker the watcher sent it to, or the run that ended.
     pub waited: Vec<Waited>,
-    /// The worker's answers in each thread of an earlier round that a submission of this
-    /// round carried a comment, a mark, a follow-up, or a held change on. This round's
-    /// own answers are in `replies` and `threads`.
-    pub replies_before: Vec<RepliesBefore>,
-}
-
-/// The worker's answers in one thread of an earlier round.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct RepliesBefore {
-    /// The thread's ids: a comment's, or a finding's and those of the findings merged
-    /// into it.
-    pub ids: Vec<String>,
-    /// What the worker answered in the thread, the earliest first.
-    pub replies: Vec<Reply>,
 }
 
 /// The diff of round `round` of the review of the worktree `folder` is in, or of its
@@ -311,8 +251,7 @@ fn read(
         })
         .collect();
     expand_files(&root, found, &mut files, expand)?;
-    let (threads, done) = findings::threads(space, &worktree, found.n)?;
-    let agreed = findings::agreed(&space.threads(&worktree).read()?.records);
+    let (_, done) = findings::threads(space, &worktree, found.n)?;
     let started = reviewers::of_round(space, &worktree, found.n)?;
     let read_by = findings::read_by(&done, &started);
     let reading = started
@@ -320,40 +259,19 @@ fn read(
         .filter(|reviewer| space.started(&worktree, found.n, *reviewer))
         .filter(|reviewer| !done.iter().any(|done| done.reviewer == *reviewer))
         .collect();
-    let unplaced = place(&mut files, &threads);
-    let comments = comments::of_round(space, &worktree, found.n)?;
-    let unplaced_comments = place_comments(&mut files, &comments);
-    // After the findings and the comments are placed, so a held file's aren't listed as
+    let entries = findings::entries(space, &worktree)?;
+    let handed = crate::reviewing::handed_back(space, &worktree, &rounds)?;
+    let mut threads = threads::all(&entries, &handed);
+    let latest = rounds.last().map_or(found.n, |last| last.n);
+    let finish = finish::list(&threads, latest, finish::approved(&entries, latest));
+    threads.retain(|thread| threads::shown_in(thread, found.n));
+    let unplaced = place(&mut files, &threads, found.n);
+    // After the threads are placed, so a held file's aren't listed as
     // being on a line the diff doesn't show.
     if let Some((keep, hold_over)) = hold {
         hold_largest(&mut files, keep, hold_over);
     }
-    let replies = comments::replies(space, &worktree, &comments)?;
-    let notes_before = marks::notes_before(space, &worktree, found.n)?;
-    let ids = review::thread_ids(&comments, &threads, &notes_before);
-    let handed = reviewing::handed_back(space, &worktree, &rounds)?;
-    let marks = marks::of(space, &worktree, &ids, &handed)?;
-    // A thread is handed back when any finding that names it was.
-    let handed_back = threads
-        .iter()
-        .filter(|thread| {
-            std::iter::once(&thread.finding.id)
-                .chain(&thread.merged)
-                .any(|id| handed.contains(id))
-        })
-        .map(|thread| thread.finding.id.clone())
-        .collect();
-    let follow_ups = follow_ups::of(space, &worktree, &ids)?;
-    let submissions = submit::of_round(space, &worktree, found.n)?;
-    let pending_before = submit::pending_before(space, &worktree, found.n)?;
-    let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
-    let marks_to_send = marks::to_send(&entries, &handed)
-        .into_iter()
-        .map(|mark| mark.on)
-        .collect();
-    let follow_ups_to_send = follow_ups::to_send(&entries);
     let waited = waiting::waited(space, &worktree)?;
-    let replies_before = replies_before(&entries, found.n, &submissions);
     let waiting = waiting::of_worktree(space, &worktree)?
         .into_iter()
         .map(|kept| kept.submission)
@@ -369,80 +287,11 @@ fn read(
         threads,
         reading,
         read_by,
-        agreed,
         unplaced,
-        comments,
-        unplaced_comments,
-        replies,
-        marks,
-        follow_ups,
-        handed_back,
-        submissions,
-        pending_before,
-        notes_before,
-        marks_to_send,
-        follow_ups_to_send,
+        finish,
         waiting,
         waited,
-        replies_before,
     })
-}
-
-/// The worker's answers in each thread of a round before `n` that `submissions` carried a
-/// comment, a mark, a follow-up, or a held change on, by round, each round's comments
-/// first. A thread the worker hasn't answered isn't listed. It reads `entries`, the
-/// review's log, and nothing else, so a refresh reads the log once.
-fn replies_before(entries: &[Entry], n: u32, submissions: &[Submission]) -> Vec<RepliesBefore> {
-    let carried: BTreeSet<&String> = submissions
-        .iter()
-        .flat_map(|submission| {
-            submission
-                .comments
-                .iter()
-                .chain(&submission.marks)
-                .chain(&submission.follow_ups)
-                .chain(&submission.agreed)
-        })
-        .collect();
-    let mut before = Vec::new();
-    if carried.is_empty() {
-        return before;
-    }
-    for earlier in 1..n {
-        for entry in entries {
-            let Entry::Comment(comment) = entry else {
-                continue;
-            };
-            if comment.round != earlier || !carried.contains(&comment.id) {
-                continue;
-            }
-            let replies: Vec<Reply> = entries
-                .iter()
-                .filter_map(|entry| match entry {
-                    Entry::Reply(reply) if reply.on == comment.id => Some(reply.clone()),
-                    _ => None,
-                })
-                .collect();
-            if !replies.is_empty() {
-                before.push(RepliesBefore {
-                    ids: vec![comment.id.clone()],
-                    replies,
-                });
-            }
-        }
-        for thread in findings::threads_in(entries, earlier) {
-            let ids: Vec<String> = std::iter::once(thread.finding.id)
-                .chain(thread.merged)
-                .collect();
-            if ids.iter().any(|id| carried.contains(id)) && !thread.replies.is_empty() {
-                before.push(RepliesBefore {
-                    ids,
-                    replies: thread.replies,
-                });
-            }
-        }
-    }
-    before
 }
 
 /// What a file's rows add to the printed JSON, near enough to compare files and to keep a
@@ -642,7 +491,6 @@ fn row(kind: Kind, old: Option<u32>, new: Option<u32>, text: &str) -> Row {
         new,
         text: text.to_string(),
         threads: Vec::new(),
-        comments: Vec::new(),
     }
 }
 
@@ -656,61 +504,39 @@ fn hunk(line: &str) -> Option<(u32, u32)> {
     Some((first(from)?, first(to)?))
 }
 
-/// Puts each thread's id on the row it's about, and gives the ids that no row took. A
-/// finding sits on the last line it covers that the diff shows, so one over a range is
-/// drawn under its code.
-fn place(files: &mut [File], threads: &[Thread]) -> Vec<String> {
+/// Puts the id of each thread of round `n` on the row it's about, and gives the ids that the
+/// diff has no place for. A thread on a range sits on the last line of it that the diff
+/// shows, and one on the old side sits on a line the base holds. A thread on a file needs the
+/// file to be in the diff, under either of its names when it was renamed, and one on the
+/// whole change needs nothing.
+fn place(files: &mut [File], threads: &[Thread], n: u32) -> Vec<String> {
     let mut unplaced = Vec::new();
-    for thread in threads {
-        let finding = &thread.finding;
-        let covered = finding.line..=finding.end_line.max(finding.line);
-        let row = files
-            .iter_mut()
-            .filter(|file| file.change.path == finding.file)
-            .flat_map(|file| file.rows.iter_mut())
-            .rfind(|row| row.new.is_some_and(|new| covered.contains(&new)));
-        match row {
-            Some(row) => row.threads.push(finding.id.clone()),
-            None => unplaced.push(finding.id.clone()),
-        }
-    }
-    unplaced
-}
-
-/// Puts each comment's id on the row it's about, and gives the ids that the diff has no
-/// place for. A comment on a range sits on the last line of it that the diff shows, as a
-/// finding does, and one on the old side sits on a line the base holds. A comment on a
-/// file needs the file to be in the diff, under either of its names when it was renamed,
-/// and one on the round needs nothing.
-fn place_comments(files: &mut [File], comments: &[Comment]) -> Vec<String> {
-    let mut unplaced = Vec::new();
-    for comment in comments {
-        let Some(path) = &comment.file else {
+    for thread in threads.iter().filter(|thread| thread.round == n) {
+        let Some(path) = &thread.file else {
             continue;
         };
         // Only the new side's lines are counted in a renamed file's new name.
-        let by_old_path = comment.side == Side::Old || comment.line.is_none();
+        let by_old_path = thread.side == Side::Old || thread.line.is_none();
         let mut of_file = files.iter_mut().filter(|file| {
             file.change.path == *path
                 || (by_old_path && file.change.old_path.as_ref() == Some(path))
         });
-        let placed = match comment.line {
+        let placed = match thread.line {
             None => of_file.next().is_some(),
             Some(line) => {
-                let covered = line..=comment.end_line.unwrap_or(line).max(line);
+                let covered = line..=thread.end_line.unwrap_or(line).max(line);
                 let row = of_file.flat_map(|file| file.rows.iter_mut()).rfind(|row| {
-                    let number = match comment.side {
+                    let number = match thread.side {
                         Side::Old => row.old,
                         Side::New => row.new,
                     };
                     number.is_some_and(|number| covered.contains(&number))
                 });
-                row.map(|row| row.comments.push(comment.id.clone()))
-                    .is_some()
+                row.map(|row| row.threads.push(thread.id.clone())).is_some()
             }
         };
         if !placed {
-            unplaced.push(comment.id.clone());
+            unplaced.push(thread.id.clone());
         }
     }
     unplaced
@@ -718,18 +544,17 @@ fn place_comments(files: &mut [File], comments: &[Comment]) -> Vec<String> {
 
 impl Diff {
     /// The result as a person reads it in a terminal: each file, its rows with both line
-    /// numbers, and each finding under the line it's about.
+    /// numbers, and each thread under the line it's about.
     pub fn to_text(&self) -> String {
         let mut text = format!("round {} of the review of {}", self.round, self.worktree);
-        let comment = |id: &String| self.comments.iter().find(|comment| comment.id == *id);
-        for comment in self
-            .comments
-            .iter()
-            .filter(|comment| comment.file.is_none())
-        {
-            let _ = write!(text, "\n{}", comment.to_line());
+        let listed = |text: &mut String, thread: &Thread| {
+            let _ = write!(text, "\n  {}", thread.to_lines());
+        };
+        let of_round = || self.threads.iter().filter(|it| it.round == self.round);
+        for thread in of_round().filter(|thread| thread.file.is_none()) {
+            listed(&mut text, thread);
         }
-        let thread = |id: &String| self.threads.iter().find(|thread| thread.finding.id == *id);
+        let thread = |id: &String| self.threads.iter().find(|thread| thread.id == *id);
         // Both number columns are as wide as the largest number in the diff.
         let width = self
             .files
@@ -744,14 +569,14 @@ impl Diff {
         };
         for file in &self.files {
             let _ = write!(text, "\n{}", review::line(&file.change));
-            let on_file = self.comments.iter().filter(|comment| {
-                comment.line.is_none()
-                    && comment.file.as_ref().is_some_and(|path| {
+            let on_file = of_round().filter(|thread| {
+                thread.line.is_none()
+                    && thread.file.as_ref().is_some_and(|path| {
                         *path == file.change.path || file.change.old_path.as_ref() == Some(path)
                     })
             });
-            for comment in on_file {
-                let _ = write!(text, "\n  {}", comment.to_line());
+            for thread in on_file {
+                listed(&mut text, thread);
             }
             for row in &file.rows {
                 let marker = match row.kind {
@@ -779,41 +604,27 @@ impl Diff {
                         text,
                         "\n{} ^ {}",
                         " ".repeat(width * 2 + 1),
-                        thread.to_line()
-                    );
-                }
-                for comment in row.comments.iter().filter_map(comment) {
-                    let _ = write!(
-                        text,
-                        "\n{} ^ {}",
-                        " ".repeat(width * 2 + 1),
-                        comment.to_line()
+                        thread.to_lines()
                     );
                 }
             }
         }
-        if !self.unplaced.is_empty() || !self.unplaced_comments.is_empty() {
+        if !self.unplaced.is_empty() {
             text.push_str("\non a line the diff doesn't show");
         }
         for thread in self.unplaced.iter().filter_map(thread) {
-            let _ = write!(text, "\n  {}", thread.to_line());
+            listed(&mut text, thread);
         }
-        for comment in self.unplaced_comments.iter().filter_map(comment) {
-            let _ = write!(text, "\n  {}", comment.to_line());
+        let mut before = self
+            .threads
+            .iter()
+            .filter(|it| it.round != self.round)
+            .peekable();
+        if before.peek().is_some() {
+            text.push_str("\nstill open from an earlier round");
         }
-        if !self.notes_before.is_empty() {
-            text.push_str("\nnoted in an earlier round, and judged by no verifier");
-        }
-        for thread in &self.notes_before {
-            let _ = write!(
-                text,
-                "\n  {}, as round {} froze it",
-                thread.to_line(),
-                thread.finding.round
-            );
-            if let Some(reply) = thread.reply_line() {
-                let _ = write!(text, "\n    {reply}");
-            }
+        for thread in before {
+            listed(&mut text, thread);
         }
         text
     }

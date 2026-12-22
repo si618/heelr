@@ -1,5 +1,5 @@
 //! A round the engineer submitted while its run's worker was blocked. `hc` refuses to type
-//! into a blocked program, so `heelr review submit` records the submission in the space's
+//! into a blocked program, so `heelr review send` records the submission in the space's
 //! `inbox.jsonl` and sends nothing. The space's watcher sends the worker its line once the
 //! worker isn't blocked, and records that it went.
 
@@ -203,7 +203,7 @@ pub(crate) struct Tried {
 
 /// Sends each submission that waits in the space to its run's worker, unless the worker is
 /// still blocked or still starting. A worker that has stopped is started again, as
-/// `heelr review submit` starts one. A submission that went is recorded, so it goes once.
+/// `heelr review send` starts one. A submission that went is recorded, so it goes once.
 /// One that didn't go still waits, and the next call tries again. One whose run
 /// `heelr run done` ended is recorded as ended, and goes nowhere.
 pub(crate) fn deliver(
@@ -271,7 +271,7 @@ pub(crate) fn deliver(
     Ok(tried)
 }
 
-/// Sends the worker of the run that `kept` waits for the file `heelr review submit` wrote.
+/// Sends the worker of the run that `kept` waits for the file `heelr review send` wrote.
 fn send(hc: &impl Hc, space: &Space, space_id: &str, kept: &Waiting) -> Result<Sent, Error> {
     let rounds = review::rounds(space, &kept.worktree, &kept.root)?;
     let round = rounds

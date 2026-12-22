@@ -7,7 +7,7 @@ use heelr::error::Error;
 use heelr::hc::HcCli;
 use heelr::roles::Command as Checked;
 use heelr::{
-    ask, comments, diff, findings, fixes, follow_ups, marks, review, reviewer, reviewing, roles,
+    ask, comments, decisions, diff, findings, finish, fixes, review, reviewer, reviewing, roles,
     run, settings, state, submit, verifier,
 };
 
@@ -26,11 +26,12 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         | ReviewCommand::Diff { .. }
         | ReviewCommand::Comment { .. }
         | ReviewCommand::Ask { .. }
-        | ReviewCommand::Submit { .. }
-        | ReviewCommand::Mark { .. }
-        | ReviewCommand::FollowUp { .. }
+        | ReviewCommand::Decide { .. }
+        | ReviewCommand::Open { .. }
+        | ReviewCommand::Finish { .. }
+        | ReviewCommand::Send { .. }
+        | ReviewCommand::Approve { .. }
         | ReviewCommand::Verify { .. }
-        | ReviewCommand::More { .. }
         | ReviewCommand::Show { .. } => None,
     };
     if let Some(agent) = agent {
@@ -48,11 +49,12 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         | ReviewCommand::Diff { space, json, .. }
         | ReviewCommand::Comment { space, json, .. }
         | ReviewCommand::Ask { space, json, .. }
-        | ReviewCommand::Submit { space, json, .. }
-        | ReviewCommand::Mark { space, json, .. }
-        | ReviewCommand::FollowUp { space, json, .. }
+        | ReviewCommand::Decide { space, json, .. }
+        | ReviewCommand::Open { space, json, .. }
+        | ReviewCommand::Finish { space, json, .. }
+        | ReviewCommand::Send { space, json, .. }
+        | ReviewCommand::Approve { space, json, .. }
         | ReviewCommand::Verify { space, json }
-        | ReviewCommand::More { space, json }
         | ReviewCommand::Show { space, json } => (space.as_deref(), *json),
     };
     let space_id = heelr::hc::space_of(hc, space)?;
@@ -61,9 +63,10 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
     let engineers = match &command {
         ReviewCommand::Comment { .. } => Some(Checked::ReviewComment),
         ReviewCommand::Ask { .. } => Some(Checked::ReviewAsk),
-        ReviewCommand::Submit { .. } => Some(Checked::ReviewSubmit),
-        ReviewCommand::Mark { .. } => Some(Checked::ReviewMark),
-        ReviewCommand::FollowUp { .. } => Some(Checked::ReviewFollowUp),
+        ReviewCommand::Decide { .. } => Some(Checked::ReviewDecide),
+        ReviewCommand::Open { .. } => Some(Checked::ReviewOpen),
+        ReviewCommand::Send { .. } => Some(Checked::ReviewSend),
+        ReviewCommand::Approve { .. } => Some(Checked::ReviewApprove),
         ReviewCommand::Start { .. }
         | ReviewCommand::Finding { .. }
         | ReviewCommand::Vote { .. }
@@ -71,8 +74,8 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         | ReviewCommand::Reply { .. }
         | ReviewCommand::Read { .. }
         | ReviewCommand::Diff { .. }
+        | ReviewCommand::Finish { .. }
         | ReviewCommand::Verify { .. }
-        | ReviewCommand::More { .. }
         | ReviewCommand::Show { .. } => None,
     };
     if let Some(engineers) = engineers {
@@ -185,15 +188,9 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             let output = render(&read, json, ask::Read::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
-        ReviewCommand::Read {
-            follow_up: Some(id),
-            ..
-        } => {
-            let read = ask::read_follow_up(&space, &folder, &id)?;
-            let output = render(&read, json, ask::Read::to_text);
-            return Ok((output, ExitCode::SUCCESS));
-        }
         ReviewCommand::Ask {
+            on,
+            answer,
             body,
             file,
             line,
@@ -215,77 +212,91 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 } else {
                     comments::Side::New
                 },
-                body,
+                body: body.unwrap_or_default(),
+                action: decisions::Action::Fix,
+                kind: None,
             };
-            let asked = ask::ask(hc, &space, &space_id, &folder, said, run::now())?;
+            let asked = ask::ask(
+                hc,
+                &space,
+                &space_id,
+                &folder,
+                on.as_deref().map(|id| decisions::On { id, read: answer }),
+                said,
+                run::now(),
+            )?;
             let output = render(&asked, json, ask::Asked::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
-        ReviewCommand::Submit {
-            verdict,
-            body,
-            round,
+        ReviewCommand::Decide {
+            id,
+            fix,
+            leave,
+            note,
+            kind,
+            answer,
             folder: named_folder,
             ..
         } => {
-            // A mod runs the CLI in the machine's home folder, so it names the worktree.
             let folder = named_folder.unwrap_or(folder);
-            let said = submit::Said {
-                round,
-                verdict: verdict.parse().expect(named),
-                body,
-            };
-            let submitted = submit::submit(hc, &space, &space_id, &folder, said, run::now())?;
-            let output = render(&submitted, json, submit::Submitted::to_text);
-            return Ok((output, ExitCode::SUCCESS));
-        }
-        ReviewCommand::Mark {
-            comment,
-            up,
-            down,
-            question,
-            folder: named_folder,
-            ..
-        } => {
-            // A mod runs the CLI in the machine's home folder, so it names the worktree.
-            let folder = named_folder.unwrap_or(folder);
-            // clap takes exactly one of the four, and `--none` takes the mark off.
-            let mark = if up {
-                Some(marks::Mark::Up)
-            } else if down {
-                Some(marks::Mark::Down)
-            } else if question {
-                Some(marks::Mark::Question)
+            // clap takes exactly one of the three, and `--undo` takes a decision back.
+            let action = if fix {
+                Some(decisions::Action::Fix)
+            } else if leave {
+                Some(decisions::Action::Leave)
             } else {
                 None
             };
-            let marked = marks::give(&space, &folder, &comment, mark, run::now())?;
-            let output = render(&marked, json, marks::Marked::to_text);
+            let choice = action.map(|action| (action, note, kind));
+            let on = decisions::On {
+                id: &id,
+                read: answer,
+            };
+            let decided = decisions::decide(&space, &folder, on, choice, run::now())?;
+            let output = render(&decided, json, decisions::Decided::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
-        ReviewCommand::FollowUp {
-            comment,
-            body,
-            now,
-            remove,
+        ReviewCommand::Open {
+            id,
+            answer,
             folder: named_folder,
             ..
         } => {
-            // A mod runs the CLI in the machine's home folder, so it names the worktree.
             let folder = named_folder.unwrap_or(folder);
-            // clap takes a body unless it takes `--remove`.
-            let body = body.unwrap_or_default();
-            let output = if remove {
-                let removed = follow_ups::remove(&space, &folder, &comment)?;
-                render(&removed, json, follow_ups::Followed::to_text)
-            } else if now {
-                let at = run::now();
-                let followed = ask::follow_up(hc, &space, &space_id, &folder, &comment, &body, at)?;
-                render(&followed, json, ask::FollowedUp::to_text)
-            } else {
-                let added = follow_ups::add(&space, &folder, &comment, &body, run::now())?;
-                render(&added, json, follow_ups::Followed::to_text)
+            let on = decisions::On {
+                id: &id,
+                read: answer,
             };
+            let opened = decisions::open(&space, &folder, on, run::now())?;
+            let output = render(&opened, json, decisions::Decided::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Finish {
+            folder: named_folder,
+            ..
+        } => {
+            let list = finish::of(&space, &named_folder.unwrap_or(folder))?;
+            let output = render(&list, json, finish::List::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Send {
+            seen,
+            folder: named_folder,
+            ..
+        } => {
+            let folder = named_folder.unwrap_or(folder);
+            let sent = submit::submit(hc, &space, &space_id, &folder, false, &seen, run::now())?;
+            let output = render(&sent, json, submit::Submitted::to_text);
+            return Ok((output, ExitCode::SUCCESS));
+        }
+        ReviewCommand::Approve {
+            seen,
+            folder: named_folder,
+            ..
+        } => {
+            let folder = named_folder.unwrap_or(folder);
+            let sent = submit::submit(hc, &space, &space_id, &folder, true, &seen, run::now())?;
+            let output = render(&sent, json, submit::Submitted::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
         ReviewCommand::Read { round, .. } => {
@@ -324,6 +335,8 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             body,
             edit,
             remove,
+            leave,
+            kind,
             file,
             line,
             end_line,
@@ -356,14 +369,15 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                     comments::Side::New
                 },
                 body,
+                action: if leave {
+                    decisions::Action::Leave
+                } else {
+                    decisions::Action::Fix
+                },
+                kind,
             };
             let commented = comments::add(&space, &folder, said, run::now())?;
             let output = render(&commented, json, comments::Commented::to_text);
-            return Ok((output, ExitCode::SUCCESS));
-        }
-        ReviewCommand::More { .. } => {
-            let more = reviewing::more(hc, &space, &space_id, &folder, run::now())?;
-            let output = render(&more, json, reviewing::More::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
         ReviewCommand::Verify { .. } => {

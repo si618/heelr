@@ -8,7 +8,7 @@ use crate::comments;
 use crate::fixes::fixture::{deliver as deliver_run, worker};
 use crate::hc::fake::{FakeHc, reported};
 use crate::reviewer::fixture::{reviewed, shell};
-use crate::submit::{self, Said, Verdict};
+use crate::submit;
 
 /// The engineer's shell, and the worker of `fix-anchors` in terminal `t3`, which
 /// reports `blocked`.
@@ -33,19 +33,14 @@ pub(crate) fn kept() -> (TempDir, TempDir, Space) {
         ..comments::Said::default()
     };
     comments::add(&space, repo.path(), said, 5).unwrap();
-    let said = Said {
-        round: None,
-        verdict: Verdict::RequestChanges,
-        body: None,
-    };
-    submit::submit(&with_blocked_worker(), &space, "sp1", repo.path(), said, 9).unwrap();
+    submit::fixture::send(&with_blocked_worker(), &space, repo.path(), 9).unwrap();
     (state, repo, space)
 }
 
 /// The line S1 of [`kept`] sends its worker.
 pub(crate) fn pointer(repo: &TempDir) -> String {
     format!(
-        "The engineer reviewed round 1 of your work and asks for changes. Run `heelr review read --submission S1` in {}, and follow it.",
+        "The engineer reviewed round 1 of your work and asks for fixes. Run `heelr review read --submission S1` in {}, and follow it.",
         crate::git::root(repo.path()).unwrap().display()
     )
 }
