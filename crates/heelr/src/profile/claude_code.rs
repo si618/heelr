@@ -58,20 +58,15 @@ fn bash(command: &str) -> String {
 /// system, and `//c/` for the drive `C:`. `None` for a folder no rule can name, such as a
 /// network path.
 pub(super) fn path(pattern: &Pattern) -> Option<String> {
-    match pattern {
-        Pattern::Home(path) => Some(format!("~/{path}")),
-        Pattern::Absolute { folder, under } => Some(format!("{}/{under}", anchored(folder)?)),
-        Pattern::File(file) => anchored(file),
-    }
-}
-
-/// A path from the root of the file system, as a rule names it.
-fn anchored(folder: &str) -> Option<String> {
-    let rooted = match folder.split_once(':') {
+    let path = match pattern {
+        Pattern::Home(path) => return Some(format!("~/{path}")),
+        Pattern::Absolute(path) => path,
+    };
+    let rooted = match path.split_once(':') {
         Some((drive, rest)) if drive.len() == 1 && !rest.starts_with("//") => {
             format!("/{}{rest}", drive.to_ascii_lowercase())
         }
-        _ => folder.to_string(),
+        _ => path.clone(),
     };
     if !rooted.starts_with('/')
         || rooted.starts_with("//")
@@ -89,10 +84,7 @@ mod tests {
     use super::*;
 
     fn moved(folder: &str) -> Option<String> {
-        path(&Pattern::Absolute {
-            folder: folder.to_string(),
-            under: "agents/**",
-        })
+        path(&Pattern::Absolute(format!("{folder}/agents/**")))
     }
 
     #[test]
@@ -103,18 +95,6 @@ mod tests {
             paths.map(Option::unwrap),
             ["//srv/heelr/agents/**", "//c/Heelr (2)/config/agents/**",]
         );
-    }
-
-    #[test]
-    fn path_names_a_file_alone() {
-        let file = |path: &str| super::path(&Pattern::File(path.to_string()));
-
-        assert_eq!(
-            file("/srv/[a]/settings.json").unwrap(),
-            "//srv/?a]/settings.json"
-        );
-        assert_eq!(file("D:/settings.json").unwrap(), "//d/settings.json");
-        assert_eq!(file("//contoso/settings.json"), None);
     }
 
     #[test]

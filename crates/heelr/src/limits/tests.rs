@@ -24,21 +24,14 @@ fn usual() -> Vec<Pattern> {
 }
 
 /// The paths `folders` denies beside the usual ones.
-fn moved(folders: &Folders) -> Vec<(String, &'static str)> {
+fn moved(folders: &Folders) -> Vec<String> {
     folders
         .denied_writes()
         .into_iter()
         .filter_map(|pattern| match pattern {
-            Pattern::Absolute { folder, under } => Some((folder, under)),
-            Pattern::Home(_) | Pattern::File(_) => None,
+            Pattern::Absolute(path) => Some(path),
+            Pattern::Home(_) => None,
         })
-        .collect()
-}
-
-fn owned(paths: &[(&str, &'static str)]) -> Vec<(String, &'static str)> {
-    paths
-        .iter()
-        .map(|&(folder, under)| (folder.to_string(), under))
         .collect()
 }
 
@@ -115,7 +108,7 @@ fn denied_writes_keeps_a_backslash_in_the_name_of_a_unix_folder() {
         &[("HOME", "/home/ada"), ("REAVR_STATE", r"/srv/a\b")],
     );
 
-    assert_eq!(moved(&folders), owned(&[(r"/srv/a\b", "**")]));
+    assert_eq!(moved(&folders), [r"/srv/a\b/**"]);
 }
 
 #[test]
@@ -132,12 +125,12 @@ fn denied_writes_adds_each_folder_that_a_variable_moves() {
 
     assert_eq!(
         moved(&folders),
-        owned(&[
-            ("/srv/config", "settings.json"),
-            ("/srv/state", "spaces/*/settings.json"),
-            ("/srv/config", "agents/**"),
-            ("/srv/reavr", "**"),
-        ])
+        [
+            "/srv/config/settings.json",
+            "/srv/state/spaces/*/settings.json",
+            "/srv/config/agents/**",
+            "/srv/reavr/**",
+        ]
     );
     assert_eq!(folders.denied_writes().len(), USUAL.len() + 4);
 }
@@ -155,13 +148,13 @@ fn denied_writes_adds_the_folders_the_platforms_own_variables_move() {
 
     assert_eq!(
         moved(&linux),
-        owned(&[
-            ("/xdg/config/heelr", "settings.json"),
-            ("/xdg/state/heelr", "spaces/*/settings.json"),
-            ("/xdg/config/heelr", "agents/**"),
-            ("/xdg/state/reavr", "**"),
-            ("/xdg/config/reavr", "**"),
-        ])
+        [
+            "/xdg/config/heelr/settings.json",
+            "/xdg/state/heelr/spaces/*/settings.json",
+            "/xdg/config/heelr/agents/**",
+            "/xdg/state/reavr/**",
+            "/xdg/config/reavr/**",
+        ]
     );
 }
 
@@ -178,11 +171,11 @@ fn denied_writes_adds_the_windows_folders_that_appdata_moves() {
 
     assert_eq!(
         moved(&windows),
-        owned(&[
-            ("D:/Roaming/heelr", "settings.json"),
-            ("D:/Roaming/heelr", "agents/**"),
-            ("D:/Roaming/reavr", "**"),
-        ])
+        [
+            "D:/Roaming/heelr/settings.json",
+            "D:/Roaming/heelr/agents/**",
+            "D:/Roaming/reavr/**",
+        ]
     );
 }
 
@@ -202,7 +195,7 @@ fn configured(config: &Path) -> Folders {
 fn agents(folders: &Folders) -> Vec<String> {
     moved(folders)
         .into_iter()
-        .filter_map(|(folder, under)| (under == "agents/**").then_some(folder))
+        .filter_map(|path| path.strip_suffix("/agents/**").map(String::from))
         .collect()
 }
 
@@ -305,148 +298,37 @@ fn denied_writes_reads_a_real_windows_path_as_the_folder_it_names() {
     assert_eq!(at(r"\\?\UNC\contoso\heelr"), ["//contoso/heelr"]);
 }
 
-/// A config folder `config` and a state folder `state` under a temporary folder, with files
-/// in `far` for links to name.
-#[cfg(unix)]
-struct Linked {
-    _root: tempfile::TempDir,
-    top: PathBuf,
-}
-
-#[cfg(unix)]
-impl Linked {
-    fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let top = root.path().canonicalize().unwrap();
-        for folder in ["config", "state/spaces/sp1", "far/agents"] {
-            std::fs::create_dir_all(top.join(folder)).unwrap();
-        }
-        for file in ["far/settings.json", "far/agents/pi.toml"] {
-            std::fs::write(top.join(file), "").unwrap();
-        }
-        Self { _root: root, top }
-    }
-
-    /// Makes `link` lead to `to`.
-    fn link(&self, link: &str, to: &str) {
-        std::os::unix::fs::symlink(self.top.join(to), self.top.join(link)).unwrap();
-    }
-
-    /// The patterns that come after those of the folders themselves, without the temporary
-    /// folder in front.
-    fn denied(&self) -> Vec<Pattern> {
-        let name = |folder| self.top.join(folder).to_str().unwrap().to_string();
-        let (config, state) = (name("config"), name("state"));
-        let folders = fixture::located(&[("HEELR_CONFIG", &config), ("HEELR_STATE", &state)]);
-        let own = Folders {
-            links: Vec::new(),
-            ..folders.clone()
-        }
-        .denied_writes();
-        let short = |path: String| path.replace(&format!("{}/", self.top.display()), "");
-        folders
-            .denied_writes()
-            .split_off(own.len())
-            .into_iter()
-            .map(|pattern| match pattern {
-                Pattern::File(path) => Pattern::File(short(path)),
-                Pattern::Absolute { folder, under } => Pattern::Absolute {
-                    folder: short(folder),
-                    under,
-                },
-                home @ Pattern::Home(_) => home,
-            })
-            .collect()
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn denied_writes_adds_the_file_a_linked_settings_file_leads_to() {
-    for link in ["config/settings.json", "state/spaces/sp1/settings.json"] {
-        let linked = Linked::new();
-        linked.link(link, "far/settings.json");
-
-        let file = Pattern::File("far/settings.json".to_string());
-        assert_eq!(linked.denied(), [file], "{link}");
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn denied_writes_adds_the_folder_a_linked_agents_folder_leads_to() {
-    let linked = Linked::new();
-    linked.link("config/agents", "far/agents");
-
-    assert_eq!(
-        linked.denied(),
-        [Pattern::Absolute {
-            folder: "far/agents".to_string(),
-            under: "**",
-        }]
-    );
-}
-
-/// A link to another file in `agents/` adds nothing, because that file is denied already.
-#[cfg(unix)]
-#[test]
-fn denied_writes_adds_the_file_each_linked_profile_leads_to_outside_agents() {
-    let linked = Linked::new();
-    std::fs::create_dir(linked.top.join("config/agents")).unwrap();
-    std::fs::write(linked.top.join("config/agents/agy.toml"), "").unwrap();
-    linked.link("config/agents/pi.toml", "far/agents/pi.toml");
-    linked.link("config/agents/codex.toml", "config/agents/agy.toml");
-
-    assert_eq!(
-        linked.denied(),
-        [Pattern::File("far/agents/pi.toml".to_string())]
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn denied_writes_adds_nothing_for_files_that_are_not_links() {
-    let linked = Linked::new();
-    std::fs::create_dir(linked.top.join("config/agents")).unwrap();
-    for file in ["config/settings.json", "config/agents/pi.toml"] {
-        std::fs::write(linked.top.join(file), "").unwrap();
-    }
-
-    assert_eq!(linked.denied(), []);
-}
-
 #[cfg(unix)]
 #[test]
 fn located_reads_two_slashes_at_the_start_as_one() {
-    let folders = fixture::located(&[("HEELR_CONFIG", "//srv/heelr")]);
-
-    assert_eq!(agents(&folders), ["/srv/heelr"]);
-}
-
-#[cfg(unix)]
-#[test]
-fn located_denies_where_a_linked_folder_that_is_not_there_yet_will_be() {
-    let root = tempfile::tempdir().unwrap();
-    let top = root.path().canonicalize().unwrap();
-    std::os::unix::fs::symlink("./later/config", top.join("link")).unwrap();
-
-    let folders = configured(&top.join("link"));
-
     assert_eq!(
-        agents(&folders),
-        [
-            folders.text(&top.join("link")),
-            folders.text(&top.join("later/config")),
-        ]
+        agents(&configured(Path::new("//srv/heelr"))),
+        ["/srv/heelr"]
     );
 }
 
+/// A link to nothing is left out, and so is a file that's no link.
 #[cfg(unix)]
 #[test]
-fn real_gives_up_on_links_that_go_round_in_a_circle() {
+fn located_denies_where_a_link_in_the_config_folder_leads() {
     let root = tempfile::tempdir().unwrap();
-    std::os::unix::fs::symlink("b", root.path().join("a")).unwrap();
-    std::os::unix::fs::symlink("a", root.path().join("b")).unwrap();
+    let top = root.path().canonicalize().unwrap();
+    let denied = || moved(&configured(&top)).split_off(moved(&configured(&top.join("x"))).len());
+    std::fs::create_dir(top.join("far")).unwrap();
+    std::fs::write(top.join("settings.json"), "").unwrap();
+    std::os::unix::fs::symlink(top.join("missing"), top.join("agents")).unwrap();
+    assert_eq!(denied(), Vec::<String>::new());
 
-    assert_eq!(real(&root.path().join("a/config")), None);
+    for name in ["settings.json", "agents"] {
+        std::fs::remove_file(top.join(name)).unwrap();
+    }
+    std::fs::write(top.join("far/settings.json"), "").unwrap();
+    std::os::unix::fs::symlink("far/settings.json", top.join("settings.json")).unwrap();
+    std::os::unix::fs::symlink("far", top.join("agents")).unwrap();
+
+    let far = top.join("far").display().to_string();
+    assert_eq!(
+        denied(),
+        [format!("{far}/settings.json"), format!("{far}/**")]
+    );
 }

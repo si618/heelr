@@ -84,23 +84,26 @@ pub fn of(role: &Role, folders: &Folders) -> Option<Limits> {
 pub enum Pattern {
     /// Under the engineer's home folder.
     Home(String),
-    /// `under` in a folder that isn't where its platform puts it.
-    Absolute { folder: String, under: &'static str },
-    /// One file, where a link leads.
-    File(String),
+    /// Anywhere else, from the root of the file system.
+    Absolute(String),
 }
 
-/// A denied path that's a symbolic link, or a junction on Windows.
+impl Pattern {
+    /// `under` in the folder this names.
+    fn join(&self, under: &str) -> Self {
+        match self {
+            Self::Home(folder) => Self::Home(format!("{folder}/{under}")),
+            Self::Absolute(folder) => Self::Absolute(format!("{folder}/{under}")),
+        }
+    }
+}
+
+/// A link in Heelr's config folder, at a path no role writes, to something that exists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
-    /// The link.
     pub path: PathBuf,
-    /// Where it leads. `None` when nothing is there, so no rule can name it.
-    pub real: Option<PathBuf>,
-    /// Whether it's to a folder, and everything below is denied.
-    is_folder: bool,
-    /// The folder it's in.
-    within: Folder,
+    /// Where it leads, which no role writes either.
+    pub real: PathBuf,
 }
 
 /// A folder that holds a path no role writes.
@@ -140,26 +143,6 @@ impl Folder {
     }
 }
 
-/// One path of a folder on this machine.
-struct Name {
-    text: String,
-    /// The one of [`Folder::defaults`] it is, when it's one.
-    default: Option<&'static str>,
-}
-
-impl Name {
-    /// What `under` it is denied.
-    fn under(self, under: &'static str) -> Pattern {
-        match self.default {
-            Some(default) => Pattern::Home(format!("{default}/{under}")),
-            None => Pattern::Absolute {
-                folder: self.text,
-                under,
-            },
-        }
-    }
-}
-
 /// Where one folder is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Place {
@@ -175,7 +158,7 @@ impl Place {
     fn located(self) -> Self {
         let path = path::absolute(&self.path).unwrap_or(self.path);
         Self {
-            real: Some(real(&path).unwrap_or_else(|| path.clone())),
+            real: Some(real(&path)),
             path,
         }
     }
@@ -194,37 +177,25 @@ impl Place {
     }
 }
 
-/// Where `path`, which is absolute, really is: each link on it followed, whether what it leads
-/// to is there or not. `None` for links that go round in a circle.
-fn real(path: &Path) -> Option<PathBuf> {
-    // Linux follows no more links than this in one path.
-    follow(PathBuf::new(), path, &mut 40)
-}
-
-/// `path` from the folder `real`, following at most `links` links that lead to nothing. A `..`
+/// `path`, which is absolute, with each link in the part of it that exists followed. A `..`
 /// takes the parent of what's before it once that's real, as the operating system does.
-fn follow(mut real: PathBuf, path: &Path, links: &mut u32) -> Option<PathBuf> {
+fn real(path: &Path) -> PathBuf {
+    let mut real = PathBuf::new();
     for part in path.components() {
         match part {
             Component::ParentDir => {
                 real.pop();
             }
-            Component::CurDir => {}
             Component::Normal(name) => {
-                let next = real.join(name);
-                real = if let Ok(found) = next.canonicalize() {
-                    found
-                } else if let Ok(to) = next.read_link() {
-                    *links = links.checked_sub(1)?;
-                    follow(real, &to, links)?
-                } else {
-                    next
-                };
+                real.push(name);
+                if let Ok(found) = real.canonicalize() {
+                    real = found;
+                }
             }
-            Component::Prefix(_) | Component::RootDir => real.push(part),
+            _ => real.push(part),
         }
     }
-    Some(real)
+    real
 }
 
 /// Where this machine has the folders that hold the paths no role writes. One is `None` when
@@ -237,7 +208,8 @@ pub struct Folders {
     heelr_state: Option<Place>,
     reavr_config: Option<Place>,
     reavr_state: Option<Place>,
-    links: Vec<Link>,
+    settings_link: Option<Link>,
+    agents_link: Option<Link>,
 }
 
 impl Folders {
@@ -264,7 +236,8 @@ impl Folders {
             reavr_state: place(named(REAVR_STATE_VARIABLE).or_else(|| {
                 state::platform_folder(platform, &var).map(|folder| folder.join("reavr"))
             })),
-            links: Vec::new(),
+            settings_link: None,
+            agents_link: None,
         }
     }
 
@@ -273,74 +246,24 @@ impl Folders {
         Self::of(Platform::current(), |name| env::var_os(name)).located()
     }
 
-    /// The folders with the real path of each, and the links among the denied paths, as this
-    /// machine's disk has them.
+    /// The folders with the real path of each, and the links, as this machine's disk has them.
     fn located(self) -> Self {
-        let folders = Self {
+        let heelr_config = self.heelr_config.map(Place::located);
+        let link = |name: &str| {
+            let path = heelr_config.as_ref()?.path.join(name);
+            let real = path.is_symlink().then(|| path.canonicalize().ok())??;
+            Some(Link { path, real })
+        };
+        Self {
             platform: self.platform,
             home: self.home,
-            heelr_config: self.heelr_config.map(Place::located),
+            settings_link: link(settings::FILE),
+            agents_link: link(settings::PROFILES),
+            heelr_config,
             heelr_state: self.heelr_state.map(Place::located),
             reavr_config: self.reavr_config.map(Place::located),
             reavr_state: self.reavr_state.map(Place::located),
-            links: Vec::new(),
-        };
-        Self {
-            links: folders.find_links(),
-            ..folders
         }
-    }
-
-    /// Each link among the settings files, `agents/`, and the profile files in it. One that
-    /// leads into `agents/` is left out, because everything there is denied already. A folder
-    /// that can't be listed gives none, and its reader says why.
-    fn find_links(&self) -> Vec<Link> {
-        let listed = |folder: &Path| state::names(folder).unwrap_or_default();
-        let mut paths = Vec::new();
-        if let Some(config) = self.heelr_config() {
-            let agents = config.join(settings::PROFILES);
-            let within = Folder::HeelrConfig;
-            paths.push((config.join(settings::FILE), false, within));
-            paths.extend(
-                listed(&agents)
-                    .into_iter()
-                    .map(|name| agents.join(name))
-                    .filter(|file| file.extension().is_some_and(|end| end == "toml"))
-                    .map(|file| (file, false, within)),
-            );
-            paths.push((agents, true, within));
-        }
-        if let Some(state) = &self.heelr_state {
-            let spaces = state.path.join("spaces");
-            paths.extend(listed(&spaces).into_iter().map(|space| {
-                let file = spaces.join(space).join(settings::FILE);
-                (file, false, Folder::HeelrState)
-            }));
-        }
-        let agents = self
-            .heelr_config()
-            .and_then(|config| real(&config.join(settings::PROFILES)));
-        paths
-            .into_iter()
-            .filter(|(path, ..)| path.is_symlink())
-            .filter(|(path, is_folder, _)| {
-                let is_denied = real(path)
-                    .zip(agents.as_ref())
-                    .is_some_and(|(real, agents)| real.starts_with(agents));
-                *is_folder || !is_denied
-            })
-            .map(|(path, is_folder, within)| Link {
-                real: path.canonicalize().ok(),
-                path,
-                is_folder,
-                within,
-            })
-            .collect()
-    }
-
-    /// The links among the denied paths. Each one's real path is denied too.
-    pub fn links(&self) -> &[Link] {
-        &self.links
     }
 
     /// Heelr's config folder, which holds `agents/`.
@@ -348,115 +271,78 @@ impl Folders {
         self.heelr_config.as_ref().map(|place| place.path.as_path())
     }
 
+    /// The links at `settings.json` and `agents/` in Heelr's config folder.
+    pub fn links(&self) -> impl Iterator<Item = &Link> {
+        self.settings_link.iter().chain(&self.agents_link)
+    }
+
     /// Each path no role writes: where every platform puts it, where this machine has it when
-    /// that's somewhere else, and where a link there leads.
+    /// that's somewhere else, and where a link leads.
     fn denied_writes(&self) -> Vec<Pattern> {
         let mut patterns = Vec::new();
         for (folder, under) in DENIED_WRITES {
-            let homes = folder
+            let usual = folder
                 .defaults()
-                .map(|default| Pattern::Home(format!("{default}/{under}")));
-            let here = self
-                .places(folder)
-                .into_iter()
-                .map(|name| name.under(under));
-            for pattern in homes.into_iter().chain(here) {
+                .map(|path| Pattern::Home(path.to_string()));
+            for place in usual.into_iter().chain(self.places(folder)) {
+                let pattern = place.join(under);
                 // macOS has a program's state and its config in one folder.
                 if !patterns.contains(&pattern) {
                     patterns.push(pattern);
                 }
             }
         }
-        patterns.extend(self.links.iter().filter_map(|link| self.led_to(link)));
+        let led_to = |link: &Link| Pattern::Absolute(self.text(&link.real));
+        patterns.extend(self.settings_link.as_ref().map(led_to));
+        patterns.extend(
+            self.agents_link
+                .as_ref()
+                .map(|link| led_to(link).join("**")),
+        );
         patterns
     }
 
-    /// What's denied where `link` leads.
-    fn led_to(&self, link: &Link) -> Option<Pattern> {
-        let real = self.text(link.real.as_deref()?);
-        Some(if link.is_folder {
-            Pattern::Absolute {
-                folder: real,
-                under: "**",
-            }
-        } else {
-            Pattern::File(real)
-        })
-    }
-
-    /// The paths of each denied folder on this machine, and of each link in one, that lead to
-    /// the same place, each with a pattern that names it.
-    pub(crate) fn same_places(&self) -> Vec<Vec<(String, Pattern)>> {
-        let folders = [
+    /// The paths of each folder that holds a path no role writes.
+    pub(crate) fn every_place(&self) -> [Vec<Pattern>; 4] {
+        [
             Folder::HeelrConfig,
             Folder::HeelrState,
             Folder::ReavrConfig,
             Folder::ReavrState,
         ]
-        .map(|folder| {
-            let places = self.places(folder).into_iter();
-            places
-                .map(|name| (name.text.clone(), name.under("**")))
-                .collect()
-        });
-        let links = self.links.iter().map(|link| {
-            let real = link.real.as_deref().map(|real| self.text(real));
-            // The folder's rule names the link, so what names the folder decides.
-            let place = self.place(link.within).as_ref();
-            place
-                .map(|place| {
-                    let folder = self.name(link.within, &place.path);
-                    (self.text(&link.path), folder.under("**"))
-                })
-                .into_iter()
-                .chain(real.zip(self.led_to(link)))
-                .collect()
-        });
-        folders.into_iter().chain(links).collect()
+        .map(|folder| self.places(folder))
     }
 
-    fn place(&self, folder: Folder) -> &Option<Place> {
-        match folder {
+    /// Each path this machine has `folder` at, under the home folder for one of
+    /// [`Folder::defaults`].
+    fn places(&self, folder: Folder) -> Vec<Pattern> {
+        let place = match folder {
             Folder::HeelrConfig => &self.heelr_config,
             Folder::HeelrState => &self.heelr_state,
             Folder::ReavrConfig => &self.reavr_config,
             Folder::ReavrState => &self.reavr_state,
-        }
-    }
-
-    /// Each path this machine has `folder` at.
-    fn places(&self, folder: Folder) -> Vec<Name> {
-        let mut names: Vec<Name> = Vec::new();
-        for path in self.place(folder).iter().flat_map(Place::names) {
-            let found = self.name(folder, path);
-            if !names
-                .iter()
-                .any(|name| self.is_same(&name.text, &found.text))
-            {
-                names.push(found);
-            }
-        }
-        names
-    }
-
-    /// `path`, which is one of `folder`'s.
-    fn name(&self, folder: Folder, path: &Path) -> Name {
-        let text = self.text(path);
-        let default = self.home.as_deref().and_then(|home| {
-            let home = self.text(home);
-            folder
-                .defaults()
-                .into_iter()
-                .find(|default| self.is_same(&format!("{home}/{default}"), &text))
-        });
-        Name { text, default }
-    }
-
-    fn is_same(&self, a: &str, b: &str) -> bool {
-        match self.platform {
+        };
+        let is_same = |a: &str, b: &str| match self.platform {
             Platform::Windows => a.eq_ignore_ascii_case(b),
             Platform::Linux | Platform::MacOs => a == b,
+        };
+        let home = self.home.as_deref().map(|home| self.text(home));
+        let mut places = Vec::new();
+        for path in place.iter().flat_map(Place::names) {
+            let text = self.text(path);
+            let default = home.as_deref().and_then(|home| {
+                let mut defaults = folder.defaults().into_iter();
+                defaults.find(|default| is_same(&format!("{home}/{default}"), &text))
+            });
+            let place = match default {
+                Some(default) => Pattern::Home(default.to_string()),
+                None => Pattern::Absolute(text),
+            };
+            if !places.contains(&place) {
+                places.push(place);
+            }
         }
+        places
     }
 
     /// `folder` with `/` between its parts and none at its end. The host joined the parts, so

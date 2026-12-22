@@ -37,15 +37,6 @@ pub enum Syntax {
     ClaudeCode,
 }
 
-/// A path of a denied folder or file that no rule of an agent's can name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Unnamed {
-    pub path: String,
-    /// Another path to the same place, which a rule names. `None` when there's none, so
-    /// nothing denies writes there.
-    pub named: Option<String>,
-}
-
 impl Syntax {
     /// The arguments that give the agent `limits`, which can follow any other argument and
     /// come before any other.
@@ -55,26 +46,18 @@ impl Syntax {
         }
     }
 
-    /// The paths of `folders` that no rule of the agent's can name.
-    pub(crate) fn unnamed(self, folders: &Folders) -> Vec<Unnamed> {
-        let mut unnamed = Vec::new();
-        for places in folders.same_places() {
-            let (named, not): (Vec<_>, Vec<_>) = places
-                .into_iter()
-                .partition(|(_, pattern)| self.path(pattern).is_some());
-            let named = named.into_iter().next().map(|(path, _)| path);
-            for (path, _) in not {
-                let found = Unnamed {
-                    path,
-                    named: named.clone(),
-                };
-                // macOS has a program's state and its config in one folder.
-                if !unnamed.contains(&found) {
-                    unnamed.push(found);
-                }
-            }
-        }
-        unnamed
+    /// The paths of each of `folders` that no rule of the agent's can name by any of its
+    /// paths, so nothing denies writes there.
+    pub(crate) fn unnamed(self, folders: &Folders) -> Vec<String> {
+        folders
+            .every_place()
+            .into_iter()
+            .filter(|places| places.iter().all(|place| self.path(place).is_none()))
+            .flatten()
+            .map(|place| match place {
+                Pattern::Home(path) | Pattern::Absolute(path) => path,
+            })
+            .collect()
     }
 
     fn path(self, pattern: &Pattern) -> Option<String> {
