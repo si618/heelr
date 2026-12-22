@@ -26,8 +26,8 @@ use crate::review::{self, Review, Round};
 use crate::reviewers;
 use crate::settings::Key;
 use crate::state::{Space, write_whole};
+use crate::text::one_line;
 use crate::threads::{self, Thread};
-use crate::verifier::one_line;
 
 mod declared;
 

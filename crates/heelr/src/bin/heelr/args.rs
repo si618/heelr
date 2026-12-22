@@ -589,6 +589,10 @@ pub(crate) enum ReviewCommand {
         /// The thread to ask in, such as C1 or F1
         #[arg(long, value_name = "ID", conflicts_with_all = ["file", "round"])]
         on: Option<String>,
+        /// When the latest answer you read in it was made, in milliseconds since the Unix
+        /// epoch, or 0 when you read none. A newer answer stays unread. Defaults to the latest
+        #[arg(long, value_name = "AT", requires = "on")]
+        answer: Option<u64>,
         /// What you want to know. Without it, the worker is asked to explain and to suggest a
         /// fix. A question on the whole change needs it
         #[arg(long)]
@@ -642,6 +646,10 @@ pub(crate) enum ReviewCommand {
         /// With `--leave`, what not to raise again in this run, in your words
         #[arg(long, value_name = "TEXT", conflicts_with_all = ["fix", "undo"])]
         kind: Option<String>,
+        /// When the latest answer you read in it was made, in milliseconds since the Unix
+        /// epoch, or 0 when you read none. A newer answer stays unread. Defaults to the latest
+        #[arg(long, value_name = "AT")]
+        answer: Option<u64>,
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,
@@ -657,6 +665,10 @@ pub(crate) enum ReviewCommand {
     Open {
         /// The thread, such as C1 or F1
         id: String,
+        /// When the latest answer you read in it was made, in milliseconds since the Unix
+        /// epoch, or 0 when you read none. Nothing is recorded when a newer one came. Defaults to the latest
+        #[arg(long, value_name = "AT")]
+        answer: Option<u64>,
         /// A folder in the worktree. Defaults to the folder this runs in
         #[arg(long)]
         folder: Option<PathBuf>,

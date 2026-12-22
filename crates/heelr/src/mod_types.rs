@@ -11,7 +11,7 @@ use ts_rs::{Config, TS};
 
 use crate::doctor::mod_schema;
 use crate::{
-    ask, clean, comments, decisions, demo, diff, findings, finish, fixes, hc, inbox, learn, pause,
+    ask, clean, comments, demo, diff, findings, finish, fixes, hc, inbox, learn, pause, record,
     review, run, settings, space_state, status, submit, threads, up, waiting, watch,
 };
 
@@ -115,8 +115,8 @@ fn rendered() -> String {
         threads::Said,
         threads::Who,
         threads::Made,
-        decisions::Decision,
-        decisions::Action,
+        record::Decision,
+        record::Action,
         findings::Judged,
         findings::Finding,
         findings::Reviewer,
@@ -138,8 +138,8 @@ fn rendered() -> String {
         comments::Commented,
         ask::Asked,
         submit::Submitted,
-        submit::Submission,
-        submit::Finish,
+        record::Submission,
+        record::Finish,
         submit::DroverLabel,
         fixes::Sent,
         submit::Waits,

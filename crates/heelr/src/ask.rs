@@ -12,11 +12,12 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::comments::{self, Said};
-use crate::decisions::{self, Question};
+use crate::decisions::{self, On};
 use crate::error::Error;
 use crate::findings::{self, Entry};
 use crate::fixes::{self, Parcel, Sent};
 use crate::hc::{Hc, live_terminals, task_not_sent};
+use crate::record::Question;
 use crate::review::{self, Round};
 use crate::state::Space;
 use crate::submit::{by_hand, started_again};
@@ -47,7 +48,7 @@ impl Asked {
         let mut text = format!(
             "asked in {}: {}\nsent to run `{}` in terminal {}{}",
             self.id,
-            crate::verifier::one_line(&self.body),
+            crate::text::one_line(&self.body),
             sent.run,
             sent.address,
             started_again(sent.reached)
@@ -78,7 +79,7 @@ pub fn ask(
     space: &Space,
     space_id: &str,
     folder: &Path,
-    on: Option<&str>,
+    on: Option<On<'_>>,
     said: Said,
     at: u64,
 ) -> anyhow::Result<Asked> {
@@ -112,12 +113,13 @@ pub fn ask(
         |mut entries: Vec<Entry>| {
             let (entry, id) = match on {
                 Some(on) => {
-                    let id = decisions::open_to(&entries, on, worktree)?.id;
+                    let id = decisions::open_to(&entries, on.id, worktree)?.id;
                     let question = Question {
                         on: id.clone(),
                         at,
                         body: body.clone(),
                         asked: true,
+                        read: on.read,
                     };
                     (Entry::Question(question), id)
                 }

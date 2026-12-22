@@ -525,39 +525,88 @@ export const changeArgs = (target, id, body) =>
     : reviewArgs(target, "comment", "--edit", id, ...flag("body", body));
 
 /**
- * The arguments that decide a thread, or with a null `action` take the decision back.
- * `note` is what you add, and `kind` what not to raise again in this run.
+ * When the latest answer a thread shows was made, or 0 with none.
+ * @param {Thread | null} thread
+ */
+export const lastAnswer = (thread) =>
+  thread?.said.filter((it) => it.who === "worker").at(-1)?.at ?? 0;
+
+/** @param {number} at */
+const answerFlag = (at) => ["--answer", String(at)];
+
+/**
+ * The arguments that take back a decision that hasn't gone.
  * @param {Target} target
  * @param {string} id
- * @param {Action | null} action
+ */
+export const undoArgs = (target, id) =>
+  reviewArgs(target, "decide", id, "--undo");
+
+/**
+ * The arguments that decide a thread. `note` is what you add, and `kind` what not to raise again in this run. A newer answer
+ * than the thread shows stays unread.
+ * @param {Target} target
+ * @param {Thread} thread
+ * @param {Action} action
  * @param {{ note?: string | null, kind?: string | null }} [adds]
  */
-export const decideArgs = (target, id, action, { note, kind } = {}) =>
+export const decideArgs = (target, thread, action, { note, kind } = {}) =>
   reviewArgs(
     target,
     "decide",
-    id,
-    `--${action ?? "undo"}`,
+    thread.id,
+    `--${action}`,
+    ...answerFlag(lastAnswer(thread)),
     ...flag("note", note ?? ""),
     ...flag("kind", kind ?? ""),
   );
 
 /**
  * The arguments that ask in a thread. With no words, heelr asks for an explanation and a
- * suggested fix.
+ * suggested fix. A newer answer than the one made at `answer` stays unread.
  * @param {Target} target
  * @param {string} id
  * @param {string} body
+ * @param {number} answer
  */
-export const askArgs = (target, id, body) =>
-  reviewArgs(target, "ask", "--on", id, ...flag("body", body));
+export const askArgs = (target, id, body, answer) =>
+  reviewArgs(
+    target,
+    "ask",
+    "--on",
+    id,
+    ...answerFlag(answer),
+    ...flag("body", body),
+  );
 
 /**
- * The arguments that record that you read the latest answer in a thread.
+ * The arguments that record that you read the answer in a thread that was made at `answer`.
  * @param {Target} target
  * @param {string} id
+ * @param {number} answer
  */
-export const openArgs = (target, id) => reviewArgs(target, "open", id);
+export const openArgs = (target, id, answer) =>
+  reviewArgs(target, "open", id, ...answerFlag(answer));
+
+/**
+ * What follows when the command a box sent has run. `same` is whether that box is still
+ * open, and `typed` whether its text changed since. Text you're writing is never closed
+ * on, and an error shows in the box it's about or at the foot.
+ * @param {{ same: boolean, typed?: boolean }} box
+ * @param {string | null} error
+ */
+export const afterSend = ({ same, typed = false }, error) => ({
+  close: same && !typed && error === null,
+  sendError: same ? error : null,
+  notice:
+    error === null
+      ? same && typed
+        ? "Sent, without what you typed since"
+        : null
+      : same
+        ? null
+        : error,
+});
 
 /**
  * The arguments that finish the review as the button of a finish list says. The stamp is
@@ -598,13 +647,14 @@ export function composerArgs(
   { round, place, thread },
 ) {
   const empty = body.trim() === "";
-  if (mode.kind === "ask") return askArgs(target, mode.id, body);
+  if (mode.kind === "ask")
+    return askArgs(target, mode.id, body, lastAnswer(thread));
   if (mode.kind === "edit")
     return empty ? null : changeArgs(target, mode.id, body);
   if (mode.kind !== "comment") {
     const made = thread?.decision;
     return made
-      ? decideArgs(target, mode.id, made.action, { ...made, [mode.kind]: body })
+      ? decideArgs(target, thread, made.action, { ...made, [mode.kind]: body })
       : null;
   }
   const action = name === "ask" || name === "leave" ? name : "fix";

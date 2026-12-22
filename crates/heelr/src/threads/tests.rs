@@ -137,7 +137,16 @@ fn thread_asks_until_it_is_answered_and_shows_the_answer_until_it_is_opened() {
     let (_state, repo, space) = found(Severity::Must);
     let on = Some("F1");
     let words = Words::default();
-    ask::ask(&with_worker(), &space, "sp1", repo.path(), on, words, 5).unwrap();
+    ask::ask(
+        &with_worker(),
+        &space,
+        "sp1",
+        repo.path(),
+        on.map(decisions::On::from),
+        words,
+        5,
+    )
+    .unwrap();
     let asked = listed(&space, &repo).remove(0);
 
     reply(&space, &repo, "F1", Proposal::WillChange);
@@ -158,7 +167,16 @@ fn thread_with_a_fix_to_make_still_has_it_once_a_question_on_it_is_answered() {
     send(&with_worker(), &space, repo.path(), 6).unwrap();
     let on = Some("F1");
     let words = Words::default();
-    ask::ask(&with_worker(), &space, "sp1", repo.path(), on, words, 7).unwrap();
+    ask::ask(
+        &with_worker(),
+        &space,
+        "sp1",
+        repo.path(),
+        on.map(decisions::On::from),
+        words,
+        7,
+    )
+    .unwrap();
 
     reply(&space, &repo, "F1", Proposal::Answered);
 

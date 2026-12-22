@@ -1322,7 +1322,7 @@ drover_label: DroverLabel | null,
  */
 id: string, round: number, at: number, 
 /**
- * A log from before 2026-12-22 calls it `verdict`.
+ * An older log names it `verdict`.
  */
 finish: Finish, 
 /**
@@ -1340,7 +1340,7 @@ export type Submission = {
  */
 id: string, round: number, at: number, 
 /**
- * A log from before 2026-12-22 calls it `verdict`.
+ * An older log names it `verdict`.
  */
 finish: Finish, 
 /**

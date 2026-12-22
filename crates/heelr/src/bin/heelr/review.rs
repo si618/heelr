@@ -190,6 +190,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
         }
         ReviewCommand::Ask {
             on,
+            answer,
             body,
             file,
             line,
@@ -220,7 +221,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 &space,
                 &space_id,
                 &folder,
-                on.as_deref(),
+                on.as_deref().map(|id| decisions::On { id, read: answer }),
                 said,
                 run::now(),
             )?;
@@ -233,6 +234,7 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
             leave,
             note,
             kind,
+            answer,
             folder: named_folder,
             ..
         } => {
@@ -246,17 +248,26 @@ pub(crate) fn command(hc: &HcCli, command: ReviewCommand) -> anyhow::Result<(Str
                 None
             };
             let choice = action.map(|action| (action, note, kind));
-            let decided = decisions::decide(&space, &folder, &id, choice, run::now())?;
+            let on = decisions::On {
+                id: &id,
+                read: answer,
+            };
+            let decided = decisions::decide(&space, &folder, on, choice, run::now())?;
             let output = render(&decided, json, decisions::Decided::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }
         ReviewCommand::Open {
             id,
+            answer,
             folder: named_folder,
             ..
         } => {
             let folder = named_folder.unwrap_or(folder);
-            let opened = decisions::open(&space, &folder, &id, run::now())?;
+            let on = decisions::On {
+                id: &id,
+                read: answer,
+            };
+            let opened = decisions::open(&space, &folder, on, run::now())?;
             let output = render(&opened, json, decisions::Decided::to_text);
             return Ok((output, ExitCode::SUCCESS));
         }

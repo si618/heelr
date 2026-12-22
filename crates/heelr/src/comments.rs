@@ -9,10 +9,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::decisions::{self, Action};
+use crate::decisions;
 use crate::error::{Error, advice};
 use crate::findings::{self, Entry};
 use crate::git;
+use crate::record::Action;
 use crate::review::{self, Round};
 use crate::state::{Amend, Space};
 

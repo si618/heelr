@@ -578,6 +578,20 @@ pub(crate) fn handed_back(
     Ok(handed)
 }
 
+/// Every thread of the review of `worktree`, whose rounds are `rounds`.
+///
+/// # Errors
+///
+/// Returns [`Error::State`] when a log or a file of the review can't be read.
+pub(crate) fn threads_of(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+) -> anyhow::Result<Vec<Thread>> {
+    let handed = handed_back(space, worktree, rounds)?;
+    Ok(threads::all(&findings::entries(space, worktree)?, &handed))
+}
+
 /// A number of rounds, such as `1 round` or `3 rounds`.
 fn count(rounds: u32) -> String {
     if rounds == 1 {
@@ -639,7 +653,7 @@ fn close(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Opti
     }
     let fixes = fixes::to_fix(&threads);
     // The findings that wait for the engineer, in whatever round they were recorded.
-    let open: Vec<Thread> = threads::of(space, worktree, rounds)?
+    let open: Vec<Thread> = threads_of(space, worktree, rounds)?
         .into_iter()
         .filter(|thread| thread.finding.is_some() && thread.group == Group::Decide)
         .collect();

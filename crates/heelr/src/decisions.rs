@@ -5,103 +5,29 @@
 
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::error::{Error, advice};
 use crate::findings::{self, Entry};
+pub use crate::record::Action;
+use crate::record::{Decision, Opened};
 use crate::review;
 use crate::state::{Moves, Space};
 use crate::threads::{self, Group, Thread};
 
-/// What the engineer wants done about a thread.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub enum Action {
-    /// Make the change, as the latest suggestion in the thread has it.
-    #[default]
-    Fix,
-    /// Leave the code as it is.
-    Leave,
+/// A thread the engineer acts on, by id.
+#[derive(Debug, Clone, Copy)]
+pub struct On<'a> {
+    pub id: &'a str,
+    /// When the latest answer they read in it was made, or 0 when they read none. With none
+    /// named, it's whichever the thread holds.
+    pub read: Option<u64>,
 }
 
-impl Action {
-    /// Whether it asks for a change, as a comment does unless it says otherwise.
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde passes a field by reference"
-    )]
-    pub(crate) const fn is_fix(&self) -> bool {
-        matches!(self, Self::Fix)
+impl<'a> From<&'a str> for On<'a> {
+    fn from(id: &'a str) -> Self {
+        Self { id, read: None }
     }
-
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Fix => "Fix it",
-            Self::Leave => "Leave it",
-        }
-    }
-}
-
-/// One line of the threads log: what the engineer decided in a thread. It stands until they
-/// change it, whatever is said in the thread after it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct Decision {
-    /// The thread, by id: `C1` or `F1`.
-    pub on: String,
-    pub at: u64,
-    pub action: Action,
-    /// What the engineer adds.
-    pub note: Option<String>,
-    /// What to stop raising in this run, in the engineer's words.
-    pub kind: Option<String>,
-}
-
-/// One line of the threads log: a question the engineer asked in a thread. Its record is
-/// named `follow-up`, as it was when the engineer could also keep one for a submission.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Question {
-    pub on: String,
-    pub at: u64,
-    pub body: String,
-    /// False for one from before 2026-12-22 that waited for a submission.
-    #[serde(default)]
-    pub asked: bool,
-}
-
-/// One line of the threads log: the engineer read the latest answer in a thread.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Opened {
-    pub on: String,
-    pub at: u64,
-}
-
-/// A mark from before 2026-12-22, when the engineer marked what was said last in a thread.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Mark {
-    Up,
-    Down,
-    Question,
-}
-
-impl Mark {
-    pub(crate) const fn emoji(self) -> &'static str {
-        match self {
-            Self::Up => "👍",
-            Self::Down => "👎",
-            Self::Question => "❓",
-        }
-    }
-}
-
-/// One line of a threads log from before 2026-12-22: a mark, or none where it was taken off.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Marking {
-    pub on: String,
-    pub at: u64,
-    pub mark: Option<Mark>,
 }
 
 /// What `heelr review decide` and `heelr review open` did.
@@ -155,21 +81,23 @@ pub(crate) fn open_to(entries: &[Entry], id: &str, worktree: &str) -> anyhow::Re
     Ok(thread)
 }
 
-/// Records what the engineer decides in the thread `id`, in place of a decision there that
-/// hasn't gone. With no `choice`, it takes that decision back.
+/// Records what the engineer decides in the thread `on`, in place of a decision there that
+/// hasn't gone. With no `choice`, it takes that decision back. An answer that came after the
+/// one the engineer read stays unopened.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NoReview`], [`Error::NoComment`], or [`Error::NoFinding`] when there's no such
 /// thread, [`Error::CommentWaits`] for a comment that hasn't gone, and [`Error::NotDecided`] when
 /// there's nothing to take back. Returns [`Error::State`] when the log can't be read or written.
-pub fn decide(
+pub fn decide<'a>(
     space: &Space,
     folder: &Path,
-    id: &str,
+    on: impl Into<On<'a>>,
     choice: Option<(Action, Option<String>, Option<String>)>,
     at: u64,
 ) -> anyhow::Result<Decided> {
+    let On { id, read } = on.into();
     let (worktree, _) = findings::review_of(space, folder)?;
     space.threads(&worktree).move_then(
         |entries: &[Entry]| {
@@ -181,6 +109,7 @@ pub fn decide(
                 action,
                 note: said(note),
                 kind: said(kind).filter(|_| action == Action::Leave),
+                read,
             });
             if decision.is_none() && remove.is_empty() {
                 return Err(Error::NotDecided { id: thread.id }.advise(advice::NOT_DECIDED));
@@ -202,19 +131,26 @@ pub fn decide(
     )
 }
 
-/// Records that the engineer read the latest answer in the thread `id`. One they've read
-/// already records nothing.
+/// Records that the engineer read the latest answer in the thread `on`. One they've read
+/// already records nothing, and neither does one that isn't the thread's latest.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NoReview`], [`Error::NoComment`], or [`Error::NoFinding`] when there's no such
 /// thread, and [`Error::State`] when the log can't be read or written.
-pub fn open(space: &Space, folder: &Path, id: &str, at: u64) -> anyhow::Result<Decided> {
+pub fn open<'a>(
+    space: &Space,
+    folder: &Path,
+    on: impl Into<On<'a>>,
+    at: u64,
+) -> anyhow::Result<Decided> {
+    let On { id, read } = on.into();
     let (worktree, _) = findings::review_of(space, folder)?;
     space
         .threads(&worktree)
         .append_after(|entries: Vec<Entry>| {
             let thread = threads::find(&entries, id, &worktree)?;
+            let latest = thread.has_read(read);
             let opened = Opened {
                 on: thread.id.clone(),
                 at,
@@ -226,9 +162,17 @@ pub fn open(space: &Space, folder: &Path, id: &str, at: u64) -> anyhow::Result<D
                     .decision
                     .filter(|made| made.sent.is_none())
                     .map(|made| made.made),
-                did: "is read".to_string(),
+                did: if latest {
+                    "is read"
+                } else {
+                    "has a newer answer, so it isn't read"
+                }
+                .to_string(),
             };
-            Ok((thread.unopened.then_some(Entry::Opened(opened)), decided))
+            Ok((
+                (thread.unopened && latest).then_some(Entry::Opened(opened)),
+                decided,
+            ))
         })
 }
 

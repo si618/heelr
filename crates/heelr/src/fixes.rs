@@ -19,7 +19,7 @@ use crate::review::{self, Round};
 use crate::run::{self, Progress};
 use crate::session::{self, Session};
 use crate::state::{Space, write_whole};
-use crate::verifier::{fence, one_line};
+use crate::text::{fence, one_line};
 
 /// The least serious confirmed finding that a worker must fix. `review.must_fix` sets it
 /// once the settings are read.

@@ -4,14 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::decisions::Action;
 #[cfg(doc)]
 use crate::error::Error;
 use crate::findings::Entry;
 use crate::reach::Reach;
+use crate::record::{Action, Finish, Submission};
 use crate::review::Round;
 use crate::state::Space;
-use crate::submit::{Finish, Submission};
 use crate::watch::Kind;
 
 /// A verdict of the engineer's that the watcher makes news of.

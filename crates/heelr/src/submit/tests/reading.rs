@@ -33,6 +33,24 @@ fn read_prints_the_submission_its_id_names() {
 }
 
 #[test]
+fn read_gives_the_fixes_of_a_submission_whose_thread_was_decided_again() {
+    let (_state, repo, space) = commented();
+    let hc = with_worker();
+    let decide = |action, at| {
+        let choice = Some((action, None, None));
+        crate::decisions::decide(&space, repo.path(), "C1", choice, at).unwrap();
+    };
+    submit_as(&hc, &space, &repo, Finish::Send).unwrap();
+    decide(crate::record::Action::Fix, 10);
+    submit_as(&hc, &space, &repo, Finish::Send).unwrap();
+    decide(crate::record::Action::Leave, 12);
+
+    let read = read(&space, repo.path(), "S2").unwrap();
+
+    assert_eq!(read.fixes, ["C1"]);
+}
+
+#[test]
 fn read_refuses_a_file_whose_id_the_log_does_not_hold() {
     let (_state, repo, space) = commented();
     submit_as(&with_worker(), &space, &repo, Finish::Send).unwrap();

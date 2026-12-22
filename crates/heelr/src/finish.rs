@@ -9,11 +9,12 @@ use serde::Serialize;
 
 use crate::change::Change;
 use crate::findings::{self, Entry};
+use crate::record::Finish;
 use crate::review;
+use crate::reviewing;
 use crate::state::Space;
-use crate::submit::{self, Finish};
-use crate::threads::{self, Group, Thread};
-use crate::verifier::one_line;
+use crate::text::one_line;
+use crate::threads::{Group, Thread};
 
 /// Where a group of the list goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -157,14 +158,27 @@ pub(crate) fn list(threads: &[Thread], n: u32, approved: Option<&str>) -> List {
         list.button = None;
         list.outcome = format!("You approved round {n}, in submission {id}");
     }
-    list.stamp = stamp(&list);
+    list.stamp = stamp(&list, threads);
     list
 }
 
-/// What `list` holds, as 16 hexadecimal digits of its FNV-1a hash.
-fn stamp(list: &List) -> String {
+/// What `list` holds and what was said in each of its threads, as 16 hexadecimal digits of
+/// its FNV-1a hash. An answer can change what a fix asks for and leave the list as it was.
+fn stamp(list: &List, threads: &[Thread]) -> String {
+    let listed = |thread: &&Thread| {
+        let mut items = list.groups.iter().flat_map(|group| &group.items);
+        items.any(|item| item.id == thread.id)
+    };
+    let said: Vec<_> = threads
+        .iter()
+        .filter(listed)
+        .map(|thread| {
+            let turns = thread.said.iter().map(|said| (&said.did, &said.body));
+            (&thread.claim, turns.collect::<Vec<_>>())
+        })
+        .collect();
     let text = format!(
-        "{:?}{:?}{:?}{}",
+        "{:?}{:?}{:?}{}{said:?}",
         list.round, list.groups, list.button, list.outcome
     );
     let hash = text
@@ -177,7 +191,7 @@ fn stamp(list: &List) -> String {
 
 /// The submission that approved round `n`, when no later one on the round sent it back.
 pub(crate) fn approved(entries: &[Entry], n: u32) -> Option<&str> {
-    submit::submissions_in(entries)
+    findings::submissions_in(entries)
         .into_iter()
         .rfind(|sent| sent.round == n && sent.finish != Finish::Comment)
         .filter(|sent| sent.finish == Finish::Approve)
@@ -193,7 +207,7 @@ pub(crate) fn approved(entries: &[Entry], n: u32) -> Option<&str> {
 pub fn of(space: &Space, folder: &Path) -> anyhow::Result<List> {
     let (worktree, rounds) = findings::review_of(space, folder)?;
     let entries = findings::entries(space, &worktree)?;
-    let threads = threads::of(space, &worktree, &rounds)?;
+    let threads = reviewing::threads_of(space, &worktree, &rounds)?;
     let n = rounds.last().map_or(0, |round| round.n);
     Ok(list(&threads, n, approved(&entries, n)))
 }

@@ -10,7 +10,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::comments::Comment;
 pub use crate::drover_label::DroverLabel;
@@ -21,98 +21,13 @@ use crate::finish;
 use crate::fixes::{self, Parcel, Reached, Sent};
 use crate::hc::{Detail, Hc, Role, live_terminals, task_not_sent};
 use crate::reach::Reach;
+pub use crate::record::{Finish, Submission};
 use crate::review::{self, Round};
 use crate::reviewing;
 use crate::state::{Space, write_whole};
 use crate::threads::{self, Thread};
 use crate::verdicts;
-use crate::verifier::one_line;
 use crate::waiting::{self, Waiting};
-
-/// How the engineer finished a round.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub enum Finish {
-    /// The worker has fixes to make. Before 2026-12-22 it was a verdict, `request-changes`.
-    #[serde(alias = "request-changes")]
-    Send,
-    /// The round passes as it is.
-    Approve,
-    /// A verdict from before 2026-12-22, which decided nothing.
-    Comment,
-}
-
-impl Finish {
-    /// What the engineer did to the round, to go before `round <n>`.
-    const fn did(self) -> &'static str {
-        match self {
-            Self::Send => "asked for fixes on",
-            Self::Comment => "commented on",
-            Self::Approve => "approved",
-        }
-    }
-}
-
-/// A round as the engineer finished it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct Submission {
-    /// `S1`, `S2`, and so on, counted across the review's rounds.
-    pub id: String,
-    pub round: u32,
-    pub at: u64,
-    /// A log from before 2026-12-22 calls it `verdict`.
-    #[serde(alias = "verdict")]
-    pub finish: Finish,
-    /// The comments that went with it, by id.
-    pub comments: Vec<String>,
-    /// The threads whose decision went with it, by id.
-    #[serde(default)]
-    pub decisions: Vec<String>,
-    /// What the engineer said about the round as a whole, before 2026-12-22. A comment on
-    /// the whole change says it since.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(skip))]
-    pub body: Option<String>,
-    /// The threads whose mark went with it, before 2026-12-22.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(skip))]
-    pub marks: Vec<String>,
-    /// The threads whose follow-up went with it, before 2026-12-22.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(skip))]
-    pub follow_ups: Vec<String>,
-    /// The threads with a change the worker held for it, before 2026-12-22.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(test, ts(skip))]
-    pub agreed: Vec<String>,
-}
-
-impl Submission {
-    /// One line for a person: the id, what it did, and what went with it.
-    pub fn to_line(&self) -> String {
-        let mut line = format!("{} {} round {}", self.id, self.finish.did(), self.round);
-        let parts: Vec<String> = [
-            ("", &self.comments),
-            ("your decisions on ", &self.decisions),
-            ("your marks on ", &self.marks),
-            ("your follow-ups on ", &self.follow_ups),
-            ("the changes its worker agreed to on ", &self.agreed),
-        ]
-        .into_iter()
-        .filter(|(_, ids)| !ids.is_empty())
-        .map(|(what, ids)| format!("{what}{}", ids.join(", ")))
-        .collect();
-        if !parts.is_empty() {
-            let _ = write!(line, ", with {}", parts.join(", and "));
-        }
-        if let Some(body) = &self.body {
-            let _ = write!(line, ": {}", one_line(body));
-        }
-        line
-    }
-}
 
 /// What `heelr review send` or `heelr review approve` did.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -207,17 +122,6 @@ pub(crate) fn started_again(reached: Reached) -> &'static str {
     }
 }
 
-/// The submissions in `entries`, the earliest first.
-pub(crate) fn submissions_in(entries: &[Entry]) -> Vec<&Submission> {
-    entries
-        .iter()
-        .filter_map(|entry| match entry {
-            Entry::Submission(submission) => Some(submission),
-            _ => None,
-        })
-        .collect()
-}
-
 /// Finishes the latest round of the review of the worktree `folder` is in: approves it, or
 /// sends it back with fixes to make. Every decision and comment that waits goes with it, to
 /// the worker of the run last delivered in the worktree. `seen` is the stamp of the finish
@@ -283,7 +187,7 @@ pub fn submit(
                 sends.iter().filter(of).map(|it| it.id.clone()).collect()
             };
             let submission = Submission {
-                id: format!("S{}", submissions_in(&entries).len() + 1),
+                id: format!("S{}", findings::submissions_in(&entries).len() + 1),
                 round: round.n,
                 at,
                 finish: if approves {
@@ -515,7 +419,7 @@ pub(crate) fn of_round(entries: &[Entry], threads: &[Thread], n: u32) -> Vec<Sub
             .iter()
             .any(|thread| thread.round == n && thread.ids.contains(id))
     };
-    submissions_in(entries)
+    findings::submissions_in(entries)
         .into_iter()
         .filter(|sent| {
             let ids = [
@@ -570,7 +474,7 @@ pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
         .advise("`heelr review show` lists each submission")
     };
     let entries: Vec<Entry> = space.threads(&worktree).read()?.records;
-    let submission = submissions_in(&entries)
+    let submission = findings::submissions_in(&entries)
         .into_iter()
         .find(|submission| submission.id == id)
         .ok_or_else(none)?;
@@ -580,7 +484,12 @@ pub fn read(space: &Space, folder: &Path, id: &str) -> anyhow::Result<Read> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(none()),
         Err(source) => return Err(Error::State { path, source }.into()),
     };
-    let fixes = threads::all(&entries, &BTreeSet::new())
+    // The log as it stood then, because the engineer might have decided a thread again since.
+    let then = entries
+        .iter()
+        .position(|entry| matches!(entry, Entry::Submission(sent) if sent.id == id))
+        .map_or(&entries[..], |at| &entries[..=at]);
+    let fixes = threads::all(then, &BTreeSet::new())
         .into_iter()
         .filter(|thread| {
             let decided = |made: &threads::Made| {

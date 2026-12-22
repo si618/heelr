@@ -37,7 +37,7 @@ fn asks(
     on: Option<&str>,
     said: Said,
 ) -> anyhow::Result<Asked> {
-    ask(hc, space, "sp1", repo.path(), on, said, 7)
+    ask(hc, space, "sp1", repo.path(), on.map(On::from), said, 7)
 }
 
 fn log(space: &Space, repo: &TempDir) -> String {

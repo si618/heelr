@@ -6,8 +6,9 @@ use std::path::PathBuf;
 
 use crate::fixes;
 use crate::review;
+use crate::reviewing;
 use crate::state::Space;
-use crate::threads::{self, Thread};
+use crate::threads::Thread;
 
 /// What one review holds for the engineer to send.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +53,7 @@ pub(crate) fn in_space(space: &Space) -> anyhow::Result<Vec<Unsent>> {
         if !root.is_dir() {
             continue;
         }
-        let waits: Vec<u64> = threads::of(space, &worktree, &rounds)?
+        let waits: Vec<u64> = reviewing::threads_of(space, &worktree, &rounds)?
             .iter()
             .filter_map(waits_since)
             .collect();

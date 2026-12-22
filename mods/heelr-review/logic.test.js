@@ -100,7 +100,10 @@ import {
   composerArgs,
   composerLabel,
   decideArgs,
+  afterSend,
+  undoArgs,
   finishArgs,
+  lastAnswer,
   finishLabel,
   finishRows,
   isMine,
@@ -2866,18 +2869,31 @@ test("changeArgs edits a comment of yours with its new text, or removes it", () 
   ]);
 });
 
-test("decideArgs gives each choice with what you add, and takes it back with none", () => {
+test("decideArgs gives each choice with what you add and the answer you read, and undoArgs takes it back", () => {
   const adds = { note: "and its test", kind: "names" };
+  const said = [
+    turn("worker", "answered", "a", 7),
+    turn("worker", "answered", "b", 9),
+    turn("you", "asked", "c", 11),
+  ];
+  const f1 = thread("F1", { said });
 
-  assert.deepEqual(decideArgs(where, "F1", "leave", adds), [
+  assert.deepEqual(decideArgs(where, f1, "leave", adds), [
     ...on("decide"),
-    ...["F1", "--leave", "--note=and its test", "--kind=names"],
+    ...[
+      "F1",
+      "--leave",
+      "--answer",
+      "9",
+      "--note=and its test",
+      "--kind=names",
+    ],
   ]);
-  assert.deepEqual(decideArgs(where, "F1", "fix", { note: null }), [
+  assert.deepEqual(decideArgs(where, f1, "fix", { note: null }), [
     ...on("decide"),
-    ...["F1", "--fix"],
+    ...["F1", "--fix", "--answer", "9"],
   ]);
-  assert.deepEqual(decideArgs(where, "F1", null), [
+  assert.deepEqual(undoArgs(where, "F1"), [
     ...on("decide"),
     ...["F1", "--undo"],
   ]);
@@ -2894,11 +2910,55 @@ test("finishArgs runs what the list's button says, with the stamp you saw", () =
     ...on("send"),
     ...["--seen", "ab12"],
   ]);
-  assert.deepEqual(openArgs(where, "F1"), [...on("open"), "F1"]);
+});
+
+test("openArgs names the answer you read, so a newer one stays new", () => {
+  assert.deepEqual(openArgs(where, "F1", 7), [
+    ...on("open"),
+    ...["F1", "--answer", "7"],
+  ]);
+});
+
+test("lastAnswer is 0 in a thread with no answer, and with no thread", () => {
+  const said = [turn("you", "asked", "why?", 7)];
+
+  assert.equal(lastAnswer(thread("F1", { said })), 0);
+  assert.equal(lastAnswer(null), 0);
+});
+
+test("afterSend closes only the box that was sent, and only with the text it sent", () => {
+  const nothing = { close: false, sendError: null, notice: null };
+
+  assert.deepEqual(afterSend({ same: true }, null), {
+    ...nothing,
+    close: true,
+  });
+  assert.deepEqual(afterSend({ same: false }, null), nothing);
+  assert.deepEqual(afterSend({ same: true, typed: true }, null), {
+    ...nothing,
+    notice: "Sent, without what you typed since",
+  });
+});
+
+test("afterSend says an error in the box it's about, or at the foot when that has gone", () => {
+  const nothing = { close: false, sendError: null, notice: null };
+
+  assert.deepEqual(afterSend({ same: true, typed: true }, "no"), {
+    ...nothing,
+    sendError: "no",
+  });
+  assert.equal(afterSend({ same: true }, "no").close, false);
+  assert.deepEqual(afterSend({ same: false }, "no"), {
+    ...nothing,
+    notice: "no",
+  });
 });
 
 test("composerArgs sends each kind of text with the command it's for", () => {
-  const thread = decided("leave", { note: "old", kind: "names" });
+  const thread = {
+    ...decided("leave", { note: "old", kind: "names" }),
+    said: [turn("worker", "answered", "a", 9)],
+  };
   const place = placeOfFile("src/a.rs");
   const sends = (mode, name, body, over = {}) =>
     composerArgs(where, mode, name, body, { round: 2, place, thread, ...over });
@@ -2919,18 +2979,18 @@ test("composerArgs sends each kind of text with the command it's for", () => {
   ]);
   assert.deepEqual(sends(inF1("ask"), "ask", ""), [
     ...on("ask"),
-    ...["--on", "F1"],
+    ...["--on", "F1", "--answer", "9"],
   ]);
   assert.deepEqual(sends(inF1("edit"), "save", "x"), [
     ...on("comment"),
     ...["--edit", "F1", "--body=x"],
   ]);
   // The note and the kind each keep the other.
-  assert.deepEqual(sends(inF1("note"), "save", "new").slice(-3), [
-    ...["--leave", "--note=new", "--kind=names"],
+  assert.deepEqual(sends(inF1("note"), "save", "new").slice(-5), [
+    ...["--leave", "--answer", "9", "--note=new", "--kind=names"],
   ]);
-  assert.deepEqual(sends(inF1("kind"), "save", "tests").slice(-3), [
-    ...["--leave", "--note=old", "--kind=tests"],
+  assert.deepEqual(sends(inF1("kind"), "save", "tests").slice(-5), [
+    ...["--leave", "--answer", "9", "--note=old", "--kind=tests"],
   ]);
 });
 

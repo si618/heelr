@@ -12,15 +12,14 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::comments::Comment;
-use crate::decisions::{Decision, Marking, Opened, Question};
 use crate::error::{Error, advice};
 use crate::git;
 use crate::hc::{Hc, REVIEW_LABEL, REVIEWER_LABEL, ROUND_LABEL, Role};
 use crate::playbook;
+use crate::record::{Decision, Marking, Opened, Question, Submission};
 use crate::review::{self, Round};
 use crate::reviewers;
 use crate::state::Space;
-use crate::submit::Submission;
 
 /// How many verifiers vote on a finding of a round that no verifiers were asked for.
 pub const VERIFIERS: usize = 1;
@@ -365,7 +364,7 @@ pub enum Entry {
     Question(Question),
     /// The engineer read the latest answer in a thread.
     Opened(Opened),
-    /// What the engineer made of an answer, before 2026-12-22.
+    /// The engineer's mark on an answer, which only an older log holds.
     #[serde(alias = "reaction")]
     Mark(Marking),
 }
@@ -614,6 +613,17 @@ pub fn verdict(votes: &[Vote], verifiers: usize) -> Verdict {
 pub fn key(file: &str, code: &str) -> String {
     let collapsed: Vec<&str> = code.split_whitespace().collect();
     format!("{file}\n{}", collapsed.join(" "))
+}
+
+/// The submissions in `entries`, the earliest first.
+pub(crate) fn submissions_in(entries: &[Entry]) -> Vec<&Submission> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Submission(submission) => Some(submission),
+            _ => None,
+        })
+        .collect()
 }
 
 pub(crate) fn entries(space: &Space, worktree: &str) -> Result<Vec<Entry>, Error> {

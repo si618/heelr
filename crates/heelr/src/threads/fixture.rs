@@ -8,6 +8,7 @@ use crate::decisions;
 use crate::findings::Reviewer;
 use crate::fixes::fixture::{deliver, with_worker};
 use crate::reviewer::fixture::{a_finding, reviewed};
+use crate::state::Space;
 use crate::{git, submit};
 
 /// A review whose round 1 reads the work of the run `fix-anchors`.
@@ -72,7 +73,7 @@ pub(crate) fn listed(space: &Space, repo: &TempDir) -> Vec<Thread> {
     let root = git::root(repo.path()).unwrap();
     let worktree = crate::review::worktree_name(&root);
     let rounds = crate::review::rounds(space, &worktree, &root).unwrap();
-    of(space, &worktree, &rounds).unwrap()
+    crate::reviewing::threads_of(space, &worktree, &rounds).unwrap()
 }
 
 /// The group and the state of the review's first thread.

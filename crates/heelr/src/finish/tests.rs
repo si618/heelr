@@ -36,7 +36,16 @@ fn question(space: &Space, repo: &TempDir, on: Option<&str>) {
         body: "why?".to_string(),
         ..Said::default()
     };
-    ask::ask(&with_worker(), space, "sp1", repo.path(), on, words, 6).unwrap();
+    ask::ask(
+        &with_worker(),
+        space,
+        "sp1",
+        repo.path(),
+        on.map(decisions::On::from),
+        words,
+        6,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -116,6 +125,27 @@ fn list_gives_the_note_and_the_kind_that_go_with_a_decision() {
         list.groups[0].items[0].note.as_deref(),
         Some("it's fine; don't raise this kind again: naming")
     );
+}
+
+#[test]
+fn stamp_changes_with_white_space_the_list_does_not_show() {
+    let (_state, repo, space) = found(Severity::Must);
+    comment(&space, &repo, "if ready:\n  go()");
+    let note = |words: &str| {
+        let choice = Some((Action::Fix, Some(words.to_string()), None));
+        decisions::decide(&space, repo.path(), "F1", choice, 8).unwrap();
+        of(&space, repo.path()).unwrap()
+    };
+
+    let first = note("as\n  this");
+    let noted = note("as\n    this");
+    comments::edit(&space, repo.path(), "C1", "if ready:\n    go()").unwrap();
+    let edited = of(&space, repo.path()).unwrap();
+
+    assert_eq!(noted.groups, first.groups);
+    assert_ne!(noted.stamp, first.stamp);
+    assert_eq!(edited.groups, noted.groups);
+    assert_ne!(edited.stamp, noted.stamp);
 }
 
 /// Each way something can be left out, which `Not included` has to show.

@@ -9,13 +9,10 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use crate::comments::{self, Comment, Side};
-use crate::decisions::{Action, Decision, Mark};
 use crate::error::{Error, advice};
 use crate::findings::{self, Entry, Judged, Proposal, Severity, Verdict};
-use crate::state::Space;
-use crate::submit::Finish;
-use crate::verifier::{fence, one_line};
-use crate::{review::Round, reviewing};
+use crate::record::{Action, Decision, Finish, Mark};
+use crate::text::{fence, one_line};
 
 /// How a thread that the engineer left as it is says so.
 pub(crate) const LEFT: &str = "left as it is";
@@ -119,14 +116,22 @@ struct Standing {
     engaged: bool,
     fixed: bool,
     left: bool,
-    /// A mark or a follow-up from before 2026-12-22 that no submission sent.
+    /// A mark or a follow-up in it was never sent, which only an older log holds.
     unsent: bool,
     /// The engineer's own comment, until a submission sends it.
     pending: bool,
     last: Option<(Proposal, String)>,
+    /// When the latest answer was made.
+    answered: Option<u64>,
 }
 
 impl Standing {
+    /// The engineer decided or asked, having read the answer made at `read`.
+    fn engage(&mut self, read: Option<u64>) {
+        self.engaged = true;
+        self.unopened = !is_latest(self.answered, read);
+    }
+
     fn replied(&mut self, proposes: Proposal, note: &str) {
         // An answer to a question changes nothing about a fix the worker still has to make.
         let only_answers =
@@ -188,6 +193,12 @@ impl Standing {
     }
 }
 
+/// Whether the answer made at `read` is the latest, which was made at `answered`. With none
+/// named, it is.
+fn is_latest(answered: Option<u64>, read: Option<u64>) -> bool {
+    answered.is_none() || read.is_none() || answered == read
+}
+
 /// The thread that starts with `finding` or `comment`, one of which is there. `handed` says
 /// whether Heelr gave the finding to the worker to fix.
 fn thread(
@@ -228,6 +239,7 @@ fn thread(
         match entry {
             Entry::Reply(reply) if ids.contains(&reply.on) => {
                 now.replied(reply.proposes, &reply.note);
+                now.answered = Some(reply.at);
                 let did = format!("replied `{}`", reply.proposes.name());
                 say(&mut said, Who::Worker, did, &reply.note, reply.at, false);
             }
@@ -239,7 +251,7 @@ fn thread(
                     now.unsent = true;
                     "followed up"
                 };
-                (now.engaged, now.unopened) = (true, false);
+                now.engage(question.read);
                 let (did, at) = (did.to_string(), question.at);
                 say(
                     &mut said,
@@ -251,7 +263,8 @@ fn thread(
                 );
             }
             Entry::Decision(made) if ids.contains(&made.on) => {
-                (now.engaged, now.unopened, now.unsent) = (true, false, false);
+                now.engage(made.read);
+                now.unsent = false;
                 let mut body = made.note.clone().unwrap_or_default();
                 if let Some(kind) = &made.kind {
                     let gap = if body.is_empty() { "" } else { "\n\n" };
@@ -367,16 +380,6 @@ pub(crate) fn all(entries: &[Entry], handed: &BTreeSet<String>) -> Vec<Thread> {
         .collect()
 }
 
-/// Every thread of the review of `worktree`, whose rounds are `rounds`.
-///
-/// # Errors
-///
-/// Returns [`Error::State`] when a log or a file of the review can't be read.
-pub(crate) fn of(space: &Space, worktree: &str, rounds: &[Round]) -> anyhow::Result<Vec<Thread>> {
-    let handed = reviewing::handed_back(space, worktree, rounds)?;
-    Ok(all(&findings::entries(space, worktree)?, &handed))
-}
-
 /// Whether a view of round `n` shows `thread`: it's the round's own, or it's an earlier one
 /// that isn't over.
 pub(crate) fn shown_in(thread: &Thread, n: u32) -> bool {
@@ -399,6 +402,12 @@ pub(crate) fn find(entries: &[Entry], id: &str, worktree: &str) -> anyhow::Resul
 }
 
 impl Thread {
+    /// Whether the engineer who read the answer made at `read` has read the latest one.
+    pub(crate) fn has_read(&self, read: Option<u64>) -> bool {
+        let latest = self.said.iter().rfind(|said| said.who == Who::Worker);
+        is_latest(latest.map(|said| said.at), read)
+    }
+
     /// Whether the engineer's words in it that wait to be sent ask for a change. None when
     /// nothing in it waits.
     pub(crate) fn sends_fix(&self) -> Option<bool> {

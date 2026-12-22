@@ -47,5 +47,8 @@ fn submit_as(
 
 fn logged(space: &Space, repo: &TempDir) -> Vec<Submission> {
     let entries: Vec<Entry> = space.threads(&name_of(repo)).read().unwrap().records;
-    submissions_in(&entries).into_iter().cloned().collect()
+    findings::submissions_in(&entries)
+        .into_iter()
+        .cloned()
+        .collect()
 }

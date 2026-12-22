@@ -43,6 +43,7 @@ fn decide_records_the_action_with_its_note_and_kind() {
         action: Action::Leave,
         note: Some("it's fine".to_string()),
         kind: Some("naming".to_string()),
+        read: None,
     };
     assert_eq!(decided.decision.as_ref(), Some(&made));
     assert_eq!(
@@ -122,4 +123,63 @@ fn open_records_that_an_answer_was_read_once_and_says_what_waits() {
     assert_eq!((once, twice), (before + 1, before + 1));
     assert!(!listed(&space, &repo)[0].unopened);
     assert_eq!(decided.decision.map(|made| made.at), Some(10));
+}
+
+/// A thread whose answer at 7 the engineer read, and whose answer at 9 they haven't.
+fn answered_again() -> (tempfile::TempDir, tempfile::TempDir, Space) {
+    let (state, repo, space) = answered(Proposal::Answered);
+    let suggests = Proposal::WillChange;
+    findings::reply(&space, repo.path(), "C1", suggests, "or `sum`", 9).unwrap();
+    (state, repo, space)
+}
+
+const FIRST: On<'_> = On {
+    id: "C1",
+    read: Some(7),
+};
+
+#[test]
+fn open_records_nothing_when_a_newer_answer_came() {
+    let (_state, repo, space) = answered_again();
+
+    let first = open(&space, repo.path(), FIRST, 10).unwrap();
+    let after_first = listed(&space, &repo)[0].unopened;
+    let latest = On {
+        read: Some(9),
+        ..FIRST
+    };
+    open(&space, repo.path(), latest, 11).unwrap();
+    let after_latest = listed(&space, &repo)[0].unopened;
+
+    assert!(after_first);
+    assert!(first.to_text().contains("has a newer answer"));
+    assert!(!after_latest);
+}
+
+#[test]
+fn decide_leaves_an_answer_the_engineer_has_not_read_unopened() {
+    let (_state, repo, space) = answered_again();
+    let fix = || Some((Action::Fix, None, None));
+
+    decide(&space, repo.path(), FIRST, fix(), 10).unwrap();
+    let having_read_the_first = listed(&space, &repo)[0].unopened;
+    decide(&space, repo.path(), "C1", fix(), 11).unwrap();
+    let having_read_the_latest = listed(&space, &repo)[0].unopened;
+
+    assert!(having_read_the_first);
+    assert!(!having_read_the_latest);
+}
+
+#[test]
+fn ask_leaves_an_answer_the_engineer_has_not_read_unopened() {
+    let (_state, repo, space) = answered_again();
+    let words = crate::comments::Said {
+        body: "why?".to_string(),
+        ..Default::default()
+    };
+
+    let hc = with_worker();
+    crate::ask::ask(&hc, &space, "sp1", repo.path(), Some(FIRST), words, 10).unwrap();
+
+    assert!(listed(&space, &repo)[0].unopened);
 }

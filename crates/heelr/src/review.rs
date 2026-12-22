@@ -12,6 +12,7 @@ use crate::findings::{self, Done, Reviewer};
 use crate::fixes;
 use crate::git::{self, Change};
 use crate::reviewers;
+use crate::reviewing;
 use crate::run::{self, worktree};
 use crate::state::{Space, names};
 use crate::submit::{self, Submission};
@@ -552,7 +553,7 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
     };
     let before = rounds.iter().rev().nth(1);
     let (_, reviewers) = findings::threads(space, &worktree, last.n)?;
-    let mut threads = threads::of(space, &worktree, &rounds)?;
+    let mut threads = reviewing::threads_of(space, &worktree, &rounds)?;
     let entries = findings::entries(space, &worktree)?;
     let submissions = submit::of_round(&entries, &threads, last.n);
     threads.retain(|thread| threads::shown_in(thread, last.n));

@@ -377,7 +377,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
   - **`sending`:** what they said goes when they finish.
   - **`waiting`:** the worker has it to fix or to answer.
   - **`settled`:** nobody has to act on it.
-- **An answer is unopened until the engineer reads it.** `heelr review open <id>` records that they did, and the review pane runs it once it has drawn the answer.
+- **An answer is unopened until the engineer reads it.** `heelr review open <id>` records that they did, and the review pane runs it once it has drawn the answer. The pane names the answer it drew with `--answer <when it was made>`, so a newer one stays unopened. `decide` and `ask` take it too, because each also counts the thread's answer as read.
 - **An old review reads as it was.** A mark or a follow-up in a log from before 2026-12-22 is listed in its thread. One that no submission sent isn't sent, and its thread is one to decide that says `what you said was never sent`. A comment that hadn't gone asks for a fix, and goes when the engineer finishes.
 - **Not built yet:** a decision on a pull request, which [Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) plans. Attaching a worker to one whose branch the engineer can push to, so `Fix it` works as it does for a run, is a future task with no plan yet.
 
@@ -387,7 +387,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 
 - **A group is a destination.** `For the worker` has each decision and comment to send. `Not included` has each thread to decide, each question or fix with no answer yet, and each answer the engineer hasn't opened, with why.
 - **One button fits the list.** With a fix to send it's `Send 2 fixes`, which is `heelr review send`. With none it's `Approve round 4`, which is `heelr review approve`. A round that's approved, with nothing new to send, has none.
-- **Both commands take `--seen <stamp>`,** and refuse a list that isn't the one the engineer saw. The stamp is an FNV-1a hash of everything the list says, so an answer, a new finding, or a later round changes it. The refusal names `heelr review finish`.
+- **Both commands take `--seen <stamp>`,** and refuse a list that isn't the one the engineer saw. The stamp is an FNV-1a hash of everything the list says and of everything said in its threads, so an answer, a new finding, or a later round changes it. A new suggestion in a thread whose fix waits changes it too, though the list reads the same. The refusal names `heelr review finish`.
 - **`change.rs` says what finishing does.** Its one kind of change is a run's: the worker changes the code and answers questions. Nothing else asks which kind it is.
 
 ## Finishing as built

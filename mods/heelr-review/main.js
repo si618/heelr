@@ -53,6 +53,7 @@ import {
   isSlow,
   isViewed,
   keyAction,
+  lastAnswer,
   letterOf,
   markdownControl,
   KEYS,
@@ -113,6 +114,8 @@ import {
   boxOf,
   changeArgs,
   chipsOf,
+  afterSend,
+  undoArgs,
   composerArgs,
   composerLabel,
   decideArgs,
@@ -390,9 +393,9 @@ export default class HeelrReview extends View {
     /** @type {Record<string, boolean>} */
     this.unfolded = {};
     this.settled = false;
-    // The threads whose new answer was drawn, until heelr is told that you read it.
-    /** @type {Set<string>} */
-    this.seen = new Set();
+    // The threads whose new answer was drawn, and when it was made, until heelr is told that you read it.
+    /** @type {Map<string, number>} */
+    this.seen = new Map();
     // What the composer's comment is on. null for one in a thread, and while it's closed.
     /** @type {Place | null} */
     this.place = null;
@@ -636,7 +639,9 @@ export default class HeelrReview extends View {
       this.lay(cx);
       if (this.receipt && this.diff && !receiptLine(this.receipt, this.diff))
         this.receipt = null;
-      if (this.finish && adopt && this.diff) this.finish = this.diff.finish;
+      // A list being sent stays the one you pressed the button of.
+      if (this.finish && adopt && this.diff && !this.sending)
+        this.finish = this.diff.finish;
       cx.notify();
     });
   }
@@ -889,6 +894,7 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   go(round, cx) {
+    if (this.going()) return;
     this.round = round;
     this.shut = {};
     this.dismiss();
@@ -902,6 +908,7 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   compose(place, cx) {
+    if (this.going()) return;
     const where = target(props(), spaces());
     if (samePlace(place, this.place) || !where || !this.diff) this.dismiss();
     else {
@@ -1026,15 +1033,10 @@ export default class HeelrReview extends View {
     if (name === "undo") {
       const last = toUndo(this.diff, thread, this.decided);
       if (!last) return;
-      return this.run(
-        cx,
-        where,
-        decideArgs(where, last.id, null),
-        (_, error, cx) => {
-          this.notice = error;
-          if (!error && last.id !== id) this.open(last, cx);
-        },
-      );
+      return this.run(cx, where, undoArgs(where, last.id), (_, error, cx) => {
+        this.notice = error;
+        if (!error && last.id !== id) this.open(last, cx);
+      });
     }
     if (name !== "fix" && name !== "leave") return;
     // What you added stays when you change your mind.
@@ -1044,7 +1046,7 @@ export default class HeelrReview extends View {
     this.run(
       cx,
       where,
-      decideArgs(where, id, name, { note }),
+      decideArgs(where, thread, name, { note }),
       (_, error, cx) => {
         this.notice = error;
         if (error) return;
@@ -1079,7 +1081,7 @@ export default class HeelrReview extends View {
     if (!where || !thread.decision) return;
     const { note, kind } = thread.decision;
     if (!kind) return this.write(thread, "kind", summaryOf(thread), cx);
-    this.run(cx, where, decideArgs(where, thread.id, "leave", { note }));
+    this.run(cx, where, decideArgs(where, thread, "leave", { note }));
   }
 
   /**
@@ -1089,13 +1091,13 @@ export default class HeelrReview extends View {
    */
   tellRead(cx) {
     const where = target(props(), spaces());
+    if (!where || this.seen.size === 0 || this.sending) return;
     const seen = [...this.seen];
     this.seen.clear();
-    if (!where || seen.length === 0 || this.sending) return;
     cx.spawn(async (cx) => {
-      for (const id of seen) {
+      for (const [id, answer] of seen) {
         this.shut[id] = false;
-        await this.heelr(where, openArgs(where, id));
+        await this.heelr(where, openArgs(where, id, answer));
       }
       this.refresh(cx, true);
     });
@@ -1106,6 +1108,7 @@ export default class HeelrReview extends View {
    * @param {Context} cx
    */
   decide(cx) {
+    if (this.going()) return;
     const open = this.finish !== null;
     this.dismiss();
     if (!open) this.finish = this.diff?.finish ?? null;
@@ -1124,6 +1127,24 @@ export default class HeelrReview extends View {
   settle() {
     if (this.holds()) this.dismiss();
     else this.closeOpen();
+  }
+
+  /**
+   * Closes the box a command was sent from, or says what went wrong.
+   * @param {Parameters<typeof afterSend>[0]} box
+   * @param {string | null} error
+   */
+  follow(box, error) {
+    const { close, sendError, notice } = afterSend(box, error);
+    if (close) this.settle();
+    this.sendError = sendError;
+    this.notice = notice;
+  }
+
+  // Whether the composer's text is on its way. It stays until heelr has it, because
+  // heelr can refuse it.
+  going() {
+    return this.sending && this.mode !== null;
   }
 
   // Closes the composer and the finish list, and discards the text, without taking the
@@ -1167,10 +1188,9 @@ export default class HeelrReview extends View {
       where,
       finishArgs(where, list),
       (stdout, error) => {
-        this.sendError = error;
-        if (error) return;
-        this.settle();
-        this.receipt = receipt(stdout, review);
+        // You might have begun a comment while this ran.
+        this.follow({ same: this.finish === list }, error);
+        if (!error) this.receipt = receipt(stdout, review);
       },
       SUBMIT_TIMEOUT_MS,
     );
@@ -1198,7 +1218,8 @@ export default class HeelrReview extends View {
     const thread = "id" in mode ? threadOf(this.diff, mode.id) : null;
     const { where, round } = placed;
     const at = { round, place, thread };
-    const args = composerArgs(where, mode, name, this.input.value(), at);
+    const text = this.input.value();
+    const args = composerArgs(where, mode, name, text, at);
     if (!args) {
       this.sendError = "Say what you want first";
       this.showComposer = true;
@@ -1209,15 +1230,11 @@ export default class HeelrReview extends View {
       where,
       args,
       (stdout, error) => {
-        // You might have opened the composer elsewhere while this ran.
-        if (error && this.mode === mode) {
-          this.sendError = error;
-          this.showComposer = true;
-        } else if (error) this.notice = error;
-        else {
-          if (this.mode === mode) this.settle();
-          this.notice = askedNote(stdout);
-        }
+        // You might have opened the composer elsewhere, or typed more, while this ran.
+        const same = this.mode === mode;
+        this.follow({ same, typed: this.input.value() !== text }, error);
+        if (error) this.showComposer ||= same;
+        else this.notice ??= askedNote(stdout);
       },
       name === "ask" ? SUBMIT_TIMEOUT_MS : undefined,
     );
@@ -1720,7 +1737,7 @@ export default class HeelrReview extends View {
         key: `parts|${key}`,
         height: detailHeight(body),
         draw: () => {
-          if (thread.unopened) this.seen.add(id);
+          if (thread.unopened) this.seen.set(id, lastAnswer(thread));
           return this.boxRow(
             `parts|${key}`,
             detailHeight(body),
@@ -2378,7 +2395,7 @@ export default class HeelrReview extends View {
         this.down = event.key;
         const open = this.mode || this.finish || this.typing;
         if (event.key === "escape" && open) {
-          this.dismiss();
+          if (!this.going()) this.dismiss();
           cx.stop_propagation();
           cx.notify();
           return;

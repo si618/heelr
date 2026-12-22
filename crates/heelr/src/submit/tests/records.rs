@@ -60,6 +60,31 @@ fn submit_refuses_a_list_that_changed_since_it_was_read() {
 }
 
 #[test]
+fn submit_refuses_a_list_whose_waiting_fix_got_another_suggestion() {
+    let (_state, repo, space) = commented();
+    let hc = with_worker();
+    submit_as(&hc, &space, &repo, Finish::Send).unwrap();
+    let suggest = |words: &str, at| {
+        let suggests = crate::findings::Proposal::WillChange;
+        findings::reply(&space, repo.path(), "C1", suggests, words, at).unwrap();
+    };
+    suggest("call it `total`", 7);
+    let fix = Some((crate::record::Action::Fix, None, None));
+    crate::decisions::decide(&space, repo.path(), "C1", fix, 8).unwrap();
+    suggest("call it `sum`", 9);
+    let seen = finish::of(&space, repo.path()).unwrap();
+
+    suggest("delete it", 10);
+    let now = finish::of(&space, repo.path()).unwrap();
+    let refused = submit(&hc, &space, "sp1", repo.path(), false, &seen.stamp, 11);
+
+    // Nothing the list shows says that the fix would send another suggestion.
+    assert_eq!(now.groups, seen.groups);
+    assert!(refused.is_err());
+    assert_eq!(logged(&space, &repo).len(), 1);
+}
+
+#[test]
 fn submit_does_only_what_the_lists_button_does() {
     let (_state, repo, space) = commented();
     let (_other_state, other, clean) = delivered();
