@@ -215,7 +215,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Resume a space `heelr pause` paused: tell each agent it stopped to carry on, and let the watcher send what waited
+    /// Resume a space `heelr pause` paused: tell each agent it stopped to carry on, except a worker that already has, and let the watcher send what waited
     Resume {
         /// The space to resume. Defaults to the space of the terminal this runs in
         #[arg(long)]

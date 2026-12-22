@@ -41,11 +41,11 @@ pub struct Paused {
     /// pressed.
     pub agents: Vec<Agent>,
     /// The address of each agent whose stop key `heelr pause` pressed, which `heelr resume`
-    /// tells to carry on. `heelr pause` records each just before it presses the key, so the
-    /// watcher finds it here when the turn ends, and a pause that stops partway still names
-    /// the agents it stopped. An agent whose key failed, and the terminal that ran `heelr
-    /// pause`, kept working, so neither is here. After a `heelr resume` that couldn't tell
-    /// some of them to carry on, it names those alone.
+    /// tells to carry on, except a worker that already has. `heelr pause` records each just
+    /// before it presses the key, so the watcher finds it here when the turn ends, and a pause
+    /// that stops partway still names the agents it stopped. An agent whose key failed, and the
+    /// terminal that ran `heelr pause`, kept working, so neither is here. After a `heelr
+    /// resume` that couldn't tell some of them to carry on, it names those alone.
     #[serde(default)]
     pub stopped: Vec<String>,
 }

@@ -190,7 +190,7 @@ Not built yet:
 
 `heelr up`, built in Phase 1, starts a space's drover and its watcher. `heelr up --prompt` ends a new drover's task with the engineer's first request, and a drover that's already running doesn't get it. The drover starts each worker with `heelr run start`. A worker reports with `heelr run status` and hands in its run with `heelr run deliver`, which runs the repository's checks. The watcher turns status changes into news for the drover, and `heelr inbox` lists what waits on the engineer.
 
-`heelr pause` pauses a space: it stops each working agent's turn with `hc interrupt`, and the watcher holds its news and reviews until `heelr resume` tells each agent it stopped to carry on. It's the engineer's, as [Principle 3](#principles) is, and the drover's instructions name neither.
+`heelr pause` pauses a space: it stops each working agent's turn with `hc interrupt`, and the watcher holds its news and reviews until `heelr resume` tells each agent it stopped to carry on, except a worker that already has. It's the engineer's, as [Principle 3](#principles) is, and the drover's instructions name neither.
 
 For each part as built, see [docs/drover.md](docs/drover.md): starting, delegating, progress, news, the inbox, pausing, checks, and worktrees.
 
