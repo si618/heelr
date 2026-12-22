@@ -23,8 +23,8 @@ pub(crate) fn command(hc: &HcCli) -> anyhow::Result<(String, ExitCode)> {
         run::now(),
         fixes::last_delivered_from,
     )?;
-    if let Some(reason) = &agent.compare_error {
-        eprintln!("heelr: couldn't compare the profile files with this space's copy: {reason}");
+    if let Some(reason) = &agent.not_compared {
+        eprintln!("heelr: {reason}");
     }
     let source = process::replace_with(Command::new(agent.program).args(&agent.arguments));
     Err(start::not_started(agent.program, source))

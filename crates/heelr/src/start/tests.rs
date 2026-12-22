@@ -159,7 +159,7 @@ fn agent_posts_news_of_a_profile_file_added_since_the_spaces_last_start() {
         .into_iter()
         .filter_map(|news| news.detail)
         .collect();
-    assert_eq!(agent.compare_error, None);
+    assert_eq!(agent.not_compared, None);
     assert_eq!(details.len(), 1);
     assert!(details[0].starts_with("`agents/claude-code.toml` was added"));
 }
@@ -174,8 +174,11 @@ fn agent_starts_when_the_profile_files_cannot_be_read_and_says_why() {
     let agent = started_under(root.path());
 
     assert_eq!(agent.program, "claude");
-    let reason = agent.compare_error.unwrap();
-    assert!(reason.contains("agents"), "{reason}");
+    let reason = agent.not_compared.unwrap();
+    assert!(
+        reason.starts_with("couldn't compare the profile files with"),
+        "{reason}"
+    );
 }
 
 #[test]

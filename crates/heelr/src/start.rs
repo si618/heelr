@@ -16,9 +16,10 @@ use crate::state::Space;
 pub struct Agent {
     pub program: &'static str,
     pub arguments: Vec<String>,
-    /// Why the profile files weren't compared with the space's copy of them. The agent
+    /// Which profile files weren't compared with the space's copy, one or all of them, and
+    /// why, as [`settings::not_compared`] says it. `None` when every one was. The agent
     /// starts all the same.
-    pub compare_error: Option<String>,
+    pub not_compared: Option<String>,
 }
 
 /// The agent this terminal runs, from the profile its `heelr.agent` label names: the arguments
@@ -52,10 +53,7 @@ pub fn agent(
     Ok(Agent {
         program: started.profile.program,
         arguments,
-        compare_error: match compared {
-            Ok(compared) => compared.trouble(),
-            Err(error) => Some(format!("{error:#}")),
-        },
+        not_compared: settings::not_compared(&compared),
     })
 }
 

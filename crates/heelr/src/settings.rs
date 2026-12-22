@@ -32,7 +32,9 @@ mod seen;
 pub use levels::{
     CHANGES, Change, Level, Levels, Place, Written, count, levels, resolve, switch, write,
 };
-pub use profiles::{Compared, PROFILES, PROFILES_SEEN, compare_profiles, profile_files};
+pub use profiles::{
+    Compared, PROFILES, PROFILES_SEEN, compare_profiles, not_compared, profile_files,
+};
 pub use seen::{SESSION_SEEN, USER_SEEN};
 
 /// The version of the JSON `heelr settings` prints. A mod checks it before it reads the rest.

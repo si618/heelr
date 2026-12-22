@@ -146,7 +146,7 @@ fn compare_profiles_passes_over_a_folder_named_as_a_profile_file() {
     let found = compare_profiles(&space, 9).unwrap();
 
     assert_eq!(found.news.len(), 1);
-    assert_eq!(found.trouble(), None);
+    assert_eq!(not_compared(&Ok(found)), None);
 }
 
 /// A link to itself can't be read, whoever runs the test.
@@ -168,8 +168,12 @@ fn compare_profiles_compares_the_rest_when_a_file_cannot_be_read() {
     let details: Vec<String> = found.news.iter().filter_map(|n| n.detail.clone()).collect();
     assert_eq!(details.len(), 1, "{details:?}");
     assert!(details[0].starts_with("`agents/pi.toml` changed"));
-    let trouble = found.trouble().unwrap();
-    assert!(trouble.contains("agy.toml"), "{trouble}");
+    let said = not_compared(&Ok(found)).unwrap();
+    assert!(
+        said.starts_with("compared the profile files with this space's copy, apart from"),
+        "{said}"
+    );
+    assert!(said.contains("agy.toml"), "{said}");
     assert_eq!(
         fs::read_to_string(space.dir().join(PROFILES_SEEN)).unwrap(),
         r#"{"agy.toml":"1","pi.toml":"2"}"#

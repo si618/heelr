@@ -712,20 +712,12 @@ fn compare_profiles(
     trouble: &mut Complaint,
     journal: &mut Journal<'_, impl Write>,
 ) {
-    let unread = match settings::compare_profiles(folder, at) {
-        Ok(compared) => {
-            for item in &compared.news {
-                journal.line(&item.to_text());
-            }
-            compared.trouble()
-        }
-        Err(error) => Some(format!("{error:#}")),
-    };
-    match unread {
-        Some(why) => trouble.say(
-            journal,
-            format!("couldn't compare the profile files with this space's copy: {why}"),
-        ),
+    let compared = settings::compare_profiles(folder, at);
+    for item in compared.iter().flat_map(|compared| &compared.news) {
+        journal.line(&item.to_text());
+    }
+    match settings::not_compared(&compared) {
+        Some(why) => trouble.say(journal, why),
         None => trouble.clear(),
     }
 }

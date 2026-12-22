@@ -48,10 +48,18 @@ pub struct Compared {
     pub unread: Vec<String>,
 }
 
-impl Compared {
-    /// The files that couldn't be read, on one line. `None` when every file was compared.
-    pub fn trouble(&self) -> Option<String> {
-        (!self.unread.is_empty()).then(|| self.unread.join("; "))
+/// What a comparison didn't compare, and why, on one line: some of the profile files, or all
+/// of them when it failed. `None` when it compared every file.
+pub fn not_compared(compared: &anyhow::Result<Compared>) -> Option<String> {
+    match compared {
+        Ok(compared) if compared.unread.is_empty() => None,
+        Ok(compared) => Some(format!(
+            "compared the profile files with this space's copy, apart from what it couldn't read: {}",
+            compared.unread.join("; ")
+        )),
+        Err(error) => Some(format!(
+            "couldn't compare the profile files with this space's copy: {error:#}"
+        )),
     }
 }
 
