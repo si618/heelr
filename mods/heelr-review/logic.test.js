@@ -90,7 +90,7 @@ import {
   composerLabel,
   decideArgs,
   finishArgs,
-  finishCount,
+  finishLabel,
   finishRows,
   isMine,
   kindRow,
@@ -2148,24 +2148,24 @@ test("sideWidth is as wide as the widest row needs, between the least and the mo
   const fits = [
     { name: "crates/ledger/src", depth: 0 },
     { name: "OrderService.cs", depth: 1 },
-    { name: "LegacyTotalsAndSums.cs", depth: 2 },
+    { name: "LegacyTotalsAndSumsTests.cs", depth: 2 },
   ];
   const long = [{ name: "x".repeat(60), depth: 0 }];
 
-  assert.equal(sideWidth([]), 150);
-  assert.equal(sideWidth(short), 150);
-  // 58 around the name, 2 folders of 14, and 22 characters of 6.
-  assert.equal(sideWidth(fits), 58 + 28 + 132);
+  assert.equal(sideWidth([]), 232);
+  assert.equal(sideWidth(short), 232);
+  // 58 around the name, 2 folders of 14, and 27 characters of 6.
+  assert.equal(sideWidth(fits), 58 + 28 + 162);
   assert.equal(sideWidth(long), 360);
 });
 
 test("sideWidth leaves room for each count a row shows, by its digits", () => {
-  const row = { name: "LegacyTotalsAndSums.cs", depth: 0 };
+  const row = { name: "x".repeat(30), depth: 0 };
 
-  assert.equal(sideWidth([row]), 58 + 132);
-  assert.equal(sideWidth([{ ...row, threads: 0 }]), 58 + 132);
-  assert.equal(sideWidth([{ ...row, threads: 3 }]), 58 + 132 + 13);
-  assert.equal(sideWidth([{ ...row, threads: 12 }]), 58 + 132 + 20);
+  assert.equal(sideWidth([row]), 58 + 180);
+  assert.equal(sideWidth([{ ...row, threads: 0 }]), 58 + 180);
+  assert.equal(sideWidth([{ ...row, threads: 3 }]), 58 + 180 + 13);
+  assert.equal(sideWidth([{ ...row, threads: 12 }]), 58 + 180 + 20);
 });
 
 test("nameRoom counts the characters a row has for its name, and never under 5", () => {
@@ -2182,8 +2182,7 @@ test("a name as long as sideWidth allows for fits the room nameRoom gives it", (
   const row = {
     name: "OrderServiceLedgerTests.cs",
     depth: 3,
-    comments: 2,
-    findings: 1,
+    threads: 2,
   };
 
   const room = nameRoom(sideWidth([row]), row);
@@ -2601,7 +2600,10 @@ test("the mod handles no key its KEYS leaves out", () => {
   );
   // `composer` is the key of the composer's row in the page's list, and no key on the keyboard.
 
-  const left = undeclared(sources, declaredKeys, ["composer"]);
+  const left = undeclared(sources, declaredKeys, [
+    "composer",
+    "composer-buttons",
+  ]);
 
   assert.deepEqual(left, []);
 });
@@ -2985,9 +2987,9 @@ test("threadButtons changes or removes a comment of yours, and asks again before
   assert.ok(!isMine(decided("fix")));
 });
 
-test("standsAt says when a decision goes, or where the thread stands", () => {
+test("standsAt says when a decision goes, and nothing for one that waits for none", () => {
   assert.equal(standsAt(decided("fix")), "Sent when you finish the review");
-  assert.equal(standsAt(thread("F1", { state: "answered" })), "Answered");
+  assert.equal(standsAt(thread("F1", { state: "answered" })), "");
 });
 
 test("kindRow offers the tick only under a decision to leave that hasn't gone", () => {
@@ -3143,8 +3145,8 @@ test("finishRows offers to take back what goes, and to open or leave what doesn'
     group.items.map((it) => it.buttons.map((button) => button.label).join());
   assert.deepEqual(buttons(goes), ["Undo", "Remove"]);
   assert.deepEqual(buttons(stays), ["Leave it,Open", "Open", ""]);
-  assert.equal(finishCount(list), 2);
-  assert.equal(finishCount({ ...list, groups: [] }), 0);
+  assert.equal(finishLabel(list), "Finish review · 2");
+  assert.equal(finishLabel(finishList()), "Finish review");
   assert.equal(none.empty, "No fix, and nothing to leave as it is");
   assert.equal(nothing.empty, "Nothing is left out");
 });

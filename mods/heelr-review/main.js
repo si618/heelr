@@ -107,7 +107,7 @@ import {
   composerLabel,
   decideArgs,
   finishArgs,
-  finishCount,
+  finishLabel,
   finishRows,
   isMine,
   kindRow,
@@ -390,7 +390,7 @@ export default class HeelrReview extends View {
     this.handle = cx.focus_handle();
     /** @type {TextareaState} */
     this.input = TextareaState.new({
-      placeholder: "Say what you want changed",
+      placeholder: "Write here",
       rows: 4,
     });
     // The finish list as you opened it, or null while it's closed. A refresh that brings
@@ -415,6 +415,11 @@ export default class HeelrReview extends View {
         cx.notify();
       });
     }
+    // Ctrl+Enter, or Cmd+Enter, does the composer's first button.
+    this.input.on("submit", (event, cx) => {
+      if (event.secondary && this.mode)
+        this.send(composerButtons(this.mode, false)[0].name, cx);
+    });
     /** @type {PageItem[]} */
     this.items = [];
     // The page's scroll position, which Page Up, Page Down, Home, and End move.
@@ -1569,6 +1574,7 @@ export default class HeelrReview extends View {
     const body = laid(parts);
     const buttons = threadButtons(thread, this.removing === id);
     const tick = kindRow(thread);
+    const stands = standsAt(thread);
     rows.push(
       {
         key: `parts|${key}`,
@@ -1602,8 +1608,7 @@ export default class HeelrReview extends View {
                 buttons.map((button) =>
                   this.push(button.label, t, null, button),
                 ),
-              )
-              .child(line(standsAt(thread))),
+              ),
           ),
         click: (cx) => {
           mark(cx);
@@ -1612,6 +1617,13 @@ export default class HeelrReview extends View {
         },
       },
     );
+    if (stands)
+      rows.push({
+        key: `stands|${key}`,
+        height: BOX.fold,
+        draw: () => this.boxRow(`stands|${key}`, BOX.fold, at, t, line(stands)),
+        click: mark,
+      });
     if (tick)
       rows.push({
         key: `kind|${key}`,
@@ -2140,9 +2152,10 @@ export default class HeelrReview extends View {
       .when(canExpand(file) && !showsRendered(file, this.markdown), (el) =>
         el.child(
           this.link(
-            this.view.all?.[path] ? "Fold unchanged lines" : "Expand all lines",
+            "↕",
             t,
             (_event, cx) => this.expand(path, cx),
+            this.view.all?.[path] ? "Fold unchanged lines" : "Expand all lines",
           ),
         ),
       )
@@ -2171,7 +2184,14 @@ export default class HeelrReview extends View {
           ),
         ),
       )
-      .child(this.link("‹ Prev", t, (_event, cx) => this.step(true, cx)))
+      .child(
+        this.link(
+          "‹",
+          t,
+          (_event, cx) => this.step(true, cx),
+          "The file before",
+        ),
+      )
       .child(
         div()
           .flex_none()
@@ -2179,7 +2199,14 @@ export default class HeelrReview extends View {
           .text_color(t.muted)
           .child(position(this.order, path)),
       )
-      .child(this.link("Next ›", t, (_event, cx) => this.step(false, cx)))
+      .child(
+        this.link(
+          "›",
+          t,
+          (_event, cx) => this.step(false, cx),
+          "The next file",
+        ),
+      )
       .child(
         this.link("Comment on file", t, (_event, cx) =>
           this.compose(placeOfFile(path), cx),
@@ -2396,7 +2423,7 @@ export default class HeelrReview extends View {
     // A held file has no such row until its rows arrive, so the choice is kept for then.
     if (!awaits) this.want = null;
     // The list scrolls only as far as it takes to show the row it's asked for.
-    const typed = rows.findIndex((row) => row.key === "composer");
+    const typed = rows.findIndex((row) => row.key === "composer-buttons");
     if (this.showComposer && typed >= 0)
       this.reveal = { row: typed, at: "top" };
     this.showComposer = false;
@@ -2444,7 +2471,7 @@ export default class HeelrReview extends View {
             )
             .child(
               this.push(
-                `Finish review · ${finishCount(diff.finish)}`,
+                finishLabel(diff.finish),
                 t,
                 (_event, cx) => this.decide(cx),
                 { go: this.finish === null },
@@ -2705,8 +2732,9 @@ export default class HeelrReview extends View {
    * @param {string} label
    * @param {Theme} t
    * @param {(event: unknown, cx: Context) => void} action
+   * @param {string} [says] What a hover says, for a label that's a mark alone.
    */
-  link(label, t, action) {
+  link(label, t, action, says) {
     return div()
       .id(`link-${label}`)
       .flex_none()
@@ -2715,6 +2743,7 @@ export default class HeelrReview extends View {
       .cursor_pointer()
       .hover((el) => el.text_color(t.foreground))
       .on_click(action)
+      .when(says !== undefined, (el) => el.tooltip(says ?? ""))
       .child(label);
   }
 

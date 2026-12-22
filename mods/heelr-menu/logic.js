@@ -42,11 +42,13 @@ export const MOD_KEYS = [
     mod: "heelr-review",
     title: "The review pane",
     keys: [
+      ["n / p", "The next thread in the file, and the one before"],
+      ["Shift+n", "The thread before, as p is"],
+      ["f / l / a", "Fix it, leave it, or ask, in the marked thread"],
+      ["e / u", "Add a note to your decision, and undo it"],
       ["j / k", "The next file, and the one before"],
       ["v", "Mark the file as viewed, and show the next"],
       ["m", "A Markdown file as its source, or as a document again"],
-      ["n / p", "The next finding or comment in the file, and the one before"],
-      ["Shift+n", "The finding or comment before, as p is"],
       [
         "Space / Page Down",
         "Scroll the file down by a screen, and at its foot show more of it",
@@ -54,7 +56,11 @@ export const MOD_KEYS = [
       ["Shift+Space / Page Up", "Scroll the file up by a screen"],
       ["Up / Down", "Scroll the file by a row"],
       ["Home / End", "The file's top, and its foot, with Ctrl or without"],
-      ["Esc", "Close the composer, or the submit bar"],
+      [
+        "Ctrl+Enter",
+        "Do what the finish list's button says, or the composer's first",
+      ],
+      ["Esc", "Close the composer or the finish list, or leave the filter"],
     ],
   },
   {

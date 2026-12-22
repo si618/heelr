@@ -925,14 +925,12 @@ export function threadButtons(thread, removing = false) {
 }
 
 /**
- * What a thread's box says beside its buttons: when what you chose goes, or where the
- * thread stands.
+ * What a thread's box says beside its buttons: when what you chose goes. The chips say
+ * where any other thread stands.
  * @param {Thread} thread
  */
 export const standsAt = (thread) =>
-  thread.group === "sending"
-    ? "Sent when you finish the review"
-    : `${thread.state[0].toUpperCase()}${thread.state.slice(1)}`;
+  thread.group === "sending" ? "Sent when you finish the review" : "";
 
 /**
  * The tick under a decision to leave a thread as it is, or null for any other thread. With
@@ -1041,12 +1039,13 @@ export function capShowing(diff, path, view, id) {
 }
 
 /**
- * How many threads go to the worker when you finish the review, for the button that opens
- * the finish list.
+ * What the button that opens the finish list says, with how many threads go to the worker.
  * @param {FinishList} list
  */
-export const finishCount = (list) =>
-  list.groups.find((group) => group.to === "author")?.items.length ?? 0;
+export function finishLabel(list) {
+  const goes = list.groups.find((group) => group.to === "author")?.items.length;
+  return goes ? `Finish review · ${goes}` : "Finish review";
+}
 
 /**
  * The finish list as the pane draws it: each group with what it says when it's empty, and
@@ -1214,7 +1213,10 @@ export const KEYS = [
   ["Shift+Space / Page Up", "Scroll the file up by a screen"],
   ["Up / Down", "Scroll the file by a row"],
   ["Home / End", "The file's top, and its foot, with Ctrl or without"],
-  ["Ctrl+Enter", "Do what the finish list's button says"],
+  [
+    "Ctrl+Enter",
+    "Do what the finish list's button says, or the composer's first",
+  ],
   ["Esc", "Close the composer or the finish list, or leave the filter"],
 ];
 
@@ -1784,7 +1786,7 @@ export function tree(diff, look = {}) {
  * takes `count` and then `digit` for each of its digits.
  */
 export const SIDE = {
-  least: 150,
+  least: 232,
   most: 360,
   indent: 14,
   char: 6,
