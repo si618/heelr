@@ -27,8 +27,7 @@ pub struct Profile {
     pub news_wait: Option<&'static str>,
 }
 
-/// The arguments that limit an agent, for each role that runs one. PLAN.md: "Steps before a
-/// second agent" step 3 replaces them with allow and deny lists that each profile renders.
+/// The arguments that limit an agent, for each role that runs one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     pub drover: &'static [&'static str],
@@ -324,8 +323,8 @@ pub(crate) fn is_session_id(session: &str) -> bool {
         })
 }
 
-/// Whether `c` can go into a title. In a template installed before `heelr start`, the shell
-/// splits what `heelr session` prints into words and expands a `*` or a `?` in it, so a
+/// Whether `c` can go into a title. The shell that runs `claude $(heelr session)` splits what
+/// `heelr session` prints into words and expands a `*` or a `?` in it, so a
 /// no-break space joins a title's words.
 pub(crate) fn is_title_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')

@@ -34,9 +34,8 @@ pub const WATCHED_LABEL: &str = "heelr.space";
 pub const BUILD_LABEL: &str = "heelr.build";
 /// The label Heelr puts on a terminal it started, to say what the terminal is for.
 pub const ROLE_LABEL: &str = "heelr.role";
-/// The label Heelr puts on a terminal it starts from a real agent's template, to name the
-/// profile `heelr start` runs there. A terminal from before 2026-12-22 carries none, and runs
-/// [`crate::profile::DEFAULT`].
+/// The label that names the profile `heelr start` runs in a terminal. A terminal without one
+/// runs [`crate::profile::DEFAULT`].
 pub const AGENT_LABEL: &str = "heelr.agent";
 /// The label Heelr puts on a worker, to name the run it's doing.
 pub const RUN_LABEL: &str = "heelr.run";

@@ -1,6 +1,6 @@
 //! The agent session each terminal Heelr starts begins with, and the record of it in the
-//! space's `sessions.jsonl`. `heelr start` begins one, and so does `heelr session`, which a
-//! template installed before 2026-12-22 runs.
+//! space's `sessions.jsonl`. `heelr start` begins one, and so does `heelr session`, for a
+//! template whose command is `claude $(heelr session)`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -67,8 +67,8 @@ pub(crate) const VERIFIER_TITLE: &str = "verifier";
 
 /// The title of a terminal of a round that reads the work of `run`: the run, then `part`, which is the
 /// reviewer's name or [`VERIFIER_TITLE`], so the tabs of one run read together. A no-break
-/// space joins them, because the command of a template installed before `heelr start` is
-/// `claude $(heelr session)`, and the shell splits what `heelr session` prints at each space.
+/// space joins them, because the shell that runs `claude $(heelr session)` splits what
+/// `heelr session` prints at each space.
 pub(crate) fn round_title(run: &str, part: &str) -> String {
     format!("{run}\u{a0}{part}")
 }
@@ -117,8 +117,8 @@ fn no_role() -> anyhow::Error {
     )
 }
 
-/// The profile of the agent that `labels` name, or [`profile::DEFAULT`]'s for a terminal that
-/// an older `heelr` started, which has no `heelr.agent`.
+/// The profile of the agent that `labels` name, or [`profile::DEFAULT`]'s when they hold no
+/// `heelr.agent`.
 fn profile_of(labels: &BTreeMap<String, String>) -> anyhow::Result<&'static Profile> {
     let name = labels
         .get(AGENT_LABEL)

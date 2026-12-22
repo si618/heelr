@@ -231,7 +231,7 @@ fn is(program: &str, name: &str) -> bool {
     file.trim_suffix(".exe") == name
 }
 
-/// Whether `program` is Claude Code, which a template installed before `heelr start` names.
+/// Whether `program` is Claude Code, which a template whose command isn't `heelr start` names.
 fn is_claude(program: &str) -> bool {
     is(program, CLAUDE_CODE.program)
 }

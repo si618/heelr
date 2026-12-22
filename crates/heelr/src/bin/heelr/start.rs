@@ -1,4 +1,5 @@
-//! `heelr start`, and `heelr session` and `heelr run session`, which it replaced.
+//! `heelr start`, and `heelr session` and `heelr run session`, for a template that
+//! starts its agent itself.
 
 use std::env;
 use std::path::PathBuf;

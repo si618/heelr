@@ -69,7 +69,7 @@ fn skill_names_every_command() {
 
     let missing: Vec<&str> = command
         .get_subcommands()
-        // `--help` leaves a hidden command out, which only an older template runs.
+        // `--help` leaves a hidden command out, which only a template runs.
         .filter(|subcommand| !subcommand.is_hide_set())
         .map(|subcommand| subcommand.get_name())
         .filter(|name| {

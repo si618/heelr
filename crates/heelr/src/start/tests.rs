@@ -10,9 +10,9 @@ use crate::session::Session;
 
 const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
 
-/// Each role's template command at `8a49da1`, the last commit where the template held the
-/// agent's arguments.
-const BEFORE_HEELR_START: [(&str, &str); 5] = [
+/// The command line that starts Claude Code in each role, with the session's arguments where
+/// `$(heelr session)` is.
+const COMMAND_LINES: [(&str, &str); 5] = [
     (
         "drover",
         r#"claude $(heelr session) --settings '{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)"]}}'"#,
@@ -81,8 +81,8 @@ fn words(line: &str) -> Vec<String> {
 }
 
 #[test]
-fn agent_gives_each_role_the_arguments_its_template_held_before() {
-    for (role, command) in BEFORE_HEELR_START {
+fn agent_gives_each_role_the_whole_of_its_claude_code_command_line() {
+    for (role, command) in COMMAND_LINES {
         let hc = in_terminal(&[(ROLE_LABEL, role), (AGENT_LABEL, "claude-code")]);
         let title = match role {
             "drover" => " -n space\u{a0}drover",
@@ -186,7 +186,7 @@ fn shipped(name: &str) -> String {
 
 #[test]
 fn each_template_of_a_real_agent_runs_heelr_start_and_names_no_agent() {
-    for (role, _) in BEFORE_HEELR_START {
+    for (role, _) in COMMAND_LINES {
         let template = shipped(&format!("heelr-{role}"));
 
         assert_eq!(

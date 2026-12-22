@@ -362,7 +362,7 @@ install-templates dir="":
         heelr="$(command -v heelr)" || { echo "install-templates: heelr isn't on PATH, run just install-cli first" >&2; exit 1; }
         path="'$(dirname "$heelr")':$path"
     fi
-    # A heelr from before `heelr start` would end each terminal these templates start.
+    # A heelr without `heelr start` would end each terminal these templates start.
     "$heelr" start --help >/dev/null 2>&1 || { echo "install-templates: $heelr has no \`heelr start\`, run just install-cli first" >&2; exit 1; }
     dir="$1"
     if [ -z "$dir" ]; then

@@ -17,6 +17,7 @@ use super::{
     parse_machines, parse_started, parse_templates, parse_typed, parse_version,
 };
 use crate::error::Error;
+use crate::process;
 use crate::state::Platform;
 
 /// The lines of a running `hc events`, which ends when the stream is dropped. A stream that
@@ -450,7 +451,7 @@ impl Install for HcCli {
         if [beside_heelr, beside_hc]
             .into_iter()
             .flatten()
-            .any(|folder| folder.is_absolute() && folder.join(&file).is_file())
+            .any(|folder| folder.is_absolute() && process::can_run(&folder.join(&file)))
         {
             return Ok(());
         }
@@ -1027,11 +1028,33 @@ mod tests {
     fn finds_agent_finds_a_program_beside_heelr_that_the_core_does_not() {
         let folder = tempfile::tempdir().unwrap();
         let agent = format!("claude{}", env::consts::EXE_SUFFIX);
-        std::fs::write(folder.path().join(agent), "").unwrap();
+        let agent = folder.path().join(agent);
+        std::fs::write(&agent, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
 
         let found = hc_that_fails(folder.path()).finds_agent("claude");
 
         assert!(found.is_ok(), "{found:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_agent_passes_over_a_file_beside_heelr_that_is_not_executable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let agent = folder.path().join("claude");
+        std::fs::write(&agent, "").unwrap();
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let found = hc_that_fails(folder.path()).finds_agent("claude");
+
+        assert_matches!(error_of(&found), Some(Error::HcFailed { .. }));
     }
 
     #[test]

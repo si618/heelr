@@ -1,6 +1,8 @@
-//! How Heelr gives its place in a terminal to another program, which differs by platform.
+//! How Heelr gives its place in a terminal to another program, and which file is a program,
+//! which differ by platform.
 
 use std::io;
+use std::path::Path;
 use std::process::Command;
 
 /// Runs `command` in place of this program, with this one's terminal, folder, and
@@ -24,6 +26,20 @@ pub fn replace_with(command: &mut Command) -> io::Error {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(error) => error,
     }
+}
+
+/// Whether `file` is a file this platform can run, which on Unix has an execute permission.
+/// Windows has no such permission.
+pub(crate) fn can_run(file: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        file.metadata()
+            .is_ok_and(|found| found.is_file() && found.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(windows)]
+    file.is_file()
 }
 
 #[cfg(test)]

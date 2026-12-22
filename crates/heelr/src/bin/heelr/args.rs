@@ -237,7 +237,7 @@ pub(crate) enum Command {
     },
     /// Run this terminal's agent, with a session it records and the limits of the terminal's role. Only a template's command runs this
     Start,
-    /// Print the arguments that give this terminal's agent its session, and record the session. A template installed before 2026-12-22 still runs this
+    /// Print the arguments that give this terminal's agent its session, and record the session. Only a template whose command is `claude $(heelr session)` runs this
     #[command(hide = true)]
     Session,
     /// Build the page that shows a space's progress outside Herdr
@@ -850,7 +850,7 @@ pub(crate) enum RunCommand {
         #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
         done: Option<u8>,
     },
-    /// `heelr session` by its name before 2026-12-08, which a worker template installed before then still runs
+    /// `heelr session` by another name, for a worker template whose command is `claude $(heelr run session)`
     #[command(hide = true)]
     Session,
     /// Hand in this terminal's run: it is ready once the checks in the repository's `.heelr.json` pass. It runs only in a worker's terminal
