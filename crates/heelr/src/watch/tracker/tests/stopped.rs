@@ -203,3 +203,19 @@ fn a_stop_that_repeats_after_the_resume_makes_news_only_at_the_second_heartbeat(
         assert_eq!(at_the_second, [turn_ended(9)], "{repeat:?}");
     }
 }
+
+#[test]
+fn a_stopped_turns_end_is_dropped_when_a_snapshot_lists_its_terminal_on_another_run() {
+    let mut tracker = Tracker::new(&[]);
+    let stopped = worker("t2", "fix-anchors", Some("idle"), 1);
+    tracker.apply(Event::Snapshot(vec![stopped]), 5, &mut paused());
+    let other_run = worker("t2", "add-tests", Some("idle"), 0);
+
+    let made = [
+        tracker.hear(Event::Snapshot(vec![other_run]), 6),
+        tracker.hear(Event::Heartbeat, 7),
+        tracker.hear(Event::Heartbeat, 8),
+    ];
+
+    assert_eq!(made, [[], [], []]);
+}
