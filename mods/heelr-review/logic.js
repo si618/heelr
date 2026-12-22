@@ -589,24 +589,73 @@ export const openArgs = (target, id, answer) =>
   reviewArgs(target, "open", id, ...answerFlag(answer));
 
 /**
+ * What the composer goes on with when you typed while the text `sent` was on its way, or
+ * null when nothing is left to send. A question can't be changed once it went, so it comes
+ * off the front. A new comment can, so the box goes on as an edit of it. A note, a kind,
+ * and an edit each replace what went.
+ * @param {Mode} mode
+ * @param {string} name The button that sent it.
+ * @param {string} sent
+ * @param {string} now What the box holds.
+ * @param {string} stdout What the command printed.
+ * @returns {{ mode: Mode, text: string, notice: string | null } | null}
+ */
+export function leftOver(mode, name, sent, now, stdout) {
+  const body = now.trim();
+  if (body === "" || body === sent.trim()) return null;
+  const repeats = {
+    mode,
+    text: now,
+    notice: "What's in the box includes what was sent",
+  };
+  if (mode.kind === "ask" || (mode.kind === "comment" && name === "ask")) {
+    const went = sent.trimEnd();
+    return now.startsWith(went)
+      ? { mode, text: now.slice(went.length).trimStart(), notice: null }
+      : repeats;
+  }
+  const notice = "Saved, without what you typed since";
+  if (mode.kind !== "comment") return { mode, text: now, notice };
+  const id = recordedId(stdout);
+  return id === null
+    ? repeats
+    : { mode: { kind: "edit", id }, text: now, notice };
+}
+
+/**
+ * The id of the comment a command recorded, or null when it printed none.
+ * @param {string} stdout
+ * @returns {string | null}
+ */
+function recordedId(stdout) {
+  try {
+    return JSON.parse(stdout)?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * What follows when the command a box sent has run. `same` is whether that box is still
- * open, and `typed` whether its text changed since. Text you're writing is never closed
- * on, and an error shows in the box it's about or at the foot.
- * @param {{ same: boolean, typed?: boolean }} box
+ * open, `left` what it goes on with, and `says` what the command did. An error shows in
+ * the box it's about, or at the foot.
+ * @param {{ same: boolean, left?: { notice: string | null } | null, says?: string | null }} box
  * @param {string | null} error
  */
-export const afterSend = ({ same, typed = false }, error) => ({
-  close: same && !typed && error === null,
-  sendError: same ? error : null,
-  notice:
-    error === null
-      ? same && typed
-        ? "Sent, without what you typed since"
-        : null
-      : same
-        ? null
-        : error,
-});
+export function afterSend({ same, left = null, says = null }, error) {
+  if (error !== null)
+    return {
+      close: false,
+      sendError: same ? error : null,
+      notice: same ? null : error,
+    };
+  const notes = [says, same ? left?.notice : null].filter(Boolean);
+  return {
+    close: same && left === null,
+    sendError: null,
+    notice: notes.join(" · ") || null,
+  };
+}
 
 /**
  * The arguments that finish the review as the button of a finish list says. The stamp is

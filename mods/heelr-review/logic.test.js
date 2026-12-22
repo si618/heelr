@@ -104,6 +104,7 @@ import {
   undoArgs,
   finishArgs,
   lastAnswer,
+  leftOver,
   finishLabel,
   finishRows,
   isMine,
@@ -2926,28 +2927,100 @@ test("lastAnswer is 0 in a thread with no answer, and with no thread", () => {
   assert.equal(lastAnswer(null), 0);
 });
 
-test("afterSend closes only the box that was sent, and only with the text it sent", () => {
+test("leftOver takes a question that went off the front of the box", () => {
+  const ask = { kind: "ask", id: "F1" };
+  const comment = { kind: "comment" };
+  const left = (mode, name, sent, now) => leftOver(mode, name, sent, now, "{}");
+
+  assert.deepEqual(left(ask, "ask", "Why X?\n", "Why X? And Y?"), {
+    ...{ mode: ask, text: "And Y?", notice: null },
+  });
+  assert.deepEqual(left(comment, "ask", "Why X?", "Why X? And Y?"), {
+    ...{ mode: comment, text: "And Y?", notice: null },
+  });
+  // An empty box asks for an explanation, so what's typed since is all new.
+  assert.equal(left(ask, "ask", "", "And Y?").text, "And Y?");
+});
+
+test("leftOver keeps all of a question changed elsewhere, and says what it includes", () => {
+  const ask = { kind: "ask", id: "F1" };
+
+  assert.deepEqual(
+    leftOver(ask, "ask", "Why X?", "Also: Why X? And Y?", "{}"),
+    {
+      mode: ask,
+      text: "Also: Why X? And Y?",
+      notice: "What's in the box includes what was sent",
+    },
+  );
+});
+
+test("leftOver goes on as an edit of the comment that was recorded", () => {
+  const comment = { kind: "comment" };
+  const left = (stdout) =>
+    leftOver(comment, "fix", "Name it", "Name it total", stdout);
+
+  assert.deepEqual(left('{"id":"C3"}'), {
+    mode: { kind: "edit", id: "C3" },
+    text: "Name it total",
+    notice: "Saved, without what you typed since",
+  });
+  // With no id to edit, the box says that it holds what went.
+  for (const stdout of ["{}", "not JSON"])
+    assert.deepEqual(left(stdout), {
+      mode: comment,
+      text: "Name it total",
+      notice: "What's in the box includes what was sent",
+    });
+});
+
+test("leftOver keeps all the text of what the next send replaces", () => {
+  for (const kind of ["edit", "note", "kind"])
+    assert.deepEqual(leftOver({ kind, id: "C3" }, "save", "a", "a b", "{}"), {
+      mode: { kind, id: "C3" },
+      text: "a b",
+      notice: "Saved, without what you typed since",
+    });
+});
+
+test("leftOver is null when only spaces or line breaks are left", () => {
+  const left = (kind, sent, now) =>
+    leftOver({ kind, id: "F1" }, "ask", sent, now, '{"id":"C3"}');
+
+  for (const kind of ["ask", "comment", "edit"]) {
+    assert.equal(left(kind, "Why X?", "Why X?"), null);
+    assert.equal(left(kind, "Why X?", "Why X? \n\n"), null);
+    assert.equal(left(kind, "Why X?", " \n"), null);
+  }
+});
+
+test("afterSend closes only the box that was sent, once nothing is left in it", () => {
   const nothing = { close: false, sendError: null, notice: null };
+  const left = { notice: "includes" };
 
   assert.deepEqual(afterSend({ same: true }, null), {
     ...nothing,
     close: true,
   });
   assert.deepEqual(afterSend({ same: false }, null), nothing);
-  assert.deepEqual(afterSend({ same: true, typed: true }, null), {
+  assert.deepEqual(afterSend({ same: true, left, says: "Asked" }, null), {
     ...nothing,
-    notice: "Sent, without what you typed since",
+    notice: "Asked · includes",
+  });
+  // The box that's open is another, so nothing is said of what's in it.
+  assert.deepEqual(afterSend({ same: false, left, says: "Asked" }, null), {
+    ...nothing,
+    notice: "Asked",
   });
 });
 
 test("afterSend says an error in the box it's about, or at the foot when that has gone", () => {
   const nothing = { close: false, sendError: null, notice: null };
 
-  assert.deepEqual(afterSend({ same: true, typed: true }, "no"), {
+  assert.deepEqual(afterSend({ same: true }, "no"), {
     ...nothing,
     sendError: "no",
   });
-  assert.equal(afterSend({ same: true }, "no").close, false);
   assert.deepEqual(afterSend({ same: false }, "no"), {
     ...nothing,
     notice: "no",

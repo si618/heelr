@@ -54,6 +54,7 @@ import {
   isViewed,
   keyAction,
   lastAnswer,
+  leftOver,
   letterOf,
   markdownControl,
   KEYS,
@@ -1232,12 +1233,37 @@ export default class HeelrReview extends View {
       (stdout, error) => {
         // You might have opened the composer elsewhere, or typed more, while this ran.
         const same = this.mode === mode;
-        this.follow({ same, typed: this.input.value() !== text }, error);
-        if (error) this.showComposer ||= same;
-        else this.notice ??= askedNote(stdout);
+        const now = this.input.value();
+        const left = leftOver(mode, name, text, now, stdout);
+        this.follow({ same, left, says: askedNote(stdout) }, error);
+        if (!same) return;
+        if (error) this.showComposer = true;
+        else if (left) this.goOn(left, now);
       },
       name === "ask" ? SUBMIT_TIMEOUT_MS : undefined,
     );
+  }
+
+  /**
+   * Leaves the composer open with what heelr doesn't have yet.
+   * @param {NonNullable<ReturnType<typeof leftOver>>} left
+   * @param {string} now
+   */
+  goOn({ mode, text }, now) {
+    // A comment that was recorded has a thread, and its text goes in there.
+    if (mode.kind === "edit") this.place = null;
+    this.mode = mode;
+    if (text !== now) {
+      // Setting the text puts the cursor at its start, and you might still be typing.
+      const { start, end } = this.input.selected_range();
+      const cut = now.length - text.length;
+      this.input.set_value(text);
+      this.input.set_selected_range({
+        start: Math.max(0, start - cut),
+        end: Math.max(0, end - cut),
+      });
+    }
+    this.showComposer = true;
   }
 
   // The lines a suggestion on the composer's place would change, or null. A place counted
