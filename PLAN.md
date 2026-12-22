@@ -933,7 +933,7 @@ Reavr gets a demo of its own, on the `fake` provider. The engineer asked for it 
 
 ## Heelr's settings
 
-A setting lives in the engineer's `settings.json` in Heelr's config folder, with the repository's `.heelr.json` over it, a space's own `settings.json` over both, and a flag on a command over all three. `news.days`, `review.rounds`, `review.clean_rounds`, `review.verifiers`, `clean.auto`, and `reflect.on_down` are built. For each setting, the `heelr-settings` mod, and what still waits, see [docs/settings.md](docs/settings.md).
+A setting lives in the engineer's `settings.json` in Heelr's config folder, with the repository's `.heelr.json` over it, a space's own `settings.json` over both, and a flag on a command over all three. `news.days`, `review.rounds`, `review.clean_rounds`, `review.verifiers`, `clean.auto`, `reflect.on_down`, and `models.*` are built. For each setting, the `heelr-settings` mod, and what still waits, see [docs/settings.md](docs/settings.md).
 
 ### Settings levels
 
