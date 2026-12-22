@@ -1062,11 +1062,11 @@ export type Action = "fix" | "leave";
 
 export type Judged = { 
 /**
- * The finding the thread shows: the most serious on its line.
+ * The finding the thread shows: the most serious of its own.
  */
 finding: Finding, verdict: FindingVerdict, votes: Array<Vote>, 
 /**
- * The other findings on the same line, which this one stands for.
+ * The thread's other findings, which this one stands for.
  */
 merged: Array<string>, 
 /**

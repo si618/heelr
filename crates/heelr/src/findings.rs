@@ -408,11 +408,11 @@ impl Verdict {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Judged {
-    /// The finding the thread shows: the most serious on its line.
+    /// The finding the thread shows: the most serious of its own.
     pub finding: Finding,
     pub verdict: Verdict,
     pub votes: Vec<Vote>,
-    /// The other findings on the same line, which this one stands for.
+    /// The thread's other findings, which this one stands for.
     pub merged: Vec<String>,
     /// What the worker said of the thread's findings, the earliest first.
     pub replies: Vec<Reply>,
