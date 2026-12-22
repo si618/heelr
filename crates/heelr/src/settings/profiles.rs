@@ -21,7 +21,7 @@ pub const PROFILES_SEEN: &str = "agents.seen.json";
 type Files = BTreeMap<String, String>;
 
 /// The names of the profile files in the config folder `config`, sorted: each `<name>.toml`
-/// in its `agents/`. A folder that isn't there holds none.
+/// in its `agents/` that isn't a folder. An `agents/` that isn't there holds none.
 ///
 /// # Errors
 ///
@@ -32,28 +32,51 @@ pub fn profile_files(config: &Path) -> Result<Vec<String>, Error> {
         Error::State { path, source } => unread(path, &source),
         error => error,
     })?;
-    files.retain(|name| Path::new(name).extension().is_some_and(|end| end == "toml"));
+    files.retain(|name| {
+        let file = folder.join(name);
+        file.extension().is_some_and(|end| end == "toml") && !file.is_dir()
+    });
     Ok(files)
+}
+
+/// What [`compare_profiles`] found.
+#[derive(Debug, Default)]
+pub struct Compared {
+    /// The news it posted.
+    pub news: Vec<News>,
+    /// Why each profile file that couldn't be read wasn't compared.
+    pub unread: Vec<String>,
+}
+
+impl Compared {
+    /// The files that couldn't be read, on one line. `None` when every file was compared.
+    pub fn trouble(&self) -> Option<String> {
+        (!self.unread.is_empty()).then(|| self.unread.join("; "))
+    }
 }
 
 /// Compares the profile files with `space`'s last-seen copy of them, posts news in the space
 /// of each one added, changed, or removed, and makes the copy what's there. As with a
 /// settings file, a space with no copy yet makes one and posts nothing, a space with no
-/// folder has nothing to compare, and a demo compares nothing. Returns the news it posted.
+/// folder has nothing to compare, and a demo compares nothing. A file that can't be read keeps
+/// what the copy holds of it, and the rest are compared.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Settings`] when `agents/` or a profile file can't be read, and
+/// Returns [`Error::Settings`] when `agents/` can't be read, and
 /// [`Error::State`] when the copy or the space's news can't be read or written.
-pub fn compare_profiles(space: &Space, at: u64) -> anyhow::Result<Vec<News>> {
+pub fn compare_profiles(space: &Space, at: u64) -> anyhow::Result<Compared> {
     let config = space.user_settings().and_then(Path::parent);
     let (true, Some(config)) = (space.dir().is_dir(), config) else {
-        return Ok(Vec::new());
+        return Ok(Compared::default());
     };
     let path = space.dir().join(PROFILES_SEEN);
     let (mut copy, was) = seen::open_copy(&path)?;
+    // A copy that can't be read, as one cut short, counts as none.
+    let before: Option<Files> = serde_json::from_str(&was).ok();
     // Read under the copy's lock, so two readers at once post a change once.
     let mut now = Files::new();
+    let mut unread_files = Vec::new();
     for name in profile_files(config)? {
         let file = config.join(PROFILES).join(&name);
         match fs::read(&file) {
@@ -62,13 +85,19 @@ pub fn compare_profiles(space: &Space, at: u64) -> anyhow::Result<Vec<News>> {
             }
             // Removed since the folder was listed.
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(source) => return Err(unread(file, &source).into()),
+            Err(source) => {
+                unread_files.push(unread(file, &source).to_string());
+                if let Some(text) = before.as_ref().and_then(|before| before.get(&name)) {
+                    now.insert(name, text.clone());
+                }
+            }
         }
     }
-    // A copy that can't be read, as one cut short, counts as none.
-    let before: Option<Files> = serde_json::from_str(&was).ok();
     if before.as_ref() == Some(&now) {
-        return Ok(Vec::new());
+        return Ok(Compared {
+            news: Vec::new(),
+            unread: unread_files,
+        });
     }
     let news = before.map_or_else(Vec::new, |before| changed(&before, &now, at));
     let text = serde_json::to_string(&now)?;
@@ -77,7 +106,10 @@ pub fn compare_profiles(space: &Space, at: u64) -> anyhow::Result<Vec<News>> {
     for item in &news {
         log.append(item)?;
     }
-    Ok(news)
+    Ok(Compared {
+        news,
+        unread: unread_files,
+    })
 }
 
 fn unread(path: PathBuf, source: &io::Error) -> Error {

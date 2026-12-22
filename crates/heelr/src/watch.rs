@@ -705,24 +705,28 @@ fn clean_up(
 }
 
 /// Makes a profile file that changed since the space's copy into news, in the logs alone. A
-/// folder that can't be read is said once, and doesn't stop the watcher.
+/// file or a folder that can't be read is said once, and doesn't stop the watcher.
 fn compare_profiles(
     folder: &Space,
     at: u64,
     trouble: &mut Complaint,
     journal: &mut Journal<'_, impl Write>,
 ) {
-    match settings::compare_profiles(folder, at) {
-        Ok(news) => {
-            trouble.clear();
-            for item in &news {
+    let unread = match settings::compare_profiles(folder, at) {
+        Ok(compared) => {
+            for item in &compared.news {
                 journal.line(&item.to_text());
             }
+            compared.trouble()
         }
-        Err(error) => trouble.say(
+        Err(error) => Some(format!("{error:#}")),
+    };
+    match unread {
+        Some(why) => trouble.say(
             journal,
-            format!("couldn't compare the profile files with this space's copy: {error:#}"),
+            format!("couldn't compare the profile files with this space's copy: {why}"),
         ),
+        None => trouble.clear(),
     }
 }
 

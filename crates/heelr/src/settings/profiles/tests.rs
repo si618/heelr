@@ -24,6 +24,7 @@ fn write(root: &TempDir, name: &str, text: &str) {
 fn compared(space: &Space) -> Vec<String> {
     compare_profiles(space, 9)
         .unwrap()
+        .news
         .into_iter()
         .map(|news| {
             assert_eq!((news.at, news.kind), (9, Kind::Setting));
@@ -131,5 +132,46 @@ fn compare_profiles_counts_a_copy_cut_short_as_none() {
     assert_eq!(
         fs::read_to_string(space.dir().join(PROFILES_SEEN)).unwrap(),
         r#"{"pi.toml":"1"}"#
+    );
+}
+
+#[test]
+fn compare_profiles_passes_over_a_folder_named_as_a_profile_file() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    compared(&space);
+    write(&root, "pi.toml", "1");
+    fs::create_dir(root.path().join("config/agents/x.toml")).unwrap();
+
+    let found = compare_profiles(&space, 9).unwrap();
+
+    assert_eq!(found.news.len(), 1);
+    assert_eq!(found.trouble(), None);
+}
+
+/// A link to itself can't be read, whoever runs the test.
+#[cfg(unix)]
+#[test]
+fn compare_profiles_compares_the_rest_when_a_file_cannot_be_read() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    write(&root, "agy.toml", "1");
+    write(&root, "pi.toml", "1");
+    compared(&space);
+    let agy = root.path().join("config/agents/agy.toml");
+    fs::remove_file(&agy).unwrap();
+    std::os::unix::fs::symlink(&agy, &agy).unwrap();
+    write(&root, "pi.toml", "2");
+
+    let found = compare_profiles(&space, 9).unwrap();
+
+    let details: Vec<String> = found.news.iter().filter_map(|n| n.detail.clone()).collect();
+    assert_eq!(details.len(), 1, "{details:?}");
+    assert!(details[0].starts_with("`agents/pi.toml` changed"));
+    let trouble = found.trouble().unwrap();
+    assert!(trouble.contains("agy.toml"), "{trouble}");
+    assert_eq!(
+        fs::read_to_string(space.dir().join(PROFILES_SEEN)).unwrap(),
+        r#"{"agy.toml":"1","pi.toml":"2"}"#
     );
 }

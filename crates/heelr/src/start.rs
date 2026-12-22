@@ -52,7 +52,10 @@ pub fn agent(
     Ok(Agent {
         program: started.profile.program,
         arguments,
-        compare_error: compared.err().map(|error| format!("{error:#}")),
+        compare_error: match compared {
+            Ok(compared) => compared.trouble(),
+            Err(error) => Some(format!("{error:#}")),
+        },
     })
 }
 
