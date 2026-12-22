@@ -13,6 +13,7 @@ import {
 } from "gpui-base";
 import { closeOverlay, pickFolder, props, run, spaces } from "herdr";
 import {
+  AGENTS,
   WIP,
   answerOf,
   changedWith,
@@ -22,8 +23,12 @@ import {
   demoOutcome,
   folderProblem,
   formKey,
+  formLayout,
+  listKey,
   madeSpace,
   modelChoices,
+  modelName,
+  modelValue,
   newSpaceArgs,
   parseDemoStatus,
   parseNewSettings,
@@ -51,10 +56,8 @@ const ENDING_MS = 60000;
 const MADE_STEPS = 50;
 // The widest a row is drawn, as in `Heelr Settings`.
 const ROW_WIDTH = 720;
-// The width of each row's controls, which start at one left edge and end at one right.
-const CONTROLS = 360;
-const COMPACT_CONTROLS = 280;
-const EFFORT = 110;
+const AGENT = 130;
+const EFFORT = 96;
 const DEMO_CONTROLS = 120;
 
 const machine = () => /** @type {string | null} */ (props()?.machine ?? null);
@@ -97,6 +100,7 @@ export function openSpace(view, cx) {
   view.models = new Map();
   view.section = "space";
   view.picking = null;
+  view.list = cx.focus_handle();
   view.name = watched(
     view,
     InputState.new({ placeholder: "Its folder's name" }),
@@ -169,24 +173,37 @@ function readSettings(view, cx) {
       for (const setting of view.settings) {
         if (typeof setting.value !== "string" || view.models.has(setting.key))
           continue;
-        view.models.set(
-          setting.key,
-          watched(
-            view,
-            InputState.new({ placeholder: "Default, or a model's name" }),
-            (value) => {
-              view.form.changed = changedWith(
-                view.form.changed,
-                setting.key,
-                value,
-              );
-            },
-          ),
-        );
+        view.models.set(setting.key, modelInput(view, setting.key));
       }
     } else view.folderError = answer.error;
     cx.notify();
   });
+}
+
+/**
+ * The text box of the model `key`. It sends the exact alias of a name typed in any case,
+ * and shows the alias's name once the keyboard leaves.
+ * @param {Menu} view
+ * @param {string} key
+ */
+function modelInput(view, key) {
+  const input = InputState.new({ placeholder: "Default" });
+  return watched(
+    view,
+    input,
+    (value) => {
+      view.form.changed = changedWith(
+        view.form.changed,
+        key,
+        modelValue(value),
+      );
+    },
+    () => {
+      const sent = view.form.changed[key];
+      if (sent && modelName(sent) !== input.value())
+        input.set_value(modelName(sent));
+    },
+  );
 }
 
 /** @param {Menu} view @param {Context} cx */
@@ -358,13 +375,19 @@ function keyed(t, id, label, keys, main, act) {
  * @param {number} width
  * @param {any[]} controls
  * @param {any[]} [aside] What sits before the column, such as `Reset`.
+ * @param {boolean} [stacked] Whether the controls sit under the label, at its full width.
  */
-function field(t, id, label, lines, width, controls, aside = []) {
-  return h_flex()
-    .id(id)
-    .w_full()
-    .max_w(ROW_WIDTH)
-    .py(6)
+function field(
+  t,
+  id,
+  label,
+  lines,
+  width,
+  controls,
+  aside = [],
+  stacked = false,
+) {
+  const words = h_flex()
     .gap(12)
     .items_center()
     .child(
@@ -383,10 +406,19 @@ function field(t, id, label, lines, width, controls, aside = []) {
           ),
         ),
     )
-    .children(aside)
-    .child(
-      h_flex().flex_none().w(width).gap(8).items_center().children(controls),
-    );
+    .children(aside);
+  const column = h_flex().flex_none().gap(8).items_center().children(controls);
+  const row = stacked ? v_flex().gap(6) : h_flex().gap(12).items_center();
+  return (
+    row
+      .id(id)
+      .w_full()
+      .max_w(ROW_WIDTH)
+      .py(6)
+      // The column headings have no label, which stacked would leave as a gap.
+      .children(stacked ? (label ? [words] : []) : [words.flex_1().min_w(0)])
+      .child(stacked ? column.w_full() : column.w(width))
+  );
 }
 
 /** A bordered box as wide as what's left of its row. @param {Theme} t */
@@ -415,57 +447,163 @@ function box(t, input) {
 const arrow = (t) => div().flex_none().text_color(t.muted).child("▾");
 
 /**
- * A list of choices that opens from `trigger`.
+ * The list of an open dropdown. Up and Down move in it, Enter picks, and Esc closes it
+ * alone.
  * @param {Menu} view
  * @param {Theme} t
  * @param {string} id
- * @param {any} trigger
+ * @param {{ value: string | null, label: string, on: boolean, off?: boolean }[]} choices
+ * @param {(value: string | null, cx: Context) => void} pick
+ * @param {number} width The box's that it opens from.
+ */
+function listed(view, t, id, choices, pick, width) {
+  const at = view.at ?? choices.findIndex((one) => one.on);
+  const take = (
+    /** @type {string | null} */ value,
+    /** @type {Context} */ cx,
+  ) => {
+    pick(value, cx);
+    shut(view, cx);
+  };
+  return v_flex()
+    .id(`${id}-list`)
+    .track_focus(/** @type {NonNullable<Menu["list"]>} */ (view.list))
+    .on_key_down((event, cx) => {
+      const does = listKey(event.key, choices, at);
+      if (does === null) return;
+      cx.stop_propagation();
+      if ("close" in does) shut(view, cx);
+      else if ("pick" in does) take(choices[does.pick].value, cx);
+      else {
+        view.at = does.at;
+        cx.notify();
+      }
+    })
+    .w(width)
+    .max_h(300)
+    .overflow_y_scroll()
+    .p(4)
+    .rounded(8)
+    .bg(t.background)
+    .border_1()
+    .border_color(t.border)
+    .text_size(13)
+    .text_color(t.foreground)
+    .children(
+      choices.map((one, index) => {
+        const row = div()
+          .id(`${id}-${index}`)
+          .px(10)
+          .py(4)
+          .rounded(5)
+          .when(index === at, (el) => el.bg(t.selected))
+          .child(one.label);
+        if (one.off) return row.text_color(t.dim);
+        return row
+          .cursor_pointer()
+          .hover((el) => el.bg(t.hover))
+          .on_click((_event, cx) => take(one.value, cx));
+      }),
+    );
+}
+
+/** Opens the list `id`, with its picked row highlighted. @param {Menu} view @param {string} id @param {Context} cx */
+function show(view, id, cx) {
+  view.picking = id;
+  view.at = null;
+  view.list?.focus();
+  cx.notify();
+}
+
+/** Closes the open list, and gives the dialog the keyboard back. @param {Menu} view @param {Context} cx */
+function shut(view, cx) {
+  view.picking = null;
+  view.handle?.focus();
+  cx.notify();
+}
+
+/**
+ * A text box with a list to pick from, under its left edge. A press on the text types in
+ * it, so only the arrow opens the list. The popover's trigger is a strip of no height
+ * under the box, which places the list, and the popover takes Esc from the dialog.
+ * @param {Menu} view
+ * @param {Theme} t
+ * @param {string} id
+ * @param {InputState} input
+ * @param {number} width
  * @param {{ value: string | null, label: string, on: boolean }[]} choices
  * @param {(value: string | null, cx: Context) => void} pick
  */
-function dropdown(view, t, id, trigger, choices, pick) {
-  return Popover.new(id)
-    .anchor("top_right")
+function combo(view, t, id, input, width, choices, pick) {
+  const opener = div()
+    .id(`${id}-open`)
+    .px(4)
+    .cursor_pointer()
+    .tooltip("Pick a model")
+    // The press that closes an open list must not open it again.
+    .on_mouse_down("left", () => {
+      view.skip = view.closed === id;
+      view.closed = null;
+    })
+    .on_click((_event, cx) => {
+      if (!view.skip) show(view, id, cx);
+    })
+    .child(arrow(t));
+  const list = Popover.new(id)
     .open(view.picking === id)
     .on_open_change(
       (/** @type {boolean} */ open, /** @type {Context} */ cx) => {
-        view.picking = open ? id : null;
-        cx.notify();
+        if (open) return;
+        view.closed = id;
+        shut(view, cx);
+        cx.spawn(async (cx) => {
+          await cx.sleep(0);
+          view.closed = null;
+        });
       },
     )
-    .trigger(trigger)
-    .content(
-      v_flex()
-        .id(`${id}-list`)
-        .min_w(220)
-        .max_h(300)
-        .overflow_y_scroll()
-        .p(4)
-        .rounded(8)
-        .bg(t.background)
-        .border_1()
-        .border_color(t.border)
-        .text_size(13)
-        .text_color(t.foreground)
-        .children(
-          choices.map((one, index) =>
-            div()
-              .id(`${id}-${index}`)
-              .px(10)
-              .py(4)
-              .rounded(5)
-              .cursor_pointer()
-              .when(one.on, (el) => el.bg(t.selected))
-              .hover((el) => el.bg(t.hover))
-              .on_click((_event, cx) => {
-                view.picking = null;
-                pick(one.value, cx);
-                cx.notify();
-              })
-              .child(one.label),
-          ),
-        ),
-    );
+    .track_focus(/** @type {NonNullable<Menu["list"]>} */ (view.list))
+    .trigger(div().w(width).h(0))
+    .content(listed(view, t, id, choices, pick, width));
+  return v_flex()
+    .flex_none()
+    .w(width)
+    .child(box(t, Input.new(input)).flex_none().w(width).child(opener))
+    .child(list);
+}
+
+/**
+ * A box that opens a list to pick from.
+ * @param {Menu} view
+ * @param {Theme} t
+ * @param {string} id
+ * @param {number} width
+ * @param {{ value: string | null, label: string, on: boolean, off?: boolean }[]} choices
+ * @param {(value: string | null, cx: Context) => void} pick
+ */
+function select(view, t, id, width, choices, pick) {
+  const box = boxed(t)
+    .id(`${id}-open`)
+    .cursor_pointer()
+    .child(
+      div()
+        .flex_1()
+        .truncate()
+        .child(choices.find((one) => one.on)?.label ?? ""),
+    )
+    .child(arrow(t));
+  const list = Popover.new(id)
+    .open(view.picking === id)
+    .on_open_change(
+      (/** @type {boolean} */ open, /** @type {Context} */ cx) => {
+        if (open) show(view, id, cx);
+        else shut(view, cx);
+      },
+    )
+    .track_focus(/** @type {NonNullable<Menu["list"]>} */ (view.list))
+    .trigger(box.w(width))
+    .content(listed(view, t, id, choices, pick, width));
+  return h_flex().flex_none().w(width).child(list);
 }
 
 /** @param {Theme} t @param {string} id @param {boolean} on @param {((cx: Context) => void) | null} act */
@@ -509,14 +647,14 @@ function chip(t, id, label, on, act) {
     .child(label);
 }
 
-/** @param {Menu} view @param {Theme} t @param {Row} row @param {number} width */
-function setting(view, t, row, width) {
+/** @param {Menu} view @param {Theme} t @param {Row} row @param {ReturnType<typeof formLayout>} layout */
+function setting(view, t, row, layout) {
   const set = (
     /** @type {string | null} */ value,
     /** @type {Context} */ cx,
   ) => {
     view.form.changed = changedWith(view.form.changed, row.key, value);
-    view.models.get(row.key)?.set_value(value ?? "");
+    view.models.get(row.key)?.set_value(modelName(value ?? ""));
     cx.notify();
   };
   const step = (
@@ -528,24 +666,21 @@ function setting(view, t, row, width) {
       ? div().w(26).flex().justify_center().text_color(t.dim).child(label)
       : chip(t, `space-${name}-${row.key}`, label, false, (cx) => set(to, cx));
   const input = view.models.get(row.key);
+  // Explicit, because a popover's trigger is only as wide as what's in it.
+  const wide = layout.controls - AGENT - EFFORT - 16;
   const control =
     row.kind === "model"
       ? input
         ? [
-            box(t, Input.new(input)).child(
-              dropdown(
-                view,
-                t,
-                `space-model-${row.key}`,
-                div()
-                  .id(`space-models-${row.key}`)
-                  .px(4)
-                  .cursor_pointer()
-                  .tooltip("Pick a model")
-                  .child(arrow(t)),
-                modelChoices(view.settings, view.form.changed, row.key),
-                set,
-              ),
+            select(view, t, `space-agent-${row.key}`, AGENT, AGENTS, () => {}),
+            combo(
+              view,
+              t,
+              `space-model-${row.key}`,
+              input,
+              wide,
+              modelChoices(view.settings, view.form.changed, row.key),
+              set,
             ),
             // Heelr can't set an effort yet.
             boxed(t)
@@ -572,7 +707,7 @@ function setting(view, t, row, width) {
     `space-setting-${row.key}`,
     row.label,
     [row.note],
-    width,
+    layout.controls,
     control,
     row.changed
       ? [
@@ -581,6 +716,7 @@ function setting(view, t, row, width) {
           ),
         ]
       : [],
+    layout.stacked,
   ).when(row.changed, (el) => el.font_semibold());
 }
 
@@ -591,13 +727,13 @@ function setting(view, t, row, width) {
  * @param {Theme} t
  * @param {ReturnType<typeof spaceSections>} sections
  * @param {string} shown
- * @param {boolean} compact
+ * @param {number} width
  */
-function sideways(view, t, sections, shown, compact) {
+function sideways(view, t, sections, shown, width) {
   return v_flex()
     .id("space-nav")
     .flex_none()
-    .w(compact ? 148 : 190)
+    .w(width)
     .h_full()
     .p(10)
     .gap(2)
@@ -697,9 +833,16 @@ export function foot(view, t) {
   ];
 }
 
-/** @param {Menu} view @param {Theme} t @param {boolean} compact */
-export function spacePage(view, t, compact) {
-  const width = compact ? COMPACT_CONTROLS : CONTROLS;
+/** @param {Menu} view @param {Theme} t @param {{ width: number, compact: boolean }} size */
+export function spacePage(view, t, size) {
+  const layout = formLayout(size);
+  const { stacked, nav, controls: column } = layout;
+  const row = (
+    /** @type {string} */ id,
+    /** @type {string} */ label,
+    /** @type {string[]} */ lines,
+    /** @type {any[]} */ controls,
+  ) => field(t, id, label, lines, column, controls, [], stacked);
   const sections = spaceSections(
     view.settings,
     view.form,
@@ -720,63 +863,52 @@ export function spacePage(view, t, compact) {
       cx.notify();
     });
   const space = () => [
-    field(t, "space-name", "Name", [], width, [
-      view.made
-        ? boxed(t).child(view.form.name || "Its folder's name")
-        : box(t, Input.new(/** @type {InputState} */ (view.name))),
-    ]),
-    field(
-      t,
-      "space-folder",
-      "Folder",
-      view.folderError ? [view.folderError] : [],
-      width,
+    row(
+      "space-name",
+      "Name",
+      [],
       [
-        box(t, Input.new(/** @type {InputState} */ (view.folder))),
-        // The picker is this machine's, so another machine's folder is typed.
-        ...(machine()
-          ? []
-          : [chip(t, "space-browse", "Browse…", false, browse)]),
+        view.made
+          ? boxed(t).child(view.form.name || "Its folder's name")
+          : box(t, Input.new(/** @type {InputState} */ (view.name))),
       ],
-    ).when(Boolean(view.folderError), (el) => el.text_color(t.blocked)),
-    field(t, "space-playbook", "Playbook", [playbook?.about ?? ""], width, [
-      h_flex()
-        .w(width)
-        .child(
-          dropdown(
-            view,
-            t,
-            "space-playbooks",
-            boxed(t)
-              .id("space-playbooks-open")
-              .w(width)
-              .cursor_pointer()
-              .child(
-                div()
-                  .flex_1()
-                  .child(playbook?.label ?? "default"),
-              )
-              .child(arrow(t)),
-            choices.map((one) => ({
-              value: one.name,
-              label: one.label,
-              on: one.on,
-            })),
-            (name) => {
-              view.form.playbook = name;
-            },
-          ),
+    ),
+    row("space-folder", "Folder", view.folderError ? [view.folderError] : [], [
+      box(t, Input.new(/** @type {InputState} */ (view.folder))),
+      // The picker is this machine's, so another machine's folder is typed.
+      ...(machine() ? [] : [chip(t, "space-browse", "Browse…", false, browse)]),
+    ]).when(Boolean(view.folderError), (el) => el.text_color(t.blocked)),
+    row(
+      "space-playbook",
+      "Playbook",
+      [playbook?.about ?? ""],
+      [
+        select(
+          view,
+          t,
+          "space-playbooks",
+          column,
+          choices.map((one) => ({
+            value: one.name,
+            label: one.label,
+            on: one.on,
+          })),
+          (name) => {
+            view.form.playbook = name;
+          },
         ),
-    ]),
-    field(t, "space-prompt", "First request", [], width, [
-      box(t, Textarea.new(/** @type {TextareaState} */ (view.prompt))),
-    ]).items_start(),
-    field(
-      t,
+      ],
+    ),
+    row(
+      "space-prompt",
+      "First request",
+      [],
+      [box(t, Textarea.new(/** @type {TextareaState} */ (view.prompt)))],
+    ).items_start(),
+    row(
       "space-debug",
       "Debug",
       ["Start the watcher with --debug"],
-      width,
       [
         toggle(t, "space-turn-debug", view.form.debug, (cx) => {
           view.form.debug = !view.form.debug;
@@ -786,22 +918,25 @@ export function spacePage(view, t, compact) {
     ),
   ];
   const columns = () =>
-    field(t, "space-columns", "", [], width, [
-      div().flex_1().child("Model"),
-      div().flex_none().w(EFFORT).child("Effort w.i.p."),
-    ]).text_color(t.muted);
-  const content =
-    section.id === "wip"
-      ? wip(view, t, WIP.space)
+    row(
+      "space-columns",
+      "",
+      [],
+      [
+        div().flex_none().w(AGENT).child("Agent"),
+        div().flex_1().child("Model"),
+        div().flex_none().w(EFFORT).child("Effort w.i.p."),
+      ],
+    ).text_color(t.muted);
+  const content = [
+    view.heading(t, section.title),
+    ...(section.id === "space"
+      ? space()
       : [
-          view.heading(t, section.title),
-          ...(section.id === "space"
-            ? space()
-            : [
-                ...(section.id === "models" ? [columns()] : []),
-                ...section.rows.map((row) => setting(view, t, row, width)),
-              ]),
-        ];
+          ...(section.id === "models" ? [columns()] : []),
+          ...section.rows.map((one) => setting(view, t, one, layout)),
+        ]),
+  ];
   const start =
     view.busy || view.done
       ? null
@@ -838,7 +973,7 @@ export function spacePage(view, t, compact) {
             ),
           ]),
     ],
-    nav: sideways(view, t, sections, section.id, compact),
+    nav: sideways(view, t, sections, section.id, nav),
     content,
   };
 }
@@ -902,7 +1037,7 @@ export function demoPage(view, t) {
             ),
           ],
         ),
-        ...wip(view, t, WIP.demo),
+        ...wip(view, t, WIP),
       ];
   return {
     title: "Heelr Demo",
@@ -948,10 +1083,6 @@ export function onKey(view, event, cx) {
   const does = formKey(event);
   if (does === null) return;
   cx.stop_propagation();
-  // Esc with a list open closes the list alone.
-  if (does === "close" && view.picking !== null) {
-    view.picking = null;
-    cx.notify();
-  } else if (does === "close") close();
+  if (does === "close") close();
   else view.submit?.(cx);
 }

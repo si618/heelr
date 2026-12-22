@@ -17,7 +17,12 @@ import {
   SIGNAL_KEY,
   SITE,
   WIDTH_SHARE,
-  MODEL_ALIASES,
+  AGENTS,
+  MODEL_NAMES,
+  formLayout,
+  listKey,
+  modelName,
+  modelValue,
   WIP,
   modelChoices,
   refusedSection,
@@ -658,7 +663,7 @@ test("effective gives what was changed, then the value the space would get and w
   });
   assert.deepEqual(at("models.worker"), {
     value: "sonnet",
-    from: "the repository's .heelr.json",
+    from: ".heelr.json",
     as: null,
   });
   assert.deepEqual(at("models.drover"), {
@@ -674,12 +679,12 @@ test("effective has an unset model follow the role it falls back to, as it stand
   assert.deepEqual(effective(SETTINGS, changed, "models.reviewer"), {
     value: "opus",
     from: "this space",
-    as: "workers'",
+    as: "Worker",
   });
   assert.deepEqual(effective(SETTINGS, changed, "models.verifier"), {
     value: "opus",
     from: "this space",
-    as: "reviewers'",
+    as: "Reviewer",
   });
   assert.equal(
     effective(SETTINGS, { "models.reviewer": "haiku" }, "models.verifier")
@@ -692,16 +697,110 @@ test("effective has an unset model follow the role it falls back to, as it stand
   );
 });
 
+test("modelName shows each alias by name, and anything else as written", () => {
+  assert.deepEqual(
+    ["opus", "opus[1m]", "opusplan", "claude-opus-4-1", "Opus", ""].map(
+      modelName,
+    ),
+    ["Opus", "Opus (1M context)", "Opus plan", "claude-opus-4-1", "Opus", ""],
+  );
+});
+
+test("modelValue sends the exact alias of a name typed in any case", () => {
+  assert.deepEqual(
+    [" Opus ", "HAIKU", "opus plan", "Sonnet (1M context)", "opus"].map(
+      modelValue,
+    ),
+    ["opus", "haiku", "opusplan", "sonnet[1m]", "opus"],
+  );
+  assert.equal(modelValue(" Claude-Opus-4-1 "), "Claude-Opus-4-1");
+});
+
+test("AGENTS has Claude Code picked, and no other can be picked", () => {
+  assert.deepEqual(
+    AGENTS.map((one) => [one.label, one.on, one.off]),
+    [
+      ["Claude Code", true, false],
+      ["Pi w.i.p.", false, true],
+      ["Codex w.i.p.", false, true],
+      ["Antigravity w.i.p.", false, true],
+    ],
+  );
+});
+
+test("listKey moves past what can't be picked, and wraps", () => {
+  const choices = [{}, { off: true }, {}];
+
+  assert.deepEqual(listKey("down", choices, 0), { at: 2 });
+  assert.deepEqual(listKey("down", choices, 2), { at: 0 });
+  assert.deepEqual(listKey("up", choices, 0), { at: 2 });
+  assert.deepEqual(listKey("down", AGENTS, 0), { at: 0 });
+});
+
+test("listKey picks with Enter, closes with Esc, and leaves other keys", () => {
+  const choices = [{}, { off: true }];
+
+  assert.deepEqual(listKey("enter", choices, 0), { pick: 0 });
+  assert.equal(listKey("enter", choices, 1), null);
+  assert.equal(listKey("enter", choices, -1), null);
+  assert.deepEqual(listKey("escape", choices, 0), { close: true });
+  assert.equal(listKey("a", choices, 0), null);
+});
+
+test("formLayout stacks each row once the controls don't fit beside it", () => {
+  const sizes = [
+    [1024, false],
+    [878, false],
+    [877, false],
+    [836, true],
+    [560, false],
+    [480, true],
+  ].map(([width, compact]) =>
+    formLayout({ width: Number(width), compact: Boolean(compact) }),
+  );
+
+  assert.deepEqual(sizes, [
+    { stacked: false, nav: 190, controls: 440 },
+    { stacked: false, nav: 190, controls: 440 },
+    { stacked: true, nav: 124, controls: 440 },
+    { stacked: false, nav: 148, controls: 440 },
+    { stacked: true, nav: 124, controls: 386 },
+    { stacked: true, nav: 124, controls: 326 },
+  ]);
+});
+
+test("a model row is named for its role, and says what it takes in few words", () => {
+  const settings = [
+    "models.drover",
+    "models.worker",
+    "models.reviewer",
+    "models.reviewers.sceptic",
+  ].map((key) => ({ key, label: key, about: "", value: "" }));
+  const changed = { "models.worker": "opus" };
+
+  const [models] = settingSections(settings, changed);
+
+  assert.deepEqual(
+    models.rows.map((row) => [row.label, row.note]),
+    [
+      ["Drover", "Claude Code's default"],
+      ["Worker", "Opus, from this space"],
+      ["Reviewer", "Opus, as Worker"],
+      ["Sceptic", "Opus, as Reviewer"],
+    ],
+  );
+});
+
 test("modelChoices lists what the space would get first, then each alias", () => {
   const choices = modelChoices([], {}, "models.worker");
 
   assert.deepEqual(
     choices.map((one) => one.value),
-    [null, ...MODEL_ALIASES],
+    [null, ...Object.keys(MODEL_NAMES)],
   );
   assert.deepEqual(choices[0], {
     value: null,
-    label: "The agent's own default",
+    label: "Claude Code's default",
     on: true,
   });
 });
@@ -717,7 +816,7 @@ test("modelChoices names the unset model, whatever is picked for the space", () 
     "models.worker",
   );
 
-  assert.equal(choices[0].label, "opus, from your settings");
+  assert.equal(choices[0].label, "Opus, from your settings");
   assert.deepEqual(
     choices.filter((one) => one.on).map((one) => one.value),
     ["haiku"],
@@ -734,12 +833,11 @@ test("spaceSections lists Space first and Not built yet last", () => {
       ["models", "Models"],
       ["review", "Review"],
       ["other", "Other settings"],
-      ["wip", "Not built yet"],
     ],
   );
   assert.deepEqual(
     sections.map((one) => one.mark),
-    [null, null, null, null, null],
+    [null, null, null, null],
   );
 });
 
@@ -750,7 +848,7 @@ test("spaceSections marks each section that holds a change", () => {
 
   assert.deepEqual(
     sections.map((one) => one.mark),
-    ["changed", null, "changed", null, null],
+    ["changed", null, "changed", null],
   );
 });
 
@@ -843,12 +941,12 @@ test("settingSections gives each control what it shows and would set", () => {
   assert.equal(on?.shown, "on");
   assert.equal(on?.turn, "false");
   assert.equal(model?.kind, "model");
-  assert.equal(model?.note, "sonnet, from the repository's .heelr.json");
-  assert.equal(unset?.note, "The agent's own default");
-  assert.equal(row("models.reviewer")?.note, "sonnet, as the workers' model");
+  assert.equal(model?.note, "Sonnet, from .heelr.json");
+  assert.equal(unset?.note, "Claude Code's default");
+  assert.equal(row("models.reviewer")?.note, "Sonnet, as Worker");
   assert.equal(
     settingSections([SETTINGS[4]], {})[0].rows[0].note,
-    "The agent's own default, as the workers' model",
+    "Claude Code's default, as Worker",
   );
 });
 
@@ -873,7 +971,12 @@ test("playbookChoices lists default first, which adds no flag, and marks the one
   ]);
   assert.deepEqual(
     playbookChoices([], "tdd").map((one) => [one.about, one.on]),
-    [["Heelr's own reviewers, and no stages", false]],
+    [
+      [
+        "Heelr's standard review, with no set stages. Used unless you pick another playbook.",
+        false,
+      ],
+    ],
   );
 });
 
@@ -1022,11 +1125,10 @@ test("formKey starts on Ctrl or Cmd with Enter, and closes on Esc", () => {
 });
 
 test("each w.i.p. row says what it will do", () => {
-  for (const [label, about] of [...WIP.space, ...WIP.demo]) {
+  for (const [label, about] of [...WIP]) {
     assert.ok(label && about);
   }
-  assert.equal(WIP.space.length, 1);
-  assert.equal(WIP.demo.length, 2);
+  assert.equal(WIP.length, 2);
 });
 
 test("waitingNote says to close the dialog and answer, when an agent might ask", () => {

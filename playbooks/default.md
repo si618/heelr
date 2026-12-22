@@ -1,4 +1,4 @@
 ---
-description: Heelr's own review, and no stages. A space gets it when you name no playbook.
+description: Heelr's standard review, with no set stages. Used unless you pick another playbook.
 reviewers: security, adversary, standards
 ---

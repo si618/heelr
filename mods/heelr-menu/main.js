@@ -133,6 +133,15 @@ export default class HeelrMenu extends View {
     this.section = "space";
     /** @type {string | null} */
     this.picking = null;
+    // The highlighted row of the open list, or null for the picked one.
+    /** @type {number | null} */
+    this.at = null;
+    /** @type {ReturnType<Context["focus_handle"]> | null} */
+    this.list = null;
+    // The list the current press closed, and whether that press is on its arrow.
+    /** @type {string | null} */
+    this.closed = null;
+    this.skip = false;
     /** @type {InputState | null} */
     this.name = null;
     /** @type {InputState | null} */
@@ -243,7 +252,7 @@ export default class HeelrMenu extends View {
         : this.view === "help"
           ? this.help(t)
           : this.view === "space"
-            ? spacePage(this, t, size.compact)
+            ? spacePage(this, t, size)
             : this.view === "demo"
               ? demoPage(this, t)
               : this.down(t, cx);

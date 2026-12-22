@@ -111,7 +111,7 @@ const state = (extra = {}) => ({
     folder: "/work/main",
     state: "/state/spaces/sp1",
     playbook: "/state/spaces/sp1/playbook.md",
-    description: "Heelr's own review",
+    description: "Heelr's standard review",
     reviewers: ["security", "standards"],
     demo: null,
   },
@@ -490,7 +490,7 @@ test("stateGroups groups the space, the drover, the watcher, the inbox, and clea
   assert.equal(value(space, "Folder"), "/work/main");
   assert.equal(value(space, "State"), "/state/spaces/sp1");
   assert.equal(value(space, "Playbook"), "/state/spaces/sp1/playbook.md");
-  assert.equal(value(space, "About"), "Heelr's own review");
+  assert.equal(value(space, "About"), "Heelr's standard review");
   assert.equal(value(space, "Reviewers"), "security, standards");
   assert.equal(value(space, "Demo"), undefined);
   assert.deepEqual(group(groups, "drover").lines, [

@@ -31,7 +31,9 @@ export const MENU_ROW = 30;
  */
 export const KEYS = [
   ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
-  ["Esc", "Close New Space or Demo"],
+  ["Up / Down", "Move in an open list"],
+  ["Enter", "Pick from an open list"],
+  ["Esc", "Close an open list, New Space, or Demo"],
 ];
 
 /**
@@ -84,7 +86,9 @@ export const MOD_KEYS = [
     title: "The Heelr menu",
     keys: [
       ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
-      ["Esc", "Close New Space or Demo"],
+      ["Up / Down", "Move in an open list"],
+      ["Enter", "Pick from an open list"],
+      ["Esc", "Close an open list, New Space, or Demo"],
     ],
   },
 ];
@@ -380,6 +384,27 @@ export const HEIGHT_FLOOR = 480;
 /** The window's width under which the dialog is compact, in the app's own pixels. */
 export const COMPACT_UNDER = 700;
 
+/** The width of New Space's column of controls. */
+export const CONTROLS = 440;
+
+// The narrowest a row's label is drawn beside the controls.
+const LABEL_MIN = 200;
+
+/**
+ * How New Space lays out in a dialog of `size`: with each row's controls under its label
+ * when both don't fit side by side, and a narrower list of sections then.
+ * @param {{ width: number, compact: boolean }} size
+ */
+export function formLayout({ width, compact }) {
+  const nav = compact ? 148 : 190;
+  const padding = compact ? 28 : 48;
+  if (width - nav - padding >= CONTROLS + LABEL_MIN)
+    return { stacked: false, nav, controls: CONTROLS };
+  // Under its label, a column is as wide as what's left, and no wider than beside it.
+  const controls = Math.floor(Math.min(CONTROLS, width - 124 - padding - 2));
+  return { stacked: true, nav: 124, controls };
+}
+
 /**
  * The dialog's size in a window, in the app's own pixels, and whether it's compact.
  * @param {{ width: number, height: number } | undefined} window The window's size, before
@@ -404,19 +429,14 @@ export const SETTINGS_SCHEMA = 1;
 export const DEMO_SCHEMA = 1;
 
 /**
- * What `PLAN.md` designs and Heelr hasn't built, as a row of the dialog that would have it.
- * Remove a line here when it's built.
- * @type {{ space: [string, string][], demo: [string, string][] }}
+ * What `PLAN.md` designs and Heelr hasn't built, as a row of the Demo dialog. Remove a
+ * line here when it's built.
+ * @type {[string, string][]}
  */
-export const WIP = {
-  space: [
-    ["Agent for each role", "Run a role on Pi, Codex, or agy, not Claude Code"],
-  ],
-  demo: [
-    ["Models", "Choose the demo's models. Today it takes your models settings"],
-    ["Pull request", "Hand a run's work over to a Reavr demo"],
-  ],
-};
+export const WIP = [
+  ["Models", "Choose the demo's models. Today it takes your models settings"],
+  ["Pull request", "Hand a run's work over to a Reavr demo"],
+];
 
 /** @typedef {{ key: string, label: string, about: string, value: number | boolean | string, from?: string | null }} NewSetting */
 
@@ -476,7 +496,9 @@ export function playbookChoices(listed, picked) {
     {
       name: null,
       label: "default",
-      about: plain?.description || "Heelr's own reviewers, and no stages",
+      about:
+        plain?.description ||
+        "Heelr's standard review, with no set stages. Used unless you pick another playbook.",
     },
     ...rest.map((one) => ({
       name: one.name,
@@ -488,7 +510,7 @@ export function playbookChoices(listed, picked) {
 
 const FROM = /** @type {Record<string, string>} */ ({
   yours: "your settings",
-  repository: "the repository's .heelr.json",
+  repository: ".heelr.json",
   default: "Heelr's default",
 });
 
@@ -524,31 +546,90 @@ export function effective(settings, changed, key) {
   if (next === null)
     return { value: "", from: "the agent's own default", as: null };
   const other = effective(settings, changed, next);
-  const role = next === "models.worker" ? "workers'" : "reviewers'";
+  const role = next === "models.worker" ? "Worker" : "Reviewer";
   return { value: other.value, from: other.from, as: role };
 }
 
 /**
- * Claude Code's model aliases, which each model's dropdown suggests. Heelr keeps no list
- * of models and passes a typed name on as written. These are the aliases of the table at
- * https://code.claude.com/docs/en/model-config, read on 2026-12-23, less `default`.
+ * Claude Code's model aliases, which each model's dropdown suggests, and the name each is
+ * shown under. Heelr keeps no list of models and passes a typed name on as written. These
+ * are the aliases of the table at https://code.claude.com/docs/en/model-config, read on
+ * 2026-12-23, less `default`.
+ * @type {Record<string, string>}
  */
-export const MODEL_ALIASES = [
-  "best",
-  "fable",
-  "sonnet",
-  "opus",
-  "haiku",
-  "sonnet[1m]",
-  "opus[1m]",
-  "opusplan",
+export const MODEL_NAMES = {
+  best: "Best",
+  fable: "Fable",
+  sonnet: "Sonnet",
+  opus: "Opus",
+  haiku: "Haiku",
+  "sonnet[1m]": "Sonnet (1M context)",
+  "opus[1m]": "Opus (1M context)",
+  opusplan: "Opus plan",
+};
+
+/** What a model is shown as: an alias's name, or the value as written. @param {string} value */
+export const modelName = (value) =>
+  Object.hasOwn(MODEL_NAMES, value) ? MODEL_NAMES[value] : value;
+
+/**
+ * What a typed model sends: the exact alias when it's one or its name, in any case, and
+ * otherwise what was typed.
+ * @param {string} typed
+ */
+export function modelValue(typed) {
+  const text = typed.trim();
+  const lower = text.toLowerCase();
+  const alias = Object.entries(MODEL_NAMES).find(
+    ([value, name]) => value === lower || name.toLowerCase() === lower,
+  );
+  return alias ? alias[0] : text;
+}
+
+/** The agents a role could run on. Heelr runs Claude Code alone, so this sends nothing. */
+export const AGENTS = [
+  { value: "claude-code", label: "Claude Code", on: true, off: false },
+  ...["Pi", "Codex", "Antigravity"].map((name) => ({
+    value: name.toLowerCase(),
+    label: `${name} w.i.p.`,
+    on: false,
+    off: true,
+  })),
 ];
+
+/**
+ * What a key does in an open list with `at` highlighted: move the highlight past what
+ * can't be picked, pick it, or close the list. Null for any other key.
+ * @param {string} key
+ * @param {{ off?: boolean }[]} choices
+ * @param {number} at
+ * @returns {{ at: number } | { pick: number } | { close: true } | null}
+ */
+export function listKey(key, choices, at) {
+  if (key === "escape") return { close: true };
+  if (key === "enter")
+    return choices[at] && !choices[at].off ? { pick: at } : null;
+  const step = key === "down" ? 1 : key === "up" ? -1 : 0;
+  if (step === 0) return null;
+  let next = at;
+  do next = (next + step + choices.length) % choices.length;
+  while (choices[next].off && next !== at);
+  return { at: next };
+}
+
+/** A setting's row name. A model's is its role, without the words the heading says. */
+function rowName(/** @type {NewSetting} */ { key, label }) {
+  const [part, role, named] = key.split(".");
+  if (part !== "models") return label;
+  const name = named ?? role;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 
 /** What a model's value is and where it's from. @param {ReturnType<typeof effective>} model */
 function modelNote({ value, from, as }) {
-  const whose = as ? `as the ${as} model` : `from ${from}`;
-  if (value !== "") return `${value}, ${whose}`;
-  return `The agent's own default${as ? `, ${whose}` : ""}`;
+  const whose = as ? `as ${as}` : `from ${from}`;
+  if (value !== "") return `${modelName(value)}, ${whose}`;
+  return `Claude Code's default${as ? `, ${whose}` : ""}`;
 }
 
 /**
@@ -563,9 +644,9 @@ export function modelChoices(settings, changed, key) {
   const unset = effective(settings, changedWith(changed, key, null), key);
   return [
     { value: null, label: modelNote(unset), on: picked === "" },
-    ...MODEL_ALIASES.map((alias) => ({
+    ...Object.keys(MODEL_NAMES).map((alias) => ({
       value: alias,
-      label: alias,
+      label: modelName(alias),
       on: alias === picked,
     })),
   ];
@@ -598,7 +679,6 @@ export function spaceSections(settings, form, refused) {
       ...section,
       changed: section.rows.some((row) => row.changed),
     })),
-    { id: "wip", title: "Not built yet", rows: [], changed: false },
   ].map(({ id, title, rows, changed }) => ({
     id,
     title,
@@ -652,7 +732,7 @@ export function settingSections(settings, changed) {
     const on = value === "true";
     return {
       key: setting.key,
-      label: setting.label,
+      label: rowName(setting),
       about: setting.about,
       kind,
       shown: kind === "switch" ? (on ? "on" : "off") : value,
