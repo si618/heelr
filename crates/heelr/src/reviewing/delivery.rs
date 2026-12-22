@@ -474,6 +474,29 @@ mod tests {
     }
 
     #[test]
+    fn of_run_starts_the_other_reviewers_when_one_has_a_model_heelr_refuses() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        commit_settings(
+            &repo,
+            r#"{"models": {"reviewers": {"security": "contoso/large"}}}"#,
+        );
+        fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        deliver(&space, Some(repo.path()));
+        let hc = watcher();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
+        assert!(said.owed.is_some());
+        assert!(
+            said.line.contains("the model for the security reviewer"),
+            "{}",
+            said.line
+        );
+    }
+
+    #[test]
     fn of_run_opens_the_next_round_when_the_run_is_delivered_again() {
         let (_state, repo, space) = delivered();
         of_run(&watcher(), &space, "sp1", "fix-anchors", 5);

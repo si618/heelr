@@ -224,7 +224,10 @@ pub fn start(
         source,
     })?;
     let levels = settings::levels_with_models(&space, at)?;
-    let runs = settings::runs_in(&space, Key::ModelsWorker, worktree_from, &levels)?;
+    let runs = match worktree_from {
+        Some(folder) => settings::runs_at_head(&space, Key::ModelsWorker, folder, &levels)?,
+        None => settings::runs_in(&space, Key::ModelsWorker, None, &levels)?,
+    };
     let worktree = worktree_from
         .map(|folder| worktree::make(&space, folder, run, at))
         .transpose()?;

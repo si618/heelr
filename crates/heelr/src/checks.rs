@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 use serde::Deserialize;
 
 use crate::error::Error;
+use crate::git;
 
 /// The file that declares a repository's checks, at the repository's root or in a folder
 /// under it.
@@ -80,6 +81,28 @@ pub(crate) fn nearest(from: &Path) -> Result<Option<(String, PathBuf)>, Error> {
         }
         if folder == root {
             break;
+        }
+    }
+    Ok(None)
+}
+
+/// The text of the `.heelr.json` nearest the folder at `prefix` in the commit `commit`, with
+/// the name an error gives it.
+pub(crate) fn nearest_in(
+    root: &Path,
+    prefix: &str,
+    commit: &str,
+) -> anyhow::Result<Option<(String, PathBuf)>> {
+    let folders: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
+    for depth in (0..=folders.len()).rev() {
+        let mut path = folders[..depth].join("/");
+        if !path.is_empty() {
+            path.push('/');
+        }
+        path.push_str(FILE);
+        if let Some(lines) = git::lines(root, commit, &path)? {
+            let shown = PathBuf::from(format!("{commit}:{path}"));
+            return Ok(Some((lines.join("\n"), shown)));
         }
     }
     Ok(None)

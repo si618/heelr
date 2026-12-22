@@ -8,6 +8,7 @@ use super::levels::{Source, find};
 use super::{FILE, Key, Levels, Set, levels, parse_models, read};
 use crate::checks;
 use crate::error::Error;
+use crate::git;
 use crate::profile::Runs;
 use crate::state::Space;
 
@@ -100,6 +101,20 @@ pub(crate) fn runs_in(
         };
         Ok(checks::nearest(&folder)?)
     };
+    choose(space, key, file, levels)
+}
+
+/// [`runs_in`] for a role that starts in a new worktree of the repository `folder` is in, with
+/// the `.heelr.json` of the commit the worktree starts at. A bare clone's top folder has no
+/// file of its own.
+pub(crate) fn runs_at_head(
+    space: &Space,
+    key: Key,
+    folder: &Path,
+    levels: &Levels,
+) -> anyhow::Result<Runs> {
+    let prefix = git::locate(folder).map_or_else(|_| String::new(), |(_, prefix)| prefix);
+    let file = || checks::nearest_in(folder, &prefix, "HEAD");
     choose(space, key, file, levels)
 }
 

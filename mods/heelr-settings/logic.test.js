@@ -90,7 +90,7 @@ test("parseSettings refuses another schema, and what isn't JSON", () => {
 
   assert.deepEqual(newer, {
     ok: false,
-    error: "this mod reads settings schema 2, and heelr printed schema 3",
+    error: "this mod reads settings schema 1, and heelr printed schema 2",
   });
   assert.deepEqual(broken, {
     ok: false,

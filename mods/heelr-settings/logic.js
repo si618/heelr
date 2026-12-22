@@ -8,7 +8,7 @@
 /** @typedef {{ key: string, value: number | boolean | null }} Change */
 
 /** The version of `heelr settings show --json` this mod reads. */
-export const SCHEMA = 2;
+export const SCHEMA = 1;
 
 // What the dialog calls each section, by the part of a setting's key before its first dot.
 // Each of these has an icon of its own in the mod's folder.

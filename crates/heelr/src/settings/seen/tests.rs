@@ -111,6 +111,26 @@ fn compare_says_a_hand_edit_was_made_outside_heelr() {
 }
 
 #[test]
+fn compare_escapes_what_a_hand_written_model_could_hide_the_warning_with() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    let session = Place::session(&space);
+    set(&session, Key::ModelsWorker, Some(Value::from("opus")));
+    read_news(&space);
+    let text = r#"{"models": {"worker": "a\nb\u001b[8m\u202e"}}"#;
+    fs::write(&session.file, text).unwrap();
+
+    let news = read_news(&space);
+
+    assert_eq!(
+        news,
+        [
+            r"`models.worker` changed at the session level from opus to a\nb\u{1b}[8m\u{202e}, over any repository's `.heelr.json`, outside `heelr`, and its change log doesn't record it"
+        ]
+    );
+}
+
+#[test]
 fn compare_says_a_value_removed_by_hand_was_removed_outside_heelr() {
     let root = tempfile::tempdir().unwrap();
     let space = space_in(&root, "sp1");

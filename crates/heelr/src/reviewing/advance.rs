@@ -11,7 +11,7 @@ use super::unstarted::{self, Look};
 use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
-use crate::error::Error;
+use crate::error::{Error, error_of};
 use crate::findings::{self, Reviewer, Thread, Verdict};
 use crate::fixes::{self, Reached};
 use crate::git;
@@ -270,14 +270,20 @@ pub(super) fn advance(
             // `standards` starts last, so its brief names only the reviewers that started.
             on.sort_by_key(|reviewer| *reviewer == Reviewer::Standards);
             let mut before = Vec::new();
+            let mut refused = None;
             for reviewer in on {
-                let reading =
-                    reviewer::read(hc, space, space_id, worktree, &rounds, reviewer, &before)
-                        .inspect_err(|_| {
-                            if opened.is_some() && !started {
-                                lines.push(format!("{heading}: opened"));
-                            }
-                        })?;
+                let read =
+                    reviewer::read(hc, space, space_id, worktree, &rounds, reviewer, &before);
+                // A model Heelr refuses stops its own reviewer, and the others still start.
+                if matches!(error_of(&read), Some(Error::Settings { .. })) {
+                    refused = refused.or(read.err());
+                    continue;
+                }
+                let reading = read.inspect_err(|_| {
+                    if opened.is_some() && !started {
+                        lines.push(format!("{heading}: opened"));
+                    }
+                })?;
                 let mut line = format!("{heading}: {}", reading.started_line(&reviewer.title()));
                 if !reading.task_sent {
                     let _ = write!(
@@ -305,6 +311,12 @@ pub(super) fn advance(
                 }
                 started = true;
                 before.push(reviewer);
+            }
+            if let Some(error) = refused {
+                if opened.is_some() && !started {
+                    lines.push(format!("{heading}: opened"));
+                }
+                return Err(error);
             }
         }
         if started {

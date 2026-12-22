@@ -35,14 +35,14 @@ mod seen;
 pub use levels::{
     CHANGES, Change, Level, Levels, Place, Written, count, levels, resolve, switch, write,
 };
-pub(crate) use models::{levels_with_models, runs, runs_in};
+pub(crate) use models::{levels_with_models, runs, runs_at_head, runs_in};
 pub use profiles::{
     Compared, PROFILES, PROFILES_SEEN, compare_profiles, not_compared, profile_files,
 };
 pub use seen::{SESSION_SEEN, USER_SEEN};
 
 /// The version of the JSON `heelr settings` prints. A mod checks it before it reads the rest.
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 1;
 
 /// The variable that names the config folder, in place of the platform's own.
 pub const CONFIG_VARIABLE: &str = "HEELR_CONFIG";
@@ -119,7 +119,8 @@ impl fmt::Display for Value {
             Self::Switch(true) => f.write_str("on"),
             Self::Switch(false) => f.write_str("off"),
             Self::Text(text) if text.is_empty() => f.write_str("none"),
-            Self::Text(text) => f.write_str(text),
+            // A file can hold any text, so a terminal never gets its control characters.
+            Self::Text(text) => write!(f, "{}", text.escape_debug()),
         }
     }
 }
@@ -1024,7 +1025,7 @@ mod tests {
         auto: (bool, bool),
     ) -> Shown {
         Shown {
-            schema: 2,
+            schema: 1,
             file: file.to_path_buf(),
             settings: vec![
                 Setting {

@@ -10,7 +10,7 @@ use crate::checks;
 use crate::error::Error;
 use crate::findings::{self, Reviewer};
 use crate::review::Round;
-use crate::reviewer::{nearest, of_round};
+use crate::reviewer::of_round;
 use crate::run;
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
@@ -19,7 +19,7 @@ use crate::state::Space;
 /// commit `base`. The work under review can't turn its own review off, so the file in the
 /// folder isn't read.
 pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> anyhow::Result<bool> {
-    match nearest(root, prefix, base)? {
+    match checks::nearest_in(root, prefix, base)? {
         Some((text, shown)) => checks::reviews_on(&text, &shown),
         None => Ok(true),
     }

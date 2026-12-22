@@ -651,3 +651,29 @@ fn start_refuses_a_model_it_cannot_use_before_it_makes_a_worktree() {
     assert!(worktree::recorded(&space).unwrap().is_empty());
     assert!(hc.launched.borrow().is_empty());
 }
+
+#[test]
+fn start_with_a_worktree_takes_the_model_committed_in_a_bare_clone() {
+    let folder = tempfile::tempdir().unwrap();
+    let repo = git::fixture::bare_clone();
+    let main = repo.path().join("main");
+    let committed = r#"{"models": {"worker": "sonnet"}}"#;
+    git::fixture::commit_file(&main, ".heelr.json", committed);
+    let brief = brief_file(folder.path());
+    let hc = drover();
+
+    start(
+        &hc,
+        folder.path(),
+        None,
+        "fix-anchors",
+        &brief,
+        Some(repo.path()),
+        1,
+        None,
+    )
+    .unwrap();
+
+    let model = ("heelr.model".to_string(), "sonnet".to_string());
+    assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+}

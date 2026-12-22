@@ -28,7 +28,7 @@ use crate::state::{Space, write_whole};
 
 mod declared;
 
-pub(crate) use declared::{nearest, of_round, runs_on};
+pub(crate) use declared::{of_round, runs_on};
 
 /// The file at a repository's root that holds the rules its reviewer judges by.
 pub const RULES_FILE: &str = "REVIEW.md";
