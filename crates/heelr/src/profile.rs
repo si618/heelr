@@ -3,8 +3,9 @@
 //! "Agent profiles" lists the fields a later agent adds.
 
 use std::fmt;
+use std::str::FromStr;
 
-use crate::hc::AGENT_LABEL;
+use crate::hc::{AGENT_LABEL, MODEL_LABEL};
 use crate::limits::{Folders, Limits, Pattern};
 
 mod claude_code;
@@ -23,6 +24,8 @@ pub struct Profile {
     /// The arguments that give the session its title, with `{title}`. Empty for an agent
     /// that takes no title.
     pub title: &'static [&'static str],
+    /// The arguments that give the agent its model, with `{model}`.
+    pub model: &'static [&'static str],
     /// How the agent takes the limits [`crate::limits`] gives each role.
     pub syntax: Syntax,
     /// What the drover's task tells it to do so that it's woken for news it hasn't read.
@@ -74,6 +77,7 @@ pub const CLAUDE_CODE: Profile = Profile {
     session_new: &["--session-id", "{id}"],
     session_resume: &["--resume", "{id}"],
     title: &["-n", "{title}"],
+    model: &["--model", "{model}"],
     syntax: Syntax::ClaudeCode,
     news_wait: Some(
         "Keep `heelr news wait --held 60` running in the background with the longest timeout, for news you haven't read. When it ends, act on what it printed, skip any id you've handled, and start it again, without telling the engineer if it printed nothing. Start it too when `heelr inbox` shows `not told`.",
@@ -96,10 +100,64 @@ pub(crate) fn names() -> Vec<&'static str> {
     BUILT_IN.iter().map(|profile| profile.name).collect()
 }
 
-/// The `heelr.agent` label of a terminal that runs `agent`. `None` when `fake` says the
-/// terminal runs `heelr-fake-agent`, which has no profile.
-pub(crate) fn label(fake: bool, agent: &str) -> Option<(String, String)> {
-    (!fake).then(|| (AGENT_LABEL.to_string(), agent.to_string()))
+/// What a terminal runs: an agent, and the model that agent asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Runs {
+    /// The name of the agent's profile.
+    pub agent: String,
+    /// The model as the agent takes it. `None` is the agent's own default.
+    pub model: Option<String>,
+}
+
+impl Default for Runs {
+    fn default() -> Self {
+        Self {
+            agent: DEFAULT.to_string(),
+            model: None,
+        }
+    }
+}
+
+impl FromStr for Runs {
+    type Err = String;
+
+    /// Reads a value of the `models` settings: a model of [`DEFAULT`]'s, or an agent and a
+    /// model with a `/` between them. A model can hold a `/` of its own.
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let (agent, model) = value.split_once('/').unwrap_or((DEFAULT, value));
+        if !is_model(model) || !agent.chars().all(is_model_char) {
+            return Err(
+                "it takes a model, such as `opus`, which starts with a letter or a digit and holds only those and `.`, `-`, `_`, `:`, `/`, `[`, and `]`"
+                    .to_string(),
+            );
+        }
+        if named(agent).is_none() {
+            return Err(format!(
+                "it names the agent `{agent}`, which this `heelr` has no profile for: it has `{}`",
+                names().join("`, `")
+            ));
+        }
+        Ok(Self {
+            agent: agent.to_string(),
+            model: Some(model.to_string()),
+        })
+    }
+}
+
+impl Runs {
+    /// The `heelr.agent` and `heelr.model` labels of a terminal that runs this. None when
+    /// `fake` says the terminal runs `heelr-fake-agent`, which has no profile.
+    pub(crate) fn labels(&self, fake: bool) -> Vec<(String, String)> {
+        if fake {
+            return Vec::new();
+        }
+        let model = self.model.iter().map(|model| (MODEL_LABEL, model));
+        [(AGENT_LABEL, &self.agent)]
+            .into_iter()
+            .chain(model)
+            .map(|(label, value)| (label.to_string(), value.clone()))
+            .collect()
+    }
 }
 
 /// A field of a profile that holds arguments.
@@ -108,6 +166,7 @@ pub enum Field {
     SessionNew,
     SessionResume,
     Title,
+    Model,
 }
 
 impl Field {
@@ -117,6 +176,7 @@ impl Field {
             Self::SessionNew => "session.new",
             Self::SessionResume => "session.resume",
             Self::Title => "title",
+            Self::Model => "model",
         }
     }
 
@@ -125,27 +185,31 @@ impl Field {
         match self {
             Self::SessionNew | Self::SessionResume => &[Placeholder::Id],
             Self::Title => &[Placeholder::Title],
+            Self::Model => &[Placeholder::Model],
         }
     }
 }
 
-/// A value Heelr puts into a profile's argument, written `{id}` or `{title}` there.
+/// A value Heelr puts into a profile's argument, written as its name in braces, such as `{id}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Placeholder {
     /// A session, which [`is_session_id`] checks.
     Id,
     /// A terminal's title, which [`is_title`] checks.
     Title,
+    /// A model, which [`is_model`] checks.
+    Model,
 }
 
 impl Placeholder {
-    const ALL: [Self; 2] = [Self::Id, Self::Title];
+    const ALL: [Self; 3] = [Self::Id, Self::Title, Self::Model];
 
     /// The name between the braces.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Id => "id",
             Self::Title => "title",
+            Self::Model => "model",
         }
     }
 
@@ -154,6 +218,7 @@ impl Placeholder {
         match self {
             Self::Id => is_session_id(value),
             Self::Title => is_title(value),
+            Self::Model => is_model(value),
         }
     }
 }
@@ -211,6 +276,7 @@ impl Profile {
             Field::SessionNew => self.session_new,
             Field::SessionResume => self.session_resume,
             Field::Title => self.title,
+            Field::Model => self.model,
         };
         template
             .iter()
@@ -265,6 +331,16 @@ pub(crate) fn is_session_id(session: &str) -> bool {
             8 | 13 | 18 | 23 => c == '-',
             _ => c.is_ascii_hexdigit(),
         })
+}
+
+/// Whether `model` can go into an agent's command line. An agent reads an argument that starts
+/// with `-` as an option.
+fn is_model(model: &str) -> bool {
+    model.starts_with(|c: char| c.is_ascii_alphanumeric()) && model.chars().all(is_model_char)
+}
+
+fn is_model_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '/' | '[' | ']')
 }
 
 /// Whether `c` can go into a title. The shell that runs `claude $(heelr session)` splits what
@@ -411,14 +487,14 @@ mod tests {
 
     #[test]
     fn fill_refuses_a_name_that_is_not_a_placeholder() {
-        let profile = titled(&["-n", "{model}"]);
+        let profile = titled(&["-n", "{effort}"]);
 
         let arguments = profile.fill(Field::Title, &[(Placeholder::Title, "fix")]);
 
         assert_eq!(
             arguments,
             Err(Unfilled::Unknown {
-                text: "{model}".to_string()
+                text: "{effort}".to_string()
             })
         );
     }
@@ -444,6 +520,37 @@ mod tests {
         let arguments = profile.fill(Field::Title, &[]);
 
         assert_eq!(arguments, Ok(Vec::new()));
+    }
+
+    #[test]
+    fn runs_reads_a_model_or_an_agent_and_a_model() {
+        let read = |value: &str| {
+            let runs: Runs = value.parse().unwrap();
+            (runs.agent, runs.model.unwrap())
+        };
+        let claude = |model: &str| ("claude-code".to_string(), model.to_string());
+
+        assert_eq!(read("opus[1m]"), claude("opus[1m]"));
+        assert_eq!(read("claude-code/opus"), claude("opus"));
+        assert_eq!(read("claude-code/a:b/c_d.e"), claude("a:b/c_d.e"));
+    }
+
+    #[test]
+    fn runs_refuses_an_agent_it_does_not_know_and_a_model_a_command_line_would_misread() {
+        let refused = |value: &str| value.parse::<Runs>().unwrap_err();
+
+        assert!(refused("pi/openai-codex/gpt").starts_with("it names the agent `pi`"));
+        for value in [
+            "",
+            "-p",
+            "claude-code/",
+            "claude-code/--help",
+            "a b",
+            "$(a)",
+            "a\nb",
+        ] {
+            assert!(refused(value).starts_with("it takes a model"), "{value:?}");
+        }
     }
 
     #[test]

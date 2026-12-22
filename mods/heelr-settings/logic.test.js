@@ -37,7 +37,7 @@ const auto = (extra = {}) =>
   });
 
 const settings = (...all) => ({
-  schema: 1,
+  schema: SCHEMA,
   file: "/home/me/.config/heelr/settings.json",
   settings: all,
 });
@@ -97,6 +97,34 @@ test("parseSettings refuses another schema, and what isn't JSON", () => {
     error: "heelr printed something that isn't JSON",
   });
   assert.equal(empty.ok, false);
+});
+
+test("sections show a model with no control, and the command that sets it", () => {
+  const worker = setting({
+    key: "models.worker",
+    label: "Workers' model",
+    about: "The model a worker starts on",
+    value: "",
+    default: "",
+  });
+
+  const [unset] = rowsOf(worker);
+  const [set] = rowsOf({ ...worker, value: "sonnet", set: true });
+
+  assert.deepEqual(unset, {
+    key: "models.worker",
+    label: "Workers' model",
+    about:
+      "The model a worker starts on. Default: none. Set it with `heelr settings set models.worker <model>`.",
+    value: "none",
+    on: false,
+    less: null,
+    more: null,
+    turn: null,
+    reset: null,
+  });
+  assert.equal(set.value, "sonnet");
+  assert.deepEqual(set.reset, { key: "models.worker", value: null });
 });
 
 test("applied sets the changed setting alone, and marks it as set", () => {

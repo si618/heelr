@@ -905,7 +905,6 @@ pub(crate) mod advice {
 
 /// The [`Error`] that `result` failed with, wherever it sits in the chain of context.
 /// `None` when `result` is `Ok`, or failed with another type of error.
-#[cfg(test)]
 pub(crate) fn error_of<T>(result: &anyhow::Result<T>) -> Option<&Error> {
     result.as_ref().err()?.downcast_ref::<Error>()
 }

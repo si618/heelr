@@ -17,7 +17,7 @@ use crate::git;
 use crate::hc::{Detail, Hc, RUN_LABEL, Role, live_terminals, require_template};
 use crate::review::{self, Round};
 use crate::run::{self, Progress};
-use crate::session;
+use crate::session::{self, Session};
 use crate::state::{Space, write_whole};
 use crate::verifier::{fence, one_line};
 
@@ -325,8 +325,9 @@ struct Restarted {
 /// Starts the worker of `run` again in a new terminal with the run's labels, and gives it
 /// `pointer` as its task. It resumes the session the worker recorded, in the folder that
 /// worker started in. A worker that recorded none, whose folder is gone, or whose agent
-/// ends instead of resuming, gets a new session, and is told to read the run's brief
-/// first. `root` is where that one starts when the recorded folder can't be used.
+/// ends instead of resuming, gets a new session on the same agent and model, and is told to
+/// read the run's brief first. `root` is where that one starts when the recorded folder can't
+/// be used.
 fn restart(
     hc: &impl Hc,
     space: &Space,
@@ -336,7 +337,11 @@ fn restart(
     root: &Path,
 ) -> Result<Restarted, Error> {
     // An agent finds its session only from the folder it began in.
-    let session = session::last_session(space, run)?.filter(|session| session.folder.is_dir());
+    let last = session::last_session(space, run)?;
+    // `heelr start` records a session before its agent runs, so a worker that has none never
+    // got as far as a model.
+    let runs = last.as_ref().map(Session::runs).unwrap_or_default();
+    let session = last.filter(|session| session.folder.is_dir());
     if let Some(session) = &session {
         let launch = run::launch(
             space,
@@ -344,6 +349,7 @@ fn restart(
             run,
             pointer.to_string(),
             Some(session),
+            &runs,
             Some(session.folder.clone()),
         );
         let (address, line_sent, reason) = hc.start(&launch)?.into_parts();
@@ -369,7 +375,7 @@ fn restart(
         space.brief(run).display()
     );
     let cwd = session.map_or_else(|| root.to_path_buf(), |session| session.folder);
-    let launch = run::launch(space, space_id, run, task, None, Some(cwd));
+    let launch = run::launch(space, space_id, run, task, None, &runs, Some(cwd));
     let (address, line_sent, reason) = hc.start(&launch)?.into_parts();
     Ok(Restarted {
         address,

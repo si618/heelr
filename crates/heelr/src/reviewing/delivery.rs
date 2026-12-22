@@ -87,7 +87,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::super::fixture::*;
-    use super::super::{Close, Owed, turn_ended};
+    use super::super::{Close, Owed, retry, turn_ended};
     use super::*;
     use crate::error::Error;
     use crate::findings::{self, Proposal, Reviewer};
@@ -471,6 +471,130 @@ mod tests {
         of_run(&hc, &space, "sp1", "fix-anchors", 5);
 
         assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
+    }
+
+    /// A delivered run whose base has `settings`, which keep the security reviewer
+    /// from starting. Round 1 has the other reviewers started and done.
+    fn read_without_security(settings: &str) -> (TempDir, TempDir, Space, Owed) {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1")
+            .unwrap()
+            .with_settings(Some(state.path().join("settings.json")));
+        commit_settings(&repo, settings);
+        fs::write(repo.path().join("work.txt"), "alpha\nbeta\n").unwrap();
+        deliver(&space, Some(repo.path()));
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        let owed = Owed {
+            worktree: name_of(&repo),
+            delivered: None,
+        };
+        for reviewer in [Reviewer::Adversary, Reviewer::Standards] {
+            findings::done(&space, repo.path(), None, reviewer, None, 6).unwrap();
+        }
+        (state, repo, space, owed)
+    }
+
+    const REFUSED: &str = r#"{"models": {"reviewers": {"security": "contoso/large"}}}"#;
+
+    #[test]
+    fn of_run_owes_no_delivery_once_a_round_holds_it_and_a_reviewers_model_is_refused() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        commit_settings(&repo, REFUSED);
+        fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        deliver(&space, Some(repo.path()));
+
+        let owed = of_run(&watcher(), &space, "sp1", "fix-anchors", 5).owed;
+
+        let kept = Owed {
+            worktree: name_of(&repo),
+            delivered: None,
+        };
+        assert_eq!(owed, Some(kept));
+    }
+
+    #[test]
+    fn retry_starts_the_verifier_of_a_round_whose_other_reviewer_the_base_turns_off() {
+        let (_state, repo, space, owed) =
+            read_without_security(r#"{"review": {"security": false}}"#);
+        findings::record(&space, repo.path(), None, a_finding(), 7).unwrap();
+        let hc = watcher();
+
+        retry(&hc, &space, "sp1", &owed, 8);
+
+        assert_eq!(agents_of(&hc.launched.borrow()), ["verifier"]);
+    }
+
+    #[test]
+    fn retry_starts_the_verifier_of_an_earlier_round_that_a_refused_model_held() {
+        let (_state, repo, space, owed) = read_without_security(REFUSED);
+        findings::record(&space, repo.path(), None, a_finding(), 7).unwrap();
+        fs::write(repo.path().join("work.txt"), "alpha\nbeta\ngamma\n").unwrap();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 8);
+        let hc = watcher();
+
+        retry(&hc, &space, "sp1", &owed, 9);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 2);
+        assert_eq!(agents_of(&hc.launched.borrow()), ["verifier"]);
+    }
+
+    #[test]
+    fn retry_keeps_a_rounds_findings_from_the_verifier_until_each_reviewer_has_read_it() {
+        let (_state, repo, space, owed) = read_without_security(REFUSED);
+        findings::record(&space, repo.path(), None, a_finding(), 7).unwrap();
+        let started_by = |at| {
+            let hc = watcher();
+            retry(&hc, &space, "sp1", &owed, at);
+            agents_of(&hc.launched.into_inner())
+        };
+
+        let while_refused = started_by(8);
+        write_whole(
+            &space.dir().join("settings.json"),
+            r#"{"models": {"reviewers": {"security": "opus"}}}"#,
+        )
+        .unwrap();
+        let once_fixed = started_by(9);
+        findings::done(&space, repo.path(), None, Reviewer::Security, None, 10).unwrap();
+        let once_read = started_by(11);
+
+        assert_eq!(while_refused, Vec::<String>::new());
+        assert_eq!(once_fixed, ["security"]);
+        assert_eq!(once_read, ["verifier"]);
+    }
+
+    #[test]
+    fn retry_counts_no_clean_round_while_a_reviewers_model_is_refused() {
+        let settings = r#"{"review": {"clean_rounds": 2}, "models": {"reviewers": {"security": "contoso/large"}}}"#;
+        let (_state, repo, space, owed) = read_without_security(settings);
+
+        retry(&watcher(), &space, "sp1", &owed, 7);
+
+        assert_eq!(rounds_of(&space, &repo).len(), 1);
+    }
+
+    #[test]
+    fn of_run_starts_the_other_reviewers_when_one_has_a_model_heelr_refuses() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let space = Space::own(state.path(), "sp1").unwrap();
+        commit_settings(
+            &repo,
+            r#"{"models": {"reviewers": {"security": "contoso/large"}}}"#,
+        );
+        fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        deliver(&space, Some(repo.path()));
+        let hc = watcher();
+
+        let said = of_run(&hc, &space, "sp1", "fix-anchors", 5);
+
+        assert_eq!(agents_of(&hc.launched.borrow()), ["adversary", "standards"]);
+        assert!(said.owed.is_some());
+        assert!(
+            said.line.contains("the model for the security reviewer"),
+            "{}",
+            said.line
+        );
     }
 
     #[test]

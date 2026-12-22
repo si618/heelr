@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use heelr::error::Error;
 use heelr::hc::{CLI_LIMIT, HcCli};
 use heelr::roles::Command as Checked;
-use heelr::{checks, demo, roles, run, run_done, state, up};
+use heelr::{checks, demo, roles, run, run_done, settings, state, up};
 
 use crate::args::RunCommand;
 use crate::support::{heelr_program, render};
@@ -45,6 +45,7 @@ pub(crate) fn command(hc: &HcCli, command: RunCommand) -> anyhow::Result<(String
                 &brief,
                 worktree_from.as_deref(),
                 run::now(),
+                settings::file_from_env().as_deref(),
             )?;
             Ok((
                 demo::with_notice(

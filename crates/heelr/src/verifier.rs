@@ -15,9 +15,9 @@ use crate::hc::{
     Hc, Launch, REVIEW_LABEL, ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL, require_template,
     task_not_sent, terminal_name, verifier_template,
 };
-use crate::profile;
 use crate::review::{self, Round};
 use crate::reviewer;
+use crate::settings::Key;
 use crate::state::{Space, write_whole};
 
 /// What `heelr review verify` did: the verifiers Heelr started, and what they judge.
@@ -140,6 +140,7 @@ pub(crate) fn judge(
     if let Some(address) = reviewer::verifying(hc, space_id, &worktree)? {
         return Err(Error::VerifierRunning { worktree, address }.into());
     }
+    let runs = reviewer::runs_on(space, round, Key::ModelsVerifier)?;
     let verifiers = verifiers.max(1);
     findings::ask(space, &worktree, round.n, verifiers)?;
     let (threads, _) = findings::threads(space, &worktree, round.n)?;
@@ -179,7 +180,7 @@ pub(crate) fn judge(
         (ROUND_LABEL.to_string(), round.n.to_string()),
     ]
     .into_iter()
-    .chain(profile::label(fake, profile::DEFAULT))
+    .chain(runs.labels(fake))
     .chain(reviewer::demo_label(space))
     .collect();
     let parent = reviewer::parent(hc, space_id);
@@ -448,6 +449,19 @@ mod tests {
                 ("heelr.agent".to_string(), "claude-code".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn start_labels_the_verifier_with_its_model() {
+        let (state, repo, space) = found();
+        let file = state.path().join("settings.json");
+        std::fs::write(&file, r#"{"models": {"verifier": "opus"}}"#).unwrap();
+        let hc = shell();
+
+        start(&hc, &space.with_settings(Some(file)), "sp1", repo.path(), 1).unwrap();
+
+        let model = ("heelr.model".to_string(), "opus".to_string());
+        assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
     }
 
     #[test]

@@ -13,7 +13,8 @@ use crate::down::reflection::Outlook;
 use crate::error::Error;
 use crate::findings::{Reviewer, role_title};
 use crate::hc::{
-    AgentState, Hc, RUN_LABEL, Role, Seen, live_of, seen_in_space, space_of, space_shown,
+    AgentState, Hc, MODEL_LABEL, RUN_LABEL, Role, Seen, live_of, seen_in_space, space_of,
+    space_shown,
 };
 use crate::inbox::{self, Item};
 use crate::pause::{self, Paused, State};
@@ -97,6 +98,8 @@ pub struct Entry {
     pub address: String,
     /// The program in the terminal, as herdr-core names it: `claude-code`, or `bash`.
     pub agent: Option<String>,
+    /// The model Heelr started the agent on. `None` is the agent's own default.
+    pub model: Option<String>,
     /// What the agent reports: `working`, `blocked`, `idle`, or `done`. A shell reports nothing.
     pub status: Option<AgentState>,
     /// One line on the agent's current step, when it gives one.
@@ -168,6 +171,9 @@ impl Report {
                     .as_ref()
                     .map_or_else(String::new, |role| role_title(role, entry.reviewer)),
             );
+            if let Some(model) = &entry.model {
+                let _ = write!(line, " on {model}");
+            }
             if let Some(run) = &entry.run {
                 let _ = write!(line, " {run}");
             }
@@ -205,6 +211,7 @@ fn entries(seen: Vec<Seen>) -> Vec<Entry> {
                 reviewer,
                 reviewer_title: reviewer.map(Reviewer::title),
                 run: detail.labels.remove(RUN_LABEL),
+                model: detail.labels.remove(MODEL_LABEL),
                 progress: None,
                 delivery: None,
                 own: false,
@@ -1131,6 +1138,37 @@ mod tests {
         let text = report(&hc, &root(), Some("sp1"), 7, 9).unwrap().to_text();
 
         assert!(!text.contains("no drover"), "{text}");
+    }
+
+    #[test]
+    fn report_gives_a_terminals_model_from_its_label() {
+        let hc = FakeHc {
+            terminals: vec![
+                terminal("t3", &[(SPACE_LABEL, "sp1"), (ROLE_LABEL, "drover")]),
+                terminal(
+                    "t4",
+                    &[
+                        (SPACE_LABEL, "sp1"),
+                        (ROLE_LABEL, "worker"),
+                        (RUN_LABEL, "fix"),
+                        (MODEL_LABEL, "sonnet"),
+                    ],
+                ),
+            ],
+            ..FakeHc::default()
+        };
+
+        let report = report(&hc, &root(), Some("sp1"), 7, 9).unwrap();
+
+        let models: Vec<_> = report
+            .terminals
+            .iter()
+            .map(|entry| entry.model.as_deref())
+            .collect();
+        assert_eq!(models, [None, Some("sonnet")]);
+        let text = report.to_text();
+        assert!(text.contains("drover\n"), "{text}");
+        assert!(text.ends_with("worker on sonnet fix"), "{text}");
     }
 
     #[test]

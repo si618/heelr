@@ -85,10 +85,12 @@ export function applied(shown, change) {
 }
 
 /**
- * A setting's value as the dialog words it: a count as it is, and a switch as on or off.
- * @param {number | boolean} value
+ * A setting's value as the dialog words it: a count or text as it is, a switch as on or off,
+ * and text that nothing sets as none.
+ * @param {number | boolean | string} value
  */
 function settingText(value) {
+  if (value === "") return "none";
   if (typeof value !== "boolean") return String(value);
   return value ? "on" : "off";
 }
@@ -97,22 +99,27 @@ function settingText(value) {
  * A setting as a row: what it's called and decides on the left, and what its control
  * shows and asks for on the right. A count has `less` and `more`, and `less` is null at
  * 1, which is the least it takes. A switch has `turn`, the change that turns it the other
- * way, and `on`. `reset` is null for a setting the engineer's file doesn't set.
+ * way, and `on`. Text has none of these. `reset` is null for a setting the engineer's file
+ * doesn't set.
  * @param {Setting} setting
  */
 function settingRow(setting) {
   const { key, value } = setting;
   const to = (/** @type {number | boolean} */ next) => ({ key, value: next });
-  const count = typeof value === "boolean" ? null : value;
+  const count = typeof value === "number" ? value : null;
+  const how =
+    typeof value === "string"
+      ? ` Set it with \`heelr settings set ${key} <model>\`.`
+      : "";
   return {
     key,
     label: setting.label,
-    about: `${setting.about}. Default: ${settingText(setting.default)}.`,
+    about: `${setting.about}. Default: ${settingText(setting.default)}.${how}`,
     value: settingText(value),
     on: value === true,
     less: count !== null && count > 1 ? to(count - 1) : null,
     more: count !== null ? to(count + 1) : null,
-    turn: count === null ? to(!value) : null,
+    turn: typeof value === "boolean" ? to(!value) : null,
     reset: setting.set ? { key, value: null } : null,
   };
 }

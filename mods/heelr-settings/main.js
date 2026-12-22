@@ -227,6 +227,17 @@ export default class HeelrSettings extends View {
   }
 
   /**
+   * A setting's control. Text has none, so its value shows alone.
+   * @param {Theme} t
+   * @param {Row} row
+   */
+  control(t, row) {
+    if (row.turn) return this.toggle(t, row);
+    if (row.more) return this.stepper(t, row);
+    return div().text_size(13).text_color(t.foreground).child(row.value);
+  }
+
+  /**
    * One setting: what it is on the left, then `Reset` once the file sets it, then its
    * control.
    * @param {Theme} t
@@ -270,11 +281,7 @@ export default class HeelrSettings extends View {
             : [],
         ),
       )
-      .child(
-        div()
-          .flex_none()
-          .child(row.turn ? this.toggle(t, row) : this.stepper(t, row)),
-      );
+      .child(div().flex_none().child(this.control(t, row)));
   }
 
   /** @param {Context} _cx */

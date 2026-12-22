@@ -11,7 +11,7 @@ use super::unstarted::{self, Look};
 use super::untasked;
 use super::{Close, Closed, Owed, ReviewRole, Said, heading};
 use crate::checks;
-use crate::error::Error;
+use crate::error::{Error, error_of};
 use crate::findings::{self, Reviewer, Thread, Verdict};
 use crate::fixes::{self, Reached};
 use crate::git;
@@ -73,7 +73,8 @@ pub(super) enum Advanced {
 /// rounds in a row than the review has, and starts a reviewer for the latest round that no
 /// reviewer was started for. A brief in the space's
 /// state folder says a reviewer was started for a round. An error gives back `delivered`,
-/// so the round is opened when the watcher tries again. With no reviewer running or started,
+/// so the round is opened when the watcher tries again, unless a reviewer's model was refused.
+/// With no reviewer running or started,
 /// and no findings on their way to a worker, it says how the review ended. Findings their
 /// worker didn't take stop the review, and that goes to `news` as soon as it's found, so
 /// it isn't lost when the step waits or fails after it.
@@ -92,6 +93,9 @@ pub(super) fn advance(
     news: &mut Option<Closed>,
 ) -> Result<Advanced, (anyhow::Error, Option<PathBuf>)> {
     let owed = || delivered.map(Path::to_path_buf);
+    // Whether a reviewer's model was refused. The round holds the delivery then, and trying
+    // again mustn't open another over what the worker does meanwhile.
+    let mut refusal = false;
     // Whether a task that `hc` didn't send still waits, so the review is tried again.
     let mut untasked_wait = false;
     let mut step = || -> anyhow::Result<Advanced> {
@@ -270,14 +274,20 @@ pub(super) fn advance(
             // `standards` starts last, so its brief names only the reviewers that started.
             on.sort_by_key(|reviewer| *reviewer == Reviewer::Standards);
             let mut before = Vec::new();
+            let mut refused = None;
             for reviewer in on {
-                let reading =
-                    reviewer::read(hc, space, space_id, worktree, &rounds, reviewer, &before)
-                        .inspect_err(|_| {
-                            if opened.is_some() && !started {
-                                lines.push(format!("{heading}: opened"));
-                            }
-                        })?;
+                let read =
+                    reviewer::read(hc, space, space_id, worktree, &rounds, reviewer, &before);
+                // A model Heelr refuses stops its own reviewer, and the others still start.
+                if matches!(error_of(&read), Some(Error::Settings { .. })) {
+                    refused = refused.or(read.err());
+                    continue;
+                }
+                let reading = read.inspect_err(|_| {
+                    if opened.is_some() && !started {
+                        lines.push(format!("{heading}: opened"));
+                    }
+                })?;
                 let mut line = format!("{heading}: {}", reading.started_line(&reviewer.title()));
                 if !reading.task_sent {
                     let _ = write!(
@@ -306,6 +316,13 @@ pub(super) fn advance(
                 started = true;
                 before.push(reviewer);
             }
+            if let Some(error) = refused {
+                refusal = true;
+                if opened.is_some() && !started {
+                    lines.push(format!("{heading}: opened"));
+                }
+                return Err(error);
+            }
         }
         if started {
             return finished(&|| Ok(None));
@@ -320,7 +337,7 @@ pub(super) fn advance(
         Ok(Advanced::Done { closed: None }) if untasked_wait => {
             Ok(Advanced::Waiting { delivered: None })
         }
-        advanced => advanced.map_err(|error| (error, owed())),
+        advanced => advanced.map_err(|error| (error, owed().filter(|_| !refusal))),
     }
 }
 
@@ -362,7 +379,10 @@ fn read_again(
         return Ok(None);
     };
     let wanted = clean_rounds(space, last)?;
-    if wanted <= 1 || fixes::last_delivered(space, &last.root)?.is_none() {
+    if wanted <= 1
+        || fixes::last_delivered(space, &last.root)?.is_none()
+        || lacks_reviewer(space, worktree, last)?
+    {
         return Ok(None);
     }
     let mut clean = 0;
@@ -700,8 +720,25 @@ fn reviewer_said_done(
     Ok(reviewers.iter().any(|done| done.reviewer == reviewer))
 }
 
-/// The latest round whose reviewer said it read the round, that has a finding no verifier
-/// judged, and that no verifier was started for.
+/// Whether `round` kept a list of reviewers with one that hasn't started and that the base leaves
+/// on, such as one whose model Heelr refuses.
+pub(super) fn lacks_reviewer(space: &Space, worktree: &str, round: &Round) -> anyhow::Result<bool> {
+    if !space.reviewers(worktree, round.n).is_file() {
+        return Ok(false);
+    }
+    for reviewer in reviewers::of_round(space, worktree, round.n)? {
+        if !space.started(worktree, round.n, reviewer)
+            && !reviewer_said_done(space, worktree, round.n, reviewer)?
+            && reviewer_on(space, round, reviewer)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The latest round that a reviewer read, with a finding no verifier judged or was started for.
+/// Verifiers start once for a round, so the latest waits for a reviewer that couldn't start.
 fn to_verify<'a>(
     space: &Space,
     worktree: &str,
@@ -720,7 +757,8 @@ fn to_verify<'a>(
                 space.started(worktree, round.n, reviewer)
                     && !reviewers.iter().any(|done| done.reviewer == reviewer)
             });
-        if reading {
+        let latest = rounds.last().is_some_and(|last| last.n == round.n);
+        if reading || (latest && lacks_reviewer(space, worktree, round)?) {
             return Ok(None);
         }
         let waiting = threads.iter().any(Thread::awaits_verdict);

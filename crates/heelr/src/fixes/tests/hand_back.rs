@@ -464,3 +464,15 @@ fn hand_back_hands_nothing_back_to_a_run_that_is_done() {
     );
     assert!(!space.fixes(&name_of(&repo), 1).exists());
 }
+
+#[test]
+fn hand_back_keeps_the_model_of_the_workers_session() {
+    let (state, repo, space) = confirmed();
+    record_session_on(&space, state.path(), Some("sonnet"));
+    let hc = without_worker();
+
+    hand_round_one_back(&hc, &space, &repo).unwrap().unwrap();
+
+    let model = ("heelr.model".to_string(), "sonnet".to_string());
+    assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+}

@@ -13,13 +13,13 @@ use crate::hc::{
     task_not_sent,
 };
 use crate::playbook::{self, Playbook};
-use crate::profile;
+use crate::profile::{self, Runs};
 use crate::reflect::reflector::{self, Unfinished, show_command};
 use crate::reflect::suggestions;
 use crate::reviewers::{self, ReviewerFile};
 use crate::roles::Command;
 use crate::run;
-use crate::settings::{self, Key, Place, Value};
+use crate::settings::{self, Key, Levels, Place, Value};
 use crate::skills::Skills;
 use crate::state::{Space, write_whole};
 
@@ -292,7 +292,7 @@ pub fn up_with_options(
         let changes: Vec<(Key, Option<Value>)> = options
             .set
             .iter()
-            .map(|&(key, value)| (key, Some(value)))
+            .map(|(key, value)| (*key, Some(value.clone())))
             .collect();
         settings::write(
             hc,
@@ -307,7 +307,6 @@ pub fn up_with_options(
         reviewers: named.map_or(&[], |(_, reviewers)| reviewers),
         default: options.default,
         prompt: options.prompt,
-        reads_settings: true,
         settings: options.settings,
         cwd: options.folder.map(Path::to_path_buf),
         ..Extras::default()
@@ -375,9 +374,8 @@ pub(crate) struct Extras<'a> {
     pub prompt: Option<&'a str>,
     /// Whether the drover's agent is a fake agent, which needs no model.
     pub fake: bool,
-    /// Whether the space reads its settings levels. A demo reads none.
-    pub reads_settings: bool,
-    /// The engineer's settings file, which the space reads as its user level.
+    /// The engineer's settings file, which the space reads as its user level. A demo reads
+    /// its models alone.
     pub settings: Option<&'a Path>,
 }
 
@@ -493,15 +491,10 @@ pub(crate) fn up_with(
         .map(|suggestion| suggestion.id)
         .collect();
     let unfinished = reflector::unfinished(&folder, &terminals)?;
-    let settings = if extras.reads_settings {
-        settings_lines(
-            &folder
-                .clone()
-                .with_settings(extras.settings.map(Path::to_path_buf)),
-        )
-    } else {
-        Vec::new()
-    };
+    let reads = folder
+        .clone()
+        .with_settings(extras.settings.map(Path::to_path_buf));
+    let (settings, levels) = settings_lines(&reads);
     let drover = with_role(&terminals, &Role::Drover);
     let template = drover_template(extras.fake);
     match (&drover, extras.playbook) {
@@ -517,6 +510,10 @@ pub(crate) fn up_with(
         (Some(_), None) => {}
         (None, _) => require_template(hc, template)?,
     }
+    let runs = match &drover {
+        Some(_) => Runs::default(),
+        None => settings::runs_in(&reads, Key::ModelsDrover, extras.cwd.as_deref(), &levels)?,
+    };
     let watcher_cwd = start_folder(extras.cwd.as_deref(), drover.is_some())?;
     // A `heelr down --drover` whose kill failed leaves the drover live with `heelr.done`,
     // and with it a later end of this drover would be no news.
@@ -633,7 +630,7 @@ pub(crate) fn up_with(
         playbook.as_deref(),
         &live_runs(&terminals, &folder),
         &folder.briefs(),
-        profile::named(profile::DEFAULT)
+        profile::named(&runs.agent)
             .filter(|_| !extras.fake)
             .and_then(|profile| profile.news_wait),
         prompt.as_deref(),
@@ -646,7 +643,7 @@ pub(crate) fn up_with(
             (ROLE_LABEL.to_string(), Role::Drover.into()),
         ]
         .into_iter()
-        .chain(profile::label(extras.fake, profile::DEFAULT))
+        .chain(runs.labels(extras.fake))
         .chain(extras.labels.iter().cloned())
         .collect(),
         parent: Parent::None,
@@ -676,17 +673,20 @@ pub(crate) fn up_with(
     })
 }
 
-/// What `heelr up` says of `space`'s settings levels: the news reading them posted. A level that can't be read is said,
-/// and starts the space all the same, as every other reader would refuse it.
-fn settings_lines(space: &Space) -> Vec<String> {
-    match settings::levels(space, run::now()) {
-        Ok(levels) => levels
-            .news
+/// What `heelr up` says of `space`'s settings, and the levels its drover's model comes from.
+/// When either can't be read, the lines say so, and the space starts all the same.
+fn settings_lines(space: &Space) -> (Vec<String>, Levels) {
+    let models = settings::levels_with_models(space);
+    let all = settings::levels(space, run::now());
+    let lines = match all.as_ref().err().or(models.as_ref().err()) {
+        Some(error) => vec![format!("couldn't read them: {error:#}")],
+        None => all
             .iter()
+            .flat_map(|levels| &levels.news)
             .filter_map(|news| news.detail.clone())
             .collect(),
-        Err(error) => vec![format!("couldn't read them: {error:#}")],
-    }
+    };
+    (lines, models.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -780,6 +780,57 @@ mod tests {
                 ("heelr.role".to_string(), "drover".to_string()),
                 ("heelr.agent".to_string(), "claude-code".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn up_starts_the_drover_on_its_model_and_refuses_one_it_cannot_use() {
+        let state = tempfile::tempdir().unwrap();
+        let file = state.path().join("settings.json");
+        let up_on = |model: &str| {
+            let text = format!(r#"{{"models": {{"drover": "{model}"}}}}"#);
+            std::fs::write(&file, text).unwrap();
+            let options = Options {
+                settings: Some(&file),
+                ..Options::default()
+            };
+            let hc = shell();
+            let up = up_with_options(&hc, state.path(), None, Path::new("heelr"), false, &options);
+            (up, hc)
+        };
+
+        let (refused, idle) = up_on("contoso/large");
+        let (started, hc) = up_on("opus");
+
+        assert_matches!(error_of(&refused), Some(Error::Settings { .. }));
+        assert!(idle.launched.borrow().is_empty());
+        assert!(idle.programs.borrow().is_empty());
+        started.unwrap();
+        let model = ("heelr.model".to_string(), "opus".to_string());
+        assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+    }
+
+    #[test]
+    fn up_starts_the_drover_on_its_model_when_another_setting_is_wrong_and_says_so() {
+        let state = tempfile::tempdir().unwrap();
+        let file = state.path().join("settings.json");
+        let text = r#"{"news": {"days": 0}, "models": {"drover": "opus"}}"#;
+        std::fs::write(&file, text).unwrap();
+        let options = Options {
+            settings: Some(&file),
+            ..Options::default()
+        };
+        let hc = shell();
+
+        let up =
+            up_with_options(&hc, state.path(), None, Path::new("heelr"), false, &options).unwrap();
+
+        let model = ("heelr.model".to_string(), "opus".to_string());
+        assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+        assert!(
+            up.settings[0].contains("`news.days` is 0"),
+            "{:?}",
+            up.settings
         );
     }
 
@@ -2109,7 +2160,10 @@ mod tests {
         let space = Space::new(state.path(), "sp1").unwrap();
         let place = Place::session(&space);
         let changes = place.log().read::<settings::Change>().unwrap().records;
-        let recorded: Vec<_> = changes.iter().map(|c| (c.key.as_str(), c.new)).collect();
+        let recorded: Vec<_> = changes
+            .iter()
+            .map(|c| (c.key.as_str(), c.new.clone()))
+            .collect();
         assert_eq!(
             recorded,
             [

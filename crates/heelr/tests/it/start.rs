@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::common::{HEELR, Herd, PATIENCE, with_role};
+use crate::common::{HEELR, Herd, PATIENCE, SPACE, with_role};
 
 /// Installs the worker's template with the command line `command`.
 fn install(herd: &Herd, command: &str) {
@@ -109,6 +109,31 @@ fn heelr_start_gives_its_terminal_to_the_agent_which_gets_its_task_and_reports_i
     assert_eq!(detail["labels"]["heelr.agent"], "claude-code");
     assert_eq!(session["agent"], "claude-code");
     assert!(herd.hc(&["read", &address]).contains("played its scenario"));
+}
+
+#[test]
+fn a_worker_runs_on_the_model_the_engineer_set_and_status_shows_it() {
+    let herd = Herd::start();
+    let bin = folder_with_claude(&herd);
+    install(
+        &herd,
+        &format!(
+            "export PATH='{}':\"$PATH\"; exec heelr start",
+            bin.display()
+        ),
+    );
+    herd.heelr(&["settings", "set", "models.worker", "sonnet"]);
+
+    let address = herd.start_run("fix-anchors", &json!([{ "say": "played its scenario" }]));
+
+    let detail = wait_for(&herd, &address, "the agent in the foreground", |detail| {
+        detail["foreground"]["name"] == "claude" && detail["turn"] == 1
+    });
+    let argv = detail["foreground"]["argv"].as_array().unwrap();
+    assert_eq!(argv[5..7], [json!("--model"), json!("sonnet")]);
+    assert_eq!(detail["labels"]["heelr.model"], "sonnet");
+    let text = herd.heelr(&["status", "--space", SPACE]);
+    assert!(text.contains("worker on sonnet fix-anchors"), "{text}");
 }
 
 #[test]

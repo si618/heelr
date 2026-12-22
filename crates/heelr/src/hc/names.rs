@@ -37,6 +37,9 @@ pub const ROLE_LABEL: &str = "heelr.role";
 /// The label that names the profile `heelr start` runs in a terminal. A terminal without one
 /// runs [`crate::profile::DEFAULT`].
 pub const AGENT_LABEL: &str = "heelr.agent";
+/// The label that names the model `heelr start` gives the terminal's agent. A terminal
+/// without one runs the agent's own default.
+pub const MODEL_LABEL: &str = "heelr.model";
 /// The label Heelr puts on a worker, to name the run it's doing.
 pub const RUN_LABEL: &str = "heelr.run";
 /// The label Heelr puts on a worker it starts again, to name the agent session the worker

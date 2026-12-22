@@ -9,29 +9,33 @@
 //!
 //! This module owns one platform difference: the config folder.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
 use crate::error::Error;
+use crate::findings::{Reviewer, kept};
+use crate::profile::Runs;
 use crate::state::{Platform, try_write_whole};
 
 #[cfg(test)]
 pub(crate) mod fixture;
 mod levels;
+mod models;
 mod profiles;
 mod seen;
 
 pub use levels::{
     CHANGES, Change, Level, Levels, Place, Written, count, levels, resolve, switch, write,
 };
+pub(crate) use models::{levels_with_models, runs, runs_at_head, runs_in};
 pub use profiles::{
     Compared, PROFILES, PROFILES_SEEN, compare_profiles, not_compared, profile_files,
 };
@@ -67,8 +71,11 @@ pub const CLEAN_AUTO: bool = false;
 /// Whether `heelr down` starts a reflection when nothing sets `reflect.on_down`.
 pub const REFLECT_ON_DOWN: bool = true;
 
-/// What a setting holds: a count, or a switch that's on or off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// What the name of each named reviewer's model starts with.
+const NAMED: &str = "models.reviewers.";
+
+/// What a setting holds: a count, a switch that's on or off, or text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(rename = "SettingValue", untagged))]
@@ -76,28 +83,31 @@ pub enum Value {
     /// A whole number from 1 up.
     Count(u32),
     Switch(bool),
+    /// A role's model. Empty is a model nothing sets.
+    Text(String),
 }
 
 impl Value {
-    const fn count(self) -> Option<u32> {
+    const fn count(&self) -> Option<u32> {
         match self {
-            Self::Count(count) => Some(count),
-            Self::Switch(_) => None,
+            Self::Count(count) => Some(*count),
+            Self::Switch(_) | Self::Text(_) => None,
         }
     }
 
-    const fn switch(self) -> Option<bool> {
+    const fn switch(&self) -> Option<bool> {
         match self {
-            Self::Switch(on) => Some(on),
-            Self::Count(_) => None,
+            Self::Switch(on) => Some(*on),
+            Self::Count(_) | Self::Text(_) => None,
         }
     }
 
     /// What a file holds for the value.
-    fn to_json(self) -> Json {
+    fn to_json(&self) -> Json {
         match self {
-            Self::Count(count) => Json::from(count),
-            Self::Switch(on) => Json::from(on),
+            Self::Count(count) => Json::from(*count),
+            Self::Switch(on) => Json::from(*on),
+            Self::Text(text) => Json::from(text.as_str()),
         }
     }
 }
@@ -108,33 +118,30 @@ impl fmt::Display for Value {
             Self::Count(count) => write!(f, "{count}"),
             Self::Switch(true) => f.write_str("on"),
             Self::Switch(false) => f.write_str("off"),
+            Self::Text(text) if text.is_empty() => f.write_str("none"),
+            // A file can hold any text, so a terminal never gets its control characters.
+            Self::Text(text) => write!(f, "{}", text.escape_debug()),
         }
     }
 }
 
-impl FromStr for Value {
-    type Err = String;
-
-    /// The value `heelr settings set` is given: a whole number from 1 up for a count, and
-    /// `true`, `false`, `on`, or `off` for a switch.
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
+impl From<&str> for Value {
+    /// The value `heelr settings set` is given, as text when it's no count or switch.
+    /// [`Key::check`] says whether a setting takes it.
+    fn from(text: &str) -> Self {
         match text {
-            "true" | "on" => Ok(Self::Switch(true)),
-            "false" | "off" => Ok(Self::Switch(false)),
-            _ => text
-                .parse::<u32>()
-                .ok()
-                .filter(|count| *count >= 1)
-                .map(Self::Count)
-                .ok_or_else(|| {
-                    "it takes a whole number from 1 up, or `true` or `false`".to_string()
-                }),
+            "true" | "on" => Self::Switch(true),
+            "false" | "off" => Self::Switch(false),
+            _ => match text.parse::<u32>() {
+                Ok(count) if count >= 1 => Self::Count(count),
+                _ => Self::Text(text.to_string()),
+            },
         }
     }
 }
 
 /// What one file sets. A setting the file leaves out is `None`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Set {
     /// `news.days`.
     pub news_days: Option<u32>,
@@ -148,10 +155,13 @@ pub struct Set {
     pub clean_auto: Option<bool>,
     /// `reflect.on_down`.
     pub reflect_on_down: Option<bool>,
+    /// `models.*`, each as the file has it. [`Runs`] checks one when a terminal needs it, so
+    /// a value it refuses stops nothing else that reads the file.
+    pub models: BTreeMap<Key, String>,
 }
 
 /// A setting Heelr reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Key {
     NewsDays,
     ReviewRounds,
@@ -159,30 +169,45 @@ pub enum Key {
     ReviewVerifiers,
     CleanAuto,
     ReflectOnDown,
+    ModelsDrover,
+    ModelsWorker,
+    ModelsReviewer,
+    ModelsVerifier,
+    /// `models.reviewers.<name>`.
+    ModelsNamed(Reviewer),
 }
 
 impl Key {
-    pub const ALL: [Self; 6] = [
+    /// Every setting but `models.reviewers.<name>`, which has one for each reviewer.
+    pub const ALL: [Self; 10] = [
         Self::NewsDays,
         Self::ReviewRounds,
         Self::ReviewCleanRounds,
         Self::ReviewVerifiers,
         Self::CleanAuto,
         Self::ReflectOnDown,
+        Self::ModelsDrover,
+        Self::ModelsWorker,
+        Self::ModelsReviewer,
+        Self::ModelsVerifier,
     ];
 
     /// Each setting's name, in the order of [`Self::ALL`].
-    pub const NAMES: [&'static str; 6] = [
+    pub const NAMES: [&'static str; 10] = [
         "news.days",
         "review.rounds",
         "review.clean_rounds",
         "review.verifiers",
         "clean.auto",
         "reflect.on_down",
+        "models.drover",
+        "models.worker",
+        "models.reviewer",
+        "models.verifier",
     ];
 
     /// The setting's name, such as `news.days`.
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::NewsDays => "news.days",
             Self::ReviewRounds => "review.rounds",
@@ -190,24 +215,54 @@ impl Key {
             Self::ReviewVerifiers => "review.verifiers",
             Self::CleanAuto => "clean.auto",
             Self::ReflectOnDown => "reflect.on_down",
+            Self::ModelsDrover => "models.drover",
+            Self::ModelsWorker => "models.worker",
+            Self::ModelsReviewer => "models.reviewer",
+            Self::ModelsVerifier => "models.verifier",
+            Self::ModelsNamed(reviewer) => kept(&format!("{NAMED}{}", reviewer.name())),
         }
     }
 
     /// The setting that `name` names.
-    pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|key| key.name() == name)
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that lists the settings when `name` is none of them.
+    pub fn named(name: &str) -> Result<Self, String> {
+        Self::from_name(name).ok_or_else(|| {
+            format!(
+                "`{name}` isn't a setting: one of {}, or {NAMED}<name>",
+                Self::NAMES.join(", ")
+            )
+        })
     }
 
-    /// The object in the file that holds the setting, and the setting's key in it.
-    const fn place(self) -> (&'static str, &'static str) {
-        match self {
-            Self::NewsDays => ("news", "days"),
-            Self::ReviewRounds => ("review", "rounds"),
-            Self::ReviewCleanRounds => ("review", "clean_rounds"),
-            Self::ReviewVerifiers => ("review", "verifiers"),
-            Self::CleanAuto => ("clean", "auto"),
-            Self::ReflectOnDown => ("reflect", "on_down"),
-        }
+    /// The setting that `name` names, when there is one.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let named = || {
+            let reviewer = Reviewer::named(name.strip_prefix(NAMED)?).ok()?;
+            Some(Self::ModelsNamed(reviewer)).filter(|key| key.name() == name)
+        };
+        Self::ALL
+            .into_iter()
+            .find(|key| key.name() == name)
+            .or_else(named)
+    }
+
+    /// Every setting to list for `sets`: [`Self::ALL`], then each named reviewer's model that
+    /// one of them holds.
+    pub(crate) fn every(sets: &[&Set]) -> Vec<Self> {
+        let named: BTreeSet<Self> = sets
+            .iter()
+            .flat_map(|set| set.models.keys().copied())
+            .filter(|key| matches!(key, Self::ModelsNamed(_)))
+            .collect();
+        Self::ALL.into_iter().chain(named).collect()
+    }
+
+    /// The keys that lead to the setting in the file, one inside another.
+    fn path(self) -> Vec<&'static str> {
+        self.name().split('.').collect()
     }
 
     /// The value the setting has when nothing sets it.
@@ -219,29 +274,49 @@ impl Key {
             Self::ReviewVerifiers => Value::Count(REVIEW_VERIFIERS),
             Self::CleanAuto => Value::Switch(CLEAN_AUTO),
             Self::ReflectOnDown => Value::Switch(REFLECT_ON_DOWN),
+            Self::ModelsDrover
+            | Self::ModelsWorker
+            | Self::ModelsReviewer
+            | Self::ModelsVerifier
+            | Self::ModelsNamed(_) => Value::Text(String::new()),
         }
     }
 
     /// What the setting takes, as an error says it.
     pub const fn takes(self) -> &'static str {
-        match self.default() {
-            Value::Count(_) => "a whole number from 1 up",
-            Value::Switch(_) => "`true` or `false`",
+        match self {
+            Self::NewsDays
+            | Self::ReviewRounds
+            | Self::ReviewCleanRounds
+            | Self::ReviewVerifiers => "a whole number from 1 up",
+            Self::CleanAuto | Self::ReflectOnDown => "`true` or `false`",
+            Self::ModelsDrover
+            | Self::ModelsWorker
+            | Self::ModelsReviewer
+            | Self::ModelsVerifier
+            | Self::ModelsNamed(_) => "a model, such as `opus`",
         }
     }
 
-    /// Whether `value` is one the setting takes: a count from 1 up for a count, and a
-    /// switch for a switch.
-    pub const fn accepts(self, value: Value) -> bool {
+    /// Checks that `value` is one the setting takes: a count from 1 up for a count, a switch
+    /// for a switch, and text that [`Runs`] reads for a model.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that names the setting and what it takes.
+    pub fn check(self, value: &Value) -> Result<(), String> {
         match (self.default(), value) {
-            (Value::Count(_), Value::Count(count)) => count >= 1,
-            (Value::Switch(_), Value::Switch(_)) => true,
-            _ => false,
+            (Value::Count(_), Value::Count(1..)) | (Value::Switch(_), Value::Switch(_)) => Ok(()),
+            (Value::Text(_), Value::Text(text)) => text
+                .parse::<Runs>()
+                .map(|_| ())
+                .map_err(|reason| format!("`{}` can't be `{text}`: {reason}", self.name())),
+            _ => Err(format!("`{}` takes {}", self.name(), self.takes())),
         }
     }
 
     /// The value a file's `json` gives the setting. `None` when it isn't one the setting
-    /// takes.
+    /// takes. A model is read by [`parse_models`] instead.
     fn read(self, json: &Json) -> Option<Value> {
         let value = match self.default() {
             Value::Count(_) => json
@@ -249,8 +324,9 @@ impl Key {
                 .and_then(|count| u32::try_from(count).ok())
                 .map(Value::Count),
             Value::Switch(_) => json.as_bool().map(Value::Switch),
+            Value::Text(_) => None,
         }?;
-        self.accepts(value).then_some(value)
+        self.check(&value).ok().map(|()| value)
     }
 
     /// Whether a flag on a command can set it. Only `news.days` takes one, as
@@ -266,12 +342,19 @@ impl Key {
     pub const fn takes_repository(self) -> bool {
         matches!(
             self,
-            Self::ReviewRounds | Self::ReviewCleanRounds | Self::ReviewVerifiers
+            Self::ReviewRounds
+                | Self::ReviewCleanRounds
+                | Self::ReviewVerifiers
+                | Self::ModelsDrover
+                | Self::ModelsWorker
+                | Self::ModelsReviewer
+                | Self::ModelsVerifier
+                | Self::ModelsNamed(_)
         )
     }
 
     /// What a panel calls the setting.
-    const fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
             Self::NewsDays => "Days of news",
             Self::ReviewRounds => "Review rounds",
@@ -279,7 +362,13 @@ impl Key {
             Self::ReviewVerifiers => "Verifiers",
             Self::CleanAuto => "Clean up on its own",
             Self::ReflectOnDown => "Reflect at the end",
+            Self::ModelsDrover => "Drover's model",
+            Self::ModelsWorker => "Workers' model",
+            Self::ModelsReviewer => "Reviewers' model",
+            Self::ModelsVerifier => "Verifiers' model",
+            Self::ModelsNamed(reviewer) => return format!("Model of the {}", reviewer.title()),
         }
+        .to_string()
     }
 
     /// What the setting decides, in one line.
@@ -301,6 +390,21 @@ impl Key {
             Self::ReflectOnDown => {
                 "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
             }
+            Self::ModelsDrover => {
+                "The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default"
+            }
+            Self::ModelsWorker => {
+                "The model a worker starts on, such as `sonnet`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default"
+            }
+            Self::ModelsReviewer => {
+                "The model each reviewer starts on. A repository's `.heelr.json` wins over it, and with neither it's the workers' model"
+            }
+            Self::ModelsVerifier => {
+                "The model each verifier starts on. A repository's `.heelr.json` wins over it, and with neither it's the reviewers' model"
+            }
+            Self::ModelsNamed(_) => {
+                "The model this reviewer starts on, in place of the other reviewers' model. A repository's `.heelr.json` wins over it"
+            }
         }
     }
 
@@ -313,6 +417,11 @@ impl Key {
             Self::ReviewVerifiers => set.review_verifiers.map(Value::Count),
             Self::CleanAuto => set.clean_auto.map(Value::Switch),
             Self::ReflectOnDown => set.reflect_on_down.map(Value::Switch),
+            Self::ModelsDrover
+            | Self::ModelsWorker
+            | Self::ModelsReviewer
+            | Self::ModelsVerifier
+            | Self::ModelsNamed(_) => set.models.get(&self).cloned().map(Value::Text),
         }
     }
 }
@@ -335,7 +444,7 @@ pub struct Setting {
     /// The setting's name, such as `news.days`, which `heelr settings set` takes.
     pub key: &'static str,
     /// What a panel calls it.
-    pub label: &'static str,
+    pub label: String,
     /// What it decides, in one line.
     pub about: &'static str,
     /// The value in effect: the file's, else the default.
@@ -381,7 +490,7 @@ pub fn no_config_folder() -> anyhow::Error {
 pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
     let file = file.ok_or_else(no_config_folder)?;
     let set = read(Some(file))?;
-    let settings = Key::ALL
+    let settings = Key::every(&[&set])
         .into_iter()
         .map(|key| Setting {
             key: key.name(),
@@ -419,7 +528,7 @@ pub(crate) struct Rewritten {
 pub(crate) fn rewrite(
     file: &Path,
     key: Key,
-    value: Option<Value>,
+    value: Option<&Value>,
     afresh: bool,
 ) -> anyhow::Result<Rewritten> {
     let refused = |reason: String| Error::Settings {
@@ -443,32 +552,15 @@ pub(crate) fn rewrite(
     let old = key.of(&parse(text, file)?);
     let mut whole: Json =
         serde_json::from_str(text).map_err(|source| refused(source.to_string()))?;
-    let (group, name) = key.place();
     let top = whole
         .as_object_mut()
         .ok_or_else(|| refused("it isn't a JSON object".to_string()))?;
     match value {
-        Some(value) if !key.accepts(value) => {
-            return Err(refused(format!("`{}` takes {}", key.name(), key.takes())).into());
-        }
         Some(value) => {
-            let held = top.entry(group).or_insert_with(|| Json::Object(Map::new()));
-            // `"review": false` isn't an object, and the engineer's file has no use for it.
-            if !held.is_object() {
-                *held = Json::Object(Map::new());
-            }
-            if let Some(held) = held.as_object_mut() {
-                held.insert(name.to_string(), value.to_json());
-            }
+            key.check(value).map_err(refused)?;
+            insert(top, &key.path(), value.to_json());
         }
-        None => {
-            if let Some(held) = top.get_mut(group).and_then(Json::as_object_mut) {
-                held.remove(name);
-                if held.is_empty() {
-                    top.remove(group);
-                }
-            }
-        }
+        None => remove(top, &key.path()),
     }
     let mut text =
         serde_json::to_string_pretty(&whole).map_err(|source| refused(source.to_string()))?;
@@ -479,6 +571,36 @@ pub(crate) fn rewrite(
         before,
         afresh,
     })
+}
+
+/// Puts `value` at `path` in `held`, making each object on the way.
+fn insert(held: &mut Map<String, Json>, path: &[&str], value: Json) {
+    let [name, rest @ ..] = path else { return };
+    if rest.is_empty() {
+        held.insert((*name).to_string(), value);
+        return;
+    }
+    let inner = held.entry(*name).or_insert(Json::Null);
+    // `"review": false` isn't an object, and the engineer's file has no use for it.
+    if !inner.is_object() {
+        *inner = Json::Object(Map::new());
+    }
+    if let Some(inner) = inner.as_object_mut() {
+        insert(inner, rest, value);
+    }
+}
+
+/// Removes what's at `path` in `held`, and each object that leaves empty.
+fn remove(held: &mut Map<String, Json>, path: &[&str]) {
+    let [name, rest @ ..] = path else { return };
+    if rest.is_empty() {
+        held.remove(*name);
+    } else if let Some(inner) = held.get_mut(*name).and_then(Json::as_object_mut) {
+        remove(inner, rest);
+        if inner.is_empty() {
+            held.remove(*name);
+        }
+    }
 }
 
 /// The engineer's settings file, in Heelr's config [`folder`]. `None` when no variable names
@@ -533,6 +655,14 @@ pub fn file_from_env() -> Option<PathBuf> {
 /// Returns [`Error::Settings`] when the file is there and can't be read, or holds settings that
 /// [`parse`] refuses.
 pub fn read(path: Option<&Path>) -> Result<Set, Error> {
+    read_with(path, parse)
+}
+
+/// [`read`], with `parse` to read the file's text.
+fn read_with(
+    path: Option<&Path>,
+    parse: impl FnOnce(&str, &Path) -> Result<Set, Error>,
+) -> Result<Set, Error> {
     let Some(path) = path else {
         return Ok(Set::default());
     };
@@ -560,31 +690,84 @@ pub fn parse(text: &str, path: &Path) -> Result<Set, Error> {
         path: path.to_path_buf(),
         reason,
     };
-    let file: Json = serde_json::from_str(text).map_err(|source| refused(source.to_string()))?;
-    if !file.is_object() {
-        return Err(refused("it isn't a JSON object".to_string()));
-    }
-    let held = |key: Key| {
-        let (group, name) = key.place();
-        match file.get(group).and_then(|group| group.get(name)) {
-            None => Ok(None),
-            Some(json) => key.read(json).map(Some).ok_or_else(|| {
-                refused(format!(
-                    "`{}` is {json}, and it takes {}",
-                    key.name(),
-                    key.takes()
-                ))
-            }),
-        }
+    let file = object(text, path)?;
+    let held = |key: Key| match at(&file, key) {
+        None => Ok(None),
+        Some(json) => key.read(json).map(Some).ok_or_else(|| {
+            refused(format!(
+                "`{}` is {json}, and it takes {}",
+                key.name(),
+                key.takes()
+            ))
+        }),
     };
     Ok(Set {
-        news_days: held(Key::NewsDays)?.and_then(Value::count),
-        review_rounds: held(Key::ReviewRounds)?.and_then(Value::count),
-        review_clean_rounds: held(Key::ReviewCleanRounds)?.and_then(Value::count),
-        review_verifiers: held(Key::ReviewVerifiers)?.and_then(Value::count),
-        clean_auto: held(Key::CleanAuto)?.and_then(Value::switch),
-        reflect_on_down: held(Key::ReflectOnDown)?.and_then(Value::switch),
+        news_days: held(Key::NewsDays)?.and_then(|value| value.count()),
+        review_rounds: held(Key::ReviewRounds)?.and_then(|value| value.count()),
+        review_clean_rounds: held(Key::ReviewCleanRounds)?.and_then(|value| value.count()),
+        review_verifiers: held(Key::ReviewVerifiers)?.and_then(|value| value.count()),
+        clean_auto: held(Key::CleanAuto)?.and_then(|value| value.switch()),
+        reflect_on_down: held(Key::ReflectOnDown)?.and_then(|value| value.switch()),
+        models: models_in(&file),
     })
+}
+
+/// What `text` sets of `models` alone, for a terminal that needs nothing else of the file, so
+/// a count it gives a wrong value stops no agent.
+///
+/// # Errors
+///
+/// Returns [`Error::Settings`] when `text` isn't a JSON object.
+pub(crate) fn parse_models(text: &str, path: &Path) -> Result<Set, Error> {
+    Ok(Set {
+        models: models_in(&object(text, path)?),
+        ..Set::default()
+    })
+}
+
+/// The JSON object that `text` holds.
+fn object(text: &str, path: &Path) -> Result<Json, Error> {
+    let refused = |reason: String| Error::Settings {
+        path: path.to_path_buf(),
+        reason,
+    };
+    let file: Json = serde_json::from_str(text).map_err(|source| refused(source.to_string()))?;
+    if file.is_object() {
+        Ok(file)
+    } else {
+        Err(refused("it isn't a JSON object".to_string()))
+    }
+}
+
+/// What `file` holds for `key`.
+fn at(file: &Json, key: Key) -> Option<&Json> {
+    key.path()
+        .iter()
+        .try_fold(file, |held, name| held.get(name))
+}
+
+/// Each model `file` names, unchecked, with JSON that isn't text kept as it's written. A
+/// reviewer whose name no playbook can use is ignored, as an unknown key is.
+fn models_in(file: &Json) -> BTreeMap<Key, String> {
+    let named = file
+        .pointer("/models/reviewers")
+        .and_then(Json::as_object)
+        .into_iter()
+        .flat_map(Map::keys)
+        .filter_map(|name| Key::from_name(&format!("{NAMED}{name}")));
+    Key::ALL
+        .into_iter()
+        .filter(|key| matches!(key.default(), Value::Text(_)))
+        .chain(named)
+        .filter_map(|key| {
+            let value = match at(file, key)? {
+                Json::Null => return None,
+                Json::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            (!value.is_empty()).then_some((key, value))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -684,7 +867,7 @@ mod tests {
 
     #[test]
     fn parse_reads_each_setting_and_ignores_a_key_it_does_not_know() {
-        let text = r#"{"news": {"days": 14, "later": true}, "review": {"rounds": 5, "clean_rounds": 2, "verifiers": 3}, "clean": {"auto": true}, "reflect": {"on_down": false}, "other": 1}"#;
+        let text = r#"{"news": {"days": 14, "later": true}, "review": {"rounds": 5, "clean_rounds": 2, "verifiers": 3}, "clean": {"auto": true}, "reflect": {"on_down": false}, "models": {"worker": "sonnet", "drover": "", "verifier": null, "reviewers": {"sceptic": "opus", "Not A Name": "x"}}, "other": 1}"#;
 
         let set = parse(text, Path::new("settings.json")).unwrap();
 
@@ -697,6 +880,13 @@ mod tests {
                 review_verifiers: Some(3),
                 clean_auto: Some(true),
                 reflect_on_down: Some(false),
+                models: BTreeMap::from([
+                    (Key::ModelsWorker, "sonnet".to_string()),
+                    (
+                        Key::ModelsNamed(Reviewer::Named("sceptic")),
+                        "opus".to_string()
+                    ),
+                ]),
             }
         );
     }
@@ -748,27 +938,40 @@ mod tests {
     }
 
     #[test]
-    fn value_from_str_reads_a_count_or_a_switch_and_nothing_else() {
-        let read: Vec<_> = ["14", "true", "on", "false", "off"]
-            .iter()
-            .map(|text| text.parse::<Value>())
-            .collect();
-        let refused: Vec<_> = ["0", "-1", "1.5", "yes", ""]
-            .iter()
-            .filter(|text| text.parse::<Value>().is_ok())
-            .collect();
+    fn value_from_text_is_a_count_a_switch_or_text() {
+        let read = ["14", "true", "on", "false", "off", "0", "opus"].map(Value::from);
 
         assert_eq!(
             read,
             [
-                Ok(Value::Count(14)),
-                Ok(Value::Switch(true)),
-                Ok(Value::Switch(true)),
-                Ok(Value::Switch(false)),
-                Ok(Value::Switch(false)),
+                Value::Count(14),
+                Value::Switch(true),
+                Value::Switch(true),
+                Value::Switch(false),
+                Value::Switch(false),
+                Value::Text("0".to_string()),
+                Value::Text("opus".to_string()),
             ]
         );
-        assert_eq!(refused, Vec::<&&str>::new());
+    }
+
+    #[test]
+    fn check_refuses_what_a_setting_does_not_take() {
+        let check = |key: Key, text: &str| key.check(&Value::from(text));
+
+        assert_eq!(check(Key::ModelsWorker, "claude-code/opus[1m]"), Ok(()));
+        assert_eq!(
+            check(Key::NewsDays, "0").unwrap_err(),
+            "`news.days` takes a whole number from 1 up"
+        );
+        assert_eq!(
+            check(Key::ModelsWorker, "4").unwrap_err(),
+            "`models.worker` takes a model, such as `opus`"
+        );
+        assert_eq!(
+            check(Key::ModelsWorker, "contoso/large").unwrap_err(),
+            "`models.worker` can't be `contoso/large`: it names the agent `contoso`, which this `heelr` has no profile for: it has `claude-code`"
+        );
     }
 
     #[test]
@@ -805,6 +1008,18 @@ mod tests {
         assert_matches!(&error, Error::Settings { path: named, .. } if *named == path);
     }
 
+    /// The setting of a model that nothing sets.
+    fn no_model(key: Key) -> Setting {
+        Setting {
+            key: key.name(),
+            label: key.label(),
+            about: key.about(),
+            value: Value::Text(String::new()),
+            default: Value::Text(String::new()),
+            set: false,
+        }
+    }
+
     fn shown(file: &Path, days: (u32, bool), rounds: (u32, bool)) -> Shown {
         shown_with(file, days, rounds, (false, false))
     }
@@ -821,7 +1036,7 @@ mod tests {
             settings: vec![
                 Setting {
                     key: "news.days",
-                    label: "Days of news",
+                    label: "Days of news".to_string(),
                     about: "How many days of news `heelr status` and the panel show",
                     value: Value::Count(days.0),
                     default: Value::Count(7),
@@ -829,7 +1044,7 @@ mod tests {
                 },
                 Setting {
                     key: "review.rounds",
-                    label: "Review rounds",
+                    label: "Review rounds".to_string(),
                     about: "How many rounds in a row hand findings back to a worker before a review stops. A repository's `.heelr.json` wins over it",
                     value: Value::Count(rounds.0),
                     default: Value::Count(3),
@@ -837,7 +1052,7 @@ mod tests {
                 },
                 Setting {
                     key: "review.clean_rounds",
-                    label: "Clean review rounds",
+                    label: "Clean review rounds".to_string(),
                     about: "How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
@@ -845,7 +1060,7 @@ mod tests {
                 },
                 Setting {
                     key: "review.verifiers",
-                    label: "Verifiers",
+                    label: "Verifiers".to_string(),
                     about: "How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it",
                     value: Value::Count(1),
                     default: Value::Count(1),
@@ -853,7 +1068,7 @@ mod tests {
                 },
                 Setting {
                     key: "clean.auto",
-                    label: "Clean up on its own",
+                    label: "Clean up on its own".to_string(),
                     about: "Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows",
                     value: Value::Switch(auto.0),
                     default: Value::Switch(false),
@@ -861,12 +1076,16 @@ mod tests {
                 },
                 Setting {
                     key: "reflect.on_down",
-                    label: "Reflect at the end",
+                    label: "Reflect at the end".to_string(),
                     about: "Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read",
                     value: Value::Switch(true),
                     default: Value::Switch(true),
                     set: false,
                 },
+                no_model(Key::ModelsDrover),
+                no_model(Key::ModelsWorker),
+                no_model(Key::ModelsReviewer),
+                no_model(Key::ModelsVerifier),
             ],
         }
     }
@@ -883,10 +1102,19 @@ mod tests {
                 Some(Key::ReviewCleanRounds),
                 Some(Key::ReviewVerifiers),
                 Some(Key::CleanAuto),
-                Some(Key::ReflectOnDown)
+                Some(Key::ReflectOnDown),
+                Some(Key::ModelsDrover),
+                Some(Key::ModelsWorker),
+                Some(Key::ModelsReviewer),
+                Some(Key::ModelsVerifier),
             ]
         );
         assert_eq!(Key::from_name("news"), None);
+        assert_eq!(
+            Key::from_name("models.reviewers.sceptic"),
+            Some(Key::ModelsNamed(Reviewer::Named("sceptic")))
+        );
+        assert_eq!(Key::from_name("models.reviewers.Not A Name"), None);
     }
 
     #[test]
@@ -931,13 +1159,17 @@ mod tests {
              review.clean_rounds 1    the default: How many rounds in a row with nothing to fix end a review as ready. A repository's `.heelr.json` wins over it\n\
              review.verifiers    1    the default: How many verifiers vote on each finding of a round. More than half of them decide it. A repository's `.heelr.json` wins over it\n\
              clean.auto          off  the default: Whether a space's watcher removes what `heelr clean --yes` removes, once it's older than the news `news.days` shows\n\
-             reflect.on_down     on   the default: Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read"
+             reflect.on_down     on   the default: Whether `heelr down` starts an agent that reads what the space's agents learned and suggests changes, when there's something to read\n\
+             models.drover       none the default: The model the drover starts on, such as `opus`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
+             models.worker       none the default: The model a worker starts on, such as `sonnet`. A repository's `.heelr.json` wins over it, and with neither it's the agent's own default\n\
+             models.reviewer     none the default: The model each reviewer starts on. A repository's `.heelr.json` wins over it, and with neither it's the workers' model\n\
+             models.verifier     none the default: The model each verifier starts on. A repository's `.heelr.json` wins over it, and with neither it's the reviewers' model"
         );
     }
 
     /// The settings in `file` once [`rewrite`] has changed it.
     fn changed(file: &Path, key: Key, value: Option<Value>) -> anyhow::Result<Shown> {
-        rewrite(file, key, value, false)?;
+        rewrite(file, key, value.as_ref(), false)?;
         show(Some(file))
     }
 
@@ -945,7 +1177,7 @@ mod tests {
     fn rewrite_gives_the_old_value_and_the_text_before() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("settings.json");
-        let first = rewrite(&file, Key::ReviewRounds, Some(Value::Count(4)), false).unwrap();
+        let first = rewrite(&file, Key::ReviewRounds, Some(&Value::Count(4)), false).unwrap();
         let written = fs::read_to_string(&file).unwrap();
 
         let second = rewrite(&file, Key::ReviewRounds, None, false).unwrap();
@@ -1004,6 +1236,28 @@ mod tests {
         let kept: Json = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(all, shown(&file, (7, false), (3, false)));
         assert_eq!(kept, serde_json::json!({"review": {"fix": "engineer"}}));
+    }
+
+    #[test]
+    fn change_writes_and_removes_a_named_reviewers_model_and_lists_it_while_it_is_set() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        let sceptic = Key::ModelsNamed(Reviewer::Named("sceptic"));
+
+        let all = changed(&file, sceptic, Some(Value::Text("opus".to_string()))).unwrap();
+        let written = fs::read_to_string(&file).unwrap();
+        let after = changed(&file, sceptic, None).unwrap();
+
+        let last = all.settings.last().unwrap();
+        assert_eq!(last.key, "models.reviewers.sceptic");
+        assert_eq!(last.label, "Model of the `sceptic` reviewer");
+        assert_eq!(last.value, Value::Text("opus".to_string()));
+        assert_eq!(
+            serde_json::from_str::<Json>(&written).unwrap(),
+            serde_json::json!({"models": {"reviewers": {"sceptic": "opus"}}})
+        );
+        assert_eq!(after, shown(&file, (7, false), (3, false)));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{}\n");
     }
 
     #[test]

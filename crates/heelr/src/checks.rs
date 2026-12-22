@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 use serde::Deserialize;
 
 use crate::error::Error;
+use crate::git;
 
 /// The file that declares a repository's checks, at the repository's root or in a folder
 /// under it.
@@ -54,24 +55,54 @@ pub fn shown(command: &[String]) -> String {
 /// Returns [`Error::Checks`] when a `.heelr.json` can't be read, isn't valid JSON, or declares a
 /// check that names no program.
 pub fn find(from: &Path) -> anyhow::Result<Option<Checks>> {
+    let Some((text, path)) = nearest(from)? else {
+        return Ok(None);
+    };
+    let folder = path.parent().unwrap_or(from);
+    parse(&text, &path, folder).map(Some)
+}
+
+/// The text and the path of the `.heelr.json` that [`find`] reads.
+pub(crate) fn nearest(from: &Path) -> Result<Option<(String, PathBuf)>, Error> {
     let Some(root) = from.ancestors().find(|folder| folder.join(".git").exists()) else {
         return Ok(None);
     };
     for folder in from.ancestors() {
         let path = folder.join(FILE);
         match fs::read_to_string(&path) {
-            Ok(text) => return parse(&text, &path, folder).map(Some),
+            Ok(text) => return Ok(Some((text, path))),
             Err(source) if source.kind() == io::ErrorKind::NotFound => {}
             Err(source) => {
                 return Err(Error::Checks {
                     path,
                     reason: source.to_string(),
-                }
-                .into());
+                });
             }
         }
         if folder == root {
             break;
+        }
+    }
+    Ok(None)
+}
+
+/// The text of the `.heelr.json` nearest the folder at `prefix` in the commit `commit`, with
+/// the name an error gives it.
+pub(crate) fn nearest_in(
+    root: &Path,
+    prefix: &str,
+    commit: &str,
+) -> anyhow::Result<Option<(String, PathBuf)>> {
+    let folders: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
+    for depth in (0..=folders.len()).rev() {
+        let mut path = folders[..depth].join("/");
+        if !path.is_empty() {
+            path.push('/');
+        }
+        path.push_str(FILE);
+        if let Some(lines) = git::lines(root, commit, &path)? {
+            let shown = PathBuf::from(format!("{commit}:{path}"));
+            return Ok(Some((lines.join("\n"), shown)));
         }
     }
     Ok(None)

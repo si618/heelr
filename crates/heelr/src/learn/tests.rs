@@ -68,6 +68,7 @@ fn started(space: &Space, address: &str, session: &str) {
             round: None,
             address: Some(address.to_string()),
             agent: Some(CLAUDE_CODE.name.to_string()),
+            model: None,
             session: session.to_string(),
             folder: PathBuf::from("/work"),
             at: 1,

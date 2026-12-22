@@ -140,15 +140,21 @@ A repository's `.heelr.json` can turn parts of a review off, and set its numbers
 
 The watcher reads the file from the commit the work started from, so a change can't turn its own review off.
 
-Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `.heelr.json` overrides, and three more. A space can have its own values too, which win over both: `heelr up --set review.rounds=5` or `heelr settings set --space <id> review.rounds 5` sets one.
+Your own settings are in `settings.json` in Heelr's config folder: `~/.config/heelr/` on Linux, `%APPDATA%\heelr\` on Windows, and `~/Library/Application Support/heelr/` on macOS. They hold the three numbers above, which a repository's `.heelr.json` overrides, and the ones below. A space can have its own values too, which win over both: `heelr up --set review.rounds=5` or `heelr settings set --space <id> review.rounds 5` sets one.
 
-| Setting           | What it sets                                                                                    | Default |
-| ----------------- | ----------------------------------------------------------------------------------------------- | ------- |
-| `news.days`       | How many days of news `heelr status` and the panel show                                         | 7       |
-| `clean.auto`      | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days`  | `false` |
-| `reflect.on_down` | Whether `heelr down` starts an agent that suggests changes from what the space's agents learned | `true`  |
+| Setting           | What it sets                                                                                    | Default           |
+| ----------------- | ----------------------------------------------------------------------------------------------- | ----------------- |
+| `news.days`       | How many days of news `heelr status` and the panel show                                         | 7                 |
+| `clean.auto`      | Whether the watcher removes what `heelr clean --yes` removes, once it's older than `news.days`  | `false`           |
+| `reflect.on_down` | Whether `heelr down` starts an agent that suggests changes from what the space's agents learned | `true`            |
+| `models.drover`   | The model the drover starts on, such as `opus`                                                  | Claude Code's own |
+| `models.worker`   | The model a worker starts on                                                                    | Claude Code's own |
+| `models.reviewer` | The model each reviewer starts on, and `models.reviewers.<name>` the model of one               | `models.worker`   |
+| `models.verifier` | The model each verifier starts on                                                               | `models.reviewer` |
 
-To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. `heelr settings show` lists each with its value. Heelr records each change it makes, and a change written into a `settings.json` by hand is news in each space, saying the change log doesn't record it. Only you can change a setting, because each of these commands refuses an agent's terminal.
+A repository's `.heelr.json` overrides a model too. An agent that's running keeps the model it started on.
+
+To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. A model is set only by the command, such as `heelr settings set models.worker sonnet`. `heelr settings show` lists each with its value. Heelr records each change it makes, and a change written into a `settings.json` by hand is news in each space, saying the change log doesn't record it. Only you can change a setting, because each of these commands refuses an agent's terminal.
 
 ### The progress report
 

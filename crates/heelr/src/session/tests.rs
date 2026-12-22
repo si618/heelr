@@ -90,6 +90,7 @@ fn line(role: Role) -> Session {
         round: None,
         address: Some("t2".to_string()),
         agent: Some("claude-code".to_string()),
+        model: None,
         session: SESSION.to_string(),
         folder: PathBuf::from("/work"),
         at: 7,

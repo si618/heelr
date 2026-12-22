@@ -54,6 +54,10 @@ export type Terminal = { address: string,
  */
 agent: string | null, 
 /**
+ * The model Heelr started the agent on. `None` is the agent's own default.
+ */
+model: string | null, 
+/**
  * What the agent reports: `working`, `blocked`, `idle`, or `done`. A shell reports nothing.
  */
 status: AgentState | null, 
@@ -580,7 +584,7 @@ value: SettingValue, default: SettingValue,
  */
 set: boolean, };
 
-export type SettingValue = number | boolean;
+export type SettingValue = number | boolean | string;
 
 export type SpaceState = { schema: number, space: SpaceAbout, 
 /**

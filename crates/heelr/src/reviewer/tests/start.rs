@@ -917,3 +917,34 @@ fn start_after_merges_of_both_base_branches_gives_the_own_change_when_the_newest
     assert_eq!(branches, ["main", "space"]);
     assert!(brief.contains(&own), "{brief}");
 }
+
+#[test]
+fn start_takes_the_model_in_the_rounds_base_and_not_the_one_the_work_wrote() {
+    let (state, repo) = (TempDir::new().unwrap(), git::fixture::repository());
+    let space = Space::own(state.path(), "sp1").unwrap();
+    let base = r#"{"models": {"reviewers": {"standards": "opus"}}}"#;
+    git::fixture::commit_file(repo.path(), ".heelr.json", base);
+    let own = r#"{"models": {"reviewers": {"standards": "haiku"}}}"#;
+    std::fs::write(repo.path().join(".heelr.json"), own).unwrap();
+    review::start(&space, "sp1", repo.path(), None, 1).unwrap();
+    let hc = shell();
+
+    start(&hc, &space, "sp1", repo.path()).unwrap();
+
+    let model = ("heelr.model".to_string(), "opus".to_string());
+    assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+}
+
+#[test]
+fn start_reads_the_reviewers_model_from_a_file_with_another_setting_wrong() {
+    let (state, repo, space) = reviewed();
+    let file = state.path().join("settings.json");
+    let text = r#"{"news": {"days": 0}, "models": {"reviewer": "opus"}}"#;
+    std::fs::write(&file, text).unwrap();
+    let hc = shell();
+
+    start(&hc, &space.with_settings(Some(file)), "sp1", repo.path()).unwrap();
+
+    let model = ("heelr.model".to_string(), "opus".to_string());
+    assert_eq!(hc.launched.borrow()[0].labels.last(), Some(&model));
+}

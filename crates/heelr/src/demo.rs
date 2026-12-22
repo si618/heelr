@@ -243,6 +243,8 @@ pub struct Options<'a> {
     pub debug: bool,
     /// Whether the drover and the workers are fake agents, which need no model.
     pub fake: bool,
+    /// The engineer's settings file, whose models a demo with real agents reads.
+    pub settings: Option<&'a Path>,
 }
 
 /// Starts a demo in a space of its own, [`demo_space`], whatever space this runs in.
@@ -462,8 +464,7 @@ fn make(
         opening: OPENING,
         prompt: None,
         fake: demo.fake,
-        reads_settings: false,
-        settings: None,
+        settings: options.settings,
     };
     let up = up::up_with(hc, root, &demo.space, options.heelr, options.debug, &extras)?;
 
