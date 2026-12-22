@@ -123,7 +123,7 @@ fn runs_heelr_start(command: &str) -> bool {
 }
 
 /// What the limits deny, for a check that passes: each command with the roles it's denied, the
-/// paths, and where each link leads.
+/// paths, and where each link leads, which it doesn't say is denied: no rule can name some paths.
 fn summary(every: &[(&Role, limits::Limits)], folders: &Folders) -> String {
     let denied: Vec<&str> = every
         .iter()
@@ -139,7 +139,7 @@ fn summary(every: &[(&Role, limits::Limits)], folders: &Folders) -> String {
         .links()
         .map(|link| {
             let (path, real) = (link.path.display(), link.real.display());
-            format!(", and to {real}, where {path} leads")
+            format!(". {path} is a link to {real}")
         })
         .collect();
     format!(

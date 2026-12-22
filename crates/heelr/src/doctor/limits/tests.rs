@@ -166,7 +166,7 @@ fn with_limits_names_where_each_link_leads() {
 
     assert_eq!(check.outcome, Outcome::Ok);
     let said = format!(
-        "Reavr's folders, and to {0}/far/settings.json, where {0}/settings.json leads, and to {0}/far, where {0}/agents leads",
+        "Reavr's folders. {0}/settings.json is a link to {0}/far/settings.json. {0}/agents is a link to {0}/far",
         top.display()
     );
     assert!(check.summary.ends_with(&said), "{}", check.summary);
