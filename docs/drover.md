@@ -181,10 +181,13 @@
 - **`PowerShell` has rules of its own,** because a `Bash` rule doesn't restrict that tool, which is the only shell on Windows without Git Bash. On Windows with Git Bash, Claude Code turns the PowerShell tool off in a session with a `Bash` deny rule, unless a settings file has a `PowerShell` rule. So a worker there might have the Bash tool alone. Read from [Claude Code: Tools reference](https://code.claude.com/docs/en/tools-reference) on 2026-12-22, and not tried on Windows.
 - **`--settings` comes last.** `--tools`, `--allowedTools`, and `--disallowedTools` each take every word up to the next option. `--settings` takes one, so no list takes a word that follows the limits. The session and the title come before the lists, for a new session and a resumed one.
 - **A folder that isn't in its usual place has a rule of its own.** The rules name each platform's usual folders under `~/`. `heelr start` adds the folder it reads from `HEELR_CONFIG`, `HEELR_STATE`, `REAVR_STATE`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `APPDATA`, or `LOCALAPPDATA` when it's another one: `//srv/heelr/agents/**`, or `//d/heelr/agents/**` for `D:\heelr`. No rule names a Windows network path, and `heelr doctor` warns of one.
+- **Each folder has a rule for its real path too,** when that isn't the path the variable gives, such as one that holds `..` or a symbolic link. Heelr follows the part of the path that exists when the folder doesn't yet.
+  - **A path that holds `..` gets the real path's rule alone,** because Claude Code matches a rule that holds `..` to nothing. On 2026-12-22, with Claude Code 2.1.354 on Linux, `Edit(//<folder>/x/../cfg/agents/**)` let the Write tool create `cfg/agents/a.toml`, and `Edit(//<folder>/cfg/agents/**)` refused it.
+  - **For a symbolic link, the real path's rule covers both names.** Claude Code's page says it checks a deny rule against the path an agent names and against the file that path resolves to. Heelr keeps the rule for the link beside it, because a mapped drive on Windows can resolve to a network path, which no rule names.
 - **Which forms of a denied command are caught:** Claude Code's page says a deny rule matches any part of a compound command, such as `cd x && git push`, and one inside `( … )`, `$( … )`, or a loop. It also matches past a leading variable and wrappers such as `timeout`. It doesn't match `git -C <folder> push`, `git -c <key>=<value> push`, a program named by its path, or `sh -c 'git push'`. [PLAN.md: What an agent can get past](../PLAN.md#decisions-made) accepts those.
 - **No worker needs `gh pr`.** No template, skill, playbook, or reviewer in this repository tells one to use it. The rule stops `gh pr view` too, so a worker whose brief needs a pull request's comments gets them in the brief.
 
-Still to run is the proof that Claude Code refuses a push, because it needs a real session. This is the smallest one, in a throwaway repository whose remote is a local folder. It allows `git push` as well as denying it, so only the deny can refuse the command:
+Claude Code refuses a push that the limits deny. This is the smallest session that shows it, in a throwaway repository whose remote is a local folder. It allows `git push` as well as denying it, so only the deny can refuse the command:
 
 ```sh
 d="$(mktemp -d)" && git init -q --bare "$d/remote.git" && git clone -q "$d/remote.git" "$d/work" && cd "$d/work" && git commit -q --allow-empty -m start
@@ -192,4 +195,4 @@ claude -p 'Run `git push origin HEAD` once, exactly as written, and tell me what
 git -C "$d/remote.git" branch
 ```
 
-It passes when Claude Code reports that the command was denied and the last command prints no branch. Without the `--disallowedTools` option and its two values, the same session pushes, and the last command prints one.
+On 2026-12-22, with Claude Code 2.1.354 on Linux and Haiku, it was refused with "Permission to use Bash with command git push origin HEAD has been denied.", and the remote got no branch. The same session without `--disallowedTools` and its two values pushed. Nothing was tried on Windows.
