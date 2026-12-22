@@ -1,7 +1,9 @@
 use tempfile::TempDir;
 
 use super::*;
-use crate::limits::fixture::folders;
+#[cfg(unix)]
+use crate::limits::fixture::located;
+use crate::limits::fixture::{folders, windows_config};
 use crate::state::Platform;
 
 /// A folder with the template of each role, whose command is `commands`' for its name, or
@@ -133,4 +135,68 @@ fn with_limits_names_every_fault_and_fix_at_once() {
         check.fix.as_deref(),
         Some("just install-templates; make agents/ in Heelr's config folder readable")
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn with_limits_names_where_a_link_among_the_denied_paths_leads() {
+    let root = TempDir::new().unwrap();
+    let top = root.path().canonicalize().unwrap();
+    fs::create_dir(top.join("far")).unwrap();
+    std::os::unix::fs::symlink(top.join("far"), top.join("agents")).unwrap();
+
+    let check = checked(
+        &templates(&[]),
+        &located(&[("HEELR_CONFIG", top.to_str().unwrap())]),
+    );
+
+    assert_eq!(check.outcome, Outcome::Ok);
+    let said = format!(
+        "and to where their links lead: {0}/agents to {0}/far. An agent started before",
+        top.display()
+    );
+    assert!(check.summary.contains(&said), "{}", check.summary);
+}
+
+#[cfg(unix)]
+#[test]
+fn with_limits_warns_of_a_link_that_leads_to_nothing() {
+    let root = TempDir::new().unwrap();
+    std::os::unix::fs::symlink("missing.json", root.path().join("settings.json")).unwrap();
+
+    let check = checked(
+        &templates(&[]),
+        &located(&[("HEELR_CONFIG", root.path().to_str().unwrap())]),
+    );
+
+    assert_eq!(check.outcome, Outcome::Warn);
+    assert_eq!(
+        check.summary,
+        format!(
+            "{}/settings.json leads to nothing, so no agent is denied writes to where that link points",
+            root.path().display()
+        )
+    );
+}
+
+/// `Z:` is a mapped drive in the first, and the second is a usual folder that's a junction.
+#[test]
+fn with_limits_passes_a_folder_with_a_path_a_rule_can_name_and_says_which_has_none() {
+    for (path, named) in [
+        (r"Z:\heelr", "Z:/heelr"),
+        (
+            r"C:\Users\ada\AppData\Roaming\heelr",
+            "C:/Users/ada/AppData/Roaming/heelr",
+        ),
+    ] {
+        let folders = windows_config(path, r"\\?\UNC\contoso\heelr");
+
+        let check = checked(&templates(&[]), &folders);
+
+        assert_eq!(check.outcome, Outcome::Ok, "{}", check.summary);
+        let said = format!(
+            ". A write through {named} is denied, and one through //contoso/heelr isn't, because no rule can name it"
+        );
+        assert!(check.summary.ends_with(&said), "{}", check.summary);
+    }
 }

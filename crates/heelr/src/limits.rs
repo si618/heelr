@@ -86,6 +86,19 @@ pub enum Pattern {
     Home(String),
     /// `under` in a folder that isn't where its platform puts it.
     Absolute { folder: String, under: &'static str },
+    /// One file, where a link leads.
+    File(String),
+}
+
+/// A denied path that's a symbolic link, or a junction on Windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// The link.
+    pub path: PathBuf,
+    /// Where it leads. `None` when nothing is there, so no rule can name it.
+    pub real: Option<PathBuf>,
+    /// Whether it's to a folder, and everything below is denied.
+    is_folder: bool,
 }
 
 /// A folder that holds a path no role writes.
@@ -121,6 +134,26 @@ impl Folder {
                 "Library/Application Support/reavr",
                 "AppData/Local/reavr",
             ],
+        }
+    }
+}
+
+/// One path of a folder on this machine.
+struct Name {
+    text: String,
+    /// The one of [`Folder::defaults`] it is, when it's one.
+    default: Option<&'static str>,
+}
+
+impl Name {
+    /// What `under` it is denied.
+    fn under(self, under: &'static str) -> Pattern {
+        match self.default {
+            Some(default) => Pattern::Home(format!("{default}/{under}")),
+            None => Pattern::Absolute {
+                folder: self.text,
+                under,
+            },
         }
     }
 }
@@ -190,6 +223,7 @@ pub struct Folders {
     heelr_state: Option<Place>,
     reavr_config: Option<Place>,
     reavr_state: Option<Place>,
+    links: Vec<Link>,
 }
 
 impl Folders {
@@ -216,6 +250,7 @@ impl Folders {
             reavr_state: place(named(REAVR_STATE_VARIABLE).or_else(|| {
                 state::platform_folder(platform, &var).map(|folder| folder.join("reavr"))
             })),
+            links: Vec::new(),
         }
     }
 
@@ -224,16 +259,71 @@ impl Folders {
         Self::of(Platform::current(), |name| env::var_os(name)).located()
     }
 
-    /// The folders with the real path of each, as this machine's disk has it.
+    /// The folders with the real path of each, and the links among the denied paths, as this
+    /// machine's disk has them.
     fn located(self) -> Self {
-        Self {
+        let folders = Self {
             platform: self.platform,
             home: self.home,
             heelr_config: self.heelr_config.map(Place::located),
             heelr_state: self.heelr_state.map(Place::located),
             reavr_config: self.reavr_config.map(Place::located),
             reavr_state: self.reavr_state.map(Place::located),
+            links: Vec::new(),
+        };
+        Self {
+            links: folders.find_links(),
+            ..folders
         }
+    }
+
+    /// Each link among the settings files, `agents/`, and the profile files in it. One that
+    /// leads into `agents/` is left out, because everything there is denied already. A folder
+    /// that can't be listed gives none, and its reader says why.
+    fn find_links(&self) -> Vec<Link> {
+        let listed = |folder: &Path| state::names(folder).unwrap_or_default();
+        let mut paths = Vec::new();
+        if let Some(config) = self.heelr_config() {
+            let agents = config.join(settings::PROFILES);
+            paths.push((config.join(settings::FILE), false));
+            paths.extend(
+                listed(&agents)
+                    .into_iter()
+                    .map(|name| agents.join(name))
+                    .filter(|file| file.extension().is_some_and(|end| end == "toml"))
+                    .map(|file| (file, false)),
+            );
+            paths.push((agents, true));
+        }
+        if let Some(state) = &self.heelr_state {
+            let spaces = state.path.join("spaces");
+            paths.extend(
+                listed(&spaces)
+                    .into_iter()
+                    .map(|space| (spaces.join(space).join(settings::FILE), false)),
+            );
+        }
+        let agents = self
+            .heelr_config()
+            .and_then(|config| config.join(settings::PROFILES).canonicalize().ok());
+        paths
+            .into_iter()
+            .filter(|(path, _)| path.is_symlink())
+            .map(|(path, is_folder)| Link {
+                real: path.canonicalize().ok(),
+                path,
+                is_folder,
+            })
+            .filter(|link| {
+                let is_denied = link.real.as_ref().zip(agents.as_ref());
+                link.is_folder || !is_denied.is_some_and(|(real, agents)| real.starts_with(agents))
+            })
+            .collect()
+    }
+
+    /// The links among the denied paths. Each one's real path is denied too.
+    pub fn links(&self) -> &[Link] {
+        &self.links
     }
 
     /// Heelr's config folder, which holds `agents/`.
@@ -241,51 +331,92 @@ impl Folders {
         self.heelr_config.as_ref().map(|place| place.path.as_path())
     }
 
-    /// Each path no role writes: where every platform puts it, and where this machine has it
-    /// when that's somewhere else.
+    /// Each path no role writes: where every platform puts it, where this machine has it when
+    /// that's somewhere else, and where a link there leads.
     fn denied_writes(&self) -> Vec<Pattern> {
         let mut patterns = Vec::new();
         for (folder, under) in DENIED_WRITES {
             let homes = folder
                 .defaults()
                 .map(|default| Pattern::Home(format!("{default}/{under}")));
-            let moved = self
-                .moved(folder)
+            let here = self
+                .places(folder)
                 .into_iter()
-                .map(|folder| Pattern::Absolute { folder, under });
-            for pattern in homes.into_iter().chain(moved) {
+                .map(|name| name.under(under));
+            for pattern in homes.into_iter().chain(here) {
                 // macOS has a program's state and its config in one folder.
                 if !patterns.contains(&pattern) {
                     patterns.push(pattern);
                 }
             }
         }
+        patterns.extend(self.links.iter().filter_map(|link| self.led_to(link)));
         patterns
     }
 
-    /// Each path this machine has `folder` at that isn't one of [`Folder::defaults`].
-    fn moved(&self, folder: Folder) -> Vec<String> {
+    /// What's denied where `link` leads.
+    fn led_to(&self, link: &Link) -> Option<Pattern> {
+        let real = self.text(link.real.as_deref()?);
+        Some(if link.is_folder {
+            Pattern::Absolute {
+                folder: real,
+                under: "**",
+            }
+        } else {
+            Pattern::File(real)
+        })
+    }
+
+    /// The paths of each denied folder on this machine, and of each link in one, that lead to
+    /// the same place, each with a pattern that names it.
+    pub(crate) fn same_places(&self) -> Vec<Vec<(String, Pattern)>> {
+        let folders = [
+            Folder::HeelrConfig,
+            Folder::HeelrState,
+            Folder::ReavrConfig,
+            Folder::ReavrState,
+        ]
+        .map(|folder| {
+            let places = self.places(folder).into_iter();
+            places
+                .map(|name| (name.text.clone(), name.under("**")))
+                .collect()
+        });
+        let links = self.links.iter().map(|link| {
+            let path = self.text(&link.path);
+            let real = link.real.as_deref().map(|real| self.text(real));
+            [(path.clone(), Pattern::File(path))]
+                .into_iter()
+                .chain(real.zip(self.led_to(link)))
+                .collect()
+        });
+        folders.into_iter().chain(links).collect()
+    }
+
+    /// Each path this machine has `folder` at.
+    fn places(&self, folder: Folder) -> Vec<Name> {
         let place = match folder {
             Folder::HeelrConfig => &self.heelr_config,
             Folder::HeelrState => &self.heelr_state,
             Folder::ReavrConfig => &self.reavr_config,
             Folder::ReavrState => &self.reavr_state,
         };
-        let mut known: Vec<String> = self.home.as_deref().map_or_else(Vec::new, |home| {
-            let home = self.text(home);
-            folder
-                .defaults()
-                .map(|default| format!("{home}/{default}"))
-                .to_vec()
-        });
-        let defaults = known.len();
-        for name in place.iter().flat_map(Place::names) {
-            let name = self.text(name);
-            if !known.iter().any(|other| self.is_same(other, &name)) {
-                known.push(name);
+        let home = self.home.as_deref().map(|home| self.text(home));
+        let mut names: Vec<Name> = Vec::new();
+        for path in place.iter().flat_map(Place::names) {
+            let text = self.text(path);
+            if names.iter().any(|name| self.is_same(&name.text, &text)) {
+                continue;
             }
+            let default = home.as_deref().and_then(|home| {
+                folder
+                    .defaults()
+                    .into_iter()
+                    .find(|default| self.is_same(&format!("{home}/{default}"), &text))
+            });
+            names.push(Name { text, default });
         }
-        known.split_off(defaults)
+        names
     }
 
     fn is_same(&self, a: &str, b: &str) -> bool {
@@ -297,8 +428,9 @@ impl Folders {
 
     /// `folder` with `/` between its parts and none at its end. The host joined the parts, so
     /// its separators count on every platform, and `\` counts on Windows too, where the
-    /// `\\?\` that starts a real path goes. A character that isn't Unicode becomes U+FFFD,
-    /// which no agent's rule can match.
+    /// `\\?\` that starts a real path goes. Two `/` at the start name a network path there,
+    /// and mean the same as one on the other platforms. A character that isn't Unicode becomes
+    /// U+FFFD, which no agent's rule can match.
     fn text(&self, folder: &Path) -> String {
         let is_windows = self.platform == Platform::Windows;
         let separates =
@@ -309,6 +441,9 @@ impl Folders {
                 Some(share) => format!("//{share}"),
                 None => rest.to_string(),
             },
+            None if !is_windows && text.starts_with("//") => {
+                format!("/{}", text.trim_start_matches('/'))
+            }
             _ => text,
         };
         text.trim_end_matches('/').to_string()

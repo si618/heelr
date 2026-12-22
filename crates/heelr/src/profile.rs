@@ -5,7 +5,7 @@
 use std::fmt;
 
 use crate::hc::AGENT_LABEL;
-use crate::limits::{Limits, Pattern};
+use crate::limits::{Folders, Limits, Pattern};
 
 mod claude_code;
 
@@ -37,6 +37,15 @@ pub enum Syntax {
     ClaudeCode,
 }
 
+/// A path of a denied folder or file that no rule of an agent's can name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unnamed {
+    pub path: String,
+    /// Another path to the same place, which a rule names. `None` when there's none, so
+    /// nothing denies writes there.
+    pub named: Option<String>,
+}
+
 impl Syntax {
     /// The arguments that give the agent `limits`, which can follow any other argument and
     /// come before any other.
@@ -46,21 +55,26 @@ impl Syntax {
         }
     }
 
-    /// The folders of `limits` that no rule of the agent's can name, so nothing denies
-    /// writes there.
-    pub(crate) fn unnamed(self, limits: &Limits) -> Vec<&str> {
-        let mut folders: Vec<&str> = limits
-            .deny_writes
-            .iter()
-            .filter_map(|pattern| match pattern {
-                Pattern::Absolute { folder, .. } if self.path(pattern).is_none() => {
-                    Some(folder.as_str())
+    /// The paths of `folders` that no rule of the agent's can name.
+    pub(crate) fn unnamed(self, folders: &Folders) -> Vec<Unnamed> {
+        let mut unnamed = Vec::new();
+        for places in folders.same_places() {
+            let (named, not): (Vec<_>, Vec<_>) = places
+                .into_iter()
+                .partition(|(_, pattern)| self.path(pattern).is_some());
+            let named = named.into_iter().next().map(|(path, _)| path);
+            for (path, _) in not {
+                let found = Unnamed {
+                    path,
+                    named: named.clone(),
+                };
+                // macOS has a program's state and its config in one folder.
+                if !unnamed.contains(&found) {
+                    unnamed.push(found);
                 }
-                Pattern::Absolute { .. } | Pattern::Home(_) => None,
-            })
-            .collect();
-        folders.dedup();
-        folders
+            }
+        }
+        unnamed
     }
 
     fn path(self, pattern: &Pattern) -> Option<String> {
