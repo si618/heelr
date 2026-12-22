@@ -1238,13 +1238,13 @@ export function ranOut(error) {
 
 /**
  * What a submission that succeeded left for the line under the header: the review it was
- * submitted in, and what `heelr review submit --json` printed, or null for output that
+ * submitted in, and what the command printed, or null for output that
  * isn't a submission.
  * @typedef {Submitting & { result: Submitted | null }} Receipt
  */
 
 /**
- * The receipt of a submission made in `review`, from what `heelr review submit --json`
+ * The receipt of a submission made in `review`, from what `heelr review send --json`
  * printed.
  * @param {string} stdout
  * @param {Submitting} review

@@ -6,8 +6,8 @@ This is the first version. It records what's decided and what's built, and [Not 
 
 ## Where things go
 
-- **Actions are at the top.** A view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header. In the review pane, `Submit review` is in the header and its bar opens beside it, which is GitHub's place for finishing a review.
-- **An action on one thing is beside that thing.** A comment's `Edit` and `Remove`, its marks, and `Follow up` are on the rows under the comment's box. The composer's buttons are on the row under its text.
+- **Actions are at the top.** A view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header. In the review pane, `Finish review` is in the header and its list opens under it, which is GitHub's place for finishing a review.
+- **An action on one thing is beside that thing.** A thread's `Fix it`, `Leave it`, and `Ask` are in its box, with their keys. The composer's buttons are on the row under its text.
 - **A control that changes how a view draws what it shows sits beside its actions, ticked while it's on.** In the debug dialog, `Show source` and `Wrap lines` are left of `Copy`, above the file they change. Built on 2026-12-11 for `Wrap lines`, and on 2026-12-13 for `Show source`.
 - **Messages are at the foot.** What an action did, and an error that isn't about a field you're filling in, show at the foot of the view, as Herdr shows its own. An error about a field shows beside that field.
 - **What a bar's action did replaces the bar.** When the action of a bar under the header succeeds, the bar closes, and a line in its place says what happened and what happens next. The line stays while it's true, and has a `Dismiss` button. A refusal keeps the bar open with the reason. The foot of a tall view is far from the button the engineer pressed, and on 2026-12-09 the engineer took a submission that had gone for a slow one.
@@ -85,14 +85,25 @@ A view names a colour by what it's for. The table gives each role's value where 
 ## Words
 
 - **Follow [AGENTS.md: Writing style](AGENTS.md#writing-style)** for every word a view shows: Australian English, plain words, and no filler.
-- **An action has one name in every view.** `Submit review`, `Add to review`, `Ask the worker now`, `Follow up`, and `Clean up` read the same in the panel, the pane, and the CLI's output. A panel's foot puts the product's name before it in a tooltip, so the `heelr` panel's broom is `Heelr Clean up`. A new view uses the name that exists.
-- **A label says what a click does or what a thing is.** A state that could surprise you is said in words, and not by colour or a mark alone. A 👎 on a finding stops its fix, so the row says `the worker won't fix F1`.
+- **An action has one name in every view.** `Fix it`, `Leave it`, `Ask`, `Finish review`, and `Clean up` read the same in the panel, the pane, and the CLI's output. A panel's foot puts the product's name before it in a tooltip, so the `heelr` panel's broom is `Heelr Clean up`. A new view uses the name that exists.
+- **A label says what a click does or what a thing is.** A state that could surprise you is said in words, and not by colour or a mark alone. A decision goes only when the review is finished, so the box says `Sent when you finish the review`.
 - **Write _Heelr_ for the product and `heelr` for the CLI,** as the app writes Herdr. The lockup's own lettering is lower case, and that belongs to the lockup alone.
+
+## Sizes and parts
+
+The review pane has these from 2026-12-22. A mod takes them when it next changes.
+
+- **Type:** 11 pixels for a label or a chip, 12 for a control, 13 for text, and 15 for the run's name.
+- **Spacing:** 4, 8, 12, and 16. **Radius:** 4 for a chip, 6 for a control, and 8 for a box.
+- **A button** is 24 high with a border, and shows its key after its label. A view has one main button, filled with the theme's `solid`. A chosen one has a tick.
+- **A chip** is 18 high with a border and no fill. Its colour and its words both say what happens.
+- **A list row** is 28 high.
+- **A thread's box** is `raised` with a border. A 2-pixel accent edge at its left marks the one the keys act on.
 
 ## Not decided yet
 
-- **Type, spacing, and radius.** The mods use the app's sizes, and the report uses the system font at 16 pixels. Neither has named steps yet.
-- **The parts every view draws.** A button, a chip, a header bar, a list row, a banner, a thread's box, and a mark each need one look and one behaviour. Today each mod draws its own.
+- **Type, spacing, and radius elsewhere.** The other mods use the app's sizes, and the report uses the system font at 16 pixels.
+- **The parts every view draws.** A header bar, a banner, and a dialog each need one look and one behaviour. Each mod draws its own, and only the review pane draws the parts above.
 - **One source for the names and values.** [PLAN.md: Design](PLAN.md#design) plans one file that `just` writes out as a JavaScript module for the mods and as CSS custom properties for the site and the report. Until then, the table above is the source, and `crates/heelr/src/report.css` copies it by hand.
 - **heelr.dev's theme.** The site uses Zensical's default palette. It takes the roles above when it gets pages beyond the landing page.
 - **The panel's `Reviews` section.** [docs/review-surface.md: Finding a review again](docs/review-surface.md#finding-a-review-again) designs it, and it's the first new part to be built under this file.
