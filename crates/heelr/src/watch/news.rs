@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 
 /// Tells the drover to run `heelr news read`, without carrying any news.
-pub const NUDGE: &str = "heelr news waits: run `heelr news read`";
+pub const NUDGE: &str = "run `heelr news read`";
 
 /// What changed for a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -236,7 +236,7 @@ fn watch_with_debug_writes_each_event_and_what_came_of_it() {
          no review of run `fix-anchors`: its delivery doesn't say where the work is\n\
          event: line 5\n  \
            no news: nothing changed for a run\n  \
-           sent to t1: heelr news waits: run `heelr news read`\n"
+           sent to t1: run `heelr news read`\n"
     );
 }
 

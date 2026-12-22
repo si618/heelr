@@ -16,7 +16,7 @@ pub(super) const BRIEF: Duration = Duration::from_secs(1);
 /// What a line to the drover is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Carried {
-    /// The nudge that says news waits, which the watcher asked `hc` to send at `at`.
+    /// The nudge to read the news, which the watcher asked `hc` to send at `at`.
     Nudge { at: u64 },
     /// A request to publish the progress report. `changed` says the page was rendered again
     /// while `hc` held the request.
