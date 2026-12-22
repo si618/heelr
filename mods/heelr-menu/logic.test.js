@@ -542,7 +542,7 @@ const printed = (value, code = 0) => ({
 });
 
 test("a new space form sends nothing but the space and its folder", () => {
-  const args = upArgs("sp1", form({}));
+  const args = upArgs("sp1", form({}), []);
 
   assert.deepEqual(args, [
     "up",
@@ -563,6 +563,7 @@ test("upArgs sends each field that was filled in, and only those", () => {
       debug: true,
       changed: { "review.rounds": "4", "models.worker": " opus ", "x.y": " " },
     }),
+    ["review.rounds", "models.worker", "x.y"].map((key) => ({ key })),
   );
 
   assert.deepEqual(args, [
@@ -579,6 +580,16 @@ test("upArgs sends each field that was filled in, and only those", () => {
     "--set",
     "models.worker=opus",
   ]);
+});
+
+test("upArgs leaves out a change the folder's settings have no row for", () => {
+  const args = upArgs(
+    "sp1",
+    form({ changed: { "models.reviewers.sceptic": "opus" } }),
+    [{ key: "models.worker" }],
+  );
+
+  assert.equal(args.includes("--set"), false);
 });
 
 test("newSpaceArgs names the space and its machine only when there is one", () => {

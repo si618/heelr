@@ -41,7 +41,7 @@ use script::{fake_route, route};
 /// The step that frees this machine for a new demo, for [`Error::DemoExists`].
 const END_DEMO: &str = "run `heelr demo end` first";
 
-/// The version of the JSON `heelr demo --json` and `heelr demo end --json` print.
+/// The version of the JSON `heelr demo`, `demo end`, and `demo status` print with `--json`.
 pub const SCHEMA: u32 = 1;
 
 /// What the task of every agent in a demo opens with.

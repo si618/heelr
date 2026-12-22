@@ -194,13 +194,13 @@ function startSpace(view, cx) {
       cx.notify();
     };
     const where = machine();
+    // Asked first, so a folder heelr refuses makes no space, and only its rows are sent.
+    const answer = await askSettings(view, view.form.folder.trim());
+    if (answer.ok !== true) {
+      view.folderError = answer.error;
+      return stop(null);
+    }
     if (!view.made) {
-      // Asked before the space is made, so a folder heelr refuses makes none.
-      const answer = await askSettings(view, view.form.folder.trim());
-      if (answer.ok !== true) {
-        view.folderError = answer.error;
-        return stop(null);
-      }
       const before = spaces().map((space) => space.id);
       run("space.new", newSpaceArgs(view.form, where));
       for (let step = 0; step < MADE_STEPS && !view.made; step += 1) {
@@ -211,7 +211,10 @@ function startSpace(view, cx) {
       cx.notify();
     }
     const outcome = upOutcome(
-      await view.heelr(upArgs(view.made, view.form), START_MS),
+      await view.heelr(
+        upArgs(view.made, view.form, answer.value.settings),
+        START_MS,
+      ),
     );
     if (outcome.error === null) {
       if (outcome.notes.length === 0) return close();

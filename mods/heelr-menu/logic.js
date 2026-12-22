@@ -202,9 +202,9 @@ export function downOutcome(ran) {
 }
 
 /**
- * The machine the Doctor and Help views run `heelr` on: this one when its `heelr`
+ * The machine the Doctor, Help, New Space, and Demo views run `heelr` on: this one when its `heelr`
  * answered the signal, else the first machine whose `heelr` did, so a window on a machine
- * with `hc` alone opens both. `null`, this machine, until the signal has answered, and
+ * with `hc` alone opens them all. `null`, this machine, until the signal has answered, and
  * when no machine's `heelr` did, so the dialog says why this one can't run it.
  * @param {any} signal What the signal shared, or nothing yet.
  * @returns {string | null}
@@ -635,8 +635,9 @@ export function madeSpace(before, now, machine, name) {
  * What `heelr up` runs as for the space the app made. A field nobody changed adds nothing.
  * @param {string} space The space's id, as `spaces()` gives it.
  * @param {SpaceForm} form
+ * @param {{ key: string }[]} settings The rows the folder has, as `settings show` lists them.
  */
-export function upArgs(space, form) {
+export function upArgs(space, form, settings) {
   const prompt = form.prompt.trim();
   return [
     "up",
@@ -647,9 +648,11 @@ export function upArgs(space, form) {
     ...(form.playbook ? [`--playbook=${form.playbook}`] : []),
     ...(prompt ? [`--prompt=${prompt}`] : []),
     ...(form.debug ? ["--debug"] : []),
-    ...Object.entries(form.changed).flatMap(([key, value]) =>
-      value.trim() ? ["--set", `${key}=${value.trim()}`] : [],
-    ),
+    // A change to a row the folder's settings don't have is shown nowhere, so not sent.
+    ...settings.flatMap(({ key }) => {
+      const value = form.changed[key]?.trim();
+      return value ? ["--set", `${key}=${value}`] : [];
+    }),
   ];
 }
 

@@ -164,7 +164,7 @@ export default class HeelrMenu extends View {
 
   /**
    * Runs the CLI on the machine the dialog was opened for: the space's machine for the Down
-   * dialog, and one whose heelr answered the signal for Doctor and Help. It gives what the
+   * dialog, and one whose heelr answered the signal for every other view. It gives what the
    * program printed whatever its exit code, because `heelr doctor` exits 1 when a check
    * fails and still prints its report.
    * @param {string[]} args
@@ -268,7 +268,7 @@ export default class HeelrMenu extends View {
 
   /**
    * The popup: one row for each space, which shows it with its drover focused, a line for
-   * each machine whose heelr couldn't answer, then a divider, `Doctor`, and `Help`.
+   * each machine whose heelr couldn't answer, then a divider, `New Space`, `Demo`, `Doctor`, and `Help`.
    * @param {Theme} t
    */
   menu(t) {

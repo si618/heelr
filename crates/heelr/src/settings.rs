@@ -23,6 +23,7 @@ use serde_json::{Map, Value as Json};
 use crate::checks;
 use crate::error::Error;
 use crate::findings::{Reviewer, kept};
+use crate::git;
 use crate::profile::Runs;
 use crate::state::{Platform, try_write_whole};
 
@@ -448,7 +449,7 @@ pub struct Setting {
     pub label: String,
     /// What it decides, in one line.
     pub about: &'static str,
-    /// The value in effect: the file's, else the default.
+    /// The value in effect: the file's, else the default. For a new space, `from` says whose.
     pub value: Value,
     pub default: Value,
     /// Whether the file sets it.
@@ -465,10 +466,11 @@ impl Shown {
     pub fn to_text(&self) -> String {
         let mut lines = vec![format!("your settings are in {}", self.file.display())];
         for setting in &self.settings {
-            let from = if setting.set {
-                format!("yours, and {} without it", setting.default)
-            } else {
-                "the default".to_string()
+            let from = match setting.from {
+                Some("repository") => "the repository's".to_string(),
+                Some("default") => "the default".to_string(),
+                _ if setting.set => format!("yours, and {} without it", setting.default),
+                _ => "the default".to_string(),
             };
             lines.push(format!(
                 "{:<19} {:<4} {from}: {}",
@@ -530,7 +532,16 @@ pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
         }
         .into());
     }
-    let project = match checks::nearest(folder)? {
+    // A bare clone's top folder has no file of its own: its worktrees start with `HEAD`'s.
+    let bare = || {
+        let root = git::root(folder);
+        root.is_err_and(|error| matches!(error.downcast_ref(), Some(Error::NoWorkTree { .. })))
+    };
+    let declared = match checks::nearest(folder)? {
+        None if bare() && git::head(folder)?.is_some() => checks::nearest_in(folder, "", "HEAD")?,
+        on_disk => on_disk,
+    };
+    let project = match declared {
         Some((text, path)) => parse(&text, &path)?,
         None => Set::default(),
     };
@@ -835,6 +846,7 @@ mod tests {
 
     use super::*;
     use crate::error::error_of;
+    use crate::git::fixture::{bare_clone, commit_file};
 
     /// An environment with the given variables and no others.
     fn env_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
@@ -1234,6 +1246,41 @@ mod tests {
             found("models.reviewers.sceptic"),
             ("opus".to_string(), "repository")
         );
+    }
+
+    #[test]
+    fn show_new_reads_the_committed_file_for_the_top_folder_of_a_bare_clone() {
+        let config = tempfile::tempdir().unwrap();
+        let file = config.path().join("settings.json");
+        let clone = bare_clone();
+        commit_file(
+            &clone.path().join("main"),
+            ".heelr.json",
+            r#"{"review": {"rounds": 2}}"#,
+        );
+
+        let all = show_new(Some(&file), clone.path()).unwrap();
+
+        let rounds = all.settings.iter().find(|one| one.key == "review.rounds");
+        let rounds = rounds.unwrap();
+        assert_eq!(
+            (rounds.value.to_string(), rounds.from),
+            ("2".to_string(), Some("repository"))
+        );
+    }
+
+    #[test]
+    fn to_text_names_the_source_a_new_spaces_value_has() {
+        let mut all = shown(Path::new("settings.json"), (14, true), (3, false));
+        all.settings[0].from = Some("repository");
+        all.settings[1].from = Some("default");
+        all.settings[1].set = true;
+
+        let text = all.to_text();
+
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert!(lines[0].contains("the repository's: "), "{}", lines[0]);
+        assert!(lines[1].contains("the default: "), "{}", lines[1]);
     }
 
     #[test]

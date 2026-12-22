@@ -582,7 +582,7 @@ label: string,
  */
 about: string, 
 /**
- * The value in effect: the file's, else the default.
+ * The value in effect: the file's, else the default. For a new space, `from` says whose.
  */
 value: SettingValue, default: SettingValue, 
 /**
