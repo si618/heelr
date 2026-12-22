@@ -722,7 +722,7 @@ fn reviewer_said_done(
 
 /// Whether `round` kept a list of reviewers with one that hasn't started and that the base leaves
 /// on, such as one whose model Heelr refuses.
-fn lacks_reviewer(space: &Space, worktree: &str, round: &Round) -> anyhow::Result<bool> {
+pub(super) fn lacks_reviewer(space: &Space, worktree: &str, round: &Round) -> anyhow::Result<bool> {
     if !space.reviewers(worktree, round.n).is_file() {
         return Ok(false);
     }

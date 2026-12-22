@@ -6,7 +6,7 @@ use std::path::Path;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::advance::{advance, said};
+use super::advance::{advance, lacks_reviewer, said};
 use super::agents::named;
 use super::stuck::{self, Stopped, Stuck};
 use super::{Close, Closed, Ended, Owed, ReviewRole, Said, heading};
@@ -131,9 +131,13 @@ pub fn turn_ended_among(
                     }
                     Stuck::Stopped(stopped) => stopped_news(space, round, &stopped),
                 };
+                // A reviewer Heelr couldn't start is still tried again. A check that fails
+                // keeps the review owed too, so the next try says why.
+                let lacks = rounds.last().is_some_and(|last| last.n == round.n)
+                    && lacks_reviewer(space, worktree, round).unwrap_or(true);
                 return Said {
                     line,
-                    owed: delivered.map(|_| owed_still()),
+                    owed: (lacks || delivered.is_some()).then(owed_still),
                     closed,
                 };
             };
@@ -240,12 +244,47 @@ mod tests {
     use super::*;
     use crate::findings::{Proposal, Report, Reviewer};
     use crate::git;
+    use crate::git::fixture::repository;
     use crate::hc::fake::FakeHc;
     use crate::hc::{REVIEW_LABEL, REVIEWER_TEMPLATE, ROUND_LABEL, WORKER_TEMPLATE, task_not_sent};
     use crate::review;
     use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
     use crate::state::write_whole;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn turn_ended_without_done_still_owes_a_reviewer_whose_model_heelr_refuses() {
+        let (state, repo) = (TempDir::new().unwrap(), repository());
+        let user = state.path().join("user.json");
+        let space = Space::own(state.path(), "sp1")
+            .unwrap()
+            .with_settings(Some(user));
+        let refused = r#"{"models": {"reviewers": {"security": "contoso/large"}}}"#;
+        commit_settings(&repo, refused);
+        fs::write(repo.path().join("work.txt"), "alpha\n").unwrap();
+        deliver(&space, Some(repo.path()));
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+        let own = r#"{"models": {"reviewers": {"security": "opus"}}}"#;
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6);
+        write_whole(&space.dir().join("settings.json"), own).unwrap();
+        let hc = watcher();
+        let owed = said.owed.unwrap();
+        retry(&hc, &space, "sp1", &owed, 7);
+
+        assert_eq!(owed, owed_of(&repo));
+        assert_eq!(agents_of(&hc.launched.borrow()), ["security"]);
+    }
+
+    #[test]
+    fn turn_ended_without_done_owes_nothing_when_every_reviewer_started() {
+        let (_state, repo, space) = delivered();
+        of_run(&watcher(), &space, "sp1", "fix-anchors", 5);
+
+        let said = turn_ended(&watcher(), &space, "sp1", &reviewer_of(&repo), None, 6);
+
+        assert_eq!(said.owed, None);
+    }
 
     #[test]
     fn turn_ended_starts_no_verifier_while_the_security_reviewer_still_reads() {
