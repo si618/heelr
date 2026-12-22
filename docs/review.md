@@ -372,7 +372,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
 - **It stands until the engineer changes it.** An answer the worker gives later doesn't remove it.
 - **`--leave --kind "..."` stops a kind being raised again in the run.** The worker's file tells it to change and suggest nothing of that kind. Each later reviewer's brief lists the kinds and the threads left as they are, and says to record none of them.
 - **`Leave it` settles a note or a finding,** so no later round lists it, and the ready news doesn't count it.
-- **A thread is a comment or a finding, with what was said in it since.** `threads.rs` works it out from the log on each read. Findings on one line are one thread, which any of their ids names. A more serious finding that joins the line after a decision makes the thread one to decide again. Its group is what it waits for:
+- **A thread is a comment or a finding, with what was said in it since.** `threads.rs` works it out from the log on each read. Findings on one line are one thread, which any of their ids names. One recorded after the engineer decided the line's thread starts a thread of its own, so no decision covers a finding they hadn't seen. Its group is what it waits for:
   - **`decide`:** the engineer has to decide it.
   - **`sending`:** what they said goes when they finish.
   - **`waiting`:** the worker has it to fix or to answer.

@@ -63,42 +63,38 @@ fn thread_left_as_it_is_drops_the_change_the_worker_suggested() {
 }
 
 #[test]
-fn thread_is_to_decide_again_when_a_more_serious_finding_joins_its_line() {
-    let joined = |sends: bool| {
-        let (_state, repo, space) = delivered();
-        let record = |severity| {
-            let report = findings::Report {
-                severity,
-                ..a_finding()
-            };
-            findings::record(&space, repo.path(), None, report, 2).unwrap();
+fn finding_on_a_line_the_engineer_decided_starts_a_thread_of_its_own() {
+    let (_state, repo, space) = found(Severity::Must);
+    decide(&space, &repo, "F1", Action::Leave);
+
+    // As severe as F1, or less, so neither would be the one a shared thread shows.
+    for (severity, at) in [(Severity::Must, 9), (Severity::Consider, 10)] {
+        let report = findings::Report {
+            severity,
+            ..a_finding()
         };
-        record(Severity::Consider);
-        let kind = Some("names".to_string());
-        let choice = Some((Action::Leave, None, kind));
-        decisions::decide(&space, repo.path(), "F1", choice, 8).unwrap();
-        if sends {
-            approve(&with_worker(), &space, repo.path(), 9).unwrap();
-        }
-        record(Severity::Must);
-        listed(&space, &repo).remove(0)
-    };
+        findings::record(&space, repo.path(), None, report, at).unwrap();
+    }
+    decisions::decide(&space, repo.path(), "F1", None, 11).unwrap();
+    decide(&space, &repo, "F1", Action::Fix);
+    send(&with_worker(), &space, repo.path(), 12).unwrap();
+    reply(&space, &repo, "F1", Proposal::Fixed);
 
-    let sent = joined(true);
-    let unsent = joined(false);
-
-    assert_eq!(sent.id, "F2");
-    // The kind the worker was told of still stands.
-    assert_eq!(sent.kind_left(), Some("names"));
+    let stand: Vec<_> = listed(&space, &repo)
+        .into_iter()
+        .map(|thread| (thread.ids.join(" "), thread.group, thread.state))
+        .collect();
     assert_eq!(
-        (sent.group, sent.state),
-        state(Group::Decide, "not verified")
+        stand,
+        [
+            ("F1".to_string(), Group::Settled, "fixed".to_string()),
+            (
+                "F2 F3".to_string(),
+                Group::Decide,
+                "not verified".to_string()
+            ),
+        ]
     );
-    assert_eq!(
-        (unsent.group, unsent.state),
-        state(Group::Decide, "what you said was never sent")
-    );
-    assert_eq!(unsent.decision, None);
 }
 
 #[test]

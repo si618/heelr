@@ -226,13 +226,6 @@ fn thread(
     let mut marked_up = false;
     for entry in entries {
         match entry {
-            // What the engineer decided wasn't about a more serious finding that joined the
-            // line since, so the thread is one to decide again.
-            Entry::Finding(found) if ids.first() == Some(&found.id) && now.decision.is_some() => {
-                now.unsent = now.decision.as_ref().is_some_and(|it| it.sent.is_none());
-                now.decision = now.decision.filter(|it| it.sent.is_some());
-                (now.owed, now.left, now.fixed, now.last) = (handed, false, false, None);
-            }
             Entry::Reply(reply) if ids.contains(&reply.on) => {
                 now.replied(reply.proposes, &reply.note);
                 let did = format!("replied `{}`", reply.proposes.name());

@@ -228,6 +228,10 @@ pub struct Finding {
     /// What makes it the same finding in a later round: the file, and the code with its
     /// white space collapsed.
     pub key: String,
+    /// Whether the engineer had decided the thread on its line, so it starts one of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(skip))]
+    pub apart: bool,
 }
 
 /// A verifier's answer on one finding.
@@ -415,6 +419,10 @@ pub struct Judged {
 }
 
 impl Judged {
+    fn on_line(&self, file: &str, line: u32) -> bool {
+        self.finding.file == file && self.finding.line == line
+    }
+
     /// Whether the thread waits for verifiers: no verdict yet, and more than a note. A note
     /// says what nobody on the run can settle, such as a package version no one checked, so
     /// it goes to no verifier and stays in the review for the engineer.
@@ -844,6 +852,15 @@ pub fn record(
                 };
                 return Ok((None, recorded));
             }
+            let apart = threads_in(&entries, round.n)
+                .iter()
+                .rfind(|thread| thread.on_line(&report.file, report.line))
+                .is_some_and(|thread| {
+                    entries.iter().any(|entry| {
+                        matches!(entry, Entry::Decision(made)
+                            if made.on == thread.finding.id || thread.merged.contains(&made.on))
+                    })
+                });
             let finding = Finding {
                 id: format!("F{}", findings_of(&entries).len() + 1),
                 round: round.n,
@@ -859,6 +876,7 @@ pub fn record(
                 instances: report.instances,
                 code,
                 key,
+                apart,
             };
             let recorded = Recorded {
                 schema: review::SCHEMA,
@@ -1053,9 +1071,9 @@ pub(crate) fn threads_in(entries: &[Entry], n: u32) -> Vec<Judged> {
         }
         let votes = votes_on(entries, &finding.id);
         let replies = replies_on(entries, &finding.id);
-        let same_line = threads.iter_mut().find(|thread| {
-            thread.finding.file == finding.file && thread.finding.line == finding.line
-        });
+        let same_line = threads
+            .iter_mut()
+            .rfind(|thread| thread.on_line(&finding.file, finding.line) && !finding.apart);
         let Some(thread) = same_line else {
             threads.push(Judged {
                 finding: finding.clone(),
