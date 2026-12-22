@@ -51,6 +51,8 @@ fn rendered() -> String {
         hc::Role,
         run::Progress,
         demo::Notice,
+        // `heelr demo status --json`
+        demo::Status,
         up::Revived,
         inbox::Item,
         inbox::Why,

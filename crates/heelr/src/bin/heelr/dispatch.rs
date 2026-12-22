@@ -418,6 +418,17 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
         },
         Command::Settings { command } => crate::settings::command(&hc, command),
         Command::Demo {
+            command: Some(DemoCommand::Status { json }),
+            ..
+        } => state::root_from_env()
+            .and_then(|root| demo::status(&hc, &root))
+            .map(|status| {
+                (
+                    render(&status, json, demo::Status::to_text),
+                    ExitCode::SUCCESS,
+                )
+            }),
+        Command::Demo {
             command: Some(DemoCommand::End { json }),
             ..
         } => state::root_from_env()

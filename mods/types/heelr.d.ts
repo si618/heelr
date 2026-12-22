@@ -155,6 +155,12 @@ left_behind: boolean,
  */
 line: string, };
 
+export type DemoStatus = { schema: number, 
+/**
+ * `None` when no demo runs.
+ */
+demo: Notice | null, };
+
 export type Revived = { 
 /**
  * The terminal of the watcher it started. `None` when the start failed, and `line`
@@ -582,7 +588,12 @@ value: SettingValue, default: SettingValue,
 /**
  * Whether the file sets it.
  */
-set: boolean, };
+set: boolean, 
+/**
+ * Where a new space's value comes from: `yours`, `repository`, or `default`. `None`
+ * when it wasn't asked for a space.
+ */
+from?: string, };
 
 export type SettingValue = number | boolean | string;
 

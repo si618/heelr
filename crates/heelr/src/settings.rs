@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
+use crate::checks;
 use crate::error::Error;
 use crate::findings::{Reviewer, kept};
 use crate::profile::Runs;
@@ -452,6 +453,11 @@ pub struct Setting {
     pub default: Value,
     /// Whether the file sets it.
     pub set: bool,
+    /// Where a new space's value comes from: `yours`, `repository`, or `default`. `None`
+    /// when it wasn't asked for a space.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub from: Option<&'static str>,
 }
 
 impl Shown {
@@ -499,6 +505,7 @@ pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
             value: key.of(&set).unwrap_or_else(|| key.default()),
             default: key.default(),
             set: key.of(&set).is_some(),
+            from: None,
         })
         .collect();
     Ok(Shown {
@@ -506,6 +513,57 @@ pub fn show(file: Option<&Path>) -> anyhow::Result<Shown> {
         file: file.to_path_buf(),
         settings,
     })
+}
+
+/// The settings a new space in `folder` would start with: [`show`]'s, with each value as
+/// [`resolve`] finds it before the space has a level of its own. That's the repository's
+/// nearest `.heelr.json` over the engineer's `file`.
+///
+/// # Errors
+///
+/// Returns [`Error::NoStartFolder`] when `folder` isn't one, the errors [`show`] does, and
+/// [`Error::Checks`] or [`Error::Settings`] when the `.heelr.json` can't be read or is refused.
+pub fn show_new(file: Option<&Path>, folder: &Path) -> anyhow::Result<Shown> {
+    if !folder.is_dir() {
+        return Err(Error::NoStartFolder {
+            folder: folder.to_path_buf(),
+        }
+        .into());
+    }
+    let project = match checks::nearest(folder)? {
+        Some((text, path)) => parse(&text, &path)?,
+        None => Set::default(),
+    };
+    let mut shown = show(file)?;
+    let levels = Levels {
+        user: read(file)?,
+        ..Levels::default()
+    };
+    // A repository can name a reviewer's model that the engineer's file doesn't.
+    for key in Key::every(&[&project]) {
+        if !shown.settings.iter().any(|one| one.key == key.name()) {
+            shown.settings.push(Setting {
+                key: key.name(),
+                label: key.label(),
+                about: key.about(),
+                value: key.default(),
+                default: key.default(),
+                set: false,
+                from: None,
+            });
+        }
+    }
+    for setting in &mut shown.settings {
+        let key = Key::from_name(setting.key).expect("`show` should list settings alone");
+        let found = levels::find(key, None, &project, &levels);
+        setting.from = Some(match found {
+            Some((levels::Source::Repository, _)) => "repository",
+            Some(_) => "yours",
+            None => "default",
+        });
+        setting.value = found.map_or_else(|| key.default(), |(_, value)| value);
+    }
+    Ok(shown)
 }
 
 /// What [`rewrite`] did to a settings file, so a change log can record it and a failed
@@ -1017,6 +1075,7 @@ mod tests {
             value: Value::Text(String::new()),
             default: Value::Text(String::new()),
             set: false,
+            from: None,
         }
     }
 
@@ -1041,6 +1100,7 @@ mod tests {
                     value: Value::Count(days.0),
                     default: Value::Count(7),
                     set: days.1,
+                    from: None,
                 },
                 Setting {
                     key: "review.rounds",
@@ -1049,6 +1109,7 @@ mod tests {
                     value: Value::Count(rounds.0),
                     default: Value::Count(3),
                     set: rounds.1,
+                    from: None,
                 },
                 Setting {
                     key: "review.clean_rounds",
@@ -1057,6 +1118,7 @@ mod tests {
                     value: Value::Count(1),
                     default: Value::Count(1),
                     set: false,
+                    from: None,
                 },
                 Setting {
                     key: "review.verifiers",
@@ -1065,6 +1127,7 @@ mod tests {
                     value: Value::Count(1),
                     default: Value::Count(1),
                     set: false,
+                    from: None,
                 },
                 Setting {
                     key: "clean.auto",
@@ -1073,6 +1136,7 @@ mod tests {
                     value: Value::Switch(auto.0),
                     default: Value::Switch(false),
                     set: auto.1,
+                    from: None,
                 },
                 Setting {
                     key: "reflect.on_down",
@@ -1081,6 +1145,7 @@ mod tests {
                     value: Value::Switch(true),
                     default: Value::Switch(true),
                     set: false,
+                    from: None,
                 },
                 no_model(Key::ModelsDrover),
                 no_model(Key::ModelsWorker),
@@ -1136,6 +1201,48 @@ mod tests {
         let all = show(Some(&file)).unwrap();
 
         assert_eq!(all, shown(&file, (7, false), (5, true)));
+    }
+
+    #[test]
+    fn show_new_takes_the_repositorys_file_over_yours_and_says_where_each_value_is_from() {
+        let config = tempfile::tempdir().unwrap();
+        let file = config.path().join("settings.json");
+        fs::write(
+            &file,
+            r#"{"news": {"days": 9}, "review": {"rounds": 5}, "clean": {"auto": true}}"#,
+        )
+        .unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir(repo.path().join(".git")).unwrap();
+        fs::write(
+            repo.path().join(".heelr.json"),
+            r#"{"news": {"days": 2}, "review": {"rounds": 2}, "models": {"reviewers": {"sceptic": "opus"}}}"#,
+        )
+        .unwrap();
+
+        let all = show_new(Some(&file), repo.path()).unwrap();
+
+        let found = |key: &str| {
+            let setting = all.settings.iter().find(|one| one.key == key).unwrap();
+            (setting.value.to_string(), setting.from.unwrap())
+        };
+        assert_eq!(found("review.rounds"), ("2".to_string(), "repository"));
+        assert_eq!(found("news.days"), ("9".to_string(), "yours"));
+        assert_eq!(found("review.verifiers"), ("1".to_string(), "default"));
+        assert_eq!(
+            found("models.reviewers.sceptic"),
+            ("opus".to_string(), "repository")
+        );
+    }
+
+    #[test]
+    fn show_new_refuses_a_folder_that_isnt_there() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+
+        let result = show_new(Some(&file), &folder.path().join("missing"));
+
+        assert_matches!(error_of(&result), Some(Error::NoStartFolder { .. }));
     }
 
     #[test]

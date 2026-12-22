@@ -123,6 +123,30 @@ fn on_machine_finds_a_demo_whose_space_was_never_pointed_at_it() {
 }
 
 #[test]
+fn status_gives_the_machines_demo_with_the_schema() {
+    let root = tempfile::tempdir().unwrap();
+    start_in(&hc(), root.path(), options()).unwrap();
+
+    let status = status(&hc_in_a_demo(), root.path()).unwrap();
+
+    assert_eq!(status.schema, 1);
+    assert_eq!(
+        status.to_text(),
+        "space heelr-demo has been running a demo since 1970-01-01 00:01 UTC: `heelr demo end` removes it"
+    );
+}
+
+#[test]
+fn status_says_when_the_machine_runs_no_demo() {
+    let root = tempfile::tempdir().unwrap();
+
+    let status = status(&hc(), root.path()).unwrap();
+
+    assert_eq!(status.demo, None);
+    assert_eq!(status.to_text(), "this machine runs no demo");
+}
+
+#[test]
 fn claim_refuses_a_second_demo_and_names_the_space_of_the_first() {
     let root = tempfile::tempdir().unwrap();
     let demo = |space: &str| Demo {
