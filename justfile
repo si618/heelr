@@ -151,8 +151,8 @@ leaks-event file:
     node scripts/leaks.mjs --event "$1"
 
 # Check links with lychee, which `just install-lychee` installs
-links:
-    lychee --config lychee.toml --no-progress --cache --max-cache-age 1d .
+links max_cache_age="1d":
+    lychee --config lychee.toml --no-progress --cache --max-cache-age {{ max_cache_age }} .
 
 # Build website/build/public/, failing on any broken link or anchor
 site-build:

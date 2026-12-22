@@ -5,8 +5,8 @@ on:
   # never cancels or repeats the jobs here.
   pull_request:
   # A pull request can only restore caches saved on its own ref or on main, so
-  # without a run on main after each merge, every pull request restores the cache
-  # from the last weekly run and discards it as older than --max-cache-age.
+  # without a run on main after each merge, every pull request would request the
+  # links merged since the last weekly run again.
   push:
     branches: [main]
   # The merge queue runs the required checks on the commit it would merge.
@@ -248,7 +248,11 @@ jobs:
         with:
           tool: just@1.59.0,lychee@0.24.2
 
+      # The weekly run requests every link last checked over a day ago. Other runs
+      # reuse its results for 8 days: a week, and a day spare in case it starts late.
+      # A shorter limit expires most links at once, and pull requests wait for them.
       - name: Check links
         env:
+          MAX_CACHE_AGE: ${{ github.event_name == 'schedule' && '1d' || '8d' }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: just links
+        run: just links "$MAX_CACHE_AGE"
