@@ -124,10 +124,15 @@ pub enum Error {
     },
     /// `heelr run status` ran in a terminal that isn't doing a run.
     NoRun,
-    /// `heelr session` ran in a terminal that Heelr didn't start.
+    /// `heelr start` or `heelr session` ran in a terminal that Heelr didn't start.
     NoRole,
     /// No profile names the agent a terminal runs.
     UnknownAgent { name: String },
+    /// `heelr start` couldn't start the terminal's agent.
+    AgentNotStarted {
+        program: &'static str,
+        source: std::io::Error,
+    },
     /// A field of an agent's profile couldn't give its arguments.
     ProfileArgument {
         agent: &'static str,
@@ -675,6 +680,7 @@ impl Error {
             Self::NoRun => write!(f, "this terminal isn't doing a run"),
             Self::NoRole => write!(f, "this terminal has no `heelr.role` label"),
             Self::UnknownAgent { name } => write!(f, "no profile for the agent `{name}`"),
+            Self::AgentNotStarted { program, .. } => write!(f, "couldn't start `{program}`"),
             Self::ProfileArgument {
                 agent,
                 field,
@@ -930,6 +936,7 @@ impl std::error::Error for Error {
             | Self::Print { source }
             | Self::NoFolder { source }
             | Self::GitNotStarted { source }
+            | Self::AgentNotStarted { source, .. }
             | Self::CheckNotStarted { source, .. } => Some(source),
             Self::DownHeld { source, .. }
             | Self::ReflectorNotStarted { source, .. }

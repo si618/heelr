@@ -21,6 +21,7 @@ use crate::hc::{
     Role, SPACE_LABEL, live_terminals, require_template, reviewer_template, task_not_sent,
     terminal_name,
 };
+use crate::profile;
 use crate::review::{self, Review, Round};
 use crate::reviewers;
 use crate::state::{Space, write_whole};
@@ -286,6 +287,7 @@ pub(crate) fn read(
             (ROUND_LABEL.to_string(), round.n.to_string()),
         ]
         .into_iter()
+        .chain(profile::label(is_fake(space), profile::DEFAULT))
         .chain(demo_label(space))
         .collect(),
         parent: parent_in(&live),
@@ -345,7 +347,7 @@ fn template_of(space: &Space) -> &'static str {
 }
 
 /// The run a round of the review `worktree` reads, for a fake agent's title: the run last
-/// delivered in the worktree whose top folder is `root`, as `heelr session` titles a real
+/// delivered in the worktree whose top folder is `root`, as `heelr start` titles a real
 /// agent. The review's name stands in when no run was delivered there.
 pub(crate) fn titled_run(space: &Space, root: &Path, worktree: &str) -> String {
     fixes::last_delivered(space, root)

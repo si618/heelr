@@ -13,6 +13,7 @@ use crate::hc::{
     task_not_sent,
 };
 use crate::playbook::{self, Playbook};
+use crate::profile;
 use crate::reflect::reflector::{self, Unfinished, show_command};
 use crate::reflect::suggestions;
 use crate::reviewers::{self, ReviewerFile};
@@ -395,6 +396,7 @@ fn drover_task(
     playbook: Option<&Path>,
     runs: &[(String, String)],
     briefs: &Path,
+    news_wait: Option<&str>,
     prompt: Option<&str>,
 ) -> String {
     let space = match space_name {
@@ -429,6 +431,9 @@ fn drover_task(
             listed.join(", "),
             briefs.display()
         );
+    }
+    if let Some(news_wait) = news_wait {
+        let _ = write!(task, " {news_wait}");
     }
     if let Some(prompt) = prompt {
         let _ = write!(
@@ -628,6 +633,9 @@ pub(crate) fn up_with(
         playbook.as_deref(),
         &live_runs(&terminals, &folder),
         &folder.briefs(),
+        profile::named(profile::DEFAULT)
+            .filter(|_| !extras.fake)
+            .and_then(|profile| profile.news_wait),
         prompt.as_deref(),
     );
     let started = hc.start(&Launch {
@@ -638,6 +646,7 @@ pub(crate) fn up_with(
             (ROLE_LABEL.to_string(), Role::Drover.into()),
         ]
         .into_iter()
+        .chain(profile::label(extras.fake, profile::DEFAULT))
         .chain(extras.labels.iter().cloned())
         .collect(),
         parent: Parent::None,
@@ -688,10 +697,14 @@ mod tests {
     use crate::error::error_of;
     use crate::hc::fake::{FakeHc, terminal};
     use crate::hc::{
-        DROVER_TEMPLATE, Detail, FirstMessage, Program, RUN_LABEL, WATCHED_LABEL, WHERE_LABEL,
-        WORKER_TEMPLATE,
+        AGENT_LABEL, DROVER_TEMPLATE, Detail, FAKE_DROVER_TEMPLATE, FirstMessage, Program,
+        RUN_LABEL, WATCHED_LABEL, WHERE_LABEL, WORKER_TEMPLATE,
     };
+    use crate::profile::CLAUDE_CODE;
     use crate::reflect::fixture as reflected;
+
+    /// What the task of a drover on the default agent says of news it hasn't read.
+    const NEWS_WAIT: &str = CLAUDE_CODE.news_wait.unwrap();
 
     /// The engineer's shell in space `sp1`, in terminal `t1`, with both templates installed.
     fn shell() -> FakeHc {
@@ -765,7 +778,42 @@ mod tests {
             [
                 ("herdr.space".to_string(), "sp1".to_string()),
                 ("heelr.role".to_string(), "drover".to_string()),
+                ("heelr.agent".to_string(), "claude-code".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn up_gives_a_fake_drover_no_agent_label_and_no_news_wait() {
+        let state = tempfile::tempdir().unwrap();
+        let mut hc = shell();
+        hc.templates.push(FAKE_DROVER_TEMPLATE.to_string());
+        let extras = Extras {
+            fake: true,
+            ..Extras::default()
+        };
+
+        up_with(
+            &hc,
+            state.path(),
+            "sp1",
+            Path::new("/bin/heelr"),
+            false,
+            &extras,
+        )
+        .unwrap();
+
+        let launched = hc.launched.borrow();
+        assert_eq!(launched[0].template, "heelr-fake-drover");
+        assert!(
+            launched[0].labels.iter().all(|(key, _)| key != AGENT_LABEL),
+            "{:?}",
+            launched[0].labels
+        );
+        assert!(
+            !launched[0].task.contains("heelr news wait"),
+            "{}",
+            launched[0].task
         );
     }
 
@@ -781,7 +829,10 @@ mod tests {
         assert_eq!(result.route, route);
         assert_eq!(
             hc.launched.borrow()[0].task,
-            format!("Your space is `sp1`. Its route is in {}.", route.display())
+            format!(
+                "Your space is `sp1`. Its route is in {}. {NEWS_WAIT}",
+                route.display()
+            )
         );
     }
 
@@ -800,7 +851,7 @@ mod tests {
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!(
-                "Your space is Heelr (`sp1`). Its route is in {}. Pass `sp1` to `--space`, never the name, and give the id with the name when you name the space to the engineer.",
+                "Your space is Heelr (`sp1`). Its route is in {}. Pass `sp1` to `--space`, never the name, and give the id with the name when you name the space to the engineer. {NEWS_WAIT}",
                 route.display()
             )
         );
@@ -993,7 +1044,7 @@ mod tests {
                 "Your space is `sp1`. Its route is in {}. You take over from a drover that \
                  ended, and its runs are live: `fix-anchors` in terminal t2. Each run's brief \
                  is in {}, named after the run. Read them before you ask the engineer \
-                 anything, and don't start those runs again.",
+                 anything, and don't start those runs again. {NEWS_WAIT}",
                 space.route().display(),
                 space.briefs().display()
             )
@@ -1029,7 +1080,7 @@ mod tests {
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!(
-                "Your space is `sp1`. Its route is in {}. Its playbook is in {}. Read it before you plan.",
+                "Your space is `sp1`. Its route is in {}. Its playbook is in {}. Read it before you plan. {NEWS_WAIT}",
                 space.route().display(),
                 space.playbook().display()
             )
@@ -1857,7 +1908,7 @@ mod tests {
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!(
-                "Your space is `sp1`. Its route is in {}.",
+                "Your space is `sp1`. Its route is in {}. {NEWS_WAIT}",
                 space.route().display()
             )
         );
@@ -1895,7 +1946,7 @@ mod tests {
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!(
-                "Your space is `sp1`. Its route is in {}.",
+                "Your space is `sp1`. Its route is in {}. {NEWS_WAIT}",
                 space.route().display()
             )
         );
@@ -1931,7 +1982,7 @@ mod tests {
         assert_eq!(
             hc.launched.borrow()[0].task,
             format!(
-                "Your space is `sp1`. Its route is in {}.\n\n\
+                "Your space is `sp1`. Its route is in {}. {NEWS_WAIT}\n\n\
                  The engineer's first request follows, from `heelr up --prompt`. Start on it \
                  as you would on a message they type to you.\n\n\
                  Add a dark theme to the panel.",
@@ -1955,7 +2006,10 @@ mod tests {
         let route = Space::new(state.path(), "sp1").unwrap().route();
         assert_eq!(
             hc.launched.borrow()[0].task,
-            format!("Your space is `sp1`. Its route is in {}.", route.display())
+            format!(
+                "Your space is `sp1`. Its route is in {}. {NEWS_WAIT}",
+                route.display()
+            )
         );
         assert_eq!(result.prompt, None);
         assert!(!result.prompt_sent);

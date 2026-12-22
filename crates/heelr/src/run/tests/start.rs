@@ -23,6 +23,7 @@ fn start_launches_the_worker_template_with_the_run_labels() {
             ("herdr.space".to_string(), "sp1".to_string()),
             ("heelr.role".to_string(), "worker".to_string()),
             ("heelr.run".to_string(), "fix-anchors".to_string()),
+            ("heelr.agent".to_string(), "claude-code".to_string()),
         ]
     );
 }
@@ -419,4 +420,43 @@ fn start_with_a_worktree_starts_again_in_the_worktree_a_failed_start_left() {
     let made = started.unwrap().worktree.unwrap();
     assert_eq!(made.at, 2);
     assert_eq!(hc.launched.borrow().last().unwrap().cwd, Some(made.folder));
+}
+
+#[test]
+fn launch_gives_a_worker_that_resumes_the_agent_its_session_is_for() {
+    let state = tempfile::tempdir().unwrap();
+    let space = Space::new(state.path(), "sp1").unwrap();
+    let session = |agent: Option<&str>| Session {
+        role: Role::Worker,
+        reviewer: None,
+        run: Some("fix-anchors".to_string()),
+        review: None,
+        round: None,
+        address: None,
+        agent: agent.map(str::to_string),
+        session: "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60".to_string(),
+        folder: PathBuf::from("/work"),
+        at: 7,
+    };
+    let agent_of = |session: &Session| {
+        let launch = launch(
+            &space,
+            "sp1",
+            "fix-anchors",
+            String::new(),
+            Some(session),
+            None,
+        );
+        launch
+            .labels
+            .into_iter()
+            .find(|(key, _)| key == "heelr.agent")
+            .map(|(_, agent)| agent)
+    };
+
+    let recorded = agent_of(&session(Some("pi")));
+    let older = agent_of(&session(None));
+
+    assert_eq!(recorded.as_deref(), Some("pi"));
+    assert_eq!(older.as_deref(), Some("claude-code"));
 }

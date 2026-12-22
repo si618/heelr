@@ -328,7 +328,8 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
             }),
         Command::Run { command } => crate::run::command(&hc, command),
         Command::News { command } => crate::news::command(&hc, command),
-        Command::Session => crate::session::command(&hc),
+        Command::Start => crate::start::command(&hc),
+        Command::Session => crate::start::session(&hc),
         Command::Report { command } => crate::report::command(&hc, command),
         Command::Review { command } => crate::review::command(&hc, command),
         Command::Learn {

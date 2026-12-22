@@ -41,6 +41,15 @@ pub trait Install {
     /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `hc` doesn't start, fails, or
     /// gives no answer in time.
     fn hc_from_core(&self) -> anyhow::Result<String>;
+    /// Whether a terminal's `heelr start` finds the agent `program`: it's in the folder of
+    /// `heelr` or of `hc`, which each installed template puts first on `PATH`, or the core on
+    /// this machine starts `<program> --version` by name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HcNotStarted`] or [`Error::HcFailed`] when `program` is in neither folder,
+    /// and `hc` doesn't start, the core can't start `program`, or no answer comes in time.
+    fn finds_agent(&self, program: &str) -> anyhow::Result<()>;
     /// What `heelr --version` prints on `machine`, started through `hc` as a mod starts it.
     ///
     /// # Errors

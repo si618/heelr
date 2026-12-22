@@ -64,8 +64,8 @@ fn sessions(root: &Path) -> Vec<Session> {
     space.sessions().read::<Session>().unwrap().records
 }
 
-/// Runs `heelr session` in `hc`'s terminal, in `/work`, at 7, with [`SESSION`] as the new
-/// session, and gives its arguments and the lines it left.
+/// Begins a session in `hc`'s terminal, in `/work`, at 7, with [`SESSION`] as the new
+/// session, and gives its arguments as one line, and the lines it left.
 fn started(hc: &FakeHc) -> (String, Vec<Session>) {
     let root = tempfile::tempdir().unwrap();
     let arguments = start(
@@ -77,7 +77,7 @@ fn started(hc: &FakeHc) -> (String, Vec<Session>) {
         nothing_delivered,
     )
     .unwrap();
-    (arguments, sessions(root.path()))
+    (arguments.to_line(), sessions(root.path()))
 }
 
 /// The line a new session in `t2`, in `/work`, at 7, records for `role`.
@@ -163,7 +163,7 @@ fn start_records_the_review_and_round_of_a_verifier() {
     assert_eq!(lines, [round_line(Role::Verifier)]);
 }
 
-/// The title `heelr session` gives the terminal of `agent`, which is `verifier` or a
+/// The title [`start`] gives the terminal of `agent`, which is `verifier` or a
 /// reviewer's name, of round 2 of the review `main`, which starts in `/work`, when `run` was
 /// the last delivered there.
 fn title_after_delivery(agent: &str, run: Option<&str>) -> Option<String> {
@@ -194,6 +194,7 @@ fn title_after_delivery(agent: &str, run: Option<&str>) -> Option<String> {
     .unwrap();
 
     arguments
+        .to_line()
         .split_once(" -n ")
         .map(|(_, title)| title.to_string())
 }
@@ -249,9 +250,12 @@ fn start_titles_a_worker_and_the_drover_without_asking_what_was_delivered() {
     )
     .unwrap();
 
-    assert_eq!(worker, format!("--session-id {SESSION} -n fix-anchors"));
     assert_eq!(
-        drover,
+        worker.to_line(),
+        format!("--session-id {SESSION} -n fix-anchors")
+    );
+    assert_eq!(
+        drover.to_line(),
         format!("--session-id {SESSION} -n space\u{a0}drover")
     );
 }

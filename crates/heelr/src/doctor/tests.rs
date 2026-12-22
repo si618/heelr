@@ -22,6 +22,8 @@ struct FakeInstall {
     heelr_folder: Option<&'static str>,
     /// Whether the core on this machine starts `hc` by name.
     core_starts_hc: bool,
+    /// Whether a terminal finds the agent `claude`.
+    finds_claude: bool,
     version: Option<&'static str>,
     core_version: Option<&'static str>,
     uptime_ms: Option<u64>,
@@ -99,6 +101,17 @@ impl Install for FakeInstall {
         Err(Error::HcFailed {
             args: vec!["exec".to_string()],
             stderr: "cannot start hc".to_string(),
+        }
+        .into())
+    }
+
+    fn finds_agent(&self, program: &str) -> anyhow::Result<()> {
+        if self.finds_claude && program == "claude" {
+            return Ok(());
+        }
+        Err(Error::HcFailed {
+            args: vec!["exec".to_string()],
+            stderr: format!("cannot start {program}"),
         }
         .into())
     }
@@ -186,6 +199,7 @@ fn healthy() -> FakeInstall {
         heelr_in_local_bin: false,
         heelr_folder: Some("/home/me/.cargo/bin"),
         core_starts_hc: true,
+        finds_claude: true,
         version: Some(TESTED_VERSIONS[0]),
         core_version: Some(TESTED_VERSIONS[0]),
         uptime_ms: Some(JUST_STARTED_MS),
@@ -238,6 +252,7 @@ fn report_passes_every_check_on_a_whole_install() {
             ("mods", Outcome::Ok),
             ("review-mod", Outcome::Ok),
             ("layout", Outcome::Ok),
+            ("agent", Outcome::Ok),
         ]
     );
     assert!(report.ok);
@@ -285,7 +300,8 @@ fn to_text_puts_each_fix_under_its_check() {
              ok    {own} starts through hc on: windows\n\
              ok    {mods}\n\
              ok    this heelr and the heelr-review mod on the machine windows both use review schema {review}\n\
-             ok    the layout mine on the machine windows has Heelr's panel and signal",
+             ok    the layout mine on the machine windows has Heelr's panel and signal\n\
+             ok    a terminal finds `claude`, the agent Heelr starts",
             hc = TESTED_VERSIONS[0],
             own = own().trim(),
             mods = reads_own("the machine windows"),

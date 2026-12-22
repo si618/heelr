@@ -1,5 +1,6 @@
-//! `heelr session`: the agent session each terminal Heelr starts begins with, and the
-//! record of it in the space's `sessions.jsonl`.
+//! The agent session each terminal Heelr starts begins with, and the record of it in the
+//! space's `sessions.jsonl`. `heelr start` begins one, and so does `heelr session`, for a
+//! template whose command is `claude $(heelr session)`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -8,8 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::findings::Reviewer;
-use crate::hc::{Hc, REVIEW_LABEL, ROUND_LABEL, RUN_LABEL, Role, SESSION_LABEL, SPACE_LABEL};
-use crate::profile::{self, Field, Placeholder, is_title_char};
+use crate::hc::{
+    AGENT_LABEL, Hc, REVIEW_LABEL, ROUND_LABEL, RUN_LABEL, Role, SESSION_LABEL, SPACE_LABEL,
+};
+use crate::profile::{self, Field, Placeholder, Profile, is_title_char};
 use crate::state::Space;
 
 pub(crate) use crate::profile::is_session_id;
@@ -53,8 +56,7 @@ fn worker() -> Role {
 }
 
 /// The title of the drover's terminal, which leads the space. A no-break space joins the
-/// words, as in [`round_title`], because the shell splits what `heelr session` prints at
-/// each space.
+/// words, as in [`round_title`].
 pub(crate) const DROVER_TITLE: &str = "space\u{a0}drover";
 
 /// The title of a reflector's terminal, joined as [`DROVER_TITLE`] is.
@@ -65,15 +67,14 @@ pub(crate) const VERIFIER_TITLE: &str = "verifier";
 
 /// The title of a terminal of a round that reads the work of `run`: the run, then `part`, which is the
 /// reviewer's name or [`VERIFIER_TITLE`], so the tabs of one run read together. A no-break
-/// space joins them, because a template's command is `claude $(heelr session)` and the
-/// shell splits what `heelr session` prints at each space.
+/// space joins them, because the shell that runs `claude $(heelr session)` splits what
+/// `heelr session` prints at each space.
 pub(crate) fn round_title(run: &str, part: &str) -> String {
     format!("{run}\u{a0}{part}")
 }
 
-/// Whether `word` can go into a template's command line as part of a title. The shell
-/// splits what `heelr session` prints into words and expands a `*` or a `?` in it, and an
-/// agent reads a word that starts with `-` as an option.
+/// Whether `word` can go into an agent's arguments as part of a title. An agent reads a word
+/// that starts with `-` as an option, and [`is_title_char`] says which characters can't.
 fn is_title_word(word: &str) -> bool {
     word.starts_with(|c: char| c.is_ascii_alphanumeric()) && word.chars().all(is_title_char)
 }
@@ -109,20 +110,56 @@ fn title(
     }
 }
 
-/// [`Error::NoRole`], with the terminals that run `heelr session`.
+/// [`Error::NoRole`], with the terminals that begin a session.
 fn no_role() -> anyhow::Error {
-    Error::NoRole
-        .advise("run `heelr session` only from the command of a template that Heelr starts")
+    Error::NoRole.advise(
+        "`heelr start` and `heelr session` run only from the command of a template that Heelr starts",
+    )
+}
+
+/// The profile of the agent that `labels` name, or [`profile::DEFAULT`]'s when they hold no
+/// `heelr.agent`.
+fn profile_of(labels: &BTreeMap<String, String>) -> anyhow::Result<&'static Profile> {
+    let name = labels
+        .get(AGENT_LABEL)
+        .map_or(profile::DEFAULT, String::as_str);
+    profile::named(name).ok_or_else(|| {
+        Error::UnknownAgent {
+            name: name.to_string(),
+        }
+        .advise(format!(
+            "this terminal's `heelr.agent` label names an agent this `heelr` has no profile for: it has `{}`",
+            profile::names().join("`, `")
+        ))
+    })
+}
+
+/// A session that [`start`] recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Started {
+    /// The profile of the agent the session is for.
+    pub profile: &'static Profile,
+    /// The arguments that give the agent the session and its title.
+    pub arguments: Vec<String>,
+}
+
+impl Started {
+    /// The arguments as `heelr session` prints them, for a shell to split at each space.
+    pub fn to_line(&self) -> String {
+        self.arguments.join(" ")
+    }
 }
 
 /// Records the session of the agent in this terminal, which starts in `folder`, and gives
-/// its arguments from the [`profile::DEFAULT`] profile. It resumes a `heelr.session` label's
-/// session, or else starts `new_id`'s. `delivered` names the run a reviewer or verifier reads.
+/// its arguments from the profile that the terminal's `heelr.agent` label names. It resumes a
+/// `heelr.session` label's session, or else starts `new_id`'s. `delivered` names the run a
+/// reviewer or verifier reads.
 ///
 /// # Errors
 ///
 /// Returns [`Error::NoRole`] when this terminal has no role, and [`Error::NoSpace`] when it names
-/// no space. Returns [`Error::ProfileArgument`] when the profile can't fill its arguments,
+/// no space. Returns [`Error::UnknownAgent`] when no profile has the name in its `heelr.agent`
+/// label. Returns [`Error::ProfileArgument`] when the profile can't fill its arguments,
 /// [`Error::State`] when the session can't be recorded, and the error `hc` reports when it can't
 /// describe this terminal.
 pub fn start(
@@ -132,13 +169,11 @@ pub fn start(
     new_id: impl FnOnce() -> String,
     at: u64,
     delivered: impl FnOnce(&Space, &Path) -> Option<String>,
-) -> anyhow::Result<String> {
-    let profile = profile::named(profile::DEFAULT).ok_or_else(|| Error::UnknownAgent {
-        name: profile::DEFAULT.to_string(),
-    })?;
+) -> anyhow::Result<Started> {
     let address = hc.own_address().ok_or_else(no_role)?;
     let mut labels = hc.terminal(address)?.labels;
     let role = Role::of(&labels).ok_or_else(no_role)?;
+    let profile = profile_of(&labels)?;
     let reviewer = Reviewer::of(&labels);
     let space = labels.remove(SPACE_LABEL).ok_or(Error::NoSpace)?;
     let resumes = labels
@@ -184,7 +219,7 @@ pub fn start(
         folder: folder.to_path_buf(),
         at,
     })?;
-    Ok(arguments.join(" "))
+    Ok(Started { profile, arguments })
 }
 
 /// The session the last worker of `run` started with, when it recorded one.

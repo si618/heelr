@@ -13,7 +13,7 @@ use crate::git::fixture::repository;
 use crate::hc::Launch;
 use crate::hc::ROLE_LABEL;
 use crate::hc::fake::FakeHc;
-use crate::hc::{Detail, FirstMessage, SESSION_LABEL, SPACE_LABEL, WORKER_TEMPLATE};
+use crate::hc::{AGENT_LABEL, Detail, FirstMessage, SESSION_LABEL, SPACE_LABEL, WORKER_TEMPLATE};
 use crate::profile::CLAUDE_CODE;
 use crate::reviewer::fixture::{a_finding, name_of, reviewed, shell};
 use crate::session::Session;

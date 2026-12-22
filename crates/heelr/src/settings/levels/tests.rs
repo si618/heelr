@@ -6,7 +6,8 @@ use tempfile::TempDir;
 use super::*;
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{ROLE_LABEL, SPACE_LABEL};
+use crate::hc::{ROLE_LABEL, Role, SPACE_LABEL};
+use crate::profile::CLAUDE_CODE;
 use crate::state::{Demo, demo_folder, write_whole};
 
 /// A state folder, with the engineer's settings file in a config folder beside it, and the
@@ -313,8 +314,7 @@ fn a_space_set_to_five_rounds_stops_after_five_while_another_stops_after_three()
 }
 
 #[test]
-fn every_agent_template_denies_edits_to_both_settings_files_on_each_platform() {
-    let templates = crate::playbook::fixture::checkout().join("templates");
+fn claude_code_denies_every_role_edits_to_both_settings_files_on_each_platform() {
     let denied = [
         "~/.config/heelr/settings.json",
         "~/Library/Application Support/heelr/settings.json",
@@ -325,15 +325,18 @@ fn every_agent_template_denies_edits_to_both_settings_files_on_each_platform() {
     ];
 
     for role in ["drover", "worker", "reviewer", "verifier", "reflector"] {
-        let text = fs::read_to_string(templates.join(format!("heelr-{role}.md"))).unwrap();
-        let command = text
-            .lines()
-            .find(|line| line.starts_with("command:"))
+        let limits = CLAUDE_CODE.limits.of(&Role::from(role)).unwrap();
+        let settings = limits
+            .iter()
+            .skip_while(|argument| **argument != "--settings")
+            .nth(1)
             .unwrap();
+        let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
+        let deny = settings["permissions"]["deny"].as_array().unwrap();
         for path in denied {
             assert!(
-                command.contains(&format!("\"Edit({path})\"")),
-                "the {role} template doesn't deny {path}"
+                deny.iter().any(|rule| *rule == format!("Edit({path})")),
+                "the {role}'s limits don't deny {path}"
             );
         }
     }

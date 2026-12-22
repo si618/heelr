@@ -34,10 +34,13 @@ pub const WATCHED_LABEL: &str = "heelr.space";
 pub const BUILD_LABEL: &str = "heelr.build";
 /// The label Heelr puts on a terminal it started, to say what the terminal is for.
 pub const ROLE_LABEL: &str = "heelr.role";
+/// The label that names the profile `heelr start` runs in a terminal. A terminal without one
+/// runs [`crate::profile::DEFAULT`].
+pub const AGENT_LABEL: &str = "heelr.agent";
 /// The label Heelr puts on a worker, to name the run it's doing.
 pub const RUN_LABEL: &str = "heelr.run";
 /// The label Heelr puts on a worker it starts again, to name the agent session the worker
-/// resumes. `heelr session` reads it in the worker's terminal.
+/// resumes. `heelr start` reads it in the worker's terminal.
 pub const SESSION_LABEL: &str = "heelr.session";
 /// The label Heelr puts on a round's reviewer, to name the review it reads: the worktree's
 /// name.

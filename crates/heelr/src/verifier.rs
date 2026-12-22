@@ -15,6 +15,7 @@ use crate::hc::{
     Hc, Launch, REVIEW_LABEL, ROLE_LABEL, ROUND_LABEL, Role, SPACE_LABEL, require_template,
     task_not_sent, terminal_name, verifier_template,
 };
+use crate::profile;
 use crate::review::{self, Round};
 use crate::reviewer;
 use crate::state::{Space, write_whole};
@@ -178,6 +179,7 @@ pub(crate) fn judge(
         (ROUND_LABEL.to_string(), round.n.to_string()),
     ]
     .into_iter()
+    .chain(profile::label(fake, profile::DEFAULT))
     .chain(reviewer::demo_label(space))
     .collect();
     let parent = reviewer::parent(hc, space_id);
@@ -443,6 +445,7 @@ mod tests {
                 ("heelr.role".to_string(), "verifier".to_string()),
                 ("heelr.review".to_string(), name_of(&repo)),
                 ("heelr.round".to_string(), "1".to_string()),
+                ("heelr.agent".to_string(), "claude-code".to_string()),
             ]
         );
     }

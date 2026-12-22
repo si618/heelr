@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use crate::hc::{AGENT_LABEL, Role};
+
 /// Everything Heelr knows of one agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Profile {
@@ -18,7 +20,44 @@ pub struct Profile {
     /// The arguments that give the session its title, with `{title}`. Empty for an agent
     /// that takes no title.
     pub title: &'static [&'static str],
+    /// The arguments that limit what each role can do, which follow the session's.
+    pub limits: Limits,
+    /// What the drover's task tells it to do so that it's woken for news it hasn't read.
+    /// `None` for an agent that a background command can't wake.
+    pub news_wait: Option<&'static str>,
 }
+
+/// The arguments that limit an agent, for each role that runs one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub drover: &'static [&'static str],
+    pub worker: &'static [&'static str],
+    pub reviewer: &'static [&'static str],
+    pub verifier: &'static [&'static str],
+    pub reflector: &'static [&'static str],
+}
+
+impl Limits {
+    /// The arguments for `role`. `None` for a role that runs no agent, so nothing starts one
+    /// there without limits.
+    pub const fn of(&self, role: &Role) -> Option<&'static [&'static str]> {
+        match role {
+            Role::Drover => Some(self.drover),
+            Role::Worker => Some(self.worker),
+            Role::Reviewer => Some(self.reviewer),
+            Role::Verifier => Some(self.verifier),
+            Role::Reflector => Some(self.reflector),
+            Role::Watch | Role::Other(_) => None,
+        }
+    }
+}
+
+/// Claude Code's `--settings` for the drover, a verifier, and a reflector: they can't edit
+/// Heelr's settings files, on any platform.
+const CLAUDE_CODE_SETTINGS: &str = r#"{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)"]}}"#;
+
+/// [`CLAUDE_CODE_SETTINGS`], with Reavr's folders denied too, for a worker and a reviewer.
+const CLAUDE_CODE_SETTINGS_AND_REAVR: &str = r#"{"permissions":{"deny":["Edit(~/.config/heelr/settings.json)","Edit(~/Library/Application Support/heelr/settings.json)","Edit(~/AppData/Roaming/heelr/settings.json)","Edit(~/.local/state/heelr/spaces/*/settings.json)","Edit(~/Library/Application Support/heelr/spaces/*/settings.json)","Edit(~/AppData/Local/heelr/spaces/*/settings.json)","Edit(~/.local/state/reavr/**)","Edit(~/.config/reavr/**)","Edit(~/Library/Application Support/reavr/**)","Edit(~/AppData/Local/reavr/**)","Edit(~/AppData/Roaming/reavr/**)"]}}"#;
 
 /// Claude Code.
 pub const CLAUDE_CODE: Profile = Profile {
@@ -27,6 +66,74 @@ pub const CLAUDE_CODE: Profile = Profile {
     session_new: &["--session-id", "{id}"],
     session_resume: &["--resume", "{id}"],
     title: &["-n", "{title}"],
+    limits: Limits {
+        drover: &["--settings", CLAUDE_CODE_SETTINGS],
+        worker: &["--settings", CLAUDE_CODE_SETTINGS_AND_REAVR],
+        reviewer: &[
+            "--settings",
+            CLAUDE_CODE_SETTINGS_AND_REAVR,
+            "--permission-mode",
+            "dontAsk",
+            "--tools",
+            "Bash,Read,Grep,Glob",
+            "--allowedTools",
+            "Read",
+            "Grep",
+            "Glob",
+            "Bash(heelr review finding:*)",
+            "Bash(heelr review done:*)",
+            "Bash(heelr learn:*)",
+            "Bash(git diff:*)",
+            "Bash(git show:*)",
+            "Bash(git log:*)",
+            "Bash(git blame:*)",
+            "Bash(git grep:*)",
+            "Bash(git ls-tree:*)",
+            "Bash(git ls-files:*)",
+            "Bash(git cat-file:*)",
+            "Bash(git rev-parse:*)",
+        ],
+        verifier: &[
+            "--settings",
+            CLAUDE_CODE_SETTINGS,
+            "--permission-mode",
+            "dontAsk",
+            "--tools",
+            "Bash,Read,Grep,Glob",
+            "--allowedTools",
+            "Read",
+            "Grep",
+            "Glob",
+            "Bash(heelr review vote:*)",
+            "Bash(heelr learn:*)",
+            "Bash(git diff:*)",
+            "Bash(git show:*)",
+            "Bash(git log:*)",
+            "Bash(git blame:*)",
+            "Bash(git grep:*)",
+            "Bash(git ls-tree:*)",
+            "Bash(git ls-files:*)",
+            "Bash(git cat-file:*)",
+            "Bash(git rev-parse:*)",
+        ],
+        reflector: &[
+            "--settings",
+            CLAUDE_CODE_SETTINGS,
+            "--permission-mode",
+            "dontAsk",
+            "--tools",
+            "Bash,Read,Grep,Glob",
+            "--allowedTools",
+            "Read",
+            "Grep",
+            "Glob",
+            "Bash(heelr reflect suggest:*)",
+            "Bash(heelr reflect done:*)",
+        ],
+    },
+    news_wait: Some(
+        "Keep `heelr news wait --held 60` running in the background with the longest timeout, for news you haven't read. When it ends, act on what it printed, skip any id you've handled, and start it again, without telling the engineer if it printed nothing. Start it too when `heelr inbox` shows `not told`.",
+    ),
 };
 
 /// The profiles built into the binary.
@@ -38,6 +145,17 @@ pub const DEFAULT: &str = CLAUDE_CODE.name;
 /// The profile of the agent called `name`, such as `claude-code`.
 pub fn named(name: &str) -> Option<&'static Profile> {
     BUILT_IN.iter().find(|profile| profile.name == name)
+}
+
+/// The names of the profiles, for an error that says which agents Heelr knows.
+pub(crate) fn names() -> Vec<&'static str> {
+    BUILT_IN.iter().map(|profile| profile.name).collect()
+}
+
+/// The `heelr.agent` label of a terminal that runs `agent`. `None` when `fake` says the
+/// terminal runs `heelr-fake-agent`, which has no profile.
+pub(crate) fn label(fake: bool, agent: &str) -> Option<(String, String)> {
+    (!fake).then(|| (AGENT_LABEL.to_string(), agent.to_string()))
 }
 
 /// A field of a profile that holds arguments.
@@ -205,8 +323,9 @@ pub(crate) fn is_session_id(session: &str) -> bool {
         })
 }
 
-/// Whether `c` can go into a title. The shell splits what `heelr session` prints into words
-/// and expands a `*` or a `?` in it, so a no-break space joins a title's words.
+/// Whether `c` can go into a title. The shell that runs `claude $(heelr session)` splits what
+/// `heelr session` prints into words and expands a `*` or a `?` in it, so a
+/// no-break space joins a title's words.
 pub(crate) fn is_title_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')
 }

@@ -4,6 +4,7 @@ use std::assert_matches;
 
 use super::*;
 use crate::error::error_of;
+use crate::profile::CLAUDE_CODE;
 
 #[test]
 fn start_makes_the_demo_in_one_folder_and_points_its_own_space_at_it() {
@@ -190,12 +191,13 @@ fn start_labels_the_drover_and_the_watcher_and_starts_both_in_the_repository_in_
     assert_eq!(
         launched[0].task,
         format!(
-            "This is a Heelr demo. Your space is `heelr-demo`. Its route is in {}.",
+            "This is a Heelr demo. Your space is `heelr-demo`. Its route is in {}. {}",
             root.path()
                 .join("demo")
                 .join("state")
                 .join("route.md")
-                .display()
+                .display(),
+            CLAUDE_CODE.news_wait.unwrap()
         )
     );
     let programs = hc.programs.borrow();

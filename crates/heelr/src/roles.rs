@@ -17,6 +17,8 @@ pub enum Command {
     RunDeliver,
     /// `heelr run done`, which the drover runs when the engineer says a run is finished.
     RunDone,
+    /// `heelr start`, which the command of a real agent's template runs.
+    Start,
     /// `heelr news read`, which the drover runs when the watcher nudges it.
     NewsRead,
     /// `heelr news wait`, which the drover keeps running to catch the news it hasn't read.
@@ -80,10 +82,17 @@ const REVIEWER: &[Role] = &[Role::Reviewer];
 const VERIFIER: &[Role] = &[Role::Verifier];
 const REFLECTOR: &[Role] = &[Role::Reflector];
 const WATCH: &[Role] = &[Role::Watch];
+const AGENTS: &[Role] = &[
+    Role::Drover,
+    Role::Worker,
+    Role::Reviewer,
+    Role::Verifier,
+    Role::Reflector,
+];
 
 impl Command {
     /// Every command, in the order `heelr --help` lists them.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::UpSet,
         Self::Pause,
         Self::Resume,
@@ -92,6 +101,7 @@ impl Command {
         Self::RunDone,
         Self::NewsRead,
         Self::NewsWait,
+        Self::Start,
         Self::ReviewFinding,
         Self::ReviewVote,
         Self::ReviewDone,
@@ -118,6 +128,7 @@ impl Command {
             Self::RunDone => "heelr run done",
             Self::NewsRead => "heelr news read",
             Self::NewsWait => "heelr news wait",
+            Self::Start => "heelr start",
             Self::ReviewFinding => "heelr review finding",
             Self::ReviewVote => "heelr review vote",
             Self::ReviewDone => "heelr review done",
@@ -148,6 +159,7 @@ impl Command {
             Self::ReviewFinding | Self::ReviewDone => Runs::In(REVIEWER),
             Self::ReviewVote => Runs::In(VERIFIER),
             Self::ReflectSuggest | Self::ReflectDone => Runs::In(REFLECTOR),
+            Self::Start => Runs::In(AGENTS),
             Self::Watch => Runs::In(WATCH),
             Self::Reflect | Self::ReflectShow => Runs::EngineerOr(DROVER),
             Self::ReviewComment

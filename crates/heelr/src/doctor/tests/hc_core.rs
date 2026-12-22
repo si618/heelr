@@ -22,6 +22,7 @@ fn report_fails_and_skips_the_rest_when_hc_fails_to_start() {
             ("mods", Outcome::Skipped),
             ("review-mod", Outcome::Skipped),
             ("layout", Outcome::Skipped),
+            ("agent", Outcome::Skipped),
         ]
     );
     assert!(!report.ok);
@@ -124,6 +125,29 @@ fn report_accepts_an_hc_on_path_when_heelr_is_in_local_bin() {
         "hc is /opt/hc, found on PATH, and heelr is in ~/.local/bin, where a mod looks"
     );
     assert_eq!(report.checks[0].fix, None);
+}
+
+#[test]
+fn report_warns_when_a_terminal_does_not_find_the_agent() {
+    let install = FakeInstall {
+        finds_claude: false,
+        ..healthy()
+    };
+
+    let report = report(&install);
+
+    let agent = report.checks.iter().find(|check| check.id == "agent");
+    let agent = agent.unwrap();
+    assert_eq!(agent.outcome, Outcome::Warn);
+    assert_eq!(
+        agent.summary,
+        "a terminal doesn't find `claude`, the agent Heelr starts: `hc exec` failed: cannot start claude"
+    );
+    assert!(agent.fix.as_deref().unwrap().contains("install `claude`"));
+    assert!(report.ok);
+    // `just install-templates` finds this warning by its words.
+    let justfile = include_str!("../../../../../justfile");
+    assert!(justfile.contains("grep -A 1 \"a terminal doesn't find\""));
 }
 
 #[test]

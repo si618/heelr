@@ -13,8 +13,8 @@ mod reflect;
 mod report;
 mod review;
 mod run;
-mod session;
 mod settings;
+mod start;
 mod support;
 #[cfg(test)]
 mod tests;

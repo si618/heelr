@@ -100,7 +100,16 @@ fn run_start_in_a_demo_with_fake_agents_starts_the_fake_worker() {
     )
     .unwrap();
 
-    assert_eq!(hc.launched.borrow()[0].template, "heelr-fake-worker");
+    let launched = hc.launched.borrow();
+    assert_eq!(launched[0].template, "heelr-fake-worker");
+    assert!(
+        launched[0]
+            .labels
+            .iter()
+            .all(|(key, _)| key != "heelr.agent"),
+        "{:?}",
+        launched[0].labels
+    );
 }
 
 #[test]
