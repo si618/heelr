@@ -734,7 +734,8 @@ export function refusal(error, settings, sent) {
 }
 
 /**
- * The dialog's sections. `alert` says what to fix in one, or is null.
+ * The dialog's sections. `mark` is the triangle beside one: red with what's wrong there,
+ * else the warning colour with what's still to choose, or null.
  * @param {NewSetting[]} settings
  * @param {Record<string, string>} changed
  * @param {Problem[]} problems
@@ -744,9 +745,14 @@ export function spaceSections(settings, changed, problems) {
     { id: "space", title: "Space", rows: [] },
     ...settingSections(settings, changed),
   ].map(({ id, title, rows }) => {
-    const wrong = problems.filter((one) => one.section === id && !one.empty);
-    const alert = wrong.map((one) => one.reason).join("\n") || null;
-    return { id, title, rows, alert };
+    const here = problems.filter((one) => one.section === id);
+    const wrong = here.filter((one) => !one.empty);
+    const why = (wrong.length ? wrong : here).map((one) => one.reason);
+    const colour = /** @type {"blocked" | "ansi3"} */ (
+      wrong.length ? "blocked" : "ansi3"
+    );
+    const mark = why.length ? { colour, why: why.join("\n") } : null;
+    return { id, title, rows, mark };
   });
 }
 
@@ -864,6 +870,18 @@ export function openFolders(spaces, machine) {
       found.set(folder, space.name);
   }
   return [...found].map(([folder, name]) => ({ folder, name }));
+}
+
+/**
+ * The name the Herdr app gives a space nobody named: the last part of its folder's Git
+ * checkout, or of the folder outside Git. The app's `space_name` in `src/model.rs` is the
+ * rule. It says `~` for the home folder, which a mod can't tell.
+ * @param {string} folder
+ * @param {string} checkout What `git rev-parse --show-toplevel` prints there, or empty.
+ */
+export function spaceName(folder, checkout) {
+  const path = plainFolder(checkout || folder);
+  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
 /**

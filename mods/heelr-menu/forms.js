@@ -11,7 +11,15 @@ import {
   h_flex,
   v_flex,
 } from "gpui-base";
-import { closeOverlay, pickFolder, props, run, shared, spaces } from "herdr";
+import {
+  closeOverlay,
+  exec,
+  pickFolder,
+  props,
+  run,
+  shared,
+  spaces,
+} from "herdr";
 import {
   AGENTS,
   WIP,
@@ -42,6 +50,7 @@ import {
   playbookChoices,
   refusal,
   spaceForm,
+  spaceName,
   spaceSections,
   startProblems,
   upArgs,
@@ -66,7 +75,8 @@ const ROW_WIDTH = 720;
 const AGENT = 130;
 const EFFORT = 96;
 const DEMO_CONTROLS = AGENT;
-const BROWSE = 72;
+/** What an empty `Name` says until its folder is chosen. */
+const UNNAMED = "Its folder's name";
 
 const machine = () => /** @type {string | null} */ (props()?.machine ?? null);
 
@@ -98,6 +108,35 @@ function watched(view, input, changed, left = null) {
   return input;
 }
 
+/** @param {Menu} view */
+function nameInput(view) {
+  return watched(
+    view,
+    InputState.new({ placeholder: view.placeholder }),
+    (value) => {
+      view.form.name = value;
+      namePlaceholder(view);
+    },
+  );
+}
+
+/**
+ * Shows `view.wanted` in an empty `Name`. The app can't change a placeholder, so a new
+ * text box takes the old one's place, and its keyboard.
+ * @param {Menu} view
+ */
+function namePlaceholder(view) {
+  if (view.placeholder === view.wanted || view.form.name !== "") return;
+  const old = view.name;
+  view.placeholder = view.wanted;
+  view.name = nameInput(view);
+  if (view.field === old) {
+    view.field = view.name;
+    if (view.section === "space") view.name.focus();
+  }
+  old?.release();
+}
+
 /** @param {Menu} view @param {Context} cx */
 export function openSpace(view, cx) {
   view.form = spaceForm();
@@ -116,13 +155,9 @@ export function openSpace(view, cx) {
   view.picking = null;
   view.list = cx.focus_handle();
   view.field = null;
-  view.name = watched(
-    view,
-    InputState.new({ placeholder: "Its folder's name" }),
-    (value) => {
-      view.form.name = value;
-    },
-  );
+  view.wanted = UNNAMED;
+  view.placeholder = UNNAMED;
+  view.name = nameInput(view);
   view.folder = watched(
     view,
     InputState.new({ placeholder: "The full path of a folder" }),
@@ -176,6 +211,9 @@ async function askSettings(view, folder) {
 function readSettings(view, cx) {
   const folder = view.form.folder.trim();
   if (folder === view.readFolder) return;
+  view.wanted = UNNAMED;
+  namePlaceholder(view);
+  cx.notify();
   if (folder !== "" && folderProblem(folder)) return;
   view.readFolder = folder;
   cx.spawn(async (cx) => {
@@ -191,6 +229,20 @@ function readSettings(view, cx) {
         view.models.set(setting.key, modelInput(view, setting.key));
       }
     } else view.folderError = answer.error;
+    cx.notify();
+    if (answer.ok !== true || folder === "") return;
+    // Outside a checkout git says nothing, and the folder's own name is the space's.
+    const git = await exec(
+      "git",
+      ["-C", folder, "rev-parse", "--show-toplevel"],
+      {
+        on: machine(),
+        timeout: ASK_MS,
+      },
+    ).catch(() => null);
+    if (folder !== view.readFolder) return;
+    view.wanted = spaceName(folder, git?.code === 0 ? git.stdout.trim() : "");
+    namePlaceholder(view);
     cx.notify();
   });
 }
@@ -368,6 +420,7 @@ function keyed(t, id, label, keys, main, act, why = null) {
   const base = h_flex()
     .id(id)
     .flex_none()
+    .whitespace_nowrap()
     .gap(8)
     .items_center()
     .px(12)
@@ -581,8 +634,20 @@ function shut(view, cx) {
  * @param {{ value: string | null, label: string, on: boolean }[]} choices
  * @param {(value: string | null, cx: Context) => void} pick
  * @param {string} [tip] What the arrow's tooltip says.
+ * @param {string | null} [whole] The text in full, for a box too short to show it. A box
+ * with one takes what's left of its row, and `width` is its list's alone.
  */
-function combo(view, t, id, input, width, choices, pick, tip = "Pick a model") {
+function combo(
+  view,
+  t,
+  id,
+  input,
+  width,
+  choices,
+  pick,
+  tip = "Pick a model",
+  whole = null,
+) {
   const opener = div()
     .id(`${id}-open`)
     .px(4)
@@ -611,12 +676,30 @@ function combo(view, t, id, input, width, choices, pick, tip = "Pick a model") {
       },
     )
     .track_focus(/** @type {NonNullable<Menu["list"]>} */ (view.list))
-    .trigger(div().w(width).h(0))
+    .trigger(
+      div()
+        .w(whole === null ? width : 1)
+        .h(0),
+    )
     .content(listed(view, t, id, choices, pick, width));
+  const typed = box(t, Input.new(input)).child(opener);
+  if (whole === null)
+    return v_flex()
+      .flex_none()
+      .w(width)
+      .child(typed.flex_none().w(width))
+      .child(list);
   return v_flex()
-    .flex_none()
-    .w(width)
-    .child(box(t, Input.new(input)).flex_none().w(width).child(opener))
+    .flex_1()
+    .min_w(0)
+    .child(
+      div()
+        .id(`${id}-box`)
+        .w_full()
+        .flex()
+        .when(whole !== "", (el) => el.tooltip(whole))
+        .child(typed),
+    )
     .child(list);
 }
 
@@ -683,6 +766,7 @@ function chip(t, id, label, on, act) {
   return div()
     .id(id)
     .flex_none()
+    .whitespace_nowrap()
     .px(9)
     .py(3)
     .rounded(6)
@@ -808,18 +892,17 @@ function sideways(view, t, sections, shown, width) {
           .child(
             div()
               .flex_1()
+              .whitespace_nowrap()
               .text_color(one.id === shown ? t.foreground : t.muted)
               .child(one.title),
           )
-          .when(one.alert !== null, (el) =>
-            el
-              .tooltip(String(one.alert))
-              .child(
-                svg("mods/heelr-menu/triangle-alert.svg")
-                  .flex_none()
-                  .size(14)
-                  .text_color(t.blocked),
-              ),
+          .when(one.mark !== null, (el) =>
+            el.tooltip(one.mark?.why ?? "").child(
+              svg("mods/heelr-menu/triangle-alert.svg")
+                .flex_none()
+                .size(14)
+                .text_color(t[one.mark?.colour ?? "blocked"]),
+            ),
           ),
       ),
     );
@@ -934,7 +1017,7 @@ export function spacePage(view, t, size) {
       [],
       [
         view.made
-          ? boxed(t).child(view.form.name || "Its folder's name")
+          ? boxed(t).child(view.form.name || view.placeholder || UNNAMED)
           : box(t, Input.new(/** @type {InputState} */ (view.name))),
       ],
     ),
@@ -948,7 +1031,7 @@ export function spacePage(view, t, size) {
           t,
           "space-folders",
           /** @type {InputState} */ (view.folder),
-          browses ? column - BROWSE - 8 : column,
+          column,
           open.map((one) => ({
             value: one.folder,
             label: shortPath(one.folder),
@@ -957,10 +1040,9 @@ export function spacePage(view, t, size) {
           })),
           (folder, cx) => chose(String(folder), cx),
           "Pick an open space's folder",
+          view.form.folder,
         ),
-        ...(browses
-          ? [chip(t, "space-browse", "Browse…", false, browse).w(BROWSE)]
-          : []),
+        ...(browses ? [chip(t, "space-browse", "Browse…", false, browse)] : []),
       ],
       Boolean(folderWrong),
     ),
@@ -1010,8 +1092,11 @@ export function spacePage(view, t, size) {
       [],
       [
         div().flex_none().w(AGENT).child("Agent"),
-        div().flex_1().child("Model"),
-        div().flex_none().w(EFFORT).child("Effort w.i.p."),
+        div()
+          .flex_none()
+          .w(column - AGENT - EFFORT - 16)
+          .child("Model"),
+        div().flex_none().w(EFFORT).whitespace_nowrap().child("Effort w.i.p."),
       ],
     ).text_color(t.muted);
   const content = [

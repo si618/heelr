@@ -24,6 +24,7 @@ import {
   modelName,
   modelNote,
   openFolders,
+  spaceName,
   shortPath,
   folderNote,
   modelValue,
@@ -893,15 +894,33 @@ test("startProblems holds a refusal until its value changes", () => {
   assert.deepEqual(changed, []);
 });
 
-test("spaceSections alerts a section with something to fix, and no other", () => {
-  const wrong = startProblems(held(), null, REFUSED);
+test("spaceSections marks a section red for something wrong, and warns for an empty field", () => {
+  const marks = (/** @type {ReturnType<typeof startProblems>} */ problems) =>
+    spaceSections(SETTINGS, {}, problems).map((one) => one.mark);
   const empty = startProblems(form({ folder: "" }), null, null);
+  const wrong = startProblems(held(), null, REFUSED);
+  const both = [...empty, { ...wrong[0], section: "space", reason: "bad" }];
 
-  const alerts = (/** @type {typeof wrong} */ problems) =>
-    spaceSections(SETTINGS, {}, problems).map((one) => one.alert);
+  assert.deepEqual(marks(empty), [
+    { colour: "ansi3", why: "Choose a folder" },
+    null,
+    null,
+    null,
+  ]);
+  assert.deepEqual(marks(wrong), [
+    null,
+    { colour: "blocked", why: REFUSED.reason },
+    null,
+    null,
+  ]);
+  assert.deepEqual(marks(both)[0], { colour: "blocked", why: "bad" });
+});
 
-  assert.deepEqual(alerts(wrong), [null, REFUSED.reason, null, null]);
-  assert.deepEqual(alerts(empty), [null, null, null, null]);
+test("spaceName is the checkout's own folder, or else the folder's", () => {
+  assert.equal(spaceName("/src/courier-rates/", ""), "courier-rates");
+  assert.equal(spaceName("/src/shop/web", "/src/shop"), "shop");
+  assert.equal(spaceName("C:\\work\\shop", ""), "shop");
+  assert.equal(spaceName("/", ""), "/");
 });
 
 test("refusal finds the field heelr names, and the value it was sent", () => {

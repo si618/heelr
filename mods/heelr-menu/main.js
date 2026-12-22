@@ -150,6 +150,9 @@ export default class HeelrMenu extends View {
     this.refused = null;
     /** Why the last `Ctrl+Enter` started nothing. @type {string | null} */
     this.nudge = null;
+    /** The name an empty `Name` should show, and the one it shows. */
+    this.wanted = "";
+    this.placeholder = "";
     /** The field that last had the keyboard in New Space. @type {InputState | TextareaState | null} */
     this.field = null;
     /** @type {TextareaState | null} */
@@ -523,6 +526,7 @@ export default class HeelrMenu extends View {
    */
   button(t, id, label, main, act) {
     const base = div()
+      .whitespace_nowrap()
       .id(id)
       .flex_none()
       .px(12)
@@ -547,7 +551,12 @@ export default class HeelrMenu extends View {
    * @param {string} text
    */
   heading(t, text) {
-    return div().pt(12).text_size(14).font_semibold().child(text);
+    return div()
+      .pt(12)
+      .whitespace_nowrap()
+      .text_size(14)
+      .font_semibold()
+      .child(text);
   }
 
   /** @param {Theme} t */
