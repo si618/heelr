@@ -1,0 +1,135 @@
+use tempfile::TempDir;
+
+use super::*;
+use crate::settings::FILE;
+use crate::watch::Kind;
+
+/// A space with a folder, whose config folder is `config` under `root`.
+fn space_in(root: &TempDir, id: &str) -> Space {
+    let space = Space::new(root.path(), id)
+        .unwrap()
+        .with_settings(Some(root.path().join("config").join(FILE)));
+    fs::create_dir_all(space.dir()).unwrap();
+    space
+}
+
+/// Writes `text` to `name` in the config folder's `agents/`.
+fn write(root: &TempDir, name: &str, text: &str) {
+    let folder = root.path().join("config").join(PROFILES);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(name), text).unwrap();
+}
+
+/// What each piece of news a comparison in `space` posts says.
+fn compared(space: &Space) -> Vec<String> {
+    compare_profiles(space, 9)
+        .unwrap()
+        .into_iter()
+        .map(|news| {
+            assert_eq!((news.at, news.kind), (9, Kind::Setting));
+            news.detail.unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn compare_profiles_makes_a_new_spaces_copy_and_posts_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    write(&root, "pi.toml", "name = 'pi'");
+
+    let news = compared(&space);
+
+    assert_eq!(news, Vec::<String>::new());
+    assert_eq!(
+        fs::read_to_string(space.dir().join(PROFILES_SEEN)).unwrap(),
+        r#"{"pi.toml":"name = 'pi'"}"#
+    );
+}
+
+#[test]
+fn compare_profiles_posts_each_file_added_changed_or_removed_once() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    write(&root, "agy.toml", "1");
+    write(&root, "codex.toml", "1");
+    write(&root, "kept.toml", "1");
+    compared(&space);
+    write(&root, "agy.toml", "2");
+    fs::remove_file(root.path().join("config/agents/codex.toml")).unwrap();
+    write(&root, "pi.toml", "1");
+
+    let news = compared(&space);
+    let again = compared(&space);
+
+    assert_eq!(
+        news,
+        [
+            "`agents/agy.toml` changed in Heelr's config folder. This `heelr` reads no profile file, so no agent starts differently",
+            "`agents/codex.toml` was removed from Heelr's config folder. This `heelr` reads no profile file, so no agent starts differently",
+            "`agents/pi.toml` was added to Heelr's config folder. This `heelr` reads no profile file, so no agent starts differently",
+        ]
+    );
+    assert_eq!(again, Vec::<String>::new());
+    assert_eq!(space.news().read::<News>().unwrap().records.len(), 3);
+}
+
+#[test]
+fn compare_profiles_posts_the_first_file_of_a_folder_made_since_the_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    compared(&space);
+    write(&root, "pi.toml", "1");
+
+    assert_eq!(compared(&space).len(), 1);
+}
+
+#[test]
+fn compare_profiles_posts_a_change_in_each_space() {
+    let root = tempfile::tempdir().unwrap();
+    let spaces = ["sp1", "sp2"].map(|id| space_in(&root, id));
+    spaces.iter().for_each(|space| drop(compared(space)));
+    write(&root, "pi.toml", "1");
+
+    let news = spaces.each_ref().map(|space| compared(space).len());
+
+    assert_eq!(news, [1, 1]);
+}
+
+#[test]
+fn compare_profiles_passes_over_a_file_that_is_no_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    compared(&space);
+    write(&root, "pi.toml.swp", "1");
+    write(&root, "README.md", "1");
+
+    assert_eq!(compared(&space), Vec::<String>::new());
+}
+
+#[test]
+fn compare_profiles_compares_nothing_in_a_space_that_reads_no_settings() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    let demo = Space::new(root.path(), "sp1").unwrap();
+
+    compare_profiles(&demo, 9).unwrap();
+
+    assert!(!space.dir().join(PROFILES_SEEN).exists());
+}
+
+#[test]
+fn compare_profiles_counts_a_copy_cut_short_as_none() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    write(&root, "pi.toml", "1");
+    fs::write(space.dir().join(PROFILES_SEEN), r#"{"pi.t"#).unwrap();
+
+    let news = compared(&space);
+
+    assert_eq!(news, Vec::<String>::new());
+    assert_eq!(
+        fs::read_to_string(space.dir().join(PROFILES_SEEN)).unwrap(),
+        r#"{"pi.toml":"1"}"#
+    );
+}

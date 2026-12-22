@@ -161,6 +161,8 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
                     std::env::var_os(name)
                 });
             report = doctor::with_templates(report, own.as_ref(), templates.as_deref());
+            let folders = heelr::limits::Folders::from_env();
+            report = doctor::with_limits(report, templates.as_deref(), &folders);
             let core_config = heelr::hc::core_config_from_env();
             report = doctor::with_draft_wait(report, core_config.as_deref());
             // The space check needs a space, so it runs in a terminal that belongs to one.

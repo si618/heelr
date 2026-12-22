@@ -21,6 +21,7 @@ pub mod handed;
 pub mod hc;
 pub mod inbox;
 pub mod learn;
+pub mod limits;
 pub mod marks;
 #[cfg(test)]
 mod mod_types;

@@ -213,3 +213,51 @@ fn watch_says_as_it_starts_that_a_setting_changed_while_no_watcher_ran() {
     let news = space.news().read::<News>().unwrap().records;
     assert_eq!(news.last().map(|news| news.kind), Some(Kind::Setting));
 }
+
+/// What a watcher writes of the profile files that `follow` saw it compare.
+fn profile_lines(out: &str) -> Vec<&str> {
+    out.lines().filter(|line| line.contains("agents")).collect()
+}
+
+#[test]
+fn watch_says_as_it_starts_that_a_profile_file_changed_while_no_watcher_ran() {
+    let (state, _space, file) = space_with("{}");
+    follow(&state, Some(&file), &[], || {});
+    fs::create_dir(state.path().join("agents")).unwrap();
+    fs::write(state.path().join("agents").join("pi.toml"), "").unwrap();
+
+    let out = follow(&state, Some(&file), &[], || {});
+
+    let said = profile_lines(&out);
+    assert_eq!(said.len(), 1, "{out}");
+    assert!(said[0].contains("`agents/pi.toml` was added"), "{out}");
+}
+
+#[test]
+fn watch_says_that_a_profile_file_changed_while_it_runs() {
+    let (state, _space, file) = space_with("{}");
+    let agents = state.path().join("agents");
+    let later = [NOW + CLEAN_EVERY_MS, NOW + 2 * CLEAN_EVERY_MS];
+
+    let out = follow(&state, Some(&file), &later, || {
+        fs::create_dir_all(&agents).unwrap();
+        fs::write(agents.join("pi.toml"), "").unwrap();
+    });
+
+    assert_eq!(profile_lines(&out).len(), 1, "{out}");
+}
+
+#[test]
+fn watch_says_once_that_it_could_not_read_the_profile_files_and_carries_on() {
+    let (state, _space, file) = space_with("{}");
+    fs::write(state.path().join("agents"), "a file where the folder goes").unwrap();
+
+    let out = follow(&state, Some(&file), &[NOW + CLEAN_EVERY_MS], || {});
+
+    let said = profile_lines(&out);
+    assert_eq!(said.len(), 1, "{out}");
+    assert!(
+        said[0].contains("couldn't compare the profile files"),
+        "{out}"
+    );
+}

@@ -14,12 +14,14 @@ use crate::status::{self, Entry};
 mod commit;
 mod draft;
 mod herds;
+mod limits;
 mod skills;
 mod watchers;
 
 pub use commit::{with_commit, with_templates};
 pub use draft::with_draft_wait;
 pub use herds::{Lost, lost, with_herds};
+pub use limits::with_limits;
 pub use skills::with_skills;
 pub use watchers::{Watching, watchers, with_watchers};
 
@@ -42,7 +44,8 @@ pub struct Report {
 pub struct Check {
     /// A stable name for the check: `hc-found`, `hc-version`, `core-running`,
     /// `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `agent`, `cli-commit`,
-    /// `templates`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or `demo`.
+    /// `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or
+    /// `demo`.
     pub id: &'static str,
     pub outcome: Outcome,
     /// One line on what the check found.

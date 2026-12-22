@@ -90,10 +90,20 @@ fn heelr_start_gives_its_terminal_to_the_agent_which_gets_its_task_and_reports_i
             session["session"].as_str().unwrap(),
             "-n",
             "fix-anchors",
-            "--settings"
+            "--disallowedTools"
         ]
     );
-    assert_eq!(argv.len(), 7, "{argv:?}");
+    // The herd's config folder is a temporary one, which the rules name too.
+    let settings: Value = serde_json::from_str(argv[argv.len() - 1]).unwrap();
+    let denied = format!("Edit(/{}/agents/**)", herd.config().display());
+    assert_eq!(argv[argv.len() - 2], "--settings", "{argv:?}");
+    assert!(
+        settings["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(denied)),
+        "{settings:#}"
+    );
     // `exec` keeps the process `hc` started, so what `hc` signals and waits for is the agent.
     assert_eq!(detail["foreground"]["pid"], detail["pid"]);
     assert_eq!(detail["labels"]["heelr.agent"], "claude-code");

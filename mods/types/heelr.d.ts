@@ -272,7 +272,8 @@ export type DoctorCheck = {
 /**
  * A stable name for the check: `hc-found`, `hc-version`, `core-running`,
  * `hc-machines`, `cli-reach`, `mods`, `review-mod`, `layout`, `agent`, `cli-commit`,
- * `templates`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or `demo`.
+ * `templates`, `limits`, `draft-wait`, `space`, `skills`, `herds`, `watchers`, or
+ * `demo`.
  */
 id: string, outcome: DoctorOutcome, 
 /**

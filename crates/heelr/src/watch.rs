@@ -704,6 +704,28 @@ fn clean_up(
     }
 }
 
+/// Makes a profile file that changed since the space's copy into news, in the logs alone. A
+/// folder that can't be read is said once, and doesn't stop the watcher.
+fn compare_profiles(
+    folder: &Space,
+    at: u64,
+    trouble: &mut Complaint,
+    journal: &mut Journal<'_, impl Write>,
+) {
+    match settings::compare_profiles(folder, at) {
+        Ok(news) => {
+            trouble.clear();
+            for item in &news {
+                journal.line(&item.to_text());
+            }
+        }
+        Err(error) => trouble.say(
+            journal,
+            format!("couldn't compare the profile files with this space's copy: {error:#}"),
+        ),
+    }
+}
+
 /// What became of the progress report's page at one event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Render {
@@ -1094,6 +1116,7 @@ pub fn watch(
     // When the watcher next looks for something to clean up on its own.
     let mut clean_due = 0;
     let mut clean_trouble = Complaint::default();
+    let mut profiles_trouble = Complaint::default();
     let mut beat_trouble = Complaint::default();
     // Says once for each drover that news waits for it to have its task, and once for each
     // reason a send to it failed.
@@ -1510,6 +1533,7 @@ pub fn watch(
             stale |= ended_reviews;
             if at >= clean_due {
                 clean_due = at.saturating_add(CLEAN_EVERY_MS);
+                compare_profiles(&folder, at, &mut profiles_trouble, &mut journal);
                 stale |= clean_up(
                     hc,
                     root,

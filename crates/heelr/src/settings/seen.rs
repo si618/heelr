@@ -4,6 +4,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write as _};
+use std::path::Path;
 
 use super::levels::{Change, Level, Place, recorded};
 use super::{Key, Value, parse};
@@ -35,17 +36,7 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
         path: path.clone(),
         source,
     };
-    let mut copy = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(failed)?;
-    // The lock ends when `copy` closes.
-    copy.lock().map_err(failed)?;
-    let mut was = String::new();
-    copy.read_to_string(&mut was).map_err(failed)?;
+    let (mut copy, was) = open_copy(&path)?;
     let text = match fs::read_to_string(&place.file) {
         Ok(text) => text,
         Err(source) if source.kind() == io::ErrorKind::NotFound => "{}\n".to_string(),
@@ -107,6 +98,26 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
     Ok(news)
 }
 
+/// Opens the last-seen copy at `path`, which it makes when it isn't there, and gives its text.
+/// The copy is locked until the file it returns closes.
+pub(super) fn open_copy(path: &Path) -> Result<(File, String), Error> {
+    let failed = |source| Error::State {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut copy = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(failed)?;
+    copy.lock().map_err(failed)?;
+    let mut text = String::new();
+    copy.read_to_string(&mut text).map_err(failed)?;
+    Ok((copy, text))
+}
+
 /// The space's id: its folder's name.
 fn space_id(space: &Space) -> String {
     space
@@ -117,7 +128,7 @@ fn space_id(space: &Space) -> String {
 }
 
 /// Makes the locked `copy` hold `text` alone.
-fn rewrite_copy(copy: &mut File, text: &str) -> io::Result<()> {
+pub(super) fn rewrite_copy(copy: &mut File, text: &str) -> io::Result<()> {
     copy.set_len(0)?;
     copy.seek(SeekFrom::Start(0))?;
     copy.write_all(text.as_bytes())
