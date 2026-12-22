@@ -592,9 +592,10 @@ test("upArgs leaves out a change the folder's settings have no row for", () => {
   assert.equal(args.includes("--set"), false);
 });
 
-test("newSpaceArgs names the space and its machine only when there is one", () => {
+test("newSpaceArgs names the machine, this computer included, and a name only when typed", () => {
   assert.deepEqual(newSpaceArgs(form({ name: " " }), null), {
     folder: "/src/shop",
+    machine: "",
   });
   assert.deepEqual(newSpaceArgs(form({ name: " Shop " }), "box"), {
     folder: "/src/shop",

@@ -609,7 +609,8 @@ export function newSpaceArgs(form, machine) {
   return {
     folder: form.folder.trim(),
     ...(name ? { name } : {}),
-    ...(machine ? { machine } : {}),
+    // Empty is this computer: with none, the app takes the shown space's machine.
+    machine: machine ?? "",
   };
 }
 

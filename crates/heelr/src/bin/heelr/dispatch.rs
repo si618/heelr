@@ -502,12 +502,23 @@ fn wait_to_follow_again(attempt: u32) -> bool {
     true
 }
 
-/// Waits 2 seconds before the demo looks at its drover again, for up to 10 minutes. The
-/// engineer might be reading what the drover asks.
+/// Waits 2 seconds before the demo looks at its drover again, for up to 8 minutes. The
+/// engineer might be reading what the drover asks. The Demo dialog's app ends a command at
+/// 10, so this one has to give up first, and say so.
 fn wait_for_the_drover(looks: u32) -> bool {
-    if looks > 300 {
+    if looks > 240 {
         return false;
     }
     thread::sleep(Duration::from_secs(2));
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wait_for_the_drover_gives_up_after_eight_minutes_of_looks() {
+        assert!(!wait_for_the_drover(241));
+    }
 }

@@ -264,7 +264,9 @@ function startDemo(view, cx) {
     view.busy = false;
     if (outcome.error !== null) {
       view.error = outcome.error;
-      return cx.notify();
+      // A start that failed part way can leave a demo, which only `End the demo` removes.
+      askDemo(view, cx);
+      return;
     }
     const where = machine();
     run("space.select", {
