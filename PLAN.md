@@ -38,7 +38,7 @@ The plan holds the design and the decisions. What each part does as built, with 
 4. **Herdr-native.** Built on `hc` (herdr-core) and Herdr app mods only. No tmux, no Windows Terminal tabs, and no terminal `herdr` CLI. `hc` runs every agent. A Claude Code mod and a web UI are later views over the CLI, and neither is a base.
 5. **Status is reported, never guessed.** Agent state comes only from `hc` status (OSC 7501). No screen scraping, no `pgrep`, and no timer that stands in for a status. One wait has a limit: a review gives a live worker 30 seconds to report a turn on the line that hands it findings. Only the status it reports says it took the line, and the limit only decides when the engineer hears that it didn't: [Delivery](#delivery).
 6. **Invisible from the outside.** Heelr commits nothing of its own to a target repository and posts nothing to a pull request. Team-mates who don't use Heelr see ordinary branches, commits and review comments. The one deliberate exception is the progress report, which is opt-in per space.
-7. **One review engine, two sources.** Reviewing an agent's local diff and reviewing a pull request use the same thread model, the same diff component, and the same look. Each source keeps its own anchoring and its own pane. A local round anchors with Heelr's engine, and a pull request's threads keep the provider's anchoring, because the provider holds them and the team reads them there. Until 2026-12-10 the two sources shared the anchoring and the mod. [Reavr and Heelr](#reavr-and-heelr) then split the pull request into its own pane, so a local thread is never one click from publishing.
+7. **One review engine, two sources.** Reviewing an agent's local diff and reviewing a pull request use the same thread model, the same diff component, and the same look. Each source keeps its own anchoring, and one pane shows both. A local round anchors with Heelr's engine, and a pull request's threads keep the provider's anchoring, because the provider holds them and the team reads them there. Until 2026-12-10 the two sources shared the anchoring and the mod. [Reavr and Heelr](#reavr-and-heelr) then gave the pull request its own pane, so that a local thread was never one click from publishing. Since 2026-12-22 the finish list and the command that publishes guard that instead: [The review refactor](#the-review-refactor).
 8. **A command checks the role of the terminal it runs in.** A command that only an agent Heelr started runs, such as `heelr run deliver` or `heelr review vote`, refuses a terminal whose `heelr.role` is another role, and the engineer's own terminal, which carries none. The engineer's commands, such as `heelr review submit`, refuse a terminal that carries any role. Each `--help` says who runs it, and the wrong one still runs it by accident: a `heelr review vote` from the engineer's terminal counts as a verifier's, and with one verifier asked it decides the finding. An agent that runs `heelr review submit` can approve its own round. The check guards against those mistakes, and doesn't prove who ran the command, because the caller sets `HC_TERMINAL_ID`. Decided on 2026-12-09: [the drover's roles as built](docs/drover.md#the-drover).
 
 ## Vocabulary
@@ -283,6 +283,44 @@ Nothing blocks a commit during a review: snapshot rounds freeze what's read, so 
 
 Rounds, findings and votes, the three reviewers and the verifier, the watcher's part, the diff, comments, questions, marks, follow-ups, and submitting are built. [docs/review.md](docs/review.md) has each as built. The `heelr-review` pane is built to stage 1, and [docs/review-surface.md](docs/review-surface.md) has it, with its stages, its keys, and how a review is found again.
 
+### The review refactor
+
+The engineer leaves the review to finish it, and it loses what they say. On one run, 13 of the 18 kinds of step from ready to merged went through the drover, and a 👍 on a worker's suggested fix was sent to nobody. Four pull requests change that. Designed and decided by the engineer on 2026-12-22, for [issue #77](https://github.com/si618/heelr/issues/77), as a first pass to judge by using it.
+
+**Three actions decide each thread, and the whole change:**
+
+- **`Fix it`** asks for the change, with the latest suggestion in the thread and any note the engineer adds. It goes when they finish the review.
+- **`Leave it`** asks for no change. A tick stops that kind being raised again in the run. It goes when they finish too.
+- **`Ask`** sends a question at once. No answer changes code until the engineer presses `Fix it`.
+
+A decision stands until the engineer changes it, and an answer never removes one. The finish list shows what goes to the worker and what doesn't: undecided threads, unanswered questions, and unopened answers. One button fits the list, `Send 2 fixes` or `Approve round 4`. The CLI makes the list, and refuses to act on one that changed after the engineer saw it.
+
+**What each decision replaces:**
+
+| Decided on 2026-12-22                                                                                                | Replaces                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `Fix it`, `Leave it`, and `Ask`                                                                                      | Marks, follow-ups, the three verdicts, and `heelr review more`                                                 |
+| Reavr is a crate inside Heelr's one program, with its commands under `heelr pr`                                      | Two programs that call each other's CLI, Reavr's own settings, debug, and doctor, and the hand-over's commands |
+| One pane shows local and outside threads. The finish list and the command guard what's published                     | A pane for each source, in Principle 7 and in [A space's own pull request](#a-spaces-own-pull-request)         |
+| GitHub comes before Azure DevOps, for the engineer's own public repositories                                         | The order of [Phase 3's steps](#phase-3s-steps)                                                                |
+| The finish list shows the pull request's words, which the worker drafts and the engineer edits                       | The drover's words, the preview, and `--yes` in [Opening a pull request](#opening-a-pull-request)              |
+| A verifier reads failed checks, and comments by bots and people who can write to the repository, without being asked | Nothing. A stranger's comment waits for the engineer                                                           |
+
+Where a later section differs from this table, the table holds. The provider code keeps a crate of its own, because the token's type stays private to it, and a pull request keeps its own state folder, because work data stays out of worktrees.
+
+**Four pull requests,** and the review works after each:
+
+| #   | What the engineer gets                                                                                                                                                                                                              | Added | Removed | Watch for in use                                                                                       |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------ |
+| 1   | **Nothing they say is lost:** the three actions, the finish list, the list of threads, the thread's box, and a file filter that keeps its focus                                                                                     | 1,800 | 1,500   | Anything they say that `Not included` missed                                                           |
+| 2   | **The round tells them everything:** an opening screen, every finding in one list with who it affects, questions on the whole change that the drover answers, a pane that stays on its round, and a stop when fixes grow the change | 1,700 | 200     | A trip to the drover's terminal, a vague account of what wasn't checked, or a stop they'd have ignored |
+| 3   | **Their pull request is in the same review:** GitHub's checks and comments as threads, a verifier's view on each, the drafted words, opening it, and `Approve and push`                                                             | 2,200 | 100     | A verifier's view that was wrong, or a draft they rewrote                                              |
+| 4   | **The diff reads like GitHub's:** changed words, stronger tints, a file header, and a split view                                                                                                                                    | 900   | 400     | A change that's harder to read than on GitHub                                                          |
+
+They go in that order, and 4 can go at any time after 1. The sizes are estimates of lines, about half of the added ones tests. Until 2, the worker answers every question. Until 3, the drover opens the pull request. If 3 passes about 2,300 added lines, checks and threads go first, and opening, pushing, and replies follow.
+
+**The engineer's condition:** Reavr folds into Heelr as long as it's clean. So one type names the kind of change, and says who can change the code, who answers a question, and what finishing does. Nothing else asks which kind it is. It has `Run` alone until a pull request needs `OwnPull`, and someone else's needs `OthersPull`, in Phase 3.
+
 ### The reviewer
 
 Every run is read by a reviewer agent before the engineer looks at it. The reviewer is part of Heelr, as checks are: a run with no review isn't shown as ready. Only the engineer approves a run. A reviewer never approves, merges, or closes a thread, and a review with no findings is news, never a verdict.
@@ -355,6 +393,8 @@ Reavr reviews a pull request. It's a program of its own beside Heelr, with its o
 
 #### Reavr and Heelr
 
+Replaced in part on 2026-12-22: [The review refactor](#the-review-refactor) makes Reavr a crate inside Heelr, with one program and one pane, so what this section says of a second program, a second pane, or a command one runs on the other no longer holds.
+
 Reavr takes everything that touches a provider, and Heelr keeps everything that reads code or reaches an agent. Decided on 2026-12-10.
 
 | Part                                                                | Owner                      | How                                                                                                                                                                                                                                                                  |
@@ -392,6 +432,8 @@ Reavr takes everything that touches a provider, and Heelr keeps everything that 
 - **Heelr records only the key.** `worktrees.jsonl` gains `pr`, the key of a worktree's pull request. Heelr's state, its news, the watcher's log, and `heelr state` name a pull request by its key alone, and a mod asks `reavr show <key> --json` for its title and link.
 
 #### Reavr's settings and debug
+
+Replaced on 2026-12-22 by Heelr's own, because there's one program: [The review refactor](#the-review-refactor).
 
 Reavr looks and works as Heelr does, so an engineer who knows one panel knows the other. Decided by the engineer on 2026-12-11.
 
@@ -437,6 +479,8 @@ Reavr looks and works as Heelr does, so an engineer who knows one panel knows th
 
 #### Reavr's doctor
 
+Replaced on 2026-12-22 by Heelr's own, because there's one program: [The review refactor](#the-review-refactor).
+
 `reavr doctor` checks that Reavr's install is whole, as `heelr doctor` does for Heelr: [Doctor](#doctor). It follows the same rules. It reads and reports, and repairs nothing. A check passes, warns, or fails, and names the command that fixes it when it doesn't pass. Only a failure makes it exit with an error, and `--json` prints the checks for the `reavr` panel and the drover. In a terminal that carries `heelr.role`, it names no remote, as [Work data](#work-data) asks. Decided by the engineer on 2026-12-12.
 
 | Check                                                                                                                                                                                  | What it catches                                                                                                                              | The fix it names                         | Built in                  |
@@ -459,9 +503,11 @@ Settled on 2026-12-10, from the three questions [Decisions wanted](#decisions-wa
 - **A reviewer's comment reaches the worker only when the engineer routes it.** A pull request's reviewers are people. Their comment can be a question for the engineer, a request the engineer disagrees with, or a change to work the engineer approved. A worker that acted on each as it arrived would change code without the engineer, which Principle 3 rules out. A new comment makes the run's news `pr-comments` instead, and the run waits in the inbox.
 - **Routing is a submission.** The `reavr` pane's `Send to worker` on one or more threads first runs `heelr review start` in the worktree. That opens a round only when the worktree changed since the latest one, and starts no reviewer without `--read`. It adds each thread with `heelr review comment --pr-thread <key>/<thread>`, then runs `heelr review submit --verdict comment`. The worker reads it with `heelr review read --submission` and answers with `heelr review reply`, as it does today. Reavr reads the answer from `heelr review diff --json` and offers it as a pending reply on the thread. Nothing reaches the pull request until the engineer publishes.
 - **A worker that has ended is started again, as [Delivery](#delivery) does for a round.** A stopped worker resumes its session and gets the submission once it's idle. A run that `heelr run done` ended gets nothing: the submission is written, and the inbox says the run is done. The engineer can then ask the drover for a new run on the same worktree, with the old brief and the submission.
-- **Two panes, each with its own threads.** `heelr-review` keeps the local review, and the `reavr` pane the pull request. A local thread is between the engineer and an agent and is never published, and a pull request's thread is the team's. One surface would put a local thread one click from the provider. The panes share the diff's look and the thread model, so they read alike. The `reavr` pane shows the run's local review as one line, with its rounds, its last verdict, and its open threads, and a click opens `heelr-review`.
+- **Two panes, each with its own threads.** Replaced on 2026-12-22 by one pane: [The review refactor](#the-review-refactor). `heelr-review` keeps the local review, and the `reavr` pane the pull request. A local thread is between the engineer and an agent and is never published, and a pull request's thread is the team's. One surface would put a local thread one click from the provider. The panes share the diff's look and the thread model, so they read alike. The `reavr` pane shows the run's local review as one line, with its rounds, its last verdict, and its open threads, and a click opens `heelr-review`.
 
 #### The hand-over
+
+Its commands were replaced on 2026-12-22, because one program has nothing to hand over: [The review refactor](#the-review-refactor).
 
 A run's work moves from Heelr's review to Reavr when its pull request opens. Decided on 2026-12-10.
 
@@ -608,6 +654,8 @@ The report and the mods:
 - **A mod reads `reavr … --json` in memory.** `mods/types/reavr.d.ts` holds the types, with no data, and each mod's logic tests use the fake's names.
 
 #### Phase 3's steps
+
+Since 2026-12-22 GitHub comes first, for the engineer's own public repositories, in the third pull request of [The review refactor](#the-review-refactor). Azure DevOps and someone else's pull request follow.
 
 Each step is a pull request, and the leak check comes before any code that talks to a provider.
 
@@ -780,6 +828,8 @@ Phase 4's checks are the two that come before a pull request: branch health when
 - **The provider's own checks, such as GitHub's, aren't Phase 4's.** Heelr reads no provider. Reavr reports a merge and a close through `heelr pr status` when its mod fetches the pull request, as [The hand-over](#the-hand-over) says, and news of a failed check would come the same way, later.
 
 ### Opening a pull request
+
+Since 2026-12-22 the review's finish list shows the title and the description, which the worker drafts, in place of the drover's words, the preview, and `--yes`: [The review refactor](#the-review-refactor). The rule that guards the work stays.
 
 `heelr pr open [<run>]` opens a pull request for the branch a run worked on, or for the space's own branch with no run. It shows the engineer what it would open, and opens it only with `--yes`.
 
@@ -1295,6 +1345,8 @@ Each links to the section that holds the detail.
 - **Local review before PR review:** Phase 2 reviews a worker's diff, and Phase 3 a pull request. PR review first would have served engineers who don't use a drover, and Phase 2 was built first.
 - **Deliver and ready:** a worker hands in its run with `heelr run deliver`. `ready` is the state the run reaches once its checks and its review pass, and it names the news and the inbox item. The command was `heelr run ready` until 2026-11-19, when the review made the two meanings differ.
 - **The engineer's verdict:** an approval makes the run's news `approved`, and a request for changes makes it `changes-requested`. Either takes the run out of the inbox, and the drover is told. `ready` is the state before the engineer's approval, and never after it.
+- **What the engineer says in a review:** `Fix it`, `Leave it`, or `Ask` on each thread and on the whole change, and one list of what's sent and what isn't: [The review refactor](#the-review-refactor). Decided by the engineer on 2026-12-22.
+- **Reavr is a crate in Heelr's one program,** as long as it's clean: [The review refactor](#the-review-refactor). Decided by the engineer on 2026-12-22.
 - **Work sent to a ready run:** a submission that sends the worker anything besides a request for changes, a follow-up sent with `--now`, and findings `heelr review more` hands back make the run's news `work-sent`, which the drover is sent, while the run's last news says it waits on the engineer. It's a kind of its own, and not `working-again` with a detail: `working-again` is a status `hc` reported, and `work-sent` is what the engineer did, which comes before any status and says nothing of whether the worker took it. The drover is sent every `work-sent`, and only the kind decides that. The worker's turn on the work then makes news when it ends, and a turn that leaves the work as delivered makes the run's earlier news again, so the drover hears the run is ready again. A question sent with `heelr review ask` is no `work-sent`, and its turn keeps the hold. Decided on 2026-12-13, after the drover told the engineer to send a finding back that a `comment` submission had already sent.
 - **Ending a run:** an approval accepts a run's work, and doesn't end the run. When the engineer says the work was accepted, merged, or dropped, the drover runs `heelr run done <name>`, which records `done` news and then ends the worker's terminal. The watcher reads that news when the terminal ends, so it makes no `failed` news, and `heelr clean` treats the run as over. It refuses a run with uncommitted changes, and removes no worktree or branch unless the engineer asks the drover to add `--worktree`, which refuses work that isn't committed or pushed: [the drover as built](docs/drover.md#the-drover). Decided on 2026-12-09, after two merged runs sat in the inbox as `failed` because the drover had ended their workers with `hc kill`.
   - **Once Reavr is installed, a run ends when its pull request merges.** Work the engineer accepts for a pull request keeps its run, which waits for its pull request, and goes `in PR` when `heelr pr link` links it. The drover runs `heelr run done` on `pr-merged`, or on `pr-closed` once the engineer agrees, as [The hand-over](#the-hand-over) says. Dropped work still ends at once, and without Reavr the rule stays as it is above. Phase 3's step 6 changes the drover template. Decided by the engineer on 2026-12-12, so a run ended on acceptance doesn't make its own pull request someone else's.
