@@ -60,7 +60,11 @@ import {
   position,
   progress,
   raised,
-  reviewFocused,
+  focusedReview,
+  keysAfter,
+  keysStep,
+  NO_KEYS,
+  openAbove,
   renderedDoc,
   runRows,
   ranOut,
@@ -2309,14 +2313,102 @@ test("middle cuts a long name in its middle, and keeps its start and its end", (
   assert.equal(middle("ledger-posting-overdraw-test.rs", 15).length, 15);
 });
 
-test("reviewFocused says whether the focused pane shows a review, whichever review it is", () => {
-  const terminal = { focused: true, mod: null };
-  const review = { focused: true, mod: "heelr-review" };
+test("focusedReview gives the focused pane when it shows a review, whichever it is", () => {
+  const terminal = { pane: "p1", focused: true, mod: null };
+  const review = { pane: "p2", focused: true, mod: "heelr-review" };
 
-  assert.equal(reviewFocused([{ ...review, focused: false }, terminal]), false);
-  assert.equal(reviewFocused([terminal, review]), true);
-  assert.equal(reviewFocused([{ focused: true, mod: "heelr" }]), false);
-  assert.equal(reviewFocused([]), false);
+  assert.equal(focusedReview([{ ...review, focused: false }, terminal]), null);
+  assert.equal(focusedReview([terminal, review]), "p2");
+  assert.equal(focusedReview([{ ...review, mod: "heelr" }]), null);
+  assert.equal(focusedReview([]), null);
+});
+
+/**
+ * Takes a review through ticks 300 ms apart, and says at each what it did. `above` is
+ * what the app says is open.
+ * @param {{ pane?: string | null, holds?: boolean, shown?: boolean, above?: boolean | null }[]} ticks
+ */
+function ticked(ticks) {
+  let keys = NO_KEYS;
+  let holds = false;
+  /** @type {number | null} */
+  let drawn = null;
+  return ticks.map((tick, index) => {
+    const now = 300 * (index + 1);
+    holds = tick.holds ?? holds;
+    const pane = tick.pane === undefined ? "p1" : tick.pane;
+    const step = keysStep(keys, { pane, holds, drawn, now });
+    keys = step.keys;
+    if (step.act === "draw" && tick.shown !== false) drawn = now + 1;
+    if (step.act !== "ask") return step.act;
+    const after = keysAfter(
+      keys,
+      tick.above === undefined ? false : tick.above,
+    );
+    keys = after.keys;
+    if (after.take) holds = true;
+    return after.take ? "take" : "leave";
+  });
+}
+
+test("a review takes the keys once when you arrive at it, and again when you come back", () => {
+  const away = { pane: null, holds: false };
+
+  assert.deepEqual(ticked([{}, {}, {}, away, {}, {}, {}]), [
+    ...["draw", "take", null],
+    ...[null, "draw", "take", null],
+  ]);
+  assert.deepEqual(ticked([{}, {}, { pane: "p2", holds: false }, {}, {}]), [
+    ...["draw", "take", "draw", "draw", "take"],
+  ]);
+});
+
+test("a review in a hidden tab never takes the keys", () => {
+  const hidden = { shown: false };
+
+  assert.deepEqual(ticked([hidden, hidden, hidden]), ["draw", "draw", "draw"]);
+});
+
+test("a review leaves the keys to what's open above it, and takes them once it closes", () => {
+  const dialog = { above: true };
+
+  assert.deepEqual(
+    ticked([{}, {}, { ...dialog, holds: false }, dialog, dialog, {}, {}]),
+    ["draw", "take", "leave", "leave", "leave", "take", null],
+  );
+  assert.deepEqual(ticked([{}, dialog, dialog, dialog, {}, {}]), [
+    ...["draw", "leave", "draw", "leave", "draw", "take"],
+  ]);
+});
+
+test("a review leaves the keys to a field beside it, and asks once", () => {
+  assert.deepEqual(ticked([{}, {}, { holds: false }, {}, {}]), [
+    ...["draw", "take", "leave", null, null],
+  ]);
+});
+
+test("a review takes the keys only on arriving when the app can't say what's open", () => {
+  const unknown = { above: null };
+
+  assert.deepEqual(ticked([{}, unknown, { ...unknown, holds: false }, {}]), [
+    ...["draw", "take", "leave", null],
+  ]);
+  assert.deepEqual(
+    ticked([{}, {}, { above: true, holds: false }, unknown, {}]),
+    ["draw", "take", "leave", "leave", null],
+  );
+});
+
+test("openAbove counts what's open in the app's status, and no toast", () => {
+  const status = (/** @type {unknown} */ overlays) =>
+    JSON.stringify({ overlays });
+
+  assert.equal(openAbove(status([])), false);
+  assert.equal(openAbove(status(["toast"])), false);
+  assert.equal(openAbove(status(["toast", "heelr-menu"])), true);
+  assert.equal(openAbove(status([null])), true);
+  assert.equal(openAbove(status(undefined)), null);
+  assert.equal(openAbove("no app is running"), null);
 });
 
 test("drawnSince says a review was drawn after it asked, and not one in a hidden tab", () => {

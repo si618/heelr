@@ -2389,12 +2389,13 @@ export function withoutSlow(slow, path) {
 }
 
 /**
- * Whether the pane the app calls focused shows a review. The app gives a tab's mod no
- * pane of its own to compare, so every open review gets the same answer.
- * @param {{ focused: boolean, mod?: string | null }[]} panes
+ * The id of the pane the app calls focused, when it shows a review. The app gives a tab's
+ * mod no pane of its own to compare, so every open review gets the same answer.
+ * @param {{ pane: string, focused: boolean, mod?: string | null }[]} panes
  */
-export function reviewFocused(panes) {
-  return panes.some((pane) => pane.focused && pane.mod === "heelr-review");
+export function focusedReview(panes) {
+  const pane = panes.find((it) => it.focused && it.mod === "heelr-review");
+  return pane?.pane ?? null;
 }
 
 /**
@@ -2406,6 +2407,73 @@ export function reviewFocused(panes) {
  */
 export function drawnSince(probed, drawn) {
   return probed !== null && drawn !== null && drawn >= probed;
+}
+
+/**
+ * Whether a review has the keys, and why it might take them: the engineer `arrived` at
+ * it, it just `lost` them, or something open above it has `covered` it. `probed` is when it
+ * last asked to be drawn.
+ * @typedef {object} Keys
+ * @property {string | null} pane The focused pane, when it's a review.
+ * @property {boolean} had
+ * @property {"arrived" | "lost" | "covered" | null} why
+ * @property {number | null} probed
+ */
+
+/** @type {Keys} */
+export const NO_KEYS = { pane: null, had: false, why: null, probed: null };
+
+/**
+ * What a review does about the keys at a tick. `draw` asks to be drawn, which only the
+ * review on screen is. `ask` asks the app what's open above the pane, and [`keysAfter`]
+ * says what follows. A review that lost the keys to a field beside it does neither.
+ * @param {Keys} was
+ * @param {{ pane: string | null, holds: boolean, drawn: number | null, now: number }} at
+ *   `holds` is whether something in this review has the keys.
+ * @returns {{ keys: Keys, act: "draw" | "ask" | null }}
+ */
+export function keysStep(was, { pane, holds, drawn, now }) {
+  if (pane === null) return { keys: NO_KEYS, act: null };
+  if (holds) return { keys: { ...NO_KEYS, pane, had: true }, act: null };
+  const moved = pane !== was.pane;
+  const why = moved ? "arrived" : was.had ? "lost" : was.why;
+  const keys = { ...NO_KEYS, pane, why };
+  if (why === null) return { keys, act: null };
+  if (why !== "arrived" || (!moved && drawnSince(was.probed, drawn)))
+    return { keys, act: "ask" };
+  return { keys: { ...keys, probed: now }, act: "draw" };
+}
+
+/**
+ * Whether a review that asked takes the keys. It never does while something is above it.
+ * When the app can't say, it takes them only on arriving, which happens once.
+ * @param {Keys} keys
+ * @param {boolean | null} above What [`openAbove`] gives.
+ * @returns {{ keys: Keys, take: boolean }}
+ */
+export function keysAfter(keys, above) {
+  if (above) {
+    const why = keys.why === "lost" ? "covered" : keys.why;
+    return { keys: { ...keys, why }, take: false };
+  }
+  const take =
+    keys.why === "arrived" || (keys.why === "covered" && above === false);
+  return { keys: { ...keys, why: null, had: take }, take };
+}
+
+/**
+ * Whether a dialog, a popup, or a window of the app is open, from what `herdr-app status`
+ * prints. A toast takes no keys, so it doesn't count. null when the app didn't say.
+ * @param {string} stdout
+ */
+export function openAbove(stdout) {
+  try {
+    const { overlays } = JSON.parse(stdout);
+    if (!Array.isArray(overlays)) return null;
+    return overlays.some((name) => name !== "toast");
+  } catch {
+    return null;
+  }
 }
 
 /**

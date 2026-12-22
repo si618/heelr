@@ -58,7 +58,7 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
   - **The mod tells the list each row's height before it draws one,** which is why the mod wraps a line itself, and cuts the text of a finding's box into rows too. The app's `list` measures its rows, and a mod can't scroll it. Read from herdr-app at `f166966`.
   - **The app takes no click handler from an element inside a list,** so a row is one target. That's why a line has no `+` of its own, and why the composer's buttons share one row under its text. The pane works out which was clicked from the pointer's place.
 - **Space is Page Down, and Shift+Space is Page Up,** as in a browser. At the foot of a file the page draws part of, where a page down would scroll nothing, it does what a click on `Show more of this file` does. Built on 2026-12-03, and not yet tried in the app.
-- **Page Down and Page Up scroll the page by about nine tenths of what's on screen,** and Home and End go to its top and its foot, with Ctrl or without. Up and Down move it by a row. While you type in the composer, the keys are the text's. The app gives a mod's pane no key until something in it takes them, so the pane takes them while the app says it's the focused one, which it looks at every 300 ms.
+- **Page Down and Page Up scroll the page by about nine tenths of what's on screen,** and Home and End go to its top and its foot, with Ctrl or without. Up and Down move it by a row. While you type in the composer, the keys are the text's. [The keys, and what's open above the pane](#the-keys-and-whats-open-above-the-pane) says when the pane takes them.
   - **Each key asks for the row that brings the right amount on screen,** because the list shows a row it's asked for and scrolls no further. The app snaps each row's height to whole pixels of the screen, so at a zoom of 0.8 a row of 18 is 17.5 high. The mod works out the same heights, from the zoom and the height the list gives for all its rows. On 2026-11-30 they added up to that height exactly, 34,615 for 1,343 rows, where the heights it stated added up to 35,221.
 - **A click on a thread in the list draws as many rows as it takes.** A long file's page draws its first 400 rows, so a finding or a comment past them had no row to show. On 2026-12-03 a click on `C15`, on line 741 of `PLAN.md`, showed the file's top and nothing else. The page now draws rows up to the one that's chosen, 1,000 more at a time, as a click on `Show more of this file` does. For a held file it does so when the file's rows arrive.
 - **`n` goes to the next thread, in whichever file it is, and `p` or Shift+`n` to the one before.** It's put in the middle of the screen, and its box opens if you had closed it. The threads on the whole change come first, then each file's in the tree's order, and after the last comes the first again. `j` shows the next file and `k` the one before, and `v` does what `Viewed` does. `?` in the header lists the keys, and so does `Help`, in the popup under the tab bar's Heelr button. Until 2026-12-19 the list left out Shift+`n`, and Up and Down.
@@ -83,10 +83,10 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
   - **A list that changed after you opened it isn't replaced.** The button becomes `Show it`, with `The list changed after you opened it` beside it. A change you made yourself shows at once.
 - **An answer counts as opened once its box was drawn.** The pane runs `heelr review open` for it within about 300 ms, only while the window is visible. Until then its row says `new answer`.
 - **`Ask` opens the composer in the thread.** An empty box sends "Explain it, and suggest a fix." A line at the foot says which run was sent it. The thread then moves to `Waiting for an answer` with a spinner.
-- **Only the review on screen takes the keys.** The app gives a mod's pane no key until something in it takes them, so every 300 ms a review takes them while the focused pane shows a review. A review asks to be drawn, and takes the keys at the next tick only if it was drawn since. It waits for the tick because the app refuses `focus()` in a render.
+- **Only the review on screen takes the keys.** A review you arrive at asks to be drawn, and takes the keys at the next tick only if it was drawn since. It waits for the tick because the app refuses `focus()` in a render.
   - **Why it checks:** the app doesn't tell a tab's mod which pane is its own, read from herdr-app at `256acfa`. So two reviews in one window each took the other for itself, and the hidden one took the keys from the box you typed in.
 - **A move to another space or round closes the composer and the finish list,** and discards their text. When you choose another round, the pane takes the keys at once, because the click's handler can take them.
-- **A move to another space leaves the keys to the focus timer.** A review in a layout's block follows the shown space, and its render sees the move first. The app refuses the focus in a render, so the render only closes the two. The pane takes the keys 300 to 600 ms later, only while it's the focused pane: the timer's first tick asks to be drawn, and the next takes them.
+- **A move to another space leaves the keys to the focus timer.** A review in a layout's block follows the shown space, and its render sees the move first. The app refuses the focus in a render, so the render only closes the two. When one of the two had the keys, the pane takes them 300 to 600 ms later, as it does when you arrive.
   - **Until 2026-12-20,** the render took the keys itself. The app refused it, and showed `This view could not be re-rendered` over the pane until its next frame. In two tries on 2026-12-20 it stayed about 1.1 seconds. [What a mod's render may do](findings.md#what-a-mods-render-may-do) lists what the app refuses.
 - **The CLI decides what a send needs.** When it refuses, the finish list stays open with the reason. A send waits up to 60 seconds, because a stopped worker is started again first. A command that runs out of time isn't run again under the CLI's other path, because it might have done its work.
 - **A line in the list's place says where the submission went,** and what happens next, such as `Sent submission S1 to alpha (t177) · it makes the fixes and delivers again`. A muted line under it says what it carried. [DESIGN.md: Where things go](../DESIGN.md#where-things-go) has the rule.
@@ -105,6 +105,21 @@ The `heelr-review` mod draws what `heelr review diff --json` prints, records wha
   - The banner for work changed since the round.
   - The inbox doesn't say whether a run has a review, so the link is on every run, and the mod says when a worktree has none.
   - The panel and `heelr inbox` don't count a question that waits for a worker's answer, so the panel can say `Nothing to do` while a review has questions open. A line such as "2 questions waiting for a worker" would say so.
+
+### The keys, and what's open above the pane
+
+The app gives a mod's pane no key until something in it takes them. The pane looks every 300 ms, and takes them in two cases:
+
+- **You arrive at it:** its tab opens, or you come back to it. It takes them once.
+- **What was open above it closes:** a dialog of Heelr's, or the app's settings, command search, or popups. An open composer gets them back in its text.
+
+A press in the pane also gives it the keys. In every other case it leaves them where they are, such as in a file you edit beside it.
+
+- **It never takes them while something is open above it.** The mod API doesn't say what's open, so the pane runs `herdr-app status`, which lists it: [Who has the keyboard](findings.md#who-has-the-keyboard). It asks only when it's about to take the keys, or has just lost them.
+- **When `herdr-app` can't be run,** the pane takes the keys as you arrive, and after a dialog it waits for a press.
+- **A window that a mod keeps open counts as open,** because the list doesn't say what kind each is. The pane then waits for a press.
+- **A command that ends while a dialog is open,** such as a question being sent, closes the composer and leaves the keys to the dialog.
+- **Until 2026-12-22,** the pane took the keys at every look when it was the focused one and lacked them. A dialog above it doesn't change which pane is focused, so it took them from the dialog's field. In New Space, one letter of `fix all labels` reached the field, and `a` opened a question box behind the dialog.
 
 ## The review surface
 

@@ -39,7 +39,6 @@ import {
   refusedStill,
   refusedNote,
   awaitsRows,
-  drawnSince,
   digits,
   extendPlace,
   fileAfter,
@@ -77,7 +76,11 @@ import {
   position,
   progress,
   raised,
-  reviewFocused,
+  focusedReview,
+  keysAfter,
+  keysStep,
+  NO_KEYS,
+  openAbove,
   ranOut,
   renderedDoc,
   reveal,
@@ -468,28 +471,30 @@ export default class HeelrReview extends View {
     this.program = {};
     this.refresh(cx);
     // The app says which pane is the focused one, and gives a mod's pane no key until
-    // something in it takes them. So the pane takes them while it's the focused one.
+    // something in it takes them. So the pane takes them when it becomes the focused one,
+    // and again once nothing is open above it.
     // The app doesn't tell a tab's mod which pane is its own, so a review in a tab that
     // isn't shown can't tell the focused review from itself. Only the review on screen
     // is drawn, so a review asks to be drawn, and takes the keys at the next tick if it
     // was. It can't take them while it's drawn: the app refuses that.
-    /** @type {number | null} */
-    this.probed = null;
+    /** @type {import("./logic.js").Keys} */
+    this.keys = NO_KEYS;
+    // Whether the app is being asked what's open.
+    this.looking = false;
     /** @type {number | null} */
     this.drawnAt = null;
     cx.timer.every(FOCUS_MS, (cx) => {
       if (visible()) this.tellRead(cx);
-      if (!visible() || !reviewFocused(panes()) || !this.idle()) {
-        this.probed = null;
-        return;
-      }
-      if (drawnSince(this.probed, this.drawnAt)) {
-        this.probed = null;
-        this.attend();
-        return;
-      }
-      this.probed = Date.now();
-      cx.notify();
+      if (!visible() || this.looking) return;
+      const { keys, act } = keysStep(this.keys, {
+        pane: focusedReview(panes()),
+        holds: this.holds(),
+        drawn: this.drawnAt,
+        now: Date.now(),
+      });
+      this.keys = keys;
+      if (act === "draw") cx.notify();
+      if (act === "ask") this.look(cx);
     });
     // A window you can see keeps up, even while another program has the keyboard.
     cx.timer.every(REFRESH_MS, (cx) => {
@@ -578,7 +583,11 @@ export default class HeelrReview extends View {
       }
       // A render asks too, and the app refuses it the focus. The pane takes the keys at
       // the focus timer's next tick, and only while it's the focused review on screen.
-      if (this.mode || this.finish) this.closeOpen();
+      if (this.mode || this.finish) {
+        // The keys go with the box that had them, so the pane takes them afresh.
+        if (this.holds()) this.keys = NO_KEYS;
+        this.closeOpen();
+      }
     } else if (this.loading && !again) return;
     this.loading = true;
     const call = ++this.calls;
@@ -666,15 +675,40 @@ export default class HeelrReview extends View {
     );
   }
 
-  // Whether the pane could take the keys: nothing in it has them, a field you type in
-  // among them, and the composer isn't open.
-  idle() {
-    return !(this.mode || this.typing || this.handle.is_focused());
+  // Whether something in the pane has the keys, a field you type in among them.
+  holds() {
+    return this.typing !== null || this.handle.is_focused();
   }
 
-  // Gives the pane the keys, unless something in it has them.
+  // Gives the pane the keys at a press in it, unless something in it has them or the
+  // composer is open.
   attend() {
-    if (this.idle()) this.handle.focus();
+    if (!this.mode && !this.holds()) this.handle.focus();
+  }
+
+  /**
+   * Asks the app what's open above the pane, and takes the keys if nothing is. An open
+   * composer gets them back in its text.
+   * @param {Context} cx
+   */
+  look(cx) {
+    this.looking = true;
+    cx.spawn(async () => {
+      /** @type {boolean | null} */
+      let above = null;
+      try {
+        const result = await exec("herdr-app", ["status"], { timeout: 2000 });
+        above = openAbove(result.stdout);
+      } catch {
+        // The app's program isn't on the path, so nothing says what's open.
+      }
+      this.looking = false;
+      // You might have gone elsewhere while the app answered.
+      if (this.holds() || focusedReview(panes()) !== this.keys.pane) return;
+      const { keys, take } = keysAfter(this.keys, above);
+      this.keys = keys;
+      if (take) (this.mode ? this.input : this.handle).focus();
+    });
   }
 
   /**
@@ -1085,6 +1119,13 @@ export default class HeelrReview extends View {
     this.handle.focus();
   }
 
+  // Closes them once a command has run. Something might have opened above the pane while
+  // it ran, so the pane keeps the keys only if it still has them.
+  settle() {
+    if (this.holds()) this.dismiss();
+    else this.closeOpen();
+  }
+
   // Closes the composer and the finish list, and discards the text, without taking the
   // focus. A render can call it: the app refuses a render the focus, but not plain text.
   closeOpen() {
@@ -1128,7 +1169,7 @@ export default class HeelrReview extends View {
       (stdout, error) => {
         this.sendError = error;
         if (error) return;
-        this.dismiss();
+        this.settle();
         this.receipt = receipt(stdout, review);
       },
       SUBMIT_TIMEOUT_MS,
@@ -1174,7 +1215,7 @@ export default class HeelrReview extends View {
           this.showComposer = true;
         } else if (error) this.notice = error;
         else {
-          if (this.mode === mode) this.dismiss();
+          if (this.mode === mode) this.settle();
           this.notice = askedNote(stdout);
         }
       },

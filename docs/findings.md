@@ -91,6 +91,15 @@ Read on 2026-12-20 from herdr-app `11ca88f`. The app has refused each of these s
 - **A render can call `cx.spawn`, `cx.timer`, and the `herdr` module's `openOverlay`, `closeOverlay`, `setShared`, and `run`.** `cx.spawn` and `cx.timer` check only that the call is live (`mod.rs:7033`). The `herdr` module's calls queue a request that the window handles later, outside any phase (`src/mods.rs:1615` to `:1659`, and `src/mods.rs:606`).
 - **`herdr-app check` can't catch a notify that a later frame makes.** It renders a mod once with the data it has, so a render that notifies only when the shown space changes passes it. The `heelr` panel did, from its first version on 2026-12-03 until 2026-12-20: [When the panel asks heelr again](dock.md#when-the-panel-asks-heelr-again). Until 2026-12-20 the review pane took the focus in a render after a move to another space: [The review surface](review-surface.md#the-review-surface-as-built).
 
+## Who has the keyboard
+
+Read on 2026-12-22 from herdr-app `3178841`, and tried on 0.1.21.
+
+- **A mod can't ask what's open above it.** `openOverlay` and `closeOverlay` have no counterpart that lists, and `window.has_active_dialog()` answers only for a dialog opened with gpui-kit's own `open_dialog`. `focused()` and `panes()` name the same pane whether or not a dialog is open (`src/window.rs:2233`).
+- **`herdr-app status` lists it.** `overlays` has the mod's name for each dialog, popup, window, and toast, without its kind (`src/window.rs:4787`). It took 3 ms on Linux.
+- **After a dialog, the app gives the keys to a mod's pane only if `pane.go` moved there.** It sends that copy `focus` through `nextCommand()` when `mod.json` has `focusable` (`src/window.rs:2030`, `:4361`). A pane opened as a tab or clicked isn't one of those, so the window keeps the keys.
+- **A dialog or a popup takes the keys as it opens,** and so do the settings. A mod's `window` doesn't (`src/window.rs:393`, `:4581`).
+
 ## Token use and cost findings
 
 Read on 2026-12-04 on Linux, with Claude Code 2.1.337 and Codex 0.167.2, for [Tokens and cost](../PLAN.md#tokens-and-cost). Nothing here is built.
