@@ -86,6 +86,8 @@ Two dialogs under the tab bar's Heelr button start a space or a demo without fla
 - **New Space lists its sections on the left,** as `Heelr Settings` does: `Space`, `Models`, `Review`, and `Other settings`. A dot marks a section that holds a change, in the accent colour, or what `heelr` refused, in the `blocked` colour, and a refused start opens that section. What you typed stays as you switch. `Demo` has three rows, so it has no sections.
 - **`Models` has a row for each role,** with its agent, model, and effort. The agent list has `Claude Code`, and `Pi`, `Codex`, and `Antigravity` greyed as `w.i.p.`, so it sends nothing. The effort can't be changed: it's marked `w.i.p.` until [step 6 of Models](../PLAN.md#steps).
 - **A model is a dropdown that also takes a typed name.** It lists what the space would get with none picked, then Claude Code's aliases, each under a readable name such as `Opus`. `Opus` typed in any case sends `opus`, and a full model name is sent as typed. The names are in `MODEL_NAMES` in `mods/heelr-menu/logic.js`, and they're suggestions.
+- **New Space opens with the cursor in `Name`.** After you pick a playbook, the keyboard goes back to the field that had it. `Tab` moves through `Name`, `Folder`, and `First request`, where it indents, because the app's multi-line box takes it.
+- **Demo has no text fields,** so the dialog holds the keyboard. For real agents it shows an `Agent` list like New Space's, and it shows `Playbook` on `default`, greyed as `w.i.p.`
 - **The keyboard works in an open list:** `Up` and `Down` move, `Enter` picks, and `Esc` closes the list alone. The app's `Select` and `Combobox` draw nothing and leave the arrow keys to the mod, so each list is a `Popover` with its own highlight.
 - **In a narrow window each row's controls sit under its label,** and the list of sections narrows.
 - **Only what you change is sent.** Each setting shows the value the new space would get, and where it's from, from `heelr settings show --folder`. `--playbook`, `--prompt`, `--debug`, and a `--set` for each setting are left out until you fill them in, so a later change to your own setting still counts. `Reset` takes a change back.
@@ -93,7 +95,7 @@ Two dialogs under the tab bar's Heelr button start a space or a demo without fla
 - **When `heelr up` fails, the space stays** and the dialog keeps what you typed. `Try again` runs `heelr up` in that space. A setting or a playbook that the failed run had already written stays in the space, even if you then reset it.
 - **Demo takes** fake or real agents, fake at first, `Artifact`, and `Debug`, as `heelr demo` does. While a demo runs, which `heelr demo status` says, it shows that demo and `End the demo` instead.
 - **A start might wait on a question,** such as Claude Code's [trust prompt](demo.md), and the dialog covers the terminal that asks. The command carries on when you close the dialog, and the foot says so.
-- **What isn't built** is marked `w.i.p.`: the other agents and the effort on each model's row, and as rows, a demo's own models and a pull request at its end. `WIP` in `mods/heelr-menu/logic.js` lists the rows, and `AGENTS` the agents.
+- **What isn't built** is marked `w.i.p.`: the other agents, the effort on each model's row, a demo's playbook, and as rows, a demo's own models and a pull request at its end. `WIP` in `mods/heelr-menu/logic.js` lists the rows, and `AGENTS` the agents.
 
 ## The signal
 

@@ -58,7 +58,7 @@ const MADE_STEPS = 50;
 const ROW_WIDTH = 720;
 const AGENT = 130;
 const EFFORT = 96;
-const DEMO_CONTROLS = 120;
+const DEMO_CONTROLS = AGENT;
 
 const machine = () => /** @type {string | null} */ (props()?.machine ?? null);
 
@@ -82,6 +82,10 @@ function watched(view, input, changed, left = null) {
     if (event.secondary) view.submit?.(cx);
     else left?.(cx);
   });
+  // A list that closes gives the keyboard back to the field that had it.
+  input.on("focus", () => {
+    view.field = input;
+  });
   if (left) input.on("blur", (_event, cx) => left(cx));
   return input;
 }
@@ -101,6 +105,7 @@ export function openSpace(view, cx) {
   view.section = "space";
   view.picking = null;
   view.list = cx.focus_handle();
+  view.field = null;
   view.name = watched(
     view,
     InputState.new({ placeholder: "Its folder's name" }),
@@ -263,6 +268,8 @@ export function openDemo(view, cx) {
   view.demo = demoForm();
   view.running = undefined;
   view.said = [];
+  view.picking = null;
+  view.list = cx.focus_handle();
   view.submit = (/** @type {Context} */ cx) => startDemo(view, cx);
   askDemo(view, cx);
 }
@@ -515,10 +522,17 @@ function show(view, id, cx) {
   cx.notify();
 }
 
-/** Closes the open list, and gives the dialog the keyboard back. @param {Menu} view @param {Context} cx */
+/**
+ * Closes the open list. In the Space section the keyboard goes back to the field that had
+ * it, or to Name, and anywhere else to the dialog.
+ * @param {Menu} view
+ * @param {Context} cx
+ */
 function shut(view, cx) {
   view.picking = null;
-  view.handle?.focus();
+  const typed = view.view === "space" && view.section === "space";
+  if (typed) (view.field ?? view.name)?.focus();
+  else view.handle?.focus();
   cx.notify();
 }
 
@@ -1001,6 +1015,43 @@ export function demoPage(view, t) {
           [
             chip(t, "demo-fake", "Fake", form.fake, set({ fake: true })),
             chip(t, "demo-real", "Real", !form.fake, set({ fake: false })),
+          ],
+        ),
+        ...(form.fake
+          ? []
+          : [
+              field(
+                t,
+                "demo-agent",
+                "Agent",
+                ["What the drover, workers, and reviewers run"],
+                DEMO_CONTROLS,
+                [
+                  select(
+                    view,
+                    t,
+                    "demo-agent-list",
+                    DEMO_CONTROLS,
+                    AGENTS,
+                    () => {},
+                  ),
+                ],
+              ),
+            ]),
+        // A demo can't take a playbook yet.
+        field(
+          t,
+          "demo-playbook",
+          "Playbook w.i.p.",
+          ["A demo runs the default playbook"],
+          DEMO_CONTROLS,
+          [
+            boxed(t)
+              .flex_none()
+              .w(DEMO_CONTROLS)
+              .text_color(t.dim)
+              .child(div().flex_1().child("default"))
+              .child(arrow(t)),
           ],
         ),
         field(

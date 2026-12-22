@@ -146,6 +146,8 @@ export default class HeelrMenu extends View {
     this.name = null;
     /** @type {InputState | null} */
     this.folder = null;
+    /** The field that last had the keyboard in New Space. @type {InputState | TextareaState | null} */
+    this.field = null;
     /** @type {TextareaState | null} */
     this.prompt = null;
     /** @type {ReturnType<typeof demoForm>} */
