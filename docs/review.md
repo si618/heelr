@@ -379,6 +379,7 @@ The watcher prints a line for each thing it does, and about half of them are in 
   - **`settled`:** nobody has to act on it.
 - **An answer is unopened until the engineer reads it.** `heelr review open <id>` records that they did, and the review pane runs it once it has drawn the answer.
 - **An old review reads as it was.** A mark or a follow-up in a log from before 2026-12-22 is listed in its thread. One that no submission sent isn't sent, and its thread is one to decide that says `what you said was never sent`. A comment that hadn't gone asks for a fix, and goes when the engineer finishes.
+- **Not built yet:** a decision on a pull request, which [Reviewing any pull request](../PLAN.md#reviewing-any-pull-request) plans. Attaching a worker to one whose branch the engineer can push to, so `Fix it` works as it does for a run, is a future task with no plan yet.
 
 ## The finish list as built
 

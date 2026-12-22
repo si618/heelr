@@ -284,7 +284,7 @@ Rounds, findings and votes, the three reviewers and the verifier, the watcher's 
 
 ### The review refactor
 
-The engineer leaves the review to finish it, and it loses what they say. On one run, 13 of the 18 kinds of step from ready to merged went through the drover, and a 👍 on a worker's suggested fix was sent to nobody. Four pull requests change that. Designed and decided by the engineer on 2026-12-22, for [issue #77](https://github.com/si618/heelr/issues/77), as a first pass to judge by using it.
+The engineer leaves the review to finish it, and it loses what they say. On one run, 13 of the 18 kinds of step from ready to merged went through the drover, and a 👍 on a worker's suggested fix was sent to nobody. Five pull requests change that. Designed and decided by the engineer on 2026-12-22, for [issue #77](https://github.com/si618/heelr/issues/77), as a first pass to judge by using it.
 
 **Three actions decide each thread, and the whole change:**
 
@@ -301,24 +301,44 @@ A decision stands until the engineer changes it, and an answer never removes one
 | `Fix it`, `Leave it`, and `Ask`                                                                                      | Marks, follow-ups, the three verdicts, and `heelr review more`                                                 |
 | Reavr is a crate inside Heelr's one program, with its commands under `heelr pr`                                      | Two programs that call each other's CLI, Reavr's own settings, debug, and doctor, and the hand-over's commands |
 | One pane shows local and outside threads. The finish list and the command guard what's published                     | A pane for each source, in Principle 7 and in [A space's own pull request](#a-spaces-own-pull-request)         |
-| GitHub comes before Azure DevOps, for the engineer's own public repositories                                         | The order of [Phase 3's steps](#phase-3s-steps)                                                                |
+| GitHub comes before Azure DevOps, and its public repositories before its private ones                                | The order of [Phase 3's steps](#phase-3s-steps)                                                                |
 | The finish list shows the pull request's words, which the worker drafts and the engineer edits                       | The drover's words, the preview, and `--yes` in [Opening a pull request](#opening-a-pull-request)              |
 | A verifier reads failed checks, and comments by bots and people who can write to the repository, without being asked | Nothing. A stranger's comment waits for the engineer                                                           |
 
-Where a later section differs from this table, the table holds. The provider code keeps a crate of its own, because the token's type stays private to it, and a pull request keeps its own state folder, because work data stays out of worktrees.
+Where a later section differs from this table or from [Reviewing any pull request](#reviewing-any-pull-request), these two hold. The provider code keeps a crate of its own, because the token's type stays private to it, and a pull request keeps its own state folder, because work data stays out of worktrees.
 
-**Four pull requests,** and the review works after each:
+**Five pull requests,** and the review works after each:
 
 | #   | What the engineer gets                                                                                                                                                                                                              | Added | Removed | Watch for in use                                                                                       |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------ |
 | 1   | **Nothing they say is lost:** the three actions, the finish list, the list of threads, the thread's box, and a file filter that keeps its focus                                                                                     | 1,800 | 1,500   | Anything they say that `Not included` missed                                                           |
 | 2   | **The round tells them everything:** an opening screen, every finding in one list with who it affects, questions on the whole change that the drover answers, a pane that stays on its round, and a stop when fixes grow the change | 1,700 | 200     | A trip to the drover's terminal, a vague account of what wasn't checked, or a stop they'd have ignored |
-| 3   | **Their pull request is in the same review:** GitHub's checks and comments as threads, a verifier's view on each, the drafted words, opening it, and `Approve and push`                                                             | 2,200 | 100     | A verifier's view that was wrong, or a draft they rewrote                                              |
+| 3a  | **Any pull request is in the same review:** the diff, GitHub's checks and comments as threads, reviewers when they ask, a verifier's view on each thread, and a worktree to test in when they want one                              | Open  | 0       | A verifier's view that was wrong, or a review they finished on GitHub                                  |
+| 3b  | **A run's own pull request opens and updates from it:** the drafted words, opening it, and `Approve and push`                                                                                                                       | Open  | 100     | A draft they rewrote                                                                                   |
 | 4   | **The diff reads like GitHub's:** changed words, stronger tints, a file header, and a split view                                                                                                                                    | 900   | 400     | A change that's harder to read than on GitHub                                                          |
 
-The first was built on 2026-12-22: [Decisions as built](docs/review.md#decisions-as-built). It's larger than its estimate, because the tests of what it replaces were rewritten too. They go in that order, and 4 can go at any time after 1. The sizes are estimates of lines, about half of the added ones tests. Until 2, the worker answers every question. Until 3, the drover opens the pull request. If 3 passes about 2,300 added lines, checks and threads go first, and opening, pushing, and replies follow.
+The first was built on 2026-12-22: [Decisions as built](docs/review.md#decisions-as-built). It's larger than its estimate, because the tests of what it replaces were rewritten too. They go in that order, and 4 can go at any time after 1. The sizes are estimates of lines, about half of the added ones tests. Until 2, the worker answers every question. Until 3b, the drover opens the pull request. The third was one pull request of about 2,200 added lines in the first plan of 2026-12-22, and neither half has an estimate yet.
 
-**The engineer's condition:** Reavr folds into Heelr as long as it's clean. So one type names the kind of change, and says who can change the code, who answers a question, and what finishing does. Nothing else asks which kind it is. It has `Run` alone until a pull request needs `OwnPull`, and someone else's needs `OthersPull`, in Phase 3.
+**The engineer's condition:** Reavr folds into Heelr as long as it's clean. So one type names the kind of change, and says who can change the code, who answers a question, and what finishing does. Nothing else asks which kind it is. It has `Run` alone until 3a needs a kind for a change no worker can make.
+
+#### Reviewing any pull request
+
+Decided by the engineer on 2026-12-22, and not built. What decides how a pull request is reviewed is whether a worker can change it, and not who wrote it. A Renovate pull request, one the engineer made by hand, and a colleague's are reviewed alike.
+
+`heelr pr review <url>` has two levels, and the engineer can go from the first to the second and keep their comments:
+
+- **Review:** the diff, the threads, and the checks in the pane, with no worktree for the engineer to manage.
+- **Check out:** the same, and an ordinary worktree to test in.
+
+What holds at both levels:
+
+- **Reviewers start only when the engineer presses a button.** Its name isn't settled: `Get a review` is the working one.
+- **A review is filed under its change,** and not under a worktree. Agents read a checkout that Heelr keeps and removes.
+- **Agents take their rules from the base,** and never from the pull request's own instruction files, settings, or hooks. Heelr runs none of the pull request's checks unasked.
+- **The review is kept in the space that works on the repository,** or in a new one with no drover.
+- **GitHub's public repositories come first.** Private ones and Azure DevOps wait until that has been used.
+
+**A future task, not planned yet: work on it.** The engineer attaches a worker to a pull request whose branch they can push to, such as a Renovate one. `Fix it` then works as it does for a run.
 
 ### The reviewer
 
@@ -654,7 +674,7 @@ The report and the mods:
 
 #### Phase 3's steps
 
-Since 2026-12-22 GitHub comes first, for the engineer's own public repositories, in the third pull request of [The review refactor](#the-review-refactor). Azure DevOps and someone else's pull request follow.
+GitHub's public repositories come first, for any pull request, in 3a of [The review refactor](#the-review-refactor). Private ones and Azure DevOps follow. Decided by the engineer on 2026-12-22.
 
 Each step is a pull request, and the leak check comes before any code that talks to a provider.
 
@@ -1444,10 +1464,6 @@ On Windows the Azure CLI is `az.cmd`, a batch file, and Rust's `Command` runs a 
 #### Where Reavr's panel goes when it's installed
 
 The `reavr` panel sits under the `heelr` panel in the same dock: [Reavr's settings and debug](#reavrs-settings-and-debug). Open: whether Reavr places it there when it's first installed, or adds it as a tab for the engineer to drag under Heelr's. Nobody has yet checked that the right dock splits top and bottom in practice. Check it in a test window once the `reavr` panel exists.
-
-#### Reading a pull request without a review
-
-For someone else's pull request, `reavr open` always starts a space, a worktree, and a round. The question is whether it shows such a pull request in the `reavr` pane alone, and starts them only when the engineer asks. A space's own pull request isn't part of it: the hand-over links it to its run and opens it in that space, as [The hand-over](#the-hand-over) says.
 
 #### Reviewers by the size of the change
 
