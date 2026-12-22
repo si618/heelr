@@ -54,20 +54,28 @@ pub fn shown(command: &[String]) -> String {
 /// Returns [`Error::Checks`] when a `.heelr.json` can't be read, isn't valid JSON, or declares a
 /// check that names no program.
 pub fn find(from: &Path) -> anyhow::Result<Option<Checks>> {
+    let Some((text, path)) = nearest(from)? else {
+        return Ok(None);
+    };
+    let folder = path.parent().unwrap_or(from);
+    parse(&text, &path, folder).map(Some)
+}
+
+/// The text and the path of the `.heelr.json` that [`find`] reads.
+pub(crate) fn nearest(from: &Path) -> Result<Option<(String, PathBuf)>, Error> {
     let Some(root) = from.ancestors().find(|folder| folder.join(".git").exists()) else {
         return Ok(None);
     };
     for folder in from.ancestors() {
         let path = folder.join(FILE);
         match fs::read_to_string(&path) {
-            Ok(text) => return parse(&text, &path, folder).map(Some),
+            Ok(text) => return Ok(Some((text, path))),
             Err(source) if source.kind() == io::ErrorKind::NotFound => {}
             Err(source) => {
                 return Err(Error::Checks {
                     path,
                     reason: source.to_string(),
-                }
-                .into());
+                });
             }
         }
         if folder == root {

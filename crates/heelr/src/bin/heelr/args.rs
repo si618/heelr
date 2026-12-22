@@ -898,6 +898,15 @@ fn playbook_names(typed: &OsStr) -> Vec<CompletionCandidate> {
         .collect()
 }
 
+/// The names of the settings that start with what was typed.
+fn setting_names(typed: &OsStr) -> Vec<CompletionCandidate> {
+    settings::Key::NAMES
+        .into_iter()
+        .filter(|name| typed.to_str().is_some_and(|typed| name.starts_with(typed)))
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::assert_matches;
@@ -1195,16 +1204,9 @@ fn setting_pair(text: &str) -> Result<(settings::Key, settings::Value), String> 
     let (name, value) = text
         .split_once('=')
         .ok_or_else(|| format!("`{text}` isn't KEY=VALUE"))?;
-    let key = settings::Key::from_name(name).ok_or_else(|| {
-        format!(
-            "`{name}` isn't a setting: one of {}",
-            settings::Key::NAMES.join(", ")
-        )
-    })?;
-    let value: settings::Value = value.parse()?;
-    if !key.accepts(value) {
-        return Err(format!("`{name}` takes {}", key.takes()));
-    }
+    let key = settings::Key::named(name)?;
+    let value = settings::Value::from(value);
+    key.check(&value)?;
     Ok((key, value))
 }
 
@@ -1223,10 +1225,10 @@ pub(crate) enum SettingsCommand {
     },
     /// Set one of your settings, in `settings.json` in Heelr's config folder, or in a space's own with `--space`, and record it in that level's change log. Refused in a terminal that carries `heelr.role`
     Set {
-        /// The setting
-        #[arg(value_parser = clap::builder::PossibleValuesParser::new(settings::Key::NAMES))]
-        key: String,
-        /// A whole number from 1 up, or `true` or `false` for a setting that's on or off
+        /// The setting, as `heelr settings show` names it, or `models.reviewers.<name>` for one reviewer's model
+        #[arg(value_parser = settings::Key::named, add = ArgValueCompleter::new(setting_names))]
+        key: settings::Key,
+        /// A whole number from 1 up, `true` or `false` for a setting that's on or off, or a model such as `sonnet`
         value: settings::Value,
         /// Set it for this space alone, in its own level, which wins over a repository's `.heelr.json`
         #[arg(long, value_name = "ID")]
@@ -1237,9 +1239,9 @@ pub(crate) enum SettingsCommand {
     },
     /// Remove one of your settings, so the next place that sets it wins, and record it in that level's change log. Refused in a terminal that carries `heelr.role`
     Unset {
-        /// The setting
-        #[arg(value_parser = clap::builder::PossibleValuesParser::new(settings::Key::NAMES))]
-        key: String,
+        /// The setting, as `heelr settings show` names it, or `models.reviewers.<name>` for one reviewer's model
+        #[arg(value_parser = settings::Key::named, add = ArgValueCompleter::new(setting_names))]
+        key: settings::Key,
         /// Remove it from this space's own level
         #[arg(long, value_name = "ID")]
         space: Option<String>,

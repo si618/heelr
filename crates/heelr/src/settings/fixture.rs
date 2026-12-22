@@ -17,7 +17,7 @@ pub(crate) fn recorded(file: &Path, text: &str) {
         return;
     };
     let log = Log::new(file.with_file_name(CHANGES));
-    for key in Key::ALL {
+    for key in Key::every(&[&set]) {
         if let Some(value) = key.of(&set) {
             let change = Change {
                 at: 1,

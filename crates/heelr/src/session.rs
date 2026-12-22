@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::error::Error;
 use crate::findings::Reviewer;
 use crate::hc::{
-    AGENT_LABEL, Hc, REVIEW_LABEL, ROUND_LABEL, RUN_LABEL, Role, SESSION_LABEL, SPACE_LABEL,
+    AGENT_LABEL, Hc, MODEL_LABEL, REVIEW_LABEL, ROUND_LABEL, RUN_LABEL, Role, SESSION_LABEL,
+    SPACE_LABEL,
 };
-use crate::profile::{self, Field, Placeholder, Profile, is_title_char};
+use crate::profile::{self, Field, Placeholder, Profile, Runs, is_title_char};
 use crate::state::Space;
 
 pub(crate) use crate::profile::is_session_id;
@@ -44,6 +45,9 @@ pub struct Session {
     /// The agent the terminal runs, such as `claude-code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// The model Heelr started the agent on. `None` is the agent's own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub session: String,
     pub folder: PathBuf,
     /// When the session started or was taken up again, in milliseconds since the Unix
@@ -141,8 +145,18 @@ pub struct Started {
     pub space: Space,
     /// The profile of the agent the session is for.
     pub profile: &'static Profile,
-    /// The arguments that give the agent the session and its title.
+    /// The arguments that give the agent the session, its title, and its model.
     pub arguments: Vec<String>,
+}
+
+impl Session {
+    /// What the session's agent ran, which a worker that's started again runs too.
+    pub(crate) fn runs(&self) -> Runs {
+        Runs {
+            agent: self.agent.clone().unwrap_or(profile::DEFAULT.to_string()),
+            model: self.model.clone(),
+        }
+    }
 }
 
 impl Started {
@@ -207,6 +221,13 @@ pub fn start(
             .map_err(unfilled(Field::Title))?;
         arguments.extend(titled);
     }
+    let model = labels.remove(MODEL_LABEL);
+    if let Some(model) = &model {
+        let on_model = profile
+            .fill(Field::Model, &[(Placeholder::Model, model)])
+            .map_err(unfilled(Field::Model))?;
+        arguments.extend(on_model);
+    }
     space.sessions().append(&Session {
         role,
         reviewer,
@@ -217,6 +238,7 @@ pub fn start(
             .and_then(|round| round.parse().ok()),
         address: Some(address.to_string()),
         agent: Some(profile.name.to_string()),
+        model,
         session,
         folder: folder.to_path_buf(),
         at,

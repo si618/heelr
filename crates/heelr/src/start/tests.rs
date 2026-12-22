@@ -4,7 +4,7 @@ use std::fs;
 use super::*;
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
-use crate::hc::{AGENT_LABEL, ROLE_LABEL, SESSION_LABEL, SPACE_LABEL};
+use crate::hc::{AGENT_LABEL, MODEL_LABEL, ROLE_LABEL, SESSION_LABEL, SPACE_LABEL};
 use crate::limits::fixture::folders;
 use crate::playbook;
 use crate::session::Session;
@@ -107,6 +107,33 @@ fn agent_gives_each_role_the_whole_of_its_claude_code_command_line() {
         assert_eq!(agent.program, "claude", "{role}");
         assert_eq!(agent.arguments, expected, "{role}");
     }
+}
+
+#[test]
+fn agent_passes_the_model_label_to_a_new_session_and_a_resumed_one_and_records_it() {
+    let labels = [(ROLE_LABEL, "worker"), (MODEL_LABEL, "opus[1m]")];
+    let resumed = [labels[0], labels[1], (SESSION_LABEL, SESSION)];
+
+    let (new, sessions) = started(&in_terminal(&labels));
+    let (again, _) = started(&in_terminal(&resumed));
+
+    let model = ["--model", "opus[1m]", "--disallowedTools"];
+    assert_eq!(new.unwrap().arguments[2..5], model);
+    assert_eq!(again.unwrap().arguments[2..5], model);
+    assert_eq!(sessions[0].model.as_deref(), Some("opus[1m]"));
+}
+
+#[test]
+fn agent_refuses_a_model_label_that_would_read_as_an_option_and_records_nothing() {
+    let hc = in_terminal(&[(ROLE_LABEL, "worker"), (MODEL_LABEL, "--help")]);
+
+    let (agent, sessions) = started(&hc);
+
+    assert_matches!(
+        error_of(&agent),
+        Some(Error::ProfileArgument { field: "model", .. })
+    );
+    assert_eq!(sessions, []);
 }
 
 #[test]

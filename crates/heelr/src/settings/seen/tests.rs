@@ -275,3 +275,23 @@ fn compare_posts_a_change_again_when_its_news_was_not_written() {
         assert_eq!(read_news(&space), Vec::<String>::new());
     }
 }
+
+#[test]
+fn compare_posts_a_change_to_one_reviewers_model() {
+    let root = tempfile::tempdir().unwrap();
+    let space = space_in(&root, "sp1");
+    let session = Place::session(&space);
+    set(&session, Key::ModelsWorker, Some(Value::from("sonnet")));
+    read_news(&space);
+    let sceptic = Key::from_name("models.reviewers.sceptic").unwrap();
+    set(&session, sceptic, Some(Value::from("opus")));
+
+    let news = read_news(&space);
+
+    assert_eq!(
+        news,
+        [
+            "`models.reviewers.sceptic` changed at the session level from not set to opus, over any repository's `.heelr.json`"
+        ]
+    );
+}

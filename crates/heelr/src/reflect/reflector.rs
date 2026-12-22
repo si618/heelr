@@ -17,7 +17,7 @@ use crate::hc::{
     Detail, Hc, Launch, Parent, REFLECTION_LABEL, ROLE_LABEL, Role, SPACE_LABEL, live_terminals,
     reflector_template, require_template, task_not_sent, terminal_name,
 };
-use crate::profile;
+use crate::profile::Runs;
 use crate::reviewer::{demo_label, is_fake};
 use crate::roles::Command;
 use crate::state::{Space, lock_file};
@@ -124,7 +124,7 @@ fn start(
             (REFLECTION_LABEL.to_string(), n.to_string()),
         ]
         .into_iter()
-        .chain(profile::label(is_fake(space), profile::DEFAULT))
+        .chain(Runs::default().labels(is_fake(space)))
         .chain(demo_label(space))
         .collect(),
         // The terminal this runs in can close, and `heelr down --drover` ends the drover.

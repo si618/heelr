@@ -3,15 +3,14 @@
 //! its own review, so the file in the folder is never read, and nor is the round's copy. A
 //! round reads the commit its rules come from, [`Round::rules_from`].
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::checks;
 #[cfg(doc)]
 use crate::error::Error;
 use crate::findings::{self, Reviewer};
-use crate::fixes;
-use crate::git;
 use crate::review::Round;
+use crate::reviewer::{nearest, of_round};
 use crate::run;
 use crate::settings::{self, Key, Set};
 use crate::state::Space;
@@ -24,24 +23,6 @@ pub(super) fn reviews_on(root: &Path, prefix: &str, base: &str) -> anyhow::Resul
         Some((text, shown)) => checks::reviews_on(&text, &shown),
         None => Ok(true),
     }
-}
-
-/// The text of the `.heelr.json` nearest the folder at `prefix` in the commit `base`, with
-/// the name an error gives it.
-fn nearest(root: &Path, prefix: &str, base: &str) -> anyhow::Result<Option<(String, PathBuf)>> {
-    let folders: Vec<&str> = prefix.split('/').filter(|part| !part.is_empty()).collect();
-    for depth in (0..=folders.len()).rev() {
-        let mut path = folders[..depth].join("/");
-        if !path.is_empty() {
-            path.push('/');
-        }
-        path.push_str(checks::FILE);
-        if let Some(lines) = git::lines(root, base, &path)? {
-            let shown = PathBuf::from(format!("{base}:{path}"));
-            return Ok(Some((lines.join("\n"), shown)));
-        }
-    }
-    Ok(None)
 }
 
 /// Whether `reviewer` reads `round`, by the
@@ -115,17 +96,6 @@ fn project(space: &Space, round: &Round) -> anyhow::Result<Set> {
         Some((text, shown)) => Ok(settings::parse(&text, &shown)?),
         None => Ok(Set::default()),
     }
-}
-
-/// The text of the `.heelr.json` that's nearest the folder the worktree's run was last
-/// delivered in, in the commit the rules of `round` come from, with the name an error gives
-/// it. That's the review's base, or a newer commit of a base branch the run merged in.
-fn of_round(space: &Space, round: &Round) -> anyhow::Result<Option<(String, PathBuf)>> {
-    let folder = fixes::last_folder(space, &round.root)?;
-    let prefix = folder
-        .and_then(|folder| git::locate(&folder).ok())
-        .map_or_else(String::new, |(_, prefix)| prefix);
-    nearest(&round.root, &prefix, &round.rules_from(space)?)
 }
 
 #[cfg(test)]

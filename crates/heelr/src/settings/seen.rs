@@ -74,11 +74,15 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
     let news: Vec<News> = before
         .iter()
         .flat_map(|before| {
-            Key::ALL.into_iter().filter_map(|key| {
+            Key::every(&[before, &now]).into_iter().filter_map(|key| {
                 let (old, new) = (key.of(before), key.of(&now));
-                let is_recorded = recorded(&changes, key, new);
-                (old != new)
-                    .then(|| News::setting(at, changed(place.level, key, old, new, is_recorded)))
+                let is_recorded = recorded(&changes, key, new.as_ref());
+                (old != new).then(|| {
+                    News::setting(
+                        at,
+                        changed(place.level, key, old.as_ref(), new.as_ref(), is_recorded),
+                    )
+                })
             })
         })
         .collect();
@@ -146,8 +150,8 @@ fn rewrite_copy(copy: &mut File, text: &str) -> io::Result<()> {
 }
 
 /// What a value reads as in news: the value, or "not set".
-fn shown(value: Option<Value>) -> String {
-    value.map_or_else(|| "not set".to_string(), |value| value.to_string())
+fn shown(value: Option<&Value>) -> String {
+    value.map_or_else(|| "not set".to_string(), ToString::to_string)
 }
 
 /// The news that `key` changed at `level` from `old` to `new`. A space's own value of a
@@ -156,8 +160,8 @@ fn shown(value: Option<Value>) -> String {
 fn changed(
     level: Level,
     key: Key,
-    old: Option<Value>,
-    new: Option<Value>,
+    old: Option<&Value>,
+    new: Option<&Value>,
     is_recorded: bool,
 ) -> String {
     let mut text = format!(

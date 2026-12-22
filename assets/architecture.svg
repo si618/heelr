@@ -59,23 +59,24 @@
 <text x="435" y="178" class="small muted mono" text-anchor="start">terminals labelled herdr.space=&lt;id&gt;</text>
 <rect x="435" y="192" width="310" height="54" rx="10" class="inner"/>
 <text x="447" y="214" class="h3" text-anchor="start">Drover</text>
-<text x="447" y="234" class="mono small muted" text-anchor="start">heelr.role .agent .verdict</text>
+<text x="447" y="234" class="mono small muted" text-anchor="start">heelr.role .agent .model .verdict</text>
 <rect x="435" y="254" width="310" height="54" rx="10" class="inner"/>
 <text x="447" y="276" class="h3" text-anchor="start">Watcher</text>
 <text x="447" y="296" class="mono small muted" text-anchor="start">heelr watch · heelr.space .build · no tab</text>
-<rect x="435" y="316" width="310" height="54" rx="10" class="inner"/>
+<rect x="435" y="316" width="310" height="72" rx="10" class="inner"/>
 <text x="447" y="338" class="h3" text-anchor="start">Workers</text>
-<text x="447" y="358" class="mono small muted" text-anchor="start">heelr.agent .run .session .done</text>
-<rect x="435" y="378" width="310" height="74" rx="10" class="inner"/>
-<text x="447" y="400" class="h3" text-anchor="start">Reviewers · verifier · reflector</text>
-<text x="447" y="420" class="mono small muted" text-anchor="start">heelr.role .agent .reviewer</text>
-<text x="447" y="438" class="mono small muted" text-anchor="start">heelr.review .round .reflection</text>
-<rect x="435" y="460" width="150" height="54" rx="10" class="inner"/>
-<text x="447" y="482" class="h3" text-anchor="start">Agent profile</text>
-<text x="447" y="502" class="mono small muted" text-anchor="start">claude</text>
-<rect x="595" y="460" width="150" height="54" rx="10" class="inner planned"/>
-<text x="607" y="482" class="h3 muted" text-anchor="start">Phase 5</text>
-<text x="607" y="502" class="mono small muted" text-anchor="start">pi codex agy</text>
+<text x="447" y="358" class="mono small muted" text-anchor="start">heelr.agent .model .run</text>
+<text x="447" y="376" class="mono small muted" text-anchor="start">heelr.session .done</text>
+<rect x="435" y="396" width="310" height="74" rx="10" class="inner"/>
+<text x="447" y="418" class="h3" text-anchor="start">Reviewers · verifier · reflector</text>
+<text x="447" y="438" class="mono small muted" text-anchor="start">heelr.role .agent .model .reviewer</text>
+<text x="447" y="456" class="mono small muted" text-anchor="start">heelr.review .round .reflection</text>
+<rect x="435" y="478" width="150" height="54" rx="10" class="inner"/>
+<text x="447" y="500" class="h3" text-anchor="start">Agent profile</text>
+<text x="447" y="520" class="mono small muted" text-anchor="start">claude</text>
+<rect x="595" y="478" width="150" height="54" rx="10" class="inner planned"/>
+<text x="607" y="500" class="h3 muted" text-anchor="start">Phase 5</text>
+<text x="607" y="520" class="mono small muted" text-anchor="start">pi codex agy</text>
 <line x1="772" y1="281" x2="772" y2="219" class="arrow" marker-end="url(#head)"/>
 <text x="772" y="301" class="small muted" text-anchor="middle">news</text>
 <rect x="828" y="130" width="342" height="436" rx="10" class="box"/>

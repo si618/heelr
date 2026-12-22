@@ -688,6 +688,7 @@ mod tests {
         Entry {
             address: address.to_string(),
             agent: Some("claude-code".to_string()),
+            model: None,
             status: status.map(AgentState::from),
             message: None,
             kind: None,

@@ -6,6 +6,7 @@
 //! in the level's change log. A value written into the file by hand still counts: the
 //! space's news says its change log doesn't record it, through [`seen`].
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -104,13 +105,13 @@ impl Place {
 
 /// Whether the latest record of `key` in `changes` names `value`. With no record, only a
 /// file that leaves the key out matches.
-pub(crate) fn recorded(changes: &[Change], key: Key, value: Option<Value>) -> bool {
+pub(crate) fn recorded(changes: &[Change], key: Key, value: Option<&Value>) -> bool {
     let latest = changes.iter().rev().find(|change| change.key == key.name());
-    latest.map_or(value.is_none(), |change| change.new == value)
+    latest.map_or(value.is_none(), |change| change.new.as_ref() == value)
 }
 
 /// The command that sets `key` to `value` at `level`, or removes it with `None`.
-pub(crate) fn set_command(level: Level, space: &str, key: Key, value: Option<Value>) -> String {
+pub(crate) fn set_command(level: Level, space: &str, key: Key, value: Option<&Value>) -> String {
     let space = match level {
         Level::User => String::new(),
         Level::Session => format!(" --space {space}"),
@@ -167,18 +168,38 @@ pub fn levels(space: &Space, at: u64) -> anyhow::Result<Levels> {
 /// [`Key::takes_flag`] or [`Key::takes_repository`] says doesn't take the key is skipped.
 /// Every reader resolves a setting here, so no two disagree.
 pub fn resolve(key: Key, flag: Option<Value>, project: &Set, levels: &Levels) -> Value {
+    find(key, flag, project, levels).map_or_else(|| key.default(), |(_, value)| value)
+}
+
+/// A place that sets a setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    Flag,
+    Session,
+    Repository,
+    User,
+}
+
+/// The first place that sets `key`, with its value, in the order [`resolve`] gives.
+pub(super) fn find(
+    key: Key,
+    flag: Option<Value>,
+    project: &Set,
+    levels: &Levels,
+) -> Option<(Source, Value)> {
+    let of = |source, set| key.of(set).map(|value| (source, value));
     flag.filter(|_| key.takes_flag())
-        .or_else(|| key.of(&levels.session))
-        .or_else(|| key.takes_repository().then(|| key.of(project)).flatten())
-        .or_else(|| key.of(&levels.user))
-        .unwrap_or_else(|| key.default())
+        .map(|value| (Source::Flag, value))
+        .or_else(|| of(Source::Session, &levels.session))
+        .or_else(|| of(Source::Repository, project).filter(|_| key.takes_repository()))
+        .or_else(|| of(Source::User, &levels.user))
 }
 
 /// [`resolve`] for a count.
 pub fn count(key: Key, flag: Option<u32>, project: &Set, levels: &Levels) -> u32 {
     match resolve(key, flag.map(Value::Count), project, levels) {
         Value::Count(count) => count,
-        Value::Switch(_) => unreachable!("`{}` is a count", key.name()),
+        Value::Switch(_) | Value::Text(_) => unreachable!("`{}` is a count", key.name()),
     }
 }
 
@@ -186,7 +207,7 @@ pub fn count(key: Key, flag: Option<u32>, project: &Set, levels: &Levels) -> u32
 pub fn switch(key: Key, project: &Set, levels: &Levels) -> bool {
     match resolve(key, None, project, levels) {
         Value::Switch(on) => on,
-        Value::Count(_) => unreachable!("`{}` is a switch", key.name()),
+        Value::Count(_) | Value::Text(_) => unreachable!("`{}` is a switch", key.name()),
     }
 }
 
@@ -215,22 +236,23 @@ pub fn write(
 ) -> anyhow::Result<Written> {
     roles::check(hc, by, None)?;
     let log = place.log();
-    let set: Vec<Key> = changes.iter().map(|&(key, _)| key).collect();
+    let set: Vec<Key> = changes.iter().map(|(key, _)| *key).collect();
     let mut written = Written::default();
     // The file is written under the log's lock, so a log that can't be opened changes no
     // file, and one that can't take the record has the file taken back.
-    for &(key, value) in changes {
+    for (key, value) in changes {
+        let key = *key;
         let (change, _, dropped) = log.append_all_after_or_undo(
             |records: Vec<Change>| -> anyhow::Result<_> {
                 // Readers ignore a space's own file that isn't settings, so the engineer can
                 // write it afresh. The engineer's file is refused, as readers refuse it.
                 let afresh = place.level == Level::Session;
-                let rewritten = rewrite(&place.file, key, value, afresh)?;
+                let rewritten = rewrite(&place.file, key, value.as_ref(), afresh)?;
                 let change = Change {
                     at,
                     key: key.name().to_string(),
                     old: rewritten.old,
-                    new: value,
+                    new: value.clone(),
                     level: place.level,
                 };
                 let dropped = if rewritten.afresh {
@@ -271,7 +293,11 @@ pub struct Written {
 /// The removal of each key outside `set` whose latest record in `records` still names a
 /// value, for a file written afresh that no longer holds it.
 fn dropped(records: &[Change], set: &[Key], level: Level, at: u64) -> Vec<Change> {
-    Key::ALL
+    let named: BTreeSet<Key> = records
+        .iter()
+        .filter_map(|change| Key::from_name(&change.key))
+        .collect();
+    named
         .into_iter()
         .filter(|other| !set.contains(other))
         .filter_map(|other| {
@@ -279,7 +305,7 @@ fn dropped(records: &[Change], set: &[Key], level: Level, at: u64) -> Vec<Change
                 .iter()
                 .rev()
                 .find(|change| change.key == other.name())?;
-            latest.new.map(|value| Change {
+            latest.new.clone().map(|value| Change {
                 at,
                 key: other.name().to_string(),
                 old: Some(value),
@@ -302,7 +328,7 @@ fn post_dropped(place: &Place, dropped: &[Change], at: u64) -> anyhow::Result<()
         .unwrap_or_default();
     let news = Log::new(folder.join(NEWS));
     for change in dropped {
-        let (Some(key), Some(value)) = (Key::from_name(&change.key), change.old) else {
+        let (Some(key), Some(value)) = (Key::from_name(&change.key), &change.old) else {
             continue;
         };
         news.append(&News::setting(

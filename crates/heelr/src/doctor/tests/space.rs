@@ -7,6 +7,7 @@ fn entry(address: &str, role: Option<&str>) -> Entry {
     Entry {
         address: address.to_string(),
         agent: None,
+        model: None,
         status: None,
         message: None,
         kind: None,

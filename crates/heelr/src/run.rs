@@ -17,8 +17,9 @@ use crate::hc::{
     SPACE_LABEL, find_labelled, require_template, space_of, task_not_sent, terminal_name,
     worker_template,
 };
-use crate::profile;
+use crate::profile::Runs;
 use crate::session::Session;
+use crate::settings::{self, Key};
 use crate::state::{Space, write_whole};
 
 #[cfg(test)]
@@ -164,14 +165,18 @@ pub(crate) const STARTED: &str = "started";
 /// the file at `brief`. The brief is copied into the state folder first, so the worker
 /// reads it there even if the original moves. With `worktree_from`, the drover's folder,
 /// it makes the run a worktree of the repository that folder is in, as
-/// [`worktree::make`] says, and starts the worker there.
+/// [`worktree::make`] says, and starts the worker there. `settings` is the engineer's settings
+/// file, which the worker's model can come from.
 ///
 /// # Errors
 ///
 /// Returns [`Error::RunName`], [`Error::Paused`], [`Error::DemoRunning`], or [`Error::NoTemplate`]
 /// when the run can't start in the space. Returns [`Error::RunExists`] when a live terminal already
 /// does the run, and [`Error::Brief`] when the brief can't be read. Also passes on failures to make
-/// the worktree, write the state folder, or start the worker with `hc`.
+/// the worktree, write the state folder, or start the worker with `hc`. Returns
+/// [`Error::Settings`] before it makes anything when a settings file can't be read, or names a
+/// model for workers that Heelr refuses.
+#[expect(clippy::too_many_arguments, reason = "each is a part of the run")]
 pub fn start(
     hc: &impl Hc,
     root: &Path,
@@ -180,10 +185,11 @@ pub fn start(
     brief: &Path,
     worktree_from: Option<&Path>,
     at: u64,
+    settings: Option<&Path>,
 ) -> anyhow::Result<Started> {
     check_name(run)?;
     let space_id = space_of(hc, space)?;
-    let space = Space::new(root, &space_id)?;
+    let space = Space::new(root, &space_id)?.with_settings(settings.map(Path::to_path_buf));
     // Held until the worker has started, as `heelr pause` holds it while it lists the space's
     // agents, so a pause either refuses this run or finds its worker and stops it.
     let _held = crate::up::lock(&space)?;
@@ -217,6 +223,8 @@ pub fn start(
         path: brief.to_path_buf(),
         source,
     })?;
+    let levels = settings::levels_with_models(&space, at)?;
+    let runs = settings::runs_in(&space, Key::ModelsWorker, worktree_from, &levels)?;
     let worktree = worktree_from
         .map(|folder| worktree::make(&space, folder, run, at))
         .transpose()?;
@@ -228,7 +236,7 @@ pub fn start(
         copy.display()
     );
     let cwd = worktree.as_ref().map(|worktree| worktree.folder.clone());
-    let launch = launch(&space, &space_id, run, task, None, cwd);
+    let launch = launch(&space, &space_id, run, task, None, &runs, cwd);
     // A run that reuses a name starts with no figure from the last one. The record goes
     // in before the worker starts: `hc` comes back once the worker has its task, and a
     // worker that reports before then would have its report read as older than this.
@@ -277,19 +285,17 @@ pub(crate) fn template_of(space: &Space) -> &'static str {
 }
 
 /// The launch of a worker for `run`, with `task` as what it's told first. `resume` names
-/// the session a worker that's started again takes up, on the agent that session is for, and
-/// `cwd` the folder it starts in.
+/// the session a worker that's started again takes up, `runs` its agent and model, and `cwd`
+/// the folder it starts in.
 pub(crate) fn launch(
     space: &Space,
     space_id: &str,
     run: &str,
     task: String,
     resume: Option<&Session>,
+    runs: &Runs,
     cwd: Option<PathBuf>,
 ) -> Launch {
-    let agent = resume
-        .and_then(|session| session.agent.as_deref())
-        .unwrap_or(profile::DEFAULT);
     let fake = space.demo().is_some_and(|demo| demo.fake);
     let labels = [
         (SPACE_LABEL, space_id),
@@ -303,7 +309,7 @@ pub(crate) fn launch(
             .into_iter()
             .chain(resume.map(|session| (SESSION_LABEL, session.session.as_str())))
             .map(|(key, value)| (key.to_string(), value.to_string()))
-            .chain(profile::label(fake, agent))
+            .chain(runs.labels(fake))
             .chain(
                 space
                     .demo()

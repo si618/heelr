@@ -527,6 +527,7 @@ fn drover_folder_is_the_live_drovers_folder() {
     let entry = |role: &str, cwd: &str| Entry {
         address: "t1".to_string(),
         agent: None,
+        model: None,
         status: None,
         message: None,
         kind: None,

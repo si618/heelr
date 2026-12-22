@@ -21,10 +21,14 @@ use crate::hc::{
     Role, SPACE_LABEL, live_terminals, require_template, reviewer_template, task_not_sent,
     terminal_name,
 };
-use crate::profile;
 use crate::review::{self, Review, Round};
 use crate::reviewers;
+use crate::settings::Key;
 use crate::state::{Space, write_whole};
+
+mod declared;
+
+pub(crate) use declared::{nearest, of_round, runs_on};
 
 /// The file at a repository's root that holds the rules its reviewer judges by.
 pub const RULES_FILE: &str = "REVIEW.md";
@@ -205,6 +209,8 @@ pub(crate) fn read(
         .advise("change the work, then start the next round"));
     }
 
+    let runs = runs_on(space, round, Key::ModelsNamed(reviewer))?;
+
     // A round compares with the latest earlier one this reviewer read in full, so work in a
     // round it didn't read, or couldn't, is still read.
     let mut since = None;
@@ -287,7 +293,7 @@ pub(crate) fn read(
             (ROUND_LABEL.to_string(), round.n.to_string()),
         ]
         .into_iter()
-        .chain(profile::label(is_fake(space), profile::DEFAULT))
+        .chain(runs.labels(is_fake(space)))
         .chain(demo_label(space))
         .collect(),
         parent: parent_in(&live),

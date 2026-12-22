@@ -437,11 +437,13 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
         } => state::root_from_env()
             .and_then(|root| {
                 let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
+                let settings_file = settings::file_from_env();
                 let options = demo::Options {
                     heelr: &heelr,
                     artifact,
                     debug,
                     fake,
+                    settings: settings_file.as_deref(),
                 };
                 demo::start(
                     &hc,

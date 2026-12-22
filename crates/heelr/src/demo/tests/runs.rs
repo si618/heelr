@@ -38,6 +38,7 @@ fn run_start_refuses_a_space_that_runs_a_demo_unless_the_demo_starts_the_run() {
         &brief(root.path()),
         None,
         0,
+        None,
     );
 
     assert_eq!(
@@ -62,6 +63,7 @@ fn run_start_from_the_demos_drover_labels_the_worker_and_opens_its_task_with_the
         &brief(root.path()),
         None,
         0,
+        None,
     )
     .unwrap();
 
@@ -97,6 +99,7 @@ fn run_start_in_a_demo_with_fake_agents_starts_the_fake_worker() {
         &brief(root.path()),
         None,
         0,
+        None,
     )
     .unwrap();
 
@@ -127,6 +130,7 @@ fn run_start_in_a_demo_with_real_agents_starts_the_worker() {
         &brief(root.path()),
         None,
         0,
+        None,
     )
     .unwrap();
 
@@ -146,6 +150,7 @@ fn run_start_outside_a_demo_adds_no_demo_label_and_no_opening() {
         &brief(root.path()),
         None,
         0,
+        None,
     )
     .unwrap();
 

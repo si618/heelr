@@ -24,6 +24,11 @@ const SESSION: &str = "0b9f6a52-7c1e-4d38-9a41-5e2c8f7d3b60";
 
 /// Records that the worker of `fix-anchors` started with [`SESSION`] in `folder`.
 fn record_session(space: &Space, folder: &Path) {
+    record_session_on(space, folder, None);
+}
+
+/// [`record_session`], for a worker Heelr started on `model`.
+fn record_session_on(space: &Space, folder: &Path, model: Option<&str>) {
     let session = Session {
         role: Role::Worker,
         reviewer: None,
@@ -32,6 +37,7 @@ fn record_session(space: &Space, folder: &Path) {
         round: None,
         address: Some("t2".to_string()),
         agent: Some(CLAUDE_CODE.name.to_string()),
+        model: model.map(String::from),
         session: SESSION.to_string(),
         folder: folder.to_path_buf(),
         at: 1,

@@ -17,6 +17,7 @@ pub(crate) fn options() -> Options<'static> {
         artifact: false,
         debug: false,
         fake: false,
+        settings: None,
     }
 }
 

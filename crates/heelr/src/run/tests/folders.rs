@@ -17,6 +17,7 @@ fn worker_session(run: &str, session: &str, folder: &str, at: u64) -> Session {
         round: None,
         address: Some("t2".to_string()),
         agent: Some(CLAUDE_CODE.name.to_string()),
+        model: None,
         session: session.to_string(),
         folder: PathBuf::from(folder),
         at,

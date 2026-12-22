@@ -164,7 +164,7 @@ pub(crate) fn role_title(role: &Role, reviewer: Option<Reviewer>) -> String {
 }
 
 /// `name` as text that lasts as long as the process. Each name is kept once.
-fn kept(name: &str) -> &'static str {
+pub(crate) fn kept(name: &str) -> &'static str {
     static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
     let mut names = NAMES
         .lock()

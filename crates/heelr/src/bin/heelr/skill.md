@@ -23,7 +23,7 @@ For a command's exact arguments, run `heelr <command> --help`. `heelr --help` li
 ## See what a space is doing
 
 ```sh
-heelr status     # each terminal: address, agent, status, role, run, last progress
+heelr status     # each terminal: address, agent, status, role, model when Heelr set one, run, last progress
 heelr inbox      # what waits on the engineer, the most urgent first
 heelr doctor     # check the install, with the fix for each fault
 ```
