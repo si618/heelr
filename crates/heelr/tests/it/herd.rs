@@ -109,7 +109,9 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
     assert!(fixes.contains("### F1: must"), "{handed_back:?}");
     let asked_text = String::from_utf8_lossy(&asked.stdout);
     assert!(
-        asked_text.contains("### C1: `alpha.txt:6`\n\nThe engineer said:\n\nAdd a seventh step after this one."),
+        asked_text.contains(
+            "### C1: `alpha.txt:6`\n\nThe engineer said:\n\nAdd a seventh step after this one."
+        ),
         "{asked:?}"
     );
     let diff: Value = serde_json::from_slice(&diff.stdout).unwrap();
