@@ -2,7 +2,7 @@
 
 use super::*;
 
-const NUDGE: &str = "heelr news waits: run `heelr news read`";
+const NUDGE: &str = "run `heelr news read`";
 
 fn read_news() -> Vec<String> {
     ["heelr", "news", "read"].map(String::from).to_vec()
@@ -27,16 +27,17 @@ fn play_with_news(steps: &str, later: &[&str], news: &[&str]) -> FakeWorld {
 }
 
 #[test]
-fn nudges_is_so_only_for_a_heelr_news_line_that_names_heelr_news_read() {
+fn nudges_is_so_only_for_a_message_that_is_the_whole_line() {
     let messages = [
         NUDGE,
-        "heelr news 1a2b3c4d: run `alpha` is ready in terminal t2",
-        "please run `heelr news read`",
+        "heelr news 1a2b3c4d: run `alpha` asks whether to run `heelr news read`",
+        "Your brief is in brief.md. When it says so, run `heelr news read`",
+        "run `heelr news read` once, then read brief.md",
     ];
 
     let nudged = messages.map(nudges);
 
-    assert_eq!(nudged, [true, false, false]);
+    assert_eq!(nudged, [true, false, false, false]);
 }
 
 #[test]

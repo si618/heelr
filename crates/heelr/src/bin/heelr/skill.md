@@ -15,7 +15,7 @@ For a command's exact arguments, run `heelr <command> --help`. `heelr --help` li
 - Never push, merge, or remove a worktree unless the engineer asks.
 - Change Heelr's state only with `heelr`. Never edit a file in its state folder.
 - Read an agent's status from `heelr status` or `hc get <address>`. Don't read its screen to guess it.
-- A line that starts `heelr news` or `heelr report` comes from the space's watcher. Don't reply to it.
+- A line that says to run `heelr news read`, or that starts `heelr report`, comes from the space's watcher. Don't reply to it.
 - `heelr review comment`, `ask`, `submit`, `mark`, and `follow-up` speak for the engineer. They refuse a terminal Heelr started. In any other, run one only when the engineer tells you to, with their words.
 - If Heelr started you as a drover, a worker, a reviewer, a verifier, or a reflector, your own instructions name your commands. Follow them, and run no other role's commands.
 - A command for one role refuses a terminal of any other, and one Heelr didn't start. The error names the role it needs.
@@ -55,7 +55,7 @@ The drover does this, or an agent the engineer asks to start a worker by hand.
 
 1. Write a brief to a file outside the repository: the unit of work, its done-criterion, the sections of the repository's instruction files that apply, and what to report back. Name those sections, and don't copy them.
 2. Run `heelr run start <name> --brief <file>`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`.
-3. If you're the drover, wait for news, and don't poll. The watcher records news in the space's state and types the drover alone a line that says news waits. Run `heelr news read`: it prints each piece with an id, and records it as taken. When your instructions say to, keep `heelr news wait --held 60` running in the background: it ends once news has gone unread for 60 seconds, and prints and records it as `heelr news read` does. Act on it, and start the wait again. Any other agent waits with `hc wait <address>`, on the address `heelr run start` prints, which returns when the worker's turn ends. Then read `heelr inbox`: it lists the run once its review ends, as ready or as needing the engineer.
+3. If you're the drover, wait for news, and don't poll. The watcher records news in the space's state and types the drover alone a line that says to run `heelr news read`. Run it: it prints each piece with an id, and records it as taken. When your instructions say to, keep `heelr news wait --held 60` running in the background: it ends once news has gone unread for 60 seconds, and prints and records it as `heelr news read` does. Act on it, and start the wait again. Any other agent waits with `hc wait <address>`, on the address `heelr run start` prints, which returns when the worker's turn ends. Then read `heelr inbox`: it lists the run once its review ends, as ready or as needing the engineer.
 
 When the engineer says a run's work was accepted, merged, or dropped, the drover runs `heelr run done <name>`. It refuses a run with uncommitted changes, and leaves the worktree and the branch to the engineer. When the engineer asks for it, `--worktree` also removes the worktree that `--worktree` made and deletes its branch, and refuses while either holds work no commit or remote has.
 

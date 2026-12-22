@@ -108,10 +108,7 @@ fn watch_leaves_a_wait_nothing_once_the_drover_read_on_its_nudge() {
     assert_eq!(taken, ["fix-anchors"], "{out}");
     assert_eq!(
         sent_without_ids(&hc),
-        [(
-            "t1".to_string(),
-            "heelr news waits: run `heelr news read`".to_string()
-        )],
+        [("t1".to_string(), "run `heelr news read`".to_string())],
         "{out}"
     );
 }

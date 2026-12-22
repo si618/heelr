@@ -105,10 +105,7 @@ fn nudge_types_one_nudge_for_every_piece_that_waits() {
     assert_eq!(waits, Waits::Nudged);
     assert_eq!(
         *hc.sent.borrow(),
-        [(
-            "t1".to_string(),
-            "heelr news waits: run `heelr news read`".to_string()
-        )]
+        [("t1".to_string(), "run `heelr news read`".to_string())]
     );
     assert_eq!(
         taken::last_nudge(&space),

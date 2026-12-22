@@ -263,10 +263,13 @@ pub const APOLOGY: &str = "Sorry, I'm a fake agent that stands in for a real one
 /// The command a nudge names, which prints the news that waits for the drover.
 const NEWS_READ: [&str; 3] = ["heelr", "news", "read"];
 
-/// Whether `message` is the watcher's nudge, which says news waits and names
-/// `heelr news read`, and carries none of the news.
+/// The line the watcher types to the drover when news waits, as `heelr` has it.
+const NUDGE: &str = "run `heelr news read`";
+
+/// Whether `message` is the watcher's nudge and nothing more. A piece of news, a brief, or a
+/// task can mention the command too.
 pub fn nudges(message: &str) -> bool {
-    message.starts_with("heelr news") && message.contains("`heelr news read`")
+    message.trim() == NUDGE
 }
 
 /// What a message of Heelr's tells a worker to read from the engineer, by id.

@@ -800,7 +800,7 @@ pub(crate) enum ReportCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum NewsCommand {
-    /// Print the news the drover hasn't taken, each piece with its id, and record it as taken. Run it when the watcher's line says news waits
+    /// Print the news the drover hasn't taken, each piece with its id, and record it as taken. Run it when the watcher types a line that says to
     Read {
         /// The space whose news to read. Defaults to the space of the terminal this runs in
         #[arg(long)]
