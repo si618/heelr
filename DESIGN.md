@@ -7,7 +7,7 @@ This is the first version. It records what's decided and what's built, and [Not 
 ## Where things go
 
 - **Actions are at the top.** A view's actions go in its header or just under it, next to what they act on. A bar that an action opens appears under the header. In the review pane, `Finish review` is in the header and its list opens under it, which is GitHub's place for finishing a review.
-- **An action on one thing is beside that thing.** A thread's `Fix it`, `Leave it`, and `Ask` are in its box, with their keys. The composer's buttons are on the row under its text.
+- **An action on one thing is beside that thing.** A thread's `Fix it`, `Leave it`, and `Ask` are in its box. The composer's buttons are on the row under its text.
 - **A control that changes how a view draws what it shows sits beside its actions, ticked while it's on.** In the debug dialog, `Show source` and `Wrap lines` are left of `Copy`, above the file they change. Built on 2026-12-11 for `Wrap lines`, and on 2026-12-13 for `Show source`.
 - **Messages are at the foot.** What an action did, and an error that isn't about a field you're filling in, show at the foot of the view, as Herdr shows its own. An error about a field shows beside that field.
 - **What a bar's action did replaces the bar.** When the action of a bar under the header succeeds, the bar closes, and a line in its place says what happened and what happens next. The line stays while it's true, and has a `Dismiss` button. A refusal keeps the bar open with the reason. The foot of a tall view is far from the button the engineer pressed, and on 2026-12-09 the engineer took a submission that had gone for a slow one.
@@ -95,7 +95,9 @@ The review pane has these from 2026-12-22. A mod takes them when it next changes
 
 - **Type:** 11 pixels for a label or a chip, 12 for a control, 13 for text, and 15 for the run's name.
 - **Spacing:** 4, 8, 12, and 16. **Radius:** 4 for a chip, 6 for a control, and 8 for a box.
-- **A button** is 24 high with a border, and shows its key after its label. A view has one main button, filled with the theme's `solid`. A chosen one has a tick.
+- **A button** is 24 high with a border. A view has one main button, filled with the theme's `solid`. A chosen one has a tick.
+- **A button's first letter is its key.** Every label starts with a capital. When a letter key presses the button, it's that letter, drawn slightly bolder, with no separate letter after the label, and the tooltip names it. The letter is drawn twice, 0.8 pixels apart, because the app's text font has one weight. A button with no letter key has no bolder letter. Two buttons that can be pressed at once never share a letter: reword one, or leave it without. A key that isn't a letter, such as `Ctrl+Enter`, follows the label in muted text. Decided by the engineer on 2026-12-22.
+- **A choice between two ways to show one thing is one control,** with its halves joined in one border and the one that shows filled in. A click anywhere on it switches, and its tooltip says what the click does, with its key. It's never two buttons side by side. The review pane's source and document of a Markdown file is one. Decided by the engineer on 2026-12-22.
 - **A chip** is 18 high with a border and no fill. Its colour and its words both say what happens.
 - **A list row** is 28 high.
 - **A thread's box** is `raised` with a border. A 2-pixel accent edge at its left marks the one the keys act on.

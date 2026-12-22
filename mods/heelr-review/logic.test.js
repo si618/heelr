@@ -30,6 +30,8 @@ import {
   isSlow,
   isViewed,
   keyAction,
+  letterOf,
+  markdownControl,
   languageOf,
   KEYS,
   lines,
@@ -2452,6 +2454,26 @@ test("renderedDoc is null until the file's rows hold every line", () => {
   assert.equal(renderedDoc(guide({ whole: false })), null);
 });
 
+test("markdownControl says what a click does, and fills the half that shows", () => {
+  const read = (mode) => {
+    const { next, says, halves } = markdownControl(mode);
+    return [next, says, ...halves.map(({ on }) => on)];
+  };
+
+  assert.deepEqual(read("source"), [
+    "rendered",
+    "Show the document (m)",
+    true,
+    false,
+  ]);
+  assert.deepEqual(read("rendered"), [
+    "source",
+    "Show the source (m)",
+    false,
+    true,
+  ]);
+});
+
 test("keyAction switches a Markdown file between its source and a document", () => {
   assert.equal(keyAction("m", {}), "markdown");
   assert.equal(keyAction("m", { shift: true }), null);
@@ -2967,13 +2989,9 @@ test("threadButtons offers the three actions, and ticks the one that waits to be
     ["✓ Fix it", "f", true],
     ["Leave it", "l", false],
     ["Ask", "a", false],
-    ["Add a note", "e", false],
+    ["Edit note", "e", false],
     ["Undo", "u", false],
   ]);
-  assert.equal(
-    threadButtons(decided("leave", { note: "x" }))[3].label,
-    "Edit the note",
-  );
   assert.equal(threadButtons(decided("fix", { sent: "S1" })).length, 3);
 });
 
@@ -2985,6 +3003,35 @@ test("threadButtons changes or removes a comment of yours, and asks again before
   assert.deepEqual(labels(true), ["Edit", "Remove C1 for good"]);
   assert.ok(isMine(comment("C1")));
   assert.ok(!isMine(decided("fix")));
+});
+
+test("letterOf finds the letter that presses a button, and none for any other key", () => {
+  assert.deepEqual(letterOf("✓ Fix it", "f"), ["✓ ", "F", "ix it"]);
+  assert.equal(letterOf("Close", "Esc"), null);
+  assert.equal(letterOf("Cancel"), null);
+});
+
+test("threadButtons gives each button its label's first letter, and no letter twice", () => {
+  const rows = [
+    threadButtons(thread("F1")),
+    threadButtons(decided("fix")),
+    threadButtons(comment("C1")),
+    threadButtons(comment("C1"), true),
+  ];
+
+  for (const row of rows) {
+    const keys = row.map(({ key }) => key);
+    const letters = row.map(({ label, key }) => letterOf(label, key)?.[1]);
+    assert.deepEqual(
+      keys,
+      letters.map((letter) => letter?.toLowerCase()),
+    );
+    assert.equal(new Set(keys).size, keys.length);
+    assert.deepEqual(
+      row.map(({ name }) => name),
+      keys.map((key) => keyAction(key, {})),
+    );
+  }
 });
 
 test("standsAt says when a decision goes, and nothing for one that waits for none", () => {
@@ -3286,8 +3333,8 @@ test("headline counts the files, what's to decide, and who has read the round", 
 
 test("keyAction gives each action on a thread its key", () => {
   assert.deepEqual(
-    ["f", "l", "a", "e", "u"].map((key) => keyAction(key, {})),
-    ["fix", "leave", "ask", "edit", "undo"],
+    ["f", "l", "a", "e", "u", "r"].map((key) => keyAction(key, {})),
+    ["fix", "leave", "ask", "edit", "undo", "remove"],
   );
   assert.equal(keyAction("f", { control: true }), null);
 });

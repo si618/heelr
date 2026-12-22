@@ -892,9 +892,9 @@ export function threadButtons(thread, removing = false) {
     return sized([
       { name: "edit", label: "Edit", key: "e", on: false },
       {
-        name: "undo",
+        name: "remove",
         label: removing ? `Remove ${thread.id} for good` : "Remove",
-        key: "u",
+        key: "r",
         on: false,
       },
     ]);
@@ -911,12 +911,7 @@ export function threadButtons(thread, removing = false) {
     { name: "ask", label: "Ask", key: "a", on: false },
     ...(made
       ? [
-          {
-            name: "edit",
-            label: made.note ? "Edit the note" : "Add a note",
-            key: "e",
-            on: false,
-          },
+          { name: "edit", label: "Edit note", key: "e", on: false },
           { name: "undo", label: "Undo", key: "u", on: false },
         ]
       : []),
@@ -1065,7 +1060,11 @@ export function finishRows(diff, list) {
       const buttons = !thread
         ? []
         : group.to === "author"
-          ? [{ name: "undo", label: isMine(thread) ? "Remove" : "Undo" }]
+          ? [
+              isMine(thread)
+                ? { name: "remove", label: "Remove" }
+                : { name: "undo", label: "Undo" },
+            ]
           : [
               ...(thread.group === "decide"
                 ? [{ name: "leave", label: "Leave it" }]
@@ -1174,11 +1173,11 @@ export function headline(diff) {
 }
 
 /**
- * What a key does on the page, or null for a key that does nothing there. The last five
+ * What a key does on the page, or null for a key that does nothing there. The last six
  * act on the thread the page marks.
  * @param {string} key The key's name, as the app gives it.
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "fix" | "leave" | "ask" | "edit" | "undo" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held) {
   if (held.control || held.alt || held.platform) return null;
@@ -1193,6 +1192,7 @@ export function keyAction(key, held) {
   if (key === "a") return "ask";
   if (key === "e") return "edit";
   if (key === "u") return "undo";
+  if (key === "r") return "remove";
   return key === "v" ? "viewed" : null;
 }
 
@@ -1201,7 +1201,8 @@ export const KEYS = [
   ["n / p", "The next thread in the file, and the one before"],
   ["Shift+n", "The thread before, as p is"],
   ["f / l / a", "Fix it, leave it, or ask, in the marked thread"],
-  ["e / u", "Add a note to your decision, and undo it"],
+  ["e / u", "Edit the note on your decision, and undo it"],
+  ["e / r", "Edit or remove a comment of yours that hasn't gone"],
   ["j / k", "The next file, and the one before"],
   ["v", "Mark the file as viewed, and show the next"],
   ["m", "A Markdown file as its source, or as a document again"],
@@ -1345,16 +1346,27 @@ const buttonWidth = (/** @type {string} */ label) =>
   Math.ceil(label.length * 7) + 20;
 
 /**
- * A row's buttons, left to right, each as wide as its label and its key need. [`buttonAt`]
+ * A row's buttons, left to right, each as wide as its label needs. [`buttonAt`]
  * says which one a click on the row is on.
- * @template {{ label: string, key?: string }} B
+ * @template {{ label: string }} B
  * @param {B[]} buttons
  */
 const sized = (buttons) =>
   buttons.map((button) => ({
     ...button,
-    width: buttonWidth(button.label) + (button.key ? 14 : 0),
+    width: buttonWidth(button.label),
   }));
+
+/**
+ * A button's label in three parts, so the letter that presses it can be drawn bolder: what's
+ * before it, such as a tick, the letter, and the rest. Null when no letter presses it.
+ * @param {string} label
+ * @param {string} [key]
+ */
+export function letterOf(label, key) {
+  const at = key?.length === 1 ? label.search(/[A-Z]/) : -1;
+  return at < 0 ? null : [label.slice(0, at), label[at], label.slice(at + 1)];
+}
 
 /**
  * Which of a row's `buttons` a click on their row is on, or null for a click in a
@@ -2398,6 +2410,23 @@ export function runRows(runs, rows) {
     }
     return cut;
   });
+}
+
+/**
+ * The control that switches a Markdown file between its source and the document: what a
+ * click on it turns to and says it does, and its two halves, with the one that shows on.
+ * @param {string} mode `rendered`, or `source`.
+ */
+export function markdownControl(mode) {
+  const source = mode === "source";
+  return {
+    next: source ? "rendered" : "source",
+    says: source ? "Show the document (m)" : "Show the source (m)",
+    halves: [
+      { icon: "mods/heelr-review/code.svg", on: source },
+      { icon: "mods/workspace-chrome/file-text.svg", on: !source },
+    ],
+  };
 }
 
 /**

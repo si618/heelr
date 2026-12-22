@@ -8,7 +8,7 @@
 // line between the two. `Finish review` in the header opens the finish list, whose one
 // button runs `heelr review send` or `heelr review approve`.
 // Every decision is in logic.js; this file asks the CLI and builds elements.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import {
   v_flex,
   h_flex,
@@ -53,6 +53,8 @@ import {
   isSlow,
   isViewed,
   keyAction,
+  letterOf,
+  markdownControl,
   KEYS,
   languageOf,
   markViewed,
@@ -954,7 +956,7 @@ export default class HeelrReview extends View {
     const { id, decision } = thread;
     if (isMine(thread)) {
       if (name === "edit") this.write(thread, "edit", thread.claim, cx);
-      if (name !== "undo") return;
+      if (name !== "remove") return;
       // A comment that's removed is gone for good, so it takes a second click.
       if (this.removing === id)
         return this.run(cx, where, changeArgs(where, id, null));
@@ -2170,19 +2172,7 @@ export default class HeelrReview extends View {
           .child(`−${deleted}`),
       )
       .when(languageOf(path) === "markdown" && !file.binary, (el) =>
-        el.children(
-          ["source", "rendered"].map((mode) =>
-            this.push(
-              mode === "source" ? "Source" : "Rendered",
-              t,
-              (_event, cx) => {
-                this.markdown = mode;
-                cx.notify();
-              },
-              { on: this.markdown === mode },
-            ),
-          ),
-        ),
+        el.child(this.markdownSwitch(t)),
       )
       .child(
         this.link(
@@ -2218,8 +2208,11 @@ export default class HeelrReview extends View {
         ),
       )
       .child(
-        this.push("Viewed & next ›", t, (_event, cx) =>
-          this.setViewed(true, true, cx),
+        this.push(
+          "Viewed & next ›",
+          t,
+          (_event, cx) => this.setViewed(true, true, cx),
+          { key: "v" },
         ),
       );
   }
@@ -2286,7 +2279,7 @@ export default class HeelrReview extends View {
         const action = keyAction(event.key, event.modifiers);
         if (action === null) return;
         if (action === "markdown") {
-          this.markdown = this.markdown === "source" ? "rendered" : "source";
+          this.markdown = markdownControl(this.markdown).next;
           cx.notify();
         } else if (action === "viewed") this.setViewed(true, true, cx);
         else if (action === "file" || action === "file-back")
@@ -2336,7 +2329,7 @@ export default class HeelrReview extends View {
           : header("")
               .child(chip(`Round ${this.round}`))
               .child(div().flex_1())
-              .child(this.button("latest", t, null));
+              .child(this.button("Latest", t, null));
       return root
         .child(round)
         .child(
@@ -2458,10 +2451,10 @@ export default class HeelrReview extends View {
                 .child(headline(diff)),
             )
             .when(diff.round > 1, (el) =>
-              el.child(this.button("earlier", t, diff.round - 1)),
+              el.child(this.button("Earlier", t, diff.round - 1)),
             )
             .when(this.round !== null, (el) =>
-              el.child(this.button("latest", t, null)),
+              el.child(this.button("Latest", t, null)),
             )
             .child(
               this.push("?", t, (_event, cx) => {
@@ -2728,6 +2721,44 @@ export default class HeelrReview extends View {
   }
 
   /**
+   * The one control with two halves that switches between a Markdown file's source and its
+   * document, wherever it's clicked.
+   * @param {Theme} t
+   */
+  markdownSwitch(t) {
+    const { next, says, halves } = markdownControl(this.markdown);
+    return h_flex()
+      .id("markdown-switch")
+      .h(24)
+      .flex_none()
+      .rounded(6)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.background)
+      .cursor_pointer()
+      .accessibility_label(says)
+      .tooltip(says)
+      .on_click((_event, cx) => {
+        this.markdown = next;
+        cx.notify();
+      })
+      .children(
+        halves.map(({ icon, on }, at) =>
+          (at === 0 ? h_flex().rounded_l(5) : h_flex().rounded_r(5))
+            .h_full()
+            .px(7)
+            .items_center()
+            .bg(on ? t.accent : t.background)
+            .child(
+              svg(icon)
+                .size(14)
+                .text_color(on ? t.accent_foreground : t.muted),
+            ),
+        ),
+      );
+  }
+
+  /**
    * A small text link in a bar.
    * @param {string} label
    * @param {Theme} t
@@ -2749,7 +2780,8 @@ export default class HeelrReview extends View {
 
   /**
    * A button with a border. With `go`, it's filled, as the one that does what the bar
-   * it's in is for. With `on`, it's the one chosen. `key` is the key that does the same.
+   * it's in is for. With `on`, it's the one chosen. `key` is the key that does
+   * the same: a letter is the label's first, drawn bolder, and any other follows the label.
    * With no `action`, it's only drawn: a row of the page's list takes one click for the
    * whole row, and the app refuses a handler registered inside one. There it has the
    * `width` [`buttonAt`] counts with. `id` tells it from others with its label.
@@ -2759,6 +2791,7 @@ export default class HeelrReview extends View {
    * @param {{ go?: boolean, on?: boolean, key?: string, width?: number, id?: string }} [look]
    */
   push(label, t, action, { go = false, on = false, key, width, id = "" } = {}) {
+    const letter = letterOf(label, key);
     return h_flex()
       .id(`push-${label}-${id}`)
       .h(24)
@@ -2781,8 +2814,24 @@ export default class HeelrReview extends View {
           /** @type {(event: unknown, cx: Context) => void} */ (action),
         ),
       )
-      .child(label)
-      .when(key !== undefined, (el) =>
+      .when(letter !== null, (el) =>
+        el.accessibility_label(`${label}, key ${key}`).tooltip(`Key: ${key}`),
+      )
+      .child(
+        letter
+          ? h_flex()
+              .child(letter[0])
+              // The app's text font has one weight, so the letter is drawn twice to be bolder.
+              .child(
+                div()
+                  .relative()
+                  .child(letter[1])
+                  .child(div().absolute().top(0).left(0.8).child(letter[1])),
+              )
+              .child(letter[2])
+          : label,
+      )
+      .when(key !== undefined && !letter, (el) =>
         el.child(
           div()
             .text_size(11)
