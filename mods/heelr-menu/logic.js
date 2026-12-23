@@ -275,9 +275,8 @@ const OUTCOMES = {
 };
 
 /**
- * The doctor's checks as rows: each check's outcome as an icon in its colour and the word it
- * stands for, its summary, and its fix. Failures are first, then warnings, then the rest,
- * each in the order they ran. `headline` says how it went, as the dialog's header does.
+ * The doctor's checks as rows, failures first, then warnings, then the rest, each in the
+ * order they ran. `headline` says how it went, as the dialog's header does.
  * @param {DoctorReport} report
  */
 export function doctorRows(report) {
@@ -1037,9 +1036,8 @@ export function folderNote(folder, spaces, machine, run) {
 }
 
 /**
- * What's said under `Folder`: what's to fix in it, or else the note about it. That it's
- * still to choose has the warning colour, as its triangle does. Once the dialog's space is
- * made, `Folder` is fixed, and a line says so.
+ * What's said under `Folder`: what's to fix in it, or else the note about it, then that it's
+ * fixed once the dialog's space is made.
  * @param {string | null} made The space's id.
  * @param {{ reason: string, empty: boolean } | undefined} problem
  * @param {string | null} note
@@ -1271,17 +1269,13 @@ export function demoOutcome(ran) {
 }
 
 /**
- * How long a key that was pressed again counts as held, in ms. The app doesn't say on X11
- * that a key is held, and a system repeats one after 660 ms at most by default. A key-up can
- * also go to another window, such as the browser `Open heelr.dev` opens, so a key isn't held
- * for ever.
+ * How long a key that was pressed again counts as held, in ms: docs/dock.md, "Letter keys".
  */
 export const HELD_MS = 1000;
 
 /**
- * The button a letter key presses, which is the one on screen whose label starts with it, or
- * null. A greyed button takes no key, nor does any with a modifier held, and a key that's
- * held down counts once.
+ * The button on screen that a letter key presses, or null. A greyed one takes no key, a
+ * modifier stops every key, and a held key counts once.
  * @template {{ label: string, act: unknown }} T
  * @param {{ key: string, modifiers: object, is_held?: boolean }} event
  * @param {{ key: string, at: number } | null} last The key that's down, and when it was last

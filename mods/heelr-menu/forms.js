@@ -673,9 +673,8 @@ function show(view, id, cx) {
 }
 
 /**
- * Closes the open list. In the Space section the keyboard goes back to the field that had
- * it, or to Folder. Anywhere else it goes to the dialog, as it does from a field that a made
- * space has fixed.
+ * Closes the open list. The keyboard goes back to the Space section's field that had it, or
+ * to Folder, and to the dialog where there's no field to type in.
  * @param {Menu} view
  * @param {Context} cx
  */

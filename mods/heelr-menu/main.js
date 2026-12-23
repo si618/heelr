@@ -584,9 +584,8 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * A button of a dialog's header, as `Heelr Clean up` draws one. Its first letter is its
-   * key, drawn bolder. New Space's buttons are `keyed` in forms.js, because a letter types
-   * into its fields.
+   * A button of a dialog's header, whose first letter is its key, drawn bolder. New Space's
+   * are `keyed` in forms.js, because a letter types into its fields.
    * @param {Theme} t
    * @param {string} id
    * @param {string} label

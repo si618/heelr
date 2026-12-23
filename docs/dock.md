@@ -89,7 +89,7 @@ A button's first letter presses it in every dialog the menus open but New Space,
 | `Help`       | `O` for `Open heelr.dev`, `C` for `Close`                                     |
 | `Run Demo`   | `S` for `Start`, `T` for `Try again`, `E` for `End the demo`, `C` for `Close` |
 
-A key does nothing on a greyed button, with a modifier held, or while a list is open, and a key that's held down counts once. `letterPress` in `mods/heelr-menu/logic.js` is the rule. `Esc` closes every dialog. `Heelr Up`, `Heelr Pause`, and `Heelr Resume` open no dialog, so they have no keys. Built on 2026-12-23.
+A key does nothing on a greyed button, with a modifier held, or while a list is open, and a key that's held down counts once. `letterPress` in `mods/heelr-menu/logic.js` is the rule. The app doesn't say on X11 that a key is held, so a key pressed again within 1 second without a key-up counts as held. X11 repeats a held key after 660 ms by default. The limit is there because a key-up can go to another window, such as the browser that `Open heelr.dev` opens, and the key would otherwise count as held from then on. `Esc` closes every dialog. `Heelr Up`, `Heelr Pause`, and `Heelr Resume` open no dialog, so they have no keys. Built on 2026-12-23.
 
 ## New Space and Demo
 

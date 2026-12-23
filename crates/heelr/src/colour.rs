@@ -52,9 +52,8 @@ fn drawn() -> bool {
     true
 }
 
-/// Whether stdout draws the codes, from whether they were turned on for both streams.
-/// `anstyle-query` turns them on for stdout first, and then fails when stderr goes elsewhere, so
-/// that failure says nothing of stdout.
+/// Whether stdout draws the codes. `anstyle-query` turns them on for stdout first, so a failure
+/// while stderr goes elsewhere says nothing of stdout: docs/doctor.md.
 #[cfg(any(windows, test))]
 fn stdout_draws(both_enabled: bool, stderr_is_terminal: bool) -> bool {
     both_enabled || !stderr_is_terminal
