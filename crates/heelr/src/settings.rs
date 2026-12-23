@@ -1162,7 +1162,11 @@ mod tests {
     #[test]
     fn check_takes_each_layout_and_no_other_text() {
         let checked: Vec<bool> = ["unified", "split", "auto", "wide", "opus"]
-            .map(|text| Key::ReviewLayout.check(&Value::Text(text.to_string())).is_ok())
+            .map(|text| {
+                Key::ReviewLayout
+                    .check(&Value::Text(text.to_string()))
+                    .is_ok()
+            })
             .to_vec();
 
         assert_eq!(checked, [true, true, true, false, false]);
