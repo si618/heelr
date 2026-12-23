@@ -3894,12 +3894,14 @@ export default class HeelrReview extends View {
       .rounded(6)
       .border_1()
       .border_color(t.border)
-      .overflow_hidden()
       .children(
-        LAYOUTS.map(({ name, label }) =>
+        LAYOUTS.map(({ name, label }, at) =>
           h_flex()
             .id(`layout-${name}`)
             .h_full()
+            // The outline doesn't clip its corners, so each end fits inside its curve.
+            .when(at === 0, (el) => el.rounded_l(5))
+            .when(at === LAYOUTS.length - 1, (el) => el.rounded_r(5))
             .px(8)
             .items_center()
             .text_size(12)
