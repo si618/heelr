@@ -1280,22 +1280,36 @@ test("scrollTo moves nine tenths of the screen for a page, and to either end", (
 test("snapped gives each row the height the screen's pixels let it have", () => {
   const heights = [18, 18, 34, 28];
   // At a zoom of 0.8 on a screen of density 1, the rows are 17.5, 17.5, 33.75, and 27.5.
-  const zoomed = snapped(heights, 96.25, 0.8);
+  const zoomed = snapped(heights, 96.25, 0.8, 50, null);
   // At a zoom of 0.8 and a density of 1.5, a pixel is 1.2 of the screen's.
-  const dense = snapped(heights, 18.3333 * 2 + 34.1667 + 28.3333, 0.8);
+  const dense = snapped(heights, 18.3333 * 2 + 34.1667 + 28.3333, 0.8, 50, 1);
 
-  assert.deepEqual(zoomed, [17.5, 17.5, 33.75, 27.5]);
+  assert.deepEqual(zoomed, { heights: [17.5, 17.5, 33.75, 27.5], density: 1 });
   assert.deepEqual(
-    dense.map((height) => Math.round(height * 100) / 100),
+    dense.heights.map((height) => Math.round(height * 100) / 100),
     [18.33, 18.33, 34.17, 28.33],
   );
-  assert.deepEqual(snapped(heights, 98, 1), heights);
+  assert.equal(dense.density, 1.5);
+  assert.deepEqual(snapped(heights, 98, 1, 50, 1.5), {
+    heights,
+    density: null,
+  });
 });
 
 test("snapped shrinks every row alike when no density explains the list's height", () => {
-  assert.deepEqual(snapped([10, 30], 20, 1), [5, 15]);
-  assert.deepEqual(snapped([10, 30], 0, 1), [10, 30]);
-  assert.deepEqual(snapped([], 20, 1), []);
+  assert.deepEqual(snapped([10, 30], 20, 1, 10, 1.5), {
+    heights: [5, 15],
+    density: null,
+  });
+  assert.deepEqual(snapped([], 20, 1, 10, 1.5), { heights: [], density: 1.5 });
+});
+
+test("snapped doesn't stretch rows that leave part of the pane empty", () => {
+  const unknown = snapped([18, 34], 720, 0.8, 720, null);
+  const known = snapped([18, 34], 720, 0.8, 720, 1);
+
+  assert.deepEqual(unknown, { heights: [18, 34], density: null });
+  assert.deepEqual(known, { heights: [17.5, 33.75], density: 1 });
 });
 
 test("filePage shows the lines of a gap that were asked for", () => {
@@ -4225,36 +4239,45 @@ test("pairRows leaves a note about both versions as it is", () => {
   assert.deepEqual(notes, ["No newline"]);
 });
 
-test("linesOf gives the key a line row has on each side", () => {
-  const found = ["removed", "added", "context"].map((kind) =>
-    linesOf(line(kind, "row-0")),
-  );
+const heldLine = (kind, old, now) => ({
+  ...line(kind, "row-0"),
+  old,
+  new: now,
+});
+
+test("linesOf gives the line a row has on each side", () => {
+  const found = [
+    heldLine("removed", "7", ""),
+    heldLine("added", "", "8"),
+    heldLine("context", "9", "10"),
+  ].map(linesOf);
 
   assert.deepEqual(found, [
-    { path: "a.rs", old: "row-0", new: null, split: false },
-    { path: "a.rs", old: null, new: "row-0", split: false },
-    { path: "a.rs", old: "row-0", new: "row-0", split: false },
+    { path: "a.rs", old: 7, new: null, split: false },
+    { path: "a.rs", old: null, new: 8, split: false },
+    { path: "a.rs", old: 9, new: 10, split: false },
   ]);
 });
 
 test("linesOf gives a row of the split view the line on each half", () => {
-  const found = linesOf({
-    kind: "pair",
-    path: "a.rs",
-    left: line("removed", "row-0"),
-    right: null,
-  });
+  const context = heldLine("context", "9", "10");
+  const pairs = [
+    { left: context, right: context },
+    { left: heldLine("removed", "7", ""), right: null },
+  ];
 
-  assert.deepEqual(found, {
-    path: "a.rs",
-    old: "row-0",
-    new: null,
-    split: true,
-  });
+  const found = pairs.map((halves) =>
+    linesOf({ kind: "pair", path: "a.rs", ...halves }),
+  );
+
+  assert.deepEqual(found, [
+    { path: "a.rs", old: 9, new: 10, split: true },
+    { path: "a.rs", old: 7, new: null, split: true },
+  ]);
 });
 
 test("linesOf finds no line on a row that isn't one", () => {
-  const found = linesOf(line("note", "row-0"));
+  const found = linesOf(heldLine("note", "", ""));
 
   assert.equal(found, undefined);
 });
@@ -4263,37 +4286,33 @@ const unified = (old, now) => ({ path: "a.rs", old, new: now, split: false });
 const halves = (old, now) => ({ path: "a.rs", old, new: now, split: true });
 
 test("pressAt takes a removed line's old side, and an added or a kept line's new one", () => {
-  const found = [
-    unified("row-0", null),
-    unified(null, "row-1"),
-    unified("row-2", "row-2"),
-  ].map((lines) => pressAt(lines, 100, 800));
+  const found = [unified(0, null), unified(null, 1), unified(2, 2)].map(
+    (lines) => pressAt(lines, 100, 800),
+  );
 
   assert.deepEqual(found, [
-    { path: "a.rs", key: "row-0", old: true },
-    { path: "a.rs", key: "row-1", old: false },
-    { path: "a.rs", key: "row-2", old: false },
+    { path: "a.rs", line: 0, old: true },
+    { path: "a.rs", line: 1, old: false },
+    { path: "a.rs", line: 2, old: false },
   ]);
 });
 
 test("pressAt takes the side of the half pressed in the split view", () => {
-  const found = [399, 400].map((x) =>
-    pressAt(halves("row-0", "row-1"), x, 800),
-  );
+  const found = [399, 400].map((x) => pressAt(halves(0, 1), x, 800));
 
   assert.deepEqual(
-    found.map((press) => [press?.key, press?.old]),
+    found.map((press) => [press?.line, press?.old]),
     [
-      ["row-0", true],
-      ["row-1", false],
+      [0, true],
+      [1, false],
     ],
   );
 });
 
 test("pressAt starts nothing on an empty half, on the scrollbar, or off a line", () => {
   const found = [
-    pressAt(halves(null, "row-1"), 100, 800),
-    pressAt(unified(null, "row-1"), 790, 800),
+    pressAt(halves(null, 1), 100, 800),
+    pressAt(unified(null, 1), 790, 800),
     pressAt(undefined, 100, 800),
   ];
 
@@ -4301,17 +4320,17 @@ test("pressAt starts nothing on an empty half, on the scrollbar, or off a line",
 });
 
 const dragged = [
-  { lines: unified("row-0", "row-0") },
-  { lines: unified("row-1", null) },
+  { lines: unified(0, 0) },
+  { lines: unified(1, null) },
   {},
-  { lines: unified(null, "row-3") },
-  { lines: unified("row-4", null) },
+  { lines: unified(null, 3) },
+  { lines: unified(4, null) },
 ];
 
 test("dragEnd takes the line under the pointer on the side the press began", () => {
   const found = [dragEnd(dragged, 0, 3, false), dragEnd(dragged, 4, 0, true)];
 
-  assert.deepEqual(found, ["row-3", "row-0"]);
+  assert.deepEqual(found, [3, 0]);
 });
 
 test("dragEnd takes the nearest line towards the press where the row has none on its side", () => {
@@ -4321,16 +4340,13 @@ test("dragEnd takes the nearest line towards the press where the row has none on
     dragEnd(dragged, 4, 3, true),
   ];
 
-  assert.deepEqual(found, ["row-3", "row-0", "row-4"]);
+  assert.deepEqual(found, [3, 0, 4]);
 });
 
 test("dragEnd stays in the file the press was in", () => {
-  const rows = [
-    ...dragged,
-    { lines: { ...unified("row-9", "row-9"), path: "b.rs" } },
-  ];
+  const rows = [...dragged, { lines: { ...unified(9, 9), path: "b.rs" } }];
 
-  assert.equal(dragEnd(rows, 0, 5, false), "row-3");
+  assert.equal(dragEnd(rows, 0, 5, false), 3);
 });
 
 test("dragEnd finds nothing with no press row", () => {
@@ -4348,26 +4364,30 @@ test("rowUnder finds the row at an offset, and none past the last", () => {
 });
 
 test("dragPlace covers the lines between the two, on the side of the press", () => {
-  const places = [
-    dragPlace(DIFF_FOR_SIDES, "a.rs", "row-2", "row-4", false),
-    dragPlace(DIFF_FOR_SIDES, "a.rs", "row-2", "row-0", true),
-    dragPlace(DIFF_FOR_SIDES, "a.rs", "row-2", "row-2", true),
-  ];
+  const renamed = { files: [{ path: "a.rs", old_path: "was.rs", rows: [] }] };
+  const drag = (line, to, old) => ({ path: "a.rs", line, to, old });
 
-  assert.deepEqual(
-    places.map((place) => [place?.line, place?.end, place?.old, place?.anchor]),
-    [
-      [2, 3, false, 2],
-      [1, 2, true, 2],
-      [2, null, true, 2],
-    ],
+  const places = [drag(2, 5, false), drag(5, 2, true), drag(2, 2, true)].map(
+    (dragged) => dragPlace(renamed, dragged),
   );
+
+  assert.deepEqual(places, [
+    { file: "a.rs", line: 2, end: 5, old: false, anchor: 2 },
+    { file: "was.rs", line: 2, end: 5, old: true, anchor: 5 },
+    { file: "was.rs", line: 2, end: null, old: true, anchor: 2 },
+  ]);
 });
 
-test("dragPlace is null for a press on a line its side doesn't have", () => {
-  const place = dragPlace(DIFF_FOR_SIDES, "a.rs", "row-0", "row-2", false);
+test("dragPlace names the file when its old name is the same", () => {
+  const drag = { path: "a.rs", line: 1, to: 1, old: true };
 
-  assert.equal(place, null);
+  assert.equal(dragPlace(DIFF_FOR_SIDES, drag)?.file, "a.rs");
+});
+
+test("dragPlace is null for a file the diff no longer holds", () => {
+  const drag = { path: "gone.rs", line: 1, to: 2, old: false };
+
+  assert.equal(dragPlace(DIFF_FOR_SIDES, drag), null);
 });
 
 test("grownSuggestion swaps an untouched block for the longer one and keeps the text around it", () => {

@@ -256,7 +256,9 @@ const lineOn = (/** @type {DiffRow} */ row, /** @type {boolean} */ old) =>
   (old ? row.old : row.new) ?? null;
 
 /**
- * @typedef {{ path: string, old: string | null, new: string | null, split: boolean }} Lines
+ * The line of each side that a row of the page holds. They're numbers and not the row's
+ * key, because a refresh that brings more of the file gives its rows other keys.
+ * @typedef {{ path: string, old: number | null, new: number | null, split: boolean }} Lines
  */
 
 /**
@@ -3270,24 +3272,38 @@ const DENSITIES = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
  * density, which the app doesn't give a mod. So this tries each density, and takes the
  * one whose heights add up to `content`, how high the list says all its rows are. When
  * none comes within 2 pixels, it shrinks every row alike to add up to that.
+ *
+ * Rows that don't fill the pane say nothing of the density, because `content` is then
+ * the pane's own height, `viewport`. They get the density `known` from an earlier page.
  * @param {number[]} heights
  * @param {number} content
  * @param {number} zoom
+ * @param {number} viewport
+ * @param {number | null} known
+ * @returns {{ heights: number[], density: number | null }} `density` is null when the
+ *   rows are as high as the mod stated, or when no density explains them.
  */
-export function snapped(heights, content, zoom) {
+export function snapped(heights, content, zoom, viewport, known) {
+  const at = (/** @type {number} */ density) =>
+    heights.map(
+      (height) => Math.round(height * density * zoom) / (density * zoom),
+    );
+  if (content <= viewport)
+    return { heights: known === null ? heights : at(known), density: known };
   const sum = (/** @type {number[]} */ all) =>
     all.reduce((total, height) => total + height, 0);
-  if (!(content > 0) || heights.length === 0) return heights;
+  if (heights.length === 0) return { heights, density: known };
   let [best, off] = [heights, Math.abs(sum(heights) - content)];
+  /** @type {number | null} */
+  let found = null;
   for (const density of DENSITIES) {
-    const by = density * zoom;
-    const tried = heights.map((height) => Math.round(height * by) / by);
+    const tried = at(density);
     const miss = Math.abs(sum(tried) - content);
-    if (miss < off) [best, off] = [tried, miss];
+    if (miss < off) [best, off, found] = [tried, miss, density];
   }
-  if (off <= 2) return best;
+  if (off <= 2) return { heights: best, density: found };
   const by = content / sum(heights);
-  return heights.map((height) => height * by);
+  return { heights: heights.map((height) => height * by), density: null };
 }
 
 /**
@@ -3499,28 +3515,33 @@ export function candidates(known) {
 const SCROLLBAR = 16;
 
 /**
- * The keys a row of the page has for a line, on each side, or undefined for a row that
- * holds no line. A drag finds its lines by these.
+ * The line a row of the page holds on each side, or undefined for a row that holds no
+ * line. A drag finds its lines by these.
  * @param {PageItem | PairItem} item
  * @returns {Lines | undefined}
  */
 export function linesOf(item) {
+  const number = (/** @type {string | undefined} */ text) =>
+    text ? Number(text) : null;
   if (item.kind === "pair") {
     const { path, left, right } = item;
     return {
       path,
-      old: left?.key ?? null,
-      new: right?.key ?? null,
+      old: number(left?.old),
+      new: number(right?.new),
       split: true,
     };
   }
-  const { kind, key, path } = item;
-  if (kind !== "removed" && kind !== "added" && kind !== "context")
+  if (
+    item.kind !== "removed" &&
+    item.kind !== "added" &&
+    item.kind !== "context"
+  )
     return undefined;
   return {
-    path,
-    old: kind === "added" ? null : key,
-    new: kind === "removed" ? null : key,
+    path: item.path,
+    old: number(item.old),
+    new: number(item.new),
     split: false,
   };
 }
@@ -3536,12 +3557,12 @@ export function linesOf(item) {
 export function pressAt(lines, x, width) {
   if (!lines || x >= width - SCROLLBAR) return null;
   const old = lines.split ? x < width / 2 : lines.new === null;
-  const key = old ? lines.old : lines.new;
-  return key === null ? null : { path: lines.path, key, old };
+  const line = old ? lines.old : lines.new;
+  return line === null ? null : { path: lines.path, line, old };
 }
 
 /**
- * The key of the line a drag has reached, with the pointer on row `to`: that row's line
+ * The line a drag has reached, with the pointer on row `to`: that row's line
  * on the drag's side, or the nearest one back towards the row `from` it began on.
  * @param {{ lines?: Lines }[]} rows
  * @param {number} from
@@ -3554,9 +3575,9 @@ export function dragEnd(rows, from, to, old) {
   const back = to < from ? 1 : -1;
   for (let at = to; at !== from; at += back) {
     const lines = rows[at]?.lines;
-    const key =
+    const line =
       lines?.path === start.path ? (old ? lines.old : lines.new) : null;
-    if (key !== null) return key;
+    if (line !== null) return line;
   }
   return old ? start.old : start.new;
 }
@@ -3574,20 +3595,28 @@ export function rowUnder(heights, offset) {
 }
 
 /**
- * The place a drag from one line to another covers, on the side it began, or null.
+ * A drag over the lines of a file: the line it began on, the one it has reached, and
+ * whether they're lines of the base.
+ * @typedef {{ path: string, line: number, to: number, old: boolean }} Drag
+ */
+
+/**
+ * The place a drag covers, or null when the diff doesn't hold its file.
  * @param {ReviewDiff} diff
- * @param {string} path
- * @param {string} from
- * @param {string} to
- * @param {boolean} old
+ * @param {Drag} drag
  * @returns {LinePlace | null}
  */
-export function dragPlace(diff, path, from, to, old) {
-  const at = rowAt(diff, path, from);
-  const line = at ? lineOn(at.row, old) : null;
-  if (!at || line === null) return null;
-  const file = old ? (at.file.old_path ?? at.file.path) : at.file.path;
-  return extendPlace(diff, path, to, { file, line, end: null, old });
+export function dragPlace(diff, { path, line, to, old }) {
+  const file = diff.files.find((f) => f.path === path);
+  if (!file) return null;
+  const last = Math.max(line, to);
+  return {
+    file: old ? (file.old_path ?? path) : path,
+    line: Math.min(line, to),
+    end: line === to ? null : last,
+    old,
+    anchor: line,
+  };
 }
 
 /**

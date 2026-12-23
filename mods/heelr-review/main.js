@@ -526,9 +526,12 @@ export default class HeelrReview extends View {
     this.pointer = null;
     /**
      * The drag over the diff's lines, from the press to the release.
-     * @type {{ path: string, key: string, to: string, old: boolean } | null}
+     * @type {import("./logic.js").Drag | null}
      */
     this.drag = null;
+    // How many of the screen's pixels one of the window's is, once a page has shown it.
+    /** @type {number | null} */
+    this.density = null;
     // Whether the last press became a drag, so the click that follows it is ignored.
     this.dragged = false;
     /**
@@ -701,7 +704,10 @@ export default class HeelrReview extends View {
         return;
       }
       this.printed = result && parsed.ok === true ? result.stdout : null;
+      const before = this.diff?.round ?? null;
       this.diff = parsed.ok === true ? parsed.diff : null;
+      // A drag's lines are counted in the round it began in.
+      if (!this.diff || movedOn(before, this.diff)) this.drag = null;
       this.error = parsed.ok === false ? parsed.error : null;
       this.lay(cx);
       if (this.receipt && this.diff && !receiptLine(this.receipt, this.diff))
@@ -740,11 +746,15 @@ export default class HeelrReview extends View {
 
   // Each row's height as the list draws it, which the scroll position counts in.
   drawn() {
-    return snapped(
+    const { heights, density } = snapped(
       this.heights,
       this.scroll.content_size().height,
       /** @type {number | undefined} */ (settings().zoom) ?? 1,
+      this.scroll.viewport_size().height,
+      this.density,
     );
+    this.density = density;
+    return heights;
   }
 
   // Whether something in the pane has the keys, a field you type in among them.
@@ -1067,11 +1077,11 @@ export default class HeelrReview extends View {
     const { x, y } = this.modPoint(position);
     const row = this.rows[this.rowAtPointer(y)];
     const press = pressAt(row?.lines, x, this.width);
-    if (press) this.drag = { ...press, to: press.key };
+    if (press) this.drag = { ...press, to: press.line };
   }
 
   /**
-   * The pointer moved with the button held.
+   * Takes a drag to the line now under the pointer.
    * @param {{ x: number, y: number }} position
    * @param {number} height The height of the page's box.
    * @param {Context} cx
@@ -1079,10 +1089,10 @@ export default class HeelrReview extends View {
   dragTo(position, height, cx) {
     const { drag } = this;
     if (!drag) return;
-    const { path, key, old } = drag;
+    const { path, line, old } = drag;
     const from = this.rows.findIndex(
       ({ lines }) =>
-        lines?.path === path && (old ? lines.old : lines.new) === key,
+        lines?.path === path && (old ? lines.old : lines.new) === line,
     );
     // A pointer outside the pane counts as on its nearest edge.
     const { y } = this.modPoint({
@@ -1104,14 +1114,17 @@ export default class HeelrReview extends View {
 
   /**
    * The button came up: a drag that moved opens the composer on its lines.
+   * @param {import("gpui-kit").MouseButtonEvent} event
    * @param {Context} cx
    */
-  release(cx) {
+  release(event, cx) {
     const { drag, diff } = this;
+    // The wheel moves the lines under a pointer that hasn't moved.
+    if (event.local_position && event.bounds)
+      this.dragTo(event.local_position, event.bounds.height, cx);
     this.drag = null;
     if (!drag || !this.dragged || !diff) return;
-    const { path, key, to, old } = drag;
-    const place = dragPlace(diff, path, key, to, old);
+    const place = dragPlace(diff, drag);
     if (!place) return cx.notify();
     const open =
       this.mode !== null &&
@@ -1131,8 +1144,7 @@ export default class HeelrReview extends View {
    */
   lit(diff) {
     const { drag } = this;
-    if (drag && this.dragged)
-      return dragPlace(diff, drag.path, drag.key, drag.to, drag.old);
+    if (drag && this.dragged) return dragPlace(diff, drag);
     // A place counted in an earlier round is on another row of this one, or on none.
     return movedOn(this.placed?.round ?? null, diff) ? null : this.place;
   }
@@ -3305,8 +3317,8 @@ export default class HeelrReview extends View {
                                     cx,
                                   );
                               })
-                              .on_window_mouse_up("left", (_event, cx) =>
-                                this.release(cx),
+                              .on_window_mouse_up("left", (event, cx) =>
+                                this.release(event, cx),
                               )
                               // A click on a row doesn't say where in the row it was.
                               .on_mouse_move((event) => {
