@@ -7,9 +7,8 @@ use crate::git::fixture::commit_file;
 use crate::state::write_whole;
 use crate::threads::Group;
 
-/// A review with three rounds that each had findings written out: F1 of round 1, and F2 of
-/// round 3, which only a limit of 3 rounds keeps for the engineer. `project` is the
-/// `.heelr.json` in its base, and `engineer` the engineer's settings.
+/// Three rounds, with F1 in round 1, and F2 in round 3, which only a limit of 3 keeps for the
+/// engineer. `project` is the base's `.heelr.json`, and `engineer` the engineer's settings.
 fn three_rounds(project: &str, engineer: &str) -> (TempDir, TempDir, Space) {
     let (state, repo) = (TempDir::new().unwrap(), repository());
     let file = state.path().join("settings.json");

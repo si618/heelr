@@ -2448,9 +2448,8 @@ export function nextLayout(/** @type {string} */ name) {
 }
 
 /**
- * The layout a pane opened with: the first a diff gave it, so a later change to
- * `review.layout` leaves an open pane alone. The default a diff gives while the settings
- * can't be read isn't kept, so the pane takes the engineer's once they can.
+ * The layout a pane opened with, which a later change to `review.layout` leaves alone: that
+ * of the first diff whose settings could be read.
  * @param {string | null} opened
  * @param {ReviewDiff | null} diff
  */

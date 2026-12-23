@@ -317,9 +317,8 @@ struct Configured {
     settings_error: Option<String>,
 }
 
-/// What the settings give the review of `worktree`. When a file of theirs can't be read, it's
-/// what the defaults give, so the engineer can still read the review. Any other error is
-/// returned.
+/// What the settings give the review of `worktree`, or what the defaults give when a settings
+/// file can't be read, so the engineer can still read the review.
 fn configured(
     space: &Space,
     worktree: &str,
