@@ -129,6 +129,7 @@ import {
   composerLabel,
   decideArgs,
   afterSend,
+  footText,
   undoArgs,
   finishArgs,
   lastAnswer,
@@ -3018,6 +3019,15 @@ test("leftOver is null when only spaces or line breaks are left", () => {
     assert.equal(left(kind, "Why X?", "Why X? \n\n"), null);
     assert.equal(left(kind, "Why X?", " \n"), null);
   }
+});
+
+test("footText shows the pane's own message before the settings' error", () => {
+  const diff = { settings_error: "couldn't read the settings" };
+
+  assert.equal(footText("Saved", diff), "Saved");
+  assert.equal(footText(null, diff), "couldn't read the settings");
+  assert.equal(footText(null, { settings_error: null }), null);
+  assert.equal(footText(null, null), null);
 });
 
 test("afterSend closes only the box that was sent, once nothing is left in it", () => {

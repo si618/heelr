@@ -4,6 +4,7 @@
 use std::assert_matches;
 
 use super::*;
+use crate::error::error_of;
 
 /// How many things still wait to be sent.
 fn waits_to_go(space: &Space, repo: &TempDir) -> usize {
@@ -47,6 +48,22 @@ fn submit_sends_the_worker_a_line_that_names_the_file_it_wrote() {
         written.contains("**Fix each thread under Fix.**"),
         "{written}"
     );
+}
+
+#[test]
+fn submit_refuses_settings_heelr_cannot_read_and_sends_nothing() {
+    let (state, repo, space) = commented();
+    let seen = finish::of(&space, repo.path()).unwrap().stamp;
+    let file = state.path().join("settings.json");
+    fs::write(&file, r#"{"news": {"days": 0}}"#).unwrap();
+    let space = space.with_settings(Some(file));
+    let hc = with_worker();
+
+    let submitted = submit(&hc, &space, "sp1", repo.path(), false, &seen, 9);
+
+    assert_matches!(error_of(&submitted), Some(Error::Settings { .. }));
+    assert_eq!(logged(&space, &repo), []);
+    assert_eq!(*hc.sent.borrow(), []);
 }
 
 #[test]

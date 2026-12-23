@@ -23,7 +23,7 @@ mod turn;
 mod unstarted;
 mod untasked;
 
-pub(crate) use advance::{handed_back, threads_of};
+pub(crate) use advance::{handed_back, handed_back_within, threads_of};
 pub use agents::{Agents, Ended, ReviewRole};
 pub use delivery::{expected, of_run};
 pub use resume::owed_at_start;

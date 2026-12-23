@@ -569,9 +569,21 @@ pub(crate) fn handed_back(
     worktree: &str,
     rounds: &[Round],
 ) -> anyhow::Result<BTreeSet<String>> {
+    handed_back_within(space, worktree, rounds, |round| {
+        rounds_allowed(space, round)
+    })
+}
+
+/// What [`handed_back`] gives, where `allowed` says how many rounds a round's review has.
+pub(crate) fn handed_back_within(
+    space: &Space,
+    worktree: &str,
+    rounds: &[Round],
+    allowed: impl Fn(&Round) -> anyhow::Result<u32>,
+) -> anyhow::Result<BTreeSet<String>> {
     let mut handed = BTreeSet::new();
     for round in rounds {
-        if !ran_out(space, worktree, round.n, rounds_allowed(space, round)?) {
+        if !ran_out(space, worktree, round.n, allowed(round)?) {
             handed.extend(fixes::written(space, worktree, round.n)?);
         }
     }

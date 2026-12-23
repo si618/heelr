@@ -646,6 +646,14 @@ function recordedId(stdout) {
 }
 
 /**
+ * What the strip at the foot says: the pane's own message, or why the settings can't be read.
+ * @param {string | null} notice
+ * @param {Pick<ReviewDiff, "settings_error"> | null} diff
+ */
+export const footText = (notice, diff) =>
+  notice ?? diff?.settings_error ?? null;
+
+/**
  * What follows when the command a box sent has run. `same` is whether that box is still
  * open, `left` what it goes on with, and `says` what the command did. An error shows in
  * the box it's about, or at the foot.
