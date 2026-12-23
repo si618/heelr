@@ -3735,6 +3735,35 @@ export function scrollTo(key, heights, offset, viewport) {
 }
 
 /**
+ * Where to put the unseen mark that a key scrolls a document to, in pixels from its top, or
+ * null for a key that scrolls nothing. The app scrolls only as far as shows the mark.
+ * @param {string} key What [`pageKey`] gives.
+ * @param {{ offset: number, viewport: number, content: number }} at How far the document
+ *   has scrolled, how much of it is on screen, and how high it is, in pixels.
+ * @param {number} line How far Up and Down move.
+ */
+export function documentMark(key, { offset, viewport, content }, line) {
+  const page = viewport * 0.9;
+  /** @type {Record<string, number>} */
+  const moves = {
+    pagedown: page,
+    pageup: -page,
+    down: line,
+    up: -line,
+    home: -offset,
+    end: content,
+  };
+  if (!Object.hasOwn(moves, key)) return null;
+  const last = Math.max(0, content - viewport);
+  const to = Math.min(last, Math.max(0, offset + moves[key]));
+  // A mark below the screen shows at its foot, and one above it at its top.
+  return to > offset ? to + viewport - DOCUMENT_MARK : to;
+}
+
+/** How high the mark is that a document scrolls to, in pixels. */
+export const DOCUMENT_MARK = 1;
+
+/**
  * The thread after `id` in the round's order, or with `back` the one before: the page of
  * the whole change, then each file's, going round at either end. When `id` is on no page,
  * it's counted from the page of `path`. Null for a round with no thread on a page.

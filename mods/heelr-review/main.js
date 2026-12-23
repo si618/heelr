@@ -19,6 +19,7 @@ import {
   Textarea,
   TextareaState,
   Scrollbar,
+  ScrollHandle,
   TextView,
   v_virtual_list,
   VirtualListScrollHandle,
@@ -28,6 +29,8 @@ import {
   candidates,
   canExpand,
   coloursOf,
+  DOCUMENT_MARK,
+  documentMark,
   halvesOf,
   letterColour,
   buttonAt,
@@ -579,6 +582,13 @@ export default class HeelrReview extends View {
     // The page's scroll position, which Page Up, Page Down, Home, and End move.
     /** @type {VirtualListScrollHandle} */
     this.scroll = VirtualListScrollHandle.new();
+    // The document on screen, what it's of, and its scroll position. Another file, or the
+    // same one shown again, gets a new position, which starts at the top.
+    /** @type {{ of: string, doc: ReturnType<typeof renderedDoc>, scroll: ScrollHandle } | null} */
+    this.reading = null;
+    // Where a key scrolls the document to at the next render, or null.
+    /** @type {number | null} */
+    this.docMark = null;
     // The page's rows again in a list one pixel high, which says how high they are in all.
     // The page's own list says no less than the pane's height.
     /** @type {VirtualListScrollHandle} */
@@ -3054,7 +3064,23 @@ export default class HeelrReview extends View {
         mark.end,
         (mark.kind === "added" ? colours.added : colours.removed).word,
       );
-    return box.child(view);
+    const mark = this.docMark;
+    this.docMark = null;
+    return box
+      .when(this.reading !== null, (el) =>
+        el.track_scroll(/** @type {ScrollHandle} */ (this.reading?.scroll)),
+      )
+      .child(view)
+      .when(mark !== null, (el) =>
+        el.child(
+          div()
+            .absolute()
+            .top(mark ?? 0)
+            .left(0)
+            .w(1)
+            .h(DOCUMENT_MARK),
+        ),
+      );
   }
 
   /**
@@ -3306,6 +3332,24 @@ export default class HeelrReview extends View {
         // Every other key belongs to the text while you type.
         if (this.typing) return;
         const key = pageKey(event.key, event.modifiers);
+        if (this.reading) {
+          const { scroll } = this.reading;
+          const at = {
+            offset: scroll.offset().y,
+            viewport: scroll.viewport_size().height,
+            content: scroll.content_size().height,
+          };
+          const line = rowHeight(/** @type {number} */ (settings().font_size));
+          const mark = documentMark(key, at, line);
+          if (mark !== null) {
+            this.docMark = mark;
+            // The mark is the document's second child.
+            scroll.scroll_to_item(1);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+          }
+        }
         const [offset, viewport] = [
           this.scroll.offset().y,
           this.scroll.viewport_size().height,
@@ -3331,6 +3375,8 @@ export default class HeelrReview extends View {
         }
         const action = keyAction(event.key, event.modifiers, again);
         if (action === null) return;
+        // A click in a document's text gives it the focus, which would go with the text.
+        if (this.reading) this.handle.focus();
         if (action === "layout") {
           this.chosen = nextLayout(this.layout());
           cx.notify();
@@ -3418,14 +3464,29 @@ export default class HeelrReview extends View {
       this.whole[shown.path] = true;
       this.refresh(cx, true);
     }
-    const doc = shown && rendered ? (this.docs.get(shown) ?? null) : null;
-    // Its document is made once, in a task, and drawn when it's there.
-    if (shown && rendered && !this.docs.has(shown) && this.docOf !== shown) {
+    const of =
+      shown && rendered
+        ? JSON.stringify([this.asked, diff.round, shown.path])
+        : null;
+    if (this.reading && this.reading.of !== of) {
+      this.reading.scroll.release();
+      this.reading = null;
+    }
+    // The last document stays while a refreshed file's is made, which keeps the place.
+    const made = shown ? this.docs.get(shown) : undefined;
+    if (this.reading && made) this.reading.doc = made;
+    const ready = this.reading !== null && made !== undefined;
+    const doc = this.reading?.doc ?? null;
+    // Its document is made once, in a task, and drawn when it's there. The app makes no
+    // scroll position in a render, so the task does that too.
+    if (shown && of !== null && !ready && this.docOf !== shown) {
       const file = shown;
       this.docOf = file;
       cx.spawn(async (cx) => {
         await cx.sleep(0);
-        this.docs.set(file, renderedDoc(file));
+        const doc = this.docs.get(file) ?? renderedDoc(file);
+        this.docs.set(file, doc);
+        this.reading ??= { of, doc, scroll: ScrollHandle.new() };
         if (this.docOf === file) this.docOf = null;
         cx.notify();
       });

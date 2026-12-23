@@ -41,6 +41,7 @@ import {
   marksOf,
   halvesOf,
   coloursOf,
+  documentMark,
   letterColour,
   nextLayout,
   partners,
@@ -1326,6 +1327,33 @@ test("scrollTo moves nine tenths of the screen for a page, and to either end", (
   assert.equal(to("up", 55), 5);
   assert.equal(to("a", 0), null);
   assert.equal(scrollTo("end", [], 0, 100), null);
+});
+
+test("documentMark puts the mark where showing it moves a page, a line, or to an end", () => {
+  const to = (/** @type {string} */ key, /** @type {number} */ offset) =>
+    documentMark(key, { offset, viewport: 100, content: 1000 }, 20);
+
+  // Below the screen, the mark's own pixel ends where the screen's foot goes.
+  assert.equal(to("pagedown", 0), 90 + 99);
+  assert.equal(to("down", 50), 70 + 99);
+  assert.equal(to("end", 50), 900 + 99);
+  assert.equal(to("pageup", 500), 410);
+  assert.equal(to("up", 50), 30);
+  assert.equal(to("home", 500), 0);
+  // It never goes past an end, which would make the document longer.
+  assert.equal(to("pagedown", 850), 900 + 99);
+  assert.equal(to("down", 900), 900);
+  assert.equal(to("pageup", 30), 0);
+  assert.equal(to("up", 0), 0);
+});
+
+test("documentMark keeps a document that fits on the screen, and takes no other key", () => {
+  const short = { offset: 0, viewport: 100, content: 100 };
+
+  assert.equal(documentMark("pagedown", short, 20), 0);
+  assert.equal(documentMark("end", { ...short, content: 60 }, 20), 0);
+  assert.equal(documentMark("n", short, 20), null);
+  assert.equal(documentMark("toString", short, 20), null);
 });
 
 test("snapped gives each row the height the screen's pixels let it have", () => {
