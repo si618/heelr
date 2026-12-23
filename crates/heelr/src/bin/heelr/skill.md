@@ -2,7 +2,7 @@
 
 Heelr gives a Herdr space one lead agent, the drover, that moves worker agents through runs. Each run's work passes the repository's checks and a review before the engineer reads it. Its agents run in `hc` terminals: to read, message, or wait on one, read `hc --skill`.
 
-- **Space:** a Herdr space. `heelr` finds it from the terminal `$HC_TERMINAL_ID` names, and `--space <id>` names another. `heelr inbox --all` lists the live ones with their ids.
+- **Space:** a Herdr space. `heelr` finds it from the terminal `$HC_TERMINAL_ID` names, and `--space <id>` names another. `heelr inbox --all` lists the live spaces with their ids, and how many things wait on the engineer in each.
 - **Run:** one unit of work that one worker finishes and checks alone.
 - **Round:** a worktree's work as one review froze it. Reviewers record findings on it, and verifiers vote on each.
 - **Watcher:** the program that follows a space, records news for the drover, and runs each review.
@@ -17,7 +17,7 @@ Heelr gives a Herdr space one lead agent, the drover, that moves worker agents t
 - If Heelr didn't start you, `heelr` takes you for the engineer and refuses you none of their commands. Run these only when the engineer tells you to:
   - `heelr up`, `down`, `pause`, `resume`, `dock`, `undock`, `clean --yes`, `settings set`, and `settings unset`.
   - `heelr review start --read`, `verify`, `decide`, `comment`, `ask`, `open`, `send`, and `approve`. Give the engineer's own words.
-  - `heelr reflect`, `heelr reflect show` without `--json`, and `heelr demo` without `--fake`.
+  - `heelr reflect`, `heelr reflect show` without `--json`, `heelr demo` without `--fake`, and `heelr demo end` for a demo you didn't start.
 - Never push, merge, or remove a worktree unless the engineer asks.
 - Change Heelr's state and settings only with `heelr`. Never edit a file in its state folder, a settings file, or a profile file in `agents/` in its config folder.
 - Take an agent's status from `heelr status`, never from its screen. To see what it said or asked, run `hc read <address>`.
@@ -57,13 +57,13 @@ The drover does this, or an agent the engineer asks to start a worker.
 
 1. Write a brief to a file outside the repository: the unit of work, its done-criterion, the sections of the repository's instruction files that apply, named and not copied, and what to report back.
 2. In the folder the worker should work in, run `heelr run start <name> --brief <file>`. A name is 1 to 32 lowercase letters, digits, `-`, and `_`. When another worker writes there, add `--worktree`: the run gets a worktree and a branch of its own, from the last commit.
-3. Check that it doesn't print `the task wasn't sent`. It exits with 0 all the same, and the worker has neither its instructions nor its brief. Read its screen with `hc read <address>`, and tell the engineer what holds it.
+3. Check that it doesn't print `the task wasn't sent`. It exits with 0 all the same, and the worker has neither its instructions nor its brief. Read its screen with `hc read <address>`, and tell the engineer what holds it. Once they've cleared it, send the task yourself: `hc send <address> "Follow <folder>/heelr-worker.md. Your run is <name>. Read your brief at <file>."`, with the folder `hc templates --help` names. Don't end the terminal, because Heelr then reports the run as failed.
 4. Wait for the worker with `hc wait <address>`. It returns when the turn ends, when the worker is blocked, or after 180 seconds with `reason: timeout`: then wait again. A drover doesn't: the watcher types it a line that says to run `heelr news read`.
 5. Read `heelr inbox`. A worker that ended its turn without delivering has a question or stopped early. After a delivery, its review can take several rounds and no command waits for it, so check the inbox again later.
 
 A run is ready when its worker ran `heelr run deliver`, the checks in `.heelr.json` passed, and its review left the worker nothing to fix.
 
-Only a drover's terminal can end a run, with `heelr run done <name>`, once the engineer says its work was accepted, merged, or dropped. It refuses uncommitted changes. When the engineer asks, `--worktree` also removes the run's own worktree and branch, and refuses while the branch has commits no remote holds. In a space with no drover, a run stays in the inbox until `heelr up`.
+Only a drover's terminal can end a run, with `heelr run done <name>`, once the engineer says its work was accepted, merged, or dropped. It refuses uncommitted changes. When the engineer asks, `--worktree` also removes the run's own worktree and branch, and refuses while the branch has commits no remote holds. In a space with no drover, tell the engineer: the run stays in the inbox until they have you run `heelr up` and the new drover ends it.
 
 A worker's own commands are `heelr run status`, `heelr run deliver`, and `heelr review reply`.
 
@@ -84,7 +84,7 @@ heelr review finish  # what finishing the review would send, and what it leaves 
 2. Record each change they ask for that no finding covers: `heelr review comment --body "<their words>" --file <path> --line <n>`.
 3. Show them what `heelr review finish` prints. Once they agree, run the `send` or `approve` command on its last line. A review that stopped, `needs you` in the inbox, goes on the same way.
 
-The watcher opens a round for each delivery. For work no run delivered, `heelr review start --read` opens one and starts its `standards` reviewer.
+The watcher opens a round for each delivery. For work no run delivered, `heelr review start --read` opens one and starts its `standards` reviewer. The inbox never lists that round, so follow it with `heelr status`, which also starts the watcher it needs. It has ended when `heelr status` lists no reviewer or verifier, and `heelr review show` says `read by` and marks no finding `not verified`.
 
 ## Record a learning
 
