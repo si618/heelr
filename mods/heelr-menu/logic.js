@@ -90,7 +90,11 @@ export const MOD_KEYS = [
   {
     mod: "heelr-settings",
     title: "Heelr Settings",
-    keys: [["Esc", "Close an open list, and a second Esc closes the dialog"]],
+    keys: [
+      ["Up / Down", "Move in an open list"],
+      ["Enter", "Pick from an open list"],
+      ["Esc", "Close an open list, and a second Esc closes the dialog"],
+    ],
   },
   {
     mod: "heelr-clean",
@@ -465,6 +469,9 @@ export const ROW_WIDTH = 720;
 
 /** The width of New Space's column of controls. */
 export const CONTROLS = 440;
+
+/** What each of a role's boxes is called: over the card, or over the box in a narrow dialog. */
+export const COLUMNS = ["Agent", "Model", "Effort"];
 
 // The narrowest a row's label is drawn beside the controls.
 const LABEL_MIN = 200;
@@ -980,8 +987,9 @@ const plainFolder = (folder) => folder.trim().replace(/(?<=.)[\\/]+$/, "");
  * name of a space there. A space at home has none, because the app doesn't say where that is.
  * @param {OpenSpace[]} spaces
  * @param {string | null} machine
+ * @param {Set<string>} [gone] The folders to leave out, as this function gave them.
  */
-export function openFolders(spaces, machine) {
+export function openFolders(spaces, machine, gone = new Set()) {
   /** @type {Map<string, string>} */
   const found = new Map();
   const shown = [...spaces].sort((a, b) => Number(b.active) - Number(a.active));
@@ -990,8 +998,18 @@ export function openFolders(spaces, machine) {
     if (space.machine === machine && folder && !found.has(folder))
       found.set(folder, space.name);
   }
+  for (const folder of gone) found.delete(folder);
   return [...found].map(([folder, name]) => ({ folder, name }));
 }
+
+/**
+ * Whether `git -C <folder> --version` says the folder is gone. Any other failure can't tell,
+ * such as a machine that doesn't answer, a locked folder, or a git in another language.
+ * @param {{ code: number, stderr: string } | null} ran Null when git didn't run.
+ */
+export const folderGone = (ran) =>
+  ran?.code === 128 &&
+  /: (No such file or|Not a) directory\s*$/.test(ran.stderr);
 
 /**
  * The name the Herdr app gives a space nobody named: the last part of its folder's Git

@@ -9,6 +9,7 @@ import { closeOverlay, exec, props, settings, spaces, theme } from "herdr";
 import {
   AGENT,
   AGENTS,
+  COLUMNS,
   EFFORT,
   LOOK,
   ROW_WIDTH,
@@ -18,6 +19,7 @@ import {
   dialogSize,
   formLayout,
   kept,
+  listKey,
   modelWidth,
   parseSettings,
   sections,
@@ -62,6 +64,12 @@ export default class HeelrSettings extends View {
     // The list that's open, by its id.
     /** @type {string | null} */
     this.picking = null;
+    // The highlighted line of the open list, or null for the one that's set.
+    /** @type {number | null} */
+    this.at = null;
+    // An open list has the keyboard, so the dialog doesn't take its keys.
+    /** @type {ReturnType<Context["focus_handle"]>} */
+    this.list = cx.focus_handle();
     // The program that last started the CLI.
     /** @type {string | undefined} */
     this.program = undefined;
@@ -299,15 +307,38 @@ export default class HeelrSettings extends View {
   }
 
   /**
-   * A box that opens a list to pick from. Esc closes the list alone.
+   * A box that opens a list to pick from. Up and Down move in the list, Enter picks, and
+   * Esc closes it alone.
    * @param {Theme} t
    * @param {string} id
    * @param {number} width
    * @param {import("./logic.js").Choice[]} choices
    */
   select(t, id, width, choices) {
+    const at = this.at ?? choices.findIndex((one) => one.on);
+    const take = (
+      /** @type {import("./logic.js").Choice} */ one,
+      /** @type {Context} */ cx,
+    ) => {
+      this.showList(null, cx);
+      if (one.change) this.ask(cx, one.change);
+    };
     const list = v_flex()
       .id(`${id}-list`)
+      .track_focus(this.list)
+      .on_key_down((event, cx) => {
+        const does = listKey(event.key, choices, at);
+        if (does === null) return;
+        cx.stop_propagation();
+        // A held key can come again before the closed list has gone.
+        if (this.picking !== id) return;
+        if ("close" in does) this.showList(null, cx);
+        else if ("pick" in does) take(choices[does.pick], cx);
+        else {
+          this.at = does.at;
+          cx.notify();
+        }
+      })
       .w(Math.max(width, LIST_MIN))
       .max_h(300)
       .overflow_y_scroll()
@@ -325,16 +356,13 @@ export default class HeelrSettings extends View {
             .px(10)
             .py(4)
             .rounded(5)
-            .when(one.on, (el) => el.bg(t.selected))
+            .when(index === at, (el) => el.bg(t.selected))
             .child(one.label);
           if (one.off) return line.text_color(t.dim).tooltip(NOT_BUILT);
           return line
             .cursor_pointer()
             .hover((el) => el.bg(t.hover))
-            .on_click((_event, cx) => {
-              this.showList(null, cx);
-              if (one.change) this.ask(cx, one.change);
-            });
+            .on_click((_event, cx) => take(one, cx));
         }),
       );
     const picked = choices.find((one) => one.on)?.label ?? "";
@@ -348,20 +376,22 @@ export default class HeelrSettings extends View {
             (/** @type {boolean} */ open, /** @type {Context} */ cx) =>
               this.showList(open ? id : null, cx),
           )
+          .track_focus(this.list)
           .trigger(this.box(t, `${id}-open`, width, picked).cursor_pointer())
           .content(list),
       );
   }
 
   /**
-   * Opens the list `id`, or closes the open one. The dialog then has the keyboard, so Esc
-   * closes it.
+   * Opens the list `id`, with the line that's set highlighted, or closes the open one. The
+   * dialog then has the keyboard, so Esc closes it.
    * @param {string | null} id
    * @param {Context} cx
    */
   showList(id, cx) {
     this.picking = id;
-    if (id === null) this.handle.focus();
+    this.at = null;
+    (id === null ? this.handle : this.list).focus();
     cx.notify();
   }
 
@@ -419,7 +449,9 @@ export default class HeelrSettings extends View {
         this.box(t, `setting-effort-${key}`, EFFORT, "Default")
           .text_color(t.dim)
           .tooltip(NOT_BUILT),
-      ],
+      ].map((box, index) =>
+        layout.stacked ? this.named(t, COLUMNS[index], box) : box,
+      ),
     );
   }
 
@@ -452,6 +484,20 @@ export default class HeelrSettings extends View {
   }
 
   /**
+   * A box with its name over it, which stays with the box where the row wraps.
+   * @param {Theme} t
+   * @param {string} name
+   * @param {any} box
+   */
+  named(t, name, box) {
+    return v_flex()
+      .flex_none()
+      .gap(LOOK.words.gap)
+      .child(div().text_size(LOOK.words.about).text_color(t.muted).child(name))
+      .child(box);
+  }
+
+  /**
    * What each column of a model's row holds, over the card: inside its padding and border.
    * @param {Theme} t
    * @param {Layout} layout
@@ -461,14 +507,16 @@ export default class HeelrSettings extends View {
       .flex_none()
       .w(layout.controls)
       .gap(8)
-      .child(div().flex_none().w(AGENT).child("Agent"))
-      .child(div().flex_none().w(modelWidth(layout.controls)).child("Model"))
-      .child(div().flex_none().w(EFFORT).child("Effort"));
+      .children(
+        [AGENT, modelWidth(layout.controls), EFFORT].map((width, index) =>
+          div().flex_none().w(width).child(COLUMNS[index]),
+        ),
+      );
     return h_flex()
       .w_full()
       .px(LOOK.card.x + 1)
       .pb(6)
-      .when(!layout.stacked, (el) => el.justify_end())
+      .justify_end()
       .text_size(LOOK.words.about)
       .text_color(t.muted)
       .child(names);
@@ -644,7 +692,11 @@ export default class HeelrSettings extends View {
                 .text_color(t.foreground)
                 .child(section.title),
             )
-            .children(section.id === "models" ? [this.columns(t, layout)] : [])
+            .children(
+              section.id === "models" && !layout.stacked
+                ? [this.columns(t, layout)]
+                : [],
+            )
             .child(
               v_flex()
                 .w_full()

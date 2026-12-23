@@ -25,6 +25,7 @@ import {
   LOOK,
   ROW_WIDTH,
   AGENTS,
+  COLUMNS,
   WIP,
   answerOf,
   capitalised,
@@ -34,6 +35,7 @@ import {
   demoArgs,
   demoForm,
   demoOutcome,
+  folderGone,
   folderLines,
   folderNote,
   folderProblem,
@@ -169,6 +171,7 @@ export function openSpace(view, cx) {
   view.models = new Map();
   view.section = "space";
   view.picking = null;
+  view.gone = new Set();
   view.list = cx.focus_handle();
   view.field = null;
   view.wanted = UNNAMED;
@@ -197,6 +200,7 @@ export function openSpace(view, cx) {
   // The one field a start needs. A focused field opens no list: only its arrow does.
   view.folder?.focus();
   readSettings(view, cx);
+  dropGone(view, cx);
   cx.spawn(async (cx) => {
     const listed = answerOf(
       await view.heelr(["playbook", "list", "--json"], ASK_MS),
@@ -206,6 +210,27 @@ export function openSpace(view, cx) {
     else view.error = listed.error;
     cx.notify();
   });
+}
+
+/**
+ * Drops each folder that's gone from `Folder`'s list, as git answers for it. The list shows
+ * them all until then.
+ * @param {Menu} view
+ * @param {Context} cx
+ */
+function dropGone(view, cx) {
+  for (const { folder } of openFolders(spaces(), machine()))
+    cx.spawn(async (cx) => {
+      const ran = await exec("git", ["-C", folder, "--version"], {
+        on: machine(),
+        timeout: ASK_MS,
+      }).catch(() => null);
+      if (!folderGone(ran)) return;
+      view.gone.add(folder);
+      // The rows move up, so a highlight kept by its place would be on another folder.
+      if (view.picking === "space-folders") view.at = null;
+      cx.notify();
+    });
 }
 
 /**
@@ -872,6 +897,15 @@ function alternate(t, layout) {
 const modelWidth = (column) =>
   Math.max(MODEL_MIN, column - AGENT - EFFORT - 16);
 
+/** A box with its name over it, which stays with the box where the row wraps. @param {Theme} t @param {string} name @param {any} box */
+function named(t, name, box) {
+  return v_flex()
+    .flex_none()
+    .gap(LOOK.words.gap)
+    .child(div().text_size(LOOK.words.about).text_color(t.muted).child(name))
+    .child(box);
+}
+
 /** @param {Menu} view @param {Theme} t @param {Row} row @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
 function setting(view, t, row, layout, live) {
   const set = (
@@ -946,7 +980,9 @@ function setting(view, t, row, layout, live) {
               .text_color(t.dim)
               .child(div().flex_1().child("Default"))
               .child(arrow(t)),
-          ]
+          ].map((box, index) =>
+            layout.stacked ? named(t, COLUMNS[index], box) : box,
+          )
         : []
       : row.kind === "switch"
         ? [
@@ -1076,7 +1112,7 @@ export function spacePage(view, t, size) {
     });
   // The picker is this machine's, so another machine's folder is typed or picked.
   const browses = !machine();
-  const open = openFolders(spaces(), machine());
+  const open = openFolders(spaces(), machine(), view.gone);
   const note = folderNote(
     view.form.folder,
     // The space this dialog made is no one else's.
@@ -1198,12 +1234,13 @@ export function spacePage(view, t, size) {
       .child(
         h_flex()
           .flex_none()
-          .when(stacked, (el) => el.w_full())
-          .when(!stacked, (el) => el.w(column))
+          .w(column)
           .gap(8)
-          .child(div().flex_none().w(AGENT).child("Agent"))
-          .child(div().flex_none().w(modelWidth(column)).child("Model"))
-          .child(div().flex_none().w(EFFORT).child("Effort")),
+          .children(
+            [AGENT, modelWidth(column), EFFORT].map((width, index) =>
+              div().flex_none().w(width).child(COLUMNS[index]),
+            ),
+          ),
       );
   const panes = [section, ...sections.filter((one) => one !== section)];
   // Side by side, with the shown one in view, so the row is as tall as the tallest.
@@ -1222,7 +1259,7 @@ export function spacePage(view, t, size) {
             .w_full()
             .children([
               heading(t, pane.title),
-              ...(pane.id === "models" ? [columns()] : []),
+              ...(pane.id === "models" && !stacked ? [columns()] : []),
               card(
                 t,
                 pane.id === "space"

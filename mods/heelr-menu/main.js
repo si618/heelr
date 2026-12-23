@@ -143,6 +143,9 @@ export default class HeelrMenu extends View {
     this.section = "space";
     /** @type {string | null} */
     this.picking = null;
+    // The open spaces' folders that are gone, which `Folder` doesn't list.
+    /** @type {Set<string>} */
+    this.gone = new Set();
     // The highlighted row of the open list, or null for the picked one.
     /** @type {number | null} */
     this.at = null;
