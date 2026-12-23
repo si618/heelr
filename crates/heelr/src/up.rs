@@ -356,7 +356,7 @@ pub fn up_with_playbook(
 /// What a demo changes about the terminals `up` starts.
 #[derive(Default)]
 pub(crate) struct Extras<'a> {
-    /// The playbook to copy into the space before its drover starts. A demo has none.
+    /// The playbook to copy into the space before its drover starts.
     pub playbook: Option<&'a Playbook>,
     /// Reads the default playbook, which a space with no playbook of its own gets when its
     /// drover starts. A demo has none.
@@ -375,7 +375,7 @@ pub(crate) struct Extras<'a> {
     /// Whether the drover's agent is a fake agent, which needs no model.
     pub fake: bool,
     /// The engineer's settings file, which the space reads as its user level. A demo reads
-    /// its models alone.
+    /// only the models of it.
     pub settings: Option<&'a Path>,
 }
 

@@ -257,7 +257,36 @@ fn levels_reads_both_levels() {
 }
 
 #[test]
-fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo() {
+fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
+    let (root, space) = space();
+    let user = space.user_settings().unwrap().to_path_buf();
+    set(&Place::user(&user), Key::NewsDays, Some(Value::Count(9)), 1);
+    let demo = Demo {
+        space: "sp1".to_string(),
+        folder: demo_folder(root.path()),
+        at: 7,
+        fake: false,
+    };
+    let pointer = Space::own(root.path(), "sp1").unwrap().demo_pointer();
+    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+    let demo = Space::new(root.path(), "sp1")
+        .unwrap()
+        .with_settings(Some(user));
+    set(
+        &Place::session(&demo),
+        Key::ReviewRounds,
+        Some(Value::Count(5)),
+        1,
+    );
+
+    let read = levels(&demo, 2).unwrap();
+
+    assert_eq!((read.session, read.user), (rounds(5), Set::default()));
+    assert_eq!(read.news, []);
+}
+
+#[test]
+fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo_with_fake_agents() {
     let (root, space) = space();
     set(
         &Place::session(&space),
@@ -277,6 +306,8 @@ fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo() {
     let demo = Space::new(root.path(), "sp1")
         .unwrap()
         .with_settings(space.user_settings().map(Path::to_path_buf));
+    let own = Place::session(&demo);
+    set(&own, Key::ReviewRounds, Some(Value::Count(5)), 1);
 
     assert_eq!(levels(&plain, 2).unwrap(), Levels::default());
     assert_eq!(levels(&demo, 2).unwrap(), Levels::default());

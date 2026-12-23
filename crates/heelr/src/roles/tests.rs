@@ -109,6 +109,7 @@ fn runs_follows_the_table_each_command_is_built_for() {
         table,
         [
             ("heelr up --set", vec!["the engineer"]),
+            ("heelr demo --set", vec!["the engineer"]),
             ("heelr pause", vec!["the engineer"]),
             ("heelr resume", vec!["the engineer"]),
             ("heelr run status", vec!["worker"]),

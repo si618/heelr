@@ -284,6 +284,11 @@ pub enum Error {
     DemoRunning { what: &'static str, line: String },
     /// A demo already runs on this machine, in `space`.
     DemoExists { space: String },
+    /// `heelr demo` was given `option`, which this demo can't take.
+    DemoOption {
+        option: &'static str,
+        reason: String,
+    },
     /// This machine runs no demo.
     NoDemo,
     /// The demo's drover in `address` ended before it took its task.
@@ -774,6 +779,9 @@ impl Error {
             ),
             Self::DemoRunning { what, line } => write!(f, "can't {what}: {line}"),
             Self::DemoExists { space } => write!(f, "a demo already runs in space {space}"),
+            Self::DemoOption { option, reason } => {
+                write!(f, "this demo can't take `{option}`: {reason}")
+            }
             Self::NoDemo => write!(f, "no demo runs on this machine"),
             Self::SpaceBusy {
                 space,
@@ -1026,6 +1034,7 @@ impl std::error::Error for Error {
             | Self::PagePath { .. }
             | Self::DemoRunning { .. }
             | Self::DemoExists { .. }
+            | Self::DemoOption { .. }
             | Self::NoDemo
             | Self::SpaceBusy { .. }
             | Self::DemoDroverEnded { .. }

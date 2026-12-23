@@ -36,7 +36,7 @@ Start at `crates/heelr/src/lib.rs`, which declares every module. Each module's `
 - **Settings:** `settings.rs` reads each level's `settings.json` and a repository's `.heelr.json`. `settings/levels.rs` resolves a setting from every place that sets it, `settings/models.rs` picks and checks what a role's terminal runs, `settings/seen.rs` makes a change written by hand into news, and `settings/profiles.rs` does the same for a profile file in `agents/`.
 - **The progress report:** `report.rs` renders the page. `publish_file.rs` and `publish_artifact.rs` are its two publishers.
 - **The install and the app:** `doctor.rs` checks the install, with a module for each check under `doctor/`. `stamp.rs` holds the commit `heelr` was built from, which the doctor compares. `colour.rs` says whether the doctor prints colour, and owns what a Windows console needs for it. `dock.rs` edits the app's layout for `heelr dock` and `heelr undock`. `mod_types.rs` is test-only and writes `mods/types/heelr.d.ts`.
-- **The demo:** `demo.rs` runs the demo in a space of its own. `demo/script.rs` holds what its agents are told.
+- **The demo:** `demo.rs` runs the demo in a space of its own. `demo/options.rs` holds its options and refuses the ones it can't take, and `demo/script.rs` holds what its agents are told.
 
 ### Outside the crate
 

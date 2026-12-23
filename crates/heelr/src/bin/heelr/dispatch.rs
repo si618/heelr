@@ -446,10 +446,24 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
             command: None,
             artifact,
             fake,
+            playbook,
+            set,
+            tasks,
             debug,
             json,
         } => state::root_from_env()
             .and_then(|root| {
+                // A demo with no playbook named has the default one, as a new space does. With no
+                // config folder, a review reads the one built in.
+                let playbook = match (playbook, playbooks()) {
+                    (Some(name), folder) => Some(playbook::find(&folder?, &name)?),
+                    (None, Ok(folder)) => Some(playbook::find(&folder, playbook::DEFAULT)?),
+                    (None, Err(_)) => None,
+                };
+                let reviewers = match &playbook {
+                    Some(playbook) => reviewers::of_playbook(&reviewer_files()?, playbook)?,
+                    None => Vec::new(),
+                };
                 let heelr = env::current_exe().unwrap_or_else(|_| PathBuf::from("heelr"));
                 let settings_file = settings::file_from_env();
                 let options = demo::Options {
@@ -458,6 +472,11 @@ pub(crate) fn run(command: Command) -> anyhow::Result<Option<(String, ExitCode)>
                     debug,
                     fake,
                     settings: settings_file.as_deref(),
+                    named: playbook
+                        .as_ref()
+                        .map(|playbook| (playbook, reviewers.as_slice())),
+                    set: &set,
+                    tasks: &tasks,
                 };
                 demo::start(
                     &hc,

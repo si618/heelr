@@ -184,6 +184,32 @@ fn fake_demo_takes_two_runs_through_review_to_approval_in_its_own_space_and_leav
 }
 
 #[test]
+fn fake_demo_with_a_playbook_has_its_reviewers_and_hands_a_finding_back_without_standards() {
+    let herd = Herd::start();
+    let playbooks = herd.config().join("playbooks");
+    fs::create_dir_all(&playbooks).unwrap();
+    let text = "---\nreviewers: security, adversary\n---\n\n## 1. Plan\n";
+    fs::write(playbooks.join("mine.md"), text).unwrap();
+
+    herd.heelr(&["demo", "--fake", "--playbook", "mine"]);
+    let status = herd.wait_for_in(FAKE_DEMO_SPACE, "both runs being approved", |status| {
+        ["alpha", "beta"].iter().all(|run| {
+            let last = news_of(status, run).last().cloned();
+            last.is_some_and(|last| last == "approved" || last == "done")
+        })
+    });
+
+    let state = herd.state().join("demo/state");
+    let mut copies: Vec<_> = fs::read_dir(state.join("reviewers"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    copies.sort();
+    assert_eq!(copies, ["adversary.md", "security.md"], "{status:#}");
+    herd.heelr(&["demo", "end"]);
+}
+
+#[test]
 fn down_starts_a_reflector_when_a_learning_is_unread_and_the_setting_is_on() {
     let herd = Herd::start();
     herd.heelr(&["up", "--space", SPACE]);

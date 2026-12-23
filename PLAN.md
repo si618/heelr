@@ -995,7 +995,7 @@ Decisions it waits on:
 
 ## Demo
 
-`heelr demo` shows the features working together in a space of its own, on work that doesn't matter, with real agents or with `--fake`. It's also where each phase's "done when" test starts. For what it runs and each demo that ran, see [docs/demo.md](docs/demo.md).
+`heelr demo` shows the features working together in a space of its own, on work that doesn't matter, with real agents or with `--fake`. It takes a playbook, and with real agents it takes settings and up to three tasks of the engineer's. It's also where each phase's "done when" test starts. For what it runs and each demo that ran, see [docs/demo.md](docs/demo.md).
 
 Reavr gets a demo of its own, on the `fake` provider. The engineer asked for it on 2026-12-11.
 

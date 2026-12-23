@@ -142,7 +142,7 @@ pub fn demo_folder(root: &Path) -> PathBuf {
 pub struct Space {
     dir: PathBuf,
     demo: Option<Demo>,
-    /// Whether the space reads the settings levels. A demo's reads none.
+    /// Whether the space reads both settings levels. A demo's doesn't.
     reads_settings: bool,
     /// The engineer's settings file, which a demo keeps for its models alone.
     user_settings: Option<PathBuf>,
@@ -194,8 +194,8 @@ impl Space {
     }
 
     /// The space, reading its own settings level and the engineer's, from `file`. Without
-    /// this, a space reads neither. A demo's script counts on Heelr's own values, so a
-    /// space that runs a demo reads only the models. `crate::settings::levels` reads them.
+    /// this, a space reads neither. A demo starts from Heelr's own values, so of the
+    /// engineer's level it reads only the models. `crate::settings::levels` reads them.
     #[must_use]
     pub fn with_settings(mut self, file: Option<PathBuf>) -> Self {
         self.reads_settings = self.demo.is_none();
@@ -203,13 +203,13 @@ impl Space {
         self
     }
 
-    /// Whether the space reads the settings levels.
+    /// Whether the space reads both settings levels.
     pub fn reads_settings(&self) -> bool {
         self.reads_settings
     }
 
     /// The engineer's settings file, which the space reads as the user level.
-    /// `None` in a demo, which reads no level.
+    /// `None` in a demo, which reads only the models of it.
     pub fn user_settings(&self) -> Option<&Path> {
         self.settings_file().filter(|_| self.reads_settings)
     }

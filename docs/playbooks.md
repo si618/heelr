@@ -93,9 +93,10 @@ A reviewer reads a round for one thing, and a Markdown file says what that is. A
 | `spec`       | What the run's brief asked for: missing, not asked for, or done wrong        | [mattpocock/skills](https://github.com/mattpocock/skills)             |
 
 - **A playbook names them in its front matter,** split by commas: `reviewers: standards, spec`. The line is the whole list. A round starts each reviewer it names, once, in its order, and no other: Heelr adds none of its own. `standards` starts last, so its brief names only the reviewers that started.
-- **Without the line, a review has the reviewers of the `default` playbook Heelr builds in:** `security`, `adversary`, and `standards`. That's a playbook of your own that has no line, and a space that has no copy of a playbook, such as a demo's.
+- **Without the line, a review has the reviewers of the `default` playbook Heelr builds in:** `security`, `adversary`, and `standards`. That's a playbook of your own that has no line, and a space that has no copy of a playbook.
 - **Each shipped playbook names the reviewers its own review skill asks for,** and none of the default's. `addy-osmani` names `five-axes`. `lauren-tan` names `sceptic`, `architect`, and `minimalist`. `matt-pocock` names `standards` and `spec`, the skill's two axes. To add `security` or `adversary` to one, copy the playbook to a new name and add it to its `reviewers` line.
 - **Nothing limits how many a playbook names, and `heelr up` says what the list costs.** Each reviewer is an agent session, in every round of every run's review. A review of three rounds with three reviewers is nine reviewer sessions for one run, before its verifiers. When a space has a playbook, `heelr up` prints the reviewers each round starts and says so, and `--json` gives them as `reviewers`.
+- **`heelr demo --playbook <name>` tries one** on the demo's sample repository: [docs/demo.md](demo.md). A demo without the option has the `default` playbook.
 - **`heelr reviewer list`** lists each reviewer a playbook can name with what it reads for, and `heelr reviewer show <name>` prints one. Both take `--json`.
 - **`just install-playbooks` installs the shipped reviewers too,** into `reviewers/` beside `playbooks/`, by the same rule: a file of yours with another name is left as it is.
 - **`heelr up --playbook` copies each named reviewer into the space,** as `reviewers/<name>.md` in its state folder, before anything starts. A name that's no reviewer starts nothing, and the error lists the ones there are. A round reads the copies, so an edit in the config folder doesn't change a review that's under way, and the work under review can't change its own reviewers.
@@ -180,6 +181,5 @@ The `compare-reviewers` skill, in `.agents/skills/compare-reviewers/`, has an ag
   - A reviewer of your own needs a playbook that names it, which can be `default`.
   - Every reviewer starts from the one template, so none runs on another model, and every one reads every round whatever the size of the change. [PLAN.md: Models](../PLAN.md#models) designs a reviewer on another model, and [PLAN.md: Reviewers by the size of the change](../PLAN.md#reviewers-by-the-size-of-the-change) is open.
   - No reviewer a playbook names has read real work yet, so each one's wording is untested.
-  - `heelr demo` uses no playbook.
   - No command compares playbooks. A skill does it by hand: [Comparing playbooks](#comparing-playbooks).
   - No drover has moved real work by a playbook yet, so each one's wording is untested. Whether a stage goes as well from the summary as from the installed skill isn't tested either: [PLAN.md: Whether a playbook's summary is enough](../PLAN.md#whether-a-playbooks-summary-is-enough).

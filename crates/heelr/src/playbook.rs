@@ -4,6 +4,7 @@
 //! playbook. Heelr ships some, and the engineer adds their own beside them. `heelr up
 //! --playbook <name>` copies one into the space, and the drover's task names that copy.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
@@ -113,6 +114,8 @@ impl Playbook {
 pub struct Listed {
     pub folder: PathBuf,
     pub playbooks: Vec<Playbook>,
+    /// The reviewers a review has with each playbook, by its name.
+    pub reviewers: BTreeMap<String, Vec<String>>,
 }
 
 impl Listed {
@@ -310,9 +313,17 @@ pub fn list(folder: &Path) -> anyhow::Result<Listed> {
         playbooks.push(built_in());
         playbooks.sort_by(|a, b| a.name.cmp(&b.name));
     }
+    let reviewers = playbooks
+        .iter()
+        .map(|playbook| {
+            let named = playbook.reviewers().unwrap_or_else(default_reviewers);
+            (playbook.name.clone(), named)
+        })
+        .collect();
     Ok(Listed {
         folder: folder.to_path_buf(),
         playbooks,
+        reviewers,
     })
 }
 
@@ -540,12 +551,26 @@ mod tests {
         let listed = list(&parent.path().join("playbooks")).unwrap();
 
         assert_eq!(listed.playbooks, [built_in()]);
+        assert_eq!(listed.reviewers[DEFAULT], default_reviewers());
         assert!(
             listed
                 .to_text()
                 .starts_with("default  Heelr's standard review")
         );
         assert!(listed.to_text().contains("just install-playbooks"));
+    }
+
+    #[test]
+    fn list_gives_the_reviewers_a_review_has_with_each_playbook() {
+        let mine = folder_with(&[
+            ("mine.md", "---\nreviewers: spec\n---\n"),
+            ("plain.md", "## 1. Plan\n"),
+        ]);
+
+        let listed = list(mine.path()).unwrap();
+
+        assert_eq!(listed.reviewers["mine"], ["spec"]);
+        assert_eq!(listed.reviewers["plain"], default_reviewers());
     }
 
     #[test]
@@ -568,6 +593,7 @@ mod tests {
                     text: String::new(),
                 },
             ],
+            reviewers: BTreeMap::new(),
         };
 
         let text = listed.to_text();

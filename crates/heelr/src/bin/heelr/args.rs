@@ -309,6 +309,18 @@ pub(crate) enum Command {
         /// Use fake agents, which need no model. They can't publish an artifact
         #[arg(long, conflicts_with = "artifact")]
         fake: bool,
+        /// The playbook the drover follows, whose reviewers read each run. Defaults to `default`.
+        /// Fake agents take its reviewers, and play the same script
+        #[arg(long, value_name = "NAME", add = ArgValueCompleter::new(playbook_names))]
+        playbook: Option<String>,
+        /// Set a `models.*` or `review.*` setting for this demo alone. Give it once for each
+        /// setting. Refused with `--fake`, and in a terminal that carries `heelr.role`
+        #[arg(long = "set", value_name = "KEY=VALUE", value_parser = setting_pair)]
+        set: Vec<(settings::Key, settings::Value)>,
+        /// What a worker does in the sample repository, in one line. Give it once for each run,
+        /// up to three. Defaults to the demo's own two tasks. Refused with `--fake`
+        #[arg(long = "task", value_name = "TEXT")]
+        tasks: Vec<String>,
         /// Start the watcher with `--debug`
         #[arg(long)]
         debug: bool,

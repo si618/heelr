@@ -133,8 +133,9 @@ pub struct Levels {
     pub news: Vec<News>,
 }
 
-/// The levels `space` reads. A space that reads no settings, as a demo's, gets none. Each level's file is compared with
-/// the space's last-seen copy of it, and a difference is news in the space: [`seen`].
+/// The levels `space` reads. Each level's file is compared with the space's last-seen copy of
+/// it, and a difference is news in the space: [`seen`]. A demo with real agents gets its own
+/// level alone, and one with fake agents gets none, as does a space given no settings.
 ///
 /// # Errors
 ///
@@ -142,6 +143,12 @@ pub struct Levels {
 /// Returns [`Error::Settings`] when a level's file can't be read, or the engineer's file isn't
 /// settings.
 pub fn levels(space: &Space, at: u64) -> anyhow::Result<Levels> {
+    if space.demo().is_some_and(|demo| !demo.fake) {
+        return Ok(Levels {
+            session: Place::session(space).read()?,
+            ..Levels::default()
+        });
+    }
     if !space.reads_settings() {
         return Ok(Levels::default());
     }
