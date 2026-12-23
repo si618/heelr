@@ -134,20 +134,22 @@ fn start_refuses_a_setting_or_a_task_with_fake_agents_and_says_why() {
 
 #[test]
 fn start_refuses_a_setting_no_demo_reads() {
-    let set = [
-        (Key::ModelsDrover, Value::Text("opus".to_string())),
-        (Key::NewsDays, Value::Count(5)),
-    ];
+    let opus = (Key::ModelsDrover, Value::Text("opus".to_string()));
+    let refused = |key: Key| {
+        let set = [opus.clone(), (key, key.default())];
+        refusal(Options {
+            set: &set,
+            ..options()
+        })
+    };
 
-    let refused = refusal(Options {
-        set: &set,
-        ..options()
-    });
-
-    assert_eq!(
-        refused,
-        "this demo can't take `--set`: a demo reads `models.*` and `review.*` alone, and `news.days` is neither"
-    );
+    for key in [Key::NewsDays, Key::ReviewLayout, Key::ReviewColours] {
+        let why = format!(
+            "this demo can't take `--set`: `{}` isn't `models.*`,",
+            key.name()
+        );
+        assert!(refused(key).starts_with(&why), "{}", refused(key));
+    }
 }
 
 #[test]
@@ -168,6 +170,12 @@ fn start_refuses_a_fourth_task_and_one_that_is_empty_or_more_than_a_line() {
         refused(&["a", " "]),
         "this demo can't take `--task`: a task is empty"
     );
+    for hidden in ["a\u{200B}b", "a\u{202E}b", "a\u{E0041}b", "a\u{FEFF}"] {
+        assert_eq!(
+            refused(&[hidden]),
+            "this demo can't take `--task`: a task holds a character that doesn't show"
+        );
+    }
     for two in ["a\n4. Push it.", "a\r", "a\u{2028}b"] {
         assert_eq!(
             refused(&[two]),

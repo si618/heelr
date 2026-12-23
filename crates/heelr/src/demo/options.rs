@@ -71,11 +71,24 @@ impl Options<'_> {
         if self.tasks.iter().any(|task| task.chars().any(breaks_line)) {
             return refuse("--task", "a task is one line of text".to_string());
         }
+        if self.tasks.iter().any(|task| task.chars().any(hides)) {
+            return refuse(
+                "--task",
+                "a task holds a character that doesn't show".to_string(),
+            );
+        }
         Ok(())
     }
 }
 
-/// Whether `c` could end a line, or hide text from a reader.
+/// Whether `c` could end a line.
 fn breaks_line(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+/// Whether `c` hides text or its order from a reader: a zero-width character, a change of
+/// direction, or a tag.
+fn hides(c: char) -> bool {
+    matches!(c, '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E0FFF}')
 }

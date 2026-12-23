@@ -66,17 +66,17 @@ pub struct Place {
 }
 
 impl Key {
-    /// Whether a demo with real agents reads the setting from its own level.
+    /// Whether a demo with real agents reads the setting from its own level: a model, or how a
+    /// review runs. How a diff reads is the engineer's in every space.
     pub(crate) fn is_in_demo(self) -> bool {
-        ["models.", "review."]
-            .iter()
-            .any(|part| self.name().starts_with(part))
+        let is_of = |part| self.name().starts_with(part);
+        self.suits_a_space() && (is_of("models.") || is_of("review."))
     }
 
     /// Why a demo refuses the setting, for [`Error::DemoOption`].
     pub(crate) fn not_in_demo(self) -> String {
         format!(
-            "a demo reads `models.*` and `review.*` alone, and `{}` is neither",
+            "`{}` isn't `models.*`, `review.rounds`, `review.clean_rounds`, or `review.verifiers`, which are all a demo reads",
             self.name()
         )
     }
@@ -105,17 +105,18 @@ impl Place {
         }
     }
 
-    /// The session level that holds `key` for `--space <space>`, under `root`: a demo's while the space
+    /// The session level that `--space <space>` names, under `root`, to give `set` a value in: a demo's while the space
     /// runs one with real agents. One with fake agents reads no level, so it's the space's own.
     ///
     /// # Errors
     ///
     /// Returns [`Error::SpaceName`] when `space` can't be a folder name, and [`Error::State`]
-    /// when its `demo.json` can't be read. Returns [`Error::DemoOption`] for a `key` that a demo
-    /// with real agents doesn't read.
-    pub fn named(root: &Path, space: &str, key: Key) -> Result<Self, Error> {
+    /// when its `demo.json` can't be read. Returns [`Error::DemoOption`] for a setting that
+    /// a demo with real agents doesn't read. Removing one is never refused, so `set` is `None`.
+    pub fn named(root: &Path, space: &str, set: Option<Key>) -> Result<Self, Error> {
         let shown = Space::new(root, space)?;
-        if shown.demo().is_some_and(|demo| !demo.fake) && !key.is_in_demo() {
+        let unread = set.filter(|key| !key.is_in_demo());
+        if let (Some(key), Some(false)) = (unread, shown.demo().map(|demo| demo.fake)) {
             return Err(Error::DemoOption {
                 option: key.name(),
                 reason: key.not_in_demo(),
@@ -200,6 +201,8 @@ pub fn levels(space: &Space, at: u64) -> anyhow::Result<Levels> {
                 news_days: None,
                 clean_auto: None,
                 reflect_on_down: None,
+                review_layout: None,
+                review_colours: None,
                 ..session.read()?
             },
             user: Set::default(),

@@ -285,14 +285,15 @@ fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
     );
 
     let read = levels(&demo, 2).unwrap();
-    let text = r#"{"review": {"rounds": 9}, "news": {"days": 1}, "clean": {"auto": true}, "reflect": {"on_down": false}}"#;
+    let text = r#"{"review": {"rounds": 9, "layout": "split", "colours": "blue-orange"}, "news": {"days": 1}, "clean": {"auto": true}, "reflect": {"on_down": false}}"#;
     fs::write(demo.dir().join(FILE), text).unwrap();
     let by_hand = levels(&demo, 3).unwrap();
 
     assert_eq!((read.session, read.user), (rounds(5), Set::default()));
     assert_eq!(read.news, []);
     // An agent that writes the file itself is news to the engineer.
-    assert_eq!(by_hand.news.len(), 4);
+    // A change to a key the demo ignores is no news.
+    assert_eq!(by_hand.news.len(), 1);
     assert_eq!(by_hand.session, rounds(9));
     assert!(
         by_hand
@@ -315,14 +316,15 @@ fn named_is_the_level_a_demo_with_real_agents_reads_and_its_news_names_that_spac
         };
         let pointer = Space::own(root.path(), space).unwrap().demo_pointer();
         write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
-        Place::named(root.path(), space, Key::ReviewRounds).unwrap()
+        Place::named(root.path(), space, Some(Key::ReviewRounds)).unwrap()
     };
     let real = place_in("heelr-demo", false);
     let fake = place_in("heelr-demo-fake", true);
     let demo = Space::new(root.path(), "heelr-demo").unwrap();
     set(&real, Key::ReviewRounds, Some(Value::Count(5)), 1);
     let start = levels(&demo, 1).unwrap();
-    let refused = Place::named(root.path(), "heelr-demo", Key::CleanAuto).unwrap_err();
+    let refused = Place::named(root.path(), "heelr-demo", Some(Key::CleanAuto)).unwrap_err();
+    let removes = Place::named(root.path(), "heelr-demo", None).unwrap();
     fs::write(&real.file, "{ half").unwrap();
 
     let broken = levels(&demo, 2).unwrap();
@@ -335,8 +337,9 @@ fn named_is_the_level_a_demo_with_real_agents_reads_and_its_news_names_that_spac
     assert_eq!(start.session, rounds(5));
     assert_eq!(
         refused.to_string(),
-        "this demo can't take `clean.auto`: a demo reads `models.*` and `review.*` alone, and `clean.auto` is neither"
+        "this demo can't take `clean.auto`: `clean.auto` isn't `models.*`, `review.rounds`, `review.clean_rounds`, or `review.verifiers`, which are all a demo reads"
     );
+    assert_eq!(removes, real);
     let told = broken.news[0].to_text();
     assert!(
         told.contains("`heelr settings set --space heelr-demo` writes it afresh"),
