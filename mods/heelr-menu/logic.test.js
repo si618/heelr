@@ -48,6 +48,8 @@ import {
   effective,
   folderProblem,
   formKey,
+  HELD_MS,
+  letterPress,
   lateSpace,
   madeSpace,
   newSpaceArgs,
@@ -1500,6 +1502,39 @@ test("demoOutcome gives the space to show, or why the demo didn't start", () => 
     space: null,
     notes: [],
   });
+});
+
+// A dialog's buttons, the last of them greyed.
+const BUTTONS = [
+  { label: "Close", act: () => {} },
+  { label: "Down", act: () => {} },
+  { label: "Start", act: null },
+];
+
+const press = (key, more = {}, last = null, now = 5000) =>
+  letterPress({ key, modifiers: {}, ...more }, last, now, BUTTONS)?.label ??
+  null;
+
+test("letterPress presses the button whose label starts with the key", () => {
+  assert.equal(press("d"), "Down");
+  assert.equal(press("c"), "Close");
+  assert.equal(press("o"), null);
+});
+
+test("letterPress presses no greyed button, and none with a modifier held", () => {
+  assert.equal(press("s"), null);
+  for (const held of ["control", "alt", "platform", "shift"])
+    assert.equal(press("d", { modifiers: { [held]: true } }), null, held);
+  assert.equal(press("d", { modifiers: { control: false } }), "Down");
+});
+
+test("letterPress counts a held key once, also where the app doesn't say it's held", () => {
+  const down = (key, ago) => ({ key, at: 5000 - ago });
+
+  assert.equal(press("d", { is_held: true }), null);
+  assert.equal(press("d", {}, down("d", HELD_MS - 1)), null);
+  assert.equal(press("d", {}, down("d", HELD_MS)), "Down");
+  assert.equal(press("d", {}, down("c", 1)), "Down");
 });
 
 test("formKey starts on Ctrl or Cmd with Enter, and closes on Esc", () => {

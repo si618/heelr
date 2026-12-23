@@ -25,15 +25,18 @@ export const OPEN_KEY = "heelr-open";
 export const MENU_ROW = 30;
 
 /**
- * The keys this mod handles, in the New Space and Demo dialogs. The app closes the other
- * dialogs and the popup on Esc.
+ * The keys this mod handles in its dialogs. The app closes the popup on Esc.
  * @type {[string, string][]}
  */
 export const KEYS = [
+  [
+    "A button's bolder letter",
+    "Press that button, in any dialog but New Space",
+  ],
   ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
   ["Up / Down", "Move in an open list"],
   ["Enter", "Pick from an open list"],
-  ["Esc", "Close an open list, New Space, or Demo"],
+  ["Esc", "Close an open list, or the dialog"],
 ];
 
 /**
@@ -97,10 +100,14 @@ export const MOD_KEYS = [
     mod: "heelr-menu",
     title: "The Heelr menu",
     keys: [
+      [
+        "A button's bolder letter",
+        "Press that button, in any dialog but New Space",
+      ],
       ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
       ["Up / Down", "Move in an open list"],
       ["Enter", "Pick from an open list"],
-      ["Esc", "Close an open list, New Space, or Demo"],
+      ["Esc", "Close an open list, or the dialog"],
     ],
   },
 ];
@@ -1240,7 +1247,36 @@ export function demoOutcome(ran) {
 }
 
 /**
- * What a key does in New Space and Demo: `Ctrl+Enter` or `Cmd+Enter` starts, and Esc
+ * How long a key that was pressed again counts as held, in ms. The app doesn't say on X11
+ * that a key is held, and a system repeats one after 660 ms at most by default. A key-up can
+ * also go to another window, such as the browser `Open heelr.dev` opens, so a key isn't held
+ * for ever.
+ */
+export const HELD_MS = 1000;
+
+/**
+ * The button a letter key presses, which is the one on screen whose label starts with it, or
+ * null. A greyed button takes no key, nor does any with a modifier held, and a key that's
+ * held down counts once.
+ * @template {{ label: string, act: unknown }} T
+ * @param {{ key: string, modifiers: object, is_held?: boolean }} event
+ * @param {{ key: string, at: number } | null} last The key that's down, and when it was last
+ *   seen to be.
+ * @param {number} now
+ * @param {T[]} buttons
+ * @returns {T | null}
+ */
+export function letterPress({ key, modifiers, is_held }, last, now, buttons) {
+  const held = is_held || (last?.key === key && now - last.at < HELD_MS);
+  if (held || Object.values(modifiers).some(Boolean)) return null;
+  return (
+    buttons.find(({ label, act }) => act && label[0].toLowerCase() === key) ??
+    null
+  );
+}
+
+/**
+ * What a key that's no letter does in a dialog: `Ctrl+Enter` or `Cmd+Enter` starts, and Esc
  * closes.
  * @param {{ key: string, modifiers: { control?: boolean, platform?: boolean } }} event
  */

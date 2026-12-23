@@ -1415,7 +1415,7 @@ export function demoPage(view, t) {
         : "Heelr's features, on work that doesn't matter",
     buttons: [
       ...(view.busy ? [view.spinner(t)] : []),
-      keyed(t, "demo-close", "Close", "Esc", false, () => close()),
+      view.closeButton(t),
       ...(running
         ? [
             view.button(
@@ -1427,11 +1427,10 @@ export function demoPage(view, t) {
             ),
           ]
         : [
-            keyed(
+            view.button(
               t,
               "demo-start",
               press.label,
-              "Ctrl+Enter",
               true,
               press.does ? (cx) => pressDemo(view, cx) : null,
               press.why,
