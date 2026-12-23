@@ -55,6 +55,7 @@ import {
   spaceForm,
   spaceName,
   spaceSections,
+  startBlock,
   startProblems,
   upArgs,
   upOutcome,
@@ -73,18 +74,18 @@ const START_MS = 600000;
 const ENDING_MS = 60000;
 // How long the app has to make a space, in steps of 100 ms.
 const MADE_STEPS = 50;
-// The widest a row is drawn, as in `Heelr Settings`.
+// The narrowest a model's box is drawn.
 const MODEL_MIN = 96;
 // The narrowest a list is drawn, so a narrow box's names don't wrap.
 const LIST_MIN = 200;
 const AGENT = 130;
 const EFFORT = 96;
 const DEMO_CONTROLS = AGENT;
-/** What an empty `Name` says until its folder is chosen. */
 /** The tooltip of what is greyed because Heelr lacks it. */
 const NOT_BUILT = "Not built yet";
 // A five-row text box's height, for the one that only holds its place.
 const PROMPT = 116;
+/** What an empty `Name` says until its folder is chosen. */
 const UNNAMED = "Its folder's name";
 
 const machine = () => /** @type {string | null} */ (props()?.machine ?? null);
@@ -237,7 +238,11 @@ function readSettings(view, cx) {
           continue;
         view.models.set(setting.key, modelInput(view, setting.key));
       }
-    } else view.folderError = answer.error;
+    } else {
+      view.folderError = answer.error;
+      // Leaving the box asks again, since the cause can be fixed outside the dialog.
+      view.readFolder = null;
+    }
     cx.notify();
     if (answer.ok !== true || folder === "") return;
     // Outside a checkout git says nothing, and the folder's own name is the space's.
@@ -282,18 +287,20 @@ function modelInput(view, key) {
   );
 }
 
+/** What's to fix in New Space as it stands. @param {Menu} view */
+const problemsOf = (view) =>
+  startProblems(view.form, view.folderError, view.refused);
+
 /** @param {Menu} view @param {Context} cx */
 function startSpace(view, cx) {
   if (view.busy || view.done) return;
   view.picking = null;
-  const [first] = startProblems(view.form, view.folderError, view.refused);
-  if (first) {
-    // Said at the foot, unless what heelr said of it is there already.
-    view.nudge = first.reason;
-    view.section = first.section;
-    const field =
-      first.field === "folder" ? view.folder : view.models.get(first.field);
-    field?.focus();
+  const block = startBlock(problemsOf(view));
+  if (block) {
+    // Only a folder stops a start.
+    view.nudge = block;
+    view.section = "space";
+    view.folder?.focus();
     return void cx.notify();
   }
   const sent = { ...view.form, changed: { ...view.form.changed } };
@@ -318,6 +325,7 @@ function startSpace(view, cx) {
       view.folderError = answer.error;
       return stop(null);
     }
+    view.folderError = null;
     if (!view.made) {
       const before = spaces().map((space) => space.id);
       run("space.new", newSpaceArgs(view.form, where));
@@ -374,6 +382,7 @@ function askDemo(view, cx) {
 function startDemo(view, cx) {
   if (view.busy || view.running !== null) return;
   view.busy = true;
+  view.starting = true;
   view.error = null;
   view.said = [];
   cx.notify();
@@ -382,6 +391,7 @@ function startDemo(view, cx) {
       await view.heelr(demoArgs(view.demo), START_MS),
     );
     view.busy = false;
+    view.starting = false;
     if (outcome.error !== null) {
       view.error = outcome.error;
       // A start that failed part way can leave a demo, which only `End the demo` removes.
@@ -952,18 +962,14 @@ function wip(view, t, rows) {
  * @param {Theme} t
  */
 export function foot(view, t) {
-  // New Space waits once the space is made, and Demo once its status has answered.
+  // New Space waits once the space is made, and Demo while it starts one.
   const waits =
-    view.busy &&
-    (view.view === "space" ? view.made !== null : view.running === null);
+    view.busy && (view.view === "space" ? view.made !== null : view.starting);
   const waiting = waits
     ? waitingNote(/** @type {"space" | "demo"} */ (view.view), view.demo.fake)
     : null;
   const nudge =
-    view.view === "space" &&
-    view.nudge !== view.refused?.reason &&
-    startProblems(view.form, view.folderError, view.refused)[0]?.reason ===
-      view.nudge
+    view.view === "space" && startBlock(problemsOf(view)) === view.nudge
       ? view.nudge
       : null;
   const failed = [view.error, nudge].flatMap((line) => (line ? [line] : []));
@@ -1005,7 +1011,7 @@ export function spacePage(view, t, size) {
     /** @type {any[]} */ controls,
     wrong = false,
   ) => field(t, id, label, lines, column, controls, [], stacked, wrong);
-  const problems = startProblems(view.form, view.folderError, view.refused);
+  const problems = problemsOf(view);
   const sections = spaceSections(view.settings, view.form.changed, problems);
   const folderWrong = problems.find(
     (one) => one.field === "folder" && !one.empty,
@@ -1177,7 +1183,7 @@ export function spacePage(view, t, size) {
     ? view.made
       ? "Starting the drover"
       : "Making the space"
-    : (problems[0]?.reason ?? null);
+    : startBlock(problems);
   const start =
     why || view.done
       ? null
@@ -1224,6 +1230,10 @@ export function spacePage(view, t, size) {
     content,
   };
 }
+
+/** @param {Menu} view @returns {"starts" | "asks" | null} */
+const demoDoing = (view) =>
+  view.busy ? (view.starting ? "starts" : "asks") : null;
 
 /** @param {Menu} view @param {Theme} t */
 export function demoPage(view, t) {
@@ -1330,9 +1340,7 @@ export function demoPage(view, t) {
   return {
     title: "Heelr Demo",
     line: view.busy
-      ? view.running === null
-        ? "Starting the demo"
-        : "Asking heelr"
+      ? (demoBlock(demoDoing(view), view.running) ?? "")
       : running
         ? "A demo is running"
         : "Heelr's features, on work that doesn't matter",
@@ -1356,10 +1364,10 @@ export function demoPage(view, t) {
               "Start",
               "Ctrl+Enter",
               true,
-              demoBlock(Boolean(view.busy), view.running)
+              demoBlock(demoDoing(view), view.running)
                 ? null
                 : (cx) => startDemo(view, cx),
-              demoBlock(Boolean(view.busy), view.running),
+              demoBlock(demoDoing(view), view.running),
             ),
           ]),
     ],

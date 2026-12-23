@@ -157,6 +157,8 @@ export default class HeelrMenu extends View {
     this.refused = null;
     /** Why the last `Ctrl+Enter` started nothing. @type {string | null} */
     this.nudge = null;
+    // Whether `heelr demo` is starting one, and not only asked what runs.
+    this.starting = false;
     /** The name an empty `Name` should show, and the one it shows. */
     this.wanted = "";
     this.placeholder = "";

@@ -656,6 +656,7 @@ export function listKey(key, choices, at) {
     return choices[at] && !choices[at].off ? { pick: at } : null;
   const step = key === "down" ? 1 : key === "up" ? -1 : 0;
   if (step === 0) return null;
+  if (choices.every((one) => one.off)) return { at };
   let next = at;
   do next = (next + step + choices.length) % choices.length;
   while (choices[next].off && next !== at);
@@ -708,8 +709,9 @@ function sectionOf(key) {
  */
 
 /**
- * @typedef {{ section: string, field: string, reason: string, empty: boolean }} Problem
- * What stops a start. An `empty` field has nothing wrong typed in it.
+ * @typedef {{ section: string, field: string, reason: string, empty: boolean, stops: boolean }} Problem
+ * What's to fix. An `empty` field has nothing wrong typed in it. One that `stops` greys
+ * `Start`, and the rest only mark their section.
  */
 
 /** What the form holds for `field`. @param {SpaceForm} form @param {string} field */
@@ -720,9 +722,9 @@ function heldBy(form, field) {
 }
 
 /**
- * Everything the dialog knows stops a start, without asking `heelr`, the first to fix
- * first. `Start` is greyed while there is any, and a section with one that isn't `empty`
- * has an alert. A refusal stops a start until its value changes.
+ * Everything the dialog knows is to fix, without asking `heelr`, the first to fix first.
+ * What `heelr` said of the folder or refused is marked until its value changes. It stops no
+ * start, because the fix can be outside the dialog, and a start asks `heelr` again first.
  * @param {SpaceForm} form
  * @param {string | null} folderError What `heelr` said of the folder as typed.
  * @param {Refused | null} refused
@@ -732,17 +734,26 @@ export function startProblems(form, folderError, refused) {
   /** @type {Problem[]} */
   const problems = [];
   const space = { section: "space", field: "folder" };
+  const mistyped = folderProblem(form.folder);
   if (form.folder.trim() === "") {
-    problems.push({ ...space, reason: "Choose a folder", empty: true });
-  } else {
-    const reason = folderProblem(form.folder) ?? folderError;
-    if (reason) problems.push({ ...space, reason, empty: false });
+    const reason = "Choose a folder";
+    problems.push({ ...space, reason, empty: true, stops: true });
+  } else if (mistyped) {
+    problems.push({ ...space, reason: mistyped, empty: false, stops: true });
+  } else if (folderError) {
+    const reason = folderError;
+    problems.push({ ...space, reason, empty: false, stops: false });
   }
   if (refused && heldBy(form, refused.field) === refused.value) {
     const { section, field, reason } = refused;
-    problems.push({ section, field, reason, empty: false });
+    problems.push({ section, field, reason, empty: false, stops: false });
   }
   return problems;
+}
+
+/** Why `Start` is greyed, or null while it can be pressed. @param {Problem[]} problems */
+export function startBlock(problems) {
+  return problems.find((one) => one.stops)?.reason ?? null;
 }
 
 /**
@@ -754,15 +765,18 @@ export function startProblems(form, folderError, refused) {
  */
 export function refusal(error, settings, sent) {
   if (!error) return null;
+  // A failed `hc` command is printed whole, with the drover's task and the first request
+  // in it, so nothing from there on names what heelr refused.
+  const [said] = error.split("`hc ");
   // As heelr names a setting: `key`, or the `--set` it refused.
   const named = settings.find(
-    ({ key }) => error.includes(`'${key}=`) || error.includes(`\`${key}\``),
+    ({ key }) => said.includes(`'${key}=`) || said.includes(`\`${key}\``),
   );
   const field = named
     ? named.key
-    : /playbook/i.test(error)
+    : /no playbook `|can't name a playbook/.test(said)
       ? "playbook"
-      : /folder/i.test(error)
+      : said.includes("can't start a drover in ")
         ? "folder"
         : null;
   if (!field) return null;
@@ -812,12 +826,11 @@ export function spaceSections(settings, changed, problems) {
 
 /**
  * Why the Demo dialog's `Start` is greyed, or null while it can be pressed.
- * @param {boolean} busy
- * @param {unknown} running The demo that runs, null for none, and undefined until
- * `heelr` has said.
+ * @param {"starts" | "asks" | null} doing What the dialog waits for `heelr` to do.
+ * @param {unknown} running The demo that runs, null for none, and undefined until known.
  */
-export function demoBlock(busy, running) {
-  if (busy) return running === null ? "Starting the demo" : "Asking heelr";
+export function demoBlock(doing, running) {
+  if (doing) return doing === "starts" ? "Starting the demo" : "Asking heelr";
   return running === undefined
     ? "heelr couldn't say whether a demo runs"
     : null;

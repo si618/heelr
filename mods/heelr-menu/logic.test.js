@@ -34,6 +34,7 @@ import {
   modelChoices,
   refusal,
   spaceSections,
+  startBlock,
   startProblems,
   changedWith,
   demoAgents,
@@ -751,6 +752,12 @@ test("listKey moves past what can't be picked, and wraps", () => {
   assert.deepEqual(listKey("down", AGENTS, 0), { at: 0 });
 });
 
+test("listKey stays where it is in a list with nothing to pick", () => {
+  assert.deepEqual(listKey("down", [], -1), { at: -1 });
+  assert.deepEqual(listKey("up", [], -1), { at: -1 });
+  assert.deepEqual(listKey("down", [{ off: true }], -1), { at: -1 });
+});
+
 test("listKey picks with Enter, closes with Esc, and leaves other keys", () => {
   const choices = [{}, { off: true }];
 
@@ -905,6 +912,7 @@ test("startProblems asks for a folder, as a field that's only empty", () => {
       field: "folder",
       reason: "Choose a folder",
       empty: true,
+      stops: true,
     },
   ]);
 });
@@ -935,6 +943,18 @@ test("startProblems holds a refusal until its value changes", () => {
     [["models", "models.reviewer", false]],
   );
   assert.deepEqual(changed, []);
+});
+
+test("a start is stopped by a folder to choose or retype, and never by what heelr said", () => {
+  const block = (
+    /** @type {string} */ folder,
+    /** @type {string | null} */ error,
+  ) => startBlock(startProblems({ ...held(), folder }, error, REFUSED));
+
+  assert.equal(block("", null), "Choose a folder");
+  assert.match(block("shop", null) ?? "", /full path/);
+  assert.equal(block("/src/shop", null), null);
+  assert.equal(block("/src/shop", "couldn't read .heelr.json"), null);
 });
 
 test("spaceSections marks a section red for something wrong, and warns for an empty field", () => {
@@ -986,8 +1006,15 @@ test("refusal finds the field heelr names, and the value it was sent", () => {
   ]);
   assert.equal(of("`models.reviewers.sceptic` can't be `x`")?.[0], "models");
   assert.equal(of("`news.days` is too big")?.[0], "other");
-  assert.deepEqual(of("there's no playbook `x`"), ["space", "playbook", "x"]);
-  assert.equal(of("that folder is gone")?.[1], "folder");
+  assert.deepEqual(of("no playbook `x` in /p: it's empty"), [
+    "space",
+    "playbook",
+    "x",
+  ]);
+  assert.equal(
+    of("can't start a drover in /src/shop: it isn't a folder")?.[1],
+    "folder",
+  );
   assert.equal(of("hc didn't answer"), null);
   assert.equal(refusal(null, settings, sent), null);
   assert.equal(
@@ -999,20 +1026,44 @@ test("refusal finds the field heelr names, and the value it was sent", () => {
     "heelr refused news.days",
   );
   assert.equal(
-    refusal("there's no playbook `x`", settings, sent)?.reason,
+    refusal("no playbook `x` in /p: it's empty", settings, sent)?.reason,
     "heelr refused Playbook: x",
   );
   assert.equal(
-    refusal("that folder is gone", settings, form({}))?.reason,
+    refusal(
+      "can't start a drover in /src/shop: it isn't a folder",
+      settings,
+      form({}),
+    )?.reason,
     `heelr refused Folder: ${form({}).folder}`,
   );
 });
 
+test("refusal takes no failure that only mentions a field for a refused one", () => {
+  const settings = [{ key: "models.worker", label: "", about: "", value: "" }];
+  const sent = form({ playbook: "x" });
+  const errors = [
+    "no reviewer `y` in /r: a playbook can name `standards`",
+    "couldn't read /state/playbook.md in the folder /state",
+    "`hc run Its playbook is in /p. no playbook `x` for `models.worker`, can't start a drover in /a` failed: busy",
+  ];
+
+  assert.deepEqual(
+    errors.map((error) => refusal(error, settings, sent)),
+    [null, null, null],
+  );
+  assert.equal(
+    refusal("`B@d` can't name a playbook, which takes", settings, sent)?.field,
+    "playbook",
+  );
+});
+
 test("demoBlock says why Demo can't start yet", () => {
-  assert.equal(demoBlock(true, null), "Starting the demo");
-  assert.equal(demoBlock(true, undefined), "Asking heelr");
-  assert.match(String(demoBlock(false, undefined)), /couldn't say/);
-  assert.equal(demoBlock(false, null), null);
+  assert.equal(demoBlock("starts", null), "Starting the demo");
+  assert.equal(demoBlock("asks", null), "Asking heelr");
+  assert.equal(demoBlock("asks", undefined), "Asking heelr");
+  assert.match(String(demoBlock(null, undefined)), /couldn't say/);
+  assert.equal(demoBlock(null, null), null);
 });
 
 test("only the reviewers' row has the Alternate switch", () => {
