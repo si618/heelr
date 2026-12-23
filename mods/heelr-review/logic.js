@@ -1296,7 +1296,7 @@ export function headline(diff) {
  * @param {string} key The key's name, as the app gives it.
  * @param {{ control?: boolean, alt?: boolean, platform?: boolean, shift?: boolean }} held
  * @param {boolean} [again] Whether the key was already down.
- * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
+ * @returns {"note" | "note-back" | "file" | "file-back" | "viewed" | "markdown" | "layout" | "list" | "rounds" | "fix" | "leave" | "ask" | "edit" | "undo" | "remove" | null}
  */
 export function keyAction(key, held, again = false) {
   if (again && !["n", "p", "j", "k"].includes(key)) return null;
@@ -1309,6 +1309,7 @@ export function keyAction(key, held, again = false) {
   if (key === "m") return "markdown";
   if (key === "s") return "layout";
   if (key === "h") return "list";
+  if (key === "o") return "rounds";
   if (key === "f") return "fix";
   if (key === "l") return "leave";
   if (key === "a") return "ask";
@@ -1338,6 +1339,7 @@ export const KEYS = [
   ["m", "A Markdown file as its source, or as a document again"],
   ["s", "The next layout of the diff: unified, split, or auto"],
   ["h", "Hide the list on the left, or show it again"],
+  ["o", "The list of rounds, where Up, Down, and Enter choose one"],
   [
     "Space / Page Down",
     "Scroll the file down by a screen, and at its foot show more of it",
@@ -1349,8 +1351,97 @@ export const KEYS = [
     "Ctrl+Enter",
     "Do what the finish list's button says, or the composer's first",
   ],
-  ["Esc", "Close the composer or the finish list, or leave the filter"],
+  ["Esc", "Close the composer or an open list, or leave the filter"],
 ];
+
+/** @typedef {import("../types/heelr").RoundSummary} RoundSummary */
+
+/**
+ * What the header's control for the rounds says: the round the pane shows, and whether a
+ * later one is there. `round` is null until heelr has said which is the latest.
+ * @param {RoundSummary[]} rounds
+ * @param {number | null} round
+ */
+export function roundLabel(rounds, round) {
+  const latest = rounds.at(-1)?.n ?? null;
+  const shown = round ?? latest;
+  if (shown === null) return null;
+  return {
+    label: `On round ${shown}`,
+    behind: latest !== null && shown < latest,
+  };
+}
+
+/**
+ * What `go` takes to show round `n`: null for the latest, so the pane follows the rounds
+ * that open after it.
+ * @param {RoundSummary[]} rounds
+ * @param {number} n
+ */
+export const roundToShow = (rounds, n) => (n === rounds.at(-1)?.n ? null : n);
+
+// "1 must, 2 should", without what there's none of.
+const counts = (/** @type {[number, string][]} */ parts) =>
+  parts
+    .filter(([count]) => count > 0)
+    .map(([count, name]) => `${count} ${name}`)
+    .join(", ");
+
+const plural = (/** @type {number} */ count, /** @type {string} */ name) =>
+  `${count} ${name}${count === 1 ? "" : "s"}`;
+
+/**
+ * The rows of the list of rounds, newest first. A text is empty when heelr has no number for
+ * it, as for the size of a round opened before heelr recorded one.
+ * @param {RoundSummary[]} rounds
+ */
+export const roundRows = (rounds) =>
+  rounds
+    .map((round) => {
+      const { n, files, grew } = round;
+      return {
+        n,
+        key: `round|${n}`,
+        name: `Round ${n}`,
+        files: files === null ? "" : plural(files, "file"),
+        grew:
+          grew === null
+            ? ""
+            : grew === 0
+              ? "same size"
+              : `${grew > 0 ? "grew" : "shrank"} ${plural(Math.abs(grew), "line")}`,
+        found: counts([
+          [round.must, "must"],
+          [round.should, "should"],
+          [round.consider, "consider"],
+          [round.note, round.note === 1 ? "note" : "notes"],
+          [round.comments, round.comments === 1 ? "comment" : "comments"],
+        ]),
+        became: counts([
+          [round.fixed, "fixed"],
+          [round.no_fix, "no fix"],
+        ]),
+        open: counts([[round.open, "open"]]),
+      };
+    })
+    .reverse();
+
+/**
+ * What a key does while the list of rounds is open: mark another row, show the marked
+ * round, or close the list. Null for any other key.
+ * @param {string} key
+ * @param {RoundSummary[]} rounds
+ * @param {number} at The marked round.
+ * @returns {{ at: number } | { show: number } | "close" | null}
+ */
+export function roundsKey(key, rounds, at) {
+  if (key === "escape" || key === "o") return "close";
+  if (key === "enter") return { show: at };
+  if (key !== "up" && key !== "down") return null;
+  const numbers = rounds.map((round) => round.n);
+  const to = numbers[numbers.indexOf(at) + (key === "up" ? 1 : -1)];
+  return { at: to ?? at };
+}
 
 /**
  * Whether an error of `exec` says the program started and was stopped at its time limit.

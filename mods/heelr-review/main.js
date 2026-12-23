@@ -122,6 +122,10 @@ import {
   snapAt,
   snapped,
   resized,
+  roundLabel,
+  roundRows,
+  roundsKey,
+  roundToShow,
   stamps,
   footText,
   stretches,
@@ -269,6 +273,9 @@ const BOX_INNER = BOX_LEFT + 14;
 // How high the finish list grows before it scrolls.
 const FINISH_MOST = 360;
 
+// How many rows of the list of rounds show before it scrolls.
+const ROUNDS_MOST = 8;
+
 // How wide a drag makes the list of files, at most.
 const SIDE_DRAG_MOST = 520;
 
@@ -354,6 +361,15 @@ export default class HeelrReview extends View {
     // The round to show. null is the latest.
     /** @type {number | null} */
     this.round = null;
+    // Every round, from the last diff of this review, so the list is there while another
+    // round loads, or can't be read.
+    /** @type {import("../types/heelr").RoundSummary[]} */
+    this.rounds = [];
+    // The round marked in the open list of rounds, or null while it's closed.
+    /** @type {number | null} */
+    this.choosing = null;
+    /** @type {VirtualListScrollHandle} */
+    this.roundsScroll = VirtualListScrollHandle.new();
     // The lines of each gap you asked for, and how many of a long file's rows are drawn.
     /** @type {PageView} */
     this.view = { shown: {}, caps: {}, all: {} };
@@ -495,7 +511,8 @@ export default class HeelrReview extends View {
     this.place = null;
     // The review and the round the composer's place was counted in. A refresh can bring
     // a later round while the composer is open, and the comment still goes to this one.
-    /** @type {{ where: Where, round: number } | null} */
+    // `thread` is the one it's open in, which another round might not hold.
+    /** @type {{ where: Where, round: number, thread?: Thread } | null} */
     this.placed = null;
     /** @type {boolean} */
     this.sending = false;
@@ -681,6 +698,12 @@ export default class HeelrReview extends View {
   refresh(cx, again = false) {
     const where = target(props(), spaces());
     if (!where) return;
+    const review = JSON.stringify(where);
+    // Another review has rounds of its own.
+    if (review !== this.marked) {
+      this.round = null;
+      this.rounds = [];
+    }
     const key = this.key(where);
     if (key !== this.asked) {
       this.asked = key;
@@ -693,7 +716,6 @@ export default class HeelrReview extends View {
       this.view = { shown: {}, caps: {}, all: {} };
       this.whole = {};
       this.rowsOf = null;
-      const review = JSON.stringify(where);
       if (review !== this.marked) {
         this.marked = review;
         // The marks outlast the tab and a reload of the mod: a path with what it held,
@@ -703,13 +725,13 @@ export default class HeelrReview extends View {
         this.decided = [];
         this.picked = null;
         this.general = false;
-      }
-      // A render asks too, and the app refuses it the focus. The pane takes the keys at
-      // the focus timer's next tick, and only while it's the focused review on screen.
-      if (this.mode || this.finish) {
-        // The keys go with the box that had them, so the pane takes them afresh.
-        if (this.holds()) this.keys = NO_KEYS;
-        this.closeOpen();
+        // A render asks too, and the app refuses it the focus. The pane takes the keys at
+        // the focus timer's next tick, and only while it's the focused review on screen.
+        if (this.mode || this.finish || this.choosing !== null) {
+          // The keys go with the box that had them, so the pane takes them afresh.
+          if (this.holds()) this.keys = NO_KEYS;
+          this.closeOpen();
+        }
       }
     } else if (this.loading && !again) return;
     this.loading = true;
@@ -756,6 +778,8 @@ export default class HeelrReview extends View {
       this.printed = result && parsed.ok === true ? result.stdout : null;
       const before = this.diff?.round ?? null;
       this.diff = parsed.ok === true ? parsed.diff : null;
+      // An older heelr lists no rounds.
+      if (this.diff) this.rounds = this.diff.rounds ?? [];
       this.opened = openedLayout(this.opened, this.diff);
       this.drag = dragAfter(this.drag, before, this.diff);
       this.error = parsed.ok === false ? parsed.error : null;
@@ -1050,17 +1074,137 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Shows another round. null is the latest.
-   * @param {number | null} round
+   * Shows another round. An open composer keeps its text and the round it's for.
+   * @param {number} n
    * @param {Context} cx
    */
-  go(round, cx) {
-    if (this.going()) return;
-    this.round = round;
-    this.shut = {};
-    this.dismiss();
+  go(n, cx) {
+    if (this.going() || (this.finish && this.sending)) return;
+    this.choosing = null;
+    const round = roundToShow(this.rounds, n);
+    if (round !== this.round) {
+      this.round = round;
+      this.shut = {};
+      this.sides = null;
+      this.drag = null;
+      this.removing = null;
+      this.notice = null;
+    }
+    this.handle.focus();
     this.refresh(cx);
     cx.notify();
+  }
+
+  /**
+   * Opens the list of rounds, or closes it. An open composer gets the keys back.
+   * @param {Context} cx
+   */
+  chooseRound(cx) {
+    if (this.going() || (this.finish && this.sending)) return;
+    if (this.choosing !== null) {
+      this.choosing = null;
+      (this.mode && this.diff ? this.input : this.handle).focus();
+    } else {
+      this.finish = null;
+      this.choosing = this.round ?? this.rounds.at(-1)?.n ?? null;
+      this.handle.focus();
+      this.markRound();
+    }
+    cx.notify();
+  }
+
+  // Scrolls the list of rounds to the marked one.
+  markRound() {
+    const row = roundRows(this.rounds).findIndex((r) => r.n === this.choosing);
+    if (row >= 0) this.roundsScroll.scroll_to_item(row, "center");
+  }
+
+  /**
+   * The header's control for the rounds, which names the one shown.
+   * @param {Theme} t
+   */
+  roundControl(t) {
+    const shown = roundLabel(
+      this.rounds,
+      this.round ?? this.diff?.round ?? null,
+    );
+    if (!shown) return div().flex_none();
+    return h_flex()
+      .flex_none()
+      .gap(8)
+      .items_center()
+      .child(
+        this.push(shown.label, t, (_event, cx) => this.chooseRound(cx), {
+          key: "o",
+          on: this.choosing !== null,
+        }),
+      )
+      .when(shown.behind, (el) =>
+        el.child(this.chip({ text: "not the latest", colour: "ansi3" }, t)),
+      );
+  }
+
+  /**
+   * The list of rounds, under the header.
+   * @param {Theme} t
+   */
+  roundList(t) {
+    const rows = roundRows(this.rounds);
+    const shown = this.round ?? this.diff?.round ?? this.rounds.at(-1)?.n;
+    const cell = (/** @type {string} */ text, /** @type {number} */ width) =>
+      div().w(width).flex_none().truncate().child(text);
+    const draw = (/** @type {typeof rows[number]} */ row) =>
+      h_flex()
+        .id(row.key)
+        .w_full()
+        .h(SIDE_ROW)
+        .flex_none()
+        .gap(8)
+        .pl(12)
+        .pr(16)
+        .items_center()
+        .text_size(12)
+        .text_color(t.muted)
+        .cursor_pointer()
+        .border_l(2)
+        .border_color(row.n === shown ? t.accent : NO_EDGE)
+        .when(row.n === this.choosing, (el) => el.bg(t.selected))
+        .hover((el) => el.bg(t.hover))
+        .child(cell(row.name, 72).text_color(t.foreground))
+        .child(cell(row.open && `● ${row.open}`, 72).text_color(t.ansi3))
+        .child(div().flex_1().min_w(0).truncate().child(row.found))
+        .child(cell(row.became, 120))
+        .child(cell(row.files, 64))
+        .child(cell(row.grew, 120));
+    return v_flex()
+      .id("review-rounds")
+      .relative()
+      .flex_none()
+      .h(Math.min(rows.length, ROUNDS_MOST) * SIDE_ROW + 1)
+      .border_b(1)
+      .border_color(t.border)
+      .bg(t.raised)
+      .child(
+        v_virtual_list(
+          "review-rounds-list",
+          rows.length,
+          SIDE_ROW,
+          (index) => rows[index].key,
+          (range) => rows.slice(range.start, range.end).map(draw),
+        )
+          .size_full()
+          .track_scroll(this.roundsScroll)
+          .on_item_click((key, cx) => {
+            const row = rows.find((row) => row.key === key);
+            if (row) this.go(row.n, cx);
+          }),
+      )
+      .child(
+        Scrollbar.vertical("review-rounds-list")
+          .viewport_from_layout()
+          .absolute()
+          .inset_0(),
+      );
   }
 
   /**
@@ -1305,7 +1449,7 @@ export default class HeelrReview extends View {
     if (open) this.handle.focus();
     else {
       this.mode = { kind, id: thread.id };
-      this.placed = { where, round: thread.round };
+      this.placed = { where, round: thread.round, thread };
       this.shut[thread.id] = false;
       this.input.set_value(text);
       this.showComposer = true;
@@ -1500,6 +1644,7 @@ export default class HeelrReview extends View {
     this.placed = null;
     this.removing = null;
     this.finish = null;
+    this.choosing = null;
     this.sendError = null;
     this.notice = null;
     this.input.set_value("");
@@ -1564,7 +1709,7 @@ export default class HeelrReview extends View {
       this.input.focus();
       return cx.notify();
     }
-    const thread = "id" in mode ? threadOf(this.diff, mode.id) : null;
+    const thread = this.composedIn(mode);
     const { where, round } = placed;
     const at = { round, place, thread };
     const text = this.input.value();
@@ -1590,6 +1735,16 @@ export default class HeelrReview extends View {
       },
       name === "ask" ? SUBMIT_TIMEOUT_MS : undefined,
     );
+  }
+
+  /**
+   * The thread the composer is open in. Another round than the one it was opened in might
+   * not hold it.
+   * @param {Mode} mode
+   */
+  composedIn(mode) {
+    if (!("id" in mode)) return null;
+    return threadOf(this.diff, mode.id) ?? this.placed?.thread ?? null;
   }
 
   /**
@@ -1879,7 +2034,7 @@ export default class HeelrReview extends View {
    */
   composerFoot(mode, buttons, t, live) {
     const round = this.diff?.round ?? 0;
-    const thread = "id" in mode ? threadOf(this.diff, mode.id) : null;
+    const thread = this.composedIn(mode);
     const place = this.place ?? (thread ? placeFor(thread) : placeOfFile(null));
     const says = composerLabel(
       mode,
@@ -3002,14 +3157,34 @@ export default class HeelrReview extends View {
         // The app doesn't say on X11 that a key is held, so the pane remembers it.
         const again = event.is_held || this.down === event.key;
         this.down = event.key;
-        const open = this.mode || this.finish || this.typing || this.sides;
+        const { control, alt, platform } = event.modifiers;
+        if (
+          this.choosing !== null &&
+          (!this.typing || event.key === "escape")
+        ) {
+          const does =
+            control || alt || platform
+              ? null
+              : roundsKey(event.key, this.rounds, this.choosing);
+          if (does === "close") this.chooseRound(cx);
+          else if (does && "show" in does) this.go(does.show, cx);
+          else if (does) {
+            this.choosing = does.at;
+            this.markRound();
+            cx.notify();
+          }
+          cx.stop_propagation();
+          return;
+        }
+        // The composer isn't drawn until the diff is here, so no key closes it unseen.
+        const open =
+          this.diff && (this.mode || this.finish || this.typing || this.sides);
         if (event.key === "escape" && open) {
           if (!this.going()) this.dismiss();
           cx.stop_propagation();
           cx.notify();
           return;
         }
-        const { control, platform } = event.modifiers;
         if (event.key === "enter" && (control || platform) && this.finish) {
           this.submit(cx);
           cx.stop_propagation();
@@ -3051,6 +3226,7 @@ export default class HeelrReview extends View {
           cx.notify();
         } else if (action === "viewed") this.setViewed(cx);
         else if (action === "list") this.hide(cx);
+        else if (action === "rounds") this.chooseRound(cx);
         else if (action === "file" || action === "file-back")
           this.step(action === "file-back", cx);
         else if (action === "note" || action === "note-back")
@@ -3069,8 +3245,6 @@ export default class HeelrReview extends View {
       .bg(t.background)
       .text_color(t.foreground)
       .text_size(13);
-    const chip = (/** @type {string} */ text) =>
-      this.chip({ text, colour: "muted" }, t);
     const header = (/** @type {string} */ name) =>
       h_flex()
         .h(44)
@@ -3092,15 +3266,9 @@ export default class HeelrReview extends View {
 
     if (!where) return root.child(header("")).child(message("No space", t.dim));
     if (!this.diff) {
-      const round =
-        this.round === null
-          ? header("")
-          : header("")
-              .child(chip(`Round ${this.round}`))
-              .child(div().flex_1())
-              .child(this.button("Latest", t, null));
       return root
-        .child(round)
+        .child(header("").child(this.roundControl(t)))
+        .when(this.choosing !== null, (el) => el.child(this.roundList(t)))
         .child(
           this.error
             ? message(this.error, t.blocked)
@@ -3294,7 +3462,7 @@ export default class HeelrReview extends View {
       root
         .child(
           header(diff.worktree)
-            .child(chip(`Round ${diff.round}`))
+            .child(this.roundControl(t))
             .child(
               div()
                 .flex_1()
@@ -3303,12 +3471,6 @@ export default class HeelrReview extends View {
                 .text_size(11)
                 .text_color(t.muted)
                 .child(headline(diff)),
-            )
-            .when(diff.round > 1, (el) =>
-              el.child(this.button("Earlier", t, diff.round - 1)),
-            )
-            .when(this.round !== null, (el) =>
-              el.child(this.button("Latest", t, null)),
             )
             .child(this.layoutSwitch(t))
             .child(
@@ -3330,6 +3492,7 @@ export default class HeelrReview extends View {
               ),
             ),
         )
+        .when(this.choosing !== null, (el) => el.child(this.roundList(t)))
         .when(this.finish !== null, (el) =>
           el.child(this.finishList(diff, this.finish ?? diff.finish, t)),
         )
@@ -3814,15 +3977,5 @@ export default class HeelrReview extends View {
             .child(key ?? ""),
         ),
       );
-  }
-
-  /**
-   * A button that shows another round. null is the latest.
-   * @param {string} label
-   * @param {Theme} t
-   * @param {number | null} round
-   */
-  button(label, t, round) {
-    return this.push(label, t, (_event, cx) => this.go(round, cx));
   }
 }
