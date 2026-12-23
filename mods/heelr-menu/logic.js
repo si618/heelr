@@ -870,9 +870,8 @@ const ICONS = {
 };
 
 /**
- * A dialog's sections. `mark` is the triangle beside one: red with what's wrong there,
- * else the warning colour with what's still to choose, or null. `off` is why all of one is
- * greyed, or null.
+ * A dialog's sections. `mark` is the triangle beside one, red for what's wrong and the
+ * warning colour for what's still to choose. `off` is why all of one is greyed.
  * @param {NewSetting[]} settings
  * @param {Record<string, string>} changed
  * @param {Problem[]} problems

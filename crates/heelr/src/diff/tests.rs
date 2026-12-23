@@ -84,7 +84,10 @@ fn reading_takes_the_engineers_layout_and_colours_in_a_demo_with_real_agents_alo
     assert_eq!(real, ["split", "blue-orange"]);
     assert_eq!(fake, ["unified", "green-red"]);
     let said = wrong.settings_error.unwrap();
-    assert!(said.ends_with("`auto`. This review uses the default layout and colours."));
+    assert!(
+        said.ends_with("`auto`. This review uses the default layout and colours."),
+        "{said}"
+    );
 }
 
 #[test]
