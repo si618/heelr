@@ -138,6 +138,24 @@ mod tests {
     }
 
     #[test]
+    fn size_of_stops_at_the_most_lines_a_count_holds() {
+        let change = |added, deleted| Change {
+            path: "a.rs".to_string(),
+            old_path: None,
+            added,
+            deleted,
+        };
+
+        let size = Size::of(&[
+            change(Some(u32::MAX), Some(2)),
+            change(None, None),
+            change(Some(1), Some(3)),
+        ]);
+
+        assert_eq!((size.files, size.added, size.deleted), (3, u32::MAX, 5));
+    }
+
+    #[test]
     fn of_gives_how_much_each_change_grew_since_the_round_before() {
         let rounds = [
             round(1, Some((2, 10, 5))),
