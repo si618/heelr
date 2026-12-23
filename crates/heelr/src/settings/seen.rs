@@ -56,7 +56,7 @@ pub(crate) fn compare(space: &Space, place: &Place, at: u64) -> anyhow::Result<V
                     at,
                     format!(
                         "{error:#}, so Heelr ignores the whole file at the session level: `heelr settings set --space {}` writes it afresh",
-                        space_id(space)
+                        place.space
                     ),
                 )];
                 post(space, &news, &mut copy, &text, &path)?;
@@ -110,15 +110,6 @@ pub(super) fn open_copy(path: &Path) -> Result<(File, String), Error> {
     let mut text = String::new();
     copy.read_to_string(&mut text).map_err(failed)?;
     Ok((copy, text))
-}
-
-/// The space's id: its folder's name.
-fn space_id(space: &Space) -> String {
-    space
-        .dir()
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// Posts `news` in `space`, and then makes the locked `copy` at `path` hold `text`. In that

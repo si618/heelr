@@ -45,7 +45,7 @@ pub(crate) fn command(hc: &HcCli, command: SettingsCommand) -> anyhow::Result<(S
     };
     let id = heelr::hc::space_id(&id);
     let root = state::root_from_env()?;
-    let place = settings::Place::session(&state::Space::own(&root, id)?);
+    let place = settings::Place::named(&root, id)?;
     let mut written = settings::write(hc, by, &place, &[(key, value.clone())], run::now())?;
     let change = written
         .changes

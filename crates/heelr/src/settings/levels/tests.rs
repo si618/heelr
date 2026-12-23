@@ -299,6 +299,49 @@ fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
 }
 
 #[test]
+fn named_is_the_level_a_demo_with_real_agents_reads_and_its_news_names_that_space() {
+    let root = tempfile::tempdir().unwrap();
+    let place_in = |space: &str, fake: bool| {
+        let demo = Demo {
+            space: space.to_string(),
+            folder: demo_folder(root.path()),
+            at: 7,
+            fake,
+        };
+        let pointer = Space::own(root.path(), space).unwrap().demo_pointer();
+        write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+        Place::named(root.path(), space).unwrap()
+    };
+    let real = place_in("heelr-demo", false);
+    let fake = place_in("heelr-demo-fake", true);
+    let demo = Space::new(root.path(), "heelr-demo").unwrap();
+    set(&real, Key::ReviewRounds, Some(Value::Count(5)), 1);
+    let start = levels(&demo, 1).unwrap();
+    fs::write(&real.file, "{ half").unwrap();
+
+    let broken = levels(&demo, 2).unwrap();
+    set(&real, Key::ReviewVerifiers, Some(Value::Count(2)), 3);
+    let fixed = levels(&demo, 4).unwrap();
+
+    assert_eq!(real.file, root.path().join("demo/state").join(FILE));
+    let own = root.path().join("spaces/heelr-demo-fake").join(FILE);
+    assert_eq!(fake.file, own);
+    assert_eq!(start.session, rounds(5));
+    let told = broken.news[0].to_text();
+    assert!(
+        told.contains("`heelr settings set --space heelr-demo` writes it afresh"),
+        "{told}"
+    );
+    assert_eq!(fixed.session.review_verifiers, Some(2));
+    // The value the broken file dropped is news, with the command that sets it again.
+    let news = fs::read_to_string(demo.news().path()).unwrap();
+    assert!(
+        news.contains("--space heelr-demo review.rounds 5"),
+        "{news}"
+    );
+}
+
+#[test]
 fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo_with_fake_agents() {
     let (root, space) = space();
     set(

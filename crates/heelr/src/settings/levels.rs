@@ -61,6 +61,8 @@ pub struct Change {
 pub struct Place {
     pub level: Level,
     pub file: PathBuf,
+    /// The id `--space` takes for a session level's space. Empty at the user level.
+    pub(super) space: String,
 }
 
 impl Place {
@@ -69,15 +71,37 @@ impl Place {
         Self {
             level: Level::User,
             file: file.to_path_buf(),
+            space: String::new(),
         }
     }
 
-    /// The session level of `space`, in its own state folder.
+    /// The session level of `space`, in its own state folder, or in its demo's.
     pub fn session(space: &Space) -> Self {
+        let folder = || Some(space.dir().file_name()?.to_string_lossy().into_owned());
         Self {
             level: Level::Session,
             file: space.dir().join(FILE),
+            space: match space.demo() {
+                Some(demo) => demo.space.clone(),
+                None => folder().unwrap_or_default(),
+            },
         }
+    }
+
+    /// The session level that `--space <space>` names, under `root`: a demo's while the space
+    /// runs one with real agents. One with fake agents reads no level, so it's the space's own.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SpaceName`] when `space` can't be a folder name, and [`Error::State`]
+    /// when its `demo.json` can't be read.
+    pub fn named(root: &Path, space: &str) -> Result<Self, Error> {
+        let shown = Space::new(root, space)?;
+        Ok(if shown.demo().is_some_and(|demo| demo.fake) {
+            Self::session(&Space::own(root, space)?)
+        } else {
+            Self::session(&shown)
+        })
     }
 
     /// The level's change log.
@@ -332,10 +356,6 @@ fn post_dropped(place: &Place, dropped: &[Change], at: u64) -> anyhow::Result<()
     let Some(folder) = place.file.parent() else {
         return Ok(());
     };
-    let space = folder
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let news = Log::new(folder.join(NEWS));
     for change in dropped {
         let (Some(key), Some(value)) = (Key::from_name(&change.key), &change.old) else {
@@ -347,7 +367,7 @@ fn post_dropped(place: &Place, dropped: &[Change], at: u64) -> anyhow::Result<()
                 "`{name}` was {value} at the {level} level, and writing its file afresh dropped it, so Heelr no longer counts it: set it again with `{command}`",
                 name = change.key,
                 level = place.level,
-                command = set_command(place.level, &space, key, Some(value)),
+                command = set_command(place.level, &place.space, key, Some(value)),
             ),
         ))?;
     }
