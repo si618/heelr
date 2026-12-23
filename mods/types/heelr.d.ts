@@ -947,7 +947,13 @@ too_large: boolean,
  * whether or not the rows are here, so a surface can tell that a later round changed
  * the file again.
  */
-digest: string, rows: Array<DiffRow>, path: string, 
+digest: string, 
+/**
+ * How many lines the snapshot's file has, so a surface knows the largest number a gap
+ * can show. `None` for an added or a deleted file, whose rows are all its lines, and
+ * for a binary one.
+ */
+lines: number | null, rows: Array<DiffRow>, path: string, 
 /**
  * The path it had before, when it was renamed.
  */

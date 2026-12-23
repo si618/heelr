@@ -366,8 +366,28 @@ const AS_STORED: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=sho
 ///
 /// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
 pub fn changes(root: &Path, from: &str, to: &str) -> anyhow::Result<Vec<Change>> {
+    changes_of(root, from, to, &[])
+}
+
+/// The files at `paths` as `commit` holds them, each with all its lines as `added`. The
+/// paths go to git 100 at a time, because Windows limits how long a command is.
+///
+/// # Errors
+///
+/// Returns [`Error::Git`] when `git diff` fails, and [`Error::GitNotStarted`] when git can't start.
+pub fn sizes(root: &Path, commit: &str, paths: &[&str]) -> anyhow::Result<Vec<Change>> {
+    let mut sizes = Vec::new();
+    for paths in paths.chunks(100) {
+        sizes.extend(changes_of(root, EMPTY_TREE, commit, paths)?);
+    }
+    Ok(sizes)
+}
+
+/// What [`changes`] gives, for the files at `paths` alone, or for every file with none.
+fn changes_of(root: &Path, from: &str, to: &str, paths: &[&str]) -> anyhow::Result<Vec<Change>> {
     let [no_ext_diff, no_textconv, submodule] = AS_STORED;
-    let args = [
+    let mut args = vec![
+        "--literal-pathspecs",
         "diff",
         "--numstat",
         "-z",
@@ -379,6 +399,7 @@ pub fn changes(root: &Path, from: &str, to: &str) -> anyhow::Result<Vec<Change>>
         to,
         "--",
     ];
+    args.extend(paths);
     Ok(parse_changes(&git(root, &args, None)?))
 }
 

@@ -54,6 +54,16 @@ fn of_round_gives_three_lines_around_a_change_when_no_file_is_expanded() {
 }
 
 #[test]
+fn of_round_counts_every_line_of_a_file_whose_diff_shows_part_of_it() {
+    let (_state, repo, space) = long_files();
+
+    let diff = expanded(&space, &repo, &[]);
+
+    let lines = ["long.txt", "new.txt", "work.txt"].map(|path| file_of(&diff, path).lines);
+    assert_eq!(lines, [Some(20), Some(20), None]);
+}
+
+#[test]
 fn of_round_gives_every_line_of_a_file_it_is_asked_to_expand_and_of_no_other() {
     let (_state, repo, space) = long_files();
 
