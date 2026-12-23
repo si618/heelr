@@ -47,6 +47,7 @@ import {
   effective,
   folderProblem,
   formKey,
+  lateSpace,
   madeSpace,
   newSpaceArgs,
   parseDemoStatus,
@@ -629,36 +630,93 @@ test("newSpaceArgs names the machine, this computer included, and a name only wh
   });
 });
 
-test("madeSpace finds the space that wasn't there, on the machine and by the name", () => {
-  const space = (
-    /** @type {string} */ id,
-    /** @type {string} */ name,
-    machine = /** @type {string | null} */ (null),
-  ) => ({ id, name, machine });
-  const now = [
-    space("old", "Shop"),
-    space("box/far", "Shop", "box"),
-    space("other", "Else"),
-    space("new", "Shop"),
-  ];
-
-  assert.equal(madeSpace(["old"], now, null, "Shop"), "new");
-  assert.equal(madeSpace(["old"], now, null, ""), "other");
-  assert.equal(madeSpace(["old"], now, "box", " Shop "), "box/far");
-  assert.equal(madeSpace(["old", "new"], now, null, "Shop"), null);
+/** @param {Partial<import("./logic.js").OpenSpace>} [over] */
+const openSpace = (over = {}) => ({
+  id: "new",
+  name: "Shop",
+  folder: "/src/shop",
+  machine: /** @type {string | null} */ (null),
+  ...over,
+});
+/** @param {Partial<import("./logic.js").Asked>} [over] */
+const asked = (over = {}) => ({
+  before: ["old"],
+  folder: "/src/shop",
+  name: "Shop",
+  machine: /** @type {string | null} */ (null),
+  ...over,
 });
 
-test("sentForm keeps the form of the press, and the name a late space was asked for", () => {
+test("madeSpace takes a new space with the machine, folder, and name asked for", () => {
+  const others = [
+    openSpace({ id: "old" }),
+    openSpace({ id: "box/far", machine: "box" }),
+    openSpace({ id: "other", folder: "/src/else" }),
+    openSpace({ id: "named", name: "Else" }),
+  ];
+
+  assert.equal(madeSpace(asked(), others), null);
+  assert.equal(
+    madeSpace(asked({ name: " Shop " }), [...others, openSpace()]),
+    "new",
+  );
+  assert.equal(madeSpace(asked({ machine: "box" }), others), "box/far");
+  assert.equal(madeSpace(asked({ name: "" }), others), "named");
+});
+
+test("madeSpace reads a folder with and without its last slash as one", () => {
+  const made = [openSpace({ folder: "/src/shop/" })];
+
+  assert.equal(madeSpace(asked(), made), "new");
+  assert.equal(
+    madeSpace(asked({ folder: " /src/shop// " }), [openSpace()]),
+    "new",
+  );
+  assert.equal(madeSpace(asked({ folder: "/src/shop-2" }), made), null);
+});
+
+test("madeSpace takes none when two could be the one asked for", () => {
+  const two = [openSpace(), openSpace({ id: "newer" })];
+
+  assert.equal(madeSpace(asked(), two), null);
+});
+
+test("lateSpace goes on with a late space only while the form asks for the same", () => {
+  const late = (
+    /** @type {Partial<import("./logic.js").SpaceForm>} */ over,
+    /** @type {string | null} */ machine = null,
+  ) =>
+    lateSpace(asked(), form({ name: "Shop", ...over }), machine, [openSpace()]);
+
+  assert.equal(late({}), "new");
+  assert.equal(late({ folder: "/src/shop/", name: " Shop" }), "new");
+  assert.equal(late({ folder: "/src/else" }), null);
+  assert.equal(late({ name: "Else" }), null);
+  assert.equal(late({ name: "" }), null);
+  assert.equal(late({}, "box"), null);
+});
+
+test("lateSpace takes nothing before a press has asked, nor a space of another folder", () => {
+  const typed = form({ name: "" });
+
+  assert.equal(lateSpace(null, typed, null, [openSpace()]), null);
+  assert.equal(
+    lateSpace(asked({ name: "" }), typed, null, [
+      openSpace({ folder: "/src/else" }),
+    ]),
+    null,
+  );
+});
+
+test("sentForm keeps the form of the press, whatever is edited after", () => {
   const typed = form({ name: "Shop", changed: { "models.worker": "opus" } });
 
-  const sent = sentForm(typed, null);
+  const sent = sentForm(typed);
   typed.name = "Shops";
   typed.changed["models.worker"] = "haiku";
 
   assert.equal(sent.name, "Shop");
   assert.deepEqual(sent.changed, { "models.worker": "opus" });
-  assert.equal(sentForm(typed, "Shop").name, "Shop");
-  assert.equal(sentForm(typed, "").name, "");
 });
 
 test("folderProblem takes a full path on any platform, and nothing else", () => {

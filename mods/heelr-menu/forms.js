@@ -42,6 +42,7 @@ import {
   formKey,
   formLayout,
   listKey,
+  lateSpace,
   madeSpace,
   modelChoices,
   modelName,
@@ -306,13 +307,9 @@ function startSpace(view, cx) {
     return void cx.notify();
   }
   const where = machine();
-  // A space the app made after the last press gave up is gone on with, not made again.
-  const { before, name } = view.asked ?? { before: [], name: "" };
-  const late =
-    view.asked && !view.made ? madeSpace(before, spaces(), where, name) : null;
-  view.made ??= late;
-  const sent = sentForm(view.form, late && name);
-  view.form = sent;
+  view.made ??= lateSpace(view.asked, view.form, where, spaces());
+  view.asked = null;
+  const sent = sentForm(view.form);
   // No field is there to type in until the start ends.
   view.handle?.focus();
   view.nudge = null;
@@ -338,11 +335,17 @@ function startSpace(view, cx) {
     view.folderError = null;
     if (!view.made) {
       const before = spaces().map((space) => space.id);
-      view.asked = { before, name: sent.name };
+      const asked = {
+        before,
+        folder: sent.folder,
+        name: sent.name,
+        machine: where,
+      };
+      view.asked = asked;
       run("space.new", newSpaceArgs(sent, where));
       for (let step = 0; step < MADE_STEPS && !view.made; step += 1) {
         await cx.sleep(100);
-        view.made = madeSpace(before, spaces(), where, sent.name);
+        view.made = madeSpace(asked, spaces());
       }
       if (!view.made) return stop("The app made no space, so nothing started");
       cx.notify();
@@ -1046,7 +1049,8 @@ export function spacePage(view, t, size) {
   const browse = (/** @type {Context} */ cx) =>
     cx.spawn(async (cx) => {
       const folder = await pickFolder({ prompt: "Choose" });
-      if (folder !== null) chose(folder, cx);
+      // A start that began while the picker was open keeps its folder.
+      if (folder !== null && !view.busy) chose(folder, cx);
     });
   // The picker is this machine's, so another machine's folder is typed or picked.
   const browses = !machine();

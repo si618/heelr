@@ -988,32 +988,49 @@ export function folderNote(folder, spaces, machine, run) {
 }
 
 /**
- * The id of the space the app made, as `spaces()` gives it: one on `machine` that wasn't
- * there before, with the name asked for. Null while the app hasn't made it.
- * @param {string[]} before The ids there were.
- * @param {{ id: string, name: string, machine: string | null }[]} now
- * @param {string | null} machine
- * @param {string} name Empty when none was asked for.
+ * @typedef {{ before: string[], folder: string, name: string, machine: string | null }} Asked
+ * What a press asked the app for, with the ids of the spaces there were before it.
  */
-export function madeSpace(before, now, machine, name) {
-  const made = now.find(
+
+/**
+ * The id of the space the app made for `asked`, or null unless exactly one could be it.
+ * The app gives a space's folder as it was asked for, so only a last slash can differ.
+ * @param {Asked} asked
+ * @param {Omit<OpenSpace, "active">[]} now
+ */
+export function madeSpace(asked, now) {
+  const name = asked.name.trim();
+  const made = now.filter(
     (space) =>
-      !before.includes(space.id) &&
-      space.machine === machine &&
-      (name.trim() === "" || space.name === name.trim()),
+      !asked.before.includes(space.id) &&
+      space.machine === asked.machine &&
+      plainFolder(space.folder) === plainFolder(asked.folder) &&
+      (name === "" || space.name === name),
   );
-  return made?.id ?? null;
+  return made.length === 1 ? made[0].id : null;
 }
 
 /**
- * The form as `Start` was pressed, which the whole start uses. A space the app made after
- * the last press gave up keeps the name it was asked for.
+ * The space a press goes on with: the one the last press asked for, made after the dialog
+ * stopped waiting, while the form still asks for the same. Null makes a new one, because
+ * taking somebody else's space is worse than leaving one to close.
+ * @param {Asked | null} asked
  * @param {SpaceForm} form
- * @param {string | null} late The name asked for, or null with no such space.
- * @returns {SpaceForm}
+ * @param {string | null} machine
+ * @param {Omit<OpenSpace, "active">[]} now
  */
-export function sentForm(form, late) {
-  return { ...form, name: late ?? form.name, changed: { ...form.changed } };
+export function lateSpace(asked, form, machine, now) {
+  const same =
+    asked !== null &&
+    asked.machine === machine &&
+    asked.name.trim() === form.name.trim() &&
+    plainFolder(asked.folder) === plainFolder(form.folder);
+  return same ? madeSpace(asked, now) : null;
+}
+
+/** The form as `Start` was pressed, which the whole start uses. @param {SpaceForm} form */
+export function sentForm(form) {
+  return { ...form, changed: { ...form.changed } };
 }
 
 /**
