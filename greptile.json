@@ -28,9 +28,6 @@
     ],
     "other": [
       {
-        "content": "The Rust code follows the Awesome Humans of Rust conventions, which https://awesome-humans.net/rust/llms.txt links. Where AGENTS.md says something different, AGENTS.md wins."
-      },
-      {
         "content": "docs/ holds one file for each area as built, with its dated history. A change that alters what a heelr command or a mod does updates that area's file in the same pull request."
       }
     ],
@@ -54,6 +51,10 @@
       {
         "rule": "Check the Code and Tests sections of AGENTS.md: one topic per module, no shell called from Rust, no path built by joining strings, unit tests in the file they test, test names without a test_ prefix, and assert_eq! instead of assert!(a == b).",
         "scope": ["crates/**"]
+      },
+      {
+        "rule": "Judge Rust changes by the Awesome Humans of Rust conventions, which https://awesome-humans.net/rust/llms-simon-mckenna.txt links with the simon-mckenna house profile, as the Rust section of REVIEW.md says.",
+        "scope": ["crates/**", "Cargo.toml", "rust-toolchain.toml", "deny.toml"]
       },
       {
         "rule": "A mod calls the heelr CLI and never writes state itself. Its decisions belong in logic.js, where a test reaches them, and its JavaScript gives each function's parameters their types in a JSDoc comment.",
