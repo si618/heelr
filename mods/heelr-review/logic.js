@@ -2224,11 +2224,13 @@ export function fileAfter(order, path, back = false) {
  * @param {TreeLook} look
  * @param {string | null} from
  * @param {string | null} to
+ * @param {string | null} [waiting] The row a hidden list hasn't scrolled to yet.
  * @returns {{ closed: Record<string, boolean>, row: string | null }}
  */
-export function follow(diff, look, from, to) {
+export function follow(diff, look, from, to, waiting = null) {
   const { filter = "", closed = {} } = look;
-  if (to === null || to === from) return { closed, row: null };
+  if (to === from) return { closed, row: waiting };
+  if (to === null) return { closed, row: null };
   // A filter opens every folder itself, so the ones you closed stay closed under it.
   const kept = filter.trim()
     ? closed

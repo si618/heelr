@@ -1587,6 +1587,15 @@ test("follow stays where it is for the same file, the whole change, and one that
   assert.deepEqual(follow(scattered(), { closed }, SKILL, "gone/a"), stays);
 });
 
+test("follow keeps a hidden list's waiting row for the same file, and drops it for another page", () => {
+  const goes = (/** @type {string | null} */ to) =>
+    follow(scattered(), {}, SKILL, to, `file|${SKILL}`).row;
+
+  assert.equal(goes(SKILL), `file|${SKILL}`);
+  assert.equal(goes(null), null);
+  assert.equal(goes(".gitignore"), "file|.gitignore");
+});
+
 test("follow leaves a filter's list alone unless it has the file", () => {
   const look = { filter: "planner", closed: { ".claude/": true } };
 

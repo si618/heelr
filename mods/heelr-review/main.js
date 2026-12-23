@@ -986,7 +986,13 @@ export default class HeelrReview extends View {
   show(path, cx) {
     if (this.diff) {
       const look = { filter: this.filter.value(), closed: this.closed };
-      const { closed, row } = follow(this.diff, look, this.file, path);
+      const { closed, row } = follow(
+        this.diff,
+        look,
+        this.file,
+        path,
+        this.follows,
+      );
       this.closed = closed;
       this.follows = row;
     }
