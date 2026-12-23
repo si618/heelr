@@ -38,8 +38,10 @@ mod sample;
 mod script;
 
 pub use end::{Ended, end};
-use options::MOST_TASKS;
+pub(crate) use options::MOST_TASKS;
 pub use options::Options;
+#[cfg(test)]
+pub(crate) use script::TASKS;
 pub(crate) use script::{fake_finder, fake_reading, fake_reflecting, fake_verifying};
 use script::{fake_route, route, works};
 

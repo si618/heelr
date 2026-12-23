@@ -313,8 +313,8 @@ pub(crate) enum Command {
         /// Fake agents take its reviewers, and play the same script
         #[arg(long, value_name = "NAME", add = ArgValueCompleter::new(playbook_names))]
         playbook: Option<String>,
-        /// Set a model, or how many rounds or verifiers a review has, for this demo alone. Give it once for each
-        /// setting. Refused with `--fake`, and in a terminal that carries `heelr.role`
+        /// Set a model, or a review's rounds or verifiers, for this demo alone. Give it once for
+        /// each setting. Refused with `--fake`, and in a terminal that carries `heelr.role`
         #[arg(long = "set", value_name = "KEY=VALUE", value_parser = setting_pair)]
         set: Vec<(settings::Key, settings::Value)>,
         /// What a worker does in the sample repository, in one line. Give it once for each run,

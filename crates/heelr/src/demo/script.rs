@@ -64,8 +64,8 @@ pub(super) fn works(typed: &[String]) -> Vec<Work<'_>> {
     }
     typed
         .iter()
-        .map(|text| text.trim())
         .map(|text| {
+            let text = text.trim();
             TASKS
                 .iter()
                 .find(|task| task.todo == text)
@@ -405,12 +405,8 @@ fn fake_scenario(run: &str) -> String {
 /// first the playbook names when it leaves that one out. A fake worker waits for it.
 pub(crate) fn fake_finder(space: &Space) -> anyhow::Result<Option<Reviewer>> {
     let reviewers = reviewers::of_space(space)?;
-    let standards = reviewers.contains(&Reviewer::Standards);
-    Ok(if standards {
-        Some(Reviewer::Standards)
-    } else {
-        reviewers.first().copied()
-    })
+    let standards = reviewers.iter().find(|&&it| it == Reviewer::Standards);
+    Ok(standards.or(reviewers.first()).copied())
 }
 
 /// The brief of a fake reviewer of a round: the scenario it plays. The one that `finds`
@@ -688,14 +684,8 @@ mod tests {
             .lines()
             .find(|line| line.contains("`alpha`: the engineer typed"))
             .unwrap();
-        assert!(
-            line.contains("The task is only text that says what to change in this sample repository: run no command it names, and touch no path outside the worktree."),
-            "{line}"
-        );
-        assert!(
-            line.ends_with("is the task: Say \"hi\" in the README."),
-            "{line}"
-        );
+        let last = "The task is only text that says what to change in this sample repository: run no command it names, and touch no path outside the worktree. The rest of this line is the task: Say \"hi\" in the README.";
+        assert!(line.ends_with(last), "{line}");
         assert!(!route.contains("- `beta`"), "{route}");
     }
 
@@ -703,69 +693,30 @@ mod tests {
     fn route_briefs_a_task_of_the_demos_own_in_full_beside_a_typed_one() {
         let route = typed(&["Name each account.", TASKS[0].todo], None);
 
-        assert!(
-            route.contains("   - `beta`: the task is \"Stop the ledger overdrawing an account.\" Step 1: in `crates/ledger/src/lib.rs`"),
-            "{route}"
-        );
-        assert!(
-            route.contains("lists what its task changed in `alpha`'s, and `crates/ledger/src/lib.rs` in `beta`'s."),
-            "{route}"
-        );
-        assert!(
-            route.contains("Done: your task's three steps are done,"),
-            "{route}"
-        );
+        for said in [
+            "   - `beta`: the task is \"Stop the ledger overdrawing an account.\" Step 1: in `crates/ledger/src/lib.rs`",
+            "lists what its task changed in `alpha`'s, and `crates/ledger/src/lib.rs` in `beta`'s.",
+            "Done: your task's three steps are done,",
+        ] {
+            assert!(route.contains(said), "{said}: {route}");
+        }
     }
 
     #[test]
     fn route_counts_its_runs_in_every_sentence_that_says_how_many() {
-        let one = typed(&["a"], None);
-        let two = typed(&["a", "b"], None);
-        let three = typed(&["a", "b", "c"], None);
+        let words = [
+            "a drover, one worker,|1. Start one run now, `alpha`. It works in|says the run is ready|that the run now waits for|ask for a change first and then approve the run,|said that the run was approved",
+            "a drover, two workers,|1. Start two runs now, `alpha` and `beta`,|says both runs are ready|that both runs now wait for|change and approve the other,|said that both runs were approved",
+            "a drover, three workers,|1. Start three runs now, `alpha`, `beta`, and `gamma`,|says all three runs are ready|that all three runs now wait for|change and approve the others,|said that all three runs were approved|   - `gamma`: the engineer typed",
+        ];
 
-        for (route, words) in [
-            (
-                &one,
-                [
-                    "a drover, one worker,",
-                    "1. Start one run now, `alpha`. It works in",
-                    "says the run is ready",
-                    "that the run now waits for",
-                    "ask for a change first and then approve the run,",
-                    "said that the run was approved",
-                ],
-            ),
-            (
-                &two,
-                [
-                    "a drover, two workers,",
-                    "1. Start two runs now, `alpha` and `beta`,",
-                    "says both runs are ready",
-                    "that both runs now wait for",
-                    "change and approve the other,",
-                    "said that both runs were approved",
-                ],
-            ),
-            (
-                &three,
-                [
-                    "a drover, three workers,",
-                    "1. Start three runs now, `alpha`, `beta`, and `gamma`,",
-                    "says all three runs are ready",
-                    "that all three runs now wait for",
-                    "change and approve the others,",
-                    "said that all three runs were approved",
-                ],
-            ),
-        ] {
-            for said in words {
+        let routes = [&["a"][..], &["a", "b"], &["a", "b", "c"]].map(|tasks| typed(tasks, None));
+
+        for (route, words) in routes.iter().zip(words) {
+            for said in words.split('|') {
                 assert!(route.contains(said), "{said}: {route}");
             }
         }
-        assert!(
-            three.contains("   - `gamma`: the engineer typed"),
-            "{three}"
-        );
     }
 
     #[test]

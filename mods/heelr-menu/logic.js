@@ -31,7 +31,7 @@ export const MENU_ROW = 30;
 export const KEYS = [
   [
     "A button's bolder letter",
-    "Press that button, in any dialog but New Space",
+    "Press that button, in any dialog but New Space and Demo's form",
   ],
   ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
   ["Up / Down", "Move in an open list"],
@@ -108,7 +108,7 @@ export const MOD_KEYS = [
     keys: [
       [
         "A button's bolder letter",
-        "Press that button, in any dialog but New Space",
+        "Press that button, in any dialog but New Space and Demo's form",
       ],
       ["Ctrl+Enter / Cmd+Enter", "Start the space, or the demo"],
       ["Up / Down", "Move in an open list"],
@@ -520,20 +520,25 @@ export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
 
 // New Space and Demo.
 
-/** The version of `heelr settings show --json` the New Space dialog reads. */
+/** The version of `heelr settings show --json` New Space and Demo read. */
 export const SETTINGS_SCHEMA = 1;
 
 /** The version of `heelr demo status --json` the Demo dialog reads. */
 export const DEMO_SCHEMA = 1;
 
+/** The tooltip of what is greyed because Heelr lacks it. */
+export const NOT_BUILT = "Not built yet";
+
 /**
- * What `PLAN.md` designs and Heelr hasn't built, as a row of the Demo dialog. Remove a
- * line here when it's built.
- * @type {[string, string][]}
+ * The rows of `Pull request`, from `heelr pr open` in `PLAN.md`, and whether each is a switch.
+ * @type {[string, string, boolean][]}
  */
-export const WIP = [
-  ["Models", "Choose the demo's models. Today it takes your models settings"],
-  ["Pull request", "Hand a run's work over to a Reavr demo"],
+export const PULL_REQUEST = [
+  ["Title", "The worker drafts it", false],
+  ["Description", "The worker drafts it", false],
+  ["Draft", "Open it as a draft", true],
+  ["Push", "Push the branch when the remote doesn't hold it", true],
+  ["Work items", "The Azure DevOps work items to link", false],
 ];
 
 /** @typedef {{ key: string, label: string, about: string, value: number | boolean | string, from?: string | null }} NewSetting */
@@ -569,12 +574,14 @@ export const parseNewSettings = (stdout) =>
 /**
  * Reads the output of `heelr playbook list --json`, which has no schema.
  * @param {string} stdout
- * @returns {{ ok: true, value: { name: string, description: string }[] } | { ok: false, error: string }}
+ * `reviewers` has each playbook's by its name, and nothing from a `heelr` older than it.
+ * @returns {{ ok: true, value: { playbooks: { name: string, description: string }[], reviewers: Record<string, string[]> } } | { ok: false, error: string }}
  */
 export function parsePlaybooks(stdout) {
   try {
-    const { playbooks } = JSON.parse(stdout);
-    if (Array.isArray(playbooks)) return { ok: true, value: playbooks };
+    const { playbooks, reviewers = {} } = JSON.parse(stdout);
+    if (Array.isArray(playbooks))
+      return { ok: true, value: { playbooks, reviewers } };
   } catch {
     // The error below says it.
   }
@@ -796,11 +803,14 @@ export function startProblems(form, folderError, refused) {
     const reason = capitalised(folderError);
     problems.push({ ...space, reason, empty: false, stops: false });
   }
-  if (refused && heldBy(form, refused.field) === refused.value) {
-    const { section, field, reason } = refused;
-    problems.push({ section, field, reason, empty: false, stops: false });
-  }
-  return problems;
+  return [...problems, ...stillRefused(form, refused)];
+}
+
+/** What `heelr` refused, while the form still holds it. @param {SpaceForm} form @param {Refused | null} refused @returns {Problem[]} */
+function stillRefused(form, refused) {
+  if (!refused || heldBy(form, refused.field) !== refused.value) return [];
+  const { section, field, reason } = refused;
+  return [{ section, field, reason, empty: false, stops: false }];
 }
 
 /** Why `Start` is greyed, or null while it can be pressed. @param {Problem[]} problems */
@@ -813,9 +823,10 @@ export function startBlock(problems) {
  * @param {string | null} error What `heelr` said.
  * @param {NewSetting[]} settings
  * @param {SpaceForm} sent
+ * @param {string} [first] The dialog's first section, which has the playbook.
  * @returns {Refused | null}
  */
-export function refusal(error, settings, sent) {
+export function refusal(error, settings, sent, first = "space") {
   if (!error) return null;
   // A failed `hc` command is printed whole, with the drover's task and the first request
   // in it, so nothing from there on names what heelr refused.
@@ -832,7 +843,7 @@ export function refusal(error, settings, sent) {
         ? "folder"
         : null;
   if (!field) return null;
-  const section = named ? sectionOf(field) : "space";
+  const section = named ? sectionOf(field) : first;
   // Short, for a tooltip: the foot shows all that heelr said.
   const value = heldBy(sent, field);
   const label = named
@@ -844,27 +855,39 @@ export function refusal(error, settings, sent) {
   return { section, field, value, reason };
 }
 
+const FAKE_READS_NONE =
+  "Fake agents use no model, and play a script that needs the default review settings";
+
 // Each section's icon. `Review` and `Models` have the one `Heelr Settings` draws for them.
 /** @type {Record<string, string>} */
 const ICONS = {
   space: "mods/workspace-chrome/folder.svg",
+  demo: "mods/workspace-chrome/terminal.svg",
   models: "mods/workspace-chrome/settings.svg",
   review: "mods/heelr-settings/review.svg",
+  pull: "mods/workspace-chrome/git-branch.svg",
   other: "mods/workspace-chrome/layers.svg",
 };
 
 /**
- * The dialog's sections. `mark` is the triangle beside one: red with what's wrong there,
- * else the warning colour with what's still to choose, or null.
+ * A dialog's sections. `mark` is the triangle beside one: red with what's wrong there,
+ * else the warning colour with what's still to choose, or null. `off` is why all of one is
+ * greyed, or null.
  * @param {NewSetting[]} settings
  * @param {Record<string, string>} changed
  * @param {Problem[]} problems
+ * @param {{ fake: boolean } | null} [demo] What the Demo dialog holds, or null in New Space.
  */
-export function spaceSections(settings, changed, problems) {
+export function spaceSections(settings, changed, problems, demo = null) {
   return [
-    { id: "space", title: "Space", rows: [] },
+    demo
+      ? { id: "demo", title: "Demo", rows: [] }
+      : { id: "space", title: "Space", rows: [] },
     ...settingSections(settings, changed),
+    { id: "pull", title: "Pull request", rows: [] },
   ].map(({ id, title, rows }) => {
+    const unread = demo?.fake && rows.length > 0 ? FAKE_READS_NONE : null;
+    const off = id === "pull" ? NOT_BUILT : unread;
     const here = problems.filter((one) => one.section === id);
     const wrong = here.filter((one) => !one.empty);
     const why = (wrong.length ? wrong : here).map((one) => one.reason);
@@ -872,7 +895,7 @@ export function spaceSections(settings, changed, problems) {
       wrong.length ? "blocked" : "ansi3"
     );
     const mark = why.length ? { colour, why: why.join("\n") } : null;
-    return { id, title, icon: ICONS[id], rows, mark };
+    return { id, title, icon: ICONS[id], rows, mark, off };
   });
 }
 
@@ -1147,13 +1170,21 @@ export function upArgs(space, form, settings) {
     ...(form.playbook ? [`--playbook=${form.playbook}`] : []),
     ...(prompt ? [`--prompt=${prompt}`] : []),
     ...(form.debug ? ["--debug"] : []),
-    // A change to a row the folder's settings don't have is shown nowhere, so not sent.
-    ...settings.flatMap(({ key }) => {
-      const value = form.changed[key]?.trim();
-      return value ? ["--set", `${key}=${value}`] : [];
-    }),
+    ...setArgs(form, settings),
   ];
 }
+
+/**
+ * A `--set` for each changed setting. A change to a row that `settings` lacks is shown
+ * nowhere, so it isn't sent.
+ * @param {SpaceForm} form
+ * @param {{ key: string }[]} settings
+ */
+const setArgs = (form, settings) =>
+  settings.flatMap(({ key }) => {
+    const value = form.changed[key]?.trim();
+    return value ? ["--set", `${key}=${value}`] : [];
+  });
 
 /** @typedef {{ ok: true, code: number, stdout: string, stderr: string } | { ok: false, error: string }} Ran */
 
@@ -1213,28 +1244,112 @@ export function upOutcome(ran) {
 export const titleOn = (title, machine) =>
   machine ? `${title} on ${machine}` : title;
 
-/** What the Demo dialog holds. It starts on fake agents, which cost nothing. */
-export const demoForm = () => ({ fake: true, artifact: false, debug: false });
+/** The demo's own tasks. A test compares them with `TASKS` in `demo/script.rs`. */
+export const DEMO_TASKS = [
+  "Stop the ledger overdrawing an account.",
+  "Refuse an order with no lines.",
+];
+
+/** The most tasks a demo takes, as `MOST_TASKS` in `demo/options.rs` says. */
+export const MOST_TASKS = 3;
 
 /**
- * What `heelr demo` runs as. A fake agent can't publish an artifact.
- * @param {ReturnType<typeof demoForm>} form
+ * What the Demo dialog holds beside what it shares with New Space's form. It starts on fake
+ * agents, which cost nothing.
  */
-export function demoArgs(form) {
+export const demoForm = () => ({
+  fake: true,
+  artifact: false,
+  tasks: DEMO_TASKS.join("\n"),
+});
+
+/** The tasks a demo would do: fake agents do its own alone. @param {ReturnType<typeof demoForm>} demo */
+const tasksOf = ({ fake, tasks }) =>
+  fake
+    ? DEMO_TASKS
+    : tasks
+        .split("\n")
+        .map((task) => task.trim())
+        .filter(Boolean);
+
+/**
+ * The settings a demo takes, with what each is when nobody changes it. A demo starts from
+ * Heelr's own review settings, and leaves out how the engineer reads a diff.
+ * @param {(NewSetting & { default?: NewSetting["value"], set?: boolean })[]} settings
+ *   As `heelr settings show` lists them.
+ * @returns {NewSetting[]}
+ */
+export const demoSettings = (settings) =>
+  settings.flatMap((one) => {
+    if (one.key.startsWith("models."))
+      return [{ ...one, from: one.set ? "yours" : "default" }];
+    if (!one.key.startsWith("review.") || typeof one.value !== "number")
+      return [];
+    return [{ ...one, value: one.default ?? one.value, from: "default" }];
+  });
+
+/**
+ * What's to fix in the Demo dialog, as {@link startProblems} says it for New Space.
+ * @param {SpaceForm} form
+ * @param {ReturnType<typeof demoForm>} demo
+ * @param {Refused | null} refused
+ * @returns {Problem[]}
+ */
+export function demoProblems(form, demo, refused) {
+  const count = tasksOf(demo).length;
+  const tasks = { section: "demo", field: "tasks", stops: true };
+  if (count === 0) return [{ ...tasks, reason: "Write a task", empty: true }];
+  if (count > MOST_TASKS) {
+    const reason = `A demo takes ${MOST_TASKS} tasks at most, and this has ${count}`;
+    return [{ ...tasks, reason, empty: false }];
+  }
+  return stillRefused(form, refused);
+}
+
+/**
+ * What `heelr demo` runs as. What fake agents can't take is greyed, so it isn't sent.
+ * @param {ReturnType<typeof demoForm>} demo
+ * @param {SpaceForm} form
+ * @param {{ key: string }[]} settings
+ */
+export function demoArgs(demo, form, settings) {
+  const tasks = tasksOf(demo);
+  const own = tasks.join("\n") === DEMO_TASKS.join("\n");
   return [
     "demo",
     "--json",
-    ...(form.fake ? ["--fake"] : []),
-    ...(!form.fake && form.artifact ? ["--artifact"] : []),
+    ...(form.playbook ? [`--playbook=${form.playbook}`] : []),
     ...(form.debug ? ["--debug"] : []),
+    ...(demo.fake
+      ? ["--fake"]
+      : [
+          ...(demo.artifact ? ["--artifact"] : []),
+          ...(own ? [] : tasks.map((task) => `--task=${task}`)),
+          ...setArgs(form, settings),
+        ]),
   ];
 }
 
-/** What the Demo dialog says of the agents it's about to start. @param {boolean} fake */
-export const demoAgents = (fake) =>
-  fake
-    ? "Fake agents use no model, and finish in about a minute."
-    : "Real agents use your Claude allowance: a drover, two workers, and their reviewers.";
+/**
+ * How many agents a start brings, and what they cost. The verifiers aren't counted, because
+ * they start only for what a review finds.
+ * @param {ReturnType<typeof demoForm>} demo
+ * @param {string[] | undefined} reviewers The playbook's, or undefined until `heelr` lists them.
+ */
+export function demoAgents(demo, reviewers) {
+  const tasks = tasksOf(demo).length;
+  const count = reviewers && 1 + tasks * (1 + reviewers.length);
+  const of = (/** @type {number} */ n, /** @type {string} */ what) =>
+    `${n} ${what}${n === 1 ? "" : "s"}`;
+  const cost = demo.fake
+    ? "They're fake, so they use no model."
+    : "They use your Claude allowance.";
+  if (!count) return { short: "Asking heelr which agents start", long: cost };
+  return {
+    short: `Starts at least ${of(count, demo.fake ? "fake agent" : "real agent")}`,
+    long: `At least ${of(count, "agent")}: a drover, and for each of ${of(tasks, "task")} a worker and ${of(reviewers.length, "reviewer")}. A review that finds something adds verifiers. ${cost}`,
+  };
+}
 
 /**
  * What the foot says while a start waits on an agent that might ask something first. The

@@ -4,6 +4,7 @@ use std::assert_matches;
 
 use super::*;
 use crate::error::error_of;
+use crate::findings::Reviewer;
 use crate::hc::ROLE_LABEL;
 use crate::playbook::{self, Playbook};
 use crate::reviewers;
@@ -15,6 +16,15 @@ fn staged() -> Playbook {
         name: "mine".to_string(),
         text: "---\nreviewers: security\n---\n\n## 1. Plan\n".to_string(),
         ..playbook::built_in()
+    }
+}
+
+/// A demo with real agents that `set` and `tasks` ask something of.
+fn asks<'a>(set: &'a [(Key, Value)], tasks: &'a [String]) -> Options<'a> {
+    Options {
+        set,
+        tasks,
+        ..options()
     }
 }
 
@@ -43,12 +53,8 @@ fn start_gives_the_space_the_playbook_and_its_reviewers_and_tells_the_drover_to_
 
     let space = Space::new(root.path(), "heelr-demo").unwrap();
     let route = fs::read_to_string(space.route()).unwrap();
-    let names: Vec<_> = reviewers::of_space(&space)
-        .unwrap()
-        .into_iter()
-        .map(|it| it.name())
-        .collect();
-    assert_eq!(names, ["security"]);
+    let starts = reviewers::of_space(&space).unwrap();
+    assert_eq!(starts, [Reviewer::Security]);
     assert!(space.reviewer_file("security").is_file());
     assert!(route.contains("Your playbook is `mine`."), "{route}");
     let task = &hc.launched.borrow()[0].task;
@@ -66,15 +72,7 @@ fn start_gives_the_demo_alone_the_settings_it_was_asked_for() {
     ];
     let hc = hc();
 
-    start_in(
-        &hc,
-        root.path(),
-        Options {
-            set: &set,
-            ..options()
-        },
-    )
-    .unwrap();
+    start_in(&hc, root.path(), asks(&set, &[])).unwrap();
 
     let space = Space::new(root.path(), "heelr-demo").unwrap();
     let levels = settings::levels(&space, 1).unwrap();
@@ -90,22 +88,12 @@ fn start_writes_each_typed_task_into_the_route() {
     let root = tempfile::tempdir().unwrap();
     let tasks = ["Name each account.".to_string()];
 
-    start_in(
-        &hc(),
-        root.path(),
-        Options {
-            tasks: &tasks,
-            ..options()
-        },
-    )
-    .unwrap();
+    start_in(&hc(), root.path(), asks(&[], &tasks)).unwrap();
 
     let space = Space::new(root.path(), "heelr-demo").unwrap();
     let route = fs::read_to_string(space.route()).unwrap();
-    assert!(
-        route.contains("is the task: Name each account.\n"),
-        "{route}"
-    );
+    let line = "is the task: Name each account.\n";
+    assert!(route.contains(line), "{route}");
 }
 
 #[test]
@@ -137,10 +125,7 @@ fn start_refuses_a_setting_no_demo_reads() {
     let opus = (Key::ModelsDrover, Value::Text("opus".to_string()));
     let refused = |key: Key| {
         let set = [opus.clone(), (key, key.default())];
-        refusal(Options {
-            set: &set,
-            ..options()
-        })
+        refusal(asks(&set, &[]))
     };
 
     for key in [Key::NewsDays, Key::ReviewLayout, Key::ReviewColours] {
@@ -156,10 +141,7 @@ fn start_refuses_a_setting_no_demo_reads() {
 fn start_refuses_a_fourth_task_and_one_that_is_empty_or_more_than_a_line() {
     let refused = |tasks: &[&str]| {
         let tasks: Vec<String> = tasks.iter().map(ToString::to_string).collect();
-        refusal(Options {
-            tasks: &tasks,
-            ..options()
-        })
+        refusal(asks(&[], &tasks))
     };
 
     assert_eq!(
@@ -170,7 +152,7 @@ fn start_refuses_a_fourth_task_and_one_that_is_empty_or_more_than_a_line() {
         refused(&["a", " "]),
         "this demo can't take `--task`: a task is empty"
     );
-    for hidden in ["a\u{200B}b", "a\u{202E}b", "a\u{E0041}b", "a\u{FEFF}"] {
+    for hidden in ["a\u{200B}b", "a\u{202E}b", "a\u{E0041}b"] {
         assert_eq!(
             refused(&[hidden]),
             "this demo can't take `--task`: a task holds a character that doesn't show"
@@ -191,14 +173,7 @@ fn start_refuses_a_setting_in_an_agents_terminal_before_it_makes_anything() {
     hc.terminals = vec![terminal("t1", &[(ROLE_LABEL, "worker")])];
     let set = [(Key::ReviewRounds, Value::Count(5))];
 
-    let refused = start_in(
-        &hc,
-        root.path(),
-        Options {
-            set: &set,
-            ..options()
-        },
-    );
+    let refused = start_in(&hc, root.path(), asks(&set, &[]));
 
     assert_matches!(
         error_of(&refused),

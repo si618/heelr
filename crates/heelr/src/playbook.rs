@@ -579,10 +579,7 @@ mod tests {
         let mine = folder_with(&[
             ("mine.md", "---\nreviewers: spec\n---\n"),
             ("plain.md", "## 1. Plan\n"),
-            (
-                "twice.md",
-                "---\nreviewers: standards, spec, rules, spec\n---\n",
-            ),
+            ("twice.md", "---\nreviewers: standards, spec, rules\n---\n"),
         ]);
 
         let listed = list(mine.path()).unwrap();

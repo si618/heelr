@@ -89,6 +89,6 @@ fn breaks_line(c: char) -> bool {
 /// Whether `c` hides text or its order from a reader: a zero-width character, a change of
 /// direction, or a tag.
 fn hides(c: char) -> bool {
-    matches!(c, '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
-        | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E0FFF}')
+    matches!(u32::from(c), 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
+        | 0x2060..=0x206F | 0xFEFF | 0xE0000..=0xE0FFF)
 }

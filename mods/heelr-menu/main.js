@@ -125,6 +125,8 @@ export default class HeelrMenu extends View {
     this.settings = [];
     /** @type {{ name: string, description: string }[]} */
     this.playbooks = [];
+    /** Each playbook's reviewers, by its name. @type {Record<string, string[]>} */
+    this.reviewers = {};
     // The space the app made for New Space, so that a second try makes no second one.
     /** @type {string | null} */
     this.made = null;
@@ -139,7 +141,7 @@ export default class HeelrMenu extends View {
     this.readFolder = null;
     /** @type {Map<string, InputState>} */
     this.models = new Map();
-    // New Space's shown section, and the dropdown that's open in it.
+    // The shown section, and the dropdown that's open in it.
     this.section = "space";
     /** @type {string | null} */
     this.picking = null;
@@ -287,10 +289,10 @@ export default class HeelrMenu extends View {
           : this.view === "space"
             ? spacePage(this, t, size)
             : this.view === "demo"
-              ? demoPage(this, t)
+              ? demoPage(this, t, size)
               : this.down(t, cx);
     const form = this.view === "space" || this.view === "demo";
-    // Only New Space has sections.
+    // New Space and Demo's form have sections.
     const nav = /** @type {import("gpui-kit").NativeElement | null} */ (
       "nav" in page ? page.nav : null
     );

@@ -105,8 +105,8 @@ impl Place {
         }
     }
 
-    /// The session level that `--space <space>` names, under `root`, to give `set` a value in: a demo's while the space
-    /// runs one with real agents. One with fake agents reads no level, so it's the space's own.
+    /// The session level that `--space <space>` names, under `root`, to give `set` a value in:
+    /// a demo's while the space runs one with real agents, and otherwise the space's own.
     ///
     /// # Errors
     ///

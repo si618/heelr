@@ -20,6 +20,19 @@ fn space() -> (TempDir, Space) {
     (root, space)
 }
 
+/// The space `name` under `root`, once a demo runs in it.
+fn demo_in(root: &Path, name: &str, fake: bool) -> Space {
+    let demo = Demo {
+        space: name.to_string(),
+        folder: demo_folder(root),
+        at: 7,
+        fake,
+    };
+    let pointer = Space::own(root, name).unwrap().demo_pointer();
+    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+    Space::new(root, name).unwrap()
+}
+
 fn user(space: &Space) -> Place {
     Place::user(space.user_settings().unwrap())
 }
@@ -266,17 +279,7 @@ fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
     let (root, space) = space();
     let user = space.user_settings().unwrap().to_path_buf();
     set(&Place::user(&user), Key::NewsDays, Some(Value::Count(9)), 1);
-    let demo = Demo {
-        space: "sp1".to_string(),
-        folder: demo_folder(root.path()),
-        at: 7,
-        fake: false,
-    };
-    let pointer = Space::own(root.path(), "sp1").unwrap().demo_pointer();
-    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
-    let demo = Space::new(root.path(), "sp1")
-        .unwrap()
-        .with_settings(Some(user));
+    let demo = demo_in(root.path(), "sp1", false).with_settings(Some(user));
     set(
         &Place::session(&demo),
         Key::ReviewRounds,
@@ -291,36 +294,20 @@ fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
 
     assert_eq!((read.session, read.user), (rounds(5), Set::default()));
     assert_eq!(read.news, []);
-    // An agent that writes the file itself is news to the engineer.
-    // A change to a key the demo ignores is no news.
+    // An agent's own write is news to the engineer, but not to a key the demo ignores.
     assert_eq!(by_hand.news.len(), 1);
     assert_eq!(by_hand.session, rounds(9));
-    assert!(
-        by_hand
-            .news
-            .iter()
-            .all(|news| news.to_text().contains("outside `heelr`")),
-        "{by_hand:?}"
-    );
+    let told = by_hand.news[0].to_text();
+    assert!(told.contains("outside `heelr`"), "{told}");
 }
 
 #[test]
 fn named_is_the_level_a_demo_with_real_agents_reads_and_its_news_names_that_space() {
     let root = tempfile::tempdir().unwrap();
-    let place_in = |space: &str, fake: bool| {
-        let demo = Demo {
-            space: space.to_string(),
-            folder: demo_folder(root.path()),
-            at: 7,
-            fake,
-        };
-        let pointer = Space::own(root.path(), space).unwrap().demo_pointer();
-        write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
-        Place::named(root.path(), space, Some(Key::ReviewRounds)).unwrap()
-    };
-    let real = place_in("heelr-demo", false);
-    let fake = place_in("heelr-demo-fake", true);
-    let demo = Space::new(root.path(), "heelr-demo").unwrap();
+    let place = |space| Place::named(root.path(), space, Some(Key::ReviewRounds)).unwrap();
+    let demo = demo_in(root.path(), "heelr-demo", false);
+    demo_in(root.path(), "heelr-demo-fake", true);
+    let (real, fake) = (place("heelr-demo"), place("heelr-demo-fake"));
     set(&real, Key::ReviewRounds, Some(Value::Count(5)), 1);
     let start = levels(&demo, 1).unwrap();
     let refused = Place::named(root.path(), "heelr-demo", Some(Key::CleanAuto)).unwrap_err();
@@ -364,16 +351,7 @@ fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo_with_
         1,
     );
     let plain = Space::new(root.path(), "sp1").unwrap();
-    let demo = Demo {
-        space: "sp1".to_string(),
-        folder: demo_folder(root.path()),
-        at: 7,
-        fake: true,
-    };
-    let pointer = Space::own(root.path(), "sp1").unwrap().demo_pointer();
-    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
-    let demo = Space::new(root.path(), "sp1")
-        .unwrap()
+    let demo = demo_in(root.path(), "sp1", true)
         .with_settings(space.user_settings().map(Path::to_path_buf));
     let own = Place::session(&demo);
     set(&own, Key::ReviewRounds, Some(Value::Count(5)), 1);
