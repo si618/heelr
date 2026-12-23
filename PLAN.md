@@ -1102,7 +1102,7 @@ Heelr decides a terminal's agent and model when it starts the terminal, and labe
 
 ### Alternating reviewers
 
-A review reads each round with the same reviewers on the same models. This lets a second one take turns. New Space has its switch, greyed, and Heelr can't alternate yet.
+A review reads each round with the same reviewers on the same models. This lets a second one take turns. New Space and `Heelr Settings` each have its switch, greyed, and Heelr can't alternate yet.
 
 **Asked for,** by the engineer on 2026-12-23: reviewers can have a second agent, model, and effort. Odd rounds use the first, and even rounds the second.
 

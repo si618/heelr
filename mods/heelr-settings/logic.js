@@ -403,8 +403,10 @@ export function dialogSize(window = { width: 1280, height: 800 }, zoom) {
 
 /**
  * The keys this mod handles, as the help dialog lists them: each key, and what it does.
- * Esc closes the dialog. `heelr-menu`'s `logic.js` holds a copy, and a test compares
+ * `heelr-menu`'s `logic.js` holds a copy, and a test compares
  * them. A test fails when the mod handles a key this leaves out.
  * @type {[string, string][]}
  */
-export const KEYS = [["Esc", "Close the dialog"]];
+export const KEYS = [
+  ["Esc", "Close an open list, and a second Esc closes the dialog"],
+];

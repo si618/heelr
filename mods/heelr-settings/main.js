@@ -377,6 +377,7 @@ export default class HeelrSettings extends View {
     const left = h_flex().gap(LOOK.card.gap).items_center().children(words);
     const right = h_flex()
       .flex_none()
+      .flex_wrap()
       .w(layout.controls)
       .gap(8)
       .children(controls);
