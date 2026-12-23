@@ -177,7 +177,7 @@ impl Round {
     /// The files that changed since the round `before`, without those only a merge changed. A
     /// file the run had changed by either round stays, so its counts can hold merged lines.
     pub(crate) fn changed_since(&self, before: &Self) -> anyhow::Result<Vec<Change>> {
-        let mut changes = git::changes(&self.root, &before.snapshot, &self.snapshot)?;
+        let changes = git::changes(&self.root, &before.snapshot, &self.snapshot)?;
         let commits = |round: &Self| -> Vec<String> {
             let merges = round.merges.iter();
             merges.map(|merged| merged.commit.clone()).collect()
@@ -190,15 +190,33 @@ impl Round {
             own.extend(self.own_changes()?);
         }
         let own: BTreeSet<String> = own.into_iter().flat_map(paths).collect();
-        changes.retain(|change| {
+        let mut kept = Vec::new();
+        for change in changes {
             let runs = paths(change.clone()).any(|path| own.contains(&path));
             // With no one commit to compare with, only a file the round leaves out is known
-            // not to be the run's. A rename can hide that the run removed the old file.
-            let merged =
-                self.own_from.is_some() || (change.old_path.is_none() && self.leaves_out(change));
-            runs || !merged
-        });
-        Ok(changes)
+            // not to be the run's.
+            let merged = self.own_from.is_some()
+                || (self.leaves_out(&change) && self.merge_removed_old(&change)?);
+            if runs || !merged {
+                kept.push(change);
+            }
+        }
+        Ok(kept)
+    }
+
+    /// Whether the merged commit `change` came from removed its old name too, if it has one,
+    /// and undid nobody's work there. Otherwise the run removed the old file.
+    fn merge_removed_old(&self, change: &Change) -> anyhow::Result<bool> {
+        let (Some(old), Some(merged)) = (&change.old_path, self.from_base(&change.path)) else {
+            return Ok(true);
+        };
+        let others = self.merges.iter().map(|other| other.commit.as_str());
+        for other in others.chain([self.base.as_str()]) {
+            if undone_of(&self.root, &merged.commit, other)?.contains(old) {
+                return Ok(false);
+            }
+        }
+        Ok(git::lines(&self.root, &merged.commit, old)?.is_none())
     }
 
     /// What the engineer reads when the round merged base branches and compares with the

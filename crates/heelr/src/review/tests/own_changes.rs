@@ -186,6 +186,7 @@ fn start_leaves_out_a_file_a_base_branch_renamed() {
 
     assert_eq!(paths(&opened.files), ["own.txt"]);
     assert_eq!(opened.round.unwrap().left_out, ["moved.txt"]);
+    assert_eq!(opened.since_last, Some(Vec::new()));
 }
 
 #[test]
@@ -325,6 +326,26 @@ fn since_last_shows_a_merged_file_the_run_removed_by_a_rename() {
     let since_last = opened.since_last.unwrap();
     assert_eq!(paths(&since_last), ["copy.txt"]);
     assert_eq!(since_last[0].old_path.as_deref(), Some("old.txt"));
+}
+
+#[test]
+fn since_last_shows_a_rename_that_drops_an_edit_of_another_branch() {
+    let (_state, clone, fix, space) = run_of_a_space();
+    let (drover, main) = (clone.path().join("space"), clone.path().join("main"));
+    commit_file(&main, "old.txt", TEN);
+    merge(&drover, "main");
+    commit_file(&drover, "old.txt", &TEN.replace("10", "the space's"));
+    merge(&fix, "space");
+    start(&space, "sp1", &fix, None, 2).unwrap();
+    run(&main, &["mv", "old.txt", "new.txt"]);
+    run(&main, &["commit", "--quiet", "--message", "rename"]);
+    merge(&fix, "main");
+    commit_file(&fix, "new.txt", TEN);
+
+    let opened = start(&space, "sp1", &fix, None, 3).unwrap();
+
+    assert_eq!(opened.round.unwrap().left_out, ["new.txt"]);
+    assert_eq!(paths(&opened.since_last.unwrap()), ["new.txt"]);
 }
 
 #[test]
