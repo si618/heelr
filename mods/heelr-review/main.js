@@ -52,7 +52,6 @@ import {
   extendPlace,
   fileAfter,
   follow,
-  LIST_TOP,
   fileOrder,
   filePage,
   fileRows,
@@ -73,6 +72,7 @@ import {
   KEYS,
   MOUSE,
   languageOf,
+  listRow,
   markViewed,
   middle,
   movedOn,
@@ -407,6 +407,9 @@ export default class HeelrReview extends View {
     this.sideScroll = VirtualListScrollHandle.new();
     /** @type {string | null} */
     this.follows = null;
+    // Whether the list is another review's, and hasn't been drawn from its top yet.
+    /** @type {boolean} */
+    this.anew = false;
     /** @type {InputState} */
     this.filter = InputState.new({ placeholder: "Filter the files" });
     this.filter.on("change", (_event, cx) => cx.notify());
@@ -756,7 +759,8 @@ export default class HeelrReview extends View {
         // which is the shape the slow files are kept in.
         this.viewed = slowFiles(stored(viewedKey(review)));
         this.closed = {};
-        this.follows = LIST_TOP;
+        this.follows = null;
+        this.anew = true;
         this.decided = [];
         this.picked = null;
         this.general = false;
@@ -2902,7 +2906,7 @@ export default class HeelrReview extends View {
     });
     /** @type {Line} */
     const whole = {
-      key: LIST_TOP,
+      key: "general",
       draw: () =>
         row("general", this.file === null).child(text("The whole change")),
       click: (cx) => this.show(null, cx),
@@ -3650,14 +3654,12 @@ export default class HeelrReview extends View {
         );
     const side = this.side(diff, t);
     // The list scrolls only as far as it takes to show the row. A hidden one waits.
-    if (this.follows !== null && !this.hidden) {
-      // A filter leaves the first row out, and the list still starts at its top.
-      const row =
-        this.follows === LIST_TOP
-          ? 0
-          : side.findIndex(({ key }) => key === this.follows);
+    if ((this.follows !== null || this.anew) && !this.hidden) {
+      const keys = side.map(({ key }) => key);
+      const row = listRow(keys, this.follows, this.anew);
       if (row >= 0) this.sideScroll.scroll_to_item(row, "top");
       this.follows = null;
+      this.anew = false;
     }
     const foot = footText(this.notice, diff);
     const went = this.receipt ? receiptLine(this.receipt, diff) : null;
