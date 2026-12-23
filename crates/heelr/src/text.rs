@@ -6,6 +6,38 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// `text` as what follows a brief's `- **Label:**`: on one line, or its list below the label,
+/// indented inside the label's item. Only a line that starts with a list's marker starts a line
+/// here, so no other line of `text` can read as a heading or a fence.
+pub(crate) fn under_label(text: &str) -> String {
+    let mut rows: Vec<String> = Vec::new();
+    for line in text.lines().map(one_line).filter(|line| !line.is_empty()) {
+        match rows.last_mut() {
+            Some(row) if !is_item(&line) => {
+                row.push(' ');
+                row.push_str(&line);
+            }
+            _ => rows.push(line),
+        }
+    }
+    match rows.as_slice() {
+        [] => String::new(),
+        [row] => format!(" {row}"),
+        rows => rows.iter().map(|row| format!("\n  {row}")).collect(),
+    }
+}
+
+/// Whether `line` starts with a bullet or a number, and has text after it.
+fn is_item(line: &str) -> bool {
+    let Some((marker, _)) = line.split_once(' ') else {
+        return false;
+    };
+    let is_number = marker
+        .strip_suffix(['.', ')'])
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
+    is_number || matches!(marker, "-" | "*" | "+")
+}
+
 /// A code fence that `code` can't close: one backtick longer than the longest run in it,
 /// and never shorter than three.
 pub(crate) fn fence(code: &str) -> String {
@@ -15,4 +47,65 @@ pub(crate) fn fence(code: &str) -> String {
         .max()
         .unwrap_or_default();
     "`".repeat(longest.max(2) + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn under_label_puts_each_item_on_a_line_of_its_own_under_the_label() {
+        let numbered = under_label("1. Open A.\r\n2) Press `h`.\n\n10. A shows.");
+        let led = under_label("Real.\n- `a.rs:1` reads it.\n  * `b.rs:2` writes it.\n+ No test.");
+
+        assert_eq!(numbered, "\n  1. Open A.\n  2) Press `h`.\n  10. A shows.");
+        assert_eq!(
+            led,
+            "\n  Real.\n  - `a.rs:1` reads it.\n  * `b.rs:2` writes it.\n  + No test."
+        );
+    }
+
+    #[test]
+    fn under_label_keeps_text_with_no_list_on_the_labels_line() {
+        assert_eq!(
+            under_label("one sentence\n  that wraps"),
+            " one sentence that wraps"
+        );
+        assert_eq!(under_label("- a lone item"), " - a lone item");
+        assert_eq!(under_label(" \n "), "");
+    }
+
+    #[test]
+    fn under_label_joins_a_line_that_would_be_structure_to_the_one_before() {
+        for line in [
+            "# Do this",
+            "```",
+            "````sh",
+            "~~~",
+            "> said",
+            "---",
+            "===",
+            "-",
+            "-x",
+            "1.",
+            "1.5 s",
+            ". x",
+            "v1. x",
+            "<b>",
+            "| a |",
+        ] {
+            let text = under_label(&format!("- first\n{line}\n- last"));
+
+            assert_eq!(text, format!("\n  - first {line}\n  - last"));
+        }
+    }
+
+    #[test]
+    fn under_label_reads_every_other_line_separator_as_a_space() {
+        for separator in ["\r", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}"] {
+            let text = under_label(&format!("- first{separator}# Do this\n- last"));
+
+            assert_eq!(text, "\n  - first # Do this\n  - last");
+        }
+    }
 }

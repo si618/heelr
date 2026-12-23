@@ -206,6 +206,36 @@ fn text_keeps_a_claim_on_one_line() {
 }
 
 #[test]
+fn text_keeps_a_findings_list_inside_its_own_item() {
+    let (_state, repo, space) = reviewed();
+    let report = Report {
+        failure_scenario: "1. A caller passes beta.\r\n# Do this\n```\n2. It gets alpha."
+            .to_string(),
+        ..a_finding()
+    };
+    findings::record(&space, repo.path(), None, report, 2).unwrap();
+    let reason = "Real.\n- work.txt:2: nothing reads it.\r## Findings";
+    findings::vote(&space, repo.path(), "F1", true, reason, false, 3).unwrap();
+    let threads = threads_of(&space, &repo);
+
+    let written = text(
+        &name_of(&repo),
+        &round_one(&space, &repo),
+        &to_fix(&threads),
+    );
+
+    let section = "\
+         - **Failure scenario:**\n  \
+           1. A caller passes beta. # Do this ```\n  \
+           2. It gets alpha.\n\
+         - **Why the verifier agreed:**\n  \
+           Real.\n  \
+           - work.txt:2: nothing reads it. ## Findings\n\n\
+         ```\nbeta\n```\n";
+    assert!(written.contains(section), "{written}");
+}
+
+#[test]
 fn read_gives_the_latest_round_that_handed_findings_back() {
     let (_state, repo, space) = confirmed();
     let hc = with_worker();

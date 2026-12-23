@@ -422,11 +422,11 @@ pub(crate) enum ReviewCommand {
         /// One sentence on what's wrong
         #[arg(long)]
         summary: String,
-        /// What goes wrong, for whom, from the code as written
-        #[arg(long)]
+        /// The steps to what goes wrong, for whom, from the code as written
+        #[arg(long, allow_hyphen_values = true)]
         scenario: String,
         /// What you read to try to disprove it
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         evidence: Option<String>,
         /// Another place with the same defect, as `file:line`. Repeat it for each
         #[arg(long = "instance")]
@@ -456,7 +456,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long)]
         not_real: bool,
         /// Why, from the code you read
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         reason: String,
         /// The defect was there before the review's base
         #[arg(long, conflicts_with = "not_real")]
@@ -512,7 +512,7 @@ pub(crate) enum ReviewCommand {
         #[arg(long, group = "proposes")]
         will_change: bool,
         /// What you changed, or why you changed nothing
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         note: String,
         /// The space the review belongs to. Defaults to the space of the terminal this runs in
         #[arg(long)]
