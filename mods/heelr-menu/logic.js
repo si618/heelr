@@ -1006,6 +1006,17 @@ export function madeSpace(before, now, machine, name) {
 }
 
 /**
+ * The form as `Start` was pressed, which the whole start uses. A space the app made after
+ * the last press gave up keeps the name it was asked for.
+ * @param {SpaceForm} form
+ * @param {string | null} late The name asked for, or null with no such space.
+ * @returns {SpaceForm}
+ */
+export function sentForm(form, late) {
+  return { ...form, name: late ?? form.name, changed: { ...form.changed } };
+}
+
+/**
  * What `heelr up` runs as for the space the app made. A field nobody changed adds nothing.
  * @param {string} space The space's id, as `spaces()` gives it.
  * @param {SpaceForm} form

@@ -33,6 +33,7 @@ import {
   WIP,
   modelChoices,
   refusal,
+  sentForm,
   spaceSections,
   startBlock,
   startProblems,
@@ -645,6 +646,19 @@ test("madeSpace finds the space that wasn't there, on the machine and by the nam
   assert.equal(madeSpace(["old"], now, null, ""), "other");
   assert.equal(madeSpace(["old"], now, "box", " Shop "), "box/far");
   assert.equal(madeSpace(["old", "new"], now, null, "Shop"), null);
+});
+
+test("sentForm keeps the form of the press, and the name a late space was asked for", () => {
+  const typed = form({ name: "Shop", changed: { "models.worker": "opus" } });
+
+  const sent = sentForm(typed, null);
+  typed.name = "Shops";
+  typed.changed["models.worker"] = "haiku";
+
+  assert.equal(sent.name, "Shop");
+  assert.deepEqual(sent.changed, { "models.worker": "opus" });
+  assert.equal(sentForm(typed, "Shop").name, "Shop");
+  assert.equal(sentForm(typed, "").name, "");
 });
 
 test("folderProblem takes a full path on any platform, and nothing else", () => {

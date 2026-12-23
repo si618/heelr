@@ -155,6 +155,8 @@ export default class HeelrMenu extends View {
     this.folder = null;
     /** What `heelr` refused of the last start. @type {import("./logic.js").Refused | null} */
     this.refused = null;
+    /** The last space asked for. @type {{ before: string[], name: string } | null} */
+    this.asked = null;
     /** Why the last `Ctrl+Enter` started nothing. @type {string | null} */
     this.nudge = null;
     // Whether `heelr demo` is starting one, and not only asked what runs.

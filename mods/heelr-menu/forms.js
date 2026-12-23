@@ -52,6 +52,7 @@ import {
   parsePlaybooks,
   playbookChoices,
   refusal,
+  sentForm,
   spaceForm,
   spaceName,
   spaceSections,
@@ -154,6 +155,7 @@ export function openSpace(view, cx) {
   view.playbooks = [];
   // The id of the space the app made, kept so that a second try makes no second one.
   view.made = null;
+  view.asked = null;
   view.done = false;
   view.said = [];
   view.folderError = null;
@@ -303,7 +305,16 @@ function startSpace(view, cx) {
     view.folder?.focus();
     return void cx.notify();
   }
-  const sent = { ...view.form, changed: { ...view.form.changed } };
+  const where = machine();
+  // A space the app made after the last press gave up is gone on with, not made again.
+  const { before, name } = view.asked ?? { before: [], name: "" };
+  const late =
+    view.asked && !view.made ? madeSpace(before, spaces(), where, name) : null;
+  view.made ??= late;
+  const sent = sentForm(view.form, late && name);
+  view.form = sent;
+  // No field is there to type in until the start ends.
+  view.handle?.focus();
   view.nudge = null;
   view.refused = null;
   view.busy = true;
@@ -318,9 +329,8 @@ function startSpace(view, cx) {
         view.refused?.section ?? (view.folderError ? "space" : view.section);
       cx.notify();
     };
-    const where = machine();
     // Asked first, so a folder heelr refuses makes no space, and only its rows are sent.
-    const answer = await askSettings(view, view.form.folder.trim());
+    const answer = await askSettings(view, sent.folder.trim());
     if (answer.ok !== true) {
       view.folderError = answer.error;
       return stop(null);
@@ -328,17 +338,18 @@ function startSpace(view, cx) {
     view.folderError = null;
     if (!view.made) {
       const before = spaces().map((space) => space.id);
-      run("space.new", newSpaceArgs(view.form, where));
+      view.asked = { before, name: sent.name };
+      run("space.new", newSpaceArgs(sent, where));
       for (let step = 0; step < MADE_STEPS && !view.made; step += 1) {
         await cx.sleep(100);
-        view.made = madeSpace(before, spaces(), where, view.form.name);
+        view.made = madeSpace(before, spaces(), where, sent.name);
       }
       if (!view.made) return stop("The app made no space, so nothing started");
       cx.notify();
     }
     const outcome = upOutcome(
       await view.heelr(
-        upArgs(view.made, view.form, answer.value.settings),
+        upArgs(view.made, sent, answer.value.settings),
         START_MS,
       ),
     );
@@ -893,7 +904,12 @@ function setting(view, t, row, layout, live) {
                   modelChoices(view.settings, view.form.changed, row.key),
                   set,
                 )
-              : boxed(t).flex_none().w(wide).child("Default"),
+              : boxed(t)
+                  .flex_none()
+                  .w(wide)
+                  .child(
+                    modelName(view.form.changed[row.key] ?? "") || "Default",
+                  ),
             // Heelr can't set an effort yet.
             boxed(t)
               .id(`space-effort-${row.key}`)
@@ -1042,7 +1058,8 @@ export function spacePage(view, t, size) {
     machine(),
     menuRows(shared(SIGNAL_KEY)).rows.map((one) => one.id),
   );
-  // Only the shown section has text boxes, so Tab reaches no hidden one.
+  // Only the shown section has text boxes, so Tab reaches no hidden one, and none has any
+  // while a start runs.
   const space = (/** @type {boolean} */ live) => [
     row(
       "space-name",
@@ -1060,7 +1077,11 @@ export function spacePage(view, t, size) {
       [folderWrong ?? note].flatMap((line) => (line ? [line] : [])),
       [
         !live
-          ? boxed(t).child(" ")
+          ? boxed(t).child(
+              div()
+                .truncate()
+                .child(view.form.folder || " "),
+            )
           : combo(
               view,
               t,
@@ -1087,7 +1108,7 @@ export function spacePage(view, t, size) {
       [playbook?.about ?? ""],
       [
         !live
-          ? boxed(t).child(" ")
+          ? boxed(t).child(playbook?.label ?? " ")
           : select(
               view,
               t,
@@ -1113,7 +1134,11 @@ export function spacePage(view, t, size) {
       [
         live
           ? box(t, Textarea.new(/** @type {TextareaState} */ (view.prompt)))
-          : boxed(t).h(PROMPT),
+          : boxed(t)
+              .h(PROMPT)
+              .items_start()
+              .overflow_hidden()
+              .child(div().min_w(0).child(view.form.prompt)),
       ],
       [],
       true,
@@ -1158,6 +1183,8 @@ export function spacePage(view, t, size) {
       .w_full()
       .items_start()
       .overflow_x_hidden()
+      .relative()
+      .when(view.busy, (el) => el.opacity(0.5))
       .children(
         panes.map((pane) =>
           v_flex()
@@ -1169,13 +1196,28 @@ export function spacePage(view, t, size) {
               card(
                 t,
                 pane.id === "space"
-                  ? space(pane === section)
+                  ? space(pane === section && !view.busy)
                   : pane.rows.flatMap((one) => [
-                      setting(view, t, one, layout, pane === section),
+                      setting(
+                        view,
+                        t,
+                        one,
+                        layout,
+                        pane === section && !view.busy,
+                      ),
                       ...(one.alternates ? [alternate(t, layout)] : []),
                     ]),
               ),
             ]),
+        ),
+      )
+      // Over the rows while a start runs, so a press changes nothing.
+      .when(view.busy, (el) =>
+        el.child(
+          div()
+            .absolute()
+            .inset_0()
+            .on_mouse_down("left", (_event, cx) => cx.stop_propagation()),
         ),
       ),
   ];
