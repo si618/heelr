@@ -769,6 +769,9 @@ export function demoBlock(busy, running) {
     : null;
 }
 
+// The model a second one is designed to take turns with.
+const ALTERNATES = "models.reviewer";
+
 // The dialog's sections of settings, by the part of a key before its first dot. A setting
 // of any other part is under `Other settings`.
 const SECTIONS = /** @type {[string, string][]} */ ([
@@ -807,6 +810,8 @@ export function settingSections(settings, changed) {
       less: kind === "count" && count > 1 ? String(count - 1) : null,
       more: kind === "count" ? String(count + 1) : null,
       turn: kind === "switch" ? String(!on) : null,
+      // PLAN.md designs a second reviewer to take every other round, and it isn't built.
+      alternates: setting.key === ALTERNATES,
     };
   });
   return SECTIONS.map(([id, title]) => ({

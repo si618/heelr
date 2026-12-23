@@ -972,6 +972,15 @@ test("demoBlock says why Demo can't start yet", () => {
   assert.equal(demoBlock(false, null), null);
 });
 
+test("only the reviewers' row has the Alternate switch", () => {
+  const rows = settingSections(SETTINGS, {}).flatMap((one) => one.rows);
+
+  assert.deepEqual(
+    rows.filter((row) => row.alternates).map((row) => row.key),
+    ["models.reviewer"],
+  );
+});
+
 test("settingSections puts models first, then review, then the rest", () => {
   const sections = settingSections(SETTINGS, {});
 

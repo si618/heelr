@@ -783,6 +783,27 @@ function chip(t, id, label, on, act) {
     .child(label);
 }
 
+/**
+ * The switch for a second reviewer on every other round, which Heelr can't do yet. It
+ * sends nothing.
+ * @param {Theme} t
+ * @param {ReturnType<typeof formLayout>} layout
+ */
+function alternate(t, layout) {
+  return field(
+    t,
+    "space-alternate",
+    "Alternate",
+    ["A second reviewer takes every other round"],
+    layout.controls,
+    [toggle(t, "space-turn-alternate", false, null)],
+    [],
+    layout.stacked,
+  )
+    .tooltip(NOT_BUILT)
+    .text_color(t.dim);
+}
+
 /** @param {Menu} view @param {Theme} t @param {Row} row @param {ReturnType<typeof formLayout>} layout @param {boolean} live */
 function setting(view, t, row, layout, live) {
   const set = (
@@ -1144,9 +1165,10 @@ export function spacePage(view, t, size) {
                 ? space(pane === section)
                 : [
                     ...(pane.id === "models" ? [columns()] : []),
-                    ...pane.rows.map((one) =>
+                    ...pane.rows.flatMap((one) => [
                       setting(view, t, one, layout, pane === section),
-                    ),
+                      ...(one.alternates ? [alternate(t, layout)] : []),
+                    ]),
                   ]),
             ]),
         ),

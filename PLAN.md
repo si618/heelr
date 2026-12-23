@@ -1022,6 +1022,30 @@ Heelr decides a terminal's agent and model when it starts the terminal, and labe
 - **One template for each role, whatever the agent.** Until 2026-12-13 the plan gave each agent a template for each role, such as `heelr-worker-codex`. The agent's command line and its limits are in its profile instead, so `just install-templates` installs the five templates it does today. `heelr doctor` checks that the program of each agent a value names is on `PATH`.
 - **Heelr shows what it chose.** `heelr up` names each role's agent and model and where the value came from, as it names each round's reviewers. `heelr status` shows each terminal's agent from the `app` its status reports, and its model from the label. The panel shows both on the terminal's line.
 
+### Alternating reviewers
+
+A review reads each round with the same reviewers on the same models. This lets a second one take turns. New Space has its switch, greyed, and Heelr can't alternate yet.
+
+**Asked for,** by the engineer on 2026-12-23: reviewers can have a second agent, model, and effort. Odd rounds use the first, and even rounds the second.
+
+**Decided** by the engineer on 2026-12-23:
+
+- **With no second one set, a review ends at its first clean round,** as it does without this.
+- **With one set, a review ends only once each of the two has read the whole change and left nothing to fix,** so it takes at least two rounds.
+
+**Proposed** on 2026-12-23:
+
+- **Each of the two reads from where it last read, and round 2 reads the whole change.** A later round compares with the latest round that reviewer read in full: [The reviewer as built](docs/review.md#the-reviewer-as-built) and [The security reviewer as built](docs/review.md#the-security-reviewer-as-built). Kept as it is, the second model would read only the fixes of round 1, and never the change.
+- **The verifier gets no switch of its own.** With no model set for it, it takes the one that isn't reviewing in that round, so another model judges a finding than the one that raised it. A verifier with its own model keeps it.
+- **`review.rounds` stays as it is.** It counts rounds in a row with findings to fix, so the clean rounds of the two don't count against it. At 1, a finding in round 1 stops the review as it does today, and the second reviewer has read nothing until `heelr review more` gives it a round. Two clean rounds still end a review as ready.
+
+**Open:**
+
+- **How it's set,** such as a second value beside `models.reviewer`, and the key for effort.
+- **What it means for a reviewer with a model of its own,** under `models.reviewers.<name>`.
+
+It's step 7 below, after the effort step. A second agent also needs the agent profiles of step 3.
+
 ### Steps
 
 | Step | Delivers                                                                                                                                                                                                                                 | Done when                                                                                                                                                        |
@@ -1032,6 +1056,7 @@ Heelr decides a terminal's agent and model when it starts the terminal, and labe
 | 4    | Codex's profile, learning its session, and its usage reader                                                                                                                                                                              | A Codex worker's run is resumed after it stops, its tokens are counted, and its `git push` and `gh pr create` fail in Codex's sandbox                            |
 | 5    | agy's profile, with no usage reader                                                                                                                                                                                                      | An agy reviewer completes a round, and `heelr usage` shows it as `not recorded`                                                                                  |
 | 6    | `efforts.<role>`                                                                                                                                                                                                                         | A playbook that sets the verifier's effort starts it at that level, as `heelr up` names                                                                          |
+| 7    | Alternating reviewers: a second model and effort that take every other round                                                                                                                                                             | With a second model set, rounds 1 and 2 run on different models, each reads the whole change, and the review ends only when both left nothing to fix             |
 
 Step 1 needs `heelr start`, which is built. Steps 1 and 2 need no agent but Claude Code. Step 3 needs the three steps of [Agent profiles](#steps-before-a-second-agent), which can land before step 1. Step 4 also tests what [Codex's rules and trust in a worktree](#codexs-rules-and-trust-in-a-worktree) leaves open.
 
