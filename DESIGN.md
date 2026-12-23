@@ -101,7 +101,7 @@ The review pane has these from 2026-12-22. A mod takes them when it next changes
 - **A key that decides moves on, and a click stays.** In the review pane, `f` and `l` show the next thread to decide, and a click on the same button moves nothing. `a` stays for the answer. A key that's held down counts once, except one that only moves. Decided by the engineer on 2026-12-22.
 - **A chip** is 18 high with a border and no fill. Its colour and its words both say what happens.
 - **A list row** is 28 high.
-- **A thread's box** is `raised` with a border. A 2-pixel accent edge at its left marks the one the keys act on.
+- **A thread's box, and the composer's,** is `raised` with a border and four round corners. The edge at its left is 2 pixels wide and follows the corners, in the accent for the box the keys act on and in the border's colour for any other. The composer in a thread is part of that thread's box.
 
 ## Not decided yet
 

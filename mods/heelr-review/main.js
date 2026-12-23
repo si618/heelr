@@ -245,6 +245,13 @@ const SIDE_ROW = 28;
 // buttons, and a closed fold or the tick.
 const BOX = { top: 34, buttons: 36, fold: 26, under: 8 };
 
+// The radius of a box's corners.
+const CORNER = 8;
+
+// Where a box starts, from the page's left edge, and where what it holds does.
+const BOX_LEFT = 28;
+const BOX_INNER = BOX_LEFT + 14;
+
 // How high the finish list grows before it scrolls.
 const FINISH_MOST = 360;
 
@@ -1570,7 +1577,8 @@ export default class HeelrReview extends View {
   /**
    * One row of a thread's box. The box is a run of rows of the page, because the app takes
    * a click on a row and none inside it, so each row draws its piece of the border. The
-   * thread the keys act on has an accent edge.
+   * thread the keys act on has an accent edge. The app cuts a radius to half its
+   * element's height, so a low last row's piece starts above the row, which cuts it.
    * @param {string} id
    * @param {number} height
    * @param {{ marked: boolean, indent: number, first?: boolean, last?: boolean }} at
@@ -1595,26 +1603,47 @@ export default class HeelrReview extends View {
       .when(last, (el) => el.pb(BOX.under))
       .child(
         div()
-          .w(2)
-          .h_full()
-          .flex_none()
-          .bg(marked ? t.accent : t.border),
-      )
-      .child(
-        h_flex()
+          .relative()
           .flex_1()
           .min_w(0)
           .h_full()
-          .px(12)
-          .gap(BUTTON_GAP)
-          .items_center()
           .overflow_hidden()
-          .bg(t.raised)
-          .border_color(t.border)
-          .border_r(1)
-          .when(first, (el) => el.border_t(1).rounded_tr(8))
-          .when(last, (el) => el.border_b(1).rounded_br(8))
-          .child(child),
+          .child(
+            div()
+              .absolute()
+              .top(last && !first ? -CORNER : 0)
+              .bottom(0)
+              .left(0)
+              .right(0)
+              // An element has one border colour, so the edge is a layer that shows 2
+              // pixels at the left of what's over it.
+              .child(
+                div()
+                  .absolute()
+                  .top(0)
+                  .left(0)
+                  .w(2 * CORNER)
+                  .h_full()
+                  .bg(marked ? t.accent : t.border)
+                  .when(first, (el) => el.rounded_tl(CORNER))
+                  .when(last, (el) => el.rounded_bl(CORNER)),
+              )
+              .child(
+                h_flex()
+                  .ml(2)
+                  .h_full()
+                  .px(12)
+                  .gap(BUTTON_GAP)
+                  .items_center()
+                  .overflow_hidden()
+                  .bg(t.raised)
+                  .border_color(t.border)
+                  .border_r(1)
+                  .when(first, (el) => el.border_t(1).rounded_t(CORNER))
+                  .when(last, (el) => el.border_b(1).rounded_b(CORNER))
+                  .child(child),
+              ),
+          ),
       );
   }
 
@@ -1704,45 +1733,64 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * The composer as two rows of the page: the box the text is typed in, and its buttons
-   * under it. A row takes one click, so the pointer's place says which button was clicked.
+   * The composer as rows of a box: the text, why it couldn't be sent, and its buttons. It's
+   * a box of its own under a line, and the middle of a thread's box. A row takes one
+   * click, so the pointer's place says which button was clicked.
    * @param {Mode} mode
    * @param {Theme} t
-   * @param {number} indent
+   * @param {boolean} [marked] Whether the thread it's in has the accent edge. Left out
+   *   under a line.
+   * @returns {Line[]}
    */
-  composerRows(mode, t, indent) {
+  composerRows(mode, t, marked) {
+    const alone = marked === undefined;
+    const at = { marked: marked ?? true, indent: BOX_LEFT };
     const buttons = composerButtons(mode, this.offered() !== null);
-    const error = this.composerErrors(this.width - indent - 12);
+    const error = this.composerErrors(this.width - BOX_INNER - 25);
+    const text = COMPOSER + (alone ? 6 : 0);
+    const foot = COMPOSER_BUTTONS + (alone ? BOX.under : 0);
     return [
       {
         key: "composer",
-        height: COMPOSER,
+        height: text,
         draw: () =>
-          div()
-            .w_full()
-            .h(COMPOSER)
-            .flex_none()
-            .pl(indent)
-            .pr(12)
-            .py(8)
-            .child(this.composerText(t)),
+          this.boxRow(
+            "composer",
+            text,
+            { ...at, first: alone },
+            t,
+            this.composerText(t),
+          ),
       },
       ...(error.length > 0
         ? [
             {
               key: "composer-error",
               height: error.length * ERROR_ROW,
-              draw: () => this.composerError(error, t).pl(indent).pr(12),
+              draw: () =>
+                this.boxRow(
+                  "composer-error-row",
+                  error.length * ERROR_ROW,
+                  at,
+                  t,
+                  this.composerError(error, t),
+                ),
             },
           ]
         : []),
       {
         key: "composer-buttons",
-        height: COMPOSER_BUTTONS,
+        height: foot,
         draw: () =>
-          this.composerFoot(mode, buttons, t, false).pl(indent).pr(12),
+          this.boxRow(
+            "composer-buttons-row",
+            foot,
+            { ...at, last: alone },
+            t,
+            this.composerFoot(mode, buttons, t, false),
+          ),
         click: (/** @type {Context} */ cx) => {
-          const button = buttonAt(buttons, this.pointer, indent);
+          const button = buttonAt(buttons, this.pointer, BOX_INNER);
           if (button) this.send(button.name, cx);
         },
       },
@@ -2125,8 +2173,8 @@ export default class HeelrReview extends View {
    */
   thread(thread, key, diff, t) {
     const { id } = thread;
-    const indent = 28;
-    const inner = indent + 14;
+    const indent = BOX_LEFT;
+    const inner = BOX_INNER;
     const shut =
       this.shut[id] ?? (thread.group === "settled" && !thread.unopened);
     const at = { marked: this.at === key, indent };
@@ -2245,7 +2293,7 @@ export default class HeelrReview extends View {
       });
     const mode = this.mode;
     if (mode && "id" in mode && mode.id === id)
-      rows.push(...this.composerRows(mode, t, inner));
+      rows.push(...this.composerRows(mode, t, at.marked));
     for (const fold of folds) {
       const name = `${fold.name}|${key}`;
       const open = this.unfolded[name] === true;
@@ -2283,11 +2331,11 @@ export default class HeelrReview extends View {
     // The box ends with a row of its own, so every row above it draws the same.
     rows.push({
       key: `end|${key}`,
-      height: BOX.under + 6,
+      height: BOX.under + CORNER,
       draw: () =>
         this.boxRow(
           `end|${key}`,
-          BOX.under + 6,
+          BOX.under + CORNER,
           { ...at, last: true },
           t,
           div(),
@@ -3036,9 +3084,7 @@ export default class HeelrReview extends View {
           ...(item.kind === "pair" && asksOn(this.sides, item)
             ? [this.sideRow(item, t, indent)]
             : []),
-          ...(index === under && mode
-            ? this.composerRows(mode, t, indent)
-            : []),
+          ...(index === under && mode ? this.composerRows(mode, t) : []),
         ]);
     const clicks = new Map(rows.map((row) => [row.key, row.click]));
     const line = rowHeight(size);
