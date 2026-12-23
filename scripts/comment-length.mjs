@@ -116,15 +116,14 @@ export function commentsIn(path, text) {
 const wordsOf = ({ prose }) => prose.join(" ").split(/\s+/);
 
 /**
- * Whether a comment is an old one: the same words, or an edit with no more lines, where at
- * least half of its words now were in the old one.
+ * Whether a comment reads as an edit of an old one: it has no more lines, and at least half
+ * of its words now were in the old one.
  * @param {Comment} now
  * @param {Comment} old
  */
-function isFrom(now, old) {
+function isEditOf(now, old) {
   const left = wordsOf(old);
   const words = wordsOf(now);
-  if (words.join(" ") === left.join(" ")) return true;
   if (now.prose.length > old.prose.length) return false;
   const kept = words.filter((word) => {
     const at = left.indexOf(word);
@@ -135,21 +134,25 @@ function isFrom(now, old) {
 }
 
 /**
- * The long comments that come from no long comment in the base, apart from a file's header.
- * A copy of an old one passes, because a false alarm costs more than a miss.
+ * The long comments, apart from a file's header, that have the words of no comment in the
+ * base and read as an edit of no long one. A miss costs less than a false alarm.
  * @template {Comment} T
  * @param {T[]} now
- * @param {Comment[]} base
+ * @param {Comment[]} base every comment in the base
+ * @param {Comment[]} [edited] the base's comments in the files the branch changed
  * @returns {T[]}
  */
-export function added(now, base) {
+export function added(now, base, edited = base) {
   const isLong = (/** @type {Comment} */ { prose }) => prose.length > LIMIT;
-  const old = base.filter(isLong);
+  const text = (/** @type {Comment} */ comment) => wordsOf(comment).join(" ");
+  const old = new Set(base.map(text));
+  const long = edited.filter(isLong);
   return now.filter(
     (comment) =>
       isLong(comment) &&
       !comment.header &&
-      !old.some((one) => isFrom(comment, one)),
+      !old.has(text(comment)) &&
+      !long.some((one) => isEditOf(comment, one)),
   );
 }
 
@@ -167,6 +170,26 @@ function paths(...args) {
   return git(...args)
     .split("\0")
     .filter((path) => READ.test(path) && path !== PRISM);
+}
+
+/**
+ * The text of each path in a commit, from one run of git.
+ * @param {string} commit
+ * @param {string[]} paths
+ */
+function textsAt(commit, paths) {
+  const output = execFileSync("git", ["cat-file", "--batch"], {
+    input: paths.map((path) => `${commit}:${path}\n`).join(""),
+    maxBuffer: 1 << 30,
+  });
+  let at = 0;
+  return paths.map((path) => {
+    // `<id> blob <size>`, a new line, the file, and a new line.
+    const start = output.indexOf("\n", at) + 1;
+    const size = Number(output.toString("utf8", at, start).split(" ")[2]);
+    at = start + size + 1;
+    return { path, text: output.toString("utf8", start, start + size) };
+  });
 }
 
 /** Whether a revision names a commit here. @param {string} rev */
@@ -193,6 +216,7 @@ export function main(args) {
     commentsIn(path, source).map((comment) => ({ ...comment, path }));
   let changed;
   let base = [];
+  let edited = [];
   try {
     if (all) changed = paths("ls-files", "-z");
     else {
@@ -201,10 +225,10 @@ export function main(args) {
       if (mains.length === 0) throw new Error("no main or origin/main here");
       const from = git("merge-base", "HEAD", ...mains).trim();
       const diff = ["diff", "--name-only", "--no-renames", "-z"];
-      const before = paths(...diff, "--diff-filter=a", from);
-      base = before.flatMap((path) =>
-        read(path, git("show", `${from}:${path}`)),
-      );
+      const before = new Set(paths(...diff, "--diff-filter=a", from));
+      const tree = paths("ls-tree", "-r", "--name-only", "-z", from);
+      base = textsAt(from, tree).flatMap(({ path, text }) => read(path, text));
+      edited = base.filter(({ path }) => before.has(path));
       changed = [
         ...paths(...diff, from),
         ...paths("ls-files", "--others", "--exclude-standard", "-z"),
@@ -217,7 +241,7 @@ export function main(args) {
   const now = [...new Set(changed)]
     .filter((path) => existsSync(path))
     .flatMap((path) => read(path, readFileSync(path, "utf8")));
-  const long = added(now, base);
+  const long = added(now, base, edited);
   for (const { path, line, kind, prose } of long)
     console.log(
       `${path}:${line}: a ${kind} comment has ${prose.length} lines of prose, over the limit of ${LIMIT}`,

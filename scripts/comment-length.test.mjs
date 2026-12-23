@@ -109,6 +109,13 @@ test("added passes each edit that adds no line and has half its words from an ol
   assert.deepEqual(added([edited, cut, old], [old]), []);
 });
 
+test("added passes a copy from an unchanged file, and no edit of one", () => {
+  const old = comment("one two", "three four", "five six");
+  const edited = comment("one two", "three four", "five seven");
+
+  assert.deepEqual(added([old, edited], [old], []), [edited]);
+});
+
 test("added fails an old comment that grew, was rewritten, or was filled with new words", () => {
   const old = comment("one two", "three four", "five six");
   const grown = comment("one two", "three four", "five six", "seven");
@@ -181,12 +188,26 @@ test("the program passes a branch whose long comments are all old", (t) => {
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
+test("the program passes a copy from a file the branch leaves alone", (t) => {
+  const { git, write, commit, run } = repository(t);
+  git("checkout", "--quiet", "main");
+  write("a.js", "a('é');\n// é\n");
+  commit();
+  git("checkout", "--quiet", "-B", "work");
+  write("new.rs", `fn a() {}\n${LONG}`);
+
+  const result = run();
+
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 test("the program fails a long comment, whether it's committed or in a new file", (t) => {
   const { write, commit, run } = repository(t);
-  write("a.rs", `${LONG}// four\n`);
+  const long = "\n// new one\n// new two\n// new three\n";
+  write("a.rs", `${long}// new four\n`);
   commit();
-  write("b.js", `a();${LONG}`);
-  write("justfile", LONG.replaceAll("//", "#"));
+  write("b.js", `a();${long}`);
+  write("justfile", long.replaceAll("//", "#"));
 
   const result = run();
 
