@@ -643,6 +643,17 @@ test("placeLabel says what a comment is on", () => {
   assert.equal(placeLabel(placeOfFile(null), 2), "Comment on round 2");
 });
 
+test("placeLabel names the commit an old line is counted in after a merge", () => {
+  const line = { file: "src/a.rs", line: 12, old: false };
+  const commit = "5cf886d65c0123456789";
+
+  assert.equal(
+    placeLabel({ ...line, old: true }, 1, 2, commit),
+    "Comment on src/a.rs:12 in 5cf886d65c · of round 1, and the pane shows 2",
+  );
+  assert.equal(placeLabel(line, 2, 2, commit), "Comment on src/a.rs:12");
+});
+
 test("placeLabel names both rounds once the pane shows a later one", () => {
   const line = { file: "src/a.rs", line: 12, old: true };
   const moved = " · of round 1, and the pane shows 2";
@@ -3073,12 +3084,22 @@ test("leftOver is null when only spaces or line breaks are left", () => {
   }
 });
 
-test("footText shows the pane's own message before the settings' error", () => {
-  const diff = { settings_error: "couldn't read the settings" };
+test("footText shows the pane's own message, then the settings' error, then the merged note", () => {
+  const diff = {
+    settings_error: "couldn't read the settings",
+    merged_note: "the branch merged main",
+  };
 
   assert.equal(footText("Saved", diff), "Saved");
   assert.equal(footText(null, diff), "couldn't read the settings");
-  assert.equal(footText(null, { settings_error: null }), null);
+  assert.equal(
+    footText(null, { ...diff, settings_error: null }),
+    "the branch merged main",
+  );
+  assert.equal(
+    footText(null, { settings_error: null, merged_note: null }),
+    null,
+  );
   assert.equal(footText(null, null), null);
 });
 
@@ -3371,6 +3392,13 @@ test("boxOf says where a thread is on a range, the base, a file, and the whole c
   );
   assert.equal(at({ line: null, end_line: null }), "You · src/a.rs");
   assert.equal(at({ file: null, line: null }), "You · the whole change");
+});
+
+test("boxOf names the commit a comment's old line is counted in after a merge", () => {
+  const thread = comment("C1", { side: "old" });
+  thread.comment = { ...thread.comment, old_commit: "5cf886d65c0123456789" };
+
+  assert.equal(boxOf(thread).parts[0].label, "You · src/a.rs:2 in 5cf886d65c");
 });
 
 test("placeFor is the place the composer reopens a comment of yours on", () => {

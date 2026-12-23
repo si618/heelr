@@ -272,7 +272,7 @@ pub(crate) fn read(
             files: &files,
             has_rules: git::lines(root, &rules, RULES_FILE)?.is_some(),
             rules: &rules,
-            own_from: own_from(root, round)?,
+            own_from: review::merged::newest(root, &round.merges)?,
             others: &others,
             known: &known,
             left: &left_alone,
@@ -500,17 +500,6 @@ struct Slice<'a> {
     known: &'a [Judged],
     /// The threads the engineer left as they are.
     left: &'a [Thread],
-}
-
-/// The newest commit `round` holds from a base branch, when it holds every other one the
-/// run's branch merged in. A branch's name on a commit doesn't say that: once the base
-/// branches merge each other, two commits named alike can come from different lines.
-fn own_from<'a>(root: &Path, round: &'a Round) -> anyhow::Result<Option<&'a review::Merged>> {
-    let Some((newest, older)) = round.merges.split_first() else {
-        return Ok(None);
-    };
-    let older: Vec<&str> = older.iter().map(|merged| merged.commit.as_str()).collect();
-    Ok(git::holds_each(root, &newest.commit, &older)?.then_some(newest))
 }
 
 /// The brief a reviewer reads before it starts. The template holds what every reviewer is

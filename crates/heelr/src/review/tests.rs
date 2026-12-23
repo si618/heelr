@@ -8,6 +8,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::git::fixture::{commit_file, repository, run, run_worktree};
 
+mod own_changes;
 mod showing;
 mod starting;
 

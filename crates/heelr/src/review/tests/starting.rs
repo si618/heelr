@@ -199,7 +199,7 @@ fn start_after_a_merge_of_the_base_branch_marks_the_files_only_the_base_branch_c
 
     let round = review.round.unwrap();
     assert_eq!(first.merges, []);
-    assert_eq!(paths(&review.files), ["a.txt", "b.txt", "own.txt"]);
+    assert_eq!(paths(&review.files), ["b.txt", "own.txt"]);
     assert_eq!(
         round.merges,
         [Merged {

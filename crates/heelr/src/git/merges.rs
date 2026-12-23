@@ -148,6 +148,17 @@ pub fn holds_each(root: &Path, tip: &str, commits: &[&str]) -> anyhow::Result<bo
     Ok(true)
 }
 
+/// The best commits that `one` and `other` both hold: several after the two merged each
+/// other, and none when they share no history.
+///
+/// # Errors
+///
+/// Returns [`Error::GitNotStarted`] when git can't start.
+pub fn merge_bases(root: &Path, one: &str, other: &str) -> anyhow::Result<Vec<String>> {
+    let printed = try_git(root, &["merge-base", "--all", one, other])?.unwrap_or_default();
+    Ok(printed.lines().map(str::to_string).collect())
+}
+
 /// Whether one of `tips` holds `commit`.
 fn holds(root: &Path, tips: &[String], commit: &str) -> anyhow::Result<bool> {
     for tip in tips {

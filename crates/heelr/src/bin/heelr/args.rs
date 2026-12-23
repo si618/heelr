@@ -572,7 +572,8 @@ pub(crate) enum ReviewCommand {
         /// The last line it's about, when it covers more than one
         #[arg(long, requires = "line")]
         end_line: Option<u32>,
-        /// Count the lines in the review's base, for a line the change removed
+        /// Count the lines in the commit the diff compares with, for a line the change
+        /// removed. `heelr review diff --json` gives it as `base`
         #[arg(long, requires = "line")]
         old: bool,
         /// The round. Defaults to the latest
@@ -614,7 +615,8 @@ pub(crate) enum ReviewCommand {
         /// The last line it's about, when it covers more than one
         #[arg(long, requires = "line")]
         end_line: Option<u32>,
-        /// Count the lines in the review's base, for a line the change removed
+        /// Count the lines in the commit the diff compares with, for a line the change
+        /// removed. `heelr review diff --json` gives it as `base`
         #[arg(long, requires = "line")]
         old: bool,
         /// The round. Defaults to the latest

@@ -882,9 +882,20 @@ export type ReviewDiff = { schema: number, space: string,
  */
 worktree: string, round: number, 
 /**
- * The commit the review compares with.
+ * The commit the diff compares with: the newest one the branch merged in from a base
+ * branch, when it leaves out all that merges brought in, or the review's base.
  */
 base: string, 
+/**
+ * `base` again when it's a commit the branch merged in, for a surface to name on an old
+ * line. Null when it's the review's base.
+ */
+old_commit: string | null, 
+/**
+ * Why the diff can still hold work merged in from a base branch, and leave out a file the
+ * run put back. Null when it can't.
+ */
+merged_note: string | null, 
 /**
  * The commit that holds the worktree as the round froze it.
  */
@@ -1197,7 +1208,12 @@ line: number | null,
 /**
  * The last line it's about.
  */
-end_line: number | null, body: string, 
+end_line: number | null, 
+/**
+ * The commit an old side's lines are counted in, when it's one the branch merged in and
+ * not the review's base.
+ */
+old_commit?: string, body: string, 
 /**
  * The lines it's about, as its side's commit holds them.
  */
@@ -1293,7 +1309,12 @@ line: number | null,
 /**
  * The last line it's about.
  */
-end_line: number | null, body: string, 
+end_line: number | null, 
+/**
+ * The commit an old side's lines are counted in, when it's one the branch merged in and
+ * not the review's base.
+ */
+old_commit?: string, body: string, 
 /**
  * The lines it's about, as its side's commit holds them.
  */
