@@ -142,6 +142,8 @@ import {
   withSuggestion,
   wrap,
   composerHint,
+  composerStep,
+  escapeCloses,
   dragEnd,
   dragPlace,
   dragAfter,
@@ -506,6 +508,9 @@ export default class HeelrReview extends View {
     // The threads whose new answer was drawn, and when it was made, until heelr is told that you read it.
     /** @type {Map<string, number>} */
     this.seen = new Map();
+    // The text the composer opened with, which you didn't type.
+    /** @type {string} */
+    this.filled = "";
     // What the composer's comment is on. null for one in a thread, and while it's closed.
     /** @type {Place | null} */
     this.place = null;
@@ -1082,15 +1087,16 @@ export default class HeelrReview extends View {
     if (this.going() || (this.finish && this.sending)) return;
     this.choosing = null;
     const round = roundToShow(this.rounds, n);
-    if (round !== this.round) {
+    if (round === this.round) this.resume();
+    else {
       this.round = round;
       this.shut = {};
       this.sides = null;
       this.drag = null;
       this.removing = null;
       this.notice = null;
+      this.handle.focus();
     }
-    this.handle.focus();
     this.refresh(cx);
     cx.notify();
   }
@@ -1103,7 +1109,7 @@ export default class HeelrReview extends View {
     if (this.going() || (this.finish && this.sending)) return;
     if (this.choosing !== null) {
       this.choosing = null;
-      (this.mode && this.diff ? this.input : this.handle).focus();
+      this.resume();
     } else {
       this.finish = null;
       this.choosing = this.round ?? this.rounds.at(-1)?.n ?? null;
@@ -1111,6 +1117,11 @@ export default class HeelrReview extends View {
       this.markRound();
     }
     cx.notify();
+  }
+
+  // Gives the keys back once the list of rounds closes: to an open composer first.
+  resume() {
+    (this.mode && this.diff ? this.input : this.handle).focus();
   }
 
   // Scrolls the list of rounds to the marked one.
@@ -1208,19 +1219,52 @@ export default class HeelrReview extends View {
   }
 
   /**
-   * Opens the composer on a place, or closes it when it's already on that place.
+   * What asking for the composer does while it might hold text for something else.
+   * @param {Parameters<typeof composerStep>[1]} to
+   */
+  stepTo(to) {
+    const { mode, place, filled } = this;
+    const round = this.placed?.round ?? null;
+    const text = this.input.value();
+    return composerStep({ mode, place, round, text, filled }, to);
+  }
+
+  /**
+   * Leaves the composer as it is, because it holds text you typed, and shows it.
+   * @param {Context} cx
+   */
+  keepText(cx) {
+    this.notice = "Send what you're writing first, or cancel it";
+    this.showComposer = true;
+    this.input.focus();
+    cx.notify();
+  }
+
+  /**
+   * Opens the composer on a place, or takes its text there. One already there closes when
+   * nothing was typed.
    * @param {Place} place
    * @param {Context} cx
    */
   compose(place, cx) {
     if (this.going()) return;
     const where = target(props(), spaces());
-    if (samePlace(place, this.place) || !where || !this.diff) this.dismiss();
-    else {
-      this.dismiss();
-      this.mode = { kind: "comment" };
+    if (!where || !this.diff) return;
+    /** @type {Mode} */
+    const mode = { kind: "comment" };
+    const { round } = this.diff;
+    const step = this.stepTo({ mode, place, round });
+    if (step === "keep") return this.keepText(cx);
+    if (step === "move") {
+      this.placed = { where, round };
+      this.notice = null;
+      return this.widen(place, cx);
+    }
+    this.dismiss();
+    if (step === "open") {
+      this.mode = mode;
       this.place = place;
-      this.placed = { where, round: this.diff.round };
+      this.placed = { where, round };
       this.showComposer = true;
       this.input.focus();
     }
@@ -1230,7 +1274,7 @@ export default class HeelrReview extends View {
   /**
    * A click on a line of the diff. While the composer is open on a line of the round the
    * pane shows, a click on another line of that side makes a range of the two and keeps
-   * the text. Any other click opens the composer on the line, or closes it there.
+   * the text. Any other click does what [`composerStep`] says.
    * @param {string} path The file the line is drawn under.
    * @param {string} key
    * @param {Context} cx
@@ -1337,8 +1381,6 @@ export default class HeelrReview extends View {
     // Every release in the window comes here, and most end no drag.
     if (!drop) return drag ? cx.notify() : undefined;
     if (drop.keeps) return this.widen(drop.place, cx);
-    // `compose` closes the composer for the place it's already on.
-    this.closeOpen();
     this.compose(drop.place, cx);
   }
 
@@ -1373,7 +1415,9 @@ export default class HeelrReview extends View {
     }
     if (this.going()) return;
     const again = asksOn(this.sides, pair);
-    this.dismiss();
+    // The text stays until you say which side it moves to.
+    if (this.stepTo({ mode: null }) === "keep") this.sides = null;
+    else this.dismiss();
     if (!again) {
       const { path } = pair;
       this.sides = { path, ...picked.ask, round: this.diff.round };
@@ -1443,12 +1487,15 @@ export default class HeelrReview extends View {
    */
   write(thread, kind, text, cx) {
     const where = target(props(), spaces());
-    const open = this.mode?.kind === kind && this.mode.id === thread.id;
     if (!where || this.sending) return;
+    const mode = { kind, id: thread.id };
+    const step = this.stepTo({ mode });
+    if (step === "keep") return this.keepText(cx);
     this.closeOpen();
-    if (open) this.handle.focus();
+    if (step === "close") this.handle.focus();
     else {
-      this.mode = { kind, id: thread.id };
+      this.mode = mode;
+      this.filled = text;
       this.placed = { where, round: thread.round, thread };
       this.shut[thread.id] = false;
       this.input.set_value(text);
@@ -1595,6 +1642,7 @@ export default class HeelrReview extends View {
    */
   decide(cx) {
     if (this.going()) return;
+    if (this.stepTo({ mode: null }) === "keep") return this.keepText(cx);
     const open = this.finish !== null;
     this.dismiss();
     if (!open) this.finish = this.diff?.finish ?? null;
@@ -1640,6 +1688,7 @@ export default class HeelrReview extends View {
     this.drag = null;
     this.suggested = null;
     this.mode = null;
+    this.filled = "";
     this.place = null;
     this.placed = null;
     this.removing = null;
@@ -3165,7 +3214,7 @@ export default class HeelrReview extends View {
           const does =
             control || alt || platform
               ? null
-              : roundsKey(event.key, this.rounds, this.choosing);
+              : roundsKey(event.key, this.rounds, this.choosing, again);
           if (does === "close") this.chooseRound(cx);
           else if (does && "show" in does) this.go(does.show, cx);
           else if (does) {
@@ -3178,9 +3227,13 @@ export default class HeelrReview extends View {
         }
         // The composer isn't drawn until the diff is here, so no key closes it unseen.
         const open =
-          this.diff && (this.mode || this.finish || this.typing || this.sides);
+          this.diff !== null &&
+          !!(this.mode || this.finish || this.typing || this.sides);
         if (event.key === "escape" && open) {
-          if (!this.going()) this.dismiss();
+          const [sides, composing] = [this.sides !== null, this.mode !== null];
+          const closes = escapeCloses({ open, sides, composing }, again);
+          if (closes === "sides") this.sides = null;
+          else if (closes && !this.going()) this.dismiss();
           cx.stop_propagation();
           cx.notify();
           return;

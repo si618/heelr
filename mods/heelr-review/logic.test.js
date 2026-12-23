@@ -116,6 +116,8 @@ import {
   snapAt,
   snapped,
   resized,
+  composerStep,
+  escapeCloses,
   roundLabel,
   roundRows,
   roundsKey,
@@ -5000,4 +5002,93 @@ test("roundsKey shows the marked round, closes the list, and does nothing for an
   assert.equal(roundsKey("escape", three, 2), "close");
   assert.equal(roundsKey("o", three, 2), "close");
   assert.equal(roundsKey("f", three, 2), null);
+});
+
+test("roundsKey ignores a held key, unless it moves the mark", () => {
+  assert.equal(roundsKey("escape", three, 2, true), null);
+  assert.equal(roundsKey("o", three, 2, true), null);
+  assert.equal(roundsKey("enter", three, 2, true), null);
+  assert.deepEqual(roundsKey("up", three, 2, true), { at: 3 });
+  assert.deepEqual(roundsKey("down", three, 2, true), { at: 1 });
+});
+
+test("escapeCloses ignores a held Esc, so your text stays", () => {
+  const pane = { open: true, sides: false, composing: true };
+
+  assert.equal(escapeCloses(pane, false), "all");
+  assert.equal(escapeCloses(pane, true), null);
+  assert.equal(escapeCloses({ ...pane, open: false }, false), null);
+});
+
+test("escapeCloses closes the question of a side before the composer", () => {
+  const asks = { open: true, sides: true, composing: true };
+
+  assert.equal(escapeCloses(asks, false), "sides");
+  assert.equal(escapeCloses({ ...asks, composing: false }, false), "all");
+});
+
+const onLine2 = { file: "src/a.rs", line: 2, end: null, old: false };
+const composing = (extra = {}) => ({
+  mode: { kind: "comment" },
+  place: onLine2,
+  round: 2,
+  text: "half typed",
+  filled: "",
+  ...extra,
+});
+const commentOn = (place, round) => ({
+  mode: { kind: "comment" },
+  place,
+  round,
+});
+
+test("composerStep takes typed text to the same place in another round", () => {
+  assert.equal(composerStep(composing(), commentOn(onLine2, 1)), "move");
+});
+
+test("composerStep takes typed text to another place, and keeps it on its own", () => {
+  const line3 = { ...onLine2, line: 3 };
+
+  assert.equal(composerStep(composing(), commentOn(line3, 2)), "move");
+  assert.equal(composerStep(composing(), commentOn(onLine2, 2)), "keep");
+});
+
+test("composerStep closes an empty composer on its own place, and opens it on another", () => {
+  const empty = composing({ text: " " });
+
+  assert.equal(composerStep(empty, commentOn(onLine2, 2)), "close");
+  assert.equal(composerStep(empty, commentOn(onLine2, 1)), "open");
+  assert.equal(composerStep(empty, { mode: null }), "open");
+});
+
+test("composerStep opens a closed composer", () => {
+  const closed = composing({ mode: null, place: null, text: "" });
+
+  assert.equal(composerStep(closed, commentOn(onLine2, 2)), "open");
+});
+
+test("composerStep keeps typed text when a thread, or no composer, is asked for", () => {
+  const ask = { mode: { kind: "ask", id: "F1" } };
+
+  assert.equal(composerStep(composing(), ask), "keep");
+  assert.equal(composerStep(composing(), { mode: null }), "keep");
+  assert.equal(composerStep(composing(ask), commentOn(onLine2, 2)), "keep");
+});
+
+test("composerStep tells what you typed in a thread from what it opened with", () => {
+  const edit = { mode: { kind: "edit", id: "C1" } };
+  const opened = composing({ ...edit, place: null, filled: "half typed" });
+
+  assert.equal(composerStep(opened, edit), "close");
+  assert.equal(composerStep({ ...opened, text: "more" }, edit), "keep");
+  assert.equal(
+    composerStep(opened, { mode: { kind: "edit", id: "C2" } }),
+    "open",
+  );
+  assert.equal(
+    composerStep(opened, { mode: { kind: "ask", id: "C1" } }),
+    "open",
+  );
+  assert.equal(composerStep(opened, { mode: null }), "open");
+  assert.equal(composerStep(opened, commentOn(onLine2, 2)), "open");
 });

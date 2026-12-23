@@ -385,6 +385,7 @@ pub fn start(
             at,
             (base, base_from),
             (snapshot, head),
+            Size::of(&files),
         )?;
         return Ok(report(
             Outcome::Opened,
@@ -405,6 +406,7 @@ pub fn start(
         at,
         (base, base_from),
         (snapshot, head),
+        Size::of(&files),
     )?;
     Ok(report(Outcome::Opened, Some(round), files, None))
 }
@@ -430,6 +432,7 @@ pub(crate) fn again(
         .join(format!("{worktree}.index.{}", std::process::id()));
     let message = format!("heelr review of {worktree} in {space_id}, round {n}");
     let snapshot = git::freeze(root, head.as_deref(), &index, &message)?;
+    let size = Size::of(&git::changes(root, &last.base, &snapshot)?);
     open(
         space,
         space_id,
@@ -439,6 +442,7 @@ pub(crate) fn again(
         at,
         (last.base.clone(), last.base_from),
         (snapshot, head),
+        size,
     )
     .map(Some)
 }
@@ -461,9 +465,9 @@ fn open(
     at: u64,
     (base, base_from): (String, BaseFrom),
     (snapshot, head): (String, Option<String>),
+    size: Size,
 ) -> anyhow::Result<Round> {
     let merges = merged::of(space, root, &base, head.as_deref(), &snapshot)?;
-    let size = Size::of(&git::changes(root, &base, &snapshot)?);
     let round = Round {
         n,
         at,

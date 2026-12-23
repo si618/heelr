@@ -376,6 +376,42 @@ export function samePlace(a, b) {
   );
 }
 
+/**
+ * What asking for the composer does, when it can be open for something else already. Text
+ * you typed is never lost: `keep` leaves it where it is, and `move` takes it along.
+ * @param {{ mode: Mode | null, place: Place | null, round: number | null, text: string, filled: string }} open
+ *   `filled` is the text it opened with, which you didn't type.
+ * @param {{ mode: Mode | null, place?: Place | null, round?: number }} to No `mode` for what
+ *   closes the composer, such as the finish list.
+ * @returns {"open" | "close" | "move" | "keep"}
+ */
+export function composerStep({ mode, place, round, text, filled }, to) {
+  if (!mode) return "open";
+  const typed = text.trim() !== "" && text !== filled;
+  const comments = mode.kind === "comment" && to.mode?.kind === "comment";
+  const same = comments
+    ? samePlace(place, to.place ?? null) && round === to.round
+    : "id" in mode &&
+      to.mode !== null &&
+      "id" in to.mode &&
+      mode.kind === to.mode.kind &&
+      mode.id === to.mode.id;
+  if (!typed) return same ? "close" : "open";
+  return comments && !same ? "move" : "keep";
+}
+
+/**
+ * What Esc closes: the question of which side alone, while a composer is open too, or all
+ * that's open. A held Esc closes one thing, so it can't go on to discard your text.
+ * @param {{ open: boolean, sides: boolean, composing: boolean }} pane
+ * @param {boolean} again Whether the key was already down.
+ * @returns {"sides" | "all" | null}
+ */
+export function escapeCloses({ open, sides, composing }, again) {
+  if (again || !open) return null;
+  return sides && composing ? "sides" : "all";
+}
+
 // A row that holds a line of the file, on one side or both.
 const isLine = (/** @type {DiffRow} */ row) =>
   row.kind === "context" || row.kind === "added" || row.kind === "removed";
@@ -1428,13 +1464,15 @@ export const roundRows = (rounds) =>
 
 /**
  * What a key does while the list of rounds is open: mark another row, show the marked
- * round, or close the list. Null for any other key.
+ * round, or close the list. Null for any other key, and for a held one that doesn't move.
  * @param {string} key
  * @param {RoundSummary[]} rounds
  * @param {number} at The marked round.
+ * @param {boolean} [again] Whether the key was already down.
  * @returns {{ at: number } | { show: number } | "close" | null}
  */
-export function roundsKey(key, rounds, at) {
+export function roundsKey(key, rounds, at, again = false) {
+  if (again && key !== "up" && key !== "down") return null;
   if (key === "escape" || key === "o") return "close";
   if (key === "enter") return { show: at };
   if (key !== "up" && key !== "down") return null;
