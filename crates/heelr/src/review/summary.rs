@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Round;
-use crate::findings::Severity;
+use crate::findings::{Judged, Severity};
 use crate::git::Change;
 use crate::threads::{self, Group, Thread};
 
@@ -111,7 +111,28 @@ pub(crate) fn earlier(
     let mut said = Vec::new();
     let counted = of(shown, &findings).into_iter().zip(of(shown, &comments));
     for (round, (found, own)) in shown.iter().zip(counted) {
-        let mut parts = found.outcomes();
+        let count = |is: fn(&Thread) -> bool| {
+            let of_round = findings.iter().filter(|thread| thread.round == round.n);
+            u32::try_from(of_round.filter(|thread| is(thread)).count()).unwrap_or(u32::MAX)
+        };
+        // The news counts as open only what waits for the engineer, and names the declined
+        // ones apart, so this does too.
+        let declined = count(|it| {
+            it.group == Group::Decide && it.finding.as_ref().is_some_and(Judged::declined)
+        });
+        let unanswered = count(|it| matches!(it.group, Group::Sending | Group::Waiting));
+        let open = found.open.saturating_sub(declined + unanswered);
+        let mut parts: Vec<String> = [
+            (found.fixed, "fixed"),
+            (found.no_fix, "no fix"),
+            (declined, "declined"),
+            (unanswered, "unanswered"),
+            (open, "open"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, name)| format!("{count} {name}"))
+        .collect();
         if parts.is_empty() {
             let nothing = if clean(round)? {
                 "found nothing"
@@ -134,25 +155,6 @@ pub(crate) fn earlier(
 }
 
 impl Summary {
-    /// What became of the round's threads. The open ones have no number, because the news
-    /// counts the review's open findings another way, without those the worker declined.
-    fn outcomes(&self) -> Vec<String> {
-        let mut parts: Vec<String> = [(self.fixed, "fixed"), (self.no_fix, "no fix")]
-            .into_iter()
-            .filter(|(count, _)| *count > 0)
-            .map(|(count, name)| format!("{count} {name}"))
-            .collect();
-        if self.open > 0 {
-            let open = if parts.is_empty() {
-                "all open"
-            } else {
-                "the rest open"
-            };
-            parts.push(open.to_string());
-        }
-        parts
-    }
-
     fn count(&mut self, thread: &Thread) {
         let severity = thread.finding.as_ref().map(|it| it.finding.severity);
         *match severity {
@@ -359,7 +361,27 @@ mod tests {
 
         let said = earlier(&rounds, &threads, |_| Ok(true)).unwrap();
 
-        let expected = "round 1: 3 fixed, 1 no fix, the rest open, 2 comments";
+        let expected = "round 1: 3 fixed, 1 no fix, 2 open, 2 comments";
+        assert_eq!(said.as_deref(), Some(expected));
+    }
+
+    #[test]
+    fn earlier_counts_a_declined_and_an_unanswered_finding_apart_from_the_open_ones() {
+        let (_state, repo, space) = found(Severity::Must);
+        let open = listed(&space, &repo);
+        reply(&space, &repo, "F1", Proposal::Wontfix);
+        let declined = listed(&space, &repo);
+        let threads = [
+            copies(&open[0], 3, 1, Group::Decide, "to decide"),
+            copies(&declined[0], 2, 1, Group::Decide, "declined"),
+            copies(&open[0], 1, 1, Group::Waiting, "with the worker"),
+            copies(&declined[0], 1, 1, Group::Sending, "to send"),
+        ]
+        .concat();
+
+        let said = earlier(&[round(1, None), round(2, None)], &threads, |_| Ok(true)).unwrap();
+
+        let expected = "round 1: 2 declined, 2 unanswered, 3 open";
         assert_eq!(said.as_deref(), Some(expected));
     }
 
@@ -382,7 +404,7 @@ mod tests {
 
         let said = earlier(&rounds, &threads, |_| Ok(true)).unwrap().unwrap();
 
-        let each = "3 fixed, 1 no fix, the rest open, 2 comments";
+        let each = "3 fixed, 1 no fix, 2 open, 2 comments";
         assert_eq!(
             said,
             format!("round 3: {each}; round 4: {each}; round 5: {each}; and 2 more")

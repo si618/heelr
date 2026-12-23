@@ -416,7 +416,7 @@ fn review_of_two_rounds_hands_a_finding_back_and_ends_with_the_run_ready() {
     );
     assert_eq!(
         last_detail(&status, "fix"),
-        "round 2 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix. Earlier rounds: round 1: all open"
+        "round 2 of its review, read by `security`, `adversary`, and `standards`, found nothing to fix. Earlier rounds: round 1: 1 unanswered"
     );
     assert_eq!(inbox_of(&status, "fix"), ["ready"]);
     assert_eq!(with_role(&status, "reviewer").len(), 0, "{status:#}");

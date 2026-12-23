@@ -45,7 +45,7 @@ fn reviewed_is_no_news_twice() {
 
 #[test]
 fn reviewed_is_no_news_when_only_the_counts_of_the_earlier_rounds_changed() {
-    let last = "out. Earlier rounds: round 1: all open";
+    let last = "out. Earlier rounds: round 1: 1 open";
     let mut tracker = Tracker::new(&[news(Kind::ReviewStopped, Some(last))]);
 
     let told = tracker.reviewed(

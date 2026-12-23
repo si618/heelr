@@ -1264,7 +1264,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it. Earlier rounds: round 1: all open"
+                "round 2 of its review, read by `standards`, found nothing to fix, and 1 finding is still open: `heelr review show` lists it. Earlier rounds: round 1: 1 open"
             )
         );
     }
@@ -1349,7 +1349,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Ready,
-                "round 2 of its review, read by `standards`, found nothing to fix. Its worker declined F1: `heelr review show` gives why. Earlier rounds: round 1: all open"
+                "round 2 of its review, read by `standards`, found nothing to fix. Its worker declined F1: `heelr review show` gives why. Earlier rounds: round 1: 1 declined"
             )
         );
     }
@@ -1365,7 +1365,7 @@ mod tests {
             said.closed,
             closed(
                 Close::Stopped,
-                "round 3 of its review still has F2 to fix, and a review stops after 3 rounds: `heelr review read --round 3` prints them, and choosing `Fix it` on them and sending the review gives its worker another. Earlier rounds: round 1: all open; round 2: not read in full"
+                "round 3 of its review still has F2 to fix, and a review stops after 3 rounds: `heelr review read --round 3` prints them, and choosing `Fix it` on them and sending the review gives its worker another. Earlier rounds: round 1: 1 unanswered; round 2: not read in full"
             )
         );
         assert_eq!(
