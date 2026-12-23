@@ -28,6 +28,8 @@ uuid = { workspace = true, features = ["v4"] }
 
 # Windows alone keeps `heelr` running beside the agent it starts, so it has to pass over Ctrl+C.
 [target.'cfg(windows)'.dependencies]
+# Turns on a console's colour codes, which needs an `unsafe` call. Clap depends on it too.
+anstyle-query.workspace = true
 ctrlc.workspace = true
 
 [dev-dependencies]

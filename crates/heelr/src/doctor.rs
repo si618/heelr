@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use crate::colour::Colour;
 use crate::demo::Notice;
 use crate::dock::{self, Held};
 use crate::hc::{Core, Found, Install, Location, Machine, Role, TESTED_VERSIONS, space_shown};
@@ -76,14 +77,42 @@ impl Outcome {
             Self::Skipped => "skip",
         }
     }
+
+    /// The word's colour in a terminal. A check that didn't run has none.
+    fn colour(self) -> Option<Colour> {
+        match self {
+            Self::Ok => Some(Colour::Green),
+            Self::Warn => Some(Colour::Yellow),
+            Self::Fail => Some(Colour::Red),
+            Self::Skipped => None,
+        }
+    }
+
+    /// Where a person reads it: what to fix first, then the rest. `doctorRows` in
+    /// `mods/heelr-menu/logic.js` has the same order.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Fail => 0,
+            Self::Warn => 1,
+            Self::Ok | Self::Skipped => 2,
+        }
+    }
 }
 
 impl Report {
-    /// The report as a person reads it in a terminal.
-    pub fn to_text(&self) -> String {
+    /// The report as a person reads it in a terminal: failures, then warnings, then the rest,
+    /// each in the order they ran. With `coloured`, each outcome's word has its colour.
+    pub fn to_text(&self, coloured: bool) -> String {
+        let mut checks: Vec<&Check> = self.checks.iter().collect();
+        checks.sort_by_key(|check| check.outcome.rank());
         let mut lines = Vec::new();
-        for check in &self.checks {
-            lines.push(format!("{:<5} {}", check.outcome.word(), check.summary));
+        for check in checks {
+            let word = format!("{:<5}", check.outcome.word());
+            let word = match check.outcome.colour() {
+                Some(colour) if coloured => colour.paint(&word),
+                _ => word,
+            };
+            lines.push(format!("{word} {}", check.summary));
             if let Some(fix) = &check.fix {
                 lines.push(format!("      fix: {fix}"));
             }

@@ -8,6 +8,7 @@ pub mod ask;
 mod change;
 pub mod checks;
 pub mod clean;
+pub mod colour;
 pub mod commands;
 pub mod comments;
 pub mod decisions;

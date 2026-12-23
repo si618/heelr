@@ -280,6 +280,46 @@ fn report_serialises_the_schema_version_first_and_outcomes_in_lowercase() {
     );
 }
 
+/// A report of a check for each of `outcomes`, whose summary is its place in the order they ran.
+fn of_outcomes(outcomes: &[Outcome]) -> Report {
+    let mut report = Report::empty();
+    for (at, &outcome) in outcomes.iter().enumerate() {
+        report.push(Check {
+            id: "x",
+            outcome,
+            summary: at.to_string(),
+            fix: None,
+        });
+    }
+    report
+}
+
+#[test]
+fn to_text_puts_failures_then_warnings_first_each_in_the_order_they_ran() {
+    use Outcome::{Fail, Ok, Skipped, Warn};
+    let report = of_outcomes(&[Skipped, Warn, Ok, Fail, Warn, Skipped, Fail]);
+
+    let text = report.to_text(false);
+
+    assert_eq!(
+        text,
+        "fail  3\nfail  6\nwarn  1\nwarn  4\nskip  0\nok    2\nskip  5"
+    );
+}
+
+#[test]
+fn to_text_colours_the_word_of_each_outcome_but_a_skipped_one() {
+    use Outcome::{Fail, Ok, Skipped, Warn};
+    let report = of_outcomes(&[Fail, Warn, Ok, Skipped]);
+
+    let text = report.to_text(true);
+
+    assert_eq!(
+        text,
+        "\x1b[31mfail \x1b[39m 0\n\x1b[33mwarn \x1b[39m 1\n\x1b[32mok   \x1b[39m 2\nskip  3"
+    );
+}
+
 #[test]
 fn to_text_puts_each_fix_under_its_check() {
     let install = FakeInstall {
@@ -287,15 +327,15 @@ fn to_text_puts_each_fix_under_its_check() {
         ..healthy()
     };
 
-    let text = report(&install).to_text();
+    let text = report(&install).to_text(false);
 
     assert_eq!(
         text,
         format!(
-            "ok    hc is /opt/hc, beside heelr\n\
-             ok    hc {hc} is a version Heelr was tested against\n\
-             fail  the core didn't answer: `hc server status` failed: the core is stopped\n\
+            "fail  the core didn't answer: `hc server status` failed: the core is stopped\n\
              \x20     fix: hc server start\n\
+             ok    hc is /opt/hc, beside heelr\n\
+             ok    hc {hc} is a version Heelr was tested against\n\
              ok    hc {hc} is on every machine: windows\n\
              ok    {own} starts through hc on: windows\n\
              ok    {mods}\n\
