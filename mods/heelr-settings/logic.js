@@ -96,15 +96,119 @@ function settingText(value) {
 }
 
 /**
+ * Claude Code's model aliases, and the name each is shown under. `heelr-menu`'s New Space
+ * lists the same ones, and a test compares the two.
+ * @type {Record<string, string>}
+ */
+export const MODEL_NAMES = {
+  best: "Best",
+  fable: "Fable",
+  sonnet: "Sonnet",
+  opus: "Opus",
+  haiku: "Haiku",
+  "sonnet[1m]": "Sonnet (1M context)",
+  "opus[1m]": "Opus (1M context)",
+  opusplan: "Opus plan",
+};
+
+/** What a model is shown as: an alias's name, or the value as written. @param {string} value */
+export const modelName = (value) =>
+  Object.hasOwn(MODEL_NAMES, value) ? MODEL_NAMES[value] : value;
+
+/**
+ * One line of a list. `off` is one that can't be picked, because it isn't built, and
+ * `change` is what a pick asks for, or null when it changes nothing.
+ * @typedef {{ label: string, on: boolean, off: boolean, change: Change | null }} Choice
+ */
+
+/**
+ * The agents a role could run on. Heelr runs Claude Code alone, so a pick changes nothing.
+ * @type {Choice[]}
+ */
+export const AGENTS = ["Claude Code", "Pi", "Codex", "Antigravity"].map(
+  (label, index) => ({
+    label,
+    on: index === 0,
+    off: index > 0,
+    change: null,
+  }),
+);
+
+/** Whether a setting is a role's model. @param {string} key */
+const isModel = (key) => key.startsWith("models.");
+
+/** A role's name, from its model's key. @param {string} key */
+function roleName(key) {
+  const name = key.slice(key.lastIndexOf(".") + 1);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * The setting a role's model comes from when nothing sets it, or null for the agent's own
+ * default.
+ * @param {string} key
+ */
+function fallback(key) {
+  if (key === "models.reviewer") return "models.worker";
+  if (key === "models.verifier" || key.startsWith("models.reviewers."))
+    return "models.reviewer";
+  return null;
+}
+
+/**
+ * The model a role starts on, its own or the one it falls back to, or none for the agent's.
+ * @param {Setting[]} all
+ * @param {string | null} key
+ * @returns {string}
+ */
+function modelOf(all, key) {
+  if (key === null) return "";
+  const own = String(all.find((one) => one.key === key)?.value ?? "");
+  return own || modelOf(all, fallback(key));
+}
+
+/**
+ * What a role with no model of its own starts on.
+ * @param {Setting[]} all
+ * @param {string} key
+ */
+export function unsetNote(all, key) {
+  const from = fallback(key);
+  if (from === null) return "Claude Code's default";
+  const model = modelOf(all, from);
+  const same = `Same as ${roleName(from)}`;
+  return model ? `${same}: ${modelName(model)}` : same;
+}
+
+/**
+ * What a model's list offers: `Default`, which removes the setting, then each alias. A model
+ * written in the file that isn't an alias comes before them, in view as the list opens.
+ * @param {Setting} setting
+ * @returns {Choice[]}
+ */
+function modelChoices({ key, value }) {
+  const names = Object.keys(MODEL_NAMES);
+  const other = value === "" || names.includes(String(value)) ? [] : [value];
+  return ["", ...other, ...names].map((model) => ({
+    label: model === "" ? "Default" : modelName(String(model)),
+    on: model === value,
+    off: false,
+    change: model === value ? null : { key, value: model || null },
+  }));
+}
+
+/**
  * A setting as a row: what it's called and decides on the left, and what its control
  * shows and asks for on the right. A count has `less` and `more`, and `less` is null at
  * 1, which is the least it takes. A switch has `turn`, the change that turns it the other
  * way, and `on`. One of a few values has `picks`, one for each, with the one in effect
- * `on`. Other text has none of these. `reset` is null for a setting the engineer's file
- * doesn't set.
+ * `on`. A role's model has `models`, its list, and is named for the role. Other text has
+ * none of these. `reset` is null for a setting the engineer's file doesn't set. `tip` is
+ * what heelr says a model decides, which its line leaves out.
  * @param {Setting} setting
+ * @param {Setting[]} all
  */
-function settingRow(setting) {
+function settingRow(setting, all) {
   const { key, value } = setting;
   const to = (/** @type {number | boolean | string} */ next) => ({
     key,
@@ -112,14 +216,15 @@ function settingRow(setting) {
   });
   const choices = setting.choices ?? [];
   const count = typeof value === "number" ? value : null;
-  const how =
-    typeof value === "string" && choices.length === 0
-      ? ` Set it with \`heelr settings set ${key} <model>\`.`
-      : "";
+  const model = isModel(key);
+  const unset = model && value === "" ? `${unsetNote(all, key)}. ` : "";
   return {
     key,
-    label: setting.label,
-    about: `${setting.about}. Default: ${settingText(setting.default)}.${how}`,
+    label: model ? roleName(key) : setting.label,
+    about: model
+      ? `${unset}New agents only.`
+      : `${setting.about}. Default: ${settingText(setting.default)}.`,
+    tip: model ? `${setting.about}.` : null,
     value: settingText(value),
     on: value === true,
     less: count !== null && count > 1 ? to(count - 1) : null,
@@ -130,6 +235,9 @@ function settingRow(setting) {
       on: choice === value,
       change: to(choice),
     })),
+    models: model ? modelChoices(setting) : [],
+    // The row under it is a second reviewer's, which isn't built.
+    alternates: key === "models.reviewer",
     reset: setting.set ? { key, value: null } : null,
   };
 }
@@ -144,7 +252,8 @@ function settingRow(setting) {
 export function sections(shown) {
   /** @type {{ id: string, title: string, icon: string, rows: ReturnType<typeof settingRow>[] }[]} */
   const all = [];
-  for (const setting of shown.settings ?? []) {
+  const settings = shown.settings ?? [];
+  for (const setting of settings) {
     const id = setting.key.split(".")[0];
     let section = all.find((one) => one.id === id);
     if (!section) {
@@ -157,7 +266,7 @@ export function sections(shown) {
       };
       all.push(section);
     }
-    section.rows.push(settingRow(setting));
+    section.rows.push(settingRow(setting, settings));
   }
   return all;
 }
@@ -206,6 +315,54 @@ export const LOOK = {
     line: /** @type {`${number}px`} */ ("17px"),
   },
 };
+
+// The widths and the layout of a model's row are New Space's, in `heelr-menu`, and a test
+// compares the two.
+
+/** The width of the list of agents. */
+export const AGENT = 130;
+
+/** The width of the effort's box. */
+export const EFFORT = 96;
+
+/** The narrowest a model's list is drawn. */
+export const MODEL_MIN = 96;
+
+/** The width of a model's column of controls. */
+export const CONTROLS = 440;
+
+// The narrowest a row's label is drawn beside the controls.
+const LABEL_MIN = 200;
+
+/** The model box's width in a column of controls this wide. @param {number} column */
+export const modelWidth = (column) =>
+  Math.max(MODEL_MIN, column - AGENT - EFFORT - 16);
+
+/**
+ * How the dialog lays out at `size`. When a model's label and controls don't fit side by
+ * side in the card, the controls go under the label. The list of sections and the padding
+ * are then the narrow window's, which leaves the controls more room.
+ * @param {{ width: number, compact: boolean }} size
+ */
+export function formLayout({ width, compact }) {
+  const { nav, page, card } = LOOK;
+  // What the card takes from the body: the page's padding, its own, and its border.
+  const inside = (/** @type {number} */ x) => 2 * x + 2 * card.x + 2;
+  const list = compact ? nav.compact : nav.wide;
+  const x = compact ? page.compactX : page.x;
+  const y = compact ? page.compactY : page.y;
+  if (width - list - inside(x) >= CONTROLS + card.gap + LABEL_MIN)
+    return { stacked: false, nav: list, x, y, controls: CONTROLS };
+  // Less the dialog's own border.
+  const room = width - 2 - nav.compact - inside(page.compactX);
+  return {
+    stacked: true,
+    nav: nav.compact,
+    x: page.compactX,
+    y: page.compactY,
+    controls: Math.floor(Math.min(CONTROLS, room)),
+  };
+}
 
 // The dialog is sized as the Heelr Debug dialog is. A mod can't import another's file, so
 // these are copies of the names in `heelr-debug`'s `logic.js`, and a test compares the two.

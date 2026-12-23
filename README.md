@@ -155,7 +155,7 @@ Your own settings are in `settings.json` in Heelr's config folder: `~/.config/he
 
 A repository's `.heelr.json` overrides a model too. An agent that's running keeps the model it started on.
 
-To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. A model is set only by the command, such as `heelr settings set models.worker sonnet`. `heelr settings show` lists each with its value. Heelr records each change it makes, and a change written into a `settings.json` by hand is news in each space, saying the change log doesn't record it. Only you can change a setting, because each of these commands refuses an agent's terminal.
+To change one, click `Heelr Settings` at the foot of the panel, or run `heelr settings set news.days 14`. The dialog lists Claude Code's model aliases, such as `sonnet`. For any other model, or a named reviewer's first one, use the command. `heelr settings show` lists each with its value. Heelr records each change it makes, and a change written into a `settings.json` by hand is news in each space, saying the change log doesn't record it. Only you can change a setting, because each of these commands refuses an agent's terminal.
 
 ### The progress report
 
