@@ -238,7 +238,7 @@ fn counted_threads(threads: usize) -> String {
     }
 }
 
-fn short(commit: &str) -> &str {
+pub(crate) fn short(commit: &str) -> &str {
     commit.get(..10).unwrap_or(commit)
 }
 

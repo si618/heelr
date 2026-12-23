@@ -80,6 +80,10 @@ fn of_round_puts_a_comment_on_the_old_side_on_the_line_it_shows() {
     let row = diff.files[0].rows.iter().find(|row| row.old == Some(11));
     assert_eq!(row.unwrap().threads, ["C1"]);
     assert_eq!(
+        commented.comment.to_line(),
+        format!("C1 at both.txt:11 in `{}`: why?", &main[..10])
+    );
+    assert_eq!(
         comments::place(&commented.comment, 2),
         format!("`both.txt:11`, in the file as `{main}` has it, a commit your branch merged in")
     );

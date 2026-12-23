@@ -75,9 +75,10 @@ impl Comment {
     pub fn to_line(&self) -> String {
         let body = self.body.lines().map(str::trim).collect::<Vec<_>>();
         let body = body.join(" ");
-        let base = match self.side {
-            Side::Old => " in the base",
-            Side::New => "",
+        let base = match (self.side, &self.old_commit) {
+            (Side::Old, Some(commit)) => format!(" in `{}`", review::short(commit)),
+            (Side::Old, None) => " in the base".to_string(),
+            (Side::New, _) => String::new(),
         };
         match (&self.file, self.line) {
             (Some(file), Some(line)) => format!("{} at {file}:{line}{base}: {body}", self.id),
