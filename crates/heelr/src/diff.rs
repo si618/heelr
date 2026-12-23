@@ -14,7 +14,7 @@ use crate::error::{Error, advice, error_of};
 use crate::findings::{self, Reviewer};
 use crate::finish;
 use crate::git::{self, Change};
-use crate::review;
+use crate::review::{self, Summary, summary};
 use crate::reviewers;
 use crate::reviewing;
 use crate::run;
@@ -118,6 +118,8 @@ pub struct Diff {
     /// The name the review goes by: the worktree's folder name.
     pub worktree: String,
     pub round: u32,
+    /// Every round of the review, the oldest first.
+    pub rounds: Vec<Summary>,
     /// The commit the review compares with.
     pub base: String,
     /// The commit that holds the worktree as the round froze it.
@@ -282,6 +284,8 @@ fn read(
     let mut threads = threads::all(&entries, &handed);
     let latest = rounds.last().map_or(found.n, |last| last.n);
     let finish = finish::list(&threads, latest, finish::approved(&entries, latest));
+    // The list of rounds counts the settled threads, which the page leaves out.
+    let summaries = summary::of(&rounds, &threads);
     threads.retain(|thread| threads::shown_in(thread, found.n));
     let unplaced = place(&mut files, &threads, found.n);
     // After the threads are placed, so a held file's aren't listed as
@@ -299,6 +303,7 @@ fn read(
         space: space_id.to_string(),
         worktree,
         round: found.n,
+        rounds: summaries,
         base: found.base.clone(),
         snapshot: found.snapshot.clone(),
         files,

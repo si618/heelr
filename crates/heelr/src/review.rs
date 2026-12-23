@@ -20,6 +20,7 @@ use crate::threads::{self, Thread};
 use crate::waiting::{self, Waiting};
 
 pub use merged::Merged;
+pub use summary::{Size, Summary};
 
 /// The version of the JSON that `heelr review` prints.
 pub const SCHEMA: u32 = 1;
@@ -47,6 +48,9 @@ pub struct Round {
     /// round written before Heelr recorded it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub merges: Vec<Merged>,
+    /// How large its change is. A round written before Heelr recorded it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<Size>,
 }
 
 impl Round {
@@ -459,6 +463,7 @@ fn open(
     (snapshot, head): (String, Option<String>),
 ) -> anyhow::Result<Round> {
     let merges = merged::of(space, root, &base, head.as_deref(), &snapshot)?;
+    let size = Size::of(&git::changes(root, &base, &snapshot)?);
     let round = Round {
         n,
         at,
@@ -469,6 +474,7 @@ fn open(
         reference: reference(space_id, worktree, n),
         head,
         merges,
+        size: Some(size),
     };
     space.review(worktree).append_after(|rounds: Vec<Round>| {
         if rounds.iter().any(|held| held.n >= n) {
@@ -576,5 +582,6 @@ pub fn show(space: &Space, space_id: &str, folder: &Path) -> anyhow::Result<Revi
 }
 
 pub mod merged;
+pub(crate) mod summary;
 #[cfg(test)]
 mod tests;

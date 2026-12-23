@@ -108,6 +108,7 @@ fn rendered() -> String {
         run::worktree::Worktree,
         // `heelr review diff --json`
         diff::Diff,
+        review::Summary,
         diff::File,
         diff::Status,
         diff::Row,

@@ -1,0 +1,238 @@
+//! What a list of a review's rounds says of each: how large its change was, what its
+//! reviewers found, and what became of that.
+
+use serde::{Deserialize, Serialize};
+
+use super::Round;
+use crate::findings::Severity;
+use crate::git::Change;
+use crate::threads::{self, Group, Thread};
+
+/// How large a round's change is, as it was counted when the round opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Size {
+    pub files: u32,
+    /// The lines added, over every file git counts lines in.
+    pub added: u32,
+    pub deleted: u32,
+}
+
+impl Size {
+    pub(super) fn of(changes: &[Change]) -> Self {
+        let sum = |count: fn(&Change) -> Option<u32>| changes.iter().filter_map(count).sum();
+        Self {
+            files: u32::try_from(changes.len()).unwrap_or(u32::MAX),
+            added: sum(|change| change.added),
+            deleted: sum(|change| change.deleted),
+        }
+    }
+
+    fn lines(self) -> i64 {
+        i64::from(self.added) + i64::from(self.deleted)
+    }
+}
+
+/// One round, as a list of the rounds shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "RoundSummary"))]
+pub struct Summary {
+    /// Counted from 1.
+    pub n: u32,
+    /// The files its change holds. Null for a round opened before Heelr recorded it.
+    pub files: Option<u32>,
+    /// How many more lines its change adds and removes than the round before's. Null for
+    /// round 1, and when either round has no size.
+    pub grew: Option<i64>,
+    /// The threads its reviewers started, by how much each matters.
+    pub must: u32,
+    pub should: u32,
+    pub consider: u32,
+    pub note: u32,
+    /// The threads the engineer started.
+    pub comments: u32,
+    /// The threads the worker fixed.
+    pub fixed: u32,
+    /// The threads that are over with no fix: left as they are, answered, or not real.
+    pub no_fix: u32,
+    /// The threads that still wait for the engineer or the worker.
+    pub open: u32,
+}
+
+/// A summary of each of `rounds`, in their order. `threads` are all the review's.
+pub(crate) fn of(rounds: &[Round], threads: &[Thread]) -> Vec<Summary> {
+    let mut before: Option<Size> = None;
+    rounds
+        .iter()
+        .map(|round| {
+            let mut summary = Summary {
+                n: round.n,
+                files: round.size.map(|size| size.files),
+                grew: round
+                    .size
+                    .zip(before)
+                    .map(|(size, before)| size.lines() - before.lines()),
+                ..Summary::default()
+            };
+            before = round.size;
+            for thread in threads.iter().filter(|thread| thread.round == round.n) {
+                summary.count(thread);
+            }
+            summary
+        })
+        .collect()
+}
+
+impl Summary {
+    fn count(&mut self, thread: &Thread) {
+        let severity = thread.finding.as_ref().map(|it| it.finding.severity);
+        *match severity {
+            Some(Severity::Must) => &mut self.must,
+            Some(Severity::Should) => &mut self.should,
+            Some(Severity::Consider) => &mut self.consider,
+            Some(Severity::Note) => &mut self.note,
+            None => &mut self.comments,
+        } += 1;
+        *match thread.group {
+            Group::Settled if thread.state == threads::FIXED => &mut self.fixed,
+            Group::Settled => &mut self.no_fix,
+            Group::Decide | Group::Sending | Group::Waiting => &mut self.open,
+        } += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::findings::Proposal;
+    use crate::record::Action;
+    use crate::review;
+    use crate::threads::fixture::{comment, decide, found, listed, reply};
+
+    fn round(n: u32, size: Option<(u32, u32, u32)>) -> Round {
+        Round {
+            n,
+            at: 0,
+            root: "/work".into(),
+            base: "base".to_string(),
+            base_from: review::BaseFrom::Head,
+            snapshot: "snapshot".to_string(),
+            reference: "ref".to_string(),
+            head: None,
+            merges: Vec::new(),
+            size: size.map(|(files, added, deleted)| Size {
+                files,
+                added,
+                deleted,
+            }),
+        }
+    }
+
+    #[test]
+    fn of_gives_how_much_each_change_grew_since_the_round_before() {
+        let rounds = [
+            round(1, Some((2, 10, 5))),
+            round(2, Some((3, 30, 6))),
+            round(3, Some((1, 4, 0))),
+        ];
+
+        let summaries = of(&rounds, &[]);
+
+        let sizes: Vec<_> = summaries
+            .iter()
+            .map(|it| (it.n, it.files, it.grew))
+            .collect();
+        assert_eq!(
+            sizes,
+            [
+                (1, Some(2), None),
+                (2, Some(3), Some(21)),
+                (3, Some(1), Some(-32))
+            ]
+        );
+    }
+
+    #[test]
+    fn of_gives_no_growth_beside_a_round_with_no_size() {
+        let rounds = [
+            round(1, Some((2, 10, 5))),
+            round(2, None),
+            round(3, Some((3, 30, 6))),
+        ];
+
+        let summaries = of(&rounds, &[]);
+
+        let sizes: Vec<_> = summaries.iter().map(|it| (it.files, it.grew)).collect();
+        assert_eq!(sizes, [(Some(2), None), (None, None), (Some(3), None)]);
+    }
+
+    #[test]
+    fn of_counts_a_rounds_threads_by_severity_and_by_what_became_of_them() {
+        let (_state, repo, space) = found(Severity::Must);
+        comment(&space, &repo, "name this");
+
+        let open = of(&[round(1, None), round(2, None)], &listed(&space, &repo));
+        reply(&space, &repo, "F1", Proposal::Fixed);
+        let fixed = of(&[round(1, None)], &listed(&space, &repo));
+
+        let counts = Summary {
+            n: 1,
+            must: 1,
+            comments: 1,
+            ..Summary::default()
+        };
+        assert_eq!(
+            open,
+            [
+                Summary {
+                    open: 2,
+                    ..counts.clone()
+                },
+                Summary {
+                    n: 2,
+                    ..Summary::default()
+                }
+            ]
+        );
+        assert_eq!(
+            fixed,
+            [Summary {
+                fixed: 1,
+                open: 1,
+                ..counts
+            }]
+        );
+    }
+
+    #[test]
+    fn of_counts_a_thread_left_as_it_is_as_over_with_no_fix() {
+        let (_state, repo, space) = found(Severity::Note);
+        decide(&space, &repo, "F1", Action::Leave);
+        let mut threads = listed(&space, &repo);
+        threads[0].group = Group::Settled;
+        threads[0].state = threads::LEFT.to_string();
+
+        let summaries = of(&[round(1, None)], &threads);
+
+        let [summary] = summaries.as_slice() else {
+            panic!("one round gives one summary: {summaries:?}");
+        };
+        assert_eq!((summary.note, summary.no_fix), (1, 1));
+        assert_eq!((summary.fixed, summary.open), (0, 0));
+    }
+
+    #[test]
+    fn a_round_records_its_size_when_it_opens() {
+        let (_state, repo, space) = found(Severity::Must);
+        fs::write(repo.path().join("more.txt"), "gamma\ndelta\n").unwrap();
+
+        let second = review::start(&space, "sp1", repo.path(), None, 9).unwrap();
+
+        let recorded = second.round.unwrap().size.unwrap();
+        assert_eq!(recorded, Size::of(&second.files));
+        assert_eq!(recorded.files, 2);
+        assert!(recorded.added >= 2, "{recorded:?}");
+    }
+}
