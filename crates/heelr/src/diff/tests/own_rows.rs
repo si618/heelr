@@ -47,6 +47,7 @@ fn of_round_after_a_merge_has_only_the_runs_lines() {
     let whole = of_round(&space, "sp1", &fix, None, &["both.txt".to_string()]).unwrap();
 
     assert_eq!(diff.base, main);
+    assert_eq!(diff.old_commit, Some(main));
     assert_eq!(diff.merged_note, None);
     assert_eq!(changed(&diff), own);
     assert_eq!(changed(&whole), own);
@@ -138,5 +139,6 @@ fn of_round_opens_a_round_written_before_heelr_recorded_what_it_compares_with() 
     assert_eq!(changed(&diff), own);
     let note = "The branch merged `main`, so the diff can hold merged work.";
     assert_eq!(diff.merged_note.as_deref(), Some(note));
+    assert_eq!(diff.old_commit, None);
     assert_eq!(diff.to_text().lines().nth(1), Some(note));
 }

@@ -469,7 +469,7 @@ export default class HeelrReview extends View {
     this.place = null;
     // The review and the round the composer's place was counted in. A refresh can bring
     // a later round while the composer is open, and the comment still goes to this one.
-    /** @type {{ where: Where, round: number } | null} */
+    /** @type {{ where: Where, round: number, commit: string | null } | null} */
     this.placed = null;
     /** @type {boolean} */
     this.sending = false;
@@ -1007,7 +1007,11 @@ export default class HeelrReview extends View {
       this.dismiss();
       this.mode = { kind: "comment" };
       this.place = place;
-      this.placed = { where, round: this.diff.round };
+      this.placed = {
+        where,
+        round: this.diff.round,
+        commit: this.diff.old_commit,
+      };
       this.showComposer = true;
       this.input.focus();
     }
@@ -1236,7 +1240,11 @@ export default class HeelrReview extends View {
     if (open) this.handle.focus();
     else {
       this.mode = { kind, id: thread.id };
-      this.placed = { where, round: thread.round };
+      this.placed = {
+        where,
+        round: thread.round,
+        commit: thread.comment?.old_commit ?? null,
+      };
       this.shut[thread.id] = false;
       this.input.set_value(text);
       this.showComposer = true;
@@ -1788,7 +1796,12 @@ export default class HeelrReview extends View {
     const place = this.place ?? (thread ? placeFor(thread) : placeOfFile(null));
     const says = composerLabel(
       mode,
-      placeLabel(place, this.placed?.round ?? round, round),
+      placeLabel(
+        place,
+        this.placed?.round ?? round,
+        round,
+        this.placed?.commit,
+      ),
     );
     return h_flex()
       .id("composer-buttons")

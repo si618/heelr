@@ -887,6 +887,11 @@ worktree: string, round: number,
  */
 base: string, 
 /**
+ * `base` again when it's a commit the branch merged in, for a surface to name on an old
+ * line. Null when it's the review's base.
+ */
+old_commit: string | null, 
+/**
  * Why the diff can still hold work merged in from a base branch. Null when it can't.
  */
 merged_note: string | null, 

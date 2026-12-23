@@ -118,6 +118,9 @@ pub struct Diff {
     /// The commit the diff compares with: the newest one the branch merged in from a base
     /// branch, when it leaves out all that merges brought in, or the review's base.
     pub base: String,
+    /// `base` again when it's a commit the branch merged in, for a surface to name on an old
+    /// line. Null when it's the review's base.
+    pub old_commit: Option<String>,
     /// Why the diff can still hold work merged in from a base branch. Null when it can't.
     pub merged_note: Option<String>,
     /// The commit that holds the worktree as the round froze it.
@@ -300,6 +303,7 @@ fn read(
         worktree,
         round: found.n,
         base: found.compared_with().to_string(),
+        old_commit: found.own_from.clone(),
         merged_note: found.merged_note(),
         snapshot: found.snapshot.clone(),
         files,
