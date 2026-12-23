@@ -198,7 +198,7 @@ test("a model written in the file that the list lacks shows under Default", () =
   assert.equal(row.models.filter((one) => one.on).length, 1);
 });
 
-test("only the reviewers' row has Alternate under it", () => {
+test("only the reviewers' row has Alternate reviews under it", () => {
   const rows = rowsOf(
     model("worker"),
     model("reviewer"),

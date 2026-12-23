@@ -255,7 +255,7 @@ pub(crate) fn read(
             &titled_run(space, root, &worktree),
             reviewer,
             &files,
-            known.is_empty(),
+            known.is_empty() && demo::fake_finder(space)? == Some(reviewer),
         )
     } else {
         brief(&Slice {

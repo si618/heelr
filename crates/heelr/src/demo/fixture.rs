@@ -18,6 +18,9 @@ pub(crate) fn options() -> Options<'static> {
         debug: false,
         fake: false,
         settings: None,
+        named: None,
+        set: &[],
+        tasks: &[],
     }
 }
 

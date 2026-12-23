@@ -105,6 +105,6 @@ heelr learn "<what happened>" --helped "<what would have helped>"
 - **`heelr report render`:** writes a page that shows the space's progress, and prints its path.
 - **`heelr clean`:** lists what a space still holds about runs that are over.
 - **`heelr dock` and `heelr undock`:** put Heelr's panel into the Herdr app's layout, and take it out.
-- **`heelr demo --fake`:** shows the features with no model. `heelr demo end` removes it.
+- **`heelr demo --fake`:** shows the features with no model, and `--playbook <name>` chooses its playbook. `heelr demo end` removes it.
 - **`heelr news` and `heelr watch`:** the drover's and the watcher's own.
 - **`heelr start`:** the command of the template a terminal starts from, so don't run it.

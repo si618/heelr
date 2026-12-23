@@ -247,3 +247,13 @@ fn the_menu_reads_the_schemas_the_cli_prints() {
     );
     assert_eq!(constant(MENU, "DEMO_SCHEMA"), Some(crate::demo::SCHEMA));
 }
+
+#[test]
+fn the_demo_dialog_holds_the_tasks_the_demo_comes_with() {
+    let tasks = crate::demo::TASKS.map(|task| format!("  \"{}\",\n", task.todo));
+
+    let copy = format!("DEMO_TASKS = [\n{}];", tasks.concat());
+
+    assert!(MENU.contains(&copy), "{copy}");
+    assert!(MENU.contains(&format!("MOST_TASKS = {};", crate::demo::MOST_TASKS)));
+}

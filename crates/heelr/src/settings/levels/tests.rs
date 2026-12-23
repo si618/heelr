@@ -7,7 +7,7 @@ use super::*;
 use crate::error::error_of;
 use crate::hc::fake::{FakeHc, terminal};
 use crate::hc::{ROLE_LABEL, SPACE_LABEL};
-use crate::state::{Demo, demo_folder, write_whole};
+use crate::settings::fixture::demo_in;
 
 /// A state folder, with the engineer's settings file in a config folder beside it, and the
 /// space `sp1` that reads both.
@@ -160,7 +160,12 @@ fn write_keeps_the_user_levels_log_beside_its_settings_file() {
 fn write_refuses_a_terminal_that_carries_a_role_at_either_level_and_writes_nothing() {
     let (_root, space) = space();
 
-    for by in [Command::SettingsSet, Command::SettingsUnset, Command::UpSet] {
+    for by in [
+        Command::SettingsSet,
+        Command::SettingsUnset,
+        Command::UpSet,
+        Command::DemoSet,
+    ] {
         for place in [user(&space), Place::session(&space)] {
             let change = [(Key::ReviewRounds, Some(Value::Count(1)))];
 
@@ -257,7 +262,87 @@ fn levels_reads_both_levels() {
 }
 
 #[test]
-fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo() {
+fn levels_gives_a_demo_with_real_agents_its_own_level_alone() {
+    let (root, space) = space();
+    let user = space.user_settings().unwrap().to_path_buf();
+    set(&Place::user(&user), Key::NewsDays, Some(Value::Count(9)), 1);
+    let demo = demo_in(root.path(), "sp1", false).with_settings(Some(user));
+    let own = Place::session(&demo);
+    set(&own, Key::ReviewRounds, Some(Value::Count(5)), 1);
+
+    let read = levels(&demo, 2).unwrap();
+    let text = r#"{"review": {"rounds": 9, "layout": "split", "colours": "blue-orange"}, "news": {"days": 1}, "clean": {"auto": true}, "reflect": {"on_down": false}}"#;
+    fs::write(demo.dir().join(FILE), text).unwrap();
+    let by_hand = levels(&demo, 3).unwrap();
+
+    assert_eq!((read.session, read.user), (rounds(5), Set::default()));
+    assert_eq!(read.news, []);
+    // An agent's own write is news to the engineer, but not to a key the demo ignores.
+    assert_eq!(by_hand.news.len(), 1);
+    assert_eq!(by_hand.session, rounds(9));
+    let told = by_hand.news[0].to_text();
+    assert!(told.contains("outside `heelr`"), "{told}");
+}
+
+#[test]
+fn levels_reads_every_key_that_is_in_a_demo_and_no_other() {
+    let root = tempfile::tempdir().unwrap();
+    let demo = demo_in(root.path(), "sp1", false);
+    let named = Key::ModelsNamed(crate::findings::Reviewer::Named("sceptic"));
+    let keys = || Key::ALL.into_iter().chain([named]);
+    for key in keys() {
+        let value = match key.default() {
+            Value::Text(word) if word.is_empty() => Value::Text("opus".to_string()),
+            value => value,
+        };
+        set(&Place::session(&demo), key, Some(value), 1);
+    }
+
+    let own = levels(&demo, 2).unwrap().session;
+
+    let read: Vec<_> = keys().filter(|key| key.of(&own).is_some()).collect();
+    let in_demo: Vec<_> = keys().filter(|key| key.is_in_demo()).collect();
+    assert_eq!(read, in_demo);
+}
+
+#[test]
+fn named_is_the_level_a_demo_with_real_agents_reads_and_its_news_names_that_space() {
+    let root = tempfile::tempdir().unwrap();
+    let place = |space| Place::named(root.path(), space, Some(Key::ReviewRounds)).unwrap();
+    let demo = demo_in(root.path(), "heelr-demo", false);
+    demo_in(root.path(), "heelr-demo-fake", true);
+    let (real, fake) = (place("heelr-demo"), place("heelr-demo-fake"));
+    set(&real, Key::ReviewRounds, Some(Value::Count(5)), 1);
+    let start = levels(&demo, 1).unwrap();
+    let refused = Place::named(root.path(), "heelr-demo", Some(Key::CleanAuto)).unwrap_err();
+    let removes = Place::named(root.path(), "heelr-demo", None).unwrap();
+    fs::write(&real.file, "{ half").unwrap();
+
+    let broken = levels(&demo, 2).unwrap();
+    set(&real, Key::ReviewVerifiers, Some(Value::Count(2)), 3);
+    let fixed = levels(&demo, 4).unwrap();
+
+    assert_eq!(real.file, root.path().join("demo/state").join(FILE));
+    let own = root.path().join("spaces/heelr-demo-fake").join(FILE);
+    assert_eq!(fake.file, own);
+    assert_eq!(start.session, rounds(5));
+    assert_eq!(
+        refused.to_string(),
+        "this demo can't take `clean.auto`: `clean.auto` isn't `models.*`, `review.rounds`, `review.clean_rounds`, or `review.verifiers`, which are all a demo reads"
+    );
+    assert_eq!(removes, real);
+    let told = broken.news[0].to_text();
+    let fix = "`heelr settings set --space heelr-demo` writes it afresh";
+    assert!(told.contains(fix), "{told}");
+    assert_eq!(fixed.session.review_verifiers, Some(2));
+    // The value the broken file dropped is news, with the command that sets it again.
+    let news = fs::read_to_string(demo.news().path()).unwrap();
+    let again = "--space heelr-demo review.rounds 5";
+    assert!(news.contains(again), "{news}");
+}
+
+#[test]
+fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo_with_fake_agents() {
     let (root, space) = space();
     set(
         &Place::session(&space),
@@ -266,17 +351,10 @@ fn levels_reads_none_for_a_space_that_was_given_no_settings_or_runs_a_demo() {
         1,
     );
     let plain = Space::new(root.path(), "sp1").unwrap();
-    let demo = Demo {
-        space: "sp1".to_string(),
-        folder: demo_folder(root.path()),
-        at: 7,
-        fake: true,
-    };
-    let pointer = Space::own(root.path(), "sp1").unwrap().demo_pointer();
-    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
-    let demo = Space::new(root.path(), "sp1")
-        .unwrap()
+    let demo = demo_in(root.path(), "sp1", true)
         .with_settings(space.user_settings().map(Path::to_path_buf));
+    let own = Place::session(&demo);
+    set(&own, Key::ReviewRounds, Some(Value::Count(5)), 1);
 
     assert_eq!(levels(&plain, 2).unwrap(), Levels::default());
     assert_eq!(levels(&demo, 2).unwrap(), Levels::default());

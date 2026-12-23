@@ -2218,6 +2218,44 @@ export function fileAfter(order, path, back = false) {
 }
 
 /**
+ * The place in the list of the row it scrolls to when it's drawn: the one `waiting`, else
+ * the first of another review's list, which is `anew`. -1 to stay where it is.
+ * @param {string[]} keys
+ * @param {string | null} waiting
+ * @param {boolean} anew
+ */
+export function listRow(keys, waiting, anew) {
+  const row = waiting === null ? -1 : keys.indexOf(waiting);
+  return row < 0 && anew ? 0 : row;
+}
+
+/**
+ * What the list of files does when the page goes from the file `from` to `to`: the folders
+ * that stay closed, and the key of the row to scroll to, or null to stay where it is.
+ * @param {ReviewDiff} diff
+ * @param {TreeLook} look
+ * @param {string | null} from
+ * @param {string | null} to
+ * @param {string | null} [waiting] The row a hidden list hasn't scrolled to yet.
+ * @returns {{ closed: Record<string, boolean>, row: string | null }}
+ */
+export function follow(diff, look, from, to, waiting = null) {
+  const { filter = "", closed = {} } = look;
+  if (to === from) return { closed, row: waiting };
+  if (to === null) return { closed, row: null };
+  // A filter opens every folder itself, so the ones you closed stay closed under it.
+  const kept = filter.trim()
+    ? closed
+    : Object.fromEntries(
+        Object.entries(closed).filter(([path]) => !to.startsWith(path)),
+      );
+  const row = tree(diff, { filter, closed: kept }).find(
+    (listed) => listed.kind === "file" && listed.path === to,
+  );
+  return row ? { closed: kept, row: row.key } : { closed, row: null };
+}
+
+/**
  * Where a file is among the round's: "6 / 22". Empty for the round's page.
  * @param {string[]} order
  * @param {string | null} path

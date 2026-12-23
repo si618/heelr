@@ -156,8 +156,8 @@ pub struct Diff {
     pub layout: String,
     /// The colours a surface draws added and removed lines in: what `review.colours` is here.
     pub colours: String,
-    /// Why the settings can't be read, and the default the diff uses for the rounds. Null when
-    /// they can be read.
+    /// Why the settings can't be read, and what the diff uses the default of: the rounds, or
+    /// in a demo with real agents perhaps only the layout and colours. Null when they can be read.
     pub settings_error: Option<String>,
 }
 
@@ -362,11 +362,12 @@ fn configured(
         handed,
         layout,
         colours,
-        settings_error: rounds_error.or(reading_error).map(|error| {
+        // In a demo the engineer's file can fail alone, and it doesn't set the rounds.
+        settings_error: rounds_error.map(|error| {
             format!(
                 "{error}. This review uses the default of {allowed} rounds, so a finding's state can be wrong."
             )
-        }),
+        }).or(reading_error.map(|error| format!("{error}. This review uses the default layout and colours."))),
     })
 }
 
@@ -384,7 +385,11 @@ fn unless_refused<T>(
 
 /// What `review.layout` and `review.colours` are for `space`. A repository can't set them.
 fn reading(space: &Space) -> anyhow::Result<[String; 2]> {
-    let levels = settings::levels(space, run::now())?;
+    let mut levels = settings::levels(space, run::now())?;
+    // How a diff looks is the engineer's in a demo too, unless its agents are fake.
+    if space.demo().is_some_and(|demo| !demo.fake) {
+        levels.user = settings::read_reading(space.settings_file())?;
+    }
     Ok([Key::ReviewLayout, Key::ReviewColours]
         .map(|key| settings::resolve(key, None, &Set::default(), &levels).to_string()))
 }

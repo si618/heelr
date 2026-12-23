@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::{CHANGES, Change, Key, Level, parse};
 use crate::state::Log;
+use crate::state::{Demo, Space, demo_folder, write_whole};
 
 /// Writes `text` to the engineer's settings `file`, with a change log beside it that records
 /// each value it sets, so a space reads them. Text that isn't settings is written alone.
@@ -29,4 +30,17 @@ pub(crate) fn recorded(file: &Path, text: &str) {
             log.append(&change).unwrap();
         }
     }
+}
+
+/// The space `name` under `root`, once a demo runs in it.
+pub(crate) fn demo_in(root: &Path, name: &str, fake: bool) -> Space {
+    let demo = Demo {
+        space: name.to_string(),
+        folder: demo_folder(root),
+        at: 7,
+        fake,
+    };
+    let pointer = Space::own(root, name).unwrap().demo_pointer();
+    write_whole(&pointer, &serde_json::to_string(&demo).unwrap()).unwrap();
+    Space::new(root, name).unwrap()
 }

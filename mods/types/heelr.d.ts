@@ -947,8 +947,8 @@ layout: string,
  */
 colours: string, 
 /**
- * Why the settings can't be read, and the default the diff uses for the rounds. Null when
- * they can be read.
+ * Why the settings can't be read, and what the diff uses the default of: the rounds, or
+ * in a demo with real agents perhaps only the layout and colours. Null when they can be read.
  */
 settings_error: string | null, };
 

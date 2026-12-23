@@ -473,7 +473,12 @@ export default class HeelrSettings extends View {
     return this.columnRow(
       "setting-alternate",
       layout,
-      [this.words({ ...t, foreground: t.dim }, { label: "Alternate", about })],
+      [
+        this.words(
+          { ...t, foreground: t.dim },
+          { label: "Alternate reviews", about },
+        ),
+      ],
       [
         h_flex()
           .w_full()

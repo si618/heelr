@@ -125,6 +125,8 @@ export default class HeelrMenu extends View {
     this.settings = [];
     /** @type {{ name: string, description: string }[]} */
     this.playbooks = [];
+    /** Each playbook's reviewers, by its name. @type {Record<string, string[]>} */
+    this.reviewers = {};
     // The space the app made for New Space, so that a second try makes no second one.
     /** @type {string | null} */
     this.made = null;
@@ -139,7 +141,7 @@ export default class HeelrMenu extends View {
     this.readFolder = null;
     /** @type {Map<string, InputState>} */
     this.models = new Map();
-    // New Space's shown section, and the dropdown that's open in it.
+    // The shown section, and the dropdown that's open in it.
     this.section = "space";
     /** @type {string | null} */
     this.picking = null;
@@ -149,8 +151,7 @@ export default class HeelrMenu extends View {
     // The highlighted row of the open list, or null for the picked one.
     /** @type {number | null} */
     this.at = null;
-    /** @type {ReturnType<Context["focus_handle"]> | null} */
-    this.list = null;
+    this.list = cx.focus_handle();
     // The list the current press closed, and whether that press is on its arrow.
     /** @type {string | null} */
     this.closed = null;
@@ -170,7 +171,7 @@ export default class HeelrMenu extends View {
     /** The name an empty `Name` should show, and the one it shows. */
     this.wanted = "";
     this.placeholder = "";
-    /** The field that last had the keyboard in New Space. @type {InputState | TextareaState | null} */
+    /** The field that last had the keyboard in New Space or Demo. @type {InputState | TextareaState | null} */
     this.field = null;
     /** @type {TextareaState | null} */
     this.prompt = null;
@@ -179,6 +180,8 @@ export default class HeelrMenu extends View {
     // The demo this machine runs: undefined until heelr has said.
     /** @type {{ line: string } | null | undefined} */
     this.running = undefined;
+    /** Why Demo has no settings to show. @type {string | null} */
+    this.unread = null;
     /** @type {((cx: Context) => void) | null} */
     this.submit = null;
     if (this.view === "doctor")
@@ -287,10 +290,10 @@ export default class HeelrMenu extends View {
           : this.view === "space"
             ? spacePage(this, t, size)
             : this.view === "demo"
-              ? demoPage(this, t)
+              ? demoPage(this, t, size)
               : this.down(t, cx);
     const form = this.view === "space" || this.view === "demo";
-    // Only New Space has sections.
+    // New Space and Demo's form have sections.
     const nav = /** @type {import("gpui-kit").NativeElement | null} */ (
       "nav" in page ? page.nav : null
     );
@@ -588,8 +591,8 @@ export default class HeelrMenu extends View {
   }
 
   /**
-   * A button of a dialog's header, whose first letter is its key, drawn bolder. New Space's
-   * are `keyed` in forms.js, because a letter types into its fields.
+   * A button of a dialog's header, whose first letter is its key, drawn bolder. The forms'
+   * are `keyed` in forms.js, because a letter types into their fields.
    * @param {Theme} t
    * @param {string} id
    * @param {string} label

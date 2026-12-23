@@ -25,18 +25,25 @@ use crate::hc::{
 use crate::publish_artifact::{self, Change};
 use crate::publish_file;
 use crate::report::{self, utc};
+use crate::roles::{self, Command};
+use crate::settings::{self, Place};
 use crate::state::{Demo, Space, demo_folder, read_demo, write_whole};
 use crate::up::{self, Extras};
 
 mod end;
 #[cfg(test)]
 mod fixture;
+mod options;
 mod sample;
 mod script;
 
 pub use end::{Ended, end};
-pub(crate) use script::{fake_reading, fake_reflecting, fake_verifying};
-use script::{fake_route, route};
+pub(crate) use options::MOST_TASKS;
+pub use options::Options;
+#[cfg(test)]
+pub(crate) use script::TASKS;
+pub(crate) use script::{fake_finder, fake_reading, fake_reflecting, fake_verifying};
+use script::{fake_route, route, works};
 
 /// The step that frees this machine for a new demo, for [`Error::DemoExists`].
 const END_DEMO: &str = "run `heelr demo end` first";
@@ -250,7 +257,7 @@ impl Started {
             lines.push("its agents are fake agents, so it uses no model".to_string());
         } else {
             lines.push(
-                "each run ends with a review of yours: the drover says when both are ready, and how to review them"
+                "each run ends with a review of yours: the drover says when each is ready, and how to review it"
                     .to_string(),
             );
         }
@@ -262,21 +269,6 @@ impl Started {
         }
         lines.join("\n")
     }
-}
-
-/// How `heelr demo` runs.
-#[derive(Debug, Clone, Copy)]
-pub struct Options<'a> {
-    /// The program the watcher runs, which is this one.
-    pub heelr: &'a Path,
-    /// Whether the drover publishes the report as an artifact, a page outside the machine.
-    pub artifact: bool,
-    /// Whether the watcher starts with `--debug`.
-    pub debug: bool,
-    /// Whether the drover and the workers are fake agents, which need no model.
-    pub fake: bool,
-    /// The engineer's settings file, whose models a demo with real agents reads.
-    pub settings: Option<&'a Path>,
 }
 
 /// Starts a demo in a space of its own, [`demo_space`], whatever space this runs in.
@@ -296,7 +288,9 @@ pub struct Options<'a> {
 /// Returns [`Error::DemoExists`] when this machine already runs a demo, and [`Error::SpaceBusy`]
 /// when a drover, watcher, or worker is live in the demo space. Returns [`Error::NoTemplate`] when
 /// `hc` has no template a demo needs, and [`Error::DemoDroverEnded`] when the drover ends before it
-/// takes its task. Returns [`Error::State`] when the demo's folder, repository, or state can't be
+/// takes its task. Returns [`Error::DemoOption`] for an option this demo can't take, and
+/// [`Error::EngineersCommand`] for a setting given in an agent's terminal. Returns
+/// [`Error::State`] when the demo's folder, repository, or state can't be
 /// made, and passes on what `hc` reports when it fails.
 pub fn start(
     hc: &impl Hc,
@@ -307,6 +301,10 @@ pub fn start(
     wait: impl FnMut(u32) -> bool,
     out: &mut impl Write,
 ) -> anyhow::Result<Started> {
+    options.check()?;
+    if !options.set.is_empty() {
+        roles::check(hc, Command::DemoSet, None)?;
+    }
     let space_id = demo_space(options.fake).to_string();
     let own = Space::own(root, &space_id)?;
     let folder = demo_folder(root);
@@ -477,9 +475,24 @@ fn make(
     let route = if demo.fake {
         fake_route(&demo.folder, &demo.folder.join("fake"))
     } else {
-        route(&repo, &demo.folder)
+        route(
+            &repo,
+            &demo.folder,
+            &works(options.tasks),
+            options.named.map(|(playbook, _)| playbook),
+        )
     };
     write_whole(&space.route(), &route)?;
+
+    if !options.set.is_empty() {
+        let changes: Vec<_> = options
+            .set
+            .iter()
+            .map(|(key, value)| (*key, Some(value.clone())))
+            .collect();
+        let place = Place::session(&space);
+        settings::write(hc, Command::DemoSet, &place, &changes, demo.at)?;
+    }
 
     report::turn_on(hc, root, Some(&demo.space), demo.at)?;
     publish_file::set(hc, root, Some(&demo.space), &page, demo.at)?;
@@ -488,8 +501,8 @@ fn make(
     }
 
     let extras = Extras {
-        playbook: None,
-        reviewers: &[],
+        playbook: options.named.map(|(playbook, _)| playbook),
+        reviewers: options.named.map_or(&[], |(_, reviewers)| reviewers),
         default: None,
         labels: vec![(DEMO_LABEL.to_string(), demo.label())],
         cwd: Some(repo.clone()),
