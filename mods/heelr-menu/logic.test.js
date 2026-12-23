@@ -28,6 +28,7 @@ import {
   openFolders,
   spaceName,
   shortPath,
+  folderLines,
   folderNote,
   modelValue,
   WIP,
@@ -40,7 +41,7 @@ import {
   changedWith,
   demoAgents,
   demoArgs,
-  demoBlock,
+  demoPress,
   demoForm,
   demoOutcome,
   DEMO_SCHEMA,
@@ -824,6 +825,12 @@ test("listKey moves past what can't be picked, and wraps", () => {
   assert.deepEqual(listKey("down", AGENTS, 0), { at: 0 });
 });
 
+test("listKey with nothing highlighted goes to the first with Down, and the last with Up", () => {
+  assert.deepEqual(listKey("down", [{}, {}, {}], -1), { at: 0 });
+  assert.deepEqual(listKey("up", [{}, {}, {}], -1), { at: 2 });
+  assert.deepEqual(listKey("up", [{}, {}, { off: true }], -1), { at: 1 });
+});
+
 test("listKey stays where it is in a list with nothing to pick", () => {
   assert.deepEqual(listKey("down", [], -1), { at: -1 });
   assert.deepEqual(listKey("up", [], -1), { at: -1 });
@@ -1130,12 +1137,41 @@ test("refusal takes no failure that only mentions a field for a refused one", ()
   );
 });
 
-test("demoBlock says why Demo can't start yet", () => {
-  assert.equal(demoBlock("starts", null), "Starting the demo");
-  assert.equal(demoBlock("asks", null), "Asking heelr");
-  assert.equal(demoBlock("asks", undefined), "Asking heelr");
-  assert.match(String(demoBlock(null, undefined)), /couldn't say/);
-  assert.equal(demoBlock(null, null), null);
+test("demoPress starts a demo, once heelr has said that none runs", () => {
+  assert.deepEqual(demoPress(null, null), {
+    label: "Start",
+    does: "starts",
+    why: null,
+  });
+  assert.equal(demoPress(null, { space: "sp1" }).does, null);
+});
+
+test("demoPress asks again when heelr couldn't say whether a demo runs", () => {
+  assert.deepEqual(demoPress(null, undefined), {
+    label: "Try again",
+    does: "asks",
+    why: null,
+  });
+});
+
+test("demoPress is greyed while heelr works, and says at what", () => {
+  const starting = demoPress("starts", null);
+  const asking = demoPress("asks", undefined);
+
+  assert.deepEqual([starting.does, starting.why], [null, "Starting the demo"]);
+  assert.deepEqual([asking.does, asking.why], [null, "Asking heelr"]);
+});
+
+test("folderLines says a made space's folder is fixed, after what's wrong with it", () => {
+  const note = "A space already works in this folder";
+
+  assert.deepEqual(folderLines(null, undefined, null), []);
+  assert.deepEqual(folderLines(null, undefined, note), [note]);
+  assert.deepEqual(folderLines(null, "bad", note), ["bad"]);
+  assert.deepEqual(folderLines("sp1", undefined, note).length, 1);
+  assert.match(folderLines("sp1", undefined, note)[0], /already made here/);
+  assert.equal(folderLines("sp1", "bad", null)[0], "bad");
+  assert.match(folderLines("sp1", "bad", null)[1], /another folder/);
 });
 
 test("only the reviewers' row has the Alternate switch", () => {

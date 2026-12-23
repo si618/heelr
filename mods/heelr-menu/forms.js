@@ -29,10 +29,11 @@ import {
   answerOf,
   changedWith,
   demoAgents,
-  demoBlock,
+  demoPress,
   demoArgs,
   demoForm,
   demoOutcome,
+  folderLines,
   folderNote,
   folderProblem,
   menuRows,
@@ -376,7 +377,7 @@ export function openDemo(view, cx) {
   view.said = [];
   view.picking = null;
   view.list = cx.focus_handle();
-  view.submit = (/** @type {Context} */ cx) => startDemo(view, cx);
+  view.submit = (/** @type {Context} */ cx) => pressDemo(view, cx);
   askDemo(view, cx);
 }
 
@@ -397,8 +398,16 @@ function askDemo(view, cx) {
 }
 
 /** @param {Menu} view @param {Context} cx */
+function pressDemo(view, cx) {
+  const { does } = demoPress(demoDoing(view), view.running);
+  if (does === "starts") startDemo(view, cx);
+  if (does !== "asks") return;
+  view.error = null;
+  askDemo(view, cx);
+}
+
+/** @param {Menu} view @param {Context} cx */
 function startDemo(view, cx) {
-  if (view.busy || view.running !== null) return;
   view.busy = true;
   view.starting = true;
   view.error = null;
@@ -657,13 +666,17 @@ function show(view, id, cx) {
 
 /**
  * Closes the open list. In the Space section the keyboard goes back to the field that had
- * it, or to Name, and anywhere else to the dialog.
+ * it, or to Name. Anywhere else it goes to the dialog, as it does from a field that a made
+ * space has fixed.
  * @param {Menu} view
  * @param {Context} cx
  */
 function shut(view, cx) {
   view.picking = null;
-  const typed = view.view === "space" && view.section === "space";
+  const typed =
+    view.view === "space" &&
+    view.section === "space" &&
+    (!view.made || view.field === view.prompt);
   if (typed) (view.field ?? view.name)?.focus();
   else view.handle?.focus();
   cx.notify();
@@ -1053,8 +1066,8 @@ export function spacePage(view, t, size) {
   const browse = (/** @type {Context} */ cx) =>
     cx.spawn(async (cx) => {
       const folder = await pickFolder({ prompt: "Choose" });
-      // A start that began while the picker was open keeps its folder.
-      if (folder !== null && !view.busy) chose(folder, cx);
+      // A start that began while the picker was open keeps its folder, and so does its space.
+      if (folder !== null && !view.busy && !view.made) chose(folder, cx);
     });
   // The picker is this machine's, so another machine's folder is typed or picked.
   const browses = !machine();
@@ -1066,6 +1079,8 @@ export function spacePage(view, t, size) {
     machine(),
     menuRows(shared(SIGNAL_KEY)).rows.map((one) => one.id),
   );
+  // A made space keeps its name and folder. While a start runs, every row is dimmed.
+  const fixed = view.made !== null && !view.busy;
   // Only the shown section has text boxes, so Tab reaches no hidden one, and none has any
   // while a start runs.
   const space = (/** @type {boolean} */ live) => [
@@ -1074,17 +1089,17 @@ export function spacePage(view, t, size) {
       "Name",
       [],
       [
-        view.made || !live
+        fixed || !live
           ? boxed(t).child(view.form.name || view.placeholder || UNNAMED)
           : box(t, Input.new(/** @type {InputState} */ (view.name))),
       ],
-    ),
+    ).when(fixed, (el) => el.opacity(0.5)),
     row(
       "space-folder",
       "Folder",
-      [folderWrong ?? note].flatMap((line) => (line ? [line] : [])),
+      folderLines(fixed ? view.made : null, folderWrong, note),
       [
-        !live
+        fixed || !live
           ? boxed(t).child(
               div()
                 .truncate()
@@ -1106,10 +1121,12 @@ export function spacePage(view, t, size) {
               "Pick an open space's folder",
               view.form.folder,
             ),
-        ...(browses ? [chip(t, "space-browse", "Browse…", false, browse)] : []),
+        ...(browses && !fixed
+          ? [chip(t, "space-browse", "Browse…", false, browse)]
+          : []),
       ],
       Boolean(folderWrong),
-    ),
+    ).when(fixed, (el) => el.opacity(0.5)),
     row(
       "space-playbook",
       "Playbook",
@@ -1387,10 +1404,11 @@ export function demoPage(view, t) {
         ]),
         ...wip(view, t, WIP),
       ];
+  const press = demoPress(demoDoing(view), view.running);
   return {
     title: "Heelr Demo",
     line: view.busy
-      ? (demoBlock(demoDoing(view), view.running) ?? "")
+      ? (press.why ?? "")
       : running
         ? "A demo is running"
         : "Heelr's features, on work that doesn't matter",
@@ -1411,13 +1429,11 @@ export function demoPage(view, t) {
             keyed(
               t,
               "demo-start",
-              "Start",
+              press.label,
               "Ctrl+Enter",
               true,
-              demoBlock(demoDoing(view), view.running)
-                ? null
-                : (cx) => startDemo(view, cx),
-              demoBlock(demoDoing(view), view.running),
+              press.does ? (cx) => pressDemo(view, cx) : null,
+              press.why,
             ),
           ]),
     ],

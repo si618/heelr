@@ -425,9 +425,9 @@ export const CONTROLS = 440;
 const LABEL_MIN = 200;
 
 /**
- * How New Space lays out in a dialog of `size`: with each row's controls under its label
- * when both don't fit side by side in the card, and then with the narrow window's list of
- * sections and padding, which leaves the controls more room.
+ * How New Space lays out in a dialog of `size`. When a row's label and controls don't fit
+ * side by side in the card, the controls go under the label. The list of sections and the
+ * padding are then the narrow window's, which leaves the controls more room.
  * @param {{ width: number, compact: boolean }} size
  */
 export function formLayout({ width, compact }) {
@@ -597,9 +597,7 @@ export function effective(settings, changed, key) {
 
 /**
  * Claude Code's model aliases, which each model's dropdown suggests, and the name each is
- * shown under. Heelr keeps no list of models and passes a typed name on as written. These
- * are the aliases of the table at https://code.claude.com/docs/en/model-config, read on
- * 2026-12-23, less `default`.
+ * shown under. Any other name typed is passed on as written.
  * @type {Record<string, string>}
  */
 export const MODEL_NAMES = {
@@ -657,7 +655,8 @@ export function listKey(key, choices, at) {
   const step = key === "down" ? 1 : key === "up" ? -1 : 0;
   if (step === 0) return null;
   if (choices.every((one) => one.off)) return { at };
-  let next = at;
+  // With nothing highlighted, Up starts from the end, as Down does from the start.
+  let next = at < 0 && step < 0 ? 0 : at;
   do next = (next + step + choices.length) % choices.length;
   while (choices[next].off && next !== at);
   return { at: next };
@@ -825,15 +824,20 @@ export function spaceSections(settings, changed, problems) {
 }
 
 /**
- * Why the Demo dialog's `Start` is greyed, or null while it can be pressed.
+ * The Demo dialog's main button: what it says, what a press does, and why it's greyed.
+ * While `heelr` hasn't said whether a demo runs, a press asks again.
  * @param {"starts" | "asks" | null} doing What the dialog waits for `heelr` to do.
  * @param {unknown} running The demo that runs, null for none, and undefined until known.
+ * @returns {{ label: string, does: "starts" | "asks" | null, why: string | null }}
  */
-export function demoBlock(doing, running) {
-  if (doing) return doing === "starts" ? "Starting the demo" : "Asking heelr";
+export function demoPress(doing, running) {
+  if (doing) {
+    const why = doing === "starts" ? "Starting the demo" : "Asking heelr";
+    return { label: "Start", does: null, why };
+  }
   return running === undefined
-    ? "heelr couldn't say whether a demo runs"
-    : null;
+    ? { label: "Try again", does: "asks", why: null }
+    : { label: "Start", does: running === null ? "starts" : null, why: null };
 }
 
 // The model a second one is designed to take turns with.
@@ -985,6 +989,21 @@ export function folderNote(folder, spaces, machine, run) {
   return there.some((space) => run.includes(space.id))
     ? "Heelr already works in this folder"
     : "A space already works in this folder";
+}
+
+/**
+ * What's said under `Folder`: what's wrong with it, or else the note about it. Once the
+ * dialog's space is made, `Folder` is fixed, and a line says so.
+ * @param {string | null} made The space's id.
+ * @param {string | undefined} wrong
+ * @param {string | null} note
+ */
+export function folderLines(made, wrong, note) {
+  const fixed =
+    "The space is already made here. Close this to use another folder.";
+  return [wrong ?? (made ? null : note), made ? fixed : null].filter(
+    (line) => typeof line === "string",
+  );
 }
 
 /**
